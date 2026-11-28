@@ -75,8 +75,8 @@ export function decodePaintState(hex: string): number {
 }
 
 /** Every extruder state a TriangleSelector paint string's pieces name, a split triangle's several: 0 for pieces left
- *  unpainted, which print in their part's own filament. Null for one cut off before a state's last nibble, which
- *  Bambu Studio's reader stops at. */
+ *  unpainted, which print in their part's own filament. Cut off part way, the pieces read so far count and the rest
+ *  are unpainted, as Bambu Studio leaves them; null for one cut off before any piece is read, which it drops. */
 export function paintStates(hex: string): number[] | null {
   if (!hex) return [];
   const bits = hexToBitstream(hex);
@@ -102,7 +102,11 @@ export function paintStates(hex: string): number[] | null {
     if (state === 3) {
       let nibble;
       do {
-        if (pos + 4 > bits.length) return null;
+        if (pos + 4 > bits.length) {
+          if (!states.size) return null;
+          states.add(0);
+          return [...states];
+        }
         nibble = read4();
         state += nibble;
       } while (nibble === 15);

@@ -72,9 +72,24 @@ export async function fixThreeMf(
   const staging = path.join(path.dirname(destPath), `.${randomUUID()}.3mf.part`);
   try {
     const { result, written } = await run({ srcPath, destPath: staging, rules, options });
-    if (written) await fs.copyFile(staging, destPath, constants.COPYFILE_EXCL);
+    if (written) await publish(staging, destPath);
     return { ...result, written };
   } finally {
-    await fs.rm(staging, { force: true });
+    // Only the worker's own file, and what it was for stands either way: a copy made, or the error that stopped it.
+    await fs.rm(staging, { force: true }).catch((err: unknown) => {
+      console.warn(`3MF check left ${staging} behind:`, err);
+    });
+  }
+}
+
+/** The whole copy at `destPath` at once, never over a file already there: linked where the disk allows it, else
+ *  copied, which still refuses a file there but can be seen part way. */
+async function publish(staging: string, destPath: string) {
+  try {
+    await fs.link(staging, destPath);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "EEXIST" || !["EPERM", "ENOTSUP", "EXDEV", "EOPNOTSUPP", "ENOSYS"].includes(code ?? "")) throw err;
+    await fs.copyFile(staging, destPath, constants.COPYFILE_EXCL);
   }
 }

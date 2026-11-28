@@ -125,6 +125,8 @@ export function mergeLoses(
 ): boolean {
   const main = mainItem(group);
   if (group.some((item) => item.external || item.nested)) return true;
+  // Nowhere to write the merged object: no end to the resources a scan of the tags finds.
+  if (resourcesClose(rootXml.slice(0, Math.max(rootXml.lastIndexOf("<build"), 0))) < 0) return true;
   // Bambu Studio finds an object's settings by its id alone, another model part's too: one of those sharing a
   // member's id would take the merged object's row, or lose the member's.
   const external = new Set(
@@ -145,6 +147,13 @@ export function mergeLoses(
     const acting = (object?.parts ?? []).some((part) => part.role !== "normal_part");
     return own || acting || (item !== main && kept(item));
   });
+}
+
+/** Where the main model's resources end: their closing tag, however spaced or prefixed; -1 without one. */
+export function resourcesClose(head: string): number {
+  let at = -1;
+  for (const m of head.matchAll(/<\/(?:[\w-]+:)?resources\s*>/g)) at = m.index;
+  return at;
 }
 
 /** `m` undone, for an affine 3MF transform in row-vector form; null where it can't be, reliably: flat, or near enough
@@ -217,7 +226,14 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
     .map((m) => Number(attrValue(m[1], "id")))
     .filter(Number.isFinite);
   // Resource ids are positive 32-bit integers: past the largest, the lowest free one.
-  const used = new Set(taken);
+  // Nor any another model part's build item uses, or a settings row has: the slicer finds settings by the id alone.
+  const used = new Set(
+    [
+      ...taken,
+      ...items.filter((item) => item.path).map((item) => Number(item.objectId)),
+      ...[...entries.keys()].map(Number),
+    ].filter(Number.isFinite),
+  );
   let nextId = Math.max(0, ...taken) + 1;
   // Every one checked against those taken, after the largest wraps to the lowest free ones too.
   const newId = () => {
@@ -364,7 +380,7 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
     const renamed = renameItem.get(itemIndex);
     return renamed ? withAttr(whole.trimEnd(), "objectid", renamed) + "\n" : whole;
   });
-  const resourcesEnd = head.lastIndexOf("</resources>");
+  const resourcesEnd = resourcesClose(head);
   const newRoot = head.slice(0, resourcesEnd) + added + head.slice(resourcesEnd) + build;
 
   const place = (objectId: string, instance: string | null) => {
@@ -377,7 +393,9 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
     return { objectId, instance: next === undefined ? instance : String(next) };
   };
 
-  let newSettings = files.modelSettingsXml === null ? null : settingsXml;
+  // A project without model_settings.config gets one, for the merged objects' names and parts.
+  let newSettings: string | null =
+    files.modelSettingsXml === null ? '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n</config>' : settingsXml;
   if (newSettings !== null) {
     newSettings = newSettings.replace(SETTINGS_OBJECT_RE, (whole, attrs: string) => {
       const id = attrValue(attrs, "id") ?? "";

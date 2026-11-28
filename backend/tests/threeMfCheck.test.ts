@@ -8,6 +8,7 @@ import { readBambuPackage } from "../src/adapter/readers/bambuProject";
 import { makerworldThreeMfRules as RULES } from "../src/providers/makerworld/threeMfRules";
 import { checkThreeMf, fixThreeMf } from "../src/services/threeMfCheck";
 import { runThreeMfCheck } from "../src/services/threeMfCheck/check";
+import { solidsOverlap } from "../src/services/threeMfCheck/overlap";
 import { invertTransform } from "../src/services/threeMfCheck/merge";
 import { plateFootprint } from "../src/services/threeMfCheck/footprint";
 import {
@@ -1230,7 +1231,10 @@ describe("3MF check for publishing", () => {
     const out = await (await JSZip.loadAsync(copy!)).file("3D/3dmodel.model")!.async("string");
     // Past the largest id there is, the lowest free one; and the object comes after the mesh it uses.
     expect([...out.matchAll(/<item objectid="(\d+)"/g)].map((m) => m[1])).toEqual(["1", "2"]);
-    expect(out.indexOf('<object id="4"')).toBeLessThan(out.indexOf('<object id="1"'));
+    const [mesh, merged] = [out.indexOf('<object id="4"'), out.indexOf('<object id="1"')];
+    expect(mesh).toBeGreaterThanOrEqual(0);
+    expect(merged).toBeGreaterThanOrEqual(0);
+    expect(mesh).toBeLessThan(merged);
   });
 
   it("fills overlapping shells of one mesh, and samples the last row inside the shared band", async () => {
@@ -1626,7 +1630,17 @@ describe("3MF check for publishing", () => {
         ' <build>\n  <item p:path="/3D/Objects/extra.model" objectid="2" transform="1 0 0 0 1 0 0 0 1 80 80 0"/>',
       ),
     );
-    expect((await fixed(await zip.generateAsync({ type: "uint8array" }))).issues).toEqual([]);
+    const twoPlates = await zip.generateAsync({ type: "uint8array" });
+    expect((await fixed(twoPlates)).issues).toEqual([]);
+    // The other part's object 2 on plate 1, the main model's on plate 2.
+    const layout = await readLayout(await readBambuPackage(await JSZip.loadAsync(twoPlates)));
+    expect(layout.plates.map((plate) => plate.items.map((item) => [item.objectId, item.external]).toSorted())).toEqual([
+      [
+        ["2", true],
+        ["4", false],
+      ],
+      [["2", false]],
+    ]);
     // A component moved to an infinite height can't be placed.
     zip.file(
       "3D/3dmodel.model",
@@ -1798,6 +1812,164 @@ describe("3MF check for publishing", () => {
     expect((await fixed(bytes)).issues).toEqual([
       { check: "project", problem: "unreadable", plate: 1, objects: ["Empty"], fix: null },
     ]);
+  });
+
+  it("counts the pieces a cut-off split did read, and names every unreadable object where nothing reads", async () => {
+    expect(paintStates("C82")?.toSorted()).toEqual([0, 2]);
+    expect(paintStates("C")).toBeNull();
+    const zip = await JSZip.loadAsync(
+      await bambuProject({
+        objects: [
+          { name: "Bare", mesh: box([-4, -4], [4, 4], 2) },
+          { name: "Skewed", mesh: box([-4, -4], [4, 4], 2) },
+        ],
+        items: [
+          { object: 0, at: [40, 40] },
+          { object: 1, at: [40, 40], plate: 2 },
+        ],
+        plates: 2,
+      }),
+    );
+    // One mesh with vertices and no faces, one placed by eleven numbers: neither can be placed for sure.
+    const part = await zip.file("3D/Objects/object_1.model")!.async("string");
+    zip.file("3D/Objects/object_1.model", part.replace(/<triangles>[\s\S]*<\/triangles>/, "<triangles></triangles>"));
+    const model = await zip.file("3D/3dmodel.model")!.async("string");
+    zip.file(
+      "3D/3dmodel.model",
+      model.replace(/(<item objectid="4" transform=")1 0 0 0 1 0 0 0 1 /, "$11 0 0 0 1 0 0 0 "),
+    );
+    expect((await fixed(await zip.generateAsync({ type: "uint8array" }))).issues).toEqual([
+      { check: "project", problem: "unreadable", plate: 1, objects: ["Bare"], fix: null },
+      { check: "project", problem: "unreadable", plate: 2, objects: ["Skewed"], fix: null },
+    ]);
+  });
+
+  it("gives another model part's object its settings row, as the slicer finds it by id", async () => {
+    const { wipe_tower_x: _x, wipe_tower_y: _y, ...settings } = P1S_SETTINGS;
+    const zip = await JSZip.loadAsync(
+      await bambuProject({ objects: [coin(1), logo(2)], items: [{ object: 0, at: [120, 120] }], settings }),
+    );
+    zip.file(
+      "3D/Objects/extra.model",
+      `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="4" type="model">${meshXml(box([-5, -5], [5, 5], 2))}</object></resources><build/></model>`,
+    );
+    const model = await zip.file("3D/3dmodel.model")!.async("string");
+    // Object 4 of another part takes row 4, on filament 2: the plate needs a tower.
+    zip.file(
+      "3D/3dmodel.model",
+      model.replace(
+        " </build>",
+        ' <item p:path="/3D/Objects/extra.model" objectid="4" transform="1 0 0 0 1 0 0 0 1 40 200 0"/>\n </build>',
+      ),
+    );
+    expect((await fixed(await zip.generateAsync({ type: "uint8array" }))).issues).toEqual([
+      { check: "wipe-tower", problem: "no-tower-position", plate: 1, fix: "place-tower" },
+    ]);
+  });
+
+  it("merges where there are no settings yet, around a spaced resources tag, with an id none other uses", async () => {
+    const zip = await JSZip.loadAsync(
+      await bambuProject({
+        objects: [coin(), logo()],
+        items: [
+          { object: 0, at: [120, 120] },
+          { object: 0, at: [60, 200] },
+          { object: 1, at: [120, 120] },
+        ],
+      }),
+    );
+    zip.file(
+      "3D/Objects/extra.model",
+      `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="5" type="model">${meshXml(box([-5, -5], [5, 5], 2))}</object></resources><build/></model>`,
+    );
+    const model = await zip.file("3D/3dmodel.model")!.async("string");
+    zip.file(
+      "3D/3dmodel.model",
+      model
+        .replace("</resources>", "</resources >")
+        // Another part's object 5, which a new object 5 would share settings row 5 with.
+        .replace(
+          " </build>",
+          ' <item p:path="/3D/Objects/extra.model" objectid="5" transform="1 0 0 0 1 0 0 0 1 200 40 0"/>\n </build>',
+        ),
+    );
+    zip.remove("Metadata/model_settings.config");
+    const { issues, copy } = await fixed(await zip.generateAsync({ type: "uint8array" }));
+    expect(issues.map((issue) => issue.problem)).toEqual(["overlapping-objects"]);
+    const out = await JSZip.loadAsync(copy!);
+    const root = await out.file("3D/3dmodel.model")!.async("string");
+    expect([...root.matchAll(/<item objectid="(\d+)"/g)].map((m) => m[1])).toEqual(["6", "2"]);
+    expect(root.indexOf('<object id="6"')).toBeLessThan(root.indexOf("</resources >"));
+    expect(await out.file("Metadata/model_settings.config")!.async("string")).toMatch(/<object id="6">/);
+  });
+
+  it("finds an overlap far from the origin, and keeps one just under the threshold out", async () => {
+    const farItem = (name: string, [x0, y0]: [number, number], [x1, y1]: [number, number]) => {
+      const mesh = box([x0, y0], [x1, y1], 2);
+      return {
+        name,
+        parts: [
+          {
+            mesh: {
+              positions: Float32Array.from(mesh.vertices.flat()),
+              triangles: Uint32Array.from(mesh.triangles.flat()),
+              painted: new Set(),
+              unpainted: true,
+              unreadable: false,
+            },
+            matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 1e9, 0, 0],
+          },
+        ],
+        world: { min: [1e9 + x0, y0, 0], max: [1e9 + x1, y1, 2] },
+        lift: 0,
+      } as unknown as LayoutItem;
+    };
+    expect(solidsOverlap(farItem("A", [0, 0], [8, 8]), farItem("B", [4, 0], [12, 8]))).toBe(true);
+    // A diamond 7.9 mm across and 0.0625 deep (0.246875 mm²), sunk in a block.
+    const [w, d] = [7.9, 0.0625];
+    const diamond: MeshSpec = {
+      vertices: [0, 2].flatMap((z): Vec3[] => [
+        [0, d / 2, z],
+        [w / 2, 0, z],
+        [w, d / 2, z],
+        [w / 2, d, z],
+      ]),
+      // prettier-ignore
+      triangles: [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]],
+    };
+    const bytes = await bambuProject({
+      objects: [
+        { name: "Block", mesh: box([-10, -10], [10, 10], 2) },
+        { name: "Diamond", mesh: diamond },
+      ],
+      items: [
+        { object: 0, at: [100, 100] },
+        { object: 1, at: [96, 100] },
+      ],
+    });
+    expect((await fixed(bytes)).issues).toEqual([]);
+  });
+
+  it("places a tower in a gap that only a corner rounded into it fits", () => {
+    const flat = towerSettings({
+      layer_height: "0.2",
+      prime_tower_rib_wall: "0",
+      prime_tower_brim_width: "0",
+      prime_tower_width: "35.8",
+      filament_prime_volume: ["10"],
+    });
+    const bed = { minX: 0, minY: 0, maxX: 40, maxY: 10 };
+    const areas = [
+      { minX: 0, minY: 0, maxX: 1.0004, maxY: 10 },
+      { minX: 36.8016, minY: 0, maxX: 40, maxY: 10 },
+    ];
+    const plate = {
+      footprint: plateFootprint({ items: [], origin: [0, 0] }, bed, areas),
+      exclude: areas,
+      filaments: 2,
+      height: 2,
+    };
+    expect(placeTower(plate, bed, flat)).toEqual({ spot: [1.001, expect.any(Number)], clear: true });
   });
 
   describe("in a worker", () => {

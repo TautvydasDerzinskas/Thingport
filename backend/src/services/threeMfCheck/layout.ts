@@ -175,7 +175,8 @@ function readMesh(body: string, paints: Map<string, number[] | null>): Mesh {
     triangles: Uint32Array.from(triangles),
     painted,
     unpainted,
-    unreadable: badFace || !positions.every(Number.isFinite),
+    // A mesh with no faces, or a face it can't read, prints nothing the check can trust.
+    unreadable: badFace || !triangles.length || !positions.every(Number.isFinite),
   };
 }
 
@@ -210,6 +211,13 @@ function readObjects(file: string, paints: Map<string, number[] | null>): Map<st
 export const itemKey = (path: string | null, objectId: string) => (path ? `${path}#${objectId}` : objectId);
 
 const printableOf = (value: string | null) => value === null || (Number.parseInt(value.trim(), 10) || 0) !== 0;
+
+/** Whether a transform is left out (the identity) or written as twelve numbers: a 3MF's own, anything else not. */
+function transformValid(value: string | null): boolean {
+  if (value === null) return true;
+  const numbers = value.trim().split(/[\s,]+/);
+  return numbers.length === 12 && numbers.every((n) => n !== "" && !Number.isNaN(Number(n)));
+}
 
 /** The text with its comments blanked to spaces, so what an XML reader skips is skipped and every offset still holds. */
 export function withoutComments(xml: string): string {
@@ -326,6 +334,8 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
     let whole = true;
     for (const c of object.components) {
       const child = c.path ? pathKey(normalizePath(c.path)) : key;
+      // One written but not twelve numbers isn't the identity it would be read as: the part can't be placed.
+      if (!transformValid(c.transform)) whole = false;
       const placed = composeTransform(matrixString(matrix), c.transform);
       whole = (await leaves(child, c.objectid, placed, depth + 1, out)) && whole;
     }
@@ -348,9 +358,11 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
     if (!item.printable) continue;
     const found: { id: string; placed: PlacedMesh; depth: number }[] = [];
     const start = item.path ? pathKey(normalizePath(item.path)) : rootKey;
-    const whole = await leaves(start, item.objectId, parseTransform(item.transform), 0, found);
+    const whole =
+      (await leaves(start, item.objectId, parseTransform(item.transform), 0, found)) && transformValid(item.transform);
     // model_settings.config describes the main model's objects.
-    const object = item.path ? undefined : pkg.modelSettings[item.objectId];
+    // Bambu Studio finds an object's settings by its id alone, another model part's object too.
+    const object = pkg.modelSettings[item.objectId];
     const listed = object?.parts ?? [];
     const parts: PlacedMesh[] = [];
     const filaments = new Set<number>();

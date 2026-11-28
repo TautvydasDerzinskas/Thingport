@@ -257,20 +257,23 @@ export async function runThreeMfCheck(
   }
 
   const layout = await readLayout(pkg, target.recipe.bed);
+  // Objects whose meshes can't be placed are left out of every check, so they're said, and leave the copy to the slicer.
+  const named = [...new Set(layout.unreadable.map(({ plate: p }) => p))].map((plate): ThreeMfIssue => ({
+    check: "project",
+    problem: "unreadable",
+    plate: plate + 1,
+    objects: layout.unreadable.filter(({ plate: p }) => p === plate).map(({ name }) => name),
+    fix: null,
+  }));
   if (!layout.plates.some((plate) => plate.items.length)) {
     issues.length = 0;
-    issues.push({ check: "project", problem: "unreadable", plate: null, fix: null });
+    // Which objects, where it can say; the file as a whole where nothing in it was read.
+    issues.push(
+      ...(named.length ? named : [{ check: "project", problem: "unreadable", plate: null, fix: null } as const]),
+    );
     return done(null);
   }
-  // Objects whose meshes can't be placed are left out of every check, so they're said, and leave the copy to the slicer.
-  for (const plate of new Set(layout.unreadable.map(({ plate: p }) => p)))
-    issues.push({
-      check: "project",
-      problem: "unreadable",
-      plate: plate + 1,
-      objects: layout.unreadable.filter(({ plate: p }) => p === plate).map(({ name }) => name),
-      fix: null,
-    });
+  issues.push(...named);
   // Its comments blanked, as an XML reader skips them: a commented-out item or object is neither checked nor merged.
   const rootXml = withoutComments(await pkg.root.entry.async("string"));
   const sideFiles: Record<string, string> = {};
@@ -394,8 +397,8 @@ export async function runThreeMfCheck(
       merges,
     );
     zip.file(pkg.root.relativePath, merged.rootXml);
-    if (modelSettings && merged.modelSettingsXml !== null)
-      zip.file(modelSettings.relativePath, merged.modelSettingsXml);
+    if (merged.modelSettingsXml !== null)
+      zip.file(modelSettings?.relativePath ?? "Metadata/model_settings.config", merged.modelSettingsXml);
     for (const [name, text] of Object.entries(merged.sideFiles)) zip.file(name, text);
     changed = true;
   }

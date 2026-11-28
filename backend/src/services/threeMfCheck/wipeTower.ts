@@ -232,7 +232,9 @@ function edgeSteps(
   for (const area of areas) {
     if (out.size >= MAX_STEPS) break;
     const [min, max] = axis ? [area.minY, area.maxY] : [area.minX, area.maxX];
-    for (const at of [max - near, min - far]) add(at);
+    // Rounded into the gap: a corner at an area's far edge up, one whose far side meets an area's near edge down.
+    for (const at of [Math.ceil((max - near) * 1000 - 1e-6) / 1000, Math.floor((min - far) * 1000 + 1e-6) / 1000])
+      if (at >= from && at <= to) out.add(at);
   }
   for (let k = 0; k <= cells && out.size < MAX_STEPS; k++) {
     const edge = origin + k * f.cell;
