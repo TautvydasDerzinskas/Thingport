@@ -9,7 +9,6 @@ import { removeModel } from "../../src/modelFiles/removeModel";
 import { deleteAllPrintsForUser } from "../../src/services/adminService";
 import { discardPrintOrThrow } from "../../src/services/printCreation";
 import { deletePrint } from "../../src/services/printEditService";
-import { saveFileFromTemp } from "../../src/services/printFileService";
 import { deleteUser } from "../../src/services/userAdminService";
 import { checkLibraryInvariants, faults, pauseAt, useStorageKit, type KitModel, type KitUser } from "../harness";
 
@@ -95,14 +94,21 @@ describe("removing a model", () => {
     const gate = pauseAt("fileState:delete.look");
     const removing = kit.start(() => removeModel(model.print.id));
     await gate.reachedBy(removing);
-    // A file comes while the delete is between its first look and the model's lock.
-    const temp = path.join(kit.tempStorage(), `upload-${kit.nonce()}`);
-    fs.writeFileSync(temp, "notes");
-    await saveFileFromTemp(owner.id, model.print.id, temp, "notes.txt", null, { role: "SUPPORTING" });
-    const added = await prisma.printFile.findFirstOrThrow({
-      where: { printId: model.print.id, filename: "notes.txt" },
+    // A file's row comes while the delete is between its first look and the model's lock: its file was placed before
+    // the delete took the storage lock, which an upload holds only while it places the file.
+    const storagePath = path.join(path.dirname(model.plates[0].storagePath), `notes-${kit.nonce()}.txt`);
+    fs.writeFileSync(at(storagePath), "notes");
+    await prisma.printFile.create({
+      data: {
+        printId: model.print.id,
+        role: "SUPPORTING",
+        filename: "notes.txt",
+        mime: "text/plain",
+        storagePath,
+        size: 5,
+      },
     });
-    faults.at("fileState:delete.look", 1, "EIO", { path: at(added.storagePath) });
+    faults.at("fileState:delete.look", 1, "EIO", { path: at(storagePath) });
     gate.release();
 
     await expect(removing).rejects.toMatchObject({ code: "EIO" });
@@ -153,9 +159,10 @@ describe("removing a model", () => {
     const gate = pauseAt("fileState:delete.look");
     const all = kit.start(() => deleteAllPrintsForUser(owner.id));
     await gate.reachedBy(all);
-    // Both go another way while the first is being looked at.
-    for (const model of models) await removeModel(model.print.id).catch(() => undefined);
+    // Both go another way: queued behind the delete looking at the first, they're done before it reaches the second.
+    const others = models.map((model) => removeModel(model.print.id).catch(() => undefined));
     gate.release();
+    await Promise.all(others);
 
     expect(await all).toBe(2);
     expect(await prisma.print.count({ where: { userId: owner.id } })).toBe(0);

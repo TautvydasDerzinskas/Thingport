@@ -12,8 +12,9 @@ import {
   pruneEmptyStorageDirs,
   removeAssetHome,
   removePlatePictures,
-  settleMove,
+  settleMoveLocked,
 } from "../services/printService";
+import { withStorageLock } from "../utils/storageLock";
 import { fileState, removeFile } from "./storageFs";
 
 // One way a model goes, for the owner's delete, an admin's, the discard of a model that couldn't be made, and an
@@ -35,21 +36,20 @@ function filesOf(rows: { plates: Plate[]; files: PrintFile[] }): string[] {
   return [...plates, ...files];
 }
 
-/** Removes the model and everything of it, or nothing when a look at one of its files fails first. Null when it was
- *  gone already. A file that can't be removed once the rows are gone is logged and left. */
-export async function removeModel(printId: string): Promise<RemovedModel | null> {
+/** The model's rows, taken down together under the caller's storage lock once its files' unread moves are settled and
+ *  its files looked at: a settlement or look that fails, or a failed commit, leaves the model whole. Null when it was
+ *  gone already. */
+async function removeRows(printId: string) {
   const known = await prisma.print.findUnique({ where: { id: printId }, include: { plates: true, files: true } });
   if (!known) return null;
-  // A move whose outcome went unread is settled first, so the rows name where the files are. One that can't be settled
-  // throws, and the model stays to be deleted again.
-  for (const plate of known.plates) await settleMove(`plate:${plate.id}`);
-  for (const file of known.files) await settleMove(`file:${file.id}`);
+  // So the rows name where the files are.
+  for (const plate of known.plates) await settleMoveLocked(`plate:${plate.id}`);
+  for (const file of known.files) await settleMoveLocked(`file:${file.id}`);
   // Looked at first: a disk that can't answer stops the delete before anything goes.
   const looked = new Set(filesOf(known));
   for (const abs of looked) await fileState(abs, "delete.look");
-  // The rows read again under the model's lock, so one added since is taken too, and taken down together: a failure
-  // leaves the model whole.
-  const gone = await prisma.$transaction(
+  // The rows read again under the model's lock, so one added since is taken too.
+  return prisma.$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Print" WHERE id = ${printId} FOR UPDATE`;
       const rows = await tx.print.findUnique({
@@ -72,6 +72,14 @@ export async function removeModel(printId: string): Promise<RemovedModel | null>
     },
     { timeout: 30_000 },
   );
+}
+
+/** Removes the model and everything of it, or nothing when a look at one of its files fails first. Null when it was
+ *  gone already. A file that can't be removed once the rows are gone is logged and left. */
+export async function removeModel(printId: string): Promise<RemovedModel | null> {
+  // Under the storage lock until the rows are gone: a move under way finishes first, so one whose outcome went unread
+  // is settled before the rows are read, and none starts on these files meanwhile.
+  const gone = await withStorageLock(() => removeRows(printId), printId);
   if (!gone) return null;
 
   const home = gone.assetsPath;

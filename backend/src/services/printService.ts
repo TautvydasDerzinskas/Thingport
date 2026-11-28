@@ -263,13 +263,13 @@ export async function pruneEmptyStorageDirs(start: string): Promise<void> {
 
 type Committed = () => Promise<boolean | undefined>;
 
+/** A file by size and modified time, which a rename keeps. */
+type FileIdentity = { size: number; mtimeNs: string };
+
 /** Moves whose save failed with its outcome unread, by the record moved (`key`): the file is at `to`, and the record
- *  names `from` or `to`. `placed` is the file the move put there, by size and modified time (a rename keeps both),
- *  when a look could tell. In-process, as every move is. */
-const unsettledMoves = new Map<
-  string,
-  { from: string; to: string; committed: Committed; placed?: { size: number; mtimeNs: string } }
->();
+ *  names `from` or `to`. `placed` is the file the move put there, as the look before its rename found it. In-process,
+ *  as every move is. */
+const unsettledMoves = new Map<string, { from: string; to: string; committed: Committed; placed: FileIdentity }>();
 
 /** Whether a record other than `own` has an unsettled move to `abs`: its file may come back there, or be there unseen,
  *  so the place is no other record's until that move settles. */
@@ -290,7 +290,7 @@ export async function settleMove(key: string): Promise<void> {
 /** Under the storage lock: the file the move put there goes back if the record still names the old place. A look or a
  *  record that can't be read throws, and so does an old place something else holds now, with the move left to
  *  settle. */
-async function settleMoveLocked(key: string): Promise<void> {
+export async function settleMoveLocked(key: string): Promise<void> {
   const unsettled = unsettledMoves.get(key);
   if (!unsettled) return;
   const outcome = await unsettled.committed();
@@ -303,8 +303,7 @@ async function settleMoveLocked(key: string): Promise<void> {
     // holding that place now stays.
     const there = await fileState(unsettled.to, "move.settle");
     const { placed } = unsettled;
-    const another =
-      there.state === "file" && placed && (there.size !== placed.size || there.mtimeNs !== placed.mtimeNs);
+    const another = there.state === "file" && (there.size !== placed.size || there.mtimeNs !== placed.mtimeNs);
     if (another) console.warn(`${key}'s unsettled move left nothing to bring back: ${unsettled.to} holds another file`);
     else if (there.state === "file") {
       if ((await fileState(unsettled.from, "move.settle")).state !== "missing") {
@@ -349,9 +348,7 @@ async function moveStored(
     if (now === path.resolve(newPath)) return true;
     return listedFrom !== undefined && now === path.resolve(listedFrom) ? false : undefined;
   };
-  const unread = async (from: string, to: string) => {
-    const there = await fileState(to, "move.settle").catch(() => undefined);
-    const placed = there?.state === "file" ? { size: there.size, mtimeNs: there.mtimeNs } : undefined;
+  const unread = (from: string, to: string, placed: FileIdentity) => {
     unsettledMoves.set(key, { from, to, committed, placed });
   };
   return (await moveAllStored(listMove, save, committed, unread)) > 0;
@@ -364,15 +361,20 @@ async function moveAllStored(
   listMoves: () => Promise<[string, string][]>,
   save: () => Promise<unknown>,
   committed?: Committed,
-  unread?: (from: string, to: string) => Promise<void>,
+  unread?: (from: string, to: string, placed: FileIdentity) => void,
 ): Promise<number> {
   // Under the storage lock, so the file reuse backfill never swaps one of these files for a clone in the middle of it.
   return withStorageLock(async () => {
     // Every one looked at before any is renamed: a look that fails stops them all, rather than leave that file behind
     // while its record is saved where it never went. Only a file moves, never a folder in its place.
     const present: [string, string][] = [];
+    // What each one is before its rename, which the file keeps: a move whose outcome goes unread knows it by this.
+    const identities = new Map<string, FileIdentity>();
     for (const move of await listMoves()) {
-      if ((await fileState(move[0], "move.source")).state === "file") present.push(move);
+      const source = await fileState(move[0], "move.source");
+      if (source.state !== "file") continue;
+      present.push(move);
+      identities.set(move[0], { size: source.size, mtimeNs: source.mtimeNs });
     }
     const done: [string, string][] = [];
     try {
@@ -391,7 +393,7 @@ async function moveAllStored(
         return present.length;
       }
       if (outcome === undefined) {
-        for (const [oldPath, newPath] of done) await unread?.(oldPath, newPath);
+        for (const [oldPath, newPath] of done) unread?.(oldPath, newPath, identities.get(oldPath)!);
         throw err;
       }
       // Put them back, so the stored path still finds them.

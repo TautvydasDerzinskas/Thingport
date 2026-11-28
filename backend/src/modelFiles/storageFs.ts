@@ -36,7 +36,7 @@ export const STORAGE_SITES = [
 export type StorageSite = (typeof STORAGE_SITES)[number];
 
 /** Locks that serialise storage work, each with a checkpoint a caller reaches as it queues for the lock. */
-export const LOCK_SITES = ["plate.rename"] as const;
+export const LOCK_SITES = ["plate.rename", "storage"] as const;
 export type LockSite = (typeof LOCK_SITES)[number];
 
 /** The checkpoints the door reaches: before each look, before each open, once a file is open, and before each removal;

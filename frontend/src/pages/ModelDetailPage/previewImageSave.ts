@@ -126,10 +126,8 @@ export async function savePreviewUploads(
   };
 
   const hasReceipts = await reconcile();
-  if (!hasReceipts) {
-    if (latest.items.some(isPendingPreviewImage)) throw new PreviewUploadError("pending");
-    if (latest.items.some((image) => image.kind === "unconfirmed")) return latest;
-  }
+  // An older server's unconfirmed rows aren't sent again: only the rows it never stored are.
+  if (!hasReceipts && latest.items.some(isPendingPreviewImage)) throw new PreviewUploadError("pending");
 
   const beforeUpload = latest;
   // Only uploads sent to the keyed endpoint carry pending IDs. A rollback must never send them through legacy.

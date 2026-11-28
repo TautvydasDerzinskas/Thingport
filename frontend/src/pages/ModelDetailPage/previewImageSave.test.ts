@@ -199,6 +199,13 @@ describe("savePreviewUploads", () => {
 
     await expect(save()).rejects.toBe(refused);
     expect(progress().items.map((image) => image.kind)).toEqual([...Array<string>(20).fill("unconfirmed"), "new"]);
+
+    // The next Update sends the one it never stored, and not the others again.
+    api.addPreviewImages.mockResolvedValueOnce({ print: printWithImages() });
+    await save();
+    const [, resentFiles, resentIds] = api.addPreviewImages.mock.calls[1];
+    expect(resentFiles.map((file) => file.name)).toEqual(["p20.png"]);
+    expect(resentIds).toBeUndefined();
   });
 
   it("keeps the key of a picture whose earlier try is still unknown when a later batch is refused", async () => {

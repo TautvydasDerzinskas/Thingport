@@ -201,6 +201,8 @@ describe("a name cut without Intl.Segmenter", () => {
     "\u1038",
     "\u0600",
     "\u06DD",
+    "\u200B",
+    "\u00AD",
     "ٌ",
     "ద",
     "్",
@@ -218,9 +220,12 @@ describe("a name cut without Intl.Segmenter", () => {
     expect((await withoutSegmenter())(name)).toBe(normalizeFileName(name));
   });
 
-  it("keeps a sign that goes before a character with it", async () => {
-    const name = "界".repeat(75) + "aa.gcode\u0600界.3mf";
-    expect((await withoutSegmenter())(name)).toBe(normalizeFileName(name));
+  it("keeps a sign that goes before a character with it, but not before a control, which stands alone", async () => {
+    const fallback = await withoutSegmenter();
+    const names = ["aa.gcode\u0600界.3mf", "aa.gcode\u0600\u200Bx.3mf", "aa.gcode\u200B\u0301x.3mf"];
+    for (const name of names.map((tail) => "界".repeat(75) + tail)) {
+      expect(fallback(name)).toBe(normalizeFileName(name));
+    }
   });
 
   it("keeps leading Hangul consonants together, which NFC leaves apart", async () => {

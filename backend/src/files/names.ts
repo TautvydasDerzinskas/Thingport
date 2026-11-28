@@ -55,6 +55,9 @@ function fallbackClusters(text: string): Iterable<string> {
     const extend = String.raw`(?:[\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D\u0E33\u0EB3]|(?!${apart})\p{Mc})`;
     // Characters that attach to the one after them, as Arabic number signs do, unless it's a control.
     const prepend = String.raw`[\u0600-\u0605\u06DD\u070F\u0890\u0891\u08E2\u0D4E\u{110BD}\u{110CD}\u{111C2}\u{111C3}\u{1193F}\u{11941}\u{11A3A}\u{11A84}-\u{11A89}\u{11D46}\u{11F02}]`;
+    // Unicode's grapheme controls: control, format and separator characters but for the joiners, marks and signs above,
+    // and unassigned ones that are ignorable. Each stands alone.
+    const control = String.raw`(?:(?![\u200C\u200D\p{Grapheme_Extend}]|${prepend})[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|(?=\p{Default_Ignorable_Code_Point})\p{Cn})`;
     // A virama between two consonants of these six scripts joins them into one conjunct (Unicode's InCB).
     const consonant = String.raw`[\u0915-\u0939\u0958-\u095F\u0978-\u097F\u0995-\u09A8\u09AA-\u09B0\u09B2\u09B6-\u09B9\u09DC\u09DD\u09DF\u09F0\u09F1\u0A95-\u0AA8\u0AAA-\u0AB0\u0AB2\u0AB3\u0AB5-\u0AB9\u0AF9\u0B15-\u0B28\u0B2A-\u0B30\u0B32\u0B33\u0B35-\u0B39\u0B5C\u0B5D\u0B5F\u0B71\u0C15-\u0C28\u0C2A-\u0C39\u0C58-\u0C5A\u0D15-\u0D3A]`;
     const virama = String.raw`[\u094D\u09CD\u0ACD\u0B4D\u0C4D\u0D4D]`;
@@ -73,7 +76,7 @@ function fallbackClusters(text: string): Iterable<string> {
     const lv = `[${Array.from({ length: 399 }, (_, at) => String.fromCharCode(0xac00 + at * 28)).join("")}]`;
     const hangul = String.raw`${lead}*(?:${vowel}+|${lv}${vowel}*|[\uAC00-\uD7A3])${trail}*|${lead}+|${trail}+`;
     const cluster = new RegExp(
-      String.raw`\r\n|(?:${prepend}+(?![\p{Cc}\p{Zl}\p{Zp}]))?(?:${emoji}|\p{Regional_Indicator}{2}|${conjunct}|${hangul}|[^])${extend}*`,
+      String.raw`\r\n|${control}|(?:${prepend}+(?!${control}))?(?:${emoji}|\p{Regional_Indicator}{2}|${conjunct}|${hangul}|[^])${extend}*`,
       "gu",
     );
     return text.match(cluster) ?? [];

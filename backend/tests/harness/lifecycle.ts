@@ -14,6 +14,7 @@ export class HarnessAborted extends Error {}
 type Fault = { call: string; nth: number; code: ErrnoCode; path?: string; seen: number; fired: boolean };
 type Pause = {
   name: string;
+  path?: string;
   nth: number;
   seen: number;
   reached: boolean;
@@ -70,7 +71,7 @@ function hook(name: string, detail: { path?: string }): Promise<void> | void {
   // As with faults, every pause for this call counts it before one parks.
   let parkAt: Pause | undefined;
   for (const pause of pauses) {
-    if (pause.reached || pause.name !== name) continue;
+    if (pause.reached || pause.name !== name || (pause.path !== undefined && pause.path !== detail.path)) continue;
     pause.seen += 1;
     if (pause.seen === pause.nth) parkAt ??= pause;
   }
@@ -101,8 +102,8 @@ export type Gate = {
   release(): void;
 };
 
-/** The `nth` call to reach `name` waits there until released. */
-export function pauseAt(name: DoorCheckpoint, nth = 1): Gate {
+/** The `nth` call to reach `name` waits there until released. With `path`, only calls for that file count. */
+export function pauseAt(name: DoorCheckpoint, nth = 1, where?: { path: string }): Gate {
   known(name);
   let release!: () => void;
   let abort!: (err: Error) => void;
@@ -114,7 +115,18 @@ export function pauseAt(name: DoorCheckpoint, nth = 1): Gate {
   const hit = new Promise<void>((resolve) => {
     onReached = resolve;
   });
-  const pause: Pause = { name, nth, seen: 0, reached: false, parked: false, wait, release, abort, onReached };
+  const pause: Pause = {
+    name,
+    path: where?.path,
+    nth,
+    seen: 0,
+    reached: false,
+    parked: false,
+    wait,
+    release,
+    abort,
+    onReached,
+  };
   pauses.push(pause);
   return {
     reachedBy: (op) =>

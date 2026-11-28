@@ -1172,31 +1172,33 @@ describe("plate add/remove/reorder/rename", () => {
     const placedAt = path.join(path.dirname(original), "placed-x.stl");
     const rolledBack = disputeTransactions({ caller: "createPlateAtPosition", outcome: "rolled back" });
     const look = pauseAt("fileState:plate.placed", 2);
-    const upload = track(
-      Promise.resolve(
-        auth(request(app).post(`/api/print/${modelId}/plates`)).attach(
-          "files",
-          Buffer.from("solid placed endsolid"),
-          "placed-x.stl",
+    let replaced = false;
+    try {
+      const upload = track(
+        Promise.resolve(
+          auth(request(app).post(`/api/print/${modelId}/plates`)).attach(
+            "files",
+            Buffer.from("solid placed endsolid"),
+            "placed-x.stl",
+          ),
         ),
-      ),
-    );
-    try {
-      await look.reachedBy(upload);
-      // Meanwhile the path went to another file.
-      fs.rmSync(placedAt);
-      fs.writeFileSync(placedAt, "solid another file endsolid");
-    } finally {
-      look.release();
-    }
-    try {
+      );
+      try {
+        await look.reachedBy(upload);
+        // Meanwhile the path went to another file.
+        fs.rmSync(placedAt);
+        fs.writeFileSync(placedAt, "solid another file endsolid");
+        replaced = true;
+      } finally {
+        look.release();
+      }
       expect((await upload).status).toBe(500);
       expect(rolledBack.unconsumed()).toEqual([]);
+      expect(fs.readFileSync(placedAt, "utf8")).toBe("solid another file endsolid");
     } finally {
       rolledBack.mockRestore();
+      if (replaced) fs.rmSync(placedAt, { force: true });
     }
-    expect(fs.readFileSync(placedAt, "utf8")).toBe("solid another file endsolid");
-    fs.rmSync(placedAt);
   });
 
   it("takes back a plate's file when the look at what it placed fails", async () => {
@@ -1211,6 +1213,85 @@ describe("plate add/remove/reorder/rename", () => {
     expect(res.status).not.toBe(200);
     expect(fs.existsSync(placedAt)).toBe(false);
     expect(await prisma.plate.count({ where: { printId: modelId } })).toBe(2);
+  });
+
+  it("waits for a move under way before deleting its model, and settles what that move left", async () => {
+    const { modelId, a, original } = await twoPlateModel("racing");
+    const movedTo = path.join(path.dirname(original), "racing-c.stl");
+    const update = prisma.plate.update;
+    const findUnique = prisma.plate.findUnique;
+    let failed = false;
+    let readFailed = false;
+    let reading = () => {};
+    const atRead = new Promise<void>((resolve) => (reading = resolve));
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    const saving = vi.spyOn(prisma.plate, "update").mockImplementation((async (args: {
+      data: { storagePath?: unknown };
+    }) => {
+      if (!failed && typeof args.data.storagePath === "string" && args.data.storagePath.endsWith("racing-c.stl")) {
+        failed = true;
+        throw new Error("The database went away");
+      }
+      return Reflect.apply(update, prisma.plate, [args]);
+    }) as never);
+    // The read that would tell where the file is waits, then fails: the move's outcome isn't recorded until then.
+    const read = vi.spyOn(prisma.plate, "findUnique").mockImplementation((async (args: unknown) => {
+      if (failed && !readFailed) {
+        readFailed = true;
+        reading();
+        await gate;
+        throw new Error("The database went away");
+      }
+      return Reflect.apply(findUnique, prisma.plate, [args]);
+    }) as never);
+    try {
+      const rename = track(
+        Promise.resolve(
+          auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
+            renames: [{ plate_id: a.id, filename: "racing-c.stl" }],
+          }),
+        ),
+      );
+      await Promise.race([
+        atRead,
+        rename.then(() => {
+          throw new Error("The rename ended before its move read its row");
+        }),
+      ]);
+      const queued = pauseAt("lock:storage", 1, { path: modelId });
+      const removal = track(Promise.resolve(auth(request(app).delete(`/api/print/${modelId}`))));
+      await queued.reachedBy(removal);
+      queued.release();
+      open();
+      expect((await rename).status).not.toBe(200);
+      expect((await removal).status).toBe(200);
+    } finally {
+      open();
+      saving.mockRestore();
+      read.mockRestore();
+    }
+    expect([fs.existsSync(original), fs.existsSync(movedTo)]).toEqual([false, false]);
+  });
+
+  it("tells the file an unread move put in its place by the look before its rename", async () => {
+    const { modelId, a, original } = await twoPlateModel("known");
+    const movedTo = path.join(path.dirname(original), "known-c.stl");
+    // A look after the failed save would fail: what the move put there is known from the look before it.
+    faults.at("fileState:move.settle", 1, "EIO");
+    await leaveUnreadMove(modelId, a.id, "known-c.stl");
+    fs.rmSync(movedTo);
+    fs.writeFileSync(movedTo, "solid someone else's endsolid");
+    try {
+      // The settlement's own look fails first and it stops; the next leaves the other file where it is.
+      const remove = () => auth(request(app).delete(`/api/print/${modelId}/plates/${a.id}`));
+      expect((await remove()).status).not.toBe(200);
+      expect((await remove()).status).toBe(200);
+      expect(fs.readFileSync(movedTo, "utf8")).toBe("solid someone else's endsolid");
+      expect(fs.existsSync(original)).toBe(false);
+    } finally {
+      fs.rmSync(movedTo, { force: true });
+    }
   });
 
   it("keeps an unread move waiting while something else holds the place its file came from", async () => {

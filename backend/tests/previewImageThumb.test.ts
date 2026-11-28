@@ -327,14 +327,25 @@ describe("recoverable preview uploads", () => {
     const gate = new Promise<void>((resolve) => (open = resolve));
     let rolledBack = () => {};
     const ended = new Promise<void>((resolve) => (rolledBack = resolve));
+    // What the second render's first look found.
+    let sawThumb = (_found: unknown) => {};
+    const looked = new Promise<unknown>((resolve) => (sawThumb = resolve));
+    let watched = false;
     const transaction = PrismaClient.prototype.$transaction;
     let held = false;
     const holding = vi.spyOn(PrismaClient.prototype, "$transaction").mockImplementation(function (
       this: PrismaClient,
       ...args: unknown[]
     ) {
-      if (held || !(new Error().stack ?? "").includes("saveGeneratedPlateThumbnail")) {
+      if (!(new Error().stack ?? "").includes("saveGeneratedPlateThumbnail"))
         return Reflect.apply(transaction, this, args);
+      if (held) {
+        const looking = Reflect.apply(transaction, this, args) as Promise<unknown>;
+        if (!watched) {
+          watched = true;
+          void looking.then(sawThumb, sawThumb);
+        }
+        return looking;
       }
       held = true;
       const [callback, options] = args as [(tx: unknown) => Promise<unknown>, unknown];
@@ -363,7 +374,13 @@ describe("recoverable preview uploads", () => {
       ]);
       // The second render finds the first's file while that save's outcome is unheard: it waits rather than skip.
       const second = track(saveGeneratedPlateThumbnail(print.id, plate.id, await png(200)));
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      const found = await Promise.race([
+        looked,
+        second.then(() => {
+          throw new Error("The second render ended before it looked at the thumbnail");
+        }),
+      ]);
+      expect(found).toEqual({ over: expect.any(Promise) });
       open();
       expect(await first).toMatchObject({ message: "rolled back" });
       expect(await second).toBe("saved");
