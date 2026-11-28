@@ -29,6 +29,7 @@ import { recordActivity } from "../services/activityService";
 import { notifyUpload, type UploadOrigin } from "../services/modelNotifications";
 import { fillSourceGaps } from "../services/fillGapsService";
 import { linkPrintToSource } from "../services/modelLinkService";
+import { addSiteLink, removeSiteLink } from "../services/siteLinkService";
 import { deletePrint, setPrintTags, updatePrintMeta } from "../services/printEditService";
 import { adapt3mfStatus, adapted3mfFor, isAdaptable3mf } from "../services/adapted3mfCache";
 import { ensurePlateFormat, fillPlateFormats } from "../services/threeMfFormat";
@@ -935,6 +936,26 @@ router.post(
   asyncHandler(async (req, res) => {
     const body = parseBody(linkSourceSchema, req.body);
     await linkPrintToSource(req.userId!, req.params.id, body.url);
+    res.json({ print: await printOutById(req.userId!, req.params.id) });
+  }),
+);
+
+// Its pages on other sites (services/siteLinkService.ts).
+const siteLinkSchema = z.object({ url: z.string().max(2048) });
+
+router.post(
+  "/print/:id/site-links",
+  asyncHandler(async (req, res) => {
+    const body = parseBody(siteLinkSchema, req.body);
+    await addSiteLink(req.userId!, req.params.id, body.url);
+    res.json({ print: await printOutById(req.userId!, req.params.id) });
+  }),
+);
+
+router.delete(
+  "/print/:id/site-links/:linkId",
+  asyncHandler(async (req, res) => {
+    await removeSiteLink(req.userId!, req.params.id, req.params.linkId);
     res.json({ print: await printOutById(req.userId!, req.params.id) });
   }),
 );

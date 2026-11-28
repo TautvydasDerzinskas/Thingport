@@ -247,6 +247,16 @@ export async function mergeModels(
 
         await tx.descriptionImage.updateMany({ where: { printId: { in: otherIds } }, data: { printId: primary.id } });
 
+        // Their pages on other sites are the merged model's, where it doesn't have them already.
+        const siteLinks = await tx.printSiteLink.findMany({
+          where: { printId: { in: otherIds } },
+          orderBy: { createdAt: "asc" },
+        });
+        await tx.printSiteLink.createMany({
+          data: siteLinks.map(({ id: _id, printId: _printId, ...link }) => ({ ...link, printId: primary.id })),
+          skipDuplicates: true,
+        });
+
         const memberships = await tx.collectionItem.findMany({
           where: { printId: { in: otherIds } },
           orderBy: { position: "asc" },

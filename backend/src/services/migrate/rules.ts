@@ -21,6 +21,7 @@ export const MERGE_RULES = {
   PreviewImage: { part: "people" },
   DescriptionImage: { part: "people" },
   PrintFile: { part: "people" },
+  PrintSiteLink: { part: "people" },
   Author: { part: "people" },
   AuthorLink: { part: "people" },
   Activity: { part: "people" },

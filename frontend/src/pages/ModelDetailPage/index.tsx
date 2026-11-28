@@ -21,7 +21,7 @@ import type { AuthUser } from "../../api/auth";
 import { type ResolvedTheme } from "../../constants/settingsOptions";
 import { dividerBorderColor } from "../../theme";
 import { extOf } from "../../utils/fileExtensions";
-import ProviderBadge from "../../components/ProviderBadge";
+import SiteLinkBadges, { siteLinkRevealSx } from "../../components/siteLinks/SiteLinkBadges";
 import { renderPreviewContent } from "../../components/media/renderPreviewContent";
 import { ModelSnapshot } from "../../components/media/ModelViewer/ModelSnapshot";
 import ModelRender from "../../components/media/ModelRender";
@@ -329,7 +329,7 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
             with huge intrinsic pixel dimensions could still force this column wider than its "2fr"
             share (and skew the whole two-column layout) even though the image itself is capped
             below. */}
-          <Box sx={{ minWidth: 0, position: "relative" }}>
+          <Box sx={{ minWidth: 0, position: "relative", ...siteLinkRevealSx }}>
             <Box
               sx={{
                 position: "relative",
@@ -491,10 +491,11 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
               )}
               <QualityScanOverlay key={print.id} quality={quality} outcome={outcome} />
             </Box>
-            <ProviderBadge
-              provider={print.source_provider}
-              size={40}
-              sx={{ position: "absolute", top: 12, left: 12, zIndex: 1 }}
+            <SiteLinkBadges
+              print={print}
+              canEdit={!print.owner && !print.tool_id}
+              onUpdated={updatePrint}
+              onUnauthorized={onUnauthorized}
             />
 
             {images.length > 1 && (

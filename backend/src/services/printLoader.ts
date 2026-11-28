@@ -6,6 +6,7 @@ import { aiCategoryPaths, aiSuggestionOut, aiSuggestionsShown } from "./aiCatego
 import { aiDescriptionOut } from "./aiDescriptionService";
 import { printProfilesOut, profileFillRunning } from "./printProfileService";
 import { licenseFillRunning, licensePending, licenseReadFailed } from "./licenseService";
+import { siteLinksOf } from "./siteLinkService";
 import type { Author, Category, Plate, PreviewImage, Prisma, Print, PrintFile } from "@prisma/client";
 
 export type FullPrint = {
@@ -77,6 +78,7 @@ export async function printOutById(
     license_filling: licenseFillRunning(full.print.id),
     license_failed: !licenseFillRunning(full.print.id) && licenseReadFailed(full.print.id),
     copied_from_remote: await remoteOriginOut(full.print.remoteSource),
+    site_links: await siteLinksOf(full.print.id),
   };
 }
 

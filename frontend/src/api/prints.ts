@@ -167,6 +167,26 @@ export class ZipTooLargeError extends Error {
   }
 }
 
+/** The model's page on another site: added by its owner, or by publishing the model there. */
+export type SiteLink = {
+  id: string;
+  provider: string;
+  url: string;
+  added_by: "owner" | "publish";
+  created_at: string;
+};
+
+/** Why the backend refused a link, by the code it gives: SITE_LINK_EXISTS, SITE_LINK_IS_SOURCE, SITE_LINK_LIMIT or
+ *  NOT_A_MODEL_LINK. */
+export class SiteLinkError extends Error {
+  readonly code: string | null;
+  constructor(message: string, code: string | null) {
+    super(message);
+    this.name = "SiteLinkError";
+    this.code = code;
+  }
+}
+
 export type Print = {
   id: string;
   /** Set on a model a tool brought: it can be opened, downloaded and printed, not edited or deleted. */
@@ -234,6 +254,8 @@ export type Print = {
   library_copy_id?: string | null;
   /** On a copy of a partner instance's model, from the detail fetch: where it came from. */
   copied_from_remote?: RemoteOrigin | null;
+  /** Its pages on other sites beside its source, oldest first, from the detail fetch. */
+  site_links?: SiteLink[];
   /** From the detail fetch of a model with print profiles: reading them now would find something new, and one is
    *  already waiting or running. */
   profiles_pending?: boolean;
@@ -769,6 +791,31 @@ export const printsApi = {
       throw new Error(await readErrorMessage(res, "Filling in missing details failed"));
     }
     return res.json();
+  },
+
+  /** Adds the model's page on another site; nothing is fetched from it. */
+  addSiteLink: async (id: string, url: string): Promise<Print> => {
+    const res = await fetch(`${apiBase()}/print/${id}/site-links`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ url }),
+    });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) {
+      const { message, code } = await readCodedError(res, "Adding the link failed");
+      throw new SiteLinkError(message, code);
+    }
+    return ((await res.json()) as { print: Print }).print;
+  },
+
+  removeSiteLink: async (id: string, linkId: string): Promise<Print> => {
+    const res = await fetch(`${apiBase()}/print/${id}/site-links/${linkId}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Removing the link failed"));
+    return ((await res.json()) as { print: Print }).print;
   },
 
   linkSource: async (id: string, url: string): Promise<Print> => {

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Box from "@mui/material/Box";
 import AddLinkIcon from "@mui/icons-material/AddLink";
+import LinkIcon from "@mui/icons-material/Link";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
 import AutoFixNormalIcon from "@mui/icons-material/AutoFixNormal";
@@ -30,6 +31,8 @@ import { collectionsApi } from "../../api/collections";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { useToast } from "../../components/ToastProvider";
 import LinkSourceDialog from "../../components/linkSource/LinkSourceDialog";
+import AddSiteLinkDialog from "../../components/siteLinks/AddSiteLinkDialog";
+import { SITE_LINK_LIMIT } from "../../components/siteLinks/siteLinkProblem";
 import PlateThumbnail from "../../components/media/PlateThumbnail";
 import type { MenuPick } from "../../components/menus/menuAction";
 import { importProviderInfo } from "../../constants/importProviders";
@@ -68,7 +71,7 @@ export type ModelActionsOptions = {
 
 const THUMB = 28;
 
-type DialogName = "collection" | "fillGaps" | "link";
+type DialogName = "collection" | "fillGaps" | "link" | "siteLink";
 
 /** Where a pick has no plate of its own (the prepared print file): a glyph the thumbnail's size. */
 function printGlyph() {
@@ -104,6 +107,9 @@ export function useModelActions({
   const owner = print.owner ?? null;
   const disabledProviders = useDisabledProviders();
   const canLink = offerLink && !owner && !print.source_provider && !toolOwned && !allProvidersOff(disabledProviders);
+  // Its links come with the model page's own fetch, which a model in a list doesn't have.
+  const canAddSiteLink =
+    offerLink && !owner && !toolOwned && Boolean(print.site_links) && print.site_links!.length < SITE_LINK_LIMIT;
   const confirmDialog = useConfirm();
   const showToast = useToast();
   const navigate = useNavigate();
@@ -529,6 +535,15 @@ export function useModelActions({
     },
   );
   add(
+    canAddSiteLink && {
+      key: "siteLink",
+      group: "source",
+      label: t("models:siteLinks.action"),
+      icon: <LinkIcon />,
+      onSelect: () => openDialog("siteLink"),
+    },
+  );
+  add(
     Boolean(owner) && {
       key: "moreFrom",
       group: "source",
@@ -615,6 +630,15 @@ export function useModelActions({
           print={print}
           onClose={closeDialog("link")}
           onLinked={(updated) => onUpdated?.(updated)}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
+
+      {dialogOpen("siteLink") && (
+        <AddSiteLinkDialog
+          print={print}
+          onClose={closeDialog("siteLink")}
+          onAdded={(updated) => onUpdated?.(updated)}
           onUnauthorized={onUnauthorized}
         />
       )}

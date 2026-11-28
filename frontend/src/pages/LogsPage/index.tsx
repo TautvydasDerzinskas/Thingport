@@ -60,6 +60,8 @@ const ACTION_COLORS: Record<LogAction, ActionColor> = {
   model_edited: "warning",
   model_reimported: "info",
   model_linked: "info",
+  site_link_added: "info",
+  site_link_removed: "warning",
   model_deleted: "error",
   models_merged: "warning",
   models_repaired: "warning",
@@ -252,6 +254,9 @@ export default function LogsPage({ onUnauthorized }: Props) {
       case "model_reimported":
       case "model_linked":
         return typeof d.source_url === "string" ? d.source_url : "";
+      case "site_link_added":
+      case "site_link_removed":
+        return typeof d.url === "string" ? d.url : "";
       case "models_repaired": {
         // The run's own word for what it did, rather than the action as it is stored.
         const repairActions: Record<string, string> = {
