@@ -114,10 +114,13 @@ export async function savePreviewUploads(
     }
     return true;
   };
-  const lockUnkeyedUploads = async () => {
+  // `unsent` are the rows a refusal shows were never stored: they stay new, to be removed or sent again.
+  const lockUnkeyedUploads = async (unsent: Set<string>) => {
     report({
       ...latest,
-      items: latest.items.map((image) => (image.kind === "new" ? unconfirmedImage(image) : image)),
+      items: latest.items.map((image) =>
+        image.kind === "new" && !unsent.has(image.localId) ? unconfirmedImage(image) : image,
+      ),
     });
     report({ ...latest, print: await api.get(print.id) });
   };
@@ -170,11 +173,24 @@ export async function savePreviewUploads(
       report(beforeUpload);
       throw error;
     }
+    // The refused batch and any after it stored nothing: a key this save gave them goes before the lookup, which may
+    // fail, so they can be removed and go as new next time. A key that was pending before this save stays, as its first
+    // try is still unknown.
+    const unsent = new Set(refused ? submitted.slice(storedFiles).map((image) => image.localId) : []);
+    const pendingBefore = new Set(beforeUpload.items.filter(isPendingPreviewImage).map((image) => image.localId));
+    report({
+      ...latest,
+      items: latest.items.map((image) =>
+        isPendingPreviewImage(image) && unsent.has(image.localId) && !pendingBefore.has(image.localId)
+          ? { ...image, pendingUploadId: undefined }
+          : image,
+      ),
+    });
     try {
       if (hasReceipts) {
         await reconcile();
       } else {
-        await lockUnkeyedUploads();
+        await lockUnkeyedUploads(unsent);
       }
     } catch (lookupError) {
       if (lookupError instanceof UnauthorizedError || latest.items.some((image) => image.kind === "unconfirmed")) {
@@ -182,21 +198,7 @@ export async function savePreviewUploads(
       }
       throw new PreviewUploadError("pending", lookupError);
     }
-    if (refused) {
-      // The refused batch and any after it stored nothing: a key this save gave them goes, so they can be removed and
-      // go as new next time. A key that was pending before this save stays, as its first try is still unknown.
-      const unsent = new Set(submitted.slice(storedFiles).map((image) => image.localId));
-      const pendingBefore = new Set(beforeUpload.items.filter(isPendingPreviewImage).map((image) => image.localId));
-      report({
-        ...latest,
-        items: latest.items.map((image) =>
-          isPendingPreviewImage(image) && unsent.has(image.localId) && !pendingBefore.has(image.localId)
-            ? { ...image, pendingUploadId: undefined }
-            : image,
-        ),
-      });
-      throw error;
-    }
+    if (refused) throw error;
     if (latest.items.some(isPendingPreviewImage)) throw new PreviewUploadError("pending", error);
   }
 

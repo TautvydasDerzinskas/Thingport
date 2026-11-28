@@ -10,6 +10,7 @@ import { checkpoint, checkpointSync } from "./checkpoints";
 /** Every call site, by name. */
 export const STORAGE_SITES = [
   "plate.file",
+  "plate.placed",
   "serve.plate",
   "serve.supporting",
   "serve.prepared",

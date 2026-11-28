@@ -12,6 +12,7 @@ import {
   pruneEmptyStorageDirs,
   removeAssetHome,
   removePlatePictures,
+  settleMove,
 } from "../services/printService";
 import { fileState, removeFile } from "./storageFs";
 
@@ -39,6 +40,10 @@ function filesOf(rows: { plates: Plate[]; files: PrintFile[] }): string[] {
 export async function removeModel(printId: string): Promise<RemovedModel | null> {
   const known = await prisma.print.findUnique({ where: { id: printId }, include: { plates: true, files: true } });
   if (!known) return null;
+  // A move whose outcome went unread is settled first, so the rows name where the files are. One that can't be settled
+  // throws, and the model stays to be deleted again.
+  for (const plate of known.plates) await settleMove(`plate:${plate.id}`);
+  for (const file of known.files) await settleMove(`file:${file.id}`);
   // Looked at first: a disk that can't answer stops the delete before anything goes.
   const looked = new Set(filesOf(known));
   for (const abs of looked) await fileState(abs, "delete.look");

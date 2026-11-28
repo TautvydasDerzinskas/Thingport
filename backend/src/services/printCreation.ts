@@ -13,7 +13,14 @@ import { LEGACY } from "../files/kinds";
 import { nameKey, normalizeFileName, preservesFileExtension } from "../files/names";
 import { normalizeFolder } from "../utils/fileFolder";
 import { normalizeTags } from "../utils/tagNormalization";
-import { fileState, fileStateSync, isMissingError, lockQueued, type StorageSite } from "../modelFiles/storageFs";
+import {
+  fileState,
+  fileStateSync,
+  isMissingError,
+  lockQueued,
+  type FileState,
+  type StorageSite,
+} from "../modelFiles/storageFs";
 import { inspectPreparedPrint } from "./preparedPrint";
 import {
   availableModelName,
@@ -227,6 +234,26 @@ async function plateMayName(printId: string, storagePath: string): Promise<boole
   }
 }
 
+/** Removes a file a plate's creation placed when its transaction failed. One that reached its commit may have committed
+ *  all the same, and its plate been moved on since, with another file put at the path: so under the storage lock, which
+ *  every move holds, the file goes only once a locked read finds no plate naming the path and it's still the one
+ *  `placed` describes. */
+async function takeBackPlacedPlate(
+  printId: string,
+  storagePath: string,
+  file: string,
+  placed: FileState | undefined | "rolled back",
+): Promise<void> {
+  await withStorageLock(async () => {
+    if (placed !== "rolled back") {
+      if (placed?.state !== "file" || (await plateMayName(printId, storagePath))) return;
+      const there = await fileState(file, "plate.placed");
+      if (there.state !== "file" || there.size !== placed.size || there.mtimeNs !== placed.mtimeNs) return;
+    }
+    await fs.rm(file, { force: true });
+  }).catch((error) => console.warn(`Couldn't take back the file a failed plate save placed at ${file}:`, error));
+}
+
 /** The name or position a plate was prepared with stopped being the model's next while its file was placed. */
 class PlateListChangedError extends Error {}
 
@@ -269,7 +296,13 @@ async function createPlateAtPosition(
   const mime = input.mime || guessMimeFromPath(desiredFilename) || "application/octet-stream";
 
   let record: Plate;
+  // What this attempt placed, by size and modified time, and whether its transaction reached its commit, whose outcome
+  // a failure then leaves unread.
+  const own = effectivePath && !input.sourcePath ? effectivePath : null;
+  let placedAs: FileState | undefined;
+  let reachedCommit = false;
   try {
+    if (own) placedAs = await fileState(own, "plate.placed");
     const data: Prisma.PlateUncheckedCreateInput = {
       printId: print.id,
       position,
@@ -297,14 +330,12 @@ async function createPlateAtPosition(
       }
       const plate = await tx.plate.create({ data });
       if (claim) await completePlateUpload(tx, claim, plate.id);
+      reachedCommit = true;
       return plate;
     });
   } catch (err) {
-    // e.g. a concurrent import of the same profile won; don't orphan the placed file. A commit that failed may still
-    // have committed, so the file goes only once a locked read finds no plate naming it.
-    if (effectivePath && !input.sourcePath && !(await plateMayName(print.id, storagePath))) {
-      await fs.rm(effectivePath, { force: true }).catch(() => undefined);
-    }
+    // e.g. a concurrent import of the same profile won; don't orphan the placed file.
+    if (own) await takeBackPlacedPlate(print.id, storagePath, own, reachedCommit ? placedAs : "rolled back");
     throw err;
   }
 
@@ -590,7 +621,8 @@ async function claimPlateUpload(
   { printId, clientUploadId, claimToken }: PlateUploadClaim,
   contentSha256: string,
 ): Promise<boolean> {
-  // The first claim records the bytes; a later one only takes over an attempt for the same bytes.
+  // The first claim records the bytes; a later one only takes over an attempt for the same bytes. Its lease runs from
+  // when it got the row, not from when the statement began: a wait for another's lock on the row isn't the lease's.
   const count = await prisma.$executeRaw`
     INSERT INTO "PlateUploadAttempt"
       ("id", "printId", "clientUploadId", "status", "contentSha256", "claimToken", "leaseExpiresAt")
@@ -598,7 +630,7 @@ async function claimPlateUpload(
             (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') + make_interval(secs => ${UPLOAD_LEASE_SECONDS}::int))
     ON CONFLICT ("printId", "clientUploadId") DO UPDATE
       SET "status" = 'pending', "plateId" = NULL, "claimToken" = EXCLUDED."claimToken",
-          "leaseExpiresAt" = EXCLUDED."leaseExpiresAt"
+          "leaseExpiresAt" = (clock_timestamp() AT TIME ZONE 'UTC') + make_interval(secs => ${UPLOAD_LEASE_SECONDS}::int)
       WHERE "PlateUploadAttempt"."contentSha256" = EXCLUDED."contentSha256"
         AND ("PlateUploadAttempt"."status" = 'failed'
              OR ("PlateUploadAttempt"."status" = 'pending'
@@ -718,6 +750,10 @@ export async function removePlate(print: Pick<Print, "id" | "assetsPath">, plate
 }
 
 async function removePlateUnlocked(print: Pick<Print, "id" | "assetsPath">, plateId: string): Promise<void> {
+  // Only this model's plate: another's unsettled move is that model's to settle.
+  if (!(await prisma.plate.count({ where: { id: plateId, printId: print.id } }))) {
+    throw new HttpError(404, "Plate not found");
+  }
   // Its file may be where an earlier move left it, unrecorded: put right first, or the row stays to try again.
   await settleMove(`plate:${plateId}`);
   // The removal and the renumbering commit together, so a failure leaves the plates as they were.

@@ -197,6 +197,10 @@ describe("a name cut without Intl.Segmenter", () => {
     "\u1100",
     "\u1161",
     "\u11A8",
+    "\u102B",
+    "\u1038",
+    "\u0600",
+    "\u06DD",
     "ٌ",
     "ద",
     "్",
@@ -206,6 +210,16 @@ describe("a name cut without Intl.Segmenter", () => {
 
   it("keeps a combining mark with its letter", async () => {
     const name = "界".repeat(76) + "aa.gcode\u0338x.3mf";
+    expect((await withoutSegmenter())(name)).toBe(normalizeFileName(name));
+  });
+
+  it("leaves apart the spacing marks Unicode doesn't attach", async () => {
+    const name = "界".repeat(76) + "aa.gcode\u102Bx.3mf";
+    expect((await withoutSegmenter())(name)).toBe(normalizeFileName(name));
+  });
+
+  it("keeps a sign that goes before a character with it", async () => {
+    const name = "界".repeat(75) + "aa.gcode\u0600界.3mf";
     expect((await withoutSegmenter())(name)).toBe(normalizeFileName(name));
   });
 

@@ -316,6 +316,64 @@ describe("recoverable preview uploads", () => {
     expect(await redOf(thumb)).toBeGreaterThan(180);
   });
 
+  it("waits for a render's thumbnail to settle before another render decides whose the file is", async () => {
+    const print = await uploadStl();
+    const plate = await prisma.plate.findFirstOrThrow({ where: { printId: print.id } });
+    const thumb = assetTarget(await ensureAssetHome(print.id), plateThumbFile(plate.id));
+    await fs.rm(thumb, { force: true });
+    await prisma.plate.update({ where: { id: plate.id }, data: { thumbGenerated: false } });
+    // The first render's save rolls back, and the rejection is held: until it's heard, its file isn't settled.
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    let rolledBack = () => {};
+    const ended = new Promise<void>((resolve) => (rolledBack = resolve));
+    const transaction = PrismaClient.prototype.$transaction;
+    let held = false;
+    const holding = vi.spyOn(PrismaClient.prototype, "$transaction").mockImplementation(function (
+      this: PrismaClient,
+      ...args: unknown[]
+    ) {
+      if (held || !(new Error().stack ?? "").includes("saveGeneratedPlateThumbnail")) {
+        return Reflect.apply(transaction, this, args);
+      }
+      held = true;
+      const [callback, options] = args as [(tx: unknown) => Promise<unknown>, unknown];
+      const rolling = Reflect.apply(transaction, this, [
+        async (tx: unknown) => {
+          await callback(tx);
+          throw new Error("rolled back");
+        },
+        options,
+      ]) as Promise<unknown>;
+      return rolling.catch(async (error: unknown) => {
+        rolledBack();
+        await gate;
+        throw error;
+      });
+    } as never);
+    try {
+      const first = track(
+        saveGeneratedPlateThumbnail(print.id, plate.id, await png(60)).catch((error: Error) => error),
+      );
+      await Promise.race([
+        ended,
+        first.then((result) => {
+          throw new Error(`The render ended before its rollback was held: ${String(result)}`);
+        }),
+      ]);
+      // The second render finds the first's file while that save's outcome is unheard: it waits rather than skip.
+      const second = track(saveGeneratedPlateThumbnail(print.id, plate.id, await png(200)));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      open();
+      expect(await first).toMatchObject({ message: "rolled back" });
+      expect(await second).toBe("saved");
+    } finally {
+      open();
+      holding.mockRestore();
+    }
+    expect(await redOf(thumb)).toBeGreaterThan(180);
+  });
+
   it("stores the rest of an older client's pictures when the first one's thumbnail fails", async () => {
     const print = await uploadStl();
     const failing = disputeTransactions({ caller: "takeOverPlateThumb", outcome: "rolled back" });
@@ -651,6 +709,31 @@ describe("recoverable preview uploads", () => {
     expect(await prisma.previewImage.findUnique({ where: { id: generated.id } })).toBeNull();
     expect(fsSync.existsSync(generatedFile)).toBe(false);
     expect(await prisma.previewImageUpload.findUnique({ where })).toMatchObject({ coverPending: false });
+  });
+
+  it("removes a dropped render's file on the next look when it wouldn't go after the commit", async () => {
+    const { print, generated, lookup } = await interruptedCover();
+    const generatedFile = previewImagePath(generated.id, await printAssetHome(print.id));
+    const rm = fs.rm;
+    let refused = false;
+    const removing = vi.spyOn(fs, "rm").mockImplementation((async (target: unknown, ...rest: unknown[]) => {
+      if (!refused && String(target) === generatedFile) {
+        refused = true;
+        throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+      }
+      return Reflect.apply(rm, fs, [target, ...rest]);
+    }) as never);
+    try {
+      await lookup();
+    } finally {
+      removing.mockRestore();
+    }
+    expect(refused).toBe(true);
+    expect(await prisma.previewImage.findUnique({ where: { id: generated.id } })).toBeNull();
+    expect(fsSync.existsSync(generatedFile)).toBe(true);
+
+    await lookup();
+    expect(fsSync.existsSync(generatedFile)).toBe(false);
   });
 
   it("never takes a render's rolled-back thumbnail for the owner's when recovering a cover", async () => {

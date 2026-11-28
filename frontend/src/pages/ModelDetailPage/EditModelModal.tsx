@@ -227,7 +227,8 @@ export default function EditModelModal({ print, onClose, onUnauthorized, onUpdat
   );
 
   const onAddImages = (fileList: FileList | File[] | null) => {
-    if (!fileList?.length) return;
+    // Update can't send them while an older server's upload is unconfirmed: reopening the editor shows what it saved.
+    if (!fileList?.length || hasUnconfirmedImages) return;
     const newItems: ImageItem[] = Array.from(fileList).map((file) => {
       const previewUrl = URL.createObjectURL(file);
       createdUrlsRef.current.push(previewUrl);
@@ -760,9 +761,10 @@ export default function EditModelModal({ print, onClose, onUnauthorized, onUpdat
               <Box
                 component="button"
                 type="button"
-                disabled={saving}
+                disabled={saving || hasUnconfirmedImages}
                 onClick={() => addImageInputRef.current?.click()}
                 sx={{
+                  "&:disabled": { cursor: "default", opacity: 0.5 },
                   flexShrink: 0,
                   width: 96,
                   height: 96,
@@ -787,9 +789,10 @@ export default function EditModelModal({ print, onClose, onUnauthorized, onUpdat
                   <Box
                     component="button"
                     type="button"
-                    disabled={saving}
+                    disabled={saving || hasUnconfirmedImages}
                     onClick={() => setGenerateOpen(true)}
                     sx={{
+                      "&:disabled": { cursor: "default", opacity: 0.5 },
                       flexShrink: 0,
                       width: 96,
                       height: 96,

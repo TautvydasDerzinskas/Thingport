@@ -87,14 +87,19 @@ regression or a bug in what it does, is a finding as usual.
   pulls) only reads the live one. In-process coordination is therefore enough.
 - **The storage lock.** `utils/storageLock.ts` is one process-wide promise chain, and it isn't reentrant: code holding
   it must not take it again.
-  - It guards checks followed by renames, at 19 call sites in 11 files: placing files, moving a model's files when its
+  - It guards checks followed by renames, at 20 call sites in 11 files: placing files, moving a model's files when its
     folder changes (`printService.moveAllStored`), merges, the licence file, and GLB, slicer and build-plate previews.
     A plate's or `PrintFile`'s move (`moveStored`) whose save failed with its outcome unread is settled under it
-    before that file's next move, removal or rename reads its row (`printService.settleMove`), and again as each move
-    lists its file under the lock, which catches one recorded while that move waited: the file goes back unless its
-    row names the new place, only while it's still the one the move put there (by size and modified time), and
-    waits (409) while something else holds the old place. Until then no other record is given the place it went. A picture folder's move
-    (`relocateAssets`) records nothing to settle: when saving `assetsPath` fails, the pictures go back.
+    before that file's next move, removal or rename reads its row, and before its model is deleted
+    (`printService.settleMove`), and again as each move lists its file under the lock, which catches one recorded
+    while that move waited. The file goes back while its row still names the old place, only while it's still the one
+    the move put there (by size and modified time), and waits (409) while something else holds the old place; a row
+    that names neither place logs a warning and leaves the file where it is. Until then no other record is given the
+    place it went, when a place is picked or as a move lists. A picture folder's move (`relocateAssets`) records
+    nothing to settle: when saving `assetsPath` fails, the pictures go back.
+  - A plate's file placed by a creation whose transaction failed is taken back under it
+    (`printCreation.takeBackPlacedPlate`): outright when the transaction never reached its commit, else only once a
+    locked read finds no plate naming its path and it's still the file placed, by size and modified time.
   - Some call sites also do database work inside it, such as merge's transaction and the licence sync.
   - The per-model locks are `withPrintLock` (repair, `importService.ts`), `perModel` (copies, `modelCopyService.ts`)
     and `withPlateRenameLock` (`printCreation.ts`). That last one is in-process and lasts beyond a transaction: a

@@ -81,12 +81,8 @@ async function pathTaken(relative: string, owner: PathOwner = {}): Promise<boole
   if (file) return file.id !== owner.printFileId;
   const assets = await prisma.print.findUnique({ where: { assetsPath: relative }, select: { id: true } });
   if (assets) return assets.id !== owner.assetsOf;
-  // Where another record's unsettled move went: its file may come back there, or be there unseen.
-  const abs = path.resolve(STORAGE, relative);
-  for (const [key, move] of unsettledMoves) {
-    if (path.resolve(move.to) === abs && key !== `plate:${owner.plateId}` && key !== `file:${owner.printFileId}`) {
-      return true;
-    }
+  if (movedThereUnsettled(path.join(STORAGE, relative), [`plate:${owner.plateId}`, `file:${owner.printFileId}`])) {
+    return true;
   }
   // Anything there is in the way, a folder too. A look that fails throws: nothing is saved over a file it couldn't see.
   return (await fileState(path.join(STORAGE, relative), "path.taken")).state !== "missing";
@@ -275,6 +271,15 @@ const unsettledMoves = new Map<
   { from: string; to: string; committed: Committed; placed?: { size: number; mtimeNs: string } }
 >();
 
+/** Whether a record other than `own` has an unsettled move to `abs`: its file may come back there, or be there unseen,
+ *  so the place is no other record's until that move settles. */
+function movedThereUnsettled(abs: string, own: string[]): boolean {
+  for (const [key, move] of unsettledMoves) {
+    if (!own.includes(key) && path.resolve(move.to) === path.resolve(abs)) return true;
+  }
+  return false;
+}
+
 /** Settles the record's earlier move whose outcome went unread, before a place is picked for its next one, so the
  *  place that move went is free again unless the record names it. Every move settles under the lock as it lists too
  *  (moveStored): one whose unread outcome was recorded after this look is settled there. */
@@ -329,9 +334,11 @@ async function moveStored(
     const oldPath = await stored();
     listedFrom = oldPath;
     // The place was free when it was picked, so only another move can have filled it since: renaming now would destroy
-    // that file. Asked again, this one sees the place is taken and goes elsewhere. Free is nothing there; a look that
-    // fails throws before anything is renamed.
-    if (oldPath !== newPath && (await fileState(newPath, "move.target")).state !== "missing") {
+    // that file, or take the place an unsettled one may bring its file back to. Asked again, this one sees the place is
+    // taken and goes elsewhere. Free is nothing there; a look that fails throws before anything is renamed.
+    const taken = async () =>
+      movedThereUnsettled(newPath, [key]) || (await fileState(newPath, "move.target")).state !== "missing";
+    if (oldPath !== newPath && (await taken())) {
       throw new HttpError(409, `Storage path already exists: ${path.relative(STORAGE, newPath)}`);
     }
     return [[oldPath, newPath]];

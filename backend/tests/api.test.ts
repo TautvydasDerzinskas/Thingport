@@ -1143,6 +1143,76 @@ describe("plate add/remove/reorder/rename", () => {
     expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
   });
 
+  it("puts back a file an unread move left before deleting its model", async () => {
+    const { modelId, a, original } = await twoPlateModel("wiped");
+    const movedTo = path.join(path.dirname(original), "wiped-c.stl");
+    await leaveUnreadMove(modelId, a.id, "wiped-c.stl");
+    expect([fs.existsSync(original), fs.existsSync(movedTo)]).toEqual([false, true]);
+
+    expect((await auth(request(app).delete(`/api/print/${modelId}`))).status).toBe(200);
+    expect([fs.existsSync(original), fs.existsSync(movedTo)]).toEqual([false, false]);
+    expect(await printFilePathFree(path.relative(STORAGE, movedTo), "another-file")).toBe(true);
+  });
+
+  it("leaves another model's unread move to that model when asked to remove its plate", async () => {
+    const { modelId, a, original } = await twoPlateModel("theirs");
+    const movedTo = path.join(path.dirname(original), "theirs-c.stl");
+    await leaveUnreadMove(modelId, a.id, "theirs-c.stl");
+    const other = await twoPlateModel("mine");
+
+    expect((await auth(request(app).delete(`/api/print/${other.modelId}/plates/${a.id}`))).status).toBe(404);
+    expect([fs.existsSync(original), fs.existsSync(movedTo)]).toEqual([false, true]);
+    // Its own model settles it.
+    expect((await auth(request(app).delete(`/api/print/${modelId}/plates/${a.id}`))).status).toBe(200);
+    expect(fs.existsSync(movedTo)).toBe(false);
+  });
+
+  it("keeps another file put at the path a plate's file went before its disputed commit was taken back", async () => {
+    const { modelId, original } = await twoPlateModel("placed");
+    const placedAt = path.join(path.dirname(original), "placed-x.stl");
+    const rolledBack = disputeTransactions({ caller: "createPlateAtPosition", outcome: "rolled back" });
+    const look = pauseAt("fileState:plate.placed", 2);
+    const upload = track(
+      Promise.resolve(
+        auth(request(app).post(`/api/print/${modelId}/plates`)).attach(
+          "files",
+          Buffer.from("solid placed endsolid"),
+          "placed-x.stl",
+        ),
+      ),
+    );
+    try {
+      await look.reachedBy(upload);
+      // Meanwhile the path went to another file.
+      fs.rmSync(placedAt);
+      fs.writeFileSync(placedAt, "solid another file endsolid");
+    } finally {
+      look.release();
+    }
+    try {
+      expect((await upload).status).toBe(500);
+      expect(rolledBack.unconsumed()).toEqual([]);
+    } finally {
+      rolledBack.mockRestore();
+    }
+    expect(fs.readFileSync(placedAt, "utf8")).toBe("solid another file endsolid");
+    fs.rmSync(placedAt);
+  });
+
+  it("takes back a plate's file when the look at what it placed fails", async () => {
+    const { modelId, original } = await twoPlateModel("unseen");
+    const placedAt = path.join(path.dirname(original), "unseen-x.stl");
+    faults.at("fileState:plate.placed", 1, "EIO");
+    const res = await auth(request(app).post(`/api/print/${modelId}/plates`)).attach(
+      "files",
+      Buffer.from("solid unseen endsolid"),
+      "unseen-x.stl",
+    );
+    expect(res.status).not.toBe(200);
+    expect(fs.existsSync(placedAt)).toBe(false);
+    expect(await prisma.plate.count({ where: { printId: modelId } })).toBe(2);
+  });
+
   it("keeps an unread move waiting while something else holds the place its file came from", async () => {
     const { modelId, a, b, original } = await twoPlateModel("held");
     const movedTo = path.join(path.dirname(original), "held-c.stl");

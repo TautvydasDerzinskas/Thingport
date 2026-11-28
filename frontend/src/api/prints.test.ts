@@ -290,9 +290,13 @@ describe("printsApi.renamePlates", () => {
     await expect(rename()).rejects.toBeInstanceOf(PlateRenameResponseError);
   });
 
-  it("returns the renamed model", async () => {
-    respond(200, { print: uploadPrint });
-    await expect(rename()).resolves.toEqual({ print: uploadPrint });
+  it("asks for the name given and returns the renamed model", async () => {
+    const renamed = { ...uploadPrint, plates: [{ ...uploadPrint.plates[0], filename: "other.stl" }] };
+    respond(200, { print: renamed });
+    await expect(rename()).resolves.toEqual({ print: renamed });
+    const [url, init] = vi.mocked(fetch).mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/print\/print\/plates\/rename$/);
+    expect(JSON.parse(String(init.body))).toEqual({ renames: [{ plate_id: "plate", filename: "other.stl" }] });
   });
 
   it("reads a plate's folder only as a name, none, or absent, as an older server sends", async () => {
@@ -401,8 +405,12 @@ describe("printsApi.renamePlate", () => {
     const refused = rename();
     await expect(refused).rejects.toThrow("Keep the file's original extension");
     await expect(refused).rejects.not.toBeInstanceOf(PlateRenameResponseError);
-    respond(200, { print: uploadPrint });
-    await expect(rename()).resolves.toEqual({ print: uploadPrint });
+    const renamed = { ...uploadPrint, plates: [{ ...uploadPrint.plates[0], filename: "other.stl" }] };
+    respond(200, { print: renamed });
+    await expect(rename()).resolves.toEqual({ print: renamed });
+    const [url, init] = vi.mocked(fetch).mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/print\/print\/plate\/plate\/rename$/);
+    expect(JSON.parse(String(init.body))).toEqual({ filename: "other.stl" });
   });
 });
 

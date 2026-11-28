@@ -169,6 +169,38 @@ describe("savePreviewUploads", () => {
     expect(isPendingPreviewImage(progress().items[20])).toBe(false);
   });
 
+  it("lets a refused picture go as new even when the receipt lookup after the refusal fails", async () => {
+    const items = Array.from({ length: 21 }, (_, at) => pendingImage(`p${at}`));
+    const { api, save, progress } = previewSaveFixture(...items);
+    const refused = new PrintApiError("A picture is larger than 8 MB", 413, null);
+    api.getPreviewUploadResults.mockResolvedValueOnce({ print: printWithImages(), upload_results: [] });
+    api.addPreviewImages.mockImplementationOnce(async (_printId, _files, _ids, onBatchStored) => {
+      onBatchStored?.(20);
+      api.getPreviewUploadResults.mockRejectedValueOnce(new Error("Receipts unavailable"));
+      throw refused;
+    });
+
+    await expect(save()).rejects.toMatchObject({ reason: "pending" });
+    expect(progress().items.slice(0, 20).every(isPendingPreviewImage)).toBe(true);
+    expect(progress().items[20]).toMatchObject({ kind: "new", localId: "p20" });
+    expect(isPendingPreviewImage(progress().items[20])).toBe(false);
+  });
+
+  it("locks only the pictures an older server stored before it refused a later batch", async () => {
+    const items = Array.from({ length: 21 }, (_, at) => pendingImage(`p${at}`));
+    const { api, save, progress } = previewSaveFixture(...items);
+    const refused = new PrintApiError("A picture is larger than 8 MB", 413, null);
+    api.getPreviewUploadResults.mockResolvedValue(null);
+    api.get.mockResolvedValue(printWithImages());
+    api.addPreviewImages.mockImplementationOnce(async (_printId, _files, _ids, onBatchStored) => {
+      onBatchStored?.(20);
+      throw refused;
+    });
+
+    await expect(save()).rejects.toBe(refused);
+    expect(progress().items.map((image) => image.kind)).toEqual([...Array<string>(20).fill("unconfirmed"), "new"]);
+  });
+
   it("keeps the key of a picture whose earlier try is still unknown when a later batch is refused", async () => {
     const earlier = { ...pendingImage("p20"), pendingUploadId: "earlier-key" };
     const items = [...Array.from({ length: 20 }, (_, at) => pendingImage(`p${at}`)), earlier];

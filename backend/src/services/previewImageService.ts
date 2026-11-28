@@ -269,31 +269,41 @@ export async function saveGeneratedPlateThumbnail(
   let finish = () => {};
   const over = new Promise<void>((resolve) => (finish = resolve));
   try {
-    const outcome = await prisma.$transaction(async (tx) => {
-      await lockPreviewGallery(tx, printId);
-      await settleThumb(tx, plateId);
-      const plate = await tx.plate.findFirst({
-        where: { id: plateId, printId },
-        select: { thumbGenerated: true, print: { select: { assetsPath: true } } },
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const outcome = await prisma.$transaction(async (tx) => {
+        await lockPreviewGallery(tx, printId);
+        await settleThumb(tx, plateId);
+        // Another render's save may still take back the file it wrote: whose the file is waits for it, then looks again.
+        const unsettled = unsettledThumbs.get(plateId);
+        if (unsettled) return { over: unsettled.over };
+        const plate = await tx.plate.findFirst({
+          where: { id: plateId, printId },
+          select: { thumbGenerated: true, print: { select: { assetsPath: true } } },
+        });
+        const home = plate?.print.assetsPath;
+        if (!plate || !home) return "skipped";
+        const had = await assetIsThere(home, plateThumbFile(plateId));
+        if (!plate.thumbGenerated && had) return "skipped";
+        if (!had) {
+          mine = { file: assetTarget(home, plateThumbFile(plateId)), over };
+          unsettledThumbs.set(plateId, mine);
+        }
+        // Where the file really went, which the folder a move gave the model since can change.
+        const placed = (dest: string) => {
+          if (mine) mine.file = dest;
+        };
+        if (!(await saveThumbFromBytes(plateId, buffer, false, { home, db: tx, placed }))) return "invalid";
+        await tx.plate.update({ where: { id: plateId }, data: { thumbGenerated: true } });
+        return "saved";
       });
-      const home = plate?.print.assetsPath;
-      if (!plate || !home) return "skipped";
-      const had = await assetIsThere(home, plateThumbFile(plateId));
-      if (!plate.thumbGenerated && had) return "skipped";
-      if (!had) {
-        mine = { file: assetTarget(home, plateThumbFile(plateId)), over };
-        unsettledThumbs.set(plateId, mine);
+      if (typeof outcome !== "string") {
+        await outcome.over;
+        continue;
       }
-      // Where the file really went, which the folder a move gave the model since can change.
-      const placed = (dest: string) => {
-        if (mine) mine.file = dest;
-      };
-      if (!(await saveThumbFromBytes(plateId, buffer, false, { home, db: tx, placed }))) return "invalid";
-      await tx.plate.update({ where: { id: plateId }, data: { thumbGenerated: true } });
-      return "saved";
-    });
-    if (mine && unsettledThumbs.get(plateId) === mine) unsettledThumbs.delete(plateId);
-    return outcome;
+      if (mine && unsettledThumbs.get(plateId) === mine) unsettledThumbs.delete(plateId);
+      return outcome;
+    }
+    throw new Error("Another render's thumbnail kept being saved meanwhile");
   } catch (error) {
     if (mine && unsettledThumbs.get(plateId) === mine) {
       mine.failedAt = Date.now();
@@ -436,8 +446,8 @@ async function galleryHome(tx: Prisma.TransactionClient, printId: string): Promi
   return (await tx.print.findUnique({ where: { id: printId }, select: { assetsPath: true } }))?.assetsPath;
 }
 
-/** Gallery rows a transaction dropped or added without hearing whether it committed, by model, each with where its
- *  files are. */
+/** Gallery rows a transaction dropped or added without hearing whether it committed, or dropped with files that
+ *  wouldn't go, by model, each with where its files are. */
 const unsettledDrops = new Map<string, Map<string, { home: AssetHome }>>();
 
 /** Runs `drop`, a transaction that removes gallery rows and names them through `dropping`, then removes their files.
@@ -461,7 +471,16 @@ async function dropGalleryRows<T>(
     }
     throw error;
   }
-  for (const id of dropped.ids) await removeGalleryFiles(dropped.home, id);
+  // Committed: a file that won't go yet is left for the model's next cover work to take, as after a disputed commit.
+  for (const id of dropped.ids) {
+    try {
+      await removeAssetOrThrow(dropped.home, galleryImageFile(id));
+      await removeAssetOrThrow(dropped.home, galleryThumbFile(id));
+    } catch (error) {
+      console.error(`Couldn't remove gallery image ${id}'s files yet:`, error);
+      leaveUnsettled(printId, dropped.home, [id]);
+    }
+  }
   return result;
 }
 
