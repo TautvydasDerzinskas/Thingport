@@ -96,9 +96,9 @@ function sections(item: LayoutItem, printedZ: number): number[][] {
 
 /** Each row's spans of the parts together: each part's by its windings, so its holes stay holes, then joined, as
  *  parts that overlap print as one. */
-function itemSpans(parts: number[][], band: Band): number[][] {
+function itemSpans(parts: number[][], band: Band, fill: Fill): number[][] {
   const { rows } = band;
-  const perPart = parts.filter((segments) => segments.length).map((segments) => rowSpans(segments, band));
+  const perPart = parts.filter((segments) => segments.length).map((segments) => rowSpans(segments, band, fill));
   if (perPart.length <= 1) return perPart[0] ?? Array.from({ length: rows }, () => []);
   return Array.from({ length: rows }, (_, r) => {
     const spans: [number, number][] = [];
@@ -122,7 +122,10 @@ type Band = { y0: number; rows: number; step: number; top: number };
 const rowAt = ({ y0, rows, step, top }: Band, r: number) =>
   r < rows - 1 ? y0 + (r + 0.5) * step : (y0 + r * step + top) / 2;
 
-function rowSpans(segments: number[], band: Band): number[][] {
+/** How the slicer fills a cross-section: by its windings (Bambu Studio's regular slicing) or by even-odd. */
+export type Fill = "nonzero" | "even-odd";
+
+function rowSpans(segments: number[], band: Band, fill: Fill): number[][] {
   const { y0, rows, step } = band;
   const crossings: [number, number][][] = Array.from({ length: rows }, () => []);
   for (let s = 0; s < segments.length; s += 4) {
@@ -137,14 +140,14 @@ function rowSpans(segments: number[], band: Band): number[][] {
       crossings[r].push([x1 + ((y - y1) * (x2 - x1)) / (y2 - y1), y2 > y1 ? 1 : -1]);
     }
   }
-  // Inside where the windings so far don't cancel out.
+  // Inside where the windings so far don't cancel out, or for the even-odd rule after an odd number of crossings.
   return crossings.map((row) => {
     row.sort((p, q) => p[0] - q[0]);
     const spans: number[] = [];
     let winding = 0;
     for (const [x, w] of row) {
       const before = winding;
-      winding += w;
+      winding = fill === "even-odd" ? (winding + 1) % 2 : winding + w;
       if (before === 0 && winding !== 0) spans.push(x);
       else if (before !== 0 && winding === 0) spans.push(x);
     }
@@ -195,7 +198,7 @@ function triangleCount(item: LayoutItem): number {
 }
 
 /** Whether the two items' solids overlap: their cross-sections share area at some height. */
-export function solidsOverlap(a: LayoutItem, b: LayoutItem): boolean {
+export function solidsOverlap(a: LayoutItem, b: LayoutItem, fill: Fill = "nonzero"): boolean {
   const box = shared(printed(a), printed(b));
   if (!box) return false;
   const [z0, z1] = [box.min[2], box.max[2]];
@@ -206,8 +209,8 @@ export function solidsOverlap(a: LayoutItem, b: LayoutItem): boolean {
   const rows = Math.max(1, Math.min(Math.ceil(span / step), MAX_ROWS));
   const band: Band = { y0: box.min[1], rows, step, top: box.max[1] };
   for (const z of levels(a, b, z0, z1, budget)) {
-    const spansA = itemSpans(sections(a, z), band);
-    const spansB = itemSpans(sections(b, z), band);
+    const spansA = itemSpans(sections(a, z), band, fill);
+    const spansB = itemSpans(sections(b, z), band, fill);
     let area = 0;
     for (let r = 0; r < rows; r++) {
       // The last row only as far as the shared band reaches.
@@ -219,14 +222,14 @@ export function solidsOverlap(a: LayoutItem, b: LayoutItem): boolean {
 }
 
 /** The plate's items in groups that print into each other, each of two or more, in build order. */
-export function overlappingGroups(plate: LayoutPlate): LayoutItem[][] {
+export function overlappingGroups(plate: LayoutPlate, fill: Fill = "nonzero"): LayoutItem[][] {
   const items = plate.items;
   const parent = items.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   for (let i = 0; i < items.length; i++)
     for (let j = i + 1; j < items.length; j++) {
       if (find(i) === find(j) || !shared(printed(items[i]), printed(items[j]))) continue;
-      if (solidsOverlap(items[i], items[j])) parent[find(j)] = find(i);
+      if (solidsOverlap(items[i], items[j], fill)) parent[find(j)] = find(i);
     }
   const groups = new Map<number, LayoutItem[]>();
   items.forEach((item, i) => {

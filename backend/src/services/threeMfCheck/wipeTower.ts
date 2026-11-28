@@ -194,10 +194,20 @@ const kept = (n: number) => Math.round(n * 1000) / 1000;
 /** Corners to try from lo to hi, both included: counted, not stepped through, so far from the origin, where a step
  *  can be lost to rounding, there are still at most MAX_STEPS. */
 function steps(lo: number, hi: number): number[] {
-  if (!(hi > lo)) return [kept(lo)];
-  const count = Math.min(Math.ceil((hi - lo) / STEP), MAX_STEPS);
-  return Array.from({ length: count + 1 }, (_, i) => kept(i === count ? hi : lo + ((hi - lo) * i) / count));
+  const [from, to] = within(lo, hi);
+  if (!(to >= from)) return [];
+  if (!(to > from)) return [from];
+  const count = Math.min(Math.ceil((to - from) / STEP), MAX_STEPS);
+  return Array.from({ length: count + 1 }, (_, i) =>
+    i === count ? to : Math.min(Math.max(kept(from + ((to - from) * i) / count), from), to),
+  );
 }
+
+/** The thousandths inside lo to hi: lo rounded up and hi down, so every corner tried is one that can be written. */
+const within = (lo: number, hi: number): [number, number] => [
+  Math.ceil(lo * 1000 - 1e-6) / 1000,
+  Math.floor(hi * 1000 + 1e-6) / 1000,
+];
 
 /** Corners that put the tower's edge on a no-print area's, or as towerClear tests it on a cell's, for a gap narrower
  *  than a step: at most MAX_STEPS of them along an axis, within lo to hi. */
@@ -211,15 +221,20 @@ function edgeSteps(
   far: number,
 ): number[] {
   const [origin, cells] = axis ? [f.y0, f.rows] : [f.x0, f.cols];
+  const [from, to] = within(lo, hi);
   const out = new Set<number>();
+  const add = (at: number) => {
+    const v = kept(at);
+    if (v >= from && v <= to) out.add(v);
+  };
   // Right against each no-print area, which is tested exactly, on either side.
   for (const area of areas) {
     const [min, max] = axis ? [area.minY, area.maxY] : [area.minX, area.maxX];
-    for (const at of [max - near, min - far]) if (at >= lo && at <= hi) out.add(kept(at));
+    for (const at of [max - near, min - far]) add(at);
   }
   for (let k = 0; k <= cells && out.size < MAX_STEPS; k++) {
     const edge = origin + k * f.cell;
-    for (const at of [edge - near - TOUCH, edge + TOUCH - far]) if (at >= lo && at <= hi) out.add(kept(at));
+    for (const at of [edge - near - TOUCH, edge + TOUCH - far]) add(at);
   }
   return [...out];
 }

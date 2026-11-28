@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import type { ObjectSettings } from "../../adapter/readers/bambuProject";
 import { composeTransform, parseTransform } from "../../adapter/transform";
 import { escapeXml } from "../../adapter/xml";
-import { ATTRS, attrValue, buildItems, withAttr, type LayoutItem } from "./layout";
+import { ATTRS, attrValue, buildItems, withAttr, withoutComments, type LayoutItem } from "./layout";
 
 export type ProjectFiles = {
   rootXml: string;
@@ -125,9 +125,12 @@ export function mergeLoses(
   const kept = (item: LayoutItem) => sidePlaces.has(places.get(item.objectId) ?? 0);
   if (kept(main) && !reusable(main, rootXml)) return true;
   return group.some((item) => {
-    if (item === main) return false;
-    const own = Object.keys(modelSettings[item.objectId]?.settings ?? {}).some((key) => !OBJECT_INFO.has(key));
-    return own || kept(item);
+    const object = modelSettings[item.objectId];
+    // One object's settings would then apply to the others' parts too (the main one's, which the merged object
+    // keeps), and so would a negative part, modifier or support volume of any of them.
+    const own = Object.keys(object?.settings ?? {}).some((key) => !OBJECT_INFO.has(key));
+    const acting = (object?.parts ?? []).some((part) => part.role !== "normal_part");
+    return own || acting || (item !== main && kept(item));
   });
 }
 
@@ -190,7 +193,8 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
     const id = attrValue(m[1], "id");
     if (id) objects.set(id, { attrs: m[1], body: m[2] });
   }
-  const settingsXml = files.modelSettingsXml ?? "";
+  // Comments left out, as the slicer's XML reader leaves them: an old entry in one mustn't stand for the real one.
+  const settingsXml = withoutComments(files.modelSettingsXml ?? "");
   const entries = new Map<string, string>();
   for (const m of settingsXml.matchAll(SETTINGS_OBJECT_RE)) {
     const id = attrValue(m[1], "id");
@@ -351,7 +355,7 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
     return { objectId, instance: next === undefined ? instance : String(next) };
   };
 
-  let newSettings = files.modelSettingsXml;
+  let newSettings = files.modelSettingsXml === null ? null : settingsXml;
   if (newSettings !== null) {
     newSettings = newSettings.replace(SETTINGS_OBJECT_RE, (whole, attrs: string) => {
       const id = attrValue(attrs, "id") ?? "";

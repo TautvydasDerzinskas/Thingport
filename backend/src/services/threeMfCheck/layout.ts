@@ -5,7 +5,7 @@
 import { paintStates } from "../../adapter/paint";
 import { bedBoxOf, plateColumns, plateOrigin, type BedBox } from "../../adapter/printer";
 import type { BambuPackage } from "../../adapter/readers/bambuProject";
-import { asArray, firstValue } from "../../adapter/settings";
+import { asArray, firstValue, type Settings } from "../../adapter/settings";
 import { composeTransform, parseTransform } from "../../adapter/transform";
 import { decodeXml, escapeXml, normalizePath, pathKey } from "../../adapter/xml";
 
@@ -48,6 +48,8 @@ export type LayoutItem = {
    *  (and one partly below it is cut off there). */
   lift: number;
   filaments: Set<number>;
+  /** The filaments its supports print in, where it prints supports, by its own settings over the project's. */
+  supports: number[];
 };
 
 /** The heights an item prints between once the slicer has it on the bed. */
@@ -121,7 +123,10 @@ function vertexIndex(value: string | null, count: number): number | null {
   return value !== null && value !== "" && Number.isInteger(n) && n >= 0 && n < count ? n : null;
 }
 
-function readMesh(body: string, paints: Map<string, number[]>): Mesh {
+/** A vertex's coordinate, or NaN where it has none: a missing one isn't 0. */
+const coordinate = (value: string | null) => (value === null || value.trim() === "" ? Number.NaN : Number(value));
+
+function readMesh(body: string, paints: Map<string, number[] | null>): Mesh {
   const positions: number[] = [];
   const triangles: number[] = [];
   const painted = new Set<number>();
@@ -129,7 +134,7 @@ function readMesh(body: string, paints: Map<string, number[]>): Mesh {
   let m;
   const vertices = new RegExp(VERTEX_RE.source, VERTEX_RE.flags);
   while ((m = vertices.exec(body)))
-    positions.push(Number(meshAttr(m[1], "x")), Number(meshAttr(m[1], "y")), Number(meshAttr(m[1], "z")));
+    positions.push(coordinate(meshAttr(m[1], "x")), coordinate(meshAttr(m[1], "y")), coordinate(meshAttr(m[1], "z")));
   const count = positions.length / 3;
   const unreadable = !positions.every(Number.isFinite);
   const faces = new RegExp(TRIANGLE_RE.source, TRIANGLE_RE.flags);
@@ -151,6 +156,11 @@ function readMesh(body: string, paints: Map<string, number[]>): Mesh {
       states = paintStates(paint);
       paints.set(paint, states);
     }
+    // One the slicer can't read through it drops, leaving the triangle unpainted.
+    if (!states) {
+      unpainted = true;
+      continue;
+    }
     for (const state of states) {
       if (state > 0) painted.add(state);
       else unpainted = true;
@@ -165,7 +175,7 @@ function readMesh(body: string, paints: Map<string, number[]>): Mesh {
   };
 }
 
-function readObjects(file: string, paints: Map<string, number[]>): Map<string, FileObject> {
+function readObjects(file: string, paints: Map<string, number[] | null>): Map<string, FileObject> {
   const objects = new Map<string, FileObject>();
   const xml = file.includes("<!--") ? withoutComments(file) : file;
   const re = new RegExp(OBJECT_RE.source, OBJECT_RE.flags);
@@ -198,8 +208,10 @@ export function withoutComments(xml: string): string {
 }
 
 export function buildItems(rootXml: string) {
-  const at = rootXml.lastIndexOf("<build");
-  const build = at < 0 ? "" : withoutComments(rootXml.slice(at));
+  // Comments blanked first, so a "<build" inside one isn't taken for the build.
+  const xml = withoutComments(rootXml);
+  const at = xml.lastIndexOf("<build");
+  const build = at < 0 ? "" : xml.slice(at);
   const seen = new Map<string, number>();
   const items: {
     objectId: string;
@@ -269,7 +281,7 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
   const filamentCount = asArray(settings.filament_settings_id).length || Infinity;
   const unreadable: Layout["unreadable"] = [];
 
-  const paints = new Map<string, number[]>();
+  const paints = new Map<string, number[] | null>();
   const files = new Map<string, Map<string, FileObject>>();
   const rootKey = pathKey(pkg.root.relativePath);
   const objectsIn = async (key: string) => {
@@ -289,14 +301,18 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
     matrix: number[],
     depth: number,
     out: { id: string; placed: PlacedMesh; depth: number }[],
-  ) => {
+  ): Promise<boolean> => {
+    // False where a component names an object that isn't there: the object can't be told whole.
     const object = (await objectsIn(key)).get(id);
-    if (!object || depth > MAX_DEPTH) return;
+    if (!object || depth > MAX_DEPTH) return false;
     if (object.mesh) out.push({ id, placed: { mesh: object.mesh, matrix }, depth });
+    let whole = true;
     for (const c of object.components) {
       const child = c.path ? pathKey(normalizePath(c.path)) : key;
-      await leaves(child, c.objectid, composeTransform(matrixString(matrix), c.transform), depth + 1, out);
+      const placed = composeTransform(matrixString(matrix), c.transform);
+      whole = (await leaves(child, c.objectid, placed, depth + 1, out)) && whole;
     }
+    return whole;
   };
 
   const rootXml = await pkg.root.entry.async("string");
@@ -315,7 +331,7 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
     if (!item.printable) continue;
     const found: { id: string; placed: PlacedMesh; depth: number }[] = [];
     const start = item.path ? pathKey(normalizePath(item.path)) : rootKey;
-    await leaves(start, item.objectId, parseTransform(item.transform), 0, found);
+    const whole = await leaves(start, item.objectId, parseTransform(item.transform), 0, found);
     // model_settings.config describes the main model's objects.
     const object = item.path ? undefined : pkg.modelSettings[item.objectId];
     const listed = object?.parts ?? [];
@@ -334,11 +350,11 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
       if (placed.mesh.unpainted) filaments.add(own);
       for (const state of placed.mesh.painted) filaments.add(state);
     });
-    if (!parts.length) continue;
     const name = object?.name || `Object ${item.objectId}`;
+    if (!parts.length && whole) continue;
     const world = emptyBox();
     for (const placed of parts) extend(world, placed);
-    if (parts.some(({ mesh }) => mesh.unreadable) || !Number.isFinite(world.min[0])) {
+    if (!whole || parts.some(({ mesh }) => mesh.unreadable) || !Number.isFinite(world.min[0])) {
       unreadable.push({ plate: plateOf.get(`${item.objectId}:${item.instance}`) ?? 0, name });
       continue;
     }
@@ -360,6 +376,7 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
       },
       lift: Math.max(world.min[2], 0),
       filaments,
+      supports: supportsOf(settings, object?.settings),
     });
   }
   return {
@@ -372,6 +389,17 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
 }
 
 const matrixString = (m: number[]) => m.join(" ");
+
+/** The filaments an object's supports print in: its own settings over the project's, none with supports off, and
+ *  none of their own where they're on "the object's" (0). */
+function supportsOf(project: Settings, own: Record<string, string> | undefined): number[] {
+  const value = (key: string) => own?.[key] ?? firstValue(project[key]);
+  const on = value("enable_support");
+  if (on === undefined || on === null || ["0", "false", ""].includes(String(on))) return [];
+  return ["support_filament", "support_interface_filament"]
+    .map((key) => Number(value(key)))
+    .filter((n) => Number.isInteger(n) && n > 0);
+}
 
 /** The plate an item no plate lists is on: the one its middle is over, else the first. */
 function plateAt(world: Box3, plates: LayoutPlate[], bed: BedBox): number {

@@ -1285,6 +1285,157 @@ describe("3MF check for publishing", () => {
     expect(placeTower(plate(small, edges), small, snug).clear).toBe(true);
   });
 
+  it("needs a tower where the slicer prints one: an object's own supports, smooth timelapse, and readable paint", async () => {
+    const { wipe_tower_x: _x, wipe_tower_y: _y, ...settings } = P1S_SETTINGS;
+    const one = (extra: Record<string, unknown>, object: Partial<ObjectSpec> = {}) =>
+      bambuProject({
+        objects: [{ name: "Block", mesh: box([-10, -10], [10, 10], 2), extruder: 1, ...object }],
+        items: [{ object: 0, at: [120, 120] }],
+        settings: { ...settings, ...extra },
+      });
+    const tower = [{ check: "wipe-tower", problem: "no-tower-position", plate: 1, fix: "place-tower" }];
+    // Supports off for the project, on for the object, on filament 2.
+    expect(
+      (await fixed(await one({ enable_support: "0" }, { settings: { enable_support: "1", support_filament: "2" } })))
+        .issues,
+    ).toEqual(tower);
+    expect((await fixed(await one({ timelapse_type: "1" }))).issues).toEqual(tower);
+    // "C" is cut off before its state's last nibble; "0C" is filament 3 whole.
+    expect((await fixed(await one({}, { paint: "C" }))).issues).toEqual([]);
+    expect(paintStates("0C")).toEqual([3]);
+    expect(paintStates("C")).toBeNull();
+  });
+
+  it("names objects it can't read whole, and finds the build past a comment that names one", async () => {
+    const zip = await JSZip.loadAsync(
+      await bambuProject({
+        objects: [
+          coin(),
+          { name: "Gap", mesh: box([-4, -4], [4, 4], 2) },
+          { name: "Half", mesh: box([-4, -4], [4, 4], 2) },
+        ],
+        items: [
+          { object: 0, at: [120, 120] },
+          { object: 1, at: [40, 40] },
+          { object: 2, at: [40, 200] },
+        ],
+      }),
+    );
+    zip.file(
+      "3D/Objects/object_2.model",
+      (await zip.file("3D/Objects/object_2.model")!.async("string")).replace(/ x="-4"/, ""),
+    );
+    const model = await zip.file("3D/3dmodel.model")!.async("string");
+    zip.file(
+      "3D/3dmodel.model",
+      model
+        .replace(/(<object id="6"[^>]*><components>)/, '$1<component p:path="/3D/Objects/missing.model" objectid="9"/>')
+        .replace("</model>", "</model>\n<!-- <build/> -->"),
+    );
+    expect((await fixed(await zip.generateAsync({ type: "uint8array" }))).issues).toEqual([
+      { check: "project", problem: "unreadable", plate: 1, objects: ["Gap", "Half"], fix: null },
+    ]);
+  });
+
+  it("leaves to the slicer merges that would carry one object's settings or acting parts over to another", async () => {
+    const pair = (main: Partial<ObjectSpec>, joining: Partial<ObjectSpec>) =>
+      bambuProject({
+        objects: [
+          { ...coin(), ...main },
+          { ...logo(), ...joining },
+        ],
+        items: [
+          { object: 0, at: [120, 120] },
+          { object: 1, at: [120, 120] },
+        ],
+      });
+    const fixes = async (bytes: Uint8Array) => (await fixed(bytes)).issues.map((issue) => issue.fix);
+    expect(await fixes(await pair({ settings: { layer_height: "0.08" } }, {}))).toEqual([null]);
+    const negative = await JSZip.loadAsync(await pair({}, {}));
+    const config = await negative.file("Metadata/model_settings.config")!.async("string");
+    negative.file(
+      "Metadata/model_settings.config",
+      config.replace('<part id="3" subtype="normal_part">', '<part id="3" subtype="negative_part">'),
+    );
+    // The logo is all a negative part, so it prints nothing of itself: no overlap to fix at all.
+    expect(await fixes(await negative.generateAsync({ type: "uint8array" }))).toEqual([]);
+    const cutter = await pair(
+      {},
+      {
+        parts: [
+          { name: "Logo", mesh: box([-8, -8], [8, 8], 1, 1.4) },
+          { name: "Cutter", mesh: box([-2, -2], [2, 2], 1, 1) },
+        ],
+      },
+    );
+    const withCutter = await JSZip.loadAsync(cutter);
+    const rows = await withCutter.file("Metadata/model_settings.config")!.async("string");
+    withCutter.file(
+      "Metadata/model_settings.config",
+      rows.replace('<part id="201" subtype="normal_part">', '<part id="201" subtype="negative_part">'),
+    );
+    expect(await fixes(await withCutter.generateAsync({ type: "uint8array" }))).toEqual([null]);
+  });
+
+  it("merges by the settings the slicer reads, comments left out, and fills as its slicing mode does", async () => {
+    const zip = await JSZip.loadAsync(
+      await bambuProject({
+        objects: [coin(), logo(2)],
+        items: [
+          { object: 0, at: [120, 120] },
+          { object: 1, at: [120, 120] },
+        ],
+      }),
+    );
+    const config = await zip.file("Metadata/model_settings.config")!.async("string");
+    zip.file(
+      "Metadata/model_settings.config",
+      config.replace(
+        "</config>",
+        '<!-- <object id="4"><metadata key="name" value="Old"/><metadata key="extruder" value="3"/></object> -->\n</config>',
+      ),
+    );
+    const { copy } = await fixed(await zip.generateAsync({ type: "uint8array" }));
+    const merged = (await (await JSZip.loadAsync(copy!)).file("Metadata/model_settings.config")!.async("string")).match(
+      /<object id="2">[\s\S]*?<\/object>/,
+    )![0];
+    expect([...merged.matchAll(/<part id="(\d+)"[\s\S]*?key="extruder" value="(\d+)"/g)].map((m) => m[2])).toEqual([
+      "1",
+      "2",
+    ]);
+    const shells = (mode: string) =>
+      bambuProject({
+        objects: [
+          { name: "Bar", mesh: joined(box([0, 0], [10, 10], 2), box([4, 0], [14, 10], 2)) },
+          { name: "Pin", mesh: box([5, 2], [9, 8], 2) },
+        ],
+        items: [
+          { object: 0, at: [100, 100] },
+          { object: 1, at: [100, 100] },
+        ],
+        settings: { ...P1S_SETTINGS, slicing_mode: mode },
+      });
+    // Even-odd, the bar's shared middle is empty, and the pin in it prints apart.
+    expect((await fixed(await shells("even_odd"))).issues).toEqual([]);
+    expect((await fixed(await shells("close_holes"))).issues.map((issue) => issue.fix)).toEqual([null]);
+  });
+
+  it("keeps a tower corner that can be written on a bed narrower than a step", () => {
+    const flat = towerSettings({
+      layer_height: "0.2",
+      prime_tower_rib_wall: "0",
+      prime_tower_brim_width: "0",
+      filament_prime_volume: ["10"],
+    });
+    const bed = { minX: 0.0004, minY: 0, maxX: 35.0016, maxY: 60 };
+    const placed = placeTower(
+      { footprint: plateFootprint({ items: [], origin: [0, 0] }, bed, []), filaments: 2, height: 2 },
+      bed,
+      flat,
+    );
+    expect(placed).toEqual({ spot: [0.001, expect.any(Number)], clear: true });
+  });
+
   describe("in a worker", () => {
     let dir: string;
     beforeAll(async () => {
