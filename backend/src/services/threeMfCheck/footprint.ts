@@ -16,10 +16,35 @@ export type Footprint = {
   y0: number;
   cols: number;
   rows: number;
+  /** Cells taken by what's printed or a no-print area, which spacing is measured from. */
   taken: Uint8Array;
+  /** Cells something printed reaches into. */
+  printed: Uint8Array;
+  /** How far what's printed reaches within each taken cell, as minX minY maxX maxY from the cell's corner (so it
+   *  keeps its precision far from the origin): a cell's edge is often only touched, which a test against whole cells
+   *  would count as covered. */
+  reach: Float32Array;
   /** Each cell's distance to the nearest taken one, in mm. */
   distance: Float32Array;
 };
+
+/** The cell takes in (x, y) as part of what's printed in it. */
+function reachTo(f: Footprint, cell: number, ax: number, ay: number, bx = ax, by = ay) {
+  const at = cell * 4;
+  const r = f.reach;
+  const [cx, cy] = [f.x0 + (cell % f.cols) * f.cell, f.y0 + Math.floor(cell / f.cols) * f.cell];
+  const [x0, y0, x1, y1] = [ax - cx, ay - cy, bx - cx, by - cy];
+  f.taken[cell] = 1;
+  if (!f.printed[cell]) {
+    f.printed[cell] = 1;
+    [r[at], r[at + 1], r[at + 2], r[at + 3]] = [x0, y0, x1, y1];
+    return;
+  }
+  if (x0 < r[at]) r[at] = x0;
+  if (y0 < r[at + 1]) r[at + 1] = y0;
+  if (x1 > r[at + 2]) r[at + 2] = x1;
+  if (y1 > r[at + 3]) r[at + 3] = y1;
+}
 
 /** The part of a segment over the grid (Liang-Barsky), or null where it misses it. */
 function clipped(
@@ -50,12 +75,13 @@ function clipped(
   return [ax + t0 * dx, ay + t0 * dy, ax + t1 * dx, ay + t1 * dy];
 }
 
-/** The cells a point is in, and those a segment passes through, sampled at half a cell. */
+/** The cells a point is in, and those a segment passes through, sampled along it. */
 function markSegment(f: Footprint, fromX: number, fromY: number, toX: number, toY: number) {
   const inside = clipped(f, fromX, fromY, toX, toY);
   if (!inside) return;
   const [ax, ay, bx, by] = inside;
-  const steps = Math.max(1, Math.ceil((Math.hypot(bx - ax, by - ay) / f.cell) * 2));
+  // An eighth of a cell apart, so what a cell records of an edge falls short of it by a sixteenth at most.
+  const steps = Math.max(1, Math.ceil((Math.hypot(bx - ax, by - ay) / f.cell) * 8));
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     mark(f, ax + (bx - ax) * t, ay + (by - ay) * t);
@@ -65,7 +91,20 @@ function markSegment(f: Footprint, fromX: number, fromY: number, toX: number, to
 function mark(f: Footprint, x: number, y: number) {
   const c = Math.floor((x - f.x0) / f.cell);
   const r = Math.floor((y - f.y0) / f.cell);
-  if (c >= 0 && r >= 0 && c < f.cols && r < f.rows) f.taken[r * f.cols + c] = 1;
+  if (c >= 0 && r >= 0 && c < f.cols && r < f.rows) reachTo(f, r * f.cols + c, x, y);
+}
+
+/** A cell whose middle a triangle covers: as much of it as the triangle's bounds reach. */
+function markCell(f: Footprint, c: number, r: number, bounds: Box2) {
+  const [x, y] = [f.x0 + c * f.cell, f.y0 + r * f.cell];
+  reachTo(
+    f,
+    r * f.cols + c,
+    Math.max(x, bounds.minX),
+    Math.max(y, bounds.minY),
+    Math.min(x + f.cell, bounds.maxX),
+    Math.min(y + f.cell, bounds.maxY),
+  );
 }
 
 /** A triangle's cells: along its edges, and those whose middle it covers. */
@@ -78,6 +117,12 @@ function markTriangle(f: Footprint, ax: number, ay: number, bx: number, by: numb
   const minR = Math.max(Math.floor((Math.min(ay, by, cy) - f.y0) / f.cell), 0);
   const maxR = Math.min(Math.floor((Math.max(ay, by, cy) - f.y0) / f.cell), f.rows - 1);
   if (maxC - minC < 2 && maxR - minR < 2) return;
+  const bounds = {
+    minX: Math.min(ax, bx, cx),
+    minY: Math.min(ay, by, cy),
+    maxX: Math.max(ax, bx, cx),
+    maxY: Math.max(ay, by, cy),
+  };
   const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
   if (Math.abs(area) < 1e-12) return;
   for (let r = minR; r <= maxR; r++)
@@ -86,7 +131,7 @@ function markTriangle(f: Footprint, ax: number, ay: number, bx: number, by: numb
       const py = f.y0 + (r + 0.5) * f.cell;
       const w0 = ((bx - px) * (cy - py) - (cx - px) * (by - py)) / area;
       const w1 = ((cx - px) * (ay - py) - (ax - px) * (cy - py)) / area;
-      if (w0 >= 0 && w1 >= 0 && w0 + w1 <= 1) f.taken[r * f.cols + c] = 1;
+      if (w0 >= 0 && w1 >= 0 && w0 + w1 <= 1) markCell(f, c, r, bounds);
     }
 }
 
@@ -125,7 +170,9 @@ function measure(f: Footprint) {
 export function plateFootprint(plate: LayoutPlate, bed: BedBox, exclude: Box2[]): Footprint {
   const [width, depth] = [bed.maxX - bed.minX, bed.maxY - bed.minY];
   // Cells as large as it takes for the whole bed to fit in MAX_CELLS of them, whole cells rounding up.
-  let cell = Math.max(CELL, Math.sqrt((width * depth) / MAX_CELLS));
+  // Rooted apart, so a bed past what a number holds as an area still gets cells of a size a number holds.
+  let cell = Math.max(CELL, (Math.sqrt(width) * Math.sqrt(depth)) / Math.sqrt(MAX_CELLS));
+  if (!Number.isFinite(cell)) cell = Number.MAX_VALUE;
   const fits = (size: number) => Math.ceil(width / size) * Math.ceil(depth / size) <= MAX_CELLS;
   while (!fits(cell) && Number.isFinite(cell)) cell *= 1.01;
   const cols = Math.max(1, Math.ceil(width / cell));
@@ -137,6 +184,8 @@ export function plateFootprint(plate: LayoutPlate, bed: BedBox, exclude: Box2[])
     cols,
     rows,
     taken: new Uint8Array(cols * rows),
+    printed: new Uint8Array(cols * rows),
+    reach: new Float32Array(cols * rows * 4),
     distance: new Float32Array(cols * rows),
   };
   const [ox, oy] = plate.origin;
@@ -163,10 +212,33 @@ export function plateFootprint(plate: LayoutPlate, bed: BedBox, exclude: Box2[])
     const maxR = Math.min(Math.ceil((area.maxY - f.y0) / f.cell) - 1, f.rows - 1);
     // An area off the grid clips to nothing, which fill would take from the array's end.
     if (minC > maxC || minR > maxR) continue;
+    // Taken for spacing only: the areas are tested exactly where it matters, and two in one cell would read as all
+    // of it.
     for (let r = minR; r <= maxR; r++) f.taken.fill(1, r * f.cols + minC, r * f.cols + maxC + 1);
   }
   measure(f);
   return f;
+}
+
+/** Whether what's printed reaches into the box, past its edges: each printed cell the box covers tested by how far
+ *  its contents reach. No-print areas aren't in it: they're tested exactly. */
+export function meets(f: Footprint, box: Box2): boolean {
+  if (!(box.maxX > box.minX && box.maxY > box.minY)) return false;
+  const minC = Math.max(Math.floor((box.minX - f.x0) / f.cell), 0);
+  const maxC = Math.min(Math.ceil((box.maxX - f.x0) / f.cell) - 1, f.cols - 1);
+  const minR = Math.max(Math.floor((box.minY - f.y0) / f.cell), 0);
+  const maxR = Math.min(Math.ceil((box.maxY - f.y0) / f.cell) - 1, f.rows - 1);
+  const r = f.reach;
+  for (let row = minR; row <= maxR; row++)
+    for (let c = minC; c <= maxC; c++) {
+      const cell = row * f.cols + c;
+      if (!f.printed[cell]) continue;
+      const at = cell * 4;
+      const [cx, cy] = [f.x0 + c * f.cell, f.y0 + row * f.cell];
+      const [minX, minY, maxX, maxY] = [box.minX - cx, box.minY - cy, box.maxX - cx, box.maxY - cy];
+      if (r[at] < maxX && r[at + 2] > minX && r[at + 1] < maxY && r[at + 3] > minY) return true;
+    }
+  return false;
 }
 
 /** How far the box keeps from everything taken, in mm: 0 where it covers some of it. */

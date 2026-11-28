@@ -6,7 +6,8 @@
 export type ThreeMfCheckId = "sliced" | "project" | "nozzle" | "overlapping-objects" | "wipe-tower" | "off-bed";
 
 export type ThreeMfRules = {
-  /** The slicer the site opens uploads in (an adapter/slicers/ profile id): the copy is its project. */
+  /** The slicer the site opens uploads in (an adapter/slicers/ profile id), whose profile reads Bambu Studio's
+   *  layout (`reads: "bambu"`), as the check reads and writes nothing else: the copy is its project. */
   slicer: string;
   /** The printer catalogue's brand whose printers its print profiles are for. */
   brand: string;

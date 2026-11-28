@@ -208,17 +208,25 @@ export function solidsOverlap(a: LayoutItem, b: LayoutItem, fill: Fill = "nonzer
   const step = Math.max(ROW, span / MAX_ROWS);
   const rows = Math.max(1, Math.min(Math.ceil(span / step), MAX_ROWS));
   const band: Band = { y0: box.min[1], rows, step, top: box.max[1] };
+  // Rows a quarter as far apart, to confirm an overlap the first rows found: a row stands for its whole height, which
+  // a section narrowing within it (a diamond's) doesn't fill.
+  const fineStep = Math.max(step / 4, span / MAX_ROWS);
+  const fine: Band = { ...band, step: fineStep, rows: Math.max(1, Math.min(Math.ceil(span / fineStep), MAX_ROWS)) };
   for (const z of levels(a, b, z0, z1, budget)) {
-    const spansA = itemSpans(sections(a, z), band, fill);
-    const spansB = itemSpans(sections(b, z), band, fill);
-    let area = 0;
-    for (let r = 0; r < rows; r++) {
-      // The last row only as far as the shared band reaches.
-      area += sharedLength(spansA[r], spansB[r]) * Math.min(step, box.max[1] - (box.min[1] + r * step));
-      if (area >= MIN_AREA) return true;
-    }
+    const [partsA, partsB] = [sections(a, z), sections(b, z)];
+    const area = (rowsOf: Band) => sharedArea(itemSpans(partsA, rowsOf, fill), itemSpans(partsB, rowsOf, fill), rowsOf);
+    if (area(band) >= MIN_AREA && area(fine) >= MIN_AREA) return true;
   }
   return false;
+}
+
+/** The area two items' spans share, row by row, the last row only as far as the band reaches; counted up to
+ *  MIN_AREA. */
+function sharedArea(spansA: number[][], spansB: number[][], { y0, rows, step, top }: Band): number {
+  let area = 0;
+  for (let r = 0; r < rows && area < MIN_AREA; r++)
+    area += sharedLength(spansA[r], spansB[r]) * Math.min(step, top - (y0 + r * step));
+  return area;
 }
 
 /** The plate's items in groups that print into each other, each of two or more, in build order. */

@@ -239,7 +239,9 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
       if (!object) continue;
       const relative = compose(undo, parseTransform(items[member.index].transform));
       const entry = entries.get(member.objectId) ?? "";
-      const extruder = metadataValue(entry.split(/<part\b/)[0], "extruder") ?? "1";
+      // An object on filament 0 is on the first, as Bambu Studio loads it; written into its parts as that.
+      const objectExtruder = metadataValue(entry.split(/<part\b/)[0], "extruder") ?? "1";
+      const extruder = objectExtruder.trim() === "0" ? "1" : objectExtruder;
       const leafIds: string[] = [];
       if (/<mesh[\s>]/.test(object.body)) {
         components.push(`<component objectid="${member.objectId}" transform="${exact(relative)}"/>`);

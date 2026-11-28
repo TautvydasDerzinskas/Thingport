@@ -607,7 +607,6 @@ describe("3MF check for publishing", () => {
     const { issues, copy } = await fixed(bytes);
     expect(issues).toEqual([
       { check: "overlapping-objects", problem: "overlapping-objects", plate: 1, objects: ["Base", "Body"], fix: null },
-      { check: "off-bed", problem: "off-bed", plate: 1, objects: ["Base", "Body"], fix: null },
     ]);
     expect(copy).toBeNull();
   });
@@ -849,23 +848,30 @@ describe("3MF check for publishing", () => {
     expect(copy).toBeNull();
   });
 
-  it("reads a settings entry with a single-quoted id, and a mesh's bad triangles not at all", async () => {
-    const zip = await JSZip.loadAsync(
-      await bambuProject({
-        objects: [coin(), logo()],
-        items: [
-          { object: 0, at: [120, 120] },
-          { object: 1, at: [120, 120] },
-        ],
-      }),
-    );
-    const config = await zip.file("Metadata/model_settings.config")!.async("string");
-    zip.file("Metadata/model_settings.config", config.replace('<object id="4">', "<object id='4'>"));
-    const part = await zip.file("3D/Objects/object_2.model")!.async("string");
-    zip.file(
+  it("reads a settings entry with a single-quoted id, and won't copy a mesh with a bad triangle", async () => {
+    const project = async () =>
+      JSZip.loadAsync(
+        await bambuProject({
+          objects: [coin(), logo()],
+          items: [
+            { object: 0, at: [120, 120] },
+            { object: 1, at: [120, 120] },
+          ],
+        }),
+      );
+    // Bambu Studio refuses a face naming a vertex the mesh hasn't: no copy keeps one.
+    const bad = await project();
+    const part = await bad.file("3D/Objects/object_2.model")!.async("string");
+    bad.file(
       "3D/Objects/object_2.model",
       part.replace("</triangles>", '<triangle v1="-1" v2="0" v3="1"/></triangles>'),
     );
+    expect((await fixed(await bad.generateAsync({ type: "uint8array" }))).issues).toEqual([
+      { check: "project", problem: "unreadable", plate: 1, objects: ["Logo"], fix: null },
+    ]);
+    const zip = await project();
+    const config = await zip.file("Metadata/model_settings.config")!.async("string");
+    zip.file("Metadata/model_settings.config", config.replace('<object id="4">', "<object id='4'>"));
     const { issues, copy } = await fixed(await zip.generateAsync({ type: "uint8array" }));
     expect(issues.map((issue) => issue.problem)).toEqual(["overlapping-objects"]);
     const merged = (await (await JSZip.loadAsync(copy!)).file("Metadata/model_settings.config")!.async("string")).match(
@@ -894,9 +900,11 @@ describe("3MF check for publishing", () => {
     // A 35 mm tower on a 36 mm bed only fits without the 2 mm kept from the edges.
     expect(placeTower(plate, bed, flat).clear).toBe(true);
     const far = { minX: 1e17, minY: 1e17, maxX: 1e17 + 256, maxY: 1e17 + 256 };
+    const covering = [{ ...far, minY: -1e12 }];
     const farPlate = {
       ...plate,
-      footprint: plateFootprint({ items: [], origin: [0, 0] }, far, [{ ...far, minY: -1e12 }]),
+      footprint: plateFootprint({ items: [], origin: [0, 0] }, far, covering),
+      exclude: covering,
     };
     expect(placeTower(farPlate, far, flat).clear).toBe(false);
   });
@@ -957,21 +965,23 @@ describe("3MF check for publishing", () => {
   });
 
   it("never fills the grid from an area off it, and finds a clear tower spot where the best-ranked isn't", () => {
-    const bed = { minX: 0, minY: 0, maxX: 35, maxY: 30 };
+    const bed = { minX: 0, minY: 0, maxX: 36, maxY: 30 };
     const off = plateFootprint({ items: [], origin: [0, 0] }, bed, [{ minX: -20, minY: 0, maxX: -10, maxY: 10 }]);
     expect(off.taken.every((cell) => cell === 0)).toBe(true);
-    // Taken: a sliver down the left edge, which every spot touches, and a block at the back.
-    const footprint = plateFootprint({ items: [], origin: [0, 0] }, bed, [
+    // Taken: a strip down the left edge, which every spot is near, and a block at the back, where the slicer's own
+    // spot (and so the best-ranked) is.
+    const areas = [
       { minX: 0, minY: 0, maxX: 0.9, maxY: 30 },
       { minX: 10, minY: 25, maxX: 20, maxY: 30 },
-    ]);
+    ];
+    const footprint = { ...plateFootprint({ items: [], origin: [0, 0] }, bed, areas) };
     const flat = towerSettings({
       layer_height: "0.2",
       prime_tower_rib_wall: "0",
       prime_tower_brim_width: "0",
       filament_prime_volume: ["10"],
     });
-    expect(placeTower({ footprint, filaments: 2, height: 2 }, bed, flat).clear).toBe(true);
+    expect(placeTower({ footprint, exclude: areas, filaments: 2, height: 2 }, bed, flat).clear).toBe(true);
   });
 
   it("reads the project as its slicer would even where the site lists no project check", async () => {
@@ -1129,16 +1139,20 @@ describe("3MF check for publishing", () => {
     const free = (bed: typeof shifted, exclude: Box2[] = []) =>
       plateFootprint({ items: [], origin: [0, 0] }, bed, exclude);
     expect(placeTower({ footprint: free(shifted), filaments: 2, height: 2 }, shifted, flat()).clear).toBe(false);
-    // Taken at X 0-1.5 and 36.9-40: a 35.8 mm tower fits only at X 1-1.2, between the search's steps.
+    // No-print at X 0-1.05 and 36.9-40: a 35.8 mm tower fits only at X 1.05-1.1, between the search's steps.
     const narrow = { minX: 0, minY: 0, maxX: 40, maxY: 20 };
-    const footprint = free(narrow, [
-      { minX: 0, minY: 0, maxX: 1.5, maxY: 20 },
+    const sides = [
+      { minX: 0, minY: 0, maxX: 1.05, maxY: 20 },
       { minX: 36.9, minY: 0, maxX: 40, maxY: 20 },
-    ]);
-    const placed = placeTower({ footprint, filaments: 2, height: 2 }, narrow, flat({ prime_tower_width: "35.8" }));
+    ];
+    const placed = placeTower(
+      { footprint: free(narrow, sides), exclude: sides, filaments: 2, height: 2 },
+      narrow,
+      flat({ prime_tower_width: "35.8" }),
+    );
     expect(placed.clear).toBe(true);
-    expect(placed.spot[0]).toBeGreaterThanOrEqual(1);
-    expect(placed.spot[0]).toBeLessThanOrEqual(1.2);
+    expect(placed.spot[0]).toBeGreaterThanOrEqual(1.05);
+    expect(placed.spot[0]).toBeLessThanOrEqual(1.1);
     // A bed whose cells had to grow still covers all of it.
     const big = plateFootprint({ items: [], origin: [0, 0] }, { minX: 0, minY: 0, maxX: 3000, maxY: 2000 }, []);
     expect(big.cols * big.rows).toBeLessThanOrEqual(4_000_000);
@@ -1434,6 +1448,129 @@ describe("3MF check for publishing", () => {
       flat,
     );
     expect(placed).toEqual({ spot: [0.001, expect.any(Number)], clear: true });
+  });
+
+  it("reads the project as the slicer merges it, and its build items' printable as the slicer reads it", async () => {
+    const { wipe_tower_x: _x, wipe_tower_y: _y, ...settings } = P1S_SETTINGS;
+    // An older project turns the tower off only in its nested process block: two filaments, no tower wanted.
+    const nested = await bambuProject({
+      objects: [coin(1), { name: "Badge", mesh: box([-5, -5], [5, 5], 2), extruder: 2 }],
+      items: [
+        { object: 0, at: [120, 120] },
+        { object: 1, at: [40, 40] },
+      ],
+      settings: { ...settings, process_settings: { "1": { enable_prime_tower: "0" } } },
+    });
+    expect((await fixed(nested)).issues).toEqual([]);
+    // printable="true" is atoi's 0 to Bambu Studio: the reference off the bed doesn't print.
+    const zip = await JSZip.loadAsync(
+      await bambuProject({
+        objects: [coin(), { name: "Reference", mesh: box([-4, -4], [4, 4], 2) }],
+        items: [
+          { object: 0, at: [120, 120] },
+          { object: 1, at: [400, 120] },
+        ],
+      }),
+    );
+    const model = await zip.file("3D/3dmodel.model")!.async("string");
+    zip.file("3D/3dmodel.model", model.replace(/(<item objectid="4"[^>]*)printable="1"/, '$1printable="true"'));
+    expect((await fixed(await zip.generateAsync({ type: "uint8array" }))).issues).toEqual([]);
+  });
+
+  it("puts a joining object's parts on filament 1 where the object says 0", async () => {
+    const bytes = await bambuProject({
+      objects: [
+        coin(),
+        {
+          name: "Logo",
+          parts: [
+            { name: "Left", mesh: box([-8, -8], [0, 8], 1, 1.4) },
+            { name: "Right", mesh: box([0, -8], [8, 8], 1, 1.4) },
+          ],
+          extruder: 0,
+        },
+      ],
+      items: [
+        { object: 0, at: [120, 120] },
+        { object: 1, at: [120, 120] },
+      ],
+    });
+    const { copy } = await fixed(bytes);
+    const merged = (await (await JSZip.loadAsync(copy!)).file("Metadata/model_settings.config")!.async("string")).match(
+      /<object id="2">[\s\S]*?<\/object>/,
+    )![0];
+    expect([...merged.matchAll(/<part id="(\d+)"[\s\S]*?key="extruder" value="(\d+)"/g)].map((m) => m[2])).toEqual([
+      "1",
+      "1",
+      "1",
+    ]);
+  });
+
+  it("confirms an overlap's area on finer rows before it merges", async () => {
+    // A diamond 4 mm across and 0.08 mm deep, sunk in a block: 0.16 mm² shared, though one row through its middle
+    // would count 0.32.
+    const diamond: MeshSpec = {
+      vertices: [
+        [0, 0.04, 0],
+        [2, 0, 0],
+        [4, 0.04, 0],
+        [2, 0.08, 0],
+        [0, 0.04, 2],
+        [2, 0, 2],
+        [4, 0.04, 2],
+        [2, 0.08, 2],
+      ],
+      // prettier-ignore
+      triangles: [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]],
+    };
+    const bytes = await bambuProject({
+      objects: [
+        { name: "Block", mesh: box([-10, -10], [10, 10], 2) },
+        { name: "Diamond", mesh: diamond },
+      ],
+      items: [
+        { object: 0, at: [100, 100] },
+        { object: 1, at: [98, 100] },
+      ],
+    });
+    expect((await fixed(bytes)).issues).toEqual([]);
+  });
+
+  it("tests a tower against how far an object reaches into a cell, and on any bed a number holds", () => {
+    const flat = towerSettings({
+      layer_height: "0.2",
+      prime_tower_rib_wall: "0",
+      prime_tower_brim_width: "0",
+      filament_prime_volume: ["10"],
+    });
+    const bed = { minX: 0, minY: 0, maxX: 256, maxY: 256 };
+    // A model ending at X 10.8, a tower from X 10: 0.8 mm into it, more than touching.
+    const model = box([0, 0], [10.8, 200], 2);
+    const item = {
+      parts: [
+        {
+          mesh: {
+            positions: Float32Array.from(model.vertices.flat()),
+            triangles: Uint32Array.from(model.triangles.flat()),
+            painted: new Set<number>(),
+            unpainted: true,
+            unreadable: false,
+          },
+          matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+        },
+      ],
+    } as unknown as LayoutItem;
+    const withModel = (area: typeof bed) => ({
+      footprint: plateFootprint({ items: [item], origin: [0, 0] }, area, []),
+      filaments: 2,
+      height: 2,
+    });
+    expect(towerClear(withModel(bed), bed, flat, 10, 50)).toBe(false);
+    expect(towerClear(withModel(bed), bed, flat, 10.5, 50)).toBe(true);
+    const huge = { minX: 0, minY: 0, maxX: 1e155, maxY: 1e155 };
+    const f = plateFootprint({ items: [item], origin: [0, 0] }, huge, []);
+    expect(Number.isFinite(f.cell)).toBe(true);
+    expect(towerClear(withModel(huge), huge, flat, 0, 0)).toBe(false);
   });
 
   describe("in a worker", () => {

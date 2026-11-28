@@ -4,7 +4,7 @@
 import JSZip from "jszip";
 import { adapt3mf, classify3mf, planAdaptation, slicerProfile, type ThreeMfFormat } from "../../adapter";
 import { parseModelSettings, parsePlates, readBambuPackage } from "../../adapter/readers/bambuProject";
-import { asArray, firstValue, type Settings } from "../../adapter/settings";
+import { asArray, extractBambuSettings, firstValue, type Settings } from "../../adapter/settings";
 import { printerForName, printerSummary } from "../../printers/catalogue";
 import { printerTarget } from "../../printers/targets";
 import { convexHull, hullMeetsBox, plateFootprint } from "./footprint";
@@ -274,7 +274,10 @@ export async function runThreeMfCheck(
   const merges: LayoutItem[][] = [];
   // How the slicer fills an object's cross-sections (slicing_mode): "close_holes" fills what the test can't tell
   // apart, so an overlap found then is left to the slicer.
-  const mode = String(firstValue(settings.slicing_mode) ?? "regular");
+  // The settings as Bambu Studio reads them, an older project's nested process block over the rest; the tower's
+  // position is read and written where it's kept, at the top.
+  const effective = extractBambuSettings(settings);
+  const mode = String(firstValue(effective.slicing_mode) ?? "regular");
   const fill: Fill = mode === "even_odd" ? "even-odd" : "nonzero";
 
   layout.plates.forEach((plate, p) => {
@@ -292,14 +295,6 @@ export async function runThreeMfCheck(
           fix: loses || tooTall || mode === "close_holes" ? null : "merge-objects",
         };
         issues.push(issue);
-        if (tooTall && checks.has("off-bed"))
-          issues.push({
-            check: "off-bed",
-            problem: "off-bed",
-            plate: number,
-            objects: group.map((item) => item.name),
-            fix: null,
-          });
         if (issue.fix) candidates.push({ group, issue });
       }
     // Merged, a part lowered with its object no longer: one that cleared the rest of the plate as an object of its
@@ -336,10 +331,10 @@ export async function runThreeMfCheck(
     }
   });
 
-  if (checks.has("wipe-tower") && towerEnabled(settings)) {
-    const sizing = towerSettings(settings);
+  if (checks.has("wipe-tower") && towerEnabled(effective)) {
+    const sizing = towerSettings(effective);
     // Smooth timelapse films from the tower, so it prints one whatever the filaments (Print::wipe_tower_data).
-    const smooth = String(firstValue(settings.timelapse_type) ?? "") === "1";
+    const smooth = String(firstValue(effective.timelapse_type) ?? "") === "1";
     const xs = asArray(settings.wipe_tower_x).map(String);
     const ys = asArray(settings.wipe_tower_y).map(String);
     let moved = false;

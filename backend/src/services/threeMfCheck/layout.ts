@@ -136,13 +136,17 @@ function readMesh(body: string, paints: Map<string, number[] | null>): Mesh {
   while ((m = vertices.exec(body)))
     positions.push(coordinate(meshAttr(m[1], "x")), coordinate(meshAttr(m[1], "y")), coordinate(meshAttr(m[1], "z")));
   const count = positions.length / 3;
-  const unreadable = !positions.every(Number.isFinite);
+  let badFace = false;
   const faces = new RegExp(TRIANGLE_RE.source, TRIANGLE_RE.flags);
   while ((m = faces.exec(body))) {
     const a = vertexIndex(meshAttr(m[1], "v1"), count);
     const b = vertexIndex(meshAttr(m[1], "v2"), count);
     const c = vertexIndex(meshAttr(m[1], "v3"), count);
-    if (a === null || b === null || c === null) continue;
+    // A face naming a vertex the mesh hasn't is one Bambu Studio refuses the file over, so the mesh is unreadable.
+    if (a === null || b === null || c === null) {
+      badFace = true;
+      continue;
+    }
     triangles.push(a, b, c);
     const paint = meshAttr(m[1], "paint_color");
     // Bambu Studio drops a paint code that isn't all hex digits, leaving the triangle unpainted.
@@ -171,7 +175,7 @@ function readMesh(body: string, paints: Map<string, number[] | null>): Mesh {
     triangles: Uint32Array.from(triangles),
     painted,
     unpainted,
-    unreadable,
+    unreadable: badFace || !positions.every(Number.isFinite),
   };
 }
 
@@ -202,6 +206,8 @@ function readObjects(file: string, paints: Map<string, number[] | null>): Map<st
 }
 
 /** The build's items as the main model lists them, each numbered among its object's. */
+const printableOf = (value: string | null) => value === null || (Number.parseInt(value.trim(), 10) || 0) !== 0;
+
 /** The text with its comments blanked to spaces, so what an XML reader skips is skipped and every offset still holds. */
 export function withoutComments(xml: string): string {
   return xml.replace(/<!--[\s\S]*?-->/g, (comment) => " ".repeat(comment.length));
@@ -232,8 +238,8 @@ export function buildItems(rootXml: string) {
       objectId,
       instance,
       transform: attrValue(m[1], "transform"),
-      // As Bambu Studio reads it: "0" and "false" are left out, anything else or nothing prints.
-      printable: !["0", "false"].includes(attrValue(m[1], "printable") ?? ""),
+      // As Bambu Studio reads it (atoi): printed with none, or with a value whose leading number isn't 0.
+      printable: printableOf(attrValue(m[1], "printable")),
       path: attrValue(m[1], "p:path"),
     });
   }
@@ -274,7 +280,8 @@ function excludedAreas(points: unknown): Box2[] {
 
 /** The project's plates and what's printed on each. */
 export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null): Promise<Layout> {
-  const settings = pkg.config ?? {};
+  // As Bambu Studio reads them: an older project's nested process block over the rest.
+  const settings = pkg.settings;
   const bed = bedBoxOf(settings.printable_area) ?? fallbackBed ?? DEFAULT_BED;
   const heightValue = Number(firstValue(settings.printable_height));
   const exclude = excludedAreas(settings.bed_exclude_area);

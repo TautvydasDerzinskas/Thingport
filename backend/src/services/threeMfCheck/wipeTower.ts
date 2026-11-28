@@ -6,7 +6,7 @@
 
 import { processNameParts, type BedBox } from "../../adapter/printer";
 import { asArray, firstValue, type Settings } from "../../adapter/settings";
-import { clearance, type Footprint } from "./footprint";
+import { clearance, meets, type Footprint } from "./footprint";
 import type { Box2 } from "./layout";
 
 /** A plate as its tower sees it: what's on the bed, in the plate's coordinates (mm), and what the tower is sized by. */
@@ -165,9 +165,9 @@ export function towerFootprint(plate: TowerPlate, s: TowerSettings, x: number, y
   };
 }
 
-// How far a tower may reach over what's on the bed and still be clear: the grid's cell, as it takes all of a cell an
-// object only reaches into, and the slicer only refuses lines that cross, which takes about a line's width more.
-const TOUCH = 1;
+// How far a tower may reach into what's printed and still be clear: the slicer only refuses lines that cross, and a
+// tower's outer line and an object's are each half a line width in from their edges.
+const TOUCH = 0.4;
 // The most corners the search tries along each side of the bed.
 const MAX_STEPS = 400;
 
@@ -185,7 +185,8 @@ export function towerClear(plate: TowerPlate, bed: BedBox, s: TowerSettings, x: 
     maxX: tower.maxX - TOUCH,
     maxY: tower.maxY - TOUCH,
   };
-  return onBed && offAreas && clearance(plate.footprint, inner) > 0;
+  // By how far what's printed reaches within each cell, not by whole cells, which a tower's edge only touches.
+  return onBed && offAreas && !meets(plate.footprint, inner);
 }
 
 /** A coordinate as the project keeps it, to a thousandth: a spot is tested as it will be written. */
