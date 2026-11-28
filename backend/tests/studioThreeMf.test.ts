@@ -115,6 +115,20 @@ describe("Studio's 3MF objects", () => {
     }
   });
 
+  it("keeps each part's colour readable without the project's filaments", async () => {
+    const { file } = await written([
+      part(box("Coin", [100, 100], [140, 140], 2), "#ff0000"),
+      part(box("Logo", [110, 110], [130, 130], 2), "#00ff00"),
+    ]);
+    const zip = await JSZip.loadAsync(await fs.readFile(file));
+    zip.remove("Metadata/project_settings.config");
+    const bare = path.join(dir, "bare.3mf");
+    await fs.writeFile(bare, await zip.generateAsync({ type: "uint8array" }));
+    const project = await loadStudioThreeMf(bare, 10_000, 10);
+    if (typeof project === "string") throw new Error(project);
+    expect(project.plates[0].parts.map(({ color }) => color?.toLowerCase())).toEqual(["#ff0000", "#00ff00"]);
+  });
+
   it("brings touching bodies of one colour back as the bodies they were", async () => {
     const base = box("Base", [100, 100], [140, 140], 2);
     const knob = box("Knob", [115, 115], [125, 125], 4);

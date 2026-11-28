@@ -61,11 +61,13 @@ function objectModel(children: { part: Part; id: number }[]) {
     META,
     "<resources>",
   ];
+  // Every colour group before any object: readers (Thingport's own among them) look for them ahead of the meshes.
+  for (const { part, id } of children)
+    if (part.color)
+      lines.push(`<m:colorgroup id="${id + 1}"><m:color color="${part.color.toUpperCase()}FF"/></m:colorgroup>`);
   for (const { part, id } of children) {
     const { positions, indices } = part.body.mesh;
     const propertyId = id + 1;
-    if (part.color)
-      lines.push(`<m:colorgroup id="${propertyId}"><m:color color="${part.color.toUpperCase()}FF"/></m:colorgroup>`);
     const properties = part.color ? ` pid="${propertyId}" pindex="0"` : "";
     lines.push(
       `<object id="${id}" p:UUID="${randomUUID()}" name="${escapeXml(part.name)}" type="model"${properties}><mesh><vertices>`,
