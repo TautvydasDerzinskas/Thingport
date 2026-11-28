@@ -530,7 +530,11 @@ describe("recoverable preview uploads", () => {
     const rm = vi.spyOn(fs, "rm");
     try {
       await lookUp(print.id);
-      expect(rm.mock.calls.filter(([target]) => String(target).endsWith(".tmp"))).toEqual([]);
+      // Only the gallery's: a model preview rendering meanwhile removes its own staging files.
+      const staging = rm.mock.calls.filter(
+        ([target]) => path.dirname(String(target)) === gallery && String(target).endsWith(".tmp"),
+      );
+      expect(staging).toEqual([]);
     } finally {
       rm.mockRestore();
     }
