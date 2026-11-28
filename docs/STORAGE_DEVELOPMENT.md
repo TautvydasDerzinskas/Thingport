@@ -91,12 +91,15 @@ regression or a bug in what it does, is a finding as usual.
     folder changes (`printService.moveAllStored`), merges, deleting a model (`removeModel`, until its rows are gone),
     the licence file, and GLB, slicer and build-plate previews.
     A plate's or `PrintFile`'s move (`moveStored`) whose save failed with its outcome unread is settled under it
-    before that file's next move, removal or rename reads its row (`printService.settleMove`), and before its model's
-    rows are read for the delete, and again as each move lists its file under the lock, which catches one recorded
-    while that move waited. The file goes back while its row still names the old place, only while it's still the one
-    the move put there (by the size and modified time its look before the rename found), and waits (409) while
-    something else holds the old place; a row that names neither place logs a warning and leaves the file where it is. Until then no other record is given the
-    place it went, when a place is picked or as a move lists. A picture folder's move (`relocateAssets`) records
+    (`printService.settleMove`). Settling never changes a row: it puts the file where the row says, so a row read
+    before it stays right, and only the file's place on disk waits for it. A move, removal or rename reads the rows to
+    know which records it acts on, then settles those before it looks at or moves their files, and reads them again
+    for the change it makes. A model's delete does the same, under the lock from that first read through its commit. Each
+    move settles again as it lists its file under the lock, which catches one recorded while that move waited. The
+    file goes back while its row still names the old place, only while it's still the one the move put there (by the
+    size and modified time its look before the rename found), and waits (409) while something else holds the old
+    place; a row that names neither place logs a warning and leaves the file where it is. Until then no other record
+    is given the place it went, when a place is picked or as a move lists. A picture folder's move (`relocateAssets`) records
     nothing to settle: when saving `assetsPath` fails, the pictures go back.
   - A plate's file placed by a creation whose transaction failed is taken back under it
     (`printCreation.takeBackPlacedPlate`): outright when the transaction never reached its commit, else only once a
