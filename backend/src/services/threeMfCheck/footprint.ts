@@ -135,6 +135,37 @@ function markTriangle(f: Footprint, ax: number, ay: number, bx: number, by: numb
     }
 }
 
+/** A triangle's part above the bed, as one or two triangles seen from above: below it, the slicer cuts it off, and a
+ *  face on the bed itself (a sunk base's top) prints nothing either. */
+function markAbove(f: Footprint, at: Float32Array, a: number, b: number, c: number) {
+  const up = (z: number) => z > CUT;
+  const [za, zb, zc] = [at[a + 2], at[b + 2], at[c + 2]];
+  if (up(za) && up(zb) && up(zc)) {
+    markTriangle(f, at[a], at[a + 1], at[b], at[b + 1], at[c], at[c + 1]);
+    return;
+  }
+  if (!up(za) && !up(zb) && !up(zc)) return;
+  // The corners above, and where each edge crossing the cut meets it.
+  const kept: number[] = [];
+  for (const [u, v] of [
+    [a, b],
+    [b, c],
+    [c, a],
+  ]) {
+    const [zu, zv] = [at[u + 2] - CUT, at[v + 2] - CUT];
+    if (zu > 0) kept.push(at[u], at[u + 1]);
+    if (zu > 0 !== zv > 0) {
+      const k = zu / (zu - zv);
+      kept.push(at[u] + k * (at[v] - at[u]), at[u + 1] + k * (at[v + 1] - at[u + 1]));
+    }
+  }
+  for (let i = 2; i + 3 < kept.length; i += 2)
+    markTriangle(f, kept[0], kept[1], kept[i], kept[i + 1], kept[i + 2], kept[i + 3]);
+}
+
+// How far above the bed counts as printed: a face on the bed is the slicer's cut, not something it prints.
+const CUT = 1e-4;
+
 /** Two passes of a chamfer distance, in mm: exact along rows and columns, close enough on the diagonals. */
 function measure(f: Footprint) {
   const { cols, rows, taken, distance } = f;
@@ -167,7 +198,14 @@ function measure(f: Footprint) {
 }
 
 /** What the plate's objects and the bed's no-print areas cover of the bed. */
-export function plateFootprint(plate: LayoutPlate, bed: BedBox, exclude: Box2[]): Footprint {
+/** What the plate covers of the bed: `liftOf` says how far the slicer lowers each item (a merged group's together),
+ *  as what that leaves below the bed is cut off and prints nothing. */
+export function plateFootprint(
+  plate: LayoutPlate,
+  bed: BedBox,
+  exclude: Box2[],
+  liftOf: (item: LayoutPlate["items"][number]) => number = (item) => item.lift,
+): Footprint {
   const [width, depth] = [bed.maxX - bed.minX, bed.maxY - bed.minY];
   // Cells as large as it takes for the whole bed to fit in MAX_CELLS of them, whole cells rounding up.
   // Rooted apart, so a bed past what a number holds as an area still gets cells of a size a number holds.
@@ -189,20 +227,22 @@ export function plateFootprint(plate: LayoutPlate, bed: BedBox, exclude: Box2[])
     distance: new Float32Array(cols * rows),
   };
   const [ox, oy] = plate.origin;
-  for (const item of plate.items)
+  for (const item of plate.items) {
+    const lowered = liftOf(item);
+    const lift = Number.isFinite(lowered) ? lowered : 0;
     for (const { mesh, matrix: t } of item.parts) {
       const p = mesh.positions;
-      const xy = new Float32Array((p.length / 3) * 2);
-      for (let i = 0, j = 0; i < p.length; i += 3, j += 2) {
-        xy[j] = p[i] * t[0] + p[i + 1] * t[3] + p[i + 2] * t[6] + t[9] - ox;
-        xy[j + 1] = p[i] * t[1] + p[i + 1] * t[4] + p[i + 2] * t[7] + t[10] - oy;
+      // Each vertex where it prints: x and y on the plate, z above the bed once lowered.
+      const at = new Float32Array(p.length);
+      for (let i = 0; i < p.length; i += 3) {
+        at[i] = p[i] * t[0] + p[i + 1] * t[3] + p[i + 2] * t[6] + t[9] - ox;
+        at[i + 1] = p[i] * t[1] + p[i + 1] * t[4] + p[i + 2] * t[7] + t[10] - oy;
+        at[i + 2] = p[i] * t[2] + p[i + 1] * t[5] + p[i + 2] * t[8] + t[11] - lift;
       }
       const tri = mesh.triangles;
-      for (let k = 0; k < tri.length; k += 3) {
-        const [a, b, c] = [tri[k] * 2, tri[k + 1] * 2, tri[k + 2] * 2];
-        markTriangle(f, xy[a], xy[a + 1], xy[b], xy[b + 1], xy[c], xy[c + 1]);
-      }
+      for (let k = 0; k < tri.length; k += 3) markAbove(f, at, tri[k] * 3, tri[k + 1] * 3, tri[k + 2] * 3);
     }
+  }
   // Each area's cells, the area clipped to the grid first, so one larger than the bed costs no more than the bed.
   for (const area of exclude) {
     const minC = Math.max(Math.floor((area.minX - f.x0) / f.cell), 0);

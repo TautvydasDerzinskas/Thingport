@@ -111,6 +111,8 @@ export function paintStates(hex: string): number[] | null {
     }
     states.add(state);
   }
+  // A split read only part way: Bambu Studio starts its pieces unpainted, and those it can't read stay so.
+  if (pending > 0) states.add(0);
   return [...states];
 }
 

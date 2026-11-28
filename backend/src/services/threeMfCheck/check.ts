@@ -64,7 +64,8 @@ const nozzleOf = (value: unknown) => {
 /** The printer the project names, where it's one of the brand's: by its printer preset (`system`, the slicer's own),
  *  else by its printer model, on the user's own preset. */
 function filePrinter(settings: Settings, brand: string): { printer: ThreeMfPrinter; system: boolean } | null {
-  const nozzle = nozzleOf(settings.nozzle_diameter);
+  // The nozzle its settings name, the variant where they name no diameter, and the common one where neither does.
+  const nozzle = nozzleOf(settings.nozzle_diameter) ?? nozzleOf(settings.printer_variant);
   const preset = printerForName(String(firstValue(settings.printer_settings_id) ?? ""));
   if (preset?.printer.brand === brand)
     return { printer: { id: preset.printer.id, nozzle: preset.nozzle ?? nozzle ?? "0.4" }, system: true };
@@ -121,8 +122,15 @@ function towerPlate(plate: LayoutPlate, layout: Layout, merges: LayoutItem[][]):
     ...plate.items.filter((item) => !merged.has(item)).map((item) => printedHeights(item)[1]),
     ...merges.filter((group) => plate.items.includes(group[0])).map(mergedTop),
   ];
+  // A merged group is lowered by its lowest point together, which can leave a part above the bed it was cut at.
+  const lifts = new Map<LayoutItem, number>();
+  for (const group of merges)
+    if (plate.items.includes(group[0])) {
+      const lift = Math.max(Math.min(...group.map((item) => item.world.min[2])), 0);
+      for (const item of group) lifts.set(item, lift);
+    }
   return {
-    footprint: plateFootprint(plate, layout.bed, layout.exclude),
+    footprint: plateFootprint(plate, layout.bed, layout.exclude, (item) => lifts.get(item) ?? item.lift),
     exclude: layout.exclude,
     filaments: filamentsOn(plate),
     height: Math.max(0, ...tops),
@@ -337,19 +345,22 @@ export async function runThreeMfCheck(
     const smooth = String(firstValue(effective.timelapse_type) ?? "") === "1";
     const xs = asArray(settings.wipe_tower_x).map(String);
     const ys = asArray(settings.wipe_tower_y).map(String);
+    const has = (p: number) =>
+      xs[p] !== undefined && ys[p] !== undefined && [xs[p], ys[p]].every((v) => Number.isFinite(Number(v)));
+    const write = (p: number, [sx, sy]: [number, number]) => {
+      xs[p] = String(Math.round(sx * 1000) / 1000);
+      ys[p] = String(Math.round(sy * 1000) / 1000);
+    };
+    // The plates whose tower needs moving or placing, each placed as the filaments it has size it.
     let moved = false;
     layout.plates.forEach((plate, p) => {
-      const [x, y] = [Number(xs[p]), Number(ys[p])];
-      const placed = xs[p] !== undefined && ys[p] !== undefined && Number.isFinite(x) && Number.isFinite(y);
-      if (!plate.items.length || (placed && !smooth && filamentsOn(plate) < 2)) return;
+      if (!plate.items.length || (has(p) && !smooth && filamentsOn(plate) < 2)) return;
       const tower = towerPlate(plate, layout, merges);
-      const needed = (tower.filaments >= 2 || smooth) && (!placed || !towerClear(tower, layout.bed, sizing, x, y));
-      if (!needed && placed) return;
-      // A plate without a position of its own would take the first plate's, so each gets one.
-      const { spot, clear } = placeTower({ ...tower, filaments: Math.max(tower.filaments, 2) }, layout.bed, sizing);
-      xs[p] = String(Math.round(spot[0] * 1000) / 1000);
-      ys[p] = String(Math.round(spot[1] * 1000) / 1000);
-      if (!needed) return;
+      const placed = has(p);
+      if (!(tower.filaments >= 2 || smooth)) return;
+      if (placed && towerClear(tower, layout.bed, sizing, Number(xs[p]), Number(ys[p]))) return;
+      const { spot, clear } = placeTower({ ...tower, filaments: Math.max(tower.filaments, 1) }, layout.bed, sizing);
+      write(p, spot);
       issues.push({
         check: "wipe-tower",
         problem: placed ? "tower-in-the-way" : "no-tower-position",
@@ -359,6 +370,13 @@ export async function runThreeMfCheck(
       });
       moved = true;
     });
+    // Where the positions are written, a plate without one would take the first plate's, so each gets one.
+    if (moved)
+      layout.plates.forEach((plate, p) => {
+        if (has(p)) return;
+        const tower = towerPlate(plate, layout, merges);
+        write(p, placeTower({ ...tower, filaments: Math.max(tower.filaments, 2) }, layout.bed, sizing).spot);
+      });
     if (moved) {
       settings.wipe_tower_x = xs;
       settings.wipe_tower_y = ys;

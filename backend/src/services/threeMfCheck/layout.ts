@@ -206,6 +206,9 @@ function readObjects(file: string, paints: Map<string, number[] | null>): Map<st
 }
 
 /** The build's items as the main model lists them, each numbered among its object's. */
+/** An object as a build item names it: by its id in the main model, by its model part and id in another. */
+export const itemKey = (path: string | null, objectId: string) => (path ? `${path}#${objectId}` : objectId);
+
 const printableOf = (value: string | null) => value === null || (Number.parseInt(value.trim(), 10) || 0) !== 0;
 
 /** The text with its comments blanked to spaces, so what an XML reader skips is skipped and every offset still holds. */
@@ -232,15 +235,18 @@ export function buildItems(rootXml: string) {
   while ((m = re.exec(build))) {
     const objectId = attrValue(m[1], "objectid");
     if (!objectId) continue;
-    const instance = seen.get(objectId) ?? 0;
-    seen.set(objectId, instance + 1);
+    // Numbered among the items of the same object in the same model part: another part's object 2 isn't this one.
+    const path = attrValue(m[1], "p:path");
+    const key = itemKey(path, objectId);
+    const instance = seen.get(key) ?? 0;
+    seen.set(key, instance + 1);
     items.push({
       objectId,
       instance,
       transform: attrValue(m[1], "transform"),
       // As Bambu Studio reads it (atoi): printed with none, or with a value whose leading number isn't 0.
       printable: printableOf(attrValue(m[1], "printable")),
-      path: attrValue(m[1], "p:path"),
+      path,
     });
   }
   return items;
@@ -361,11 +367,13 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
     if (!parts.length && whole) continue;
     const world = emptyBox();
     for (const placed of parts) extend(world, placed);
-    if (!whole || parts.some(({ mesh }) => mesh.unreadable) || !Number.isFinite(world.min[0])) {
-      unreadable.push({ plate: plateOf.get(`${item.objectId}:${item.instance}`) ?? 0, name });
+    // model_settings.config's plates list the main model's objects; another part's go by where they are.
+    const listedPlate = item.path ? undefined : plateOf.get(`${item.objectId}:${item.instance}`);
+    if (!whole || parts.some(({ mesh }) => mesh.unreadable) || ![...world.min, ...world.max].every(Number.isFinite)) {
+      unreadable.push({ plate: listedPlate ?? 0, name });
       continue;
     }
-    const plate = plateOf.get(`${item.objectId}:${item.instance}`) ?? plateAt(world, plates, bed);
+    const plate = listedPlate ?? plateAt(world, plates, bed);
     const [ox, oy] = plates[plate].origin;
     plates[plate].items.push({
       index,

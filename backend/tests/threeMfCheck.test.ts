@@ -1559,6 +1559,7 @@ describe("3MF check for publishing", () => {
           matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
         },
       ],
+      lift: 0,
     } as unknown as LayoutItem;
     const withModel = (area: typeof bed) => ({
       footprint: plateFootprint({ items: [item], origin: [0, 0] }, area, []),
@@ -1571,6 +1572,116 @@ describe("3MF check for publishing", () => {
     const f = plateFootprint({ items: [item], origin: [0, 0] }, huge, []);
     expect(Number.isFinite(f.cell)).toBe(true);
     expect(towerClear(withModel(huge), huge, flat, 0, 0)).toBe(false);
+  });
+
+  it("reads a split's unread pieces as unpainted, and a printer's nozzle from its variant", async () => {
+    expect(paintStates("882")?.toSorted()).toEqual([0, 2]);
+    expect(paintStates("8882")).toEqual([2]);
+    const { nozzle_diameter: _n, ...settings } = P1S_SETTINGS;
+    const bytes = await bambuProject({
+      objects: [coin()],
+      items: [{ object: 0, at: [128, 128] }],
+      settings: { ...settings, printer_settings_id: "My P1S", printer_variant: "0.6" },
+    });
+    expect((await fixed(bytes)).printer).toEqual({ id: "bambulab-p1s", nozzle: "0.6" });
+  });
+
+  it("leaves out what's below the bed, which the slicer cuts off, when it tests a tower", async () => {
+    // A wide base sunk below the bed under the tower's spot, and the post above the bed clear of it.
+    const sunk = joined(box([-30, -30], [30, 30], 2, -2), box([25, 25], [29, 29], 10));
+    const bytes = await bambuProject({
+      objects: [
+        { name: "Sunk", mesh: sunk, extruder: 1 },
+        { name: "Badge", mesh: box([-5, -5], [5, 5], 2), extruder: 2 },
+      ],
+      items: [
+        { object: 0, at: [170, 210] },
+        { object: 1, at: [40, 40] },
+      ],
+    });
+    expect((await fixed(bytes)).issues).toEqual([]);
+  });
+
+  it("puts another model part's build items on their plate by where they are, and can't place infinity", async () => {
+    const zip = await JSZip.loadAsync(
+      await bambuProject({
+        objects: [coin(), { name: "Far", mesh: box([-4, -4], [4, 4], 2) }],
+        items: [
+          { object: 0, at: [120, 120], plate: 2 },
+          { object: 1, at: [40, 40] },
+        ],
+        plates: 2,
+      }),
+    );
+    // Object 2 of a part of its own, on plate 1: not the main model's object 2 on plate 2.
+    zip.file(
+      "3D/Objects/extra.model",
+      `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="2" type="model">${meshXml(box([-5, -5], [5, 5], 2))}</object></resources><build/></model>`,
+    );
+    const model = await zip.file("3D/3dmodel.model")!.async("string");
+    zip.file(
+      "3D/3dmodel.model",
+      model.replace(
+        " <build>",
+        ' <build>\n  <item p:path="/3D/Objects/extra.model" objectid="2" transform="1 0 0 0 1 0 0 0 1 80 80 0"/>',
+      ),
+    );
+    expect((await fixed(await zip.generateAsync({ type: "uint8array" }))).issues).toEqual([]);
+    // A component moved to an infinite height can't be placed.
+    zip.file(
+      "3D/3dmodel.model",
+      model.replace(/(<object id="4"[\s\S]*?transform=")1 0 0 0 1 0 0 0 1 0 0 0/, "$11 0 0 0 1 0 0 0 1 0 0 Infinity"),
+    );
+    expect((await fixed(await zip.generateAsync({ type: "uint8array" }))).issues).toEqual([
+      { check: "project", problem: "unreadable", plate: 1, objects: ["Far"], fix: null },
+    ]);
+  });
+
+  it("reads side files past their comments, and never gives two merged objects one id", async () => {
+    // Build order: coin, apart, logo (over the coin), token. The logo's height range follows a comment.
+    const ranged = await bambuProject({
+      objects: [
+        coin(),
+        { name: "Apart", mesh: box([-4, -4], [4, 4], 2) },
+        logo(),
+        { name: "Token", mesh: box([-4, -4], [4, 4], 2) },
+      ],
+      items: [
+        { object: 0, at: [120, 120] },
+        { object: 1, at: [40, 40] },
+        { object: 2, at: [120, 120] },
+        { object: 3, at: [40, 200] },
+      ],
+      files: {
+        "Metadata/layer_config_ranges.xml": `<objects><!-- <object id="2"> --><object id="3"><range min_z="0" max_z="1"/></object></objects>`,
+      },
+    });
+    expect((await fixed(ranged)).issues.map((issue) => issue.fix)).toEqual([null]);
+    const zip = await JSZip.loadAsync(
+      await bambuProject({
+        objects: [coin(), logo(), logo()],
+        items: [
+          { object: 0, at: [120, 120] },
+          { object: 1, at: [120, 120] },
+          { object: 0, at: [120, 120], plate: 2 },
+          { object: 2, at: [120, 120], plate: 2 },
+        ],
+        plates: 2,
+      }),
+    );
+    const model = await zip.file("3D/3dmodel.model")!.async("string");
+    zip.file(
+      "3D/3dmodel.model",
+      model.replace(
+        " <resources>",
+        ' <resources>\n  <basematerials id="2147483647"><base name="White" displaycolor="#FFFFFF"/></basematerials>',
+      ),
+    );
+    const { copy } = await fixed(await zip.generateAsync({ type: "uint8array" }));
+    const out = await (await JSZip.loadAsync(copy!)).file("3D/3dmodel.model")!.async("string");
+    const ids = [...out.matchAll(/<(?:object|basematerials) id="(\d+)"/g)].map((m) => m[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect([...out.matchAll(/<item objectid="(\d+)"/g)].map((m) => m[1])).toEqual(["1", "3"]);
   });
 
   describe("in a worker", () => {

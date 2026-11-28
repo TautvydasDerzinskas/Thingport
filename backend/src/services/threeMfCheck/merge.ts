@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import type { ObjectSettings } from "../../adapter/readers/bambuProject";
 import { composeTransform, parseTransform } from "../../adapter/transform";
 import { escapeXml } from "../../adapter/xml";
-import { ATTRS, attrValue, buildItems, withAttr, withoutComments, type LayoutItem } from "./layout";
+import { ATTRS, attrValue, buildItems, itemKey, withAttr, withoutComments, type LayoutItem } from "./layout";
 
 export type ProjectFiles = {
   rootXml: string;
@@ -52,17 +52,22 @@ const RESOURCE_RE = tags(
 // What Bambu Studio writes at an object's level besides the settings changed for it.
 const OBJECT_INFO = new Set(["name", "extruder", "module"]);
 
-/** The objects' places in the build, 1-based, as the slicer numbers them. */
+/** The objects' places in the build, 1-based, as the slicer numbers them, by itemKey: another model part's count. */
 function buildPlaces(rootXml: string): Map<string, number> {
   const places = new Map<string, number>();
-  for (const item of buildItems(rootXml)) if (!places.has(item.objectId)) places.set(item.objectId, places.size + 1);
+  for (const item of buildItems(rootXml)) {
+    const key = itemKey(item.path, item.objectId);
+    if (!places.has(key)) places.set(key, places.size + 1);
+  }
   return places;
 }
 
 /** The build places the side files name. */
 export function sideFilePlaces(files: Record<string, string>): Set<number> {
   const places = new Set<number>();
-  for (const [name, text] of Object.entries(files)) {
+  for (const [name, file] of Object.entries(files)) {
+    // Comments left out, as the slicer's XML reader leaves them: one mustn't swallow an entry after it.
+    const text = withoutComments(file);
     if (byLines(name)) {
       for (const line of text.split(/\r?\n/)) {
         const m = LINE_ID_RE.exec(line);
@@ -87,7 +92,7 @@ export function mainItem(group: LayoutItem[]): LayoutItem {
  *  instance, which would get them too. */
 function reusable(main: LayoutItem, rootXml: string): boolean {
   const object = [...rootXml.matchAll(ROOT_OBJECT_RE)].find((m) => attrValue(m[1], "id") === main.objectId);
-  const instances = buildItems(rootXml).filter((item) => item.objectId === main.objectId).length;
+  const instances = buildItems(rootXml).filter((item) => !item.path && item.objectId === main.objectId).length;
   const component = referencesIn(rootXml).has(main.objectId);
   return Boolean(object) && !/<mesh[\s>]/.test(object![2]) && instances === 1 && !component;
 }
@@ -206,9 +211,10 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
   // Resource ids are positive 32-bit integers: past the largest, the lowest free one.
   const used = new Set(taken);
   let nextId = Math.max(0, ...taken) + 1;
+  // Every one checked against those taken, after the largest wraps to the lowest free ones too.
   const newId = () => {
     let id = nextId;
-    if (id > MAX_RESOURCE_ID) for (id = 1; used.has(id);) id++;
+    while (id > MAX_RESOURCE_ID || used.has(id)) id = id > MAX_RESOURCE_ID ? 1 : id + 1;
     used.add(id);
     nextId = id + 1;
     return String(id);
@@ -302,7 +308,8 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
   const renumber = new Map<string, number>();
   const counts = new Map<string, number>();
   items.forEach((item, index) => {
-    if (dropItems.has(index)) return;
+    // Another model part's items keep their numbering; plates and the merge are the main model's.
+    if (dropItems.has(index) || item.path) return;
     const objectId = renameItem.get(index) ?? item.objectId;
     const instance = counts.get(objectId) ?? 0;
     counts.set(objectId, instance + 1);
@@ -310,7 +317,12 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
   });
   // Objects the build had and no longer has leave model_settings.config, and the main model too unless they're now
   // a component of a merged one.
-  const unbuilt = new Set(items.map((item) => item.objectId).filter((id) => !counts.has(id)));
+  const unbuilt = new Set(
+    items
+      .filter((item) => !item.path)
+      .map((item) => item.objectId)
+      .filter((id) => !counts.has(id)),
+  );
   const asComponents = new Set<string>();
   for (const body of newObjects.values())
     for (const c of body.matchAll(COMPONENT_RE))
@@ -404,7 +416,8 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
     if (now !== undefined) moved.set(at, now);
   }
   const sideFiles = Object.fromEntries(
-    Object.entries(files.sideFiles).map(([name, text]) => {
+    Object.entries(files.sideFiles).map(([name, file]) => {
+      const text = withoutComments(file);
       if (byLines(name))
         return [
           name,
