@@ -374,7 +374,9 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
     for (const placed of parts) everyVertex = extend(world, placed) && everyVertex;
     // model_settings.config's plates list the main model's objects; another part's go by where they are.
     const listedPlate = item.path ? undefined : plateOf.get(`${item.objectId}:${item.instance}`);
-    if (!whole || !everyVertex || parts.some(({ mesh }) => mesh.unreadable)) {
+    // Every vertex placed, and something to place: an object of empty meshes has no bounds to check.
+    const bounded = [...world.min, ...world.max].every(Number.isFinite);
+    if (!whole || !everyVertex || !bounded || parts.some(({ mesh }) => mesh.unreadable)) {
       unreadable.push({ plate: listedPlate ?? 0, name });
       continue;
     }

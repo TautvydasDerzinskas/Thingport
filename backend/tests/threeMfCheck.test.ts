@@ -1787,6 +1787,19 @@ describe("3MF check for publishing", () => {
     expect((await fixed(bytes)).issues.map((issue) => issue.problem)).toEqual(["overlapping-objects"]);
   });
 
+  it("names an object of an empty mesh as unreadable", async () => {
+    const bytes = await bambuProject({
+      objects: [coin(), { name: "Empty", mesh: { vertices: [], triangles: [] } }],
+      items: [
+        { object: 0, at: [120, 120] },
+        { object: 1, at: [40, 40] },
+      ],
+    });
+    expect((await fixed(bytes)).issues).toEqual([
+      { check: "project", problem: "unreadable", plate: 1, objects: ["Empty"], fix: null },
+    ]);
+  });
+
   describe("in a worker", () => {
     let dir: string;
     beforeAll(async () => {
