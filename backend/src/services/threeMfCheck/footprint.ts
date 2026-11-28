@@ -137,7 +137,7 @@ function markTriangle(f: Footprint, ax: number, ay: number, bx: number, by: numb
 
 /** A triangle's part above the bed, as one or two triangles seen from above: below it, the slicer cuts it off, and a
  *  face on the bed itself (a sunk base's top) prints nothing either. */
-function markAbove(f: Footprint, at: Float32Array, a: number, b: number, c: number) {
+function markAbove(f: Footprint, at: Float64Array, a: number, b: number, c: number) {
   const up = (z: number) => z > CUT;
   const [za, zb, zc] = [at[a + 2], at[b + 2], at[c + 2]];
   if (up(za) && up(zb) && up(zc)) {
@@ -233,7 +233,8 @@ export function plateFootprint(
     for (const { mesh, matrix: t } of item.parts) {
       const p = mesh.positions;
       // Each vertex where it prints: x and y on the plate, z above the bed once lowered.
-      const at = new Float32Array(p.length);
+      // In doubles until drawn: far from the origin, singles would round an object over the cells it's in.
+      const at = new Float64Array(p.length);
       for (let i = 0; i < p.length; i += 3) {
         at[i] = p[i] * t[0] + p[i + 1] * t[3] + p[i + 2] * t[6] + t[9] - ox;
         at[i + 1] = p[i] * t[1] + p[i + 1] * t[4] + p[i + 2] * t[7] + t[10] - oy;

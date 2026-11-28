@@ -257,8 +257,10 @@ function emptyBox(): Box3 {
 }
 
 /** `box` grown by the mesh's vertices where `matrix` puts them. */
-function extend(box: Box3, { mesh, matrix: t }: PlacedMesh) {
+/** False where a vertex lands nowhere a number says (a transform of NaN or infinity), which bounds can't show. */
+function extend(box: Box3, { mesh, matrix: t }: PlacedMesh): boolean {
   const p = mesh.positions;
+  let placed = true;
   for (let i = 0; i < p.length; i += 3) {
     const [x, y, z] = [p[i], p[i + 1], p[i + 2]];
     const out = [
@@ -266,11 +268,13 @@ function extend(box: Box3, { mesh, matrix: t }: PlacedMesh) {
       x * t[1] + y * t[4] + z * t[7] + t[10],
       x * t[2] + y * t[5] + z * t[8] + t[11],
     ];
+    if (!out.every(Number.isFinite)) placed = false;
     for (let axis = 0; axis < 3; axis++) {
       if (out[axis] < box.min[axis]) box.min[axis] = out[axis];
       if (out[axis] > box.max[axis]) box.max[axis] = out[axis];
     }
   }
+  return placed;
 }
 
 /** The bed's areas nothing may print on: Bambu Studio reads `bed_exclude_area` as rectangles of four points each. */
@@ -366,10 +370,11 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
     const name = object?.name || `Object ${item.objectId}`;
     if (!parts.length && whole) continue;
     const world = emptyBox();
-    for (const placed of parts) extend(world, placed);
+    let everyVertex = true;
+    for (const placed of parts) everyVertex = extend(world, placed) && everyVertex;
     // model_settings.config's plates list the main model's objects; another part's go by where they are.
     const listedPlate = item.path ? undefined : plateOf.get(`${item.objectId}:${item.instance}`);
-    if (!whole || parts.some(({ mesh }) => mesh.unreadable) || ![...world.min, ...world.max].every(Number.isFinite)) {
+    if (!whole || !everyVertex || parts.some(({ mesh }) => mesh.unreadable)) {
       unreadable.push({ plate: listedPlate ?? 0, name });
       continue;
     }

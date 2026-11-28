@@ -125,6 +125,14 @@ export function mergeLoses(
 ): boolean {
   const main = mainItem(group);
   if (group.some((item) => item.external || item.nested)) return true;
+  // Bambu Studio finds an object's settings by its id alone, another model part's too: one of those sharing a
+  // member's id would take the merged object's row, or lose the member's.
+  const external = new Set(
+    buildItems(rootXml)
+      .filter((item) => item.path)
+      .map((item) => item.objectId),
+  );
+  if (group.some((item) => external.has(item.objectId))) return true;
   if (!invertTransform(parseTransform(buildItems(rootXml)[main.index]?.transform))) return true;
   const places = buildPlaces(rootXml);
   const kept = (item: LayoutItem) => sidePlaces.has(places.get(item.objectId) ?? 0);

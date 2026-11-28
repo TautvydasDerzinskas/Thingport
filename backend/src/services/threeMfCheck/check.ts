@@ -354,7 +354,8 @@ export async function runThreeMfCheck(
     // The plates whose tower needs moving or placing, each placed as the filaments it has size it.
     let moved = false;
     layout.plates.forEach((plate, p) => {
-      if (!plate.items.length || (has(p) && !smooth && filamentsOn(plate) < 2)) return;
+      // Only a plate that prints a tower is worth the grid of what's on it.
+      if (!plate.items.length || (!smooth && filamentsOn(plate) < 2)) return;
       const tower = towerPlate(plate, layout, merges);
       const placed = has(p);
       if (!(tower.filaments >= 2 || smooth)) return;

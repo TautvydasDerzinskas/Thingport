@@ -1684,6 +1684,88 @@ describe("3MF check for publishing", () => {
     expect([...out.matchAll(/<item objectid="(\d+)"/g)].map((m) => m[1])).toEqual(["1", "3"]);
   });
 
+  it("keeps an object far from the origin where it is, and won't place one with a part it can't", async () => {
+    const flat = towerSettings({
+      layer_height: "0.2",
+      prime_tower_rib_wall: "0",
+      prime_tower_brim_width: "0",
+      filament_prime_volume: ["10"],
+    });
+    const bed = { minX: 1e9, minY: 0, maxX: 1e9 + 256, maxY: 256 };
+    // A block from X 1e9 + 20, placed there by its transform: in singles it would round down to 1e9.
+    const block = box([0, 0], [8, 10], 2);
+    const item = {
+      parts: [
+        {
+          mesh: {
+            positions: Float32Array.from(block.vertices.flat()),
+            triangles: Uint32Array.from(block.triangles.flat()),
+            painted: new Set(),
+            unpainted: true,
+            unreadable: false,
+          },
+          matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 1e9 + 20, 50, 0],
+        },
+      ],
+      lift: 0,
+    } as unknown as LayoutItem;
+    const plate = { footprint: plateFootprint({ items: [item], origin: [0, 0] }, bed, []), filaments: 2, height: 2 };
+    expect(towerClear(plate, bed, flat, 1e9 + 16, 52)).toBe(false);
+    expect(towerClear(plate, bed, flat, 1e9 + 40, 52)).toBe(true);
+    // One part placed, the other by a transform that puts its vertices nowhere.
+    const zip = await JSZip.loadAsync(
+      await bambuProject({
+        objects: [
+          coin(),
+          {
+            name: "Pair",
+            parts: [
+              { name: "Fine", mesh: box([-4, -4], [4, 4], 2) },
+              { name: "Lost", mesh: box([0, 0], [4, 4], 2) },
+            ],
+          },
+        ],
+        items: [
+          { object: 0, at: [120, 120] },
+          { object: 1, at: [40, 40] },
+        ],
+      }),
+    );
+    const model = await zip.file("3D/3dmodel.model")!.async("string");
+    zip.file("3D/3dmodel.model", model.replace(/(objectid="201"[^>]*transform=")1 0 0/, "$1Infinity 0 0"));
+    expect((await fixed(await zip.generateAsync({ type: "uint8array" }))).issues).toEqual([
+      { check: "project", problem: "unreadable", plate: 1, objects: ["Pair"], fix: null },
+    ]);
+  });
+
+  it("won't merge an object whose id another model part's build item shares", async () => {
+    const zip = await JSZip.loadAsync(
+      await bambuProject({
+        objects: [coin(), logo()],
+        items: [
+          { object: 0, at: [120, 120] },
+          { object: 1, at: [120, 120] },
+        ],
+      }),
+    );
+    zip.file(
+      "3D/Objects/extra.model",
+      `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="4" type="model">${meshXml(box([-5, -5], [5, 5], 2))}</object></resources><build/></model>`,
+    );
+    const model = await zip.file("3D/3dmodel.model")!.async("string");
+    // Object 4 of another part, which takes settings row 4 as the logo does.
+    zip.file(
+      "3D/3dmodel.model",
+      model.replace(
+        " </build>",
+        ' <item p:path="/3D/Objects/extra.model" objectid="4" transform="1 0 0 0 1 0 0 0 1 40 200 0"/>\n </build>',
+      ),
+    );
+    expect((await fixed(await zip.generateAsync({ type: "uint8array" }))).issues.map((issue) => issue.fix)).toEqual([
+      null,
+    ]);
+  });
+
   describe("in a worker", () => {
     let dir: string;
     beforeAll(async () => {
