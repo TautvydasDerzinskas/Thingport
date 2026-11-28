@@ -1766,6 +1766,27 @@ describe("3MF check for publishing", () => {
     ]);
   });
 
+  it("finds a narrow overlap that rows a tenth of a millimetre apart would step over", async () => {
+    // 10 mm across Y 0.06-0.10 shared (0.4 mm²); the band runs from Y 0 because another part of the bar reaches it.
+    const bytes = await bambuProject({
+      objects: [
+        {
+          name: "Bar",
+          parts: [
+            { name: "Body", mesh: box([0, 0.06], [10, 10], 2) },
+            { name: "Tab", mesh: box([50, 0], [60, 1], 2) },
+          ],
+        },
+        { name: "Strip", mesh: box([0, -5], [10, 0.1], 2) },
+      ],
+      items: [
+        { object: 0, at: [100, 100] },
+        { object: 1, at: [100, 100] },
+      ],
+    });
+    expect((await fixed(bytes)).issues.map((issue) => issue.problem)).toEqual(["overlapping-objects"]);
+  });
+
   describe("in a worker", () => {
     let dir: string;
     beforeAll(async () => {

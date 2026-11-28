@@ -205,17 +205,18 @@ export function solidsOverlap(a: LayoutItem, b: LayoutItem, fill: Fill = "nonzer
   const triangles = triangleCount(a) + triangleCount(b);
   const budget = Math.max(1, Math.floor(WORK / triangles));
   const span = box.max[1] - box.min[1];
-  const step = Math.max(ROW, span / MAX_ROWS);
-  const rows = Math.max(1, Math.min(Math.ceil(span / step), MAX_ROWS));
-  const band: Band = { y0: box.min[1], rows, step, top: box.max[1] };
-  // Rows a quarter as far apart, to confirm an overlap the first rows found: a row stands for its whole height, which
-  // a section narrowing within it (a diamond's) doesn't fill.
-  const fineStep = Math.max(step / 4, span / MAX_ROWS);
-  const fine: Band = { ...band, step: fineStep, rows: Math.max(1, Math.min(Math.ceil(span / fineStep), MAX_ROWS)) };
+  // Rows a quarter of ROW apart, at most MAX_ROWS of them: a row stands for its whole height, so coarser rows can both
+  // miss a narrow overlap and count a section narrowing within them (a diamond's) as filling them.
+  const step = Math.max(ROW / 4, span / MAX_ROWS);
+  const band: Band = {
+    y0: box.min[1],
+    rows: Math.max(1, Math.min(Math.ceil(span / step), MAX_ROWS)),
+    step,
+    top: box.max[1],
+  };
   for (const z of levels(a, b, z0, z1, budget)) {
-    const [partsA, partsB] = [sections(a, z), sections(b, z)];
-    const area = (rowsOf: Band) => sharedArea(itemSpans(partsA, rowsOf, fill), itemSpans(partsB, rowsOf, fill), rowsOf);
-    if (area(band) >= MIN_AREA && area(fine) >= MIN_AREA) return true;
+    const spans = (item: LayoutItem) => itemSpans(sections(item, z), band, fill);
+    if (sharedArea(spans(a), spans(b), band) >= MIN_AREA) return true;
   }
   return false;
 }

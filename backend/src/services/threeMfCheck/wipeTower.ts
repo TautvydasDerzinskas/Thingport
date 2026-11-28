@@ -230,6 +230,7 @@ function edgeSteps(
   };
   // Right against each no-print area, which is tested exactly, on either side.
   for (const area of areas) {
+    if (out.size >= MAX_STEPS) break;
     const [min, max] = axis ? [area.minY, area.maxY] : [area.minX, area.maxX];
     for (const at of [max - near, min - far]) add(at);
   }
