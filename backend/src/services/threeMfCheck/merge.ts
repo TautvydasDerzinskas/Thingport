@@ -122,11 +122,14 @@ export function mergeLoses(
   modelSettings: Record<string, ObjectSettings>,
   rootXml: string,
   sidePlaces: Set<number>,
+  settingsXml: string | null = null,
 ): boolean {
   const main = mainItem(group);
   if (group.some((item) => item.external || item.nested)) return true;
-  // Nowhere to write the merged object: no end to the resources a scan of the tags finds.
+  // Nowhere to write the merged object: no end to the resources a scan of the tags finds, or, in a project with
+  // model_settings.config, no plate or end of the config to write its settings before.
   if (resourcesClose(rootXml.slice(0, Math.max(rootXml.lastIndexOf("<build"), 0))) < 0) return true;
+  if (settingsXml !== null && settingsInsertAt(withoutComments(settingsXml)) < 0) return true;
   // Bambu Studio finds an object's settings by its id alone, another model part's too: one of those sharing a
   // member's id would take the merged object's row, or lose the member's.
   const external = new Set(
@@ -149,11 +152,21 @@ export function mergeLoses(
   });
 }
 
-/** Where the main model's resources end: their closing tag, however spaced or prefixed; -1 without one. */
-export function resourcesClose(head: string): number {
+/** Where the last tag closing `name` starts, however spaced or prefixed; -1 without one. */
+function lastClose(xml: string, name: string): number {
   let at = -1;
-  for (const m of head.matchAll(/<\/(?:[\w-]+:)?resources\s*>/g)) at = m.index;
+  for (const m of xml.matchAll(new RegExp(String.raw`<\/(?:[\w-]+:)?${name}\s*>`, "g"))) at = m.index;
   return at;
+}
+
+/** Where the main model's resources end: their closing tag, however spaced or prefixed; -1 without one. */
+export const resourcesClose = (head: string) => lastClose(head, "resources");
+
+/** Where model_settings.config takes new objects: before its first plate, as Bambu Studio writes them, else before
+ *  the end of the config, however spaced or prefixed; -1 with neither. */
+export function settingsInsertAt(xml: string): number {
+  const plate = xml.search(/<(?:[\w-]+:)?plate[\s/>]/);
+  return plate >= 0 ? plate : lastClose(xml, "config");
 }
 
 /** `m` undone, for an affine 3MF transform in row-vector form; null where it can't be, reliably: flat, or near enough
@@ -407,11 +420,10 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
       return unbuilt.has(id) ? "" : whole;
     });
     const extra = [...newEntries.values()].join("\n");
-    const firstPlate = newSettings.search(/<plate>/);
-    newSettings =
-      firstPlate >= 0
-        ? newSettings.slice(0, firstPlate) + extra + "\n" + newSettings.slice(firstPlate)
-        : newSettings.replace(/<\/config>/, `${extra}\n</config>`);
+    // mergeLoses refuses a merge with nowhere to write: never one whose settings are dropped.
+    const at = settingsInsertAt(newSettings);
+    if (at < 0) throw new Error("model_settings.config has no plate or end of its config");
+    newSettings = newSettings.slice(0, at) + extra + "\n" + newSettings.slice(at);
     newSettings = newSettings
       .replace(INSTANCE_RE, (whole, body: string) => {
         const objectId = metadataValue(body, "object_id");

@@ -296,7 +296,7 @@ export async function runThreeMfCheck(
     const candidates: { group: LayoutItem[]; issue: ThreeMfIssue }[] = [];
     if (checks.has("overlapping-objects"))
       for (const group of overlappingGroups(plate, fill)) {
-        const loses = mergeLoses(group, pkg.modelSettings, rootXml, sidePlaces);
+        const loses = mergeLoses(group, pkg.modelSettings, rootXml, sidePlaces, pkg.modelSettingsXml);
         const tooTall = layout.height !== null && mergedTop(group) > layout.height + EDGE;
         const issue: ThreeMfIssue = {
           check: "overlapping-objects",

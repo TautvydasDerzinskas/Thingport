@@ -1903,6 +1903,36 @@ describe("3MF check for publishing", () => {
     expect(await out.file("Metadata/model_settings.config")!.async("string")).toMatch(/<object id="6">/);
   });
 
+  it("writes merged settings before a spaced end of the config, and merges nothing with no end to write before", async () => {
+    const project = async (edit: (settings: string) => string) => {
+      const zip = await JSZip.loadAsync(
+        await bambuProject({
+          objects: [coin(), logo()],
+          items: [
+            { object: 0, at: [120, 120] },
+            { object: 1, at: [120, 120] },
+          ],
+        }),
+      );
+      const settings = await zip.file("Metadata/model_settings.config")!.async("string");
+      // No plates, which merged objects would otherwise go before.
+      zip.file("Metadata/model_settings.config", edit(settings.replace(/<plate>[\s\S]*?<\/plate>\s*/g, "")));
+      return fixed(await zip.generateAsync({ type: "uint8array" }));
+    };
+
+    const spaced = await project((settings) => settings.replace("</config>", "</config >"));
+    expect(spaced.issues.map(({ problem, fix }) => [problem, fix])).toEqual([["overlapping-objects", "merge-objects"]]);
+    const out = await JSZip.loadAsync(spaced.copy!);
+    const written = await out.file("Metadata/model_settings.config")!.async("string");
+    const [merged] = written.match(/<object id="\d+">[\s\S]*?<\/object>/g)!;
+    expect(merged.match(/<part /g)).toHaveLength(2);
+    expect(written.indexOf(merged)).toBeLessThan(written.indexOf("</config >"));
+
+    const open = await project((settings) => settings.replace("</config>", ""));
+    expect(open.issues.map(({ problem, fix }) => [problem, fix])).toEqual([["overlapping-objects", null]]);
+    expect(open.copy).toBeNull();
+  });
+
   it("finds an overlap far from the origin, and keeps one just under the threshold out", async () => {
     const farItem = (name: string, [x0, y0]: [number, number], [x1, y1]: [number, number]) => {
       const mesh = box([x0, y0], [x1, y1], 2);
