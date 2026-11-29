@@ -7934,6 +7934,7 @@
       "sitesList_many": "На {{count}} сайтах: {{sites}}",
       "sitesList_other": "На {{count}} сайтах: {{sites}}",
       "showAll": "Паказаць усе сайты",
+      "openModel": "Адкрыць мадэль",
       "alsoOn": "Таксама на {{sites}}"
     },
     "assignCategory": {

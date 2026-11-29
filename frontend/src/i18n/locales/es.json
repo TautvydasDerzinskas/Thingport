@@ -6433,6 +6433,7 @@
       "sitesList_many": "En {{count}} sitios: {{sites}}",
       "sitesList_other": "En {{count}} sitios: {{sites}}",
       "showAll": "Mostrar todos los sitios",
+      "openModel": "Abrir el modelo",
       "alsoOn": "También en {{sites}}"
     },
     "aiCategorization": {

@@ -7928,6 +7928,7 @@
       "sitesList_many": "На {{count}} сайтах: {{sites}}",
       "sitesList_other": "На {{count}} сайтах: {{sites}}",
       "showAll": "Показать все сайты",
+      "openModel": "Открыть модель",
       "alsoOn": "Также на {{sites}}"
     },
     "assignCategory": {

@@ -6571,6 +6571,7 @@
       "sitesList_many": "{{count}} svetainės: {{sites}}",
       "sitesList_other": "{{count}} svetainių: {{sites}}",
       "showAll": "Rodyti visas svetaines",
+      "openModel": "Atidaryti modelį",
       "alsoOn": "Taip pat: {{sites}}"
     },
     "aiCategorization": {

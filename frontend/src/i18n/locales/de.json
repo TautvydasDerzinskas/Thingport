@@ -6201,6 +6201,7 @@
       "sitesList_one": "Auf {{count}} Plattform: {{sites}}",
       "sitesList_other": "Auf {{count}} Plattformen: {{sites}}",
       "showAll": "Alle Plattformen anzeigen",
+      "openModel": "Modell öffnen",
       "alsoOn": "Auch auf {{sites}}"
     },
     "aiCategorization": {

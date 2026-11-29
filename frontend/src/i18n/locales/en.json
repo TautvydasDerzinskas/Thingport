@@ -6198,6 +6198,7 @@
       "sitesList_one": "On {{count}} site: {{sites}}",
       "sitesList_other": "On {{count}} sites: {{sites}}",
       "showAll": "Show all sites",
+      "openModel": "Open the model",
       "alsoOn": "Also on {{sites}}"
     },
     "aiCategorization": {

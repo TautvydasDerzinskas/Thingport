@@ -6446,6 +6446,7 @@
       "sitesList_many": "Sur {{count}} sites : {{sites}}",
       "sitesList_other": "Sur {{count}} sites : {{sites}}",
       "showAll": "Afficher tous les sites",
+      "openModel": "Ouvrir le modèle",
       "alsoOn": "Aussi sur {{sites}}"
     },
     "aiCategorization": {

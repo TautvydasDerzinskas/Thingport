@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import Box from "@mui/material/Box";
+import ButtonBase from "@mui/material/ButtonBase";
 import Tooltip from "@mui/material/Tooltip";
 import { useTheme, type SxProps, type Theme } from "@mui/material/styles";
 import { hasProviderLogo, ProviderLogo } from "../Layout/ConfigurationDialog/providerLogos";
@@ -36,7 +37,7 @@ const NO_LINKS: string[] = [];
 
 /** Where a model is, on its card: its source's badge alone, as before it had links; with them, up to three icons
  *  overlapping, the source's in front, or past that one ring of the sites' colours with how many. A click on the ring
- *  or a link's icon opens the model, as the card does. */
+ *  or a link's icon opens the model, as the card does, and so does the ring's Enter. */
 export default function CardSiteBadges({ provider, links = NO_LINKS, size = 28, interactive = true, sx }: Props) {
   const { t, i18n } = useTranslation("models");
   const theme = useTheme();
@@ -47,19 +48,44 @@ export default function CardSiteBadges({ provider, links = NO_LINKS, size = 28, 
   const quiet = !interactive && ({ pointerEvents: "none" } as const);
   if (merged) {
     const label = t("siteLinks.sitesList", { count: sites.length, sites: siteList(sites, i18n.language) });
+    const ring = (
+      <ProviderRing
+        colours={sites.map((site) => siteAccent(site) ?? theme.palette.text.secondary)}
+        size={Math.round(size * 0.8)}
+        countSize={Math.round(size * 0.37)}
+        hole={theme.palette.background.paper}
+      />
+    );
     return (
       <Tooltip title={label}>
-        <Box sx={[circle(size), { ...quiet }, ...outer]}>
-          <Box component="span" sx={visuallyHiddenSx}>
-            {label}
+        {interactive ? (
+          // A button, so a keyboard reaches it and its tooltip names the sites; its click reaches the card's.
+          <ButtonBase
+            aria-label={`${label}. ${t("siteLinks.openModel")}`}
+            sx={[
+              circle(size),
+              {
+                transition: "transform 150ms ease",
+                "&:hover, &.Mui-focusVisible": { transform: "scale(1.08)" },
+                "&.Mui-focusVisible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 },
+                "@media (prefers-reduced-motion: reduce)": {
+                  transition: "none",
+                  "&:hover, &.Mui-focusVisible": { transform: "none" },
+                },
+              },
+              ...outer,
+            ]}
+          >
+            {ring}
+          </ButtonBase>
+        ) : (
+          <Box sx={[circle(size), { ...quiet }, ...outer]}>
+            <Box component="span" sx={visuallyHiddenSx}>
+              {label}
+            </Box>
+            {ring}
           </Box>
-          <ProviderRing
-            colours={sites.map((site) => siteAccent(site) ?? theme.palette.text.secondary)}
-            size={Math.round(size * 0.8)}
-            countSize={Math.round(size * 0.37)}
-            hole={theme.palette.background.paper}
-          />
-        </Box>
+        )}
       </Tooltip>
     );
   }
