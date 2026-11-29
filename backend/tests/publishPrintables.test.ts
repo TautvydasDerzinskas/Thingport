@@ -29,7 +29,9 @@ const jwt = (expSeconds: number) =>
 
 type Call = { op: string; variables: Record<string, unknown>; auth: string | null };
 const calls: Call[] = [];
-const posted: { fields: string[]; file: string | null }[] = [];
+/** Each file posted to storage: its form's fields, and whether it went by the connection that only reaches public
+ *  addresses. */
+const posted: { fields: string[]; file: string | null; guarded: boolean }[] = [];
 let refused: "file" | null = null;
 let published: "now" | "held" | "rejected" = "now";
 let uploadNumber = 0;
@@ -41,7 +43,11 @@ function mockSite() {
       new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
     if (url.hostname === "storage.example-cdn.com") {
       const form = init?.body as FormData;
-      posted.push({ fields: [...form.keys()], file: (form.get("file") as File | null)?.name ?? null });
+      posted.push({
+        fields: [...form.keys()],
+        file: (form.get("file") as File | null)?.name ?? null,
+        guarded: Boolean((init as { dispatcher?: unknown } | undefined)?.dispatcher),
+      });
       return new Response(null, { status: 204 });
     }
     if (url.hostname !== "api.printables.com") return new Response("not here", { status: 404 });
@@ -285,6 +291,7 @@ describe("publishing a model to Printables", () => {
     expect(saved.variables.mainImage).toBe((saved.variables.images as { id: string }[])[0].id);
     // Each file posted to the form Printables handed out, its fields first, then its checksum sent.
     expect(posted.every((p) => p.fields.at(-1) === "file" && p.fields.includes("policy"))).toBe(true);
+    expect(posted.length > 0 && posted.every((p) => p.guarded)).toBe(true);
     expect(ops("UploadModelFinished").every((c) => typeof c.variables.crc32c === "string")).toBe(true);
     expect(ops("PrintPublishRequest")).toEqual([]);
     expect(await prisma.printSiteLink.count({ where: { printId } })).toBe(0);

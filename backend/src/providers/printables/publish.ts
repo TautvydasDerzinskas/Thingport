@@ -20,6 +20,7 @@ import {
   type PublishRun,
 } from "../../services/publish/types";
 import { crc32cBase64OfFile } from "../../utils/crc32c";
+import { fetchPublic } from "../../utils/remoteRequest";
 import { credentialRequest } from "../credentialRequest";
 import { PRINTABLES_LICENSE_IDS } from "./license";
 import manifest from "./manifest.generated";
@@ -168,7 +169,8 @@ async function uploadFile(token: string, file: string, name: string, folder: str
   const form = new FormData();
   for (const [key, value] of Object.entries(isRecord(data.fields) ? data.fields : {})) form.set(key, text(value));
   form.append("file", await openAsBlob(file), fileName);
-  const posted = await fetch(target, {
+  // Connected only to an address it resolved and checked: a name that resolves onto the instance's network is refused.
+  const posted = await fetchPublic(target.href, {
     method: "POST",
     body: form,
     redirect: "error",
