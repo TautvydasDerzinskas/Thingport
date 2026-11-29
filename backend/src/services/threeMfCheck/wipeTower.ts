@@ -143,36 +143,70 @@ const placed = (s: TowerSettings): TowerSettings => ({
   primeVolume: Math.max(s.primeVolume, PLACED_PRIME_VOLUME),
 });
 
-/** What the plate's tower covers with its corner at (x, y), its brim included: the box around it, turned as the
- *  slicer turns it (`wipe_tower_rotation_angle`, in degrees about that corner). */
-export function towerFootprint(plate: TowerPlate, s: TowerSettings, x: number, y: number): Box2 {
+type Point = [number, number];
+
+/** The cosine and sine of a turn by `degrees`, exact for a quarter turn: Math.cos(Math.PI / 2) isn't quite 0, which
+ *  would put a tower that just fits off the bed. */
+function turn(degrees: number): Point {
+  const quarter = ((degrees % 360) + 360) % 360;
+  if (quarter % 90 === 0)
+    return (
+      [
+        [1, 0],
+        [0, 1],
+        [-1, 0],
+        [0, -1],
+      ] as Point[]
+    )[quarter / 90];
+  const angle = (degrees * Math.PI) / 180;
+  return [Math.cos(angle), Math.sin(angle)];
+}
+
+/** The plate's tower's corners with its corner at (x, y), its brim included and `inset` in from each side, turned as
+ *  the slicer turns it (`wipe_tower_rotation_angle`, in degrees about that corner). */
+function towerCorners(plate: TowerPlate, s: TowerSettings, x: number, y: number, inset = 0): Point[] {
   const [width, depth] = towerSize(plate, s);
   const brim = brimOf(plate, s);
-  const corners = [
-    [-brim, -brim],
-    [width + brim, -brim],
-    [width + brim, depth + brim],
-    [-brim, depth + brim],
-  ];
-  const angle = (s.rotation * Math.PI) / 180;
-  // A quarter turn exactly: Math.cos(Math.PI / 2) isn't quite 0, which would put a tower that just fits off the bed.
-  const quarter = ((s.rotation % 360) + 360) % 360;
-  const [cos, sin] =
-    quarter % 90 === 0
-      ? ([
-          [1, 0],
-          [0, 1],
-          [-1, 0],
-          [0, -1],
-        ][quarter / 90] as [number, number])
-      : [Math.cos(angle), Math.sin(angle)];
-  const turned = corners.map(([cx, cy]) => [x + cx * cos - cy * sin, y + cx * sin + cy * cos]);
+  const [lo, right, back] = [inset - brim, width + brim - inset, depth + brim - inset];
+  const [cos, sin] = turn(s.rotation);
+  return (
+    [
+      [lo, lo],
+      [right, lo],
+      [right, back],
+      [lo, back],
+    ] as Point[]
+  ).map(([cx, cy]) => [x + cx * cos - cy * sin, y + cx * sin + cy * cos]);
+}
+
+/** What the plate's tower covers with its corner at (x, y), its brim included: the box around it, turned. */
+export function towerFootprint(plate: TowerPlate, s: TowerSettings, x: number, y: number): Box2 {
+  const turned = towerCorners(plate, s, x, y);
   return {
     minX: Math.min(...turned.map(([px]) => px)),
     minY: Math.min(...turned.map(([, py]) => py)),
     maxX: Math.max(...turned.map(([px]) => px)),
     maxY: Math.max(...turned.map(([, py]) => py)),
   };
+}
+
+/** Whether a box and a convex polygon share area: not where some axis, the box's or a side's normal, has them apart. */
+function boxMeetsPolygon(box: Box2, polygon: Point[]): boolean {
+  const corners: Point[] = [
+    [box.minX, box.minY],
+    [box.maxX, box.minY],
+    [box.maxX, box.maxY],
+    [box.minX, box.maxY],
+  ];
+  const normals = polygon.map(([px, py], i): Point => {
+    const [qx, qy] = polygon[(i + 1) % polygon.length];
+    return [qy - py, px - qx];
+  });
+  return ([[1, 0], [0, 1], ...normals] as Point[]).every(([ax, ay]) => {
+    const along = (points: Point[]) => points.map(([px, py]) => px * ax + py * ay);
+    const [a, b] = [along(corners), along(polygon)];
+    return Math.max(...a) > Math.min(...b) && Math.max(...b) > Math.min(...a);
+  });
 }
 
 // How far a tower may reach into what's printed and still be clear: the slicer only refuses lines that cross, and a
@@ -195,8 +229,13 @@ export function towerClear(plate: TowerPlate, bed: BedBox, s: TowerSettings, x: 
     maxX: tower.maxX - TOUCH,
     maxY: tower.maxY - TOUCH,
   };
-  // By how far what's printed reaches within each cell, not by whole cells, which a tower's edge only touches.
-  return onBed && offAreas && !meets(plate.footprint, inner);
+  // By how far what's printed reaches within each cell, not by whole cells, which a tower's edge only touches; a
+  // turned tower by its own shape, not the box around it, whose corners it leaves bare.
+  const [cos, sin] = turn(s.rotation);
+  const shape = cos !== 0 && sin !== 0 ? towerCorners(plate, s, x, y, TOUCH) : null;
+  return (
+    onBed && offAreas && !meets(plate.footprint, inner, shape ? (reach) => boxMeetsPolygon(reach, shape) : undefined)
+  );
 }
 
 /** A coordinate as the project keeps it, to a thousandth: a spot is tested as it will be written. */

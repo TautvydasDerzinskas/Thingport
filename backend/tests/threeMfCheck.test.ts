@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import JSZip from "jszip";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { paintStates } from "../src/adapter/paint";
 import { readBambuPackage } from "../src/adapter/readers/bambuProject";
 import { makerworldThreeMfRules as RULES } from "../src/providers/makerworld/threeMfRules";
@@ -104,6 +104,14 @@ const P1S_SETTINGS = {
   enable_prime_tower: "1",
   wipe_tower_x: ["165", "165"],
   wipe_tower_y: ["200", "200"],
+};
+
+/** The P1S's settings with a third filament, for a part on filament 3. */
+const THREE_FILAMENTS = {
+  ...P1S_SETTINGS,
+  filament_settings_id: Array.from({ length: 3 }, () => "Bambu PLA Basic @BBL X1C"),
+  filament_colour: ["#FF0000", "#00FF00", "#0000FF"],
+  filament_type: ["PLA", "PLA", "PLA"],
 };
 
 const BED_STRIDE = 256 * 1.2;
@@ -663,9 +671,13 @@ describe("3MF check for publishing", () => {
         { object: 0, at: [120, 120] },
         { object: 1, at: [120, 120] },
       ],
+      settings: THREE_FILAMENTS,
     });
     const { issues, copy } = await fixed(bytes);
     expect(issues.map((issue) => issue.problem)).toEqual(["overlapping-objects"]);
+    // The merged object prints in all three, read back as the slicer reads it.
+    const layout = await readLayout(await readBambuPackage(await JSZip.loadAsync(copy!)));
+    expect([...layout.plates[0].items[0].filaments].toSorted((a, b) => a - b)).toEqual([1, 2, 3]);
     const config = await (await JSZip.loadAsync(copy!)).file("Metadata/model_settings.config")!.async("string");
     const merged = config.match(/<object id="2">[\s\S]*?<\/object>/)![0];
     expect(
@@ -894,6 +906,45 @@ describe("3MF check for publishing", () => {
     expect(invertTransform([1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 2, 3])).toBeNull();
   });
 
+  it("tests a turned tower against its own shape, not the box around it", () => {
+    const turned = towerSettings({
+      layer_height: "0.2",
+      prime_tower_rib_wall: "0",
+      prime_tower_brim_width: "0",
+      wipe_tower_rotation_angle: "45",
+    });
+    const bed = { minX: 0, minY: 0, maxX: 256, maxY: 256 };
+    const plate = (block: Box2) => {
+      const model = box([block.minX, block.minY], [block.maxX, block.maxY], 2);
+      const item = {
+        parts: [
+          {
+            mesh: {
+              positions: Float32Array.from(model.vertices.flat()),
+              triangles: Uint32Array.from(model.triangles.flat()),
+              painted: new Set<number>(),
+              unpainted: true,
+              unreadable: false,
+            },
+            matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+          },
+        ],
+        lift: 0,
+      } as unknown as LayoutItem;
+      return { footprint: plateFootprint({ items: [item], origin: [0, 0] }, bed, []), filaments: 2, height: 2 };
+    };
+    const [, depth] = towerSize(plate({ minX: 0, minY: 0, maxX: 1, maxY: 1 }), turned);
+    // Inside the box around the tower, in the corner its back-left side cuts off.
+    const left = 100 - depth * Math.SQRT1_2;
+    const corner = { minX: left + 1, minY: 101, maxX: left + 2, maxY: 102 };
+    expect(towerClear(plate(corner), bed, turned, 100, 100)).toBe(true);
+    const around = towerFootprint(plate(corner), turned, 100, 100);
+    const [cx, cy] = [(around.minX + around.maxX) / 2, (around.minY + around.maxY) / 2];
+    expect(towerClear(plate({ minX: cx - 1, minY: cy - 1, maxX: cx + 1, maxY: cy + 1 }), bed, turned, 100, 100)).toBe(
+      false,
+    );
+  });
+
   it("finds a tower room right up to the bed's edges, and stays bounded far from the origin", () => {
     const flat = towerSettings({ layer_height: "0.2", prime_tower_rib_wall: "0", prime_tower_brim_width: "0" });
     const bed = { minX: 0, minY: 0, maxX: 36, maxY: 80 };
@@ -944,6 +995,7 @@ describe("3MF check for publishing", () => {
             { object: 0, at: [120, 120] },
             { object: 1, at: [120, 120] },
           ],
+          settings: THREE_FILAMENTS,
         }),
       );
       const config = await zip.file("Metadata/model_settings.config")!.async("string");
@@ -1899,6 +1951,7 @@ describe("3MF check for publishing", () => {
     const out = await JSZip.loadAsync(copy!);
     const root = await out.file("3D/3dmodel.model")!.async("string");
     expect([...root.matchAll(/<item objectid="(\d+)"/g)].map((m) => m[1])).toEqual(["6", "2"]);
+    expect(root.indexOf('<object id="6"')).toBeGreaterThanOrEqual(0);
     expect(root.indexOf('<object id="6"')).toBeLessThan(root.indexOf("</resources >"));
     expect(await out.file("Metadata/model_settings.config")!.async("string")).toMatch(/<object id="6">/);
   });
@@ -2054,6 +2107,22 @@ describe("3MF check for publishing", () => {
     expect((await fixed(await one(wrapping))).issues).toEqual(tower);
   });
 
+  it("names the nozzle where the variant names none, and reads a setting holding an object as left out", async () => {
+    const nozzle = { check: "nozzle", problem: "no-nozzle", plate: null, fix: "set-nozzle" };
+    for (const printer_variant of ["not a nozzle", { toString: "0.4" }]) {
+      const bytes = await bambuProject({
+        objects: [coin()],
+        items: [{ object: 0, at: [120, 120] }],
+        settings: { ...P1S_SETTINGS, printer_variant },
+      });
+      const { issues, copy } = await fixed(bytes);
+      expect(issues).toEqual([nozzle]);
+      expect((await settingsOf(copy!)).printer_variant).toBe("0.4");
+    }
+    // String() throws on an object whose toString isn't a function: the slicer's default stands in for it.
+    expect(towerSettings({ prime_tower_width: { toString: "35" } }).width).toBe(35);
+  });
+
   it("names the nozzle a copy is made for in every extruder's diameter, not only its preset", async () => {
     const bytes = await bambuProject({ objects: [coin()], items: [{ object: 0, at: [120, 120] }] });
     const { printer, copy } = await fixed(bytes, { printer: { id: "bambulab-p1s", nozzle: "0.6" } });
@@ -2096,6 +2165,50 @@ describe("3MF check for publishing", () => {
     const started = performance.now();
     expect(await edited(long)).toEqual(unreadable);
     expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it("reads a vertex's coordinates from its own attributes, not from inside another's value", async () => {
+    const zip = await JSZip.loadAsync(
+      await bambuProject({ objects: [coin()], items: [{ object: 0, at: [120, 120] }] }),
+    );
+    const bounds = async () => (await readLayout(await readBambuPackage(zip))).plates[0].items[0].bounds;
+    const before = await bounds();
+    for (const name of Object.keys(zip.files).filter((n) => n.endsWith(".model"))) {
+      const xml = await zip.file(name)!.async("string");
+      zip.file(name, xml.replaceAll("<vertex ", `<vertex e:note=' x="400"' `));
+    }
+    expect(await bounds()).toEqual(before);
+  });
+
+  it("gives the components a merge makes a UUID where the package's objects carry one, and none where they don't", async () => {
+    for (const uuids of [true, false]) {
+      const zip = await JSZip.loadAsync(
+        await bambuProject({
+          objects: [coin(), logo()],
+          items: [
+            { object: 0, at: [120, 120] },
+            { object: 1, at: [120, 120] },
+          ],
+        }),
+      );
+      // Each object's mesh in the main model, as some writers keep it.
+      let root = await zip.file("3D/3dmodel.model")!.async("string");
+      for (const [i, name] of ["3D/Objects/object_1.model", "3D/Objects/object_2.model"].entries()) {
+        const mesh = (await zip.file(name)!.async("string")).match(/<mesh>[\s\S]*<\/mesh>/)![0];
+        root = root.replace(
+          new RegExp(`(<object id="${2 * i + 2}"[^>]*>)<components>[\\s\\S]*?</components>`),
+          `$1${mesh}`,
+        );
+        zip.remove(name);
+      }
+      zip.file("3D/3dmodel.model", uuids ? root : root.replaceAll(/ p:UUID="[^"]*"/g, ""));
+      const { issues, copy } = await fixed(await zip.generateAsync({ type: "uint8array" }));
+      expect(issues.map((issue) => issue.problem)).toEqual(["overlapping-objects"]);
+      const out = await (await JSZip.loadAsync(copy!)).file("3D/3dmodel.model")!.async("string");
+      const made = [...out.matchAll(/<component\b[^>]*>/g)].map((m) => m[0]);
+      expect(made).toHaveLength(2);
+      for (const tag of made) expect(/ p:UUID="[0-9a-f-]{36}"/.test(tag)).toBe(uuids);
+    }
   });
 
   it("merges build items written with an end tag as whole elements", async () => {
@@ -2246,6 +2359,100 @@ describe("3MF check for publishing", () => {
       // A name as long as one may be still gets its copy: the worker's file has a short name of its own.
       const long = path.join(dir, `${"é".repeat(110)}.3mf`);
       expect((await fixThreeMf(src, long, RULES)).written).toBe(true);
+    });
+
+    it("moves the copy into place whole on a disk without hard links, still never over a file there", async () => {
+      const src = path.join(dir, "linkless.3mf");
+      await fs.writeFile(
+        src,
+        await bambuProject({
+          objects: [coin(), logo()],
+          items: [
+            { object: 0, at: [120, 120] },
+            { object: 1, at: [120, 120] },
+          ],
+        }),
+      );
+      const link = vi.spyOn(fs, "link").mockRejectedValue(Object.assign(new Error("no links"), { code: "ENOTSUP" }));
+      const copy = vi.spyOn(fs, "copyFile");
+      try {
+        const dest = path.join(dir, "linkless.makerworld.3mf");
+        expect((await fixThreeMf(src, dest, RULES)).written).toBe(true);
+        expect((await checkThreeMf(dest, RULES)).issues).toEqual([]);
+        // Moved, not copied, so it's never there part written.
+        expect(copy).not.toHaveBeenCalled();
+        const taken = path.join(dir, "taken.3mf");
+        await fs.writeFile(taken, "mine");
+        await expect(fixThreeMf(src, taken, RULES)).rejects.toThrow(/EEXIST/);
+        expect(await fs.readFile(taken, "utf8")).toBe("mine");
+      } finally {
+        link.mockRestore();
+        copy.mockRestore();
+      }
+    });
+
+    it("frees the name again when the copy can be neither moved nor copied into place", async () => {
+      const src = path.join(dir, "stuck.3mf");
+      await fs.writeFile(
+        src,
+        await bambuProject({
+          objects: [coin(), logo()],
+          items: [
+            { object: 0, at: [120, 120] },
+            { object: 1, at: [120, 120] },
+          ],
+        }),
+      );
+      const fail = (code: string) => Object.assign(new Error(code), { code });
+      const link = vi.spyOn(fs, "link").mockRejectedValue(fail("ENOTSUP"));
+      const rename = vi.spyOn(fs, "rename").mockRejectedValue(fail("EXDEV"));
+      const copy = vi.spyOn(fs, "copyFile").mockRejectedValue(fail("ENOSPC"));
+      const dest = path.join(dir, "stuck.makerworld.3mf");
+      try {
+        await expect(fixThreeMf(src, dest, RULES)).rejects.toThrow(/ENOSPC/);
+      } finally {
+        link.mockRestore();
+        rename.mockRestore();
+        copy.mockRestore();
+      }
+      await expect(fs.access(dest)).rejects.toThrow(/ENOENT/);
+      // So trying again goes through.
+      expect((await fixThreeMf(src, dest, RULES)).written).toBe(true);
+    });
+
+    it("frees the name again when the file taking it can't be closed", async () => {
+      const src = path.join(dir, "unclosed.3mf");
+      await fs.writeFile(
+        src,
+        await bambuProject({
+          objects: [coin(), logo()],
+          items: [
+            { object: 0, at: [120, 120] },
+            { object: 1, at: [120, 120] },
+          ],
+        }),
+      );
+      const dest = path.join(dir, "unclosed.makerworld.3mf");
+      const realOpen = fs.open.bind(fs);
+      const link = vi.spyOn(fs, "link").mockRejectedValue(Object.assign(new Error("no links"), { code: "ENOTSUP" }));
+      const open = vi.spyOn(fs, "open").mockImplementation(async (...args: Parameters<typeof fs.open>) => {
+        const handle = await realOpen(...args);
+        if (args[0] !== dest) return handle;
+        const close = handle.close.bind(handle);
+        handle.close = async () => {
+          await close();
+          throw Object.assign(new Error("EIO"), { code: "EIO" });
+        };
+        return handle;
+      });
+      try {
+        await expect(fixThreeMf(src, dest, RULES)).rejects.toThrow(/EIO/);
+      } finally {
+        link.mockRestore();
+        open.mockRestore();
+      }
+      await expect(fs.access(dest)).rejects.toThrow(/ENOENT/);
+      expect((await fixThreeMf(src, dest, RULES)).written).toBe(true);
     });
   });
 });

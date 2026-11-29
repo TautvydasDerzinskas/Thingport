@@ -104,8 +104,10 @@ export function withAttr(tag: string, name: string, value: string): string {
 }
 
 /** A vertex's or triangle's attribute: indexOf where it's written as writers write it, as a mesh has millions of
- *  tags, whose values are numbers and paint codes; otherwise read as any tag's. */
+ *  tags, whose values are numbers and paint codes; otherwise read as any tag's. Only a value in single quotes can
+ *  hold a literal `x="`, so a tag with one is read as any tag is. */
 function meshAttr(tag: string, name: string): string | null {
+  if (tag.includes("'")) return attrValue(tag, name);
   const key = `${name}="`;
   let at = tag.indexOf(key);
   while (at > 0 && !/\s/.test(tag[at - 1])) at = tag.indexOf(key, at + 1);

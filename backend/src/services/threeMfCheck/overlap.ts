@@ -10,7 +10,8 @@ import { printedHeights, type Box3, type LayoutItem, type LayoutPlate } from "./
 // Bounds that share less than this along an axis only touch.
 const TOUCH = 0.05;
 // Heights sliced: one per LEVEL_STEP, at most MAX_LEVELS, and one between each two heights a vertex is at, where the
-// cross-sections change, so a thin foot or flange is cut too (past MAX_EVENT_LEVELS of those, the lowest and highest).
+// cross-sections change, so a thin foot or flange is cut too (past MAX_EVENT_LEVELS of those, the lowest and highest:
+// a mesh with that many heights can then hide an overlap in a band thinner than the even step, a bound on the work).
 const MAX_EVENT_LEVELS = 256;
 const LEVEL_STEP = 0.2;
 const MAX_LEVELS = 48;

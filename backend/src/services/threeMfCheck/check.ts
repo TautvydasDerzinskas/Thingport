@@ -262,7 +262,8 @@ export async function runThreeMfCheck(
   const settings: Settings = { ...pkg.config };
 
   const nozzle = String(target.recipe.nozzle);
-  const noVariant = !String(firstValue(settings.printer_variant) ?? "").trim();
+  // The variant is the nozzle's diameter, as the slicer matches presets by it: anything else names none.
+  const noVariant = nozzleOf(settings.printer_variant) === null;
   const noDiameter = nozzleOf(settings.nozzle_diameter) === null;
   if (checks.has("nozzle") && (noVariant || noDiameter)) {
     issues.push({ check: "nozzle", problem: "no-nozzle", plate: null, fix: "set-nozzle" });

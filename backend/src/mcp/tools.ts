@@ -240,7 +240,7 @@ const getModel: McpToolDefinition = {
   title: "Get a model",
   description:
     "Everything about one model: its description, files, tags, category, author, collections, where it was " +
-    "imported from, and how often it was viewed and printed. files are its plates (the 3D files); supporting_files " +
+    "imported from, its pages on other sites, and how often it was viewed and printed. files are its plates (the 3D files); supporting_files " +
     "are the files kept beside them (instructions, scripts, pictures and the like). Each has content_kind, what the " +
     "file is (mesh, laser, sliced, cad, script, picture, document, archive and so on); list_model_files gives their " +
     "ids and links. A file that is one of the print profiles the model was " +
@@ -248,7 +248,9 @@ const getModel: McpToolDefinition = {
     "settings, print time in minutes, filament in grams, and its build plates. `license` is its licence as its source " +
     "lists it or its owner picked: its id (SPDX where there is one), name, link, what it allows of share (pass the " +
     "files on unchanged), remix and commercial, whether it asks for credit or for remixes under the same licence, and " +
-    "any terms the site or creator added; null when nothing says. Change it with edit_model.",
+    "any terms the site or creator added; null when nothing says. Change it with edit_model. `site_links` are its " +
+    "pages on other sites beside the one it was imported from, oldest first: the site's id, the page's link, and " +
+    "whether its owner added it (`owner`) or Thingport published the model there (`publish`).",
   readOnly: true,
   inputSchema: { id: z.string().min(1).describe("The model's id, from search_models or list_models.") },
   async run(ctx, args) {
@@ -301,6 +303,12 @@ const getModel: McpToolDefinition = {
       image_count: print.preview_images.length,
       total_size_bytes: print.total_size,
       collections: memberships.map((m) => m.collection),
+      site_links: (print.site_links ?? []).map((link) => ({
+        site: link.provider,
+        url: link.url,
+        added_by: link.added_by,
+        added_at: link.created_at,
+      })),
     };
   },
 };

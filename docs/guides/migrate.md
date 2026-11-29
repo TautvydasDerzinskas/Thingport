@@ -195,7 +195,8 @@ Open **Administration → Migrate** and click **Start** on **From another Thingp
    its own owner.
 4. **What comes.** Models always come with their people. Switch off what shouldn't come with them. Instance settings
    and secrets are off unless you switch them on: they replace this instance's.
-5. **Start.** With the old instance's backend still stopped, as in step 1 (online, still running, but unused).
+5. **Start.** With the old instance's backend still stopped, as in step 1 (online, still running, but unused). A
+   migration checked before this instance was updated gets the new release's database changes first.
 
 You can close the dialog while it runs: the migration goes on in the background, and its row on the page says how far
 it is. You get a notification when it's done.

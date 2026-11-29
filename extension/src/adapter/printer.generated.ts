@@ -162,7 +162,9 @@ export function bedBoxOf(area: unknown): BedBox | null {
   }
   if (xs.length < 2) return null;
   const box = { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
-  return box.maxX > box.minX && box.maxY > box.minY ? box : null;
+  // Points a number holds can still be further apart than one does, which no plate's layout can be worked out from.
+  const [width, depth] = [box.maxX - box.minX, box.maxY - box.minY];
+  return width > 0 && depth > 0 && Number.isFinite(width) && Number.isFinite(depth) ? box : null;
 }
 
 // The slicers place plate i of n at column i % cols, row i / cols, one plate size and a fifth apart

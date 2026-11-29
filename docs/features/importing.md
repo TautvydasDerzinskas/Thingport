@@ -89,6 +89,17 @@ A linked model counts as imported from then on, so importing the same link later
 with print profiles, importing a link to one of its profiles still adds that profile. A page can only be linked to one
 model.
 
+## Links to the model's other pages
+
+A model can also show where else it is: its page on another site, as a small badge beside its source's badge on the
+model's picture. Hover the picture and click **+**, or choose **Add a link to another site** in the model page's **⋮**
+menu, and paste the page's link. Only the link is kept: nothing is read from the site, so it works offline, and the
+model's details stay as they are. A click on a badge opens the page, and right-click opens its menu to copy or remove
+the link. On a touch screen a tap opens that menu, with **Open** first. Past three sites, the badges merge into one ring
+of the sites' colours with how many there are, as a collection's sources do: click it to see them all. The model's card
+in a list shows them the same way. A model can have up to 30 links, and its source's page isn't one of them: linking a
+model to a page it has a link to makes that page its source and removes the link.
+
 ## The import queue
 
 Imports run one at a time for the whole server, in the order they were added. Whatever you add in Thingport joins this

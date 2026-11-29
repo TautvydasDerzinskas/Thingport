@@ -21,7 +21,8 @@ import type { AuthUser } from "../../api/auth";
 import { type ResolvedTheme } from "../../constants/settingsOptions";
 import { dividerBorderColor } from "../../theme";
 import { extOf } from "../../utils/fileExtensions";
-import ProviderBadge from "../../components/ProviderBadge";
+import SiteLinkBadges, { siteLinkRevealSx } from "../../components/siteLinks/SiteLinkBadges";
+import { usePageSiteLinks } from "../../components/siteLinks/usePageSiteLinks";
 import { renderPreviewContent } from "../../components/media/renderPreviewContent";
 import { ModelSnapshot } from "../../components/media/ModelViewer/ModelSnapshot";
 import ModelRender from "../../components/media/ModelRender";
@@ -121,12 +122,13 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
   );
   const profilesOn = entries.length > 0 && Boolean(profilesView) && profilesView !== "off";
   const { quality, outcome } = useQualityCheck(printId ?? "", onUnauthorized);
-  // The header's menu stays across models, so an answer for the one before (a copy finishing, say) can arrive here
-  // after another has opened: it's dropped rather than shown as this one.
-  const updatePrint = useCallback(
-    (updated: Print) => setPrint((prev) => (prev && prev.id !== updated.id ? prev : updated)),
-    [],
-  );
+  // An answer for the model before is dropped, and only what changes its site links sets them (usePageSiteLinks).
+  const {
+    update: updatePrint,
+    updateLinks: updatePrintLinks,
+    updateSource: updatePrintSource,
+    remove: removeSiteLink,
+  } = usePageSiteLinks(setPrint);
 
   // An older import's licence is read the first time its owner opens it, and lands here once it's there.
   const licenseFill = useLicenseFill(
@@ -159,6 +161,8 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
           onUnauthorized={onUnauthorized}
           onDeleted={goBack}
           onUpdated={updatePrint}
+          onLinksUpdated={updatePrintLinks}
+          onSourceLinked={updatePrintSource}
           onCollectionCountChange={onCollectionCountChange}
           viewer={viewer}
           offerLink
@@ -329,7 +333,7 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
             with huge intrinsic pixel dimensions could still force this column wider than its "2fr"
             share (and skew the whole two-column layout) even though the image itself is capped
             below. */}
-          <Box sx={{ minWidth: 0, position: "relative" }}>
+          <Box sx={{ minWidth: 0, position: "relative", ...siteLinkRevealSx }}>
             <Box
               sx={{
                 position: "relative",
@@ -491,10 +495,12 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
               )}
               <QualityScanOverlay key={print.id} quality={quality} outcome={outcome} />
             </Box>
-            <ProviderBadge
-              provider={print.source_provider}
-              size={40}
-              sx={{ position: "absolute", top: 12, left: 12, zIndex: 1 }}
+            <SiteLinkBadges
+              print={print}
+              canEdit={!print.owner && !print.tool_id}
+              onUpdated={updatePrintLinks}
+              onLinkRemoved={removeSiteLink}
+              onUnauthorized={onUnauthorized}
             />
 
             {images.length > 1 && (

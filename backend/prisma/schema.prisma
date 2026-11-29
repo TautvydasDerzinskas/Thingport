@@ -307,6 +307,7 @@ model Print {
   searchVector             Unsupported("tsvector")?
   // Sent in chats: whoever can read one of those chats can open it (socialService's readablePrintWhere).
   chatAttachments          ChatAttachment[]
+  siteLinks                PrintSiteLink[]
 
   @@unique([userId, categoryId, nameNormalized])
   @@unique([userId, sourceProvider, sourceExternalId])
@@ -320,6 +321,23 @@ model Print {
   @@index([toolId])
   @@index([copiedFromId])
   @@index([userId, createdWith, createdWithRef])
+}
+
+/// The model's page on another site, beside the source it was imported from (services/siteLinkService.ts): added by its
+/// owner, or by publishing it there.
+model PrintSiteLink {
+  id         String   @id @default(cuid())
+  printId    String
+  print      Print    @relation(fields: [printId], references: [id], onDelete: Cascade)
+  /// A provider id, and the model's id there as an import keeps it, so one page is one row however its link is written.
+  provider   String
+  externalId String
+  url        String
+  /// "owner", or "publish" for a page Thingport made.
+  addedBy    String   @default("owner")
+  createdAt  DateTime @default(now())
+
+  @@unique([printId, provider, externalId])
 }
 
 /// A user-curated group of models. Collection imports reuse a row by nameNormalized.

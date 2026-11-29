@@ -22,6 +22,7 @@ import type {
 } from "@prisma/client";
 import type { AssetHome } from "./services/modelAssets";
 import type { PrintProfileOut } from "./services/printProfileService";
+import type { SiteLinkOut } from "./services/siteLinkService";
 import { plateThumbPath } from "./services/printService";
 import { previewImageExists, previewImagePath } from "./services/previewImageService";
 import { preparedFilename } from "./services/preparedPrint";
@@ -250,6 +251,10 @@ export type PrintOut = {
   /** Set on a copy of a partner instance's model (federation/remoteCopy.ts), on the detail fetch only: where it
    *  came from. */
   copied_from_remote: RemoteOriginOut | null;
+  /** Its pages on other sites beside its source, oldest first, on the detail fetch only (services/siteLinkService.ts). */
+  site_links?: SiteLinkOut[];
+  /** The sites of its links, one per link in the order they were added: on a list's models, for their cards. */
+  site_link_providers?: string[];
   /** On the detail fetch of a model with print profiles: reading them now would find something new, so its owner's
    *  model page starts that (POST /print/:id/profiles/fill); and one is already waiting or running. */
   profiles_pending?: boolean;

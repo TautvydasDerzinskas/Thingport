@@ -27,7 +27,8 @@ import { emptyGaps } from "./sourceGaps";
 
 const log = createLogger("model-link");
 
-type LinkedSource = { provider: ProviderId; externalId: string; url: string };
+/** `named` is the id the link itself names, which a site link to the same page is kept under. */
+type LinkedSource = { provider: ProviderId; externalId: string; named: string; url: string };
 
 /** The provider's model a link is of, by the id an import would keep it under. */
 async function sourceOfLink(raw: string): Promise<LinkedSource> {
@@ -36,7 +37,7 @@ async function sourceOfLink(raw: string): Promise<LinkedSource> {
   if (!model) throw new HttpError(400, "That isn't a link to a model on a supported site");
   await assertUrlProviderEnabled(url);
   const externalId = (await PROVIDERS[model.provider].keptId?.(model.externalId)) ?? model.externalId;
-  return { provider: model.provider, externalId, url };
+  return { provider: model.provider, externalId, named: model.externalId, url };
 }
 
 function printWithSource(userId: string, source: LinkedSource) {
@@ -153,20 +154,35 @@ export async function linkPrintToSource(userId: string, printId: string, rawUrl:
 
   let claimed: Prisma.BatchPayload;
   try {
-    claimed = await prisma.print.updateMany({
-      where: { id: print.id, sourceProvider: null },
-      data: {
-        sourceProvider: source.provider,
-        sourceExternalId: source.externalId,
-        generatorScriptWithheld: meta.parametricSource?.withheld === true,
-        tags: normalizeTags([...print.tags, ...meta.tags]),
-        ...(description && { notes: description }),
-        ...(creator && { creator }),
-        ...(author && { authorId: author.id }),
-        ...(title && name && { title, name, nameNormalized: name.trim().toLowerCase() }),
-        // A licence its owner picked stays theirs.
-        ...(storedLicense(print.license)?.source !== "user" && importedLicenseData(source.provider, meta.license)),
-      },
+    // One transaction: the update locks the model's row, as adding a site link does, so the link to its source page
+    // can't be added past this.
+    claimed = await prisma.$transaction(async (tx) => {
+      const result = await tx.print.updateMany({
+        where: { id: print.id, sourceProvider: null },
+        data: {
+          sourceProvider: source.provider,
+          sourceExternalId: source.externalId,
+          generatorScriptWithheld: meta.parametricSource?.withheld === true,
+          tags: normalizeTags([...print.tags, ...meta.tags]),
+          ...(description && { notes: description }),
+          ...(creator && { creator }),
+          ...(author && { authorId: author.id }),
+          ...(title && name && { title, name, nameNormalized: name.trim().toLowerCase() }),
+          // A licence its owner picked stays theirs.
+          ...(storedLicense(print.license)?.source !== "user" && importedLicenseData(source.provider, meta.license)),
+        },
+      });
+      // Its source page isn't one of its pages elsewhere as well.
+      if (result.count) {
+        await tx.printSiteLink.deleteMany({
+          where: {
+            printId: print.id,
+            provider: source.provider,
+            externalId: { in: [source.externalId, source.named] },
+          },
+        });
+      }
+      return result;
     });
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {

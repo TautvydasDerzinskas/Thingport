@@ -6,6 +6,7 @@ import type { SortDirection } from "../utils/sortDirection";
 import { getLinkedAuthorIds } from "./authorService";
 import { systemCollectionKeyForId } from "./collectionService";
 import { rankedPrintIds } from "./searchService";
+import { siteLinkProvidersOf } from "./siteLinkService";
 import { extensionsOf, kindOfStored } from "../files/kinds";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 
@@ -205,7 +206,10 @@ export async function listPrints(
   const paged = options.limit !== undefined ? sorted.slice(start, start + options.limit) : sorted;
   // Files only for the page: the sort above reads nothing but Print columns.
   const pagedIds = paged.map((p) => p.id);
-  const files = pagedIds.length ? await prisma.printFile.findMany({ where: { printId: { in: pagedIds } } }) : [];
+  const [files, sites] = await Promise.all([
+    pagedIds.length ? prisma.printFile.findMany({ where: { printId: { in: pagedIds } } }) : [],
+    siteLinkProvidersOf(pagedIds),
+  ]);
   const filesByPrint = new Map<string, typeof files>();
   for (const f of files) {
     const list = filesByPrint.get(f.printId) ?? [];
@@ -217,7 +221,10 @@ export async function listPrints(
     prints: paged.map((p) => {
       const printFiles = filesByPrint.get(p.id) ?? [];
       const preparedFile = p.preparedFileId ? (printFiles.find((f) => f.id === p.preparedFileId) ?? null) : null;
-      return toPrintOut(p, p.plates, printFiles, preparedFile, p.author, p.previewImages, p.category);
+      return {
+        ...toPrintOut(p, p.plates, printFiles, preparedFile, p.author, p.previewImages, p.category),
+        site_link_providers: sites.get(p.id) ?? [],
+      };
     }),
     total: sorted.length,
     hasMore: sorted.length > start + paged.length,

@@ -17,7 +17,7 @@ import { type Print, printsApi } from "../../api/prints";
 import { type PreviewMode } from "../../api/settings";
 import { type ResolvedTheme } from "../../constants/settingsOptions";
 import { renderPreviewContent } from "../../components/media/renderPreviewContent";
-import ProviderBadge from "../../components/ProviderBadge";
+import CardSiteBadges from "../../components/siteLinks/CardSiteBadges";
 import { SELF_AUTHOR_ID } from "../../constants/selfAuthor";
 import StarToggle from "../../components/StarToggle";
 import HoverSlideshow from "../../components/media/HoverSlideshow";
@@ -185,8 +185,9 @@ export default function ModelCard({
         )}
       </Box>
 
-      <ProviderBadge
+      <CardSiteBadges
         provider={item.source_provider}
+        links={item.site_link_providers}
         interactive={!selectMode}
         sx={{ position: "absolute", top: 8, left: 8 }}
       />
