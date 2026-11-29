@@ -58,8 +58,11 @@ export type ModelActionsOptions = {
   onUnauthorized?: () => void;
   onDeleted: () => void;
   onUpdated?: (print: Print) => void;
-  /** Linking its source's or adding a site link's answer, which can change its links; onUpdated's otherwise. */
+  /** Adding a site link's answer, which changes its links; onUpdated's otherwise. */
   onLinksUpdated?: (print: Print) => void;
+  /** Linking its source's answer, which sets the source and can take a page out of its links; onLinksUpdated's
+   *  otherwise. */
+  onSourceLinked?: (print: Print) => void;
   /** Only for a real collection; adds "Remove from collection". */
   collectionId?: string;
   onRemovedFromCollection?: () => void;
@@ -97,6 +100,7 @@ export function useModelActions({
   onDeleted,
   onUpdated,
   onLinksUpdated = onUpdated,
+  onSourceLinked = onLinksUpdated,
   collectionId,
   onRemovedFromCollection,
   onCollectionCountChange,
@@ -632,7 +636,7 @@ export function useModelActions({
         <LinkSourceDialog
           print={print}
           onClose={closeDialog("link")}
-          onLinked={(updated) => onLinksUpdated?.(updated)}
+          onLinked={(updated) => onSourceLinked?.(updated)}
           onUnauthorized={onUnauthorized}
         />
       )}
