@@ -6491,6 +6491,7 @@
         "cannot": "No se puede publicar: {{problem}}",
         "printer": "Impresora",
         "pickPrinter": "Elige la impresora para la que publicarlo",
+        "printersFailed": "No se pudieron cargar las impresoras",
         "printerNozzle": "{{model}} · boquilla de {{nozzle}} mm"
       },
       "issue": {
@@ -6534,6 +6535,7 @@
       "missing": {
         "title": "Ponle un título",
         "titleLong": "Acorta el título",
+        "tagLong": "Acorta las etiquetas de más de 100 caracteres",
         "category": "Elige una categoría",
         "license": "Elige una licencia",
         "originalUrl": "Indica el enlace del original",

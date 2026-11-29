@@ -36,7 +36,8 @@ export type PublishForm = {
   problems: PublishProblem[];
   options: { categories: { id: string; name: string; parent_id: string | null }[]; licenses: string[] };
   profiles: { plate_id: string; filename: string; title: string }[];
-  pictures: { id: string; generated: boolean }[];
+  /** Each with its address, read with the list, so a picture added since the page opened shows too. */
+  pictures: { id: string; generated: boolean; url: string }[];
   input: PublishInput;
 };
 

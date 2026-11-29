@@ -6504,6 +6504,7 @@
         "cannot": "Impossible à publier : {{problem}}",
         "printer": "Imprimante",
         "pickPrinter": "Choisissez l'imprimante pour laquelle le publier",
+        "printersFailed": "Impossible de charger les imprimantes",
         "printerNozzle": "{{model}} · buse de {{nozzle}} mm"
       },
       "issue": {
@@ -6547,6 +6548,7 @@
       "missing": {
         "title": "Donnez-lui un titre",
         "titleLong": "Raccourcissez le titre",
+        "tagLong": "Raccourcissez les étiquettes de plus de 100 caractères",
         "category": "Choisissez une catégorie",
         "license": "Choisissez une licence",
         "originalUrl": "Donnez le lien de l'original",

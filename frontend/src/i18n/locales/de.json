@@ -6259,6 +6259,7 @@
         "cannot": "Kann nicht veröffentlicht werden: {{problem}}",
         "printer": "Drucker",
         "pickPrinter": "Wähle den Drucker, für den es veröffentlicht wird",
+        "printersFailed": "Die Drucker konnten nicht geladen werden",
         "printerNozzle": "{{model}} · {{nozzle}}-mm-Düse"
       },
       "issue": {
@@ -6300,6 +6301,7 @@
       "missing": {
         "title": "Gib einen Titel ein",
         "titleLong": "Kürze den Titel",
+        "tagLong": "Kürze die Tags über 100 Zeichen",
         "category": "Wähle eine Kategorie",
         "license": "Wähle eine Lizenz",
         "originalUrl": "Gib den Link zum Original an",

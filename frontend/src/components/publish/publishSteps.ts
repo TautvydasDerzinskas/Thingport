@@ -9,6 +9,7 @@ export type PublishStep = (typeof PUBLISH_STEPS)[number];
 export type Missing =
   | "title"
   | "titleLong"
+  | "tagLong"
   | "category"
   | "license"
   | "originalUrl"
@@ -18,6 +19,13 @@ export type Missing =
   | "printer"
   | "cantPublish"
   | "checking";
+
+/** The longest tag the publish route takes, trimmed as it trims them. */
+export const TAG_MAX = 100;
+
+/** The print profiles a run sends: a draft holds only the first. */
+export const sentProfiles = (input: PublishInput) =>
+  input.visibility === "draft" ? input.profiles.slice(0, 1) : input.profiles;
 
 /** A 3MF the site can't take at all, whatever the copy changes. */
 const UNPUBLISHABLE = new Set(["unreadable", "sliced", "not-a-project"]);
@@ -43,8 +51,11 @@ export function missingByStep(
   checks: Record<string, PublishCheck | undefined>,
 ): Record<PublishStep, Missing[]> {
   const details: Missing[] = [];
-  if (!input.title.trim()) details.push("title");
-  else if (input.title.length > rules.titleMax) details.push("titleLong");
+  // Counted as it's sent, trimmed.
+  const sentTitle = input.title.trim();
+  if (!sentTitle) details.push("title");
+  else if (sentTitle.length > rules.titleMax) details.push("titleLong");
+  if (input.tags.some((tag) => tag.trim().length > TAG_MAX)) details.push("tagLong");
   if (!input.category_id) details.push("category");
   if (!input.license) details.push("license");
   if (input.source === "remix" && !isWebLink(input.original_url)) details.push("originalUrl");
@@ -54,7 +65,8 @@ export function missingByStep(
 
   const profiles: Missing[] = [];
   if (!input.profiles.length) profiles.push("profiles");
-  for (const profile of input.profiles) {
+  // A profile a draft leaves out can't hold it back.
+  for (const profile of sentProfiles(input)) {
     const check = checks[profile.plate_id];
     const title = profile.title.trim();
     if (!title || title.length > rules.profileTitleMax) profiles.push("profileTitle");
@@ -75,7 +87,7 @@ export const isOpenJob = (job: PublishJob | null | undefined) =>
   !!job && (job.status === "queued" || job.status === "running" || job.status === "reviewing");
 
 /** A run's step as the app names it: its key under models:publish.progress, and the numbers it carries. */
-export function jobStep(job: PublishJob): { key: string; values?: Record<string, number> } {
+export function jobStep(job: Pick<PublishJob, "status" | "step">): { key: string; values?: Record<string, number> } {
   if (job.status !== "running" && job.status !== "reviewing") return { key: job.status };
   const profile = /^profile (\d+) of (\d+)$/.exec(job.step ?? "");
   if (profile) return { key: "profile", values: { n: Number(profile[1]), total: Number(profile[2]) } };

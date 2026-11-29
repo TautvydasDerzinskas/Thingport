@@ -6256,6 +6256,7 @@
         "cannot": "Can't be published: {{problem}}",
         "printer": "Printer",
         "pickPrinter": "Pick the printer to publish it for",
+        "printersFailed": "Couldn't load the printers",
         "printerNozzle": "{{model}} · {{nozzle}} mm nozzle"
       },
       "issue": {
@@ -6297,6 +6298,7 @@
       "missing": {
         "title": "Give it a title",
         "titleLong": "Shorten the title",
+        "tagLong": "Shorten the tags past 100 characters",
         "category": "Pick a category",
         "license": "Pick a licence",
         "originalUrl": "Give the original's link",
