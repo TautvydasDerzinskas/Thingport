@@ -342,8 +342,9 @@ model PrintSiteLink {
   @@unique([printId, provider, externalId])
 }
 
-/// A model being published to a provider (services/publishService.ts): what was asked, how far it got, and what the site
-/// gave back, kept so a run that a restart cut short goes on from there without sending anything twice.
+/// A model being published to a provider (services/publish/index.ts): what was asked, how far it got, and what the site
+/// gave back, kept so a run that a restart cut short goes on from there. What the site took after the last of those was
+/// kept can be sent again.
 model PublishJob {
   id         String    @id @default(cuid())
   userId     String

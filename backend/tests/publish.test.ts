@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import request from "supertest";
 import JSZip from "jszip";
 import sharp from "sharp";
+import type { Prisma } from "@prisma/client";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { reviewTiming } from "../src/providers/makerworld/publish";
@@ -357,6 +358,10 @@ describe("publishing a model to MakerWorld", () => {
     };
     const job = await finish(id);
     expect(job.status).toBe("cancelled");
+    // What MakerWorld handed back after the cancel is kept, the row still cancelled: the design and its page.
+    const row = await prisma.publishJob.findUniqueOrThrow({ where: { id } });
+    expect([row.status, (row.state as { designId?: number }).designId]).toEqual(["cancelled", draftNumber * 10]);
+    expect(job.url).toMatch(new RegExp(`/models/${draftNumber * 10}`));
     // The design was approved and is there, but the second profile is never sent.
     expect(calls("POST", /^\/design-service\/my\/draft$/)).toHaveLength(1);
     expect(calls("POST", /submit$/)).toHaveLength(1);
@@ -381,6 +386,59 @@ describe("publishing a model to MakerWorld", () => {
     expect((await prisma.publishJob.findUniqueOrThrow({ where: { id } })).status).toBe("running");
     // The next drain, a tick's or a start's, puts it back first.
     expect(await finish(id)).toMatchObject({ status: "done" });
+  });
+
+  it("puts back a run a drain the database cut short left running", async () => {
+    const own = await model();
+    // A drain with nothing to do first, so the database's failures below land on the run's own writes.
+    await kickPublishRunner();
+    const real = prisma.publishJob.updateMany.bind(prisma.publishJob);
+    let writes = 0;
+    // The run's claim goes through; its first save and the failure written after it don't.
+    const down = vi
+      .spyOn(prisma.publishJob, "updateMany")
+      .mockImplementation(((args: Prisma.PublishJobUpdateManyArgs) =>
+        ++writes === 2 || writes === 3
+          ? Promise.reject(new Error("database out of reach"))
+          : real(args)) as unknown as typeof prisma.publishJob.updateMany);
+    let id = "";
+    try {
+      id = (await start(own.id, await answers(own.id))).body.id;
+      await kickPublishRunner();
+    } finally {
+      down.mockRestore();
+    }
+    expect((await prisma.publishJob.findUniqueOrThrow({ where: { id } })).status).toBe("running");
+    expect(await finish(id)).toMatchObject({ status: "done" });
+  });
+
+  it("won't publish a model whose links are full, and says so when they fill up while it runs", async () => {
+    const own = await model();
+    const fill = (count: number) =>
+      prisma.printSiteLink.createMany({
+        data: Array.from({ length: count }, (_, i) => ({
+          printId: own.id,
+          provider: "thingiverse",
+          externalId: `${stamp}${i}`,
+          url: `https://www.thingiverse.com/thing:${stamp}${i}`,
+        })),
+      });
+    await fill(30);
+    expect((await start(own.id, await answers(own.id, { visibility: "private" }))).body.code).toBe("SITE_LINK_LIMIT");
+    // A draft adds no link, so it can go.
+    expect((await start(own.id, await answers(own.id))).status).toBe(202);
+    await kickPublishRunner();
+
+    await prisma.printSiteLink.deleteMany({ where: { printId: own.id } });
+    verdict = () => ({ status: "reviewing" });
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    expect(await finish(id)).toMatchObject({ status: "reviewing" });
+    await fill(30);
+    verdict = (draft) => ({ status: "approved", designId: draft * 10 });
+    const job = await finish(id);
+    // Published, its page kept as the run's, and the missing link named.
+    expect(job).toMatchObject({ status: "done", error: { code: "link-failed", message: null } });
+    expect(job.url).toMatch(/\/models\/\d+/);
   });
 
   it("takes a description as long as the wizard allows, past the usual size of a request", async () => {
