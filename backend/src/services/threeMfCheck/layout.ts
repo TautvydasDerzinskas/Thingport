@@ -220,7 +220,7 @@ function transformValid(value: string | null): boolean {
 }
 
 /** A number as atof reads all of it: JavaScript's Number reads "0b1111000" as 120, which atof reads as 0. */
-const DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 /** The text with its comments blanked to spaces, so what an XML reader skips is skipped and every offset still holds. */
 export function withoutComments(xml: string): string {

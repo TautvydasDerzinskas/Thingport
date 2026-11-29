@@ -2090,6 +2090,12 @@ describe("3MF check for publishing", () => {
     // atof reads "0b1111000" as 0 where Number reads it as 120: only decimal numbers are read alike.
     const binary = (model: string) => model.replace(/(<item\b[^>]*transform="(?:\S+ ){9})\S+/, "$10b1111000");
     expect(await edited(binary)).toEqual(unreadable);
+    // A long run of digits that isn't a number is refused in time that grows with it, not with its square.
+    const long = (model: string) =>
+      model.replace(/(<item\b[^>]*transform="(?:\S+ ){9})\S+/, `$1${"0".repeat(200_000)}x`);
+    const started = performance.now();
+    expect(await edited(long)).toEqual(unreadable);
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 
   it("merges build items written with an end tag as whole elements", async () => {
