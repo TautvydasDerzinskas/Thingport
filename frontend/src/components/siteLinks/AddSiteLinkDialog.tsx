@@ -54,11 +54,13 @@ export default function AddSiteLinkDialog({ print, onClose, onAdded, onUnauthori
   const providerLabel = importProviderInfo(page?.provider)?.label ?? page?.provider ?? "";
   const refusal = refused?.link === url ? refused : null;
   const shownProblem = problem ?? refusal?.problem ?? null;
-  const canAdd = Boolean(page) && !refusal && !adding;
+  // A refusal the dialog can name stands for the link; any other (the network down) can be tried again.
+  const canAdd = Boolean(page) && !refusal?.problem && !adding;
 
   const submit = async () => {
     if (!page || !canAdd) return;
     setAdding(true);
+    setRefused(null);
     try {
       const updated = await printsApi.addSiteLink(print.id, url);
       onAdded(updated);

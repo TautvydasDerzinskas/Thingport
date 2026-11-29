@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { keyframes } from "@emotion/react";
 import Box from "@mui/material/Box";
@@ -71,7 +71,8 @@ type Props = {
 };
 
 /** Where the model is on other sites, on its picture: the badge of the site it came from, then one per page it has
- *  elsewhere, and a + for its owner to add one. A badge's right-click menu opens, copies and removes its link. */
+ *  elsewhere, and a + for its owner to add one. A badge's right-click menu, or a tap's on a touch screen, opens, copies
+ *  and removes its link. */
 export default function SiteLinkBadges({ print, canEdit, onUpdated, onUnauthorized, sx }: Props) {
   const { t } = useTranslation(["models", "common"]);
   const confirm = useConfirm();
@@ -79,6 +80,15 @@ export default function SiteLinkBadges({ print, canEdit, onUpdated, onUnauthoriz
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const [adding, setAdding] = useState(false);
   const [leaving, setLeaving] = useState<string | null>(null);
+  // The links removed here: a response built before one's removal went through (another removal's, or an add's)
+  // can't bring it back.
+  const removed = useRef(new Set<string>());
+  const update = (next: Print) =>
+    onUpdated(
+      removed.current.size
+        ? { ...next, site_links: next.site_links?.filter((link) => !removed.current.has(link.id)) }
+        : next,
+    );
   const links = print.site_links ?? [];
   const label = (provider: string) => importProviderInfo(provider)?.label ?? provider;
   const date = (iso: string) =>
@@ -93,6 +103,13 @@ export default function SiteLinkBadges({ print, canEdit, onUpdated, onUnauthoriz
       at: byPointer ? { left: event.clientX, top: event.clientY } : null,
       link,
     });
+  };
+
+  // Nothing to right-click on a touch screen: a tap opens the menu instead, its first item the page.
+  const tapOpensMenu = (link: SiteLink) => (event: MouseEvent<HTMLElement>) => {
+    if (!window.matchMedia?.("(hover: none)").matches) return;
+    event.preventDefault();
+    setMenu({ anchor: event.currentTarget, at: null, link });
   };
 
   const menuLink = menu?.link ?? null;
@@ -126,7 +143,8 @@ export default function SiteLinkBadges({ print, canEdit, onUpdated, onUnauthoriz
         printsApi.removeSiteLink(print.id, link.id),
         new Promise((resolve) => setTimeout(resolve, reducedMotion() ? 0 : LEAVE_MS)),
       ]);
-      onUpdated(updated);
+      removed.current.add(link.id);
+      update(updated);
       showToast({ message: t("models:siteLinks.removed", { provider }) });
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
@@ -141,8 +159,11 @@ export default function SiteLinkBadges({ print, canEdit, onUpdated, onUnauthoriz
       direction="row"
       alignItems="center"
       spacing={0.75}
+      // Up to 20 links: they wrap within the picture's width rather than run past it.
+      useFlexGap
+      flexWrap="wrap"
       sx={[
-        { position: "absolute", top: 12, left: 12, zIndex: 1, ...siteLinkRevealSx },
+        { position: "absolute", top: 12, left: 12, maxWidth: "calc(100% - 24px)", zIndex: 1, ...siteLinkRevealSx },
         { [`&:focus-within .${ADD_CLASS}`]: { opacity: 1, transform: "none" } },
         ...(Array.isArray(sx) ? sx : [sx]),
       ]}
@@ -171,6 +192,7 @@ export default function SiteLinkBadges({ print, canEdit, onUpdated, onUnauthoriz
             rel="noopener noreferrer"
             aria-label={t("models:siteLinks.badge", { provider: label(link.provider) })}
             onContextMenu={openMenu(link)}
+            onClick={tapOpensMenu(link)}
             sx={{
               ...badgeSx(LINK_SIZE),
               animation: `${popIn} 200ms ease-out`,
@@ -252,7 +274,7 @@ export default function SiteLinkBadges({ print, canEdit, onUpdated, onUnauthoriz
         <AddSiteLinkDialog
           print={print}
           onClose={() => setAdding(false)}
-          onAdded={onUpdated}
+          onAdded={update}
           onUnauthorized={onUnauthorized}
         />
       )}

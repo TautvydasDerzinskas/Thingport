@@ -61,6 +61,11 @@ export async function siteLinksOf(printId: string): Promise<SiteLinkOut[]> {
   return links.map(siteLinkOut);
 }
 
+/** The user's model's row locked for the rest of the transaction, as a merge locks the models it joins: the links'
+ *  count and what's added, removed or copied in by a merge are then decided one at a time. */
+const lockPrint = (tx: Prisma.TransactionClient, userId: string, printId: string) =>
+  tx.$queryRaw`SELECT id FROM "Print" WHERE id = ${printId} AND "userId" = ${userId} FOR UPDATE`;
+
 /** Adds the page at `rawUrl` to the user's model. */
 export async function addSiteLink(
   userId: string,
@@ -68,23 +73,27 @@ export async function addSiteLink(
   rawUrl: string,
   addedBy: SiteLinkAddedBy = "owner",
 ): Promise<SiteLinkOut> {
-  const print = await prisma.print.findFirst({
-    where: { id: printId, userId },
-    select: { id: true, name: true, title: true, toolId: true, sourceProvider: true, sourceExternalId: true },
-  });
-  if (!print) throw new HttpError(404, "Print not found");
-  assertNotToolModel(print);
   const site = siteModelOf(rawUrl);
-  if (print.sourceProvider === site.provider && print.sourceExternalId === site.externalId) {
-    throw new HttpError(409, "That's the page this model was imported from", "SITE_LINK_IS_SOURCE");
-  }
-  if ((await prisma.printSiteLink.count({ where: { printId } })) >= SITE_LINK_LIMIT) {
-    throw new HttpError(409, `A model can have up to ${SITE_LINK_LIMIT} links`, "SITE_LINK_LIMIT");
-  }
-  let link: PrintSiteLink;
+  let added: { link: PrintSiteLink; name: string };
   try {
-    link = await prisma.printSiteLink.create({
-      data: { printId, provider: site.provider, externalId: site.externalId, url: site.url, addedBy },
+    added = await prisma.$transaction(async (tx) => {
+      await lockPrint(tx, userId, printId);
+      const print = await tx.print.findFirst({
+        where: { id: printId, userId },
+        select: { id: true, name: true, title: true, toolId: true, sourceProvider: true, sourceExternalId: true },
+      });
+      if (!print) throw new HttpError(404, "Print not found");
+      assertNotToolModel(print);
+      if (print.sourceProvider === site.provider && print.sourceExternalId === site.externalId) {
+        throw new HttpError(409, "That's the page this model was imported from", "SITE_LINK_IS_SOURCE");
+      }
+      if ((await tx.printSiteLink.count({ where: { printId } })) >= SITE_LINK_LIMIT) {
+        throw new HttpError(409, `A model can have up to ${SITE_LINK_LIMIT} links`, "SITE_LINK_LIMIT");
+      }
+      const link = await tx.printSiteLink.create({
+        data: { printId, provider: site.provider, externalId: site.externalId, url: site.url, addedBy },
+      });
+      return { link, name: print.name };
     });
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -95,20 +104,24 @@ export async function addSiteLink(
   void createLog({
     userId,
     action: "site_link_added",
-    targetId: print.id,
-    details: { name: print.name, url: site.url },
+    targetId: printId,
+    details: { name: added.name, url: site.url },
   });
-  return siteLinkOut(link);
+  return siteLinkOut(added.link);
 }
 
 export async function removeSiteLink(userId: string, printId: string, linkId: string): Promise<void> {
-  const link = await prisma.printSiteLink.findFirst({
-    where: { id: linkId, printId, print: { userId } },
-    include: { print: { select: { name: true, title: true, toolId: true } } },
+  const link = await prisma.$transaction(async (tx) => {
+    await lockPrint(tx, userId, printId);
+    const found = await tx.printSiteLink.findFirst({
+      where: { id: linkId, printId, print: { userId } },
+      include: { print: { select: { name: true, title: true, toolId: true } } },
+    });
+    if (!found) throw new HttpError(404, "Link not found");
+    assertNotToolModel(found.print);
+    await tx.printSiteLink.delete({ where: { id: found.id } });
+    return found;
   });
-  if (!link) throw new HttpError(404, "Link not found");
-  assertNotToolModel(link.print);
-  await prisma.printSiteLink.deleteMany({ where: { id: link.id } });
   void createLog({
     userId,
     action: "site_link_removed",

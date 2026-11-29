@@ -12,6 +12,7 @@ import { FORGOTTEN_AI_DESCRIPTION } from "./aiDescriptionService";
 import { pruneDescriptionImages } from "./descriptionImageService";
 import { assetKindOf, assetPath, galleryImageFile, ownedAssetFiles, plateThumbFile, removeAsset } from "./modelAssets";
 import { pruneWhatModelsLeft } from "./printEditService";
+import { SITE_LINK_LIMIT } from "./siteLinkService";
 import {
   ensureAssetHome,
   freePlateFilename,
@@ -247,14 +248,28 @@ export async function mergeModels(
 
         await tx.descriptionImage.updateMany({ where: { printId: { in: otherIds } }, data: { printId: primary.id } });
 
-        // Their pages on other sites are the merged model's, where it doesn't have them already.
-        const siteLinks = await tx.printSiteLink.findMany({
+        // Their pages on other sites are the merged model's, where it doesn't have them already, within the limit a
+        // model's links have: past it, the merge is refused rather than any of them dropped.
+        const page = (link: { provider: string; externalId: string }) => `${link.provider}\n${link.externalId}`;
+        const pages = new Set((await tx.printSiteLink.findMany({ where: { printId: primary.id } })).map(page));
+        const theirs = await tx.printSiteLink.findMany({
           where: { printId: { in: otherIds } },
           orderBy: { createdAt: "asc" },
         });
+        const joining = theirs.filter((link) => {
+          if (pages.has(page(link))) return false;
+          pages.add(page(link));
+          return true;
+        });
+        if (joining.length && pages.size > SITE_LINK_LIMIT) {
+          throw new HttpError(
+            409,
+            `Together these models have more than ${SITE_LINK_LIMIT} links to other sites. Remove some first.`,
+            "SITE_LINK_LIMIT",
+          );
+        }
         await tx.printSiteLink.createMany({
-          data: siteLinks.map(({ id: _id, printId: _printId, ...link }) => ({ ...link, printId: primary.id })),
-          skipDuplicates: true,
+          data: joining.map(({ id: _id, printId: _printId, ...link }) => ({ ...link, printId: primary.id })),
         });
 
         const memberships = await tx.collectionItem.findMany({

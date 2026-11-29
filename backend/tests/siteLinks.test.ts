@@ -163,6 +163,82 @@ describe("a model's pages on other sites", () => {
     expect(await prisma.printSiteLink.count({ where: { printId: model.id } })).toBe(0);
   });
 
+  it("adds and removes one at a time per model, so the limit holds and a merge can't undo a removal", async () => {
+    const model = await upload();
+    await prisma.printSiteLink.createMany({
+      data: Array.from({ length: SITE_LINK_LIMIT - 1 }, (_, i) => ({
+        printId: model.id,
+        provider: "printables",
+        externalId: String(3000 + i),
+        url: `https://www.printables.com/model/${3000 + i}`,
+      })),
+    });
+    // At one under the limit, two different pages at once: one gets the last place.
+    const both = await Promise.all([
+      add(model.id, "https://www.printables.com/model/4001-a"),
+      add(model.id, "https://www.printables.com/model/4002-b"),
+    ]);
+    expect(both.map((res) => res.status).toSorted()).toEqual([200, 409]);
+    expect(both.find((res) => res.status === 409)!.body.code).toBe("SITE_LINK_LIMIT");
+    expect(await prisma.printSiteLink.count({ where: { printId: model.id } })).toBe(SITE_LINK_LIMIT);
+
+    // While a merge holds the model's row, a removal waits for it.
+    const link = await prisma.printSiteLink.findFirstOrThrow({ where: { printId: model.id } });
+    let release!: () => void;
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => (locked = resolve));
+    const held = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Print" WHERE id = ${model.id} FOR UPDATE`;
+      locked();
+      await new Promise<void>((resolve) => (release = resolve));
+    });
+    await holding;
+    let done = false;
+    const removal = remove(model.id, link.id).then((res) => {
+      done = true;
+      return res;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(done).toBe(false);
+    release();
+    await held;
+    expect((await removal).status).toBe(200);
+  });
+
+  it("refuses a merge that would leave the kept model past the limit", async () => {
+    const kept = await upload();
+    const other = await upload();
+    await prisma.printSiteLink.createMany({
+      data: Array.from({ length: SITE_LINK_LIMIT }, (_, i) => ({
+        printId: kept.id,
+        provider: "printables",
+        externalId: String(5000 + i),
+        url: `https://www.printables.com/model/${5000 + i}`,
+      })),
+    });
+    // A page the kept model has already joins nothing, so it merges.
+    await add(other.id, "https://www.printables.com/model/5000-same");
+    const third = await upload();
+    expect(
+      (
+        await request(app)
+          .post("/api/prints/merge")
+          .set(auth())
+          .send({ primary_id: kept.id, ids: [other.id] })
+      ).status,
+    ).toBe(200);
+    await add(third.id, "https://www.printables.com/model/6000-new");
+
+    const res = await request(app)
+      .post("/api/prints/merge")
+      .set(auth())
+      .send({ primary_id: kept.id, ids: [third.id] });
+
+    expect([res.status, res.body.code]).toEqual([409, "SITE_LINK_LIMIT"]);
+    expect(await prisma.print.count({ where: { id: third.id } })).toBe(1);
+    expect(await prisma.printSiteLink.count({ where: { printId: kept.id } })).toBe(SITE_LINK_LIMIT);
+  });
+
   it("gives a merged model the pages of the models merged into it", async () => {
     const kept = await upload();
     const other = await upload();
