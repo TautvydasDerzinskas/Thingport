@@ -253,6 +253,8 @@ export type PrintOut = {
   copied_from_remote: RemoteOriginOut | null;
   /** Its pages on other sites beside its source, oldest first, on the detail fetch only (services/siteLinkService.ts). */
   site_links?: SiteLinkOut[];
+  /** The sites of its links, one per link in the order they were added: on a list's models, for their cards. */
+  site_link_providers?: string[];
   /** On the detail fetch of a model with print profiles: reading them now would find something new, so its owner's
    *  model page starts that (POST /print/:id/profiles/fill); and one is already waiting or running. */
   profiles_pending?: boolean;

@@ -8,23 +8,26 @@ import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
+import Popover from "@mui/material/Popover";
 import Stack from "@mui/material/Stack";
 import Tooltip from "@mui/material/Tooltip";
-import type { SxProps, Theme } from "@mui/material/styles";
+import Typography from "@mui/material/Typography";
+import { useTheme, type SxProps, type Theme } from "@mui/material/styles";
 import AddIcon from "@mui/icons-material/Add";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import LinkOffIcon from "@mui/icons-material/LinkOff";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { UnauthorizedError } from "../../api/client";
 import { printsApi, type Print, type SiteLink } from "../../api/prints";
-import { importProviderInfo } from "../../constants/importProviders";
 import { copyText } from "../../utils/clipboard";
 import { useConfirm } from "../ConfirmProvider";
 import { hasProviderLogo, ProviderLogo } from "../Layout/ConfigurationDialog/providerLogos";
 import ProviderBadge from "../ProviderBadge";
+import ProviderRing from "../ProviderRing";
 import { useToast } from "../ToastProvider";
 import AddSiteLinkDialog from "./AddSiteLinkDialog";
 import { SITE_LINK_LIMIT } from "./siteLinkProblem";
+import { siteAccent, siteLabel, siteStack } from "./sites";
 
 const SOURCE_SIZE = 40;
 const LINK_SIZE = 30;
@@ -71,26 +74,34 @@ type Props = {
 };
 
 /** Where the model is on other sites, on its picture: the badge of the site it came from, then one per page it has
- *  elsewhere, and a + for its owner to add one. A badge's right-click menu, or a tap's on a touch screen, opens, copies
- *  and removes its link. */
+ *  elsewhere, and a + for its owner to add one. Past three icons they merge into one ring with how many sites, as a
+ *  collection's sources do, which opens them all in a popup. A badge's right-click menu, or a tap's on a touch screen,
+ *  opens, copies and removes its link. */
 export default function SiteLinkBadges({ print, canEdit, onUpdated, onUnauthorized, sx }: Props) {
   const { t } = useTranslation(["models", "common"]);
+  const theme = useTheme();
   const confirm = useConfirm();
   const showToast = useToast();
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const [adding, setAdding] = useState(false);
   const [leaving, setLeaving] = useState<string | null>(null);
+  const [listAnchor, setListAnchor] = useState<HTMLElement | null>(null);
   // The links removed here: a response built before one's removal went through (another removal's, or an add's)
   // can't bring it back.
   const removed = useRef(new Set<string>());
-  const update = (next: Print) =>
-    onUpdated(
-      removed.current.size
-        ? { ...next, site_links: next.site_links?.filter((link) => !removed.current.has(link.id)) }
-        : next,
-    );
+  const update = (next: Print) => {
+    if (!removed.current.size || !next.site_links) return onUpdated(next);
+    const siteLinks = next.site_links.filter((link) => !removed.current.has(link.id));
+    onUpdated({ ...next, site_links: siteLinks, site_link_providers: siteLinks.map((link) => link.provider) });
+  };
   const links = print.site_links ?? [];
-  const label = (provider: string) => importProviderInfo(provider)?.label ?? provider;
+  const { sites, merged } = siteStack(
+    print.source_provider,
+    links.map((link) => link.provider),
+  );
+  // Gone with the ring once a removal leaves three icons or fewer.
+  const listOpen = merged && Boolean(listAnchor);
+  const label = siteLabel;
   const date = (iso: string) =>
     new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 
@@ -154,20 +165,8 @@ export default function SiteLinkBadges({ print, canEdit, onUpdated, onUnauthoriz
     }
   };
 
-  return (
-    <Stack
-      direction="row"
-      alignItems="center"
-      spacing={0.75}
-      // Up to 20 links: they wrap within the picture's width rather than run past it.
-      useFlexGap
-      flexWrap="wrap"
-      sx={[
-        { position: "absolute", top: 12, left: 12, maxWidth: "calc(100% - 24px)", zIndex: 1, ...siteLinkRevealSx },
-        { [`&:focus-within .${ADD_CLASS}`]: { opacity: 1, transform: "none" } },
-        ...(Array.isArray(sx) ? sx : [sx]),
-      ]}
-    >
+  const badges = (inList: boolean) => (
+    <>
       <Box onContextMenu={print.source_url ? openMenu("source") : undefined} sx={{ display: "flex" }}>
         <ProviderBadge provider={print.source_provider} size={SOURCE_SIZE} />
       </Box>
@@ -207,26 +206,90 @@ export default function SiteLinkBadges({ print, canEdit, onUpdated, onUnauthoriz
       {canEdit && links.length < SITE_LINK_LIMIT && (
         <Tooltip title={t("models:siteLinks.action")}>
           <ButtonBase
-            className={ADD_CLASS}
+            className={inList ? undefined : ADD_CLASS}
             aria-label={t("models:siteLinks.action")}
-            onClick={() => setAdding(true)}
-            sx={(theme) => ({
+            onClick={() => {
+              setListAnchor(null);
+              setAdding(true);
+            }}
+            sx={{
               ...badgeSx(LINK_SIZE),
               borderStyle: "dashed",
               borderColor: "text.secondary",
               boxShadow: "none",
               color: "text.secondary",
               bgcolor: `color-mix(in srgb, ${theme.palette.background.paper} 85%, transparent)`,
-              opacity: 0,
-              transform: "scale(0.8)",
+              ...(!inList && { opacity: 0, transform: "scale(0.8)" }),
               // Nothing to hover on a touch screen.
               "@media (hover: none)": { opacity: 1, transform: "none" },
-            })}
+            }}
           >
             <AddIcon sx={{ fontSize: 18 }} />
           </ButtonBase>
         </Tooltip>
       )}
+    </>
+  );
+
+  const ring = (
+    <Tooltip title={t("models:siteLinks.sites", { count: sites.length })}>
+      <ButtonBase
+        aria-label={`${t("models:siteLinks.sites", { count: sites.length })}. ${t("models:siteLinks.showAll")}`}
+        aria-haspopup="dialog"
+        aria-expanded={listOpen}
+        onClick={(event) => setListAnchor(event.currentTarget)}
+        sx={{
+          ...badgeSx(SOURCE_SIZE),
+          animation: `${popIn} 200ms ease-out`,
+          "@media (prefers-reduced-motion: reduce)": { animation: "none", transition: "none" },
+        }}
+      >
+        <ProviderRing
+          colours={sites.map((site) => siteAccent(site) ?? theme.palette.text.secondary)}
+          size={Math.round(SOURCE_SIZE * 0.8)}
+          countSize={Math.round(SOURCE_SIZE * 0.37)}
+          hole={theme.palette.background.paper}
+        />
+      </ButtonBase>
+    </Tooltip>
+  );
+
+  return (
+    <Stack
+      direction="row"
+      alignItems="center"
+      spacing={0.75}
+      // Three icons at most here, but they still wrap on a picture narrower than them.
+      useFlexGap
+      flexWrap="wrap"
+      sx={[
+        { position: "absolute", top: 12, left: 12, maxWidth: "calc(100% - 24px)", zIndex: 1, ...siteLinkRevealSx },
+        { [`&:focus-within .${ADD_CLASS}`]: { opacity: 1, transform: "none" } },
+        ...(Array.isArray(sx) ? sx : [sx]),
+      ]}
+    >
+      {merged ? ring : badges(false)}
+      <Popover
+        open={listOpen}
+        anchorEl={listAnchor}
+        onClose={() => setListAnchor(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
+        transitionDuration={reducedMotion() ? 0 : "auto"}
+        slotProps={{
+          paper: {
+            role: "dialog",
+            "aria-label": t("models:siteLinks.sites", { count: sites.length }),
+            sx: { mt: 1, p: 1.5, maxWidth: "min(360px, calc(100vw - 32px))" },
+          },
+        }}
+      >
+        <Typography variant="caption" sx={{ display: "block", mb: 1, fontWeight: 600, color: "text.secondary" }}>
+          {t("models:siteLinks.sites", { count: sites.length })}
+        </Typography>
+        <Stack direction="row" alignItems="center" spacing={0.75} useFlexGap flexWrap="wrap">
+          {badges(true)}
+        </Stack>
+      </Popover>
 
       <Menu
         open={Boolean(menu)}

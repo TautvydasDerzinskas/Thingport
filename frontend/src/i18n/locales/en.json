@@ -6191,7 +6191,13 @@
       "removeTitle": "Remove this link?",
       "removeMessage": "The model's page on {{provider}} stays as it is. Only the link here is removed.",
       "removed": "Removed the link to {{provider}}.",
-      "removeFailed": "Couldn't remove the link. Please try again."
+      "removeFailed": "Couldn't remove the link. Please try again.",
+      "sites_one": "On {{count}} site",
+      "sites_other": "On {{count}} sites",
+      "sitesList_one": "On {{count}} site: {{sites}}",
+      "sitesList_other": "On {{count}} sites: {{sites}}",
+      "showAll": "Show all sites",
+      "alsoOn": "Also on {{sites}}"
     },
     "aiCategorization": {
       "suggestionPending": "Accept or reject the suggestion first",

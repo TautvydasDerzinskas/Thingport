@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import request from "supertest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
+import { printOutsByIds } from "../src/services/printLoader";
 import { SITE_LINK_LIMIT } from "../src/services/siteLinkService";
 
 const app = createApp();
@@ -85,6 +86,25 @@ describe("a model's pages on other sites", () => {
       ["printables", "42"],
       ["makerworld", "1234567"],
     ]);
+  });
+
+  it("gives each listed model its sites for its card, one per link in the order they were added", async () => {
+    const linked = await upload();
+    const plain = await upload();
+    expect((await add(linked.id, "https://www.thingiverse.com/thing:7001")).status).toBe(200);
+    expect((await add(linked.id, "https://www.printables.com/model/7002-x")).status).toBe(200);
+    const sites = { [linked.id]: ["thingiverse", "printables"], [plain.id]: [] };
+
+    const list = await request(app).get("/api/prints").set(auth());
+    expect(list.status).toBe(200);
+    const listed = (list.body as { id: string; site_link_providers: string[] }[]).filter((p) => p.id in sites);
+    expect(Object.fromEntries(listed.map((p) => [p.id, p.site_link_providers]))).toEqual(sites);
+    // Collections, search and others' models load theirs by id.
+    const { userId } = await prisma.print.findUniqueOrThrow({ where: { id: linked.id } });
+    const byId = await printOutsByIds(userId, [linked.id, plain.id]);
+    expect(Object.fromEntries([...byId].map(([id, p]) => [id, p.site_link_providers]))).toEqual(sites);
+    const detail = await request(app).get(`/api/print/${linked.id}`).set(auth());
+    expect(detail.body.site_link_providers).toEqual(sites[linked.id]);
   });
 
   it("refuses what isn't a model's page on a site it knows", async () => {

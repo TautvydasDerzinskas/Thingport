@@ -285,6 +285,8 @@ export type Print = {
   copied_from_remote?: RemoteOrigin | null;
   /** Its pages on other sites beside its source, oldest first, from the detail fetch. */
   site_links?: SiteLink[];
+  /** The sites of its links, one per link in the order they were added: on a list's models, for their cards. */
+  site_link_providers?: string[];
   /** From the detail fetch of a model with print profiles: reading them now would find something new, and one is
    *  already waiting or running. */
   profiles_pending?: boolean;

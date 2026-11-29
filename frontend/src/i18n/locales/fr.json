@@ -6437,7 +6437,15 @@
       "removeTitle": "Retirer ce lien ?",
       "removeMessage": "La page du modèle sur {{provider}} reste telle quelle. Seul le lien ici est retiré.",
       "removed": "Lien vers {{provider}} retiré.",
-      "removeFailed": "Impossible de retirer le lien. Veuillez réessayer."
+      "removeFailed": "Impossible de retirer le lien. Veuillez réessayer.",
+      "sites_one": "Sur {{count}} site",
+      "sites_many": "Sur {{count}} sites",
+      "sites_other": "Sur {{count}} sites",
+      "sitesList_one": "Sur {{count}} site : {{sites}}",
+      "sitesList_many": "Sur {{count}} sites : {{sites}}",
+      "sitesList_other": "Sur {{count}} sites : {{sites}}",
+      "showAll": "Afficher tous les sites",
+      "alsoOn": "Aussi sur {{sites}}"
     },
     "aiCategorization": {
       "suggestionPending": "Acceptez ou refusez d’abord la suggestion",

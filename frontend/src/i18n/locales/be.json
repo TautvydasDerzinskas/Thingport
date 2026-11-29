@@ -7923,7 +7923,17 @@
       "removeTitle": "Выдаліць гэтую спасылку?",
       "removeMessage": "Старонка мадэлі на {{provider}} застаецца як ёсць. Выдаляецца толькі спасылка тут.",
       "removed": "Спасылка на {{provider}} выдалена.",
-      "removeFailed": "Не ўдалося выдаліць спасылку. Паспрабуйце яшчэ раз."
+      "removeFailed": "Не ўдалося выдаліць спасылку. Паспрабуйце яшчэ раз.",
+      "sites_one": "На {{count}} сайце",
+      "sites_few": "На {{count}} сайтах",
+      "sites_many": "На {{count}} сайтах",
+      "sites_other": "На {{count}} сайтах",
+      "sitesList_one": "На {{count}} сайце: {{sites}}",
+      "sitesList_few": "На {{count}} сайтах: {{sites}}",
+      "sitesList_many": "На {{count}} сайтах: {{sites}}",
+      "sitesList_other": "На {{count}} сайтах: {{sites}}",
+      "showAll": "Паказаць усе сайты",
+      "alsoOn": "Таксама на {{sites}}"
     },
     "assignCategory": {
       "action": "Прысвоіць катэгорыю",

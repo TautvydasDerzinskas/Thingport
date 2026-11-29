@@ -5962,7 +5962,11 @@
       "removeTitle": "移除这个链接？",
       "removeMessage": "{{provider}} 上的模型页面保持不变，只移除这里的链接。",
       "removed": "已移除 {{provider}} 的链接。",
-      "removeFailed": "无法移除链接，请重试。"
+      "removeFailed": "无法移除链接，请重试。",
+      "sites_other": "在 {{count}} 个网站上",
+      "sitesList_other": "在 {{count}} 个网站上：{{sites}}",
+      "showAll": "显示所有网站",
+      "alsoOn": "也在 {{sites}} 上"
     },
     "aiCategorization": {
       "suggestionPending": "请先接受或拒绝该建议",

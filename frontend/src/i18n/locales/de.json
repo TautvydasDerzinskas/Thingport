@@ -6194,7 +6194,13 @@
       "removeTitle": "Diesen Link entfernen?",
       "removeMessage": "Die Seite des Modells auf {{provider}} bleibt, wie sie ist. Nur der Link hier wird entfernt.",
       "removed": "Link zu {{provider}} entfernt.",
-      "removeFailed": "Der Link konnte nicht entfernt werden. Bitte versuche es erneut."
+      "removeFailed": "Der Link konnte nicht entfernt werden. Bitte versuche es erneut.",
+      "sites_one": "Auf {{count}} Plattform",
+      "sites_other": "Auf {{count}} Plattformen",
+      "sitesList_one": "Auf {{count}} Plattform: {{sites}}",
+      "sitesList_other": "Auf {{count}} Plattformen: {{sites}}",
+      "showAll": "Alle Plattformen anzeigen",
+      "alsoOn": "Auch auf {{sites}}"
     },
     "aiCategorization": {
       "suggestionPending": "Nimm den Vorschlag zuerst an oder lehne ihn ab",

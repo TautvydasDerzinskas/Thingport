@@ -6,7 +6,7 @@ import { aiCategoryPaths, aiSuggestionOut, aiSuggestionsShown } from "./aiCatego
 import { aiDescriptionOut } from "./aiDescriptionService";
 import { printProfilesOut, profileFillRunning } from "./printProfileService";
 import { licenseFillRunning, licensePending, licenseReadFailed } from "./licenseService";
-import { siteLinksOf } from "./siteLinkService";
+import { siteLinkProvidersOf, siteLinksOf } from "./siteLinkService";
 import type { Author, Category, Plate, PreviewImage, Prisma, Print, PrintFile } from "@prisma/client";
 
 export type FullPrint = {
@@ -63,6 +63,7 @@ export async function printOutById(
     await aiDescriptionOut(full.print),
   );
   const profiles = await printProfilesOut(full.print, full.plates, filling);
+  const siteLinks = await siteLinksOf(full.print.id);
   const withProfiles = Object.keys(profiles.profiles).length
     ? {
         plates: out.plates.map((plate) => ({ ...plate, profile: profiles.profiles[plate.id] ?? null })),
@@ -78,7 +79,8 @@ export async function printOutById(
     license_filling: licenseFillRunning(full.print.id),
     license_failed: !licenseFillRunning(full.print.id) && licenseReadFailed(full.print.id),
     copied_from_remote: await remoteOriginOut(full.print.remoteSource),
-    site_links: await siteLinksOf(full.print.id),
+    site_links: siteLinks,
+    site_link_providers: siteLinks.map((link) => link.provider),
   };
 }
 
@@ -100,7 +102,7 @@ export async function printOutsByIds(
 ): Promise<Map<string, PrintOut>> {
   const out = new Map<string, PrintOut>();
   if (!printIds.length) return out;
-  const [prints, plates, files, previewImages, categoryPaths, suggestionsShown] = await Promise.all([
+  const [prints, plates, files, previewImages, categoryPaths, suggestionsShown, sites] = await Promise.all([
     prisma.print.findMany({
       where: { id: { in: printIds }, AND: [scope] },
       include: { author: true, category: true },
@@ -110,6 +112,7 @@ export async function printOutsByIds(
     prisma.previewImage.findMany({ where: { printId: { in: printIds } }, orderBy: { position: "asc" } }),
     aiCategoryPaths(userId),
     aiSuggestionsShown(),
+    siteLinkProvidersOf(printIds),
   ]);
   const platesByPrint = groupByPrintId(plates);
   const filesByPrint = groupByPrintId(files);
@@ -117,9 +120,8 @@ export async function printOutsByIds(
   for (const print of prints) {
     const printFiles = filesByPrint.get(print.id) || [];
     const preparedFile = print.preparedFileId ? (printFiles.find((f) => f.id === print.preparedFileId) ?? null) : null;
-    out.set(
-      print.id,
-      toPrintOut(
+    out.set(print.id, {
+      ...toPrintOut(
         print,
         platesByPrint.get(print.id) || [],
         printFiles,
@@ -130,7 +132,8 @@ export async function printOutsByIds(
         print.category,
         await aiSuggestionOut(userId, print.aiSuggestion, categoryPaths, suggestionsShown),
       ),
-    );
+      site_link_providers: sites.get(print.id) ?? [],
+    });
   }
   return out;
 }

@@ -7925,7 +7925,17 @@
       "removeTitle": "Вилучити це посилання?",
       "removeMessage": "Сторінка моделі на {{provider}} лишається як є. Вилучається лише посилання тут.",
       "removed": "Посилання на {{provider}} вилучено.",
-      "removeFailed": "Не вдалося вилучити посилання. Спробуйте ще раз."
+      "removeFailed": "Не вдалося вилучити посилання. Спробуйте ще раз.",
+      "sites_one": "На {{count}} сайті",
+      "sites_few": "На {{count}} сайтах",
+      "sites_many": "На {{count}} сайтах",
+      "sites_other": "На {{count}} сайтах",
+      "sitesList_one": "На {{count}} сайті: {{sites}}",
+      "sitesList_few": "На {{count}} сайтах: {{sites}}",
+      "sitesList_many": "На {{count}} сайтах: {{sites}}",
+      "sitesList_other": "На {{count}} сайтах: {{sites}}",
+      "showAll": "Показати всі сайти",
+      "alsoOn": "Також на {{sites}}"
     },
     "assignCategory": {
       "action": "Призначити категорію",

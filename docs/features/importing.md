@@ -94,8 +94,10 @@ model.
 A model can also show where else it is: its page on another site, as a small badge beside its source's badge on the
 model's picture. Hover the picture and click **+**, or choose **Add a link to another site** in the model page's **⋮**
 menu, and paste the page's link. Only the link is kept: nothing is read from the site, so it works offline, and the
-model's details stay as they are. A click on a badge opens the page; right-click it to copy or remove the link. A model
-can have up to 20, and its source's page isn't one of them.
+model's details stay as they are. A click on a badge opens the page; right-click it, or tap it on a touch screen, to copy
+or remove the link. Past three sites, the badges merge into one ring of the sites' colours with how many there are, as a
+collection's sources do: click it to see them all. The model's card in a list shows them the same way. A model can have
+up to 30 links, and its source's page isn't one of them.
 
 ## The import queue
 

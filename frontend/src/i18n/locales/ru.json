@@ -7917,7 +7917,17 @@
       "removeTitle": "Удалить эту ссылку?",
       "removeMessage": "Страница модели на {{provider}} останется как есть. Удаляется только ссылка здесь.",
       "removed": "Ссылка на {{provider}} удалена.",
-      "removeFailed": "Не удалось удалить ссылку. Попробуйте ещё раз."
+      "removeFailed": "Не удалось удалить ссылку. Попробуйте ещё раз.",
+      "sites_one": "На {{count}} сайте",
+      "sites_few": "На {{count}} сайтах",
+      "sites_many": "На {{count}} сайтах",
+      "sites_other": "На {{count}} сайтах",
+      "sitesList_one": "На {{count}} сайте: {{sites}}",
+      "sitesList_few": "На {{count}} сайтах: {{sites}}",
+      "sitesList_many": "На {{count}} сайтах: {{sites}}",
+      "sitesList_other": "На {{count}} сайтах: {{sites}}",
+      "showAll": "Показать все сайты",
+      "alsoOn": "Также на {{sites}}"
     },
     "assignCategory": {
       "action": "Назначить категорию",

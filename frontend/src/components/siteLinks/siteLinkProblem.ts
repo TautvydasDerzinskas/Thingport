@@ -2,7 +2,7 @@ import type { Print } from "../../api/prints";
 import { listLinkOf, modelLinkOf } from "../../utils/importLinkDetection";
 
 /** Links a model may have, as the backend's SITE_LINK_LIMIT. */
-export const SITE_LINK_LIMIT = 20;
+export const SITE_LINK_LIMIT = 30;
 
 export type SiteLinkProblem = "several" | "list" | "notModel" | "source" | "exists" | "limit";
 

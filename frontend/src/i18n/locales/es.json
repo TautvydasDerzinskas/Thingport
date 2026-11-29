@@ -6424,7 +6424,15 @@
       "removeTitle": "¿Quitar este enlace?",
       "removeMessage": "La página del modelo en {{provider}} sigue como está. Solo se quita el enlace de aquí.",
       "removed": "Enlace a {{provider}} quitado.",
-      "removeFailed": "No se pudo quitar el enlace. Inténtalo de nuevo."
+      "removeFailed": "No se pudo quitar el enlace. Inténtalo de nuevo.",
+      "sites_one": "En {{count}} sitio",
+      "sites_many": "En {{count}} sitios",
+      "sites_other": "En {{count}} sitios",
+      "sitesList_one": "En {{count}} sitio: {{sites}}",
+      "sitesList_many": "En {{count}} sitios: {{sites}}",
+      "sitesList_other": "En {{count}} sitios: {{sites}}",
+      "showAll": "Mostrar todos los sitios",
+      "alsoOn": "También en {{sites}}"
     },
     "aiCategorization": {
       "suggestionPending": "Acepta o rechaza primero la sugerencia",

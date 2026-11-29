@@ -6560,7 +6560,17 @@
       "removeTitle": "Pašalinti šią nuorodą?",
       "removeMessage": "Modelio puslapis „{{provider}}“ lieka koks yra. Pašalinama tik nuoroda čia.",
       "removed": "Pašalinta nuoroda į „{{provider}}“.",
-      "removeFailed": "Nepavyko pašalinti nuorodos. Bandykite dar kartą."
+      "removeFailed": "Nepavyko pašalinti nuorodos. Bandykite dar kartą.",
+      "sites_one": "{{count}} svetainėje",
+      "sites_few": "{{count}} svetainėse",
+      "sites_many": "{{count}} svetainės",
+      "sites_other": "{{count}} svetainių",
+      "sitesList_one": "{{count}} svetainėje: {{sites}}",
+      "sitesList_few": "{{count}} svetainėse: {{sites}}",
+      "sitesList_many": "{{count}} svetainės: {{sites}}",
+      "sitesList_other": "{{count}} svetainių: {{sites}}",
+      "showAll": "Rodyti visas svetaines",
+      "alsoOn": "Taip pat: {{sites}}"
     },
     "aiCategorization": {
       "suggestionPending": "Pirmiausia priimkite arba atmeskite pasiūlymą",

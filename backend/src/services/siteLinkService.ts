@@ -9,7 +9,7 @@ import { assertNotToolModel } from "./printEditService";
 // to add one, so it works offline, and the page's details stay there (linking a source is what brings those).
 
 /** Links a model may have, past which another is refused. */
-export const SITE_LINK_LIMIT = 20;
+export const SITE_LINK_LIMIT = 30;
 
 /** Who added it: the model's owner, or Thingport when it published the model there. */
 export type SiteLinkAddedBy = "owner" | "publish";
@@ -59,6 +59,19 @@ export async function siteLinksOf(printId: string): Promise<SiteLinkOut[]> {
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   return links.map(siteLinkOut);
+}
+
+/** Each model's sites, one per link in the order they were added, for a list's cards: one query for the page. */
+export async function siteLinkProvidersOf(printIds: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (!printIds.length) return out;
+  const rows = await prisma.printSiteLink.findMany({
+    where: { printId: { in: printIds } },
+    select: { printId: true, provider: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  for (const row of rows) out.set(row.printId, [...(out.get(row.printId) ?? []), row.provider]);
+  return out;
 }
 
 /** The user's model's row locked for the rest of the transaction, as a merge locks the models it joins: the links'
