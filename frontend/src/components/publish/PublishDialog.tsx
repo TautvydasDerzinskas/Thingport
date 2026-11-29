@@ -1,0 +1,277 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { keyframes } from "@emotion/react";
+import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import CircularProgress from "@mui/material/CircularProgress";
+import Dialog from "@mui/material/Dialog";
+import DialogActions from "@mui/material/DialogActions";
+import DialogContent from "@mui/material/DialogContent";
+import DialogTitle from "@mui/material/DialogTitle";
+import Skeleton from "@mui/material/Skeleton";
+import Stack from "@mui/material/Stack";
+import Step from "@mui/material/Step";
+import StepButton from "@mui/material/StepButton";
+import Stepper from "@mui/material/Stepper";
+import Typography from "@mui/material/Typography";
+import { UnauthorizedError } from "../../api/client";
+import {
+  PublishError,
+  publishApi,
+  type PublishCheck,
+  type PublishForm,
+  type PublishInput,
+  type PublishJob,
+} from "../../api/publish";
+import { printsApi, type LicenseOption, type Print, type SiteLink } from "../../api/prints";
+import { MANIFESTS, isProviderId } from "../../providers/index.generated";
+import type { PublishRules } from "../../providers/_lib/types.generated";
+import HelpTip from "../HelpTip";
+import { ProviderLogo } from "../Layout/ConfigurationDialog/providerLogos";
+import { useToast } from "../ToastProvider";
+import DetailsStep from "./DetailsStep";
+import PicturesStep from "./PicturesStep";
+import ProfilesStep from "./ProfilesStep";
+import PublishProgress from "./PublishProgress";
+import { isOpenJob, missingByStep, openingStep, PUBLISH_STEPS, type PublishStep } from "./publishSteps";
+import SendStep from "./SendStep";
+
+const enter = keyframes`
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: none; }
+`;
+
+type Props = {
+  print: Print;
+  provider: string;
+  onClose: () => void;
+  /** The model's links once it's published, its new page there among them. */
+  onLinksChanged: (links: SiteLink[]) => void;
+  onUnauthorized?: () => void;
+};
+
+/** Publishes the user's model to a provider: Details, Pictures, Print profiles, Send, one at a time, opening on Send
+ *  when nothing is missing; then the run's progress, which goes on with the dialog closed. */
+export default function PublishDialog({ print, provider, onClose, onLinksChanged, onUnauthorized }: Props) {
+  const { t } = useTranslation(["models", "common"]);
+  const showToast = useToast();
+  const site = isProviderId(provider) ? MANIFESTS[provider].name : provider;
+  const rules = (
+    isProviderId(provider) && "publish" in MANIFESTS[provider].capabilities
+      ? MANIFESTS[provider].capabilities.publish
+      : null
+  ) as PublishRules | null;
+  const [form, setForm] = useState<PublishForm | null>(null);
+  const [licenses, setLicenses] = useState<LicenseOption[]>([]);
+  const [input, setInput] = useState<PublishInput | null>(null);
+  const [checks, setChecks] = useState<Record<string, PublishCheck | undefined>>({});
+  const [step, setStep] = useState<PublishStep | null>(null);
+  const [job, setJob] = useState<PublishJob | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+
+  const fail = useCallback(
+    (err: unknown) => {
+      if (err instanceof UnauthorizedError) onUnauthorized?.();
+      else setFailed(true);
+    },
+    [onUnauthorized],
+  );
+
+  useEffect(() => {
+    let live = true;
+    Promise.all([publishApi.form(print.id, provider), publishApi.jobs(print.id), printsApi.listLicenses()])
+      .then(([loaded, jobs, known]) => {
+        if (!live) return;
+        setForm(loaded);
+        setInput(loaded.input);
+        setLicenses(known);
+        const open = jobs.find((j) => j.provider === provider && isOpenJob(j));
+        if (open) setJob(open);
+      })
+      .catch((err: unknown) => live && fail(err));
+    return () => {
+      live = false;
+    };
+  }, [print.id, provider, fail]);
+
+  // Each profile to publish is checked as MakerWorld would, again when its printer changes.
+  const toCheck = useMemo(
+    () => (input?.profiles ?? []).map((p) => ({ plateId: p.plate_id, printer: p.printer })),
+    [input?.profiles],
+  );
+  const checkKey = JSON.stringify(toCheck);
+  useEffect(() => {
+    let live = true;
+    for (const { plateId, printer } of toCheck) {
+      publishApi
+        .check(print.id, provider, plateId, printer)
+        .then((result) => live && setChecks((prev) => ({ ...prev, [plateId]: result })))
+        .catch((err: unknown) => live && fail(err));
+    }
+    return () => {
+      live = false;
+    };
+    // checkKey stands for toCheck's contents.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkKey, print.id, provider, fail]);
+
+  const missing = input && rules ? missingByStep(input, rules, checks) : null;
+  // Opens on the first step that needs something, once the checks have said what they find.
+  const checked = toCheck.every(({ plateId }) => checks[plateId]);
+  useEffect(() => {
+    if (step === null && missing && checked) setStep(openingStep(missing));
+  }, [step, missing, checked]);
+  const shown: PublishStep = step ?? "details";
+
+  // A run going: its progress, looked at again until it ends.
+  useEffect(() => {
+    if (!isOpenJob(job)) return;
+    const timer = setTimeout(
+      () => {
+        publishApi
+          .job(job!.id)
+          .then((next) => {
+            setJob(next);
+            if (next.status === "done" && next.site_links) onLinksChanged(next.site_links);
+          })
+          .catch(fail);
+      },
+      job!.status === "reviewing" ? 10_000 : 2_500,
+    );
+    return () => clearTimeout(timer);
+  }, [job, fail, onLinksChanged]);
+
+  const publish = async () => {
+    if (!input) return;
+    setStarting(true);
+    setRefusal(null);
+    try {
+      setJob(await publishApi.start(print.id, provider, input));
+    } catch (err) {
+      if (err instanceof UnauthorizedError) onUnauthorized?.();
+      else setRefusal(err instanceof PublishError && err.code ? err.code : "failed");
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const cancelJob = async () => {
+    if (!job) return;
+    try {
+      setJob(await publishApi.cancel(job.id));
+      showToast({ message: t("models:publish.progress.stopped") });
+    } catch (err) {
+      fail(err);
+    }
+  };
+
+  const update = (changes: Partial<PublishInput>) => setInput((prev) => (prev ? { ...prev, ...changes } : prev));
+  const index = PUBLISH_STEPS.indexOf(shown);
+  const blocked = form && form.problems.length > 0;
+  const ready = missing ? PUBLISH_STEPS.every((s) => missing[s].length === 0) : false;
+
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="publish-title">
+      <DialogTitle id="publish-title" sx={{ display: "flex", alignItems: "center", gap: 1.25, pb: 1 }}>
+        {isProviderId(provider) && <ProviderLogo id={provider} size={28} />}
+        <Box sx={{ minWidth: 0, flex: 1 }}>
+          <Box component="span" sx={{ display: "flex", alignItems: "center" }}>
+            {t("models:publish.title", { site })}
+            <HelpTip text={t("models:publish.help", { site })} />
+          </Box>
+          <Typography variant="body2" color="text.secondary" noWrap>
+            {print.title || print.name}
+          </Typography>
+        </Box>
+      </DialogTitle>
+
+      {job ? (
+        <PublishProgress job={job} site={site} onCancel={cancelJob} />
+      ) : failed ? (
+        <DialogContent>
+          <Alert severity="error">{t("models:publish.loadFailed")}</Alert>
+        </DialogContent>
+      ) : !form || !input || !rules ? (
+        <DialogContent>
+          <Stack spacing={1.5} aria-busy="true">
+            <Skeleton variant="rounded" height={36} />
+            <Skeleton variant="rounded" height={36} />
+            <Skeleton variant="rounded" height={96} />
+          </Stack>
+        </DialogContent>
+      ) : blocked ? (
+        <DialogContent>
+          <Stack spacing={1}>
+            {form.problems.map((problem) => (
+              <Alert key={problem} severity="warning">
+                {t(`models:publish.problems.${problem}`, { site })}
+              </Alert>
+            ))}
+          </Stack>
+        </DialogContent>
+      ) : (
+        <>
+          <Stepper nonLinear activeStep={index} sx={{ px: 3, pb: 1 }}>
+            {PUBLISH_STEPS.map((s) => (
+              <Step key={s} completed={missing ? missing[s].length === 0 && s !== "send" : false}>
+                <StepButton onClick={() => setStep(s)}>{t(`models:publish.steps.${s}`)}</StepButton>
+              </Step>
+            ))}
+          </Stepper>
+          <DialogContent
+            key={shown}
+            sx={{
+              minHeight: 320,
+              animation: `${enter} 200ms ease-out`,
+              "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+            }}
+          >
+            {shown === "details" && (
+              <DetailsStep form={form} input={input} rules={rules} licenses={licenses} site={site} onChange={update} />
+            )}
+            {shown === "pictures" && (
+              <PicturesStep print={print} form={form} input={input} rules={rules} onChange={update} />
+            )}
+            {shown === "profiles" && (
+              <ProfilesStep form={form} input={input} rules={rules} checks={checks} print={print} onChange={update} />
+            )}
+            {shown === "send" && missing && (
+              <SendStep input={input} rules={rules} site={site} missing={missing} onChange={update} onGoTo={setStep} />
+            )}
+            {refusal && (
+              <Alert severity="error" sx={{ mt: 2 }}>
+                {t([`models:publish.refused.${refusal}`, "models:publish.refused.failed"])}
+              </Alert>
+            )}
+          </DialogContent>
+        </>
+      )}
+
+      <DialogActions>
+        {!job && form && !blocked && index > 0 && (
+          <Button onClick={() => setStep(PUBLISH_STEPS[index - 1])}>{t("models:publish.back")}</Button>
+        )}
+        <Box sx={{ flex: 1 }} />
+        <Button onClick={onClose}>{job ? t("common:close") : t("common:cancel")}</Button>
+        {!job && form && !blocked && shown !== "send" && (
+          <Button variant="contained" onClick={() => setStep(PUBLISH_STEPS[index + 1])}>
+            {t("models:publish.next")}
+          </Button>
+        )}
+        {!job && form && !blocked && shown === "send" && (
+          <Button
+            variant="contained"
+            disabled={!ready || starting}
+            onClick={() => void publish()}
+            startIcon={starting ? <CircularProgress size={14} /> : undefined}
+          >
+            {t(input?.visibility === "draft" ? "models:publish.sendDraft" : "models:publish.publish")}
+          </Button>
+        )}
+      </DialogActions>
+    </Dialog>
+  );
+}

@@ -62,6 +62,7 @@ const ACTION_COLORS: Record<LogAction, ActionColor> = {
   model_linked: "info",
   site_link_added: "info",
   site_link_removed: "warning",
+  model_published: "success",
   model_deleted: "error",
   models_merged: "warning",
   models_repaired: "warning",
@@ -256,6 +257,7 @@ export default function LogsPage({ onUnauthorized }: Props) {
         return typeof d.source_url === "string" ? d.source_url : "";
       case "site_link_added":
       case "site_link_removed":
+      case "model_published":
         // The model's name too: two models can link to the same page.
         return [d.name, d.url].filter((part): part is string => typeof part === "string" && part !== "").join(" · ");
       case "models_repaired": {

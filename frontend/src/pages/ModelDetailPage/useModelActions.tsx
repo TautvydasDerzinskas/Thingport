@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import Box from "@mui/material/Box";
 import AddLinkIcon from "@mui/icons-material/AddLink";
 import LinkIcon from "@mui/icons-material/Link";
+import PublishIcon from "@mui/icons-material/Publish";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
 import AutoFixNormalIcon from "@mui/icons-material/AutoFixNormal";
@@ -32,6 +33,8 @@ import { useConfirm } from "../../components/ConfirmProvider";
 import { useToast } from "../../components/ToastProvider";
 import LinkSourceDialog from "../../components/linkSource/LinkSourceDialog";
 import AddSiteLinkDialog from "../../components/siteLinks/AddSiteLinkDialog";
+import PublishDialog from "../../components/publish/PublishDialog";
+import { MANIFESTS, PROVIDER_IDS } from "../../providers/index.generated";
 import { SITE_LINK_LIMIT } from "../../components/siteLinks/siteLinkProblem";
 import PlateThumbnail from "../../components/media/PlateThumbnail";
 import type { MenuPick } from "../../components/menus/menuAction";
@@ -73,7 +76,10 @@ export type ModelActionsOptions = {
 
 const THUMB = 28;
 
-type DialogName = "collection" | "fillGaps" | "link" | "siteLink";
+type DialogName = "collection" | "fillGaps" | "link" | "siteLink" | "publish";
+
+/** The sites a model can be published to (a manifest's `capabilities.publish`). */
+const PUBLISH_SITES = PROVIDER_IDS.filter((id) => "publish" in MANIFESTS[id].capabilities);
 
 /** Where a pick has no plate of its own (the prepared print file): a glyph the thumbnail's size. */
 function printGlyph() {
@@ -113,6 +119,8 @@ export function useModelActions({
   // Its links come with the model page's own fetch, which a model in a list doesn't have.
   const canAddSiteLink =
     offerLink && !owner && !toolOwned && Boolean(print.site_links) && print.site_links!.length < SITE_LINK_LIMIT;
+  // The user's own model, to a site an admin hasn't turned off; the wizard says what else it needs.
+  const publishSite = !owner && !toolOwned ? PUBLISH_SITES.find((id) => !disabledProviders.has(id)) : undefined;
   const confirmDialog = useConfirm();
   const showToast = useToast();
   const navigate = useNavigate();
@@ -547,6 +555,15 @@ export function useModelActions({
     },
   );
   add(
+    publishSite !== undefined && {
+      key: "publish",
+      group: "source",
+      label: t("models:publish.action", { site: MANIFESTS[publishSite!].name }),
+      icon: <PublishIcon />,
+      onSelect: () => openDialog("publish"),
+    },
+  );
+  add(
     Boolean(owner) && {
       key: "moreFrom",
       group: "source",
@@ -633,6 +650,18 @@ export function useModelActions({
           print={print}
           onClose={closeDialog("link")}
           onLinked={(updated) => onLinksUpdated?.(updated)}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
+
+      {dialogOpen("publish") && publishSite && (
+        <PublishDialog
+          print={print}
+          provider={publishSite}
+          onClose={closeDialog("publish")}
+          onLinksChanged={(links) =>
+            onLinksUpdated?.({ ...print, site_links: links, site_link_providers: links.map((link) => link.provider) })
+          }
           onUnauthorized={onUnauthorized}
         />
       )}
