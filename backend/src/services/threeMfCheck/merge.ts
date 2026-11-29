@@ -32,7 +32,6 @@ export const SIDE_FILES: Record<string, "lines" | "xml"> = {
 const byLines = (name: string) =>
   Object.entries(SIDE_FILES).some(([file, kind]) => kind === "lines" && file.toLowerCase() === name.toLowerCase());
 
-const LINE_ID_RE = /^object_id=(\d+)\|/;
 // Tags read up to their real end: XML lets a quoted value hold a `>`.
 const tags = (source: string) => new RegExp(source, "g");
 const XML_OBJECT_RE = tags(String.raw`<object\b(${ATTRS})>[\s\S]*?<\/object>\s*`);
@@ -43,7 +42,9 @@ const INSTANCE_RE = /<model_instance>([\s\S]*?)<\/model_instance>\s*/g;
 const ASSEMBLE_RE = tags(String.raw`<assemble_item\b(${ATTRS})\/?>\s*`);
 const ROOT_OBJECT_RE = tags(String.raw`<object\b(${ATTRS})>([\s\S]*?)<\/object>\s*`);
 const COMPONENT_RE = tags(String.raw`<component\b(${ATTRS})\/?>`);
-const ITEM_TAG_RE = tags(String.raw`<item\b(${ATTRS})\/?>\s*`);
+// The whole item, paired or not: a paired one left behind its opening tag would leave its end tag stranded.
+const ITEM_TAG_RE = tags(String.raw`<item\b(${ATTRS})(?:\/>|>[\s\S]*?<\/item\s*>)\s*`);
+const OPTION_RE = tags(String.raw`<option\b(${ATTRS})>([^<]*)<\/option\s*>`);
 const MAX_RESOURCE_ID = 2_147_483_647;
 // The resources a 3MF numbers: every one's id is unique across them (3MF Core Specification, Resources).
 const RESOURCE_RE = tags(
@@ -62,6 +63,48 @@ function buildPlaces(rootXml: string): Map<string, number> {
   return places;
 }
 
+/** The build place a line of a side file kept by lines is for, as Bambu Studio reads one: split at "|" into two, the
+ *  first at "=" into two, and the id read by atoi, so " 3" and "03" are 3; null for a line it skips. */
+function lineObjectId(line: string): number | null {
+  const halves = line.replace(/\r?\n$/, "").split("|");
+  if (halves.length !== 2) return null;
+  const key = halves[0].split("=");
+  if (key.length !== 2) return null;
+  const id = Number.parseInt(/^\s*([+-]?\d+)/.exec(key[1])?.[1] ?? "", 10);
+  return id > 0 ? id : null;
+}
+
+/** The line with its build place changed to `to`, the rest as written. */
+const withLineObjectId = (line: string, to: number) =>
+  line.slice(0, line.indexOf("=") + 1) + to + line.slice(line.indexOf("|"));
+
+/** The filaments the layer ranges (Metadata/layer_config_ranges.xml) put objects' heights on, by build place: the
+ *  slicer counts them as the objects', a tower's among them. A place's first entry is the one it reads, and 0 is the
+ *  object's own. */
+export function rangeFilaments(files: Record<string, string>): Map<number, number[]> {
+  const out = new Map<number, number[]>();
+  for (const [name, file] of Object.entries(files)) {
+    if (name.toLowerCase() !== "metadata/layer_config_ranges.xml") continue;
+    for (const m of withoutComments(file).matchAll(SETTINGS_OBJECT_RE)) {
+      const place = Number(attrValue(m[1], "id"));
+      if (!Number.isInteger(place) || place <= 0 || out.has(place)) continue;
+      const filaments = [...m[2].matchAll(OPTION_RE)]
+        .filter((option) => attrValue(option[1], "opt_key") === "extruder")
+        .map((option) => Number.parseInt(option[2].trim(), 10))
+        .filter((n) => n > 0);
+      out.set(place, filaments);
+    }
+  }
+  return out;
+}
+
+/** Each item's place in the build, as the side files number objects. */
+export function itemPlaces(rootXml: string): (item: LayoutItem) => number | undefined {
+  const places = buildPlaces(rootXml);
+  const items = buildItems(rootXml);
+  return (item) => places.get(itemKey(items[item.index]?.path ?? null, item.objectId));
+}
+
 /** The build places the side files name. */
 export function sideFilePlaces(files: Record<string, string>): Set<number> {
   const places = new Set<number>();
@@ -70,8 +113,8 @@ export function sideFilePlaces(files: Record<string, string>): Set<number> {
     const text = withoutComments(file);
     if (byLines(name)) {
       for (const line of text.split(/\r?\n/)) {
-        const m = LINE_ID_RE.exec(line);
-        if (m) places.add(Number(m[1]));
+        const id = lineObjectId(line);
+        if (id !== null) places.add(id);
       }
     } else
       for (const m of text.matchAll(XML_OBJECT_RE)) {
@@ -391,7 +434,10 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
     itemIndex++;
     if (dropItems.has(itemIndex)) return "";
     const renamed = renameItem.get(itemIndex);
-    return renamed ? withAttr(whole.trimEnd(), "objectid", renamed) + "\n" : whole;
+    if (!renamed) return whole;
+    // Its opening tag's own attribute: a paired item's children keep theirs.
+    const open = whole.indexOf(">", "<item".length + attrs.length) + 1;
+    return withAttr(whole.slice(0, open), "objectid", renamed) + whole.slice(open).trimEnd() + "\n";
   });
   const resourcesEnd = resourcesClose(head);
   const newRoot = head.slice(0, resourcesEnd) + added + head.slice(resourcesEnd) + build;
@@ -462,10 +508,10 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
           text
             .split(/(?<=\n)/)
             .map((line) => {
-              const m = LINE_ID_RE.exec(line);
-              if (!m) return line;
-              const to = moved.get(Number(m[1]));
-              return to === undefined ? "" : line.replace(LINE_ID_RE, `object_id=${to}|`);
+              const id = lineObjectId(line);
+              if (id === null) return line;
+              const to = moved.get(id);
+              return to === undefined ? "" : withLineObjectId(line, to);
             })
             .join(""),
         ];

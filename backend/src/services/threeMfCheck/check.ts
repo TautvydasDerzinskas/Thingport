@@ -17,7 +17,7 @@ import {
   type LayoutItem,
   type LayoutPlate,
 } from "./layout";
-import { mergeLoses, mergeObjects, SIDE_FILES, sideFilePlaces } from "./merge";
+import { itemPlaces, mergeLoses, mergeObjects, rangeFilaments, SIDE_FILES, sideFilePlaces } from "./merge";
 import { overlappingGroups, solidsOverlap, type Fill } from "./overlap";
 import type { ThreeMfCheckOptions, ThreeMfCheckResult, ThreeMfIssue, ThreeMfPrinter, ThreeMfRules } from "./types";
 import { placeTower, towerClear, towerSettings, type TowerPlate } from "./wipeTower";
@@ -110,13 +110,28 @@ function mergedTop(group: LayoutItem[]): number {
   return Math.max(...group.map((item) => item.world.max[2])) - Math.max(bottom, 0);
 }
 
-/** The filaments a plate prints with: its objects', and their supports' where they print supports on filaments of
- *  their own, which the tower primes too. */
-const filamentsOn = (plate: LayoutPlate) =>
-  new Set(plate.items.flatMap((item) => [...item.filaments, ...item.supports])).size;
+/** The filaments an item's layer ranges put its heights on (Metadata/layer_config_ranges.xml). */
+type Ranged = (item: LayoutItem) => number[];
+
+/** The filaments a plate prints with: its objects', those their layer ranges switch to, and their supports' where they
+ *  print supports on filaments of their own, which the tower primes too. */
+const filamentsOn = (plate: LayoutPlate, ranged: Ranged) =>
+  new Set(plate.items.flatMap((item) => [...item.filaments, ...item.supports, ...ranged(item)])).size;
+
+/** Whether a tower's printed with its settings (Print::has_wipe_tower): wrapping detection with an area to keep clear
+ *  and smooth timelapse print one whatever the filaments; otherwise two or more, and not in spiral mode. */
+function printsTower(settings: Settings, filaments: number): boolean {
+  const on = (key: string) => {
+    const value = firstValue(settings[key]);
+    return value === "1" || value === 1 || value === true || value === "true";
+  };
+  const wrapping = on("enable_wrapping_detection") && asArray(settings.wrapping_exclude_area).length > 2;
+  const smooth = String(firstValue(settings.timelapse_type) ?? "") === "1";
+  return wrapping || smooth || (!on("spiral_mode") && filaments > 1);
+}
 
 /** The plate as its tower sees it, with each group that's merged printing as one object, as tall as that makes it. */
-function towerPlate(plate: LayoutPlate, layout: Layout, merges: LayoutItem[][]): TowerPlate {
+function towerPlate(plate: LayoutPlate, layout: Layout, merges: LayoutItem[][], ranged: Ranged): TowerPlate {
   const merged = new Set(merges.flat());
   const tops = [
     ...plate.items.filter((item) => !merged.has(item)).map((item) => printedHeights(item)[1]),
@@ -132,7 +147,7 @@ function towerPlate(plate: LayoutPlate, layout: Layout, merges: LayoutItem[][]):
   return {
     footprint: plateFootprint(plate, layout.bed, layout.exclude, (item) => lifts.get(item) ?? item.lift),
     exclude: layout.exclude,
-    filaments: filamentsOn(plate),
+    filaments: filamentsOn(plate, ranged),
     height: Math.max(0, ...tops),
   };
 }
@@ -255,6 +270,12 @@ export async function runThreeMfCheck(
     if (noDiameter) settings.nozzle_diameter = Array.from({ length: target.recipe.extruders }, () => nozzle);
     changed = true;
   }
+  // A copy made for another nozzle names it in each extruder's diameter too, as its preset and variant do: the adapter
+  // leaves per-extruder values as the designer had them.
+  if (plan && !noDiameter) {
+    const diameters = asArray(settings.nozzle_diameter).map(String);
+    if (diameters.some((d) => Number(d) !== Number(nozzle))) settings.nozzle_diameter = diameters.map(() => nozzle);
+  }
 
   const layout = await readLayout(pkg, target.recipe.bed);
   // Objects whose meshes can't be placed are left out of every check, so they're said, and leave the copy to the slicer.
@@ -282,6 +303,9 @@ export async function runThreeMfCheck(
     if (rec) sideFiles[rec.relativePath] = await rec.entry.async("string");
   }
   const sidePlaces = sideFilePlaces(sideFiles);
+  const ranges = rangeFilaments(sideFiles);
+  const placeOf = itemPlaces(rootXml);
+  const ranged: Ranged = (item) => ranges.get(placeOf(item) ?? 0) ?? [];
   const merges: LayoutItem[][] = [];
   // How the slicer fills an object's cross-sections (slicing_mode): "close_holes" fills what the test can't tell
   // apart, so an overlap found then is left to the slicer.
@@ -344,8 +368,6 @@ export async function runThreeMfCheck(
 
   if (checks.has("wipe-tower") && towerEnabled(effective)) {
     const sizing = towerSettings(effective);
-    // Smooth timelapse films from the tower, so it prints one whatever the filaments (Print::wipe_tower_data).
-    const smooth = String(firstValue(effective.timelapse_type) ?? "") === "1";
     const xs = asArray(settings.wipe_tower_x).map(String);
     const ys = asArray(settings.wipe_tower_y).map(String);
     const has = (p: number) =>
@@ -358,10 +380,10 @@ export async function runThreeMfCheck(
     let moved = false;
     layout.plates.forEach((plate, p) => {
       // Only a plate that prints a tower is worth the grid of what's on it.
-      if (!plate.items.length || (!smooth && filamentsOn(plate) < 2)) return;
-      const tower = towerPlate(plate, layout, merges);
+      if (!plate.items.length || !printsTower(effective, filamentsOn(plate, ranged))) return;
+      const tower = towerPlate(plate, layout, merges, ranged);
       const placed = has(p);
-      if (!(tower.filaments >= 2 || smooth)) return;
+      if (!printsTower(effective, tower.filaments)) return;
       if (placed && towerClear(tower, layout.bed, sizing, Number(xs[p]), Number(ys[p]))) return;
       const { spot, clear } = placeTower({ ...tower, filaments: Math.max(tower.filaments, 1) }, layout.bed, sizing);
       write(p, spot);
@@ -378,7 +400,7 @@ export async function runThreeMfCheck(
     if (moved)
       layout.plates.forEach((plate, p) => {
         if (has(p)) return;
-        const tower = towerPlate(plate, layout, merges);
+        const tower = towerPlate(plate, layout, merges, ranged);
         write(p, placeTower({ ...tower, filaments: Math.max(tower.filaments, 2) }, layout.bed, sizing).spot);
       });
     if (moved) {

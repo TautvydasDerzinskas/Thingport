@@ -19,8 +19,6 @@ const MAX_LEVELS = 48;
 const ROW = 0.1;
 const MAX_ROWS = 20_000;
 const MIN_AREA = 0.25;
-// Found this far past MIN_AREA, an overlap is one whatever the rows' error; nearer, finer rows confirm it.
-const NEAR = 1.25;
 // Triangles cut at all heights, past which fewer heights are sliced.
 const WORK = 2e8;
 
@@ -217,7 +215,8 @@ export function solidsOverlap(a: LayoutItem, b: LayoutItem, fill: Fill = "nonzer
     step,
     top: box.max[1],
   };
-  // Near the threshold, rows a quarter as far apart again settle it: a row's sample stands for all its height.
+  // Rows a quarter as far apart again settle it: a row's sample stands for all its height, so a section much thinner
+  // than a row (a shallow diamond's) counts as filling it, however far past MIN_AREA that puts the estimate.
   const finer: Band = {
     ...band,
     step: Math.max(step / 4, span / (MAX_ROWS * 4)),
@@ -226,18 +225,16 @@ export function solidsOverlap(a: LayoutItem, b: LayoutItem, fill: Fill = "nonzer
   for (const z of levels(a, b, z0, z1, budget)) {
     const [partsA, partsB] = [sections(a, z), sections(b, z)];
     const area = (rows: Band) => sharedArea(itemSpans(partsA, rows, fill), itemSpans(partsB, rows, fill), rows);
-    const found = area(band);
-    if (found >= MIN_AREA * NEAR) return true;
-    if (found >= MIN_AREA && area(finer) >= MIN_AREA) return true;
+    if (area(band) >= MIN_AREA && area(finer) >= MIN_AREA) return true;
   }
   return false;
 }
 
 /** The area two items' spans share, row by row, the last row only as far as the band reaches; counted up to
- *  MIN_AREA * NEAR. */
+ *  MIN_AREA. */
 function sharedArea(spansA: number[][], spansB: number[][], { y0, rows, step, top }: Band): number {
   let area = 0;
-  for (let r = 0; r < rows && area < MIN_AREA * NEAR; r++)
+  for (let r = 0; r < rows && area < MIN_AREA; r++)
     area += sharedLength(spansA[r], spansB[r]) * Math.min(step, top - (y0 + r * step));
   return area;
 }
@@ -255,7 +252,9 @@ export function overlappingGroups(plate: LayoutPlate, fill: Fill = "nonzero"): L
   const groups = new Map<number, LayoutItem[]>();
   items.forEach((item, i) => {
     const root = find(i);
-    groups.set(root, [...(groups.get(root) ?? []), item]);
+    const group = groups.get(root);
+    if (group) group.push(item);
+    else groups.set(root, [item]);
   });
   return [...groups.values()].filter((group) => group.length > 1);
 }

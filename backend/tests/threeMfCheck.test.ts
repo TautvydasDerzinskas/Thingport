@@ -465,7 +465,7 @@ describe("3MF check for publishing", () => {
         { object: 0, at: [120, 120], plate: 2 },
       ],
       plates: 2,
-      files: { "Metadata/layer_heights_profile.txt": "object_id=3|0|0.2|2|0.1\n" },
+      files: { "Metadata/layer_heights_profile.txt": "object_id= 3|0;0.2;2;0.1\n" },
     });
     const { issues, copy } = await fixed(bytes);
     expect(issues.map((issue) => [issue.check, issue.plate, issue.fix])).toEqual([
@@ -475,7 +475,7 @@ describe("3MF check for publishing", () => {
     // The coin has another instance, so the merged one is a new object, in the coin's place in the build.
     const model = await zip.file("3D/3dmodel.model")!.async("string");
     expect([...model.matchAll(/<item objectid="(\d+)"/g)].map((m) => m[1])).toEqual(["7", "6", "2"]);
-    expect(await zip.file("Metadata/layer_heights_profile.txt")!.async("string")).toBe("object_id=2|0|0.2|2|0.1\n");
+    expect(await zip.file("Metadata/layer_heights_profile.txt")!.async("string")).toBe("object_id=2|0;0.2;2;0.1\n");
     const config = await zip.file("Metadata/model_settings.config")!.async("string");
     const plates = config.match(/<plate>[\s\S]*?<\/plate>/g)!;
     const instancesOf = (plate: string) =>
@@ -2008,6 +2008,179 @@ describe("3MF check for publishing", () => {
       height: 2,
     };
     expect(placeTower(plate, bed, flat)).toEqual({ spot: [1.001, expect.any(Number)], clear: true });
+  });
+
+  it("decides on a tower as the slicer does: layer ranges' filaments count, spiral mode prints none of its own", async () => {
+    const unplaced: Record<string, unknown> = { ...P1S_SETTINGS };
+    delete unplaced.wipe_tower_x;
+    delete unplaced.wipe_tower_y;
+    const tower = [{ check: "wipe-tower", problem: "no-tower-position", plate: 1, fix: "place-tower" }];
+    const one = (settings: Record<string, unknown>, files?: Record<string, string>) =>
+      bambuProject({ objects: [coin()], items: [{ object: 0, at: [120, 120] }], settings, files });
+    const ranges = (extruder: number) => ({
+      "Metadata/layer_config_ranges.xml": `<?xml version="1.0" encoding="utf-8"?>
+<objects>
+ <object id="1">
+  <range min_z="0" max_z="1">
+   <option opt_key="extruder">${extruder}</option>
+   <option opt_key="layer_height">0.2</option>
+  </range>
+ </object>
+</objects>
+`,
+    });
+    expect((await fixed(await one(unplaced))).issues).toEqual([]);
+    // Its first millimetre on filament 2: two filaments, so a tower.
+    expect((await fixed(await one(unplaced, ranges(2)))).issues).toEqual(tower);
+    // 0 is the object's own filament.
+    expect((await fixed(await one(unplaced, ranges(0)))).issues).toEqual([]);
+
+    const two = (settings: Record<string, unknown>) =>
+      bambuProject({
+        objects: [coin(1), { ...coin(2), name: "Coin 2" }],
+        items: [
+          { object: 0, at: [60, 60] },
+          { object: 1, at: [160, 120] },
+        ],
+        settings,
+      });
+    expect((await fixed(await two(unplaced))).issues).toEqual(tower);
+    expect((await fixed(await two({ ...unplaced, spiral_mode: "1" }))).issues).toEqual([]);
+    // Smooth timelapse films from the tower and wrapping detection keeps one, spiral or not, on one filament too.
+    expect((await fixed(await one({ ...unplaced, spiral_mode: "1", timelapse_type: "1" }))).issues).toEqual(tower);
+    const wrapping = { ...unplaced, enable_wrapping_detection: "1", wrapping_exclude_area: ["0x0", "20x0", "20x20"] };
+    expect((await fixed(await one(wrapping))).issues).toEqual(tower);
+  });
+
+  it("names the nozzle a copy is made for in every extruder's diameter, not only its preset", async () => {
+    const bytes = await bambuProject({ objects: [coin()], items: [{ object: 0, at: [120, 120] }] });
+    const { printer, copy } = await fixed(bytes, { printer: { id: "bambulab-p1s", nozzle: "0.6" } });
+    expect(printer?.nozzle).toBe("0.6");
+    const settings = await settingsOf(copy!);
+    expect([settings.printer_variant, settings.nozzle_diameter]).toEqual(["0.6", ["0.6"]]);
+  });
+
+  it("can't place an object with a component naming no object, or a transform the slicer reads as none", async () => {
+    const edited = async (edit: (model: string) => string) => {
+      const zip = await JSZip.loadAsync(
+        await bambuProject({ objects: [coin()], items: [{ object: 0, at: [120, 120] }] }),
+      );
+      zip.file("3D/3dmodel.model", edit(await zip.file("3D/3dmodel.model")!.async("string")));
+      return (await fixed(await zip.generateAsync({ type: "uint8array" }))).issues;
+    };
+    const unreadable = [{ check: "project", problem: "unreadable", plate: 1, objects: ["Coin"], fix: null }];
+    expect(await edited((model) => model.replace("<components>", "<components><component/>"))).toEqual(unreadable);
+    // Bambu Studio splits a transform at spaces alone: with commas it's the identity, at the bed's corner.
+    const commas = (model: string) =>
+      model.replace(
+        /(<item\b[^>]*transform=")([^"]*)"/,
+        (_, start: string, value: string) => `${start}${value.replaceAll(" ", ",")}"`,
+      );
+    expect(await edited(commas)).toEqual(unreadable);
+  });
+
+  it("merges build items written with an end tag as whole elements", async () => {
+    const zip = await JSZip.loadAsync(
+      await bambuProject({
+        objects: [coin(), logo(2)],
+        items: [
+          { object: 0, at: [60, 60] },
+          { object: 0, at: [180, 60] },
+          { object: 1, at: [60, 60] },
+        ],
+      }),
+    );
+    const model = await zip.file("3D/3dmodel.model")!.async("string");
+    zip.file("3D/3dmodel.model", model.replace(/(<item\b[^>]*?)\s*\/>/g, "$1></item>"));
+    const { issues, copy } = await fixed(await zip.generateAsync({ type: "uint8array" }));
+    expect(issues.map((issue) => issue.fix)).toContain("merge-objects");
+    const written = await (await JSZip.loadAsync(copy!)).file("3D/3dmodel.model")!.async("string");
+    // The logo's item gone whole, and the coin's renamed one still paired.
+    expect([[...written.matchAll(/<item\b/g)].length, [...written.matchAll(/<\/item>/g)].length]).toEqual([2, 2]);
+  });
+
+  it("takes in the inside of a triangle in a cell its edge crosses, and turns a tower a quarter exactly", () => {
+    const flat = towerSettings({
+      layer_height: "0.2",
+      prime_tower_rib_wall: "0",
+      prime_tower_brim_width: "0",
+      filament_prime_volume: ["10"],
+    });
+    const identity = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+    // A face from (10, 80) to (290, 180), over a bed so large its cells are 100 mm: in the cell from (100, 0), the
+    // face covers Y 80 to 100 though neither the cell's middle nor a corner of the face is in it.
+    const face = {
+      parts: [
+        {
+          mesh: {
+            positions: Float32Array.from([10, 80, 2, 290, 80, 2, 290, 180, 2]),
+            triangles: Uint32Array.from([0, 1, 2]),
+            painted: new Set<number>(),
+            unpainted: true,
+            unreadable: false,
+          },
+          matrix: identity,
+        },
+      ],
+      lift: 0,
+    } as unknown as LayoutItem;
+    const huge = { minX: 0, minY: 0, maxX: 200_000, maxY: 200_000 };
+    const plate = { footprint: plateFootprint({ items: [face], origin: [0, 0] }, huge, []), filaments: 2, height: 2 };
+    expect(plate.footprint.cell).toBe(100);
+    expect(towerClear(plate, huge, flat, 120, 86)).toBe(false);
+    expect(towerClear(plate, huge, flat, 120, 30)).toBe(true);
+
+    // A tower turned 90 degrees on a bed just its size, about its corner at the bed's right edge.
+    const sizing = { footprint: plateFootprint({ items: [], origin: [0, 0] }, huge, []), filaments: 2, height: 2 };
+    const [width, depth] = towerSize(sizing, flat);
+    const bed = { minX: 0, minY: 0, maxX: depth, maxY: width };
+    const fitted = { footprint: plateFootprint({ items: [], origin: [0, 0] }, bed, []), filaments: 2, height: 2 };
+    const turned = { ...flat, rotation: 90 };
+    expect(towerFootprint(fitted, turned, depth, 0)).toEqual({ minX: 0, minY: 0, maxX: depth, maxY: width });
+    expect(towerClear(fitted, bed, turned, depth, 0)).toBe(true);
+  });
+
+  it("confirms an overlap the coarse rows overstate before it counts", () => {
+    const identity = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+    const item = (name: string, meshes: MeshSpec[]) => {
+      const vertices = meshes.flatMap((mesh) => mesh.vertices);
+      const axis = (k: number) => vertices.map((v) => v[k]);
+      return {
+        name,
+        parts: meshes.map((mesh) => ({
+          mesh: {
+            positions: Float32Array.from(mesh.vertices.flat()),
+            triangles: Uint32Array.from(mesh.triangles.flat()),
+            painted: new Set<number>(),
+            unpainted: true,
+            unreadable: false,
+          },
+          matrix: identity,
+        })),
+        world: {
+          min: [Math.min(...axis(0)), Math.min(...axis(1)), Math.min(...axis(2))],
+          max: [Math.max(...axis(0)), Math.max(...axis(1)), Math.max(...axis(2))],
+        },
+        lift: 0,
+      } as unknown as LayoutItem;
+    };
+    // A diamond 14 mm across and `d` deep at Y 0.0125, sunk in a block; a part of its own far off stretches the rows
+    // shared with the block to 1 mm, so the coarse rows are 0.025 mm and the first one sees the diamond's full width.
+    const diamond = (d: number): MeshSpec => ({
+      vertices: [0, 2].flatMap((z): Vec3[] => [
+        [0, 0.0125, z],
+        [7, 0.0125 - d / 2, z],
+        [14, 0.0125, z],
+        [7, 0.0125 + d / 2, z],
+      ]),
+      // prettier-ignore
+      triangles: [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]],
+    });
+    const block = item("Block", [box([-1, -0.5], [15, 1], 2)]);
+    const shallow = item("Diamond", [diamond(0.02), box([50, 0], [51, 1], 2)]);
+    // 0.14 mm², under the threshold, though the coarse rows put it at 0.35.
+    expect(solidsOverlap(shallow, block)).toBe(false);
+    expect(solidsOverlap(item("Diamond", [diamond(0.1), box([50, 0], [51, 1], 2)]), block)).toBe(true);
   });
 
   describe("in a worker", () => {

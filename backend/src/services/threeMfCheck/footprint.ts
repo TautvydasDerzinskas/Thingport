@@ -94,44 +94,64 @@ function mark(f: Footprint, x: number, y: number) {
   if (c >= 0 && r >= 0 && c < f.cols && r < f.rows) reachTo(f, r * f.cols + c, x, y);
 }
 
-/** A cell whose middle a triangle covers: as much of it as the triangle's bounds reach. */
-function markCell(f: Footprint, c: number, r: number, bounds: Box2) {
-  const [x, y] = [f.x0 + c * f.cell, f.y0 + r * f.cell];
-  reachTo(
-    f,
-    r * f.cols + c,
-    Math.max(x, bounds.minX),
-    Math.max(y, bounds.minY),
-    Math.min(x + f.cell, bounds.maxX),
-    Math.min(y + f.cell, bounds.maxY),
-  );
+/** The bounds of a polygon's part within a rectangle (Sutherland-Hodgman), or null where none of it is. */
+function clipBounds(points: number[], x0: number, y0: number, x1: number, y1: number): Box2 | null {
+  let poly = points;
+  for (const [axis, bound, above] of [
+    [0, x0, true],
+    [0, x1, false],
+    [1, y0, true],
+    [1, y1, false],
+  ] as const) {
+    const out: number[] = [];
+    const n = poly.length / 2;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const [p, q] = [poly[2 * i + axis], poly[2 * j + axis]];
+      const [pin, qin] = above ? [p >= bound, q >= bound] : [p <= bound, q <= bound];
+      if (pin) out.push(poly[2 * i], poly[2 * i + 1]);
+      if (pin !== qin) {
+        const t = (bound - p) / (q - p);
+        out.push(
+          poly[2 * i] + t * (poly[2 * j] - poly[2 * i]),
+          poly[2 * i + 1] + t * (poly[2 * j + 1] - poly[2 * i + 1]),
+        );
+      }
+    }
+    if (!out.length) return null;
+    poly = out;
+  }
+  const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (let i = 0; i < poly.length; i += 2) {
+    box.minX = Math.min(box.minX, poly[i]);
+    box.maxX = Math.max(box.maxX, poly[i]);
+    box.minY = Math.min(box.minY, poly[i + 1]);
+    box.maxY = Math.max(box.maxY, poly[i + 1]);
+  }
+  return box;
 }
 
-/** A triangle's cells: along its edges, and those whose middle it covers. */
+/** A triangle's cells: each it covers any of, with as much of each as it covers, clipped to the cell. A cell an edge
+ *  crosses then has the triangle's inside too, not only the edge, where a corner or its middle is outside it. */
 function markTriangle(f: Footprint, ax: number, ay: number, bx: number, by: number, cx: number, cy: number) {
-  markSegment(f, ax, ay, bx, by);
-  markSegment(f, bx, by, cx, cy);
-  markSegment(f, cx, cy, ax, ay);
+  const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+  // Edge-on from above (a wall's face), it's the lines it's seen as.
+  if (Math.abs(area) < 1e-12) {
+    markSegment(f, ax, ay, bx, by);
+    markSegment(f, bx, by, cx, cy);
+    markSegment(f, cx, cy, ax, ay);
+    return;
+  }
   const minC = Math.max(Math.floor((Math.min(ax, bx, cx) - f.x0) / f.cell), 0);
   const maxC = Math.min(Math.floor((Math.max(ax, bx, cx) - f.x0) / f.cell), f.cols - 1);
   const minR = Math.max(Math.floor((Math.min(ay, by, cy) - f.y0) / f.cell), 0);
   const maxR = Math.min(Math.floor((Math.max(ay, by, cy) - f.y0) / f.cell), f.rows - 1);
-  if (maxC - minC < 2 && maxR - minR < 2) return;
-  const bounds = {
-    minX: Math.min(ax, bx, cx),
-    minY: Math.min(ay, by, cy),
-    maxX: Math.max(ax, bx, cx),
-    maxY: Math.max(ay, by, cy),
-  };
-  const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
-  if (Math.abs(area) < 1e-12) return;
+  const triangle = [ax, ay, bx, by, cx, cy];
   for (let r = minR; r <= maxR; r++)
     for (let c = minC; c <= maxC; c++) {
-      const px = f.x0 + (c + 0.5) * f.cell;
-      const py = f.y0 + (r + 0.5) * f.cell;
-      const w0 = ((bx - px) * (cy - py) - (cx - px) * (by - py)) / area;
-      const w1 = ((cx - px) * (ay - py) - (ax - px) * (cy - py)) / area;
-      if (w0 >= 0 && w1 >= 0 && w0 + w1 <= 1) markCell(f, c, r, bounds);
+      const [x, y] = [f.x0 + c * f.cell, f.y0 + r * f.cell];
+      const part = clipBounds(triangle, x, y, x + f.cell, y + f.cell);
+      if (part) reachTo(f, r * f.cols + c, part.minX, part.minY, part.maxX, part.maxY);
     }
 }
 

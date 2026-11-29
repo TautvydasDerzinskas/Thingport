@@ -711,8 +711,9 @@ async function parseMainModel(
         resolved.push({
           ...placeMesh(mesh, ref.transform),
           extruder: mesh.ownColor ? mesh.extruder : ref.extruder,
-          // The component it's directly under: each level overwrites the one below.
-          part: ref.part,
+          // The component it's directly under: each level overwrites the one below. Named as the object it places
+          // where the settings don't name the part (a plain 3MF's assembly has none).
+          part: ref.part && ref.part.name === null && target.name ? { ...ref.part, name: target.name } : ref.part,
         });
       }
     }
