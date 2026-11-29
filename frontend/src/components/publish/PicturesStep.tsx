@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -7,11 +8,10 @@ import Typography from "@mui/material/Typography";
 import StarIcon from "@mui/icons-material/Star";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
 import type { PublishForm, PublishInput } from "../../api/publish";
-import { printsApi, type Print } from "../../api/prints";
+import { printsApi } from "../../api/prints";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 
 type Props = {
-  print: Print;
   form: PublishForm;
   input: PublishInput;
   rules: PublishRules;
@@ -20,13 +20,17 @@ type Props = {
 
 /** The model's pictures to send, in order, the first its cover: a click picks one or drops it, the star makes it the
  *  cover. */
-export default function PicturesStep({ print, form, input, rules, onChange }: Props) {
+export default function PicturesStep({ form, input, rules, onChange }: Props) {
   const { t } = useTranslation("models");
-  const urlOf = new Map(print.preview_images.map((image) => [image.id, printsApi.fileUrl(image.url)]));
   const picked = input.pictures;
+  const tiles = useRef(new Map<string, HTMLButtonElement>());
   const toggle = (id: string) =>
     onChange({ pictures: picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id] });
-  const makeCover = (id: string) => onChange({ pictures: [id, ...picked.filter((p) => p !== id)] });
+  const makeCover = (id: string) => {
+    onChange({ pictures: [id, ...picked.filter((p) => p !== id)] });
+    // Its star goes with it being the cover: the picture itself keeps the focus.
+    tiles.current.get(id)?.focus();
+  };
   const tooFew = picked.length < rules.minPictures;
   const tooMany = picked.length > rules.maxPictures;
 
@@ -36,12 +40,16 @@ export default function PicturesStep({ print, form, input, rules, onChange }: Pr
         {t("publish.pictures.count", { count: picked.length, min: rules.minPictures, max: rules.maxPictures })}
       </Typography>
       <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(112px, 1fr))", gap: 1 }}>
-        {form.pictures.map(({ id, generated }) => {
+        {form.pictures.map(({ id, generated, url }) => {
           const at = picked.indexOf(id);
           const label = generated ? t("publish.pictures.render") : t("publish.pictures.photo");
           return (
             <Box key={id} sx={{ position: "relative" }}>
               <ButtonBase
+                ref={(node: HTMLButtonElement | null) => {
+                  if (node) tiles.current.set(id, node);
+                  else tiles.current.delete(id);
+                }}
                 aria-pressed={at >= 0}
                 aria-label={at >= 0 ? t("publish.pictures.picked", { label, n: at + 1 }) : label}
                 onClick={() => toggle(id)}
@@ -62,7 +70,7 @@ export default function PicturesStep({ print, form, input, rules, onChange }: Pr
               >
                 <Box
                   component="img"
-                  src={urlOf.get(id)}
+                  src={printsApi.fileUrl(url)}
                   alt=""
                   loading="lazy"
                   sx={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}

@@ -72,7 +72,8 @@ export type PublishPrepared = {
   profiles: { plateId: string; filename: string; title: string }[];
   /** The model's files, on a site that takes files: its model files, and its supporting files and prepared print. */
   files: { id: string; kind: "plate" | "file"; filename: string; folder: string | null; role: string }[];
-  pictures: { id: string; generated: boolean }[];
+  /** Each with the address it's shown at, from the same read as the list. */
+  pictures: { id: string; generated: boolean; url: string }[];
   problems: PublishProblem[];
 };
 
@@ -105,8 +106,12 @@ export type PublishRun = {
   input: PublishInput;
   /** What it kept between steps on an earlier try: the site's ids, the files it uploaded. */
   state: Record<string, unknown>;
-  /** Keeps `state` and the step shown, before the next call that could be cut short. */
+  /** Keeps `state` and the step shown, before the next call that could be cut short. Once the run is cancelled it
+   *  keeps them, then throws: a publisher saves before each call to the site, so it stops before the next one. */
   save(update: { state?: Record<string, unknown>; step?: string; status?: "running" | "reviewing" }): Promise<void>;
+  /** The model's page on the site is there from now on, though the run goes on: it's among the model's links, and
+   *  stays the run's link if a later step fails. */
+  published(url: string): Promise<void>;
   /** Waits between checks on a review; resolves early, with false, once the run is cancelled. */
   wait(ms: number): Promise<boolean>;
   cancelled(): boolean;

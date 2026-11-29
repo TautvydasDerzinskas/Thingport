@@ -620,6 +620,8 @@ describe.skipIf(!hasPgTools)("migrating from an older Thingport instance", () =>
     const done = await until(prepared.body.id, (status) => status === "done" || status === "failed");
     expect(done.error).toBeNull();
     expect(done.status).toBe("done");
+    // A table read only inside one model's merge fails that model, not the run.
+    expect(done.report.failures).toEqual([]);
   }, 240_000);
 
   it("discards a migration Discard caught as it was being made ready", async () => {

@@ -12,7 +12,7 @@ import type { LicenseOption } from "../../api/prints";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import Segmented from "../controls/Segmented";
 import HelpTip from "../HelpTip";
-import { isWebLink, licensesFor } from "./publishSteps";
+import { isWebLink, licensesFor, TAG_MAX } from "./publishSteps";
 
 type Props = {
   form: PublishForm;
@@ -44,6 +44,10 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
   const fromSource = Boolean(form.source_url);
   const locked = fromSource && allowed.length === 1;
   const count = (length: number, max: number) => t("publish.details.count", { count: length, max });
+  // Counted as it's sent, trimmed; what's typed stays as it is, spaces between words and all.
+  const titleLength = input.title.trim().length;
+  const summaryLength = input.summary.trim().length;
+  const longTag = input.tags.some((tag) => tag.trim().length > TAG_MAX);
 
   const pickSource = (source: PublishSource) => {
     const next = { ...input, source };
@@ -63,8 +67,8 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
         label={t("publish.details.title")}
         value={input.title}
         onChange={(event) => onChange({ title: event.target.value })}
-        error={input.title.length > rules.titleMax}
-        helperText={count(input.title.length, rules.titleMax)}
+        error={titleLength > rules.titleMax}
+        helperText={count(titleLength, rules.titleMax)}
         slotProps={{ htmlInput: { maxLength: rules.titleMax + 20 } }}
       />
       {rules.summaryMax && (
@@ -73,8 +77,8 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
           label={t("publish.details.summary")}
           value={input.summary}
           onChange={(event) => onChange({ summary: event.target.value })}
-          error={input.summary.length > rules.summaryMax}
-          helperText={count(input.summary.length, rules.summaryMax)}
+          error={summaryLength > rules.summaryMax}
+          helperText={count(summaryLength, rules.summaryMax)}
           slotProps={{ htmlInput: { maxLength: rules.summaryMax + 20 } }}
         />
       )}
@@ -111,7 +115,13 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
           tags.map((tag, i) => <Chip size="small" label={tag} {...getTagProps({ index: i })} key={tag} />)
         }
         renderInput={(params) => (
-          <TextField {...params} label={t("publish.details.tags")} placeholder={t("publish.details.tagsHint")} />
+          <TextField
+            {...params}
+            label={t("publish.details.tags")}
+            placeholder={t("publish.details.tagsHint")}
+            error={longTag}
+            helperText={longTag ? t("publish.missing.tagLong") : undefined}
+          />
         )}
       />
       <Stack direction="row" alignItems="center" spacing={1} useFlexGap flexWrap="wrap">
@@ -141,8 +151,13 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
           label={t("publish.details.originalUrl")}
           value={input.original_url ?? ""}
           onChange={(event) => onChange({ original_url: event.target.value })}
-          error={Boolean(input.original_url) && !isWebLink(input.original_url)}
+          // A model from another site is a remix of its page there, as the licence is that page's.
+          disabled={fromSource}
+          error={!fromSource && Boolean(input.original_url) && !isWebLink(input.original_url)}
           placeholder="https://"
+          slotProps={{
+            input: fromSource ? { startAdornment: <LockOutlinedIcon fontSize="small" sx={{ mr: 1 }} /> } : undefined,
+          }}
         />
       )}
       {rules.remixNote && input.source === "remix" && (

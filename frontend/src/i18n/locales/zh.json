@@ -6037,6 +6037,7 @@
         "cannot": "无法发布：{{problem}}",
         "printer": "打印机",
         "pickPrinter": "选择要发布到的打印机",
+        "printersFailed": "无法加载打印机",
         "printerNozzle": "{{model}} · {{nozzle}} mm 喷嘴"
       },
       "issue": {
@@ -6076,6 +6077,7 @@
       "missing": {
         "title": "请填写标题",
         "titleLong": "请缩短标题",
+        "tagLong": "请缩短超过 100 个字符的标签",
         "category": "请选择分类",
         "license": "请选择许可证",
         "originalUrl": "请填写原作链接",

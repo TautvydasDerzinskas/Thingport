@@ -6641,6 +6641,7 @@
         "cannot": "Negalima paskelbti: {{problem}}",
         "printer": "Spausdintuvas",
         "pickPrinter": "Pasirinkite spausdintuvą, kuriam jį skelbti",
+        "printersFailed": "Nepavyko įkelti spausdintuvų",
         "printerNozzle": "{{model}} · {{nozzle}} mm antgalis"
       },
       "issue": {
@@ -6686,6 +6687,7 @@
       "missing": {
         "title": "Įrašykite pavadinimą",
         "titleLong": "Sutrumpinkite pavadinimą",
+        "tagLong": "Sutrumpinkite ilgesnes nei 100 simbolių žymas",
         "category": "Pasirinkite kategoriją",
         "license": "Pasirinkite licenciją",
         "originalUrl": "Įrašykite originalo nuorodą",

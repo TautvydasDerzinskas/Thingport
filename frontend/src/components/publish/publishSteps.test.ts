@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PublishCheck, PublishForm, PublishInput, PublishJob } from "../../api/publish";
+import type { PublishCheck, PublishForm, PublishInput } from "../../api/publish";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import { jobStep, licensesFor, missingByStep, openingStep, stepsFor } from "./publishSteps";
 
@@ -114,8 +114,31 @@ describe("the publish wizard's steps", () => {
     ).toEqual(["license"]);
   });
 
+  it("counts a title as it's sent, trimmed, and holds back a tag the site won't take", () => {
+    const fits = missingByStep(form(), input({ title: `${"x".repeat(50)}  ` }), makerworld, { p1: ready });
+    expect(fits.details).toEqual([]);
+    const tags = missingByStep(form(), input({ tags: ["coin", "x".repeat(101)] }), makerworld, { p1: ready });
+    expect(tags.details).toEqual(["tagLong"]);
+  });
+
+  it("holds a draft back only on the profile it holds, the first", () => {
+    const sliced = { ...ready, issues: [{ check: "sliced", problem: "sliced", plate: null, fix: null }] };
+    const two = (visibility: PublishInput["visibility"]) =>
+      input({
+        visibility,
+        profiles: [
+          { plate_id: "p1", title: "Euro", pictures: [], printer: null },
+          { plate_id: "p2", title: "Cent", pictures: [], printer: null },
+        ],
+      });
+    expect(missingByStep(form(), two("draft"), makerworld, { p1: ready, p2: sliced }).profiles).toEqual([]);
+    expect(missingByStep(form(), two("private"), makerworld, { p1: ready, p2: sliced }).profiles).toEqual([
+      "cantPublish",
+    ]);
+  });
+
   it("names a run's step, a further profile's with its numbers", () => {
-    const job = (status: PublishJob["status"], step: string | null) => ({ status, step }) as PublishJob;
+    const job = (status: Parameters<typeof jobStep>[0]["status"], step: string | null) => ({ status, step });
     expect(jobStep(job("running", "uploading"))).toEqual({ key: "uploading" });
     expect(jobStep(job("running", "reading"))).toEqual({ key: "reading" });
     expect(jobStep(job("reviewing", "sign-in"))).toEqual({ key: "signIn" });

@@ -110,6 +110,8 @@ export default function PublishDialog({ print, provider, onClose, onLinksChanged
   const checkKey = JSON.stringify(toCheck);
   useEffect(() => {
     let live = true;
+    // A check made for another printer, or before a profile was added, says nothing of this one: each waits for its own.
+    setChecks({});
     for (const { plateId, printer } of toCheck) {
       publishApi
         .check(print.id, provider, plateId, printer)
@@ -132,23 +134,36 @@ export default function PublishDialog({ print, provider, onClose, onLinksChanged
   }, [step, missing, checked, steps]);
   const shown: PublishStep = step ?? "details";
 
-  // A run going: its progress, looked at again until it ends.
+  // A run going: its progress, looked at again until it ends. A look that fails is tried again, less often each time;
+  // one that answers after the run has moved on (Stop) is dropped.
+  const [pollFailures, setPollFailures] = useState(0);
   useEffect(() => {
     if (!isOpenJob(job)) return;
+    let live = true;
+    const every = job!.status === "reviewing" ? 10_000 : 2_500;
     const timer = setTimeout(
       () => {
         publishApi
           .job(job!.id)
           .then((next) => {
+            if (!live) return;
+            setPollFailures(0);
             setJob(next);
             if (next.status === "done" && next.site_links) onLinksChanged(next.site_links);
           })
-          .catch(fail);
+          .catch((err: unknown) => {
+            if (!live) return;
+            if (err instanceof UnauthorizedError) onUnauthorized?.();
+            else setPollFailures((n) => n + 1);
+          });
       },
-      job!.status === "reviewing" ? 10_000 : 2_500,
+      Math.min(every * 2 ** pollFailures, 60_000),
     );
-    return () => clearTimeout(timer);
-  }, [job, fail, onLinksChanged]);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [job, pollFailures, onUnauthorized, onLinksChanged]);
 
   const publish = async () => {
     if (!input) return;
@@ -238,9 +253,7 @@ export default function PublishDialog({ print, provider, onClose, onLinksChanged
             {shown === "details" && (
               <DetailsStep form={form} input={input} rules={rules} licenses={licenses} site={site} onChange={update} />
             )}
-            {shown === "pictures" && (
-              <PicturesStep print={print} form={form} input={input} rules={rules} onChange={update} />
-            )}
+            {shown === "pictures" && <PicturesStep form={form} input={input} rules={rules} onChange={update} />}
             {shown === "profiles" && (
               <ProfilesStep form={form} input={input} rules={rules} checks={checks} print={print} onChange={update} />
             )}

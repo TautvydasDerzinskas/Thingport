@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -24,20 +26,30 @@ type Props = {
   onChange: (changes: Partial<PublishInput>) => void;
 };
 
-/** The printers MakerWorld's profiles are for: Bambu Lab's, each nozzle a choice of its own. */
-function useBambuPrinters(): { printer: PrinterSummary; nozzle: string }[] {
+/** The printers MakerWorld's profiles are for: Bambu Lab's, each nozzle a choice of its own; `failed` once the
+ *  catalogue couldn't be read, until `retry` reads it again. */
+function useBambuPrinters() {
   const [printers, setPrinters] = useState<PrinterSummary[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
+    setFailed(false);
     printersApi
       .catalogue()
       .then((catalogue) => live && setPrinters(catalogue.printers.filter((p) => p.brand === "bambulab")))
-      .catch(() => undefined);
+      .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, []);
-  return printers.flatMap((printer) => printer.nozzles.map((nozzle) => ({ printer, nozzle })));
+    // `attempt` isn't read here: it's what asks for the catalogue again.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, [attempt]);
+  return {
+    options: printers.flatMap((printer) => printer.nozzles.map((nozzle) => ({ printer, nozzle }))),
+    failed,
+    retry: () => setAttempt((n) => n + 1),
+  };
 }
 
 const printerKey = (printer: PublishPrinter | null) => (printer ? `${printer.id}|${printer.nozzle}` : "");
@@ -143,7 +155,20 @@ export default function ProfilesStep({ form, input, rules, checks, print, onChan
                   ))}
                 </Box>
               )}
-              {profile && check?.needs_printer && (
+              {profile && check?.needs_printer && printers.failed && (
+                <Alert
+                  severity="error"
+                  sx={{ mt: 1 }}
+                  action={
+                    <Button color="inherit" size="small" onClick={printers.retry}>
+                      {t("common:retry")}
+                    </Button>
+                  }
+                >
+                  {t("publish.profiles.printersFailed")}
+                </Alert>
+              )}
+              {profile && check?.needs_printer && !printers.failed && (
                 <TextField
                   select
                   size="small"
@@ -158,7 +183,7 @@ export default function ProfilesStep({ form, input, rules, checks, print, onChan
                     edit(plateId, { printer: id && nozzle ? { id, nozzle } : null });
                   }}
                 >
-                  {printers.map(({ printer, nozzle }) => (
+                  {printers.options.map(({ printer, nozzle }) => (
                     <MenuItem key={`${printer.id}|${nozzle}`} value={`${printer.id}|${nozzle}`}>
                       {t("publish.profiles.printerNozzle", { model: printer.model, nozzle })}
                     </MenuItem>

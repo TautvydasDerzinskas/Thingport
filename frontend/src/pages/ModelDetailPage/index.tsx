@@ -123,7 +123,12 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
   const profilesOn = entries.length > 0 && Boolean(profilesView) && profilesView !== "off";
   const { quality, outcome } = useQualityCheck(printId ?? "", onUnauthorized);
   // An answer for the model before is dropped, and only what changes its site links sets them (usePageSiteLinks).
-  const { update: updatePrint, updateLinks: updatePrintLinks, remove: removeSiteLink } = usePageSiteLinks(setPrint);
+  const {
+    update: updatePrint,
+    updateLinks: updatePrintLinks,
+    updateSource: updatePrintSource,
+    remove: removeSiteLink,
+  } = usePageSiteLinks(setPrint);
 
   // An older import's licence is read the first time its owner opens it, and lands here once it's there.
   const licenseFill = useLicenseFill(
@@ -157,6 +162,7 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
           onDeleted={goBack}
           onUpdated={updatePrint}
           onLinksUpdated={updatePrintLinks}
+          onSourceLinked={updatePrintSource}
           onCollectionCountChange={onCollectionCountChange}
           viewer={viewer}
           offerLink

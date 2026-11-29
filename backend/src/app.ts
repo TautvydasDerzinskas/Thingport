@@ -82,6 +82,9 @@ export function createApp(): Express {
   // A Send to destination with every field and header at its longest is past the default on its own, and an import
   // holds up to 50 of them: room for that, escaping included, for someone signed in.
   app.use("/api/me/send-targets", requireAuth, express.json({ limit: "16mb" }));
+  // A model to publish holds a description of up to 100,000 characters, up to four bytes each in UTF-8 and more once
+  // escaped, beside its titles and tags: room for that, for someone signed in.
+  app.use("/api/print/:id/publish", requireAuth, express.json({ limit: "2mb" }));
   app.use(express.json());
   app.use("/api", trackClients);
   // Refuses changes to the models and collections tools bring, whichever router would make them.
