@@ -14,6 +14,7 @@ export class HarnessAborted extends Error {}
 type Fault = { call: string; nth: number; code: ErrnoCode; path?: string; seen: number; fired: boolean };
 type Pause = {
   name: string;
+  path?: string;
   nth: number;
   seen: number;
   reached: boolean;
@@ -67,20 +68,23 @@ function hook(name: string, detail: { path?: string }): Promise<void> | void {
     due.fired = true;
     throw errnoError(due.code, name, detail.path);
   }
-  // As with faults, every pause for this call counts it before one parks.
-  let parkAt: Pause | undefined;
+  // As with faults, every pause for this call counts it before any parks. Each pause due here is reached, and the call
+  // waits until all of them are released.
+  const parkAt: Pause[] = [];
   for (const pause of pauses) {
-    if (pause.reached || pause.name !== name) continue;
+    if (pause.reached || pause.name !== name || (pause.path !== undefined && pause.path !== detail.path)) continue;
     pause.seen += 1;
-    if (pause.seen === pause.nth) parkAt ??= pause;
+    if (pause.seen === pause.nth) parkAt.push(pause);
   }
-  if (parkAt) {
+  if (parkAt.length) {
     // Reached while the test is ending, nothing would ever release it.
-    if (ending) throw new HarnessAborted(`The test ended before ${name} #${parkAt.nth} was reached`);
-    parkAt.reached = true;
-    parkAt.parked = true;
-    parkAt.onReached();
-    return parkAt.wait;
+    if (ending) throw new HarnessAborted(`The test ended before ${name} #${parkAt[0].nth} was reached`);
+    for (const pause of parkAt) {
+      pause.reached = true;
+      pause.parked = true;
+      pause.onReached();
+    }
+    return Promise.all(parkAt.map((pause) => pause.wait)).then(() => undefined);
   }
 }
 
@@ -101,8 +105,8 @@ export type Gate = {
   release(): void;
 };
 
-/** The `nth` call to reach `name` waits there until released. */
-export function pauseAt(name: DoorCheckpoint, nth = 1): Gate {
+/** The `nth` call to reach `name` waits there until released. With `path`, only calls for that file count. */
+export function pauseAt(name: DoorCheckpoint, nth = 1, where?: { path: string }): Gate {
   known(name);
   let release!: () => void;
   let abort!: (err: Error) => void;
@@ -114,7 +118,18 @@ export function pauseAt(name: DoorCheckpoint, nth = 1): Gate {
   const hit = new Promise<void>((resolve) => {
     onReached = resolve;
   });
-  const pause: Pause = { name, nth, seen: 0, reached: false, parked: false, wait, release, abort, onReached };
+  const pause: Pause = {
+    name,
+    path: where?.path,
+    nth,
+    seen: 0,
+    reached: false,
+    parked: false,
+    wait,
+    release,
+    abort,
+    onReached,
+  };
   pauses.push(pause);
   return {
     reachedBy: (op) =>

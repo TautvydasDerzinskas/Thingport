@@ -9,8 +9,8 @@ import { removeModel } from "../../src/modelFiles/removeModel";
 import { deleteAllPrintsForUser } from "../../src/services/adminService";
 import { discardPrintOrThrow } from "../../src/services/printCreation";
 import { deletePrint } from "../../src/services/printEditService";
-import { saveFileFromTemp } from "../../src/services/printFileService";
 import { deleteUser } from "../../src/services/userAdminService";
+import { withStorageLock } from "../../src/utils/storageLock";
 import { checkLibraryInvariants, faults, pauseAt, useStorageKit, type KitModel, type KitUser } from "../harness";
 
 // The one delete (src/modelFiles/removeModel.ts): every way a model goes leaves nothing of it, a tool's file stays, a
@@ -95,14 +95,21 @@ describe("removing a model", () => {
     const gate = pauseAt("fileState:delete.look");
     const removing = kit.start(() => removeModel(model.print.id));
     await gate.reachedBy(removing);
-    // A file comes while the delete is between its first look and the model's lock.
-    const temp = path.join(kit.tempStorage(), `upload-${kit.nonce()}`);
-    fs.writeFileSync(temp, "notes");
-    await saveFileFromTemp(owner.id, model.print.id, temp, "notes.txt", null, { role: "SUPPORTING" });
-    const added = await prisma.printFile.findFirstOrThrow({
-      where: { printId: model.print.id, filename: "notes.txt" },
+    // A file's row comes while the delete is between its first look and the model's lock: its file was placed before
+    // the delete took the storage lock, which an upload holds only while it places the file.
+    const storagePath = path.join(path.dirname(model.plates[0].storagePath), `notes-${kit.nonce()}.txt`);
+    fs.writeFileSync(at(storagePath), "notes");
+    await prisma.printFile.create({
+      data: {
+        printId: model.print.id,
+        role: "SUPPORTING",
+        filename: "notes.txt",
+        mime: "text/plain",
+        storagePath,
+        size: 5,
+      },
     });
-    faults.at("fileState:delete.look", 1, "EIO", { path: at(added.storagePath) });
+    faults.at("fileState:delete.look", 1, "EIO", { path: at(storagePath) });
     gate.release();
 
     await expect(removing).rejects.toMatchObject({ code: "EIO" });
@@ -147,15 +154,35 @@ describe("removing a model", () => {
     fs.rmSync(stuck);
   });
 
+  it("removes its files before a move queued behind it starts", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner);
+    const file = at(model.plates[0].storagePath);
+    const unlink = pauseAt("remove:delete.unlink", 1, { path: file });
+    const removing = kit.start(() => removeModel(model.print.id));
+    await unlink.reachedBy(removing);
+    // Queued now, as a move holding a row read before would be: it runs once the files are gone, not between.
+    const next = withStorageLock(async () => fs.existsSync(file));
+    unlink.release();
+
+    expect(await removing).toMatchObject({ userId: owner.id });
+    expect(await next).toBe(false);
+    await expectGone(model);
+  });
+
   it("goes on with an admin's delete when models went meanwhile", async () => {
     const owner = await kit.user();
     const models = [await kit.model(owner), await kit.model(owner)];
     const gate = pauseAt("fileState:delete.look");
     const all = kit.start(() => deleteAllPrintsForUser(owner.id));
     await gate.reachedBy(all);
-    // Both go another way while the first is being looked at.
-    for (const model of models) await removeModel(model.print.id).catch(() => undefined);
+    // Queued behind the delete looking at the first: that one is gone by its turn, and the other goes this way before
+    // the admin's delete reaches it.
+    const others = models.map((model) => removeModel(model.print.id));
     gate.release();
+    const results = await Promise.all(others);
+    expect(results.filter((result) => result === null)).toHaveLength(1);
+    expect(results.filter((result) => result !== null)).toEqual([expect.objectContaining({ userId: owner.id })]);
 
     expect(await all).toBe(2);
     expect(await prisma.print.count({ where: { userId: owner.id } })).toBe(0);
