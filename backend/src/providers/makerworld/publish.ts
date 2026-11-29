@@ -21,6 +21,7 @@ import {
   type PublishRun,
 } from "../../services/publish/types";
 import { fixThreeMf } from "../../services/threeMfCheck";
+import { fetchPublic } from "../../utils/remoteRequest";
 import { credentialRequest } from "../credentialRequest";
 import { extractMakerworldBearerToken } from "./api";
 import categories from "./categories.json";
@@ -134,7 +135,8 @@ async function upload(token: string, files: { file: string; name: string }[]): P
   for (const [i, f] of files.entries()) {
     const target = uploadTarget(urls[i]);
     const bytes = await fs.readFile(f.file);
-    const put = await fetch(target, {
+    // Connected only to an address it resolved and checked: a name that resolves onto the instance's network is refused.
+    const put = await fetchPublic(target.href, {
       method: "PUT",
       body: bytes,
       redirect: "error",
@@ -302,6 +304,8 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   const input = run.input;
   const state = run.state as State;
   const isPrivate = input.visibility !== "public";
+  // A draft holds only the first print profile: the rest aren't prepared or sent for one.
+  const sending = input.visibility === "draft" ? input.profiles.slice(0, 1) : input.profiles;
   const print = await prisma.print.findUnique({
     where: { id: run.printId },
     select: { assetsPath: true, plates: { select: { id: true, filename: true, storagePath: true } } },
@@ -315,7 +319,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     // Pictures, and then each profile's files, kept as they go up: a run cut short doesn't send them again.
     if (!state.pictures) {
       await run.save({ step: "uploading" });
-      const ids = [...new Set([...input.pictures, ...input.profiles.flatMap((p) => p.pictures)])];
+      const ids = [...new Set([...input.pictures, ...sending.flatMap((p) => p.pictures)])];
       const files = ids.map((id, i) => ({
         file: previewImagePath(id, print.assetsPath),
         name: `picture-${i + 1}.jpg`,
@@ -325,7 +329,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       await run.save({ state });
     }
     state.profiles ??= {};
-    for (const profile of input.profiles) {
+    for (const profile of sending) {
       if (state.profiles[profile.plateId]) continue;
       const plate = print.plates.find((p) => p.id === profile.plateId);
       if (!plate) throw new PublishFailure("profile-gone");
@@ -353,7 +357,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       projectSettings: files.projectSettings,
     };
   };
-  const [first, ...rest] = input.profiles;
+  const [first, ...rest] = sending;
   const design = {
     title: input.title,
     summary: descriptionHtml(input.description),
@@ -414,6 +418,8 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   if (!state.designId) {
     const designId = await awaitReview(run, token, state.draftId);
     if (!designId) return "pending";
+    // Its page is there from now on, whatever comes of the profiles after the first.
+    await run.published(makerworldModelUrl(String(designId)));
     const read = await cloud(token, "GET", `/design-service/design/${designId}`);
     state.designId = designId;
     state.modelId = text(read.modelId);

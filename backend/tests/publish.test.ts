@@ -19,21 +19,25 @@ const review = { ...reviewTiming };
 let token = "";
 const auth = () => ({ Authorization: `Bearer ${token}` });
 
-/** Every call sent to the site, by method and path, with the body it carried. */
-const sent: { method: string; path: string; body: Record<string, unknown> | null }[] = [];
+/** Every call sent to the site, by method and path, with the body it carried; an upload's, whether it went by the
+ *  connection that only reaches public addresses. */
+const sent: { method: string; path: string; body: Record<string, unknown> | null; guarded?: boolean }[] = [];
 const submitted = new Set<number>();
 /** Where each submitted draft's review stands: approved with a design, rejected, or still going. */
 let verdict: (draftId: number) => { status: "approved"; designId: number } | { status: "rejected" | "reviewing" };
 let messages: unknown[] = [];
 let failNext = 0;
 let draftNumber = 100;
+/** Run once, as the next review is looked at: what happens meanwhile. */
+let onReviewCheck: (() => Promise<void>) | null = null;
 
 function mockSite() {
   global.fetch = vi.fn<typeof fetch>(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     const method = (init?.method ?? "GET").toUpperCase();
     if (url.hostname === "bucket.s3.amazonaws.com") {
-      sent.push({ method, path: url.pathname, body: null });
+      const guarded = Boolean((init as { dispatcher?: unknown } | undefined)?.dispatcher);
+      sent.push({ method, path: url.pathname, body: null, guarded });
       return new Response("", { status: 200 });
     }
     if (url.hostname !== "api.bambulab.com") return new Response("not here", { status: 404 });
@@ -67,6 +71,9 @@ function mockSite() {
       return json({});
     }
     if (path === "/design-service/my/drafts") {
+      const hook = onReviewCheck;
+      onReviewCheck = null;
+      await hook?.();
       const status = url.searchParams.get("status");
       const hits = [...submitted]
         .map((id) => ({ id, ...verdict(id) }))
@@ -190,6 +197,7 @@ describe("publishing a model to MakerWorld", () => {
     submitted.clear();
     messages = [];
     failNext = 0;
+    onReviewCheck = null;
     verdict = (id) => ({ status: "approved", designId: id * 10 });
     mockSite();
     // Each test's runs alone: one left open by another would be run, and counted, with them.
@@ -220,6 +228,11 @@ describe("publishing a model to MakerWorld", () => {
       pictures: own.pictures,
     });
     expect(res.body.input.profiles.map((p: { plate_id: string }) => p.plate_id)).toEqual(own.plates);
+    // Each picture with where it's shown, from the same read as the list.
+    expect(res.body.pictures[0]).toMatchObject({
+      id: own.pictures[0],
+      url: expect.stringMatching(/^\/preview-image\//),
+    });
     expect(res.body.options.licenses).toContain("CC-BY-SA-4.0");
     expect(res.body.options.categories).toContainEqual({ id: "903", name: "Test Models", parent_id: "900" });
 
@@ -263,6 +276,10 @@ describe("publishing a model to MakerWorld", () => {
     });
     expect((draft.body!.realPictures as unknown[]).length).toBe(3);
     expect(calls("POST", /submit$/)).toEqual([]);
+    // The pictures, then the one profile a draft holds: the second isn't prepared.
+    expect(calls("POST", /my\/upload$/)).toHaveLength(2);
+    const puts = calls("PUT", /^\/makerworld\//);
+    expect(puts.length > 0 && puts.every((put) => put.guarded)).toBe(true);
     expect(await prisma.printSiteLink.count({ where: { printId: own.id } })).toBe(0);
   });
 
@@ -319,6 +336,60 @@ describe("publishing a model to MakerWorld", () => {
     expect(calls("POST", /^\/design-service\/my\/draft$/)).toHaveLength(2);
   });
 
+  it("keeps the design's page as the run's link when a later profile is turned down", async () => {
+    const own = await model();
+    const design = draftNumber + 1;
+    verdict = (id) => (id === design ? { status: "approved", designId: id * 10 } : { status: "rejected" });
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job).toMatchObject({ status: "failed", error: { code: "rejected" } });
+    expect(job.url).toMatch(new RegExp(`/models/${design * 10}`));
+    const links = await prisma.printSiteLink.findMany({ where: { printId: own.id } });
+    expect(links.map((l) => [l.externalId, l.addedBy])).toEqual([[String(design * 10), "publish"]]);
+  });
+
+  it("stops a run in flight before its next call once it's cancelled, though it last stored reviewing", async () => {
+    const own = await model();
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    // Cancelled while the run, stored as reviewing, looks at the design's review.
+    onReviewCheck = async () => {
+      expect((await prisma.publishJob.findUniqueOrThrow({ where: { id } })).status).toBe("reviewing");
+      await request(app).post(`/api/publish-jobs/${id}/cancel`).set(auth()).expect(200);
+    };
+    const job = await finish(id);
+    expect(job.status).toBe("cancelled");
+    // The design was approved and is there, but the second profile is never sent.
+    expect(calls("POST", /^\/design-service\/my\/draft$/)).toHaveLength(1);
+    expect(calls("POST", /submit$/)).toHaveLength(1);
+    const published = await prisma.notification.count({
+      where: { title: "Published on MakerWorld", internalPath: `/models/${own.id}` },
+    });
+    expect(published).toBe(0);
+  });
+
+  it("puts back a run a restart cut short once the database answers again, and its runner never throws", async () => {
+    const own = await model();
+    const id = (await start(own.id, await answers(own.id))).body.id;
+    // Its first drain over, so the restart's is the one the database fails.
+    await kickPublishRunner();
+    await prisma.publishJob.update({ where: { id }, data: { status: "running" } });
+    const down = vi.spyOn(prisma.publishJob, "updateMany").mockRejectedValueOnce(new Error("database out of reach"));
+    try {
+      await expect(resumePublishJobs()).resolves.toBeUndefined();
+    } finally {
+      down.mockRestore();
+    }
+    expect((await prisma.publishJob.findUniqueOrThrow({ where: { id } })).status).toBe("running");
+    // The next drain, a tick's or a start's, puts it back first.
+    expect(await finish(id)).toMatchObject({ status: "done" });
+  });
+
+  it("takes a description as long as the wizard allows, past the usual size of a request", async () => {
+    const own = await model();
+    const res = await start(own.id, await answers(own.id, { description: "€".repeat(40_000) }));
+    expect(res.status).toBe(202);
+    await finish(res.body.id);
+  });
+
   it("tries again while MakerWorld is out of reach", async () => {
     const own = await model();
     failNext = 1;
@@ -345,7 +416,9 @@ describe("publishing a model to MakerWorld", () => {
     expect((await start(own.id, await answers(own.id, { license: "CC-BY-4.0" }))).body.code).toBe("LICENSE_LOCKED");
     expect((await start(own.id, await answers(own.id, { source: "original" }))).body.code).toBe("SOURCE");
 
-    const job = await finish((await start(own.id, await answers(own.id))).body.id);
+    // Its original is its source's page, whatever page is sent.
+    const elsewhere = await answers(own.id, { original_url: "https://example.com/another-model" });
+    const job = await finish((await start(own.id, elsewhere)).body.id);
     expect(job.status).toBe("done");
     expect(calls("POST", /^\/design-service\/my\/draft$/)[0].body).toMatchObject({
       modelSource: "remix",

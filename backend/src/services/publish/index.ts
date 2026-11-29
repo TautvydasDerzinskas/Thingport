@@ -7,6 +7,7 @@ import type { Prisma, PublishJob } from "@prisma/client";
 import { z } from "zod";
 import { STORAGE } from "../../config";
 import { prisma } from "../../db";
+import { previewImageUrl } from "../../dto";
 import { createLogger } from "../../logger";
 import { isProviderId, MANIFESTS, type ProviderId } from "../../providers/index.generated";
 import { PROVIDERS } from "../../providers/registry";
@@ -90,11 +91,14 @@ export async function preparePublish(userId: string, printId: string, provider: 
   if (print.sourceProvider === id) problems.push("already-there");
   if (source && !source.allowed) problems.push("license-forbids");
 
-  // Its own pictures before Thingport's renders, as many as the site takes.
+  // Its own pictures before Thingport's renders, as many as the site takes; one whose file is gone isn't offered.
   const pictures = [
     ...print.previewImages.filter((image) => !image.generated),
     ...print.previewImages.filter((image) => image.generated),
-  ];
+  ].flatMap((image) => {
+    const url = previewImageUrl(image.id, print.assetsPath);
+    return url ? [{ id: image.id, generated: image.generated, url }] : [];
+  });
   return {
     provider: id,
     sourceUrl,
@@ -102,7 +106,7 @@ export async function preparePublish(userId: string, printId: string, provider: 
     problems,
     options,
     profiles: profiles.map((plate) => ({ plateId: plate.id, filename: plate.filename, title: profileTitle(plate) })),
-    pictures: pictures.map((image) => ({ id: image.id, generated: image.generated })),
+    pictures,
     input: {
       title: (print.title?.trim() || print.name).slice(0, rules.titleMax),
       description: print.notes ?? "",
@@ -207,7 +211,9 @@ function checkedInput(body: unknown, prepared: PublishPrepared, rules: PublishRu
   if (!rules.sources.includes(raw.source)) refuse("The site doesn't take that", "SOURCE");
   if (prepared.sourceUrl && raw.source !== "remix") refuse("A model from another site goes as a remix of it", "SOURCE");
   let originalUrl: string | null = null;
-  if (raw.source === "remix") {
+  // A model from another site is a remix of its page there, whatever page was sent.
+  if (raw.source === "remix" && prepared.sourceUrl) originalUrl = prepared.sourceUrl;
+  else if (raw.source === "remix") {
     try {
       const url = new URL(raw.original_url ?? "");
       if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("not a web page");
@@ -310,19 +316,21 @@ export async function listPublishJobs(userId: string, printId: string): Promise<
   return jobs.map(jobOut);
 }
 
+/** The runs this process has taken, from just before the runner claims one until it lets go. */
+const inFlight = new Set<string>();
 const cancelling = new Set<string>();
 
-/** Stops a run. What it sent stays on the site: a draft there is the user's to finish or delete. */
+/** Stops a run. What it sent stays on the site: a draft there is the user's to finish or delete. One in flight, whatever
+ *  it last stored, stops before its next call to the site; its row says cancelled from now on, which every write the
+ *  run makes after is held to. */
 export async function cancelPublishJob(userId: string, jobId: string): Promise<PublishJobOut> {
-  const { count } = await prisma.publishJob.updateMany({
-    where: { id: jobId, userId, status: { in: ["queued", "reviewing"] } },
+  const job = await prisma.publishJob.findFirst({ where: { id: jobId, userId }, select: { id: true } });
+  if (!job) throw new HttpError(404, "No such publish run");
+  if (inFlight.has(job.id)) cancelling.add(job.id);
+  await prisma.publishJob.updateMany({
+    where: { id: job.id, status: { in: OPEN } },
     data: { status: "cancelled", finishedAt: new Date(), nextRunAt: null },
   });
-  if (!count) {
-    const job = await prisma.publishJob.findFirst({ where: { id: jobId, userId } });
-    if (!job) throw new HttpError(404, "No such publish run");
-    if (job.status === "running") cancelling.add(job.id);
-  }
   return getPublishJob(userId, jobId);
 }
 
@@ -330,12 +338,17 @@ export async function cancelPublishJob(userId: string, jobId: string): Promise<P
 
 let draining: Promise<void> | null = null;
 let ticker: NodeJS.Timeout | null = null;
+// Whether the runs a restart cut short have been put back since this process started (resumePublishJobs).
+let recovered = false;
 
-/** Runs every job that's due, one at a time; a call while it does joins that drain. */
+/** Runs every job that's due, one at a time; a call while it does joins that drain. Never rejects: a drain the
+ *  database cut short is logged, and the next tick starts another. */
 export function kickPublishRunner(): Promise<void> {
-  draining ??= drain().finally(() => {
-    draining = null;
-  });
+  draining ??= drain()
+    .catch((err: unknown) => log.warn("the publish runner stopped", { error: err }))
+    .finally(() => {
+      draining = null;
+    });
   return draining;
 }
 
@@ -351,20 +364,38 @@ async function nextDue(ran: Set<string>): Promise<PublishJob | null> {
 }
 
 async function drain(): Promise<void> {
+  if (!recovered) {
+    // Left running by the process before, which goes on from what it kept: not one this process has taken meanwhile.
+    await prisma.publishJob.updateMany({
+      where: { status: "running", id: { notIn: [...inFlight] } },
+      data: { status: "queued" },
+    });
+    recovered = true;
+  }
   // Each once a drain: one put back to wait on a review or to try again comes round on a later one.
   const ran = new Set<string>();
   for (;;) {
     const job = await nextDue(ran);
     if (!job) return;
     ran.add(job.id);
-    // Taken only from the status it was read in, so a cancel meanwhile holds.
-    const { count } = await prisma.publishJob.updateMany({
-      where: { id: job.id, status: job.status },
-      data: { status: "running", nextRunAt: null },
-    });
-    if (count) await runJob({ ...job, status: "running" });
+    // In flight before it's claimed, so a cancel from then on reaches it.
+    inFlight.add(job.id);
+    try {
+      // Taken only from the status it was read in, so a cancel meanwhile holds.
+      const { count } = await prisma.publishJob.updateMany({
+        where: { id: job.id, status: job.status },
+        data: { status: "running", nextRunAt: null },
+      });
+      if (count) await runJob({ ...job, status: "running" });
+    } finally {
+      inFlight.delete(job.id);
+      cancelling.delete(job.id);
+    }
   }
 }
+
+/** Thrown by a cancelled run's save, to stop its publisher before its next call to the site. */
+class Cancelled extends Error {}
 
 type Attempted = { tries?: number };
 
@@ -372,9 +403,17 @@ async function runJob(job: PublishJob): Promise<void> {
   const { publisher } = publisherOf(job.provider);
   let state = (job.state ?? {}) as Record<string, unknown> & Attempted;
   const input = job.input as unknown as PublishInput;
+  // Every write is held to a run still going: a cancel's row stays cancelled.
   const update = (data: Prisma.PublishJobUpdateManyMutationInput) =>
     prisma.publishJob.updateMany({ where: { id: job.id, status: { in: ["running", "reviewing"] } }, data });
+  // The model's page there, once the site has made it, though a later step fails.
+  let page: string | null = null;
+  const linkPage = (url: string) =>
+    addSiteLink(job.userId, job.printId, url, "publish").catch((err: unknown) =>
+      log.warn("couldn't add a published model's link", { job: job.id, error: err }),
+    );
   try {
+    if (cancelling.has(job.id)) throw new Cancelled();
     const outcome = await publisher.publish({
       jobId: job.id,
       userId: job.userId,
@@ -388,6 +427,12 @@ async function runJob(job: PublishJob): Promise<void> {
           ...(step !== undefined ? { step } : {}),
           ...(status ? { status } : {}),
         });
+        if (cancelling.has(job.id)) throw new Cancelled();
+      },
+      published: async (url) => {
+        page = url;
+        await update({ resultUrl: url });
+        await linkPage(url);
       },
       wait: async (ms) => {
         const until = Date.now() + ms;
@@ -407,16 +452,17 @@ async function runJob(job: PublishJob): Promise<void> {
       await update({ status: "reviewing", nextRunAt: new Date(Date.now() + publishTiming.recheckMs) });
       return;
     }
-    await update({ status: "done", resultUrl: outcome.url, finishedAt: new Date() });
-    await finished(job, input, outcome.url, outcome.draft);
+    // Its page among the model's links before the run reads as done, so whoever sees it done sees the link too.
+    if (!outcome.draft) await linkPage(outcome.url);
+    const { count } = await update({ status: "done", resultUrl: outcome.url, finishedAt: new Date() });
+    if (count) await finished(job, input, outcome.url, outcome.draft);
   } catch (err) {
-    const failure =
-      err instanceof PublishFailure ? err : new PublishFailure(cancelling.has(job.id) ? "cancelled" : "failed");
-    if (!(err instanceof PublishFailure)) log.warn("a publish run failed", { job: job.id, error: err });
     if (cancelling.has(job.id)) {
       await update({ status: "cancelled", finishedAt: new Date() });
       return;
     }
+    const failure = err instanceof PublishFailure ? err : new PublishFailure("failed");
+    if (!(err instanceof PublishFailure)) log.warn("a publish run failed", { job: job.id, error: err });
     const attempts = (state.tries ?? 0) + 1;
     if (failure.retry && attempts <= publishTiming.retryMs.length) {
       await update({
@@ -427,21 +473,17 @@ async function runJob(job: PublishJob): Promise<void> {
       return;
     }
     const error: PublishError = { code: failure.code, message: failure.siteMessage };
-    await update({ status: "failed", error: error as unknown as Prisma.InputJsonValue, finishedAt: new Date() });
-    await failed(job, input, error);
-  } finally {
-    cancelling.delete(job.id);
+    const { count } = await update({
+      status: "failed",
+      error: error as unknown as Prisma.InputJsonValue,
+      finishedAt: new Date(),
+    });
+    if (count) await failed(job, input, error, page);
   }
 }
 
 async function finished(job: PublishJob, input: PublishInput, url: string, draft: boolean): Promise<void> {
   const site = MANIFESTS[job.provider as ProviderId].name;
-  if (!draft) {
-    // Its page there is one of its links from now on.
-    await addSiteLink(job.userId, job.printId, url, "publish").catch((err: unknown) =>
-      log.warn("couldn't add a published model's link", { job: job.id, error: err }),
-    );
-  }
   void createLog({
     userId: job.userId,
     action: "model_published",
@@ -457,22 +499,25 @@ async function finished(job: PublishJob, input: PublishInput, url: string, draft
   }).catch(() => undefined);
 }
 
-async function failed(job: PublishJob, input: PublishInput, error: PublishError): Promise<void> {
+/** `page` is the model's page there where the site made it before the step that failed. */
+async function failed(job: PublishJob, input: PublishInput, error: PublishError, page: string | null): Promise<void> {
   const site = MANIFESTS[job.provider as ProviderId].name;
   await createNotification(job.userId, {
     type: "general",
     title: `Couldn't publish on ${site}`,
     message: { key: "publishFailed", values: { title: input.title, site } },
     body: error.message ?? null,
+    ...(page ? { externalUrl: page } : {}),
     internalPath: `/models/${job.printId}`,
   }).catch(() => undefined);
 }
 
 /** At startup: a run a restart cut short goes on from what it kept, and those waiting on a review are looked at
- *  again when they're due. */
+ *  again when they're due. A database out of reach now only delays that: each drain puts those runs back first, until
+ *  that has gone through once. */
 export async function resumePublishJobs(): Promise<void> {
-  await prisma.publishJob.updateMany({ where: { status: "running" }, data: { status: "queued" } });
-  ticker ??= setInterval(() => void kickPublishRunner().catch(() => undefined), publishTiming.tickMs);
+  recovered = false;
+  ticker ??= setInterval(() => void kickPublishRunner(), publishTiming.tickMs);
   ticker.unref();
   await kickPublishRunner();
 }
