@@ -114,8 +114,12 @@ export default function ProfilesStep({ form, input, rules, checks, print, onChan
                   label={t("publish.profiles.title")}
                   value={profile.title}
                   onChange={(event) => edit(plateId, { title: event.target.value })}
-                  error={!profile.title.trim() || profile.title.length > rules.profileTitleMax}
-                  helperText={t("publish.details.count", { count: profile.title.length, max: rules.profileTitleMax })}
+                  // Counted as it's sent, trimmed.
+                  error={!profile.title.trim() || profile.title.trim().length > rules.profileTitleMax}
+                  helperText={t("publish.details.count", {
+                    count: profile.title.trim().length,
+                    max: rules.profileTitleMax,
+                  })}
                 />
               ) : (
                 <Typography variant="body2" fontWeight={600} noWrap>
@@ -152,7 +156,8 @@ export default function ProfilesStep({ form, input, rules, checks, print, onChan
                   ))}
                 </Box>
               )}
-              {profile && check?.needs_printer && printers.failed && (
+              {/* Once a printer is picked the check finds one, and the choice stays to change. */}
+              {profile && (check?.needs_printer || profile.printer) && printers.failed && (
                 <Alert
                   severity="error"
                   sx={{ mt: 1 }}
@@ -165,7 +170,7 @@ export default function ProfilesStep({ form, input, rules, checks, print, onChan
                   {t("publish.profiles.printersFailed")}
                 </Alert>
               )}
-              {profile && check?.needs_printer && !printers.failed && (
+              {profile && (check?.needs_printer || profile.printer) && !printers.failed && (
                 <TextField
                   select
                   size="small"

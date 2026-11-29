@@ -64,7 +64,12 @@ export default function PicturesStep({ form, input, rules, onChange }: Props) {
                   outlineOffset: -2,
                   opacity: at >= 0 ? 1 : 0.6,
                   transition: "opacity 150ms ease, outline-color 150ms ease",
-                  "&.Mui-focusVisible": { outlineColor: "primary.main", opacity: 1 },
+                  // A ring of its own outside the tile, so a picked one shows focus too.
+                  "&.Mui-focusVisible": {
+                    opacity: 1,
+                    boxShadow: (theme) =>
+                      `0 0 0 2px ${theme.palette.background.paper}, 0 0 0 4px ${theme.palette.text.primary}`,
+                  },
                   "@media (prefers-reduced-motion: reduce)": { transition: "none" },
                 }}
               >

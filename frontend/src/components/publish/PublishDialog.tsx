@@ -34,7 +34,7 @@ import DetailsStep from "./DetailsStep";
 import PicturesStep from "./PicturesStep";
 import ProfilesStep from "./ProfilesStep";
 import PublishProgress from "./PublishProgress";
-import { isOpenJob, missingByStep, openingStep, PUBLISH_STEPS, type PublishStep } from "./publishSteps";
+import { isOpenJob, missingByStep, openingStep, PUBLISH_STEPS, sentProfiles, type PublishStep } from "./publishSteps";
 import SendStep from "./SendStep";
 
 const enter = keyframes`
@@ -164,7 +164,8 @@ export default function PublishDialog({ print, provider, onClose, onLinksChanged
     setStarting(true);
     setRefusal(null);
     try {
-      setJob(await publishApi.start(print.id, provider, input));
+      // A draft holds only its first profile: only that one goes, though the others stay picked here.
+      setJob(await publishApi.start(print.id, provider, { ...input, profiles: sentProfiles(input) }));
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
       else setRefusal(err instanceof PublishError && err.code ? err.code : "failed");
@@ -176,8 +177,11 @@ export default function PublishDialog({ print, provider, onClose, onLinksChanged
   const cancelJob = async () => {
     if (!job) return;
     try {
-      setJob(await publishApi.cancel(job.id));
-      showToast({ message: t("models:publish.progress.stopped") });
+      const stopped = await publishApi.cancel(job.id);
+      setJob(stopped);
+      // It may have finished before Stop reached it: its new page is among the model's links then.
+      if (stopped.status === "done" && stopped.site_links) onLinksChanged(stopped.site_links);
+      else showToast({ message: t("models:publish.progress.stopped") });
     } catch (err) {
       fail(err);
     }

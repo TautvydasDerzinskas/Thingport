@@ -6318,7 +6318,8 @@
       "refused": {
         "failed": "Couldn't start publishing. Please try again.",
         "PUBLISH_RUNNING": "It's being published there already.",
-        "LICENSE_LOCKED": "A remix keeps its original's licence."
+        "LICENSE_LOCKED": "A remix keeps its original's licence.",
+        "SITE_LINK_LIMIT": "This model has 30 links already: remove one to publish it."
       },
       "progress": {
         "queued": "Waiting to start",
@@ -6348,6 +6349,7 @@
         "model-gone": "The model is gone.",
         "profile-gone": "A print profile's file is gone.",
         "license-not-offered": "{{site}} doesn't offer that licence.",
+        "link-failed": "It's on {{site}}, but its page couldn't be added to the model's links.",
         "siteSaid": "{{site}} said: {{message}}"
       }
     },
