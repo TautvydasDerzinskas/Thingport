@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { keyframes } from "@emotion/react";
 import Box from "@mui/material/Box";
@@ -68,7 +68,10 @@ type Props = {
   print: Print;
   /** The owner's own model, not a tool's: links can be added and removed. */
   canEdit: boolean;
+  /** Takes the model as an answer gives it: the page reads it past the links removed here (useRemovedSiteLinks). */
   onUpdated: (print: Print) => void;
+  /** A link removed, before its answer reaches onUpdated. */
+  onLinkRemoved: (linkId: string) => void;
   onUnauthorized?: () => void;
   sx?: SxProps<Theme>;
 };
@@ -77,7 +80,7 @@ type Props = {
  *  elsewhere, and a + for its owner to add one. Past three icons they merge into one ring with how many sites, as a
  *  collection's sources do, which opens them all in a popup. A badge's right-click menu, or a tap's on a touch screen,
  *  opens, copies and removes its link. */
-export default function SiteLinkBadges({ print, canEdit, onUpdated, onUnauthorized, sx }: Props) {
+export default function SiteLinkBadges({ print, canEdit, onUpdated, onLinkRemoved, onUnauthorized, sx }: Props) {
   const { t } = useTranslation(["models", "common"]);
   const theme = useTheme();
   const confirm = useConfirm();
@@ -86,14 +89,6 @@ export default function SiteLinkBadges({ print, canEdit, onUpdated, onUnauthoriz
   const [adding, setAdding] = useState(false);
   const [leaving, setLeaving] = useState<string | null>(null);
   const [listAnchor, setListAnchor] = useState<HTMLElement | null>(null);
-  // The links removed here: a response built before one's removal went through (another removal's, or an add's)
-  // can't bring it back.
-  const removed = useRef(new Set<string>());
-  const update = (next: Print) => {
-    if (!removed.current.size || !next.site_links) return onUpdated(next);
-    const siteLinks = next.site_links.filter((link) => !removed.current.has(link.id));
-    onUpdated({ ...next, site_links: siteLinks, site_link_providers: siteLinks.map((link) => link.provider) });
-  };
   const links = print.site_links ?? [];
   const { sites, merged } = siteStack(
     print.source_provider,
@@ -154,8 +149,8 @@ export default function SiteLinkBadges({ print, canEdit, onUpdated, onUnauthoriz
         printsApi.removeSiteLink(print.id, link.id),
         new Promise((resolve) => setTimeout(resolve, reducedMotion() ? 0 : LEAVE_MS)),
       ]);
-      removed.current.add(link.id);
-      update(updated);
+      onLinkRemoved(link.id);
+      onUpdated(updated);
       showToast({ message: t("models:siteLinks.removed", { provider }) });
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
@@ -337,7 +332,7 @@ export default function SiteLinkBadges({ print, canEdit, onUpdated, onUnauthoriz
         <AddSiteLinkDialog
           print={print}
           onClose={() => setAdding(false)}
-          onAdded={update}
+          onAdded={onUpdated}
           onUnauthorized={onUnauthorized}
         />
       )}

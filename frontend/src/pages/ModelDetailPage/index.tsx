@@ -22,6 +22,7 @@ import { type ResolvedTheme } from "../../constants/settingsOptions";
 import { dividerBorderColor } from "../../theme";
 import { extOf } from "../../utils/fileExtensions";
 import SiteLinkBadges, { siteLinkRevealSx } from "../../components/siteLinks/SiteLinkBadges";
+import { useRemovedSiteLinks } from "../../components/siteLinks/useRemovedSiteLinks";
 import { renderPreviewContent } from "../../components/media/renderPreviewContent";
 import { ModelSnapshot } from "../../components/media/ModelViewer/ModelSnapshot";
 import ModelRender from "../../components/media/ModelRender";
@@ -123,9 +124,12 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
   const { quality, outcome } = useQualityCheck(printId ?? "", onUnauthorized);
   // The header's menu stays across models, so an answer for the one before (a copy finishing, say) can arrive here
   // after another has opened: it's dropped rather than shown as this one.
+  // Read past the links removed here, whichever answer it is: one built before a removal went through can't bring
+  // the link back.
+  const { remember: rememberRemovedLink, withoutRemoved } = useRemovedSiteLinks();
   const updatePrint = useCallback(
-    (updated: Print) => setPrint((prev) => (prev && prev.id !== updated.id ? prev : updated)),
-    [],
+    (updated: Print) => setPrint((prev) => (prev && prev.id !== updated.id ? prev : withoutRemoved(updated))),
+    [withoutRemoved],
   );
 
   // An older import's licence is read the first time its owner opens it, and lands here once it's there.
@@ -495,6 +499,7 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
               print={print}
               canEdit={!print.owner && !print.tool_id}
               onUpdated={updatePrint}
+              onLinkRemoved={rememberRemovedLink}
               onUnauthorized={onUnauthorized}
             />
 

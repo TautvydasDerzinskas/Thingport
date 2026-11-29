@@ -1,4 +1,5 @@
 // Which of a model's sites its badges show, on its page and on its card.
+import type { Print } from "../../api/prints";
 import { importProviderInfo } from "../../constants/importProviders";
 import { MANIFESTS, isProviderId } from "../../providers/index.generated";
 import { MAX_SOURCE_LOGOS } from "../syncSources";
@@ -19,4 +20,13 @@ export const siteList = (providers: string[], language: string) =>
  *  Thingport mark takes the source's place among the icons, though it isn't a site. */
 export function siteStack(source: string | null | undefined, links: string[]): { sites: string[]; merged: boolean } {
   return { sites: source ? [source, ...links] : links, merged: 1 + links.length > MAX_SITE_ICONS };
+}
+
+/** The model without the links removed on its page: an answer built before a removal went through (a favourite's, an
+ *  edit's, an add's) can't bring one back. */
+export function withoutRemovedLinks(print: Print, removed: ReadonlySet<string>): Print {
+  if (!removed.size || !print.site_links) return print;
+  const siteLinks = print.site_links.filter((link) => !removed.has(link.id));
+  if (siteLinks.length === print.site_links.length) return print;
+  return { ...print, site_links: siteLinks, site_link_providers: siteLinks.map((link) => link.provider) };
 }
