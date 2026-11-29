@@ -335,6 +335,8 @@ export async function cancelPublishJob(userId: string, jobId: string): Promise<P
     where: { id: job.id, status: { in: OPEN } },
     data: { status: "cancelled", finishedAt: new Date(), nextRunAt: null },
   });
+  // Again after the write: the runner may have taken it meanwhile, which a claim from then on can't.
+  if (inFlight.has(job.id)) cancelling.add(job.id);
   return getPublishJob(userId, jobId);
 }
 
@@ -423,6 +425,9 @@ async function runJob(job: PublishJob): Promise<void> {
     });
   // The model's page there, once the site has made it, though a later step fails.
   let page: string | null = null;
+  // Set once a save finds its row no longer going: cancelled, or gone with its model.
+  let stopped = false;
+  const halted = () => stopped || cancelling.has(job.id);
   const linkPage = (url: string) => addSiteLink(job.userId, job.printId, url, "publish");
   try {
     if (cancelling.has(job.id)) throw new Cancelled();
@@ -434,14 +439,18 @@ async function runJob(job: PublishJob): Promise<void> {
       state,
       save: async ({ state: next, step, status }) => {
         if (next) state = next as typeof state;
-        if (!cancelling.has(job.id)) {
-          await update({
-            ...(next ? { state: next as Prisma.InputJsonValue } : {}),
-            ...(step !== undefined ? { step } : {}),
-            ...(status ? { status } : {}),
-          });
-        }
-        if (cancelling.has(job.id)) {
+        const written = halted()
+          ? 0
+          : (
+              await update({
+                ...(next ? { state: next as Prisma.InputJsonValue } : {}),
+                ...(step !== undefined ? { step } : {}),
+                ...(status ? { status } : {}),
+              })
+            ).count;
+        // A row no longer going was cancelled, whichever way the cancel came, or went with its model.
+        if (!written) stopped = true;
+        if (halted()) {
           if (next) await keep({ state: next as Prisma.InputJsonValue });
           throw new Cancelled();
         }
@@ -457,14 +466,14 @@ async function runJob(job: PublishJob): Promise<void> {
       wait: async (ms) => {
         const until = Date.now() + ms;
         while (Date.now() < until) {
-          if (cancelling.has(job.id)) return false;
+          if (halted()) return false;
           await new Promise((resolve) => setTimeout(resolve, Math.min(1000, until - Date.now())));
         }
-        return !cancelling.has(job.id);
+        return !halted();
       },
-      cancelled: () => cancelling.has(job.id),
+      cancelled: halted,
     });
-    if (cancelling.has(job.id)) {
+    if (halted()) {
       await update({ status: "cancelled", finishedAt: new Date() });
       return;
     }
@@ -494,7 +503,7 @@ async function runJob(job: PublishJob): Promise<void> {
     });
     if (count) await finished(job, input, outcome.url, outcome.draft);
   } catch (err) {
-    if (cancelling.has(job.id)) {
+    if (halted()) {
       await update({ status: "cancelled", finishedAt: new Date() });
       return;
     }

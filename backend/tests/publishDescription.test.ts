@@ -26,4 +26,14 @@ describe("a description to publish", () => {
     expect(descriptionHtml("[enc](javascript&#58;alert(1))")).toBe("<p>enc</p>");
     expect(descriptionHtml("![own](/api/preview-image/1/file.jpg)")).toBe("<p></p>");
   });
+
+  it("brings no live markup from inside raw HTML it leaves out", () => {
+    expect(descriptionHtml("A <code><img/src=x onerror=alert(1)></code>")).toBe(
+      "<p>A &lt;img/src=x onerror=alert(1)&gt;</p>",
+    );
+    expect(descriptionHtml("A <pre><img/src=x onerror=alert(1)></pre> and **bold**")).toBe(
+      "<p>A &lt;img/src=x onerror=alert(1)&gt; and <strong>bold</strong></p>",
+    );
+    expect(descriptionHtml("`<img src=x>` & 1 < 2")).toBe("<p><code>&lt;img src=x&gt;</code> &amp; 1 &lt; 2</p>");
+  });
 });

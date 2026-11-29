@@ -371,6 +371,79 @@ describe("publishing a model to MakerWorld", () => {
     expect(published).toBe(0);
   });
 
+  it("stops a run a cancel reaches as the runner takes it, and one cancelled before it does", async () => {
+    const own = await model();
+    const done = await prisma.publishJob.findUniqueOrThrow({
+      where: { id: (await finish((await start(own.id, await answers(own.id))).body.id)).id },
+    });
+    /** A run waiting its turn, which no drain has taken yet. */
+    const waiting = () =>
+      prisma.publishJob.create({
+        data: { userId: done.userId, printId: done.printId, provider: "makerworld", input: done.input ?? {} },
+      });
+    const cancel = (id: string) => request(app).post(`/api/publish-jobs/${id}/cancel`).set(auth()).expect(200);
+
+    // Before: the runner's claim finds it cancelled.
+    sent.length = 0;
+    const early = await waiting();
+    await cancel(early.id);
+    await kickPublishRunner();
+    expect((await prisma.publishJob.findUniqueOrThrow({ where: { id: early.id } })).status).toBe("cancelled");
+    expect(sent.filter((c) => c.method !== "GET")).toEqual([]);
+
+    // Between the cancel's look at what's in flight and its write, the runner takes it; the run's first save comes
+    // after the write.
+    sent.length = 0;
+    const raced = await waiting();
+    const real = prisma.publishJob.updateMany.bind(prisma.publishJob);
+    let drain: Promise<void> | null = null;
+    let claimed = () => {};
+    const taken = new Promise<void>((resolve) => (claimed = resolve));
+    let written = () => {};
+    const cancelWritten = new Promise<void>((resolve) => (written = resolve));
+    const between = vi.spyOn(prisma.publishJob, "updateMany").mockImplementation((async (
+      args: Prisma.PublishJobUpdateManyArgs,
+    ) => {
+      if (args.where?.id !== raced.id) return real(args);
+      if (args.data.status === "cancelled" && !drain) {
+        drain = kickPublishRunner();
+        await taken;
+        const out = await real(args);
+        written();
+        return out;
+      }
+      if (args.data.status === "running" && args.where.status === "queued") {
+        const out = await real(args);
+        claimed();
+        return out;
+      }
+      if ("step" in args.data) await cancelWritten;
+      return real(args);
+    }) as unknown as typeof prisma.publishJob.updateMany);
+    try {
+      await cancel(raced.id);
+      await drain;
+    } finally {
+      between.mockRestore();
+    }
+    expect((await prisma.publishJob.findUniqueOrThrow({ where: { id: raced.id } })).status).toBe("cancelled");
+    expect(sent.filter((c) => c.method !== "GET")).toEqual([]);
+  });
+
+  it("stops a run before its next call once its model is deleted", async () => {
+    const own = await model();
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    // Deleted, its run with it, while the run looks at the design's review.
+    onReviewCheck = async () => {
+      await request(app).delete(`/api/print/${own.id}`).set(auth()).expect(200);
+      expect(await prisma.publishJob.count({ where: { id } })).toBe(0);
+    };
+    await kickPublishRunner();
+    // The design was approved there, but nothing more is sent for a model that's gone.
+    expect(calls("POST", /^\/design-service\/my\/draft$/)).toHaveLength(1);
+    expect(calls("POST", /submit$/)).toHaveLength(1);
+  });
+
   it("puts back a run a restart cut short once the database answers again, and its runner never throws", async () => {
     const own = await model();
     const id = (await start(own.id, await answers(own.id))).body.id;
