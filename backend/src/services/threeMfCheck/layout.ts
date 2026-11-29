@@ -193,13 +193,12 @@ function readObjects(file: string, paints: Map<string, number[] | null>): Map<st
     const comps = new RegExp(COMPONENT_RE.source, COMPONENT_RE.flags);
     let c;
     while ((c = comps.exec(body))) {
-      const objectid = attrValue(c[1], "objectid");
-      if (objectid)
-        components.push({
-          objectid,
-          path: attrValue(c[1], "p:path") ?? attrValue(c[1], "path"),
-          transform: attrValue(c[1], "transform"),
-        });
+      // One naming no object is kept as naming none, so its object can't be told whole rather than passing without it.
+      components.push({
+        objectid: attrValue(c[1], "objectid") ?? "",
+        path: attrValue(c[1], "p:path") ?? attrValue(c[1], "path"),
+        transform: attrValue(c[1], "transform"),
+      });
     }
     objects.set(id, { mesh: /<mesh[\s>]/.test(body) ? readMesh(body, paints) : null, components });
   }
@@ -212,12 +211,16 @@ export const itemKey = (path: string | null, objectId: string) => (path ? `${pat
 
 const printableOf = (value: string | null) => value === null || (Number.parseInt(value.trim(), 10) || 0) !== 0;
 
-/** Whether a transform is left out (the identity) or written as twelve numbers: a 3MF's own, anything else not. */
+/** Whether a transform is left out (the identity) or twelve numbers as Bambu Studio reads them: split at spaces alone,
+ *  where anything else (commas, tabs, a space at either end) leaves it the identity, not what the numbers say. */
 function transformValid(value: string | null): boolean {
   if (value === null) return true;
-  const numbers = value.trim().split(/[\s,]+/);
-  return numbers.length === 12 && numbers.every((n) => n !== "" && !Number.isNaN(Number(n)));
+  const numbers = value.split(/ +/);
+  return numbers.length === 12 && numbers.every((n) => DECIMAL.test(n) && Number.isFinite(Number(n)));
 }
+
+/** A number as atof reads all of it: JavaScript's Number reads "0b1111000" as 120, which atof reads as 0. */
+const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 /** The text with its comments blanked to spaces, so what an XML reader skips is skipped and every offset still holds. */
 export function withoutComments(xml: string): string {

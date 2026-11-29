@@ -155,7 +155,17 @@ export function towerFootprint(plate: TowerPlate, s: TowerSettings, x: number, y
     [-brim, depth + brim],
   ];
   const angle = (s.rotation * Math.PI) / 180;
-  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  // A quarter turn exactly: Math.cos(Math.PI / 2) isn't quite 0, which would put a tower that just fits off the bed.
+  const quarter = ((s.rotation % 360) + 360) % 360;
+  const [cos, sin] =
+    quarter % 90 === 0
+      ? ([
+          [1, 0],
+          [0, 1],
+          [-1, 0],
+          [0, -1],
+        ][quarter / 90] as [number, number])
+      : [Math.cos(angle), Math.sin(angle)];
   const turned = corners.map(([cx, cy]) => [x + cx * cos - cy * sin, y + cx * sin + cy * cos]);
   return {
     minX: Math.min(...turned.map(([px]) => px)),
