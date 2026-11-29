@@ -2419,5 +2419,40 @@ describe("3MF check for publishing", () => {
       // So trying again goes through.
       expect((await fixThreeMf(src, dest, RULES)).written).toBe(true);
     });
+
+    it("frees the name again when the file taking it can't be closed", async () => {
+      const src = path.join(dir, "unclosed.3mf");
+      await fs.writeFile(
+        src,
+        await bambuProject({
+          objects: [coin(), logo()],
+          items: [
+            { object: 0, at: [120, 120] },
+            { object: 1, at: [120, 120] },
+          ],
+        }),
+      );
+      const dest = path.join(dir, "unclosed.makerworld.3mf");
+      const realOpen = fs.open.bind(fs);
+      const link = vi.spyOn(fs, "link").mockRejectedValue(Object.assign(new Error("no links"), { code: "ENOTSUP" }));
+      const open = vi.spyOn(fs, "open").mockImplementation(async (...args: Parameters<typeof fs.open>) => {
+        const handle = await realOpen(...args);
+        if (args[0] !== dest) return handle;
+        const close = handle.close.bind(handle);
+        handle.close = async () => {
+          await close();
+          throw Object.assign(new Error("EIO"), { code: "EIO" });
+        };
+        return handle;
+      });
+      try {
+        await expect(fixThreeMf(src, dest, RULES)).rejects.toThrow(/EIO/);
+      } finally {
+        link.mockRestore();
+        open.mockRestore();
+      }
+      await expect(fs.access(dest)).rejects.toThrow(/ENOENT/);
+      expect((await fixThreeMf(src, dest, RULES)).written).toBe(true);
+    });
   });
 });

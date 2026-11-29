@@ -93,17 +93,18 @@ async function publish(staging: string, destPath: string) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === "EEXIST" || !["EPERM", "ENOTSUP", "EXDEV", "EOPNOTSUPP", "ENOSYS"].includes(code ?? "")) throw err;
   }
-  await (await fs.open(destPath, "wx")).close();
+  const reserved = await fs.open(destPath, "wx");
+  // The name is ours from here on: only our own empty file is written over, and it isn't left taken, empty or part
+  // written, for a retry to find.
   try {
-    await fs.rename(staging, destPath);
-  } catch {
+    await reserved.close();
     try {
-      // The name is ours by now: only our own empty file is written over.
+      await fs.rename(staging, destPath);
+    } catch {
       await fs.copyFile(staging, destPath);
-    } catch (err) {
-      // Nor is the name left taken, empty or part written, for a retry to find.
-      await fs.rm(destPath, { force: true }).catch(() => undefined);
-      throw err;
     }
+  } catch (err) {
+    await fs.rm(destPath, { force: true }).catch(() => undefined);
+    throw err;
   }
 }
