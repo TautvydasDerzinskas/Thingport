@@ -69,12 +69,20 @@ async function uploadStl() {
   return res.body.prints[0] as { id: string; thumb_url: string | null };
 }
 
+// Each render is the test's own: none starts with an upload. One still running from an earlier test would save its
+// thumbnail through the same function the tests here hold or dispute by name, whichever model it's for.
+let previousPreviewMode: Awaited<ReturnType<typeof getPreviewMode>>;
 beforeAll(async () => {
+  previousPreviewMode = await getPreviewMode();
+  await setPreviewMode("on-demand");
   const registered = await request(app)
     .post("/api/register")
     .send({ displayName: "Thumbs", email: `thumbs-${Date.now()}@example.com`, password: "password123" });
   token = registered.body.token;
   userId = registered.body.user.id;
+});
+afterAll(async () => {
+  await setPreviewMode(previousPreviewMode);
 });
 
 describe("preview images", () => {
@@ -152,6 +160,21 @@ describe("recoverable preview uploads", () => {
     await expect(sharp(damaged).raw().toBuffer()).rejects.toThrow(format === "webp" ? /^webp2vips: / : /^tiff2vips: /);
 
     expect(await addPreviewImageForUpload(print.id, uploadId, damaged)).toBeNull();
+    expect(await prisma.previewImageUpload.findUnique({ where })).toMatchObject({ imageId: null });
+  });
+
+  it("skips a truncated PNG whose error holds a line for each failure that landed at the same moment", async () => {
+    const { print, uploadId, where } = await uploadStorage();
+    const picture = await png(200);
+    // Two failures at once share libvips's error buffer, and one of them reads both lines.
+    const failing = vi
+      .spyOn(sharp.prototype, "toBuffer")
+      .mockRejectedValueOnce(new Error("vipspng: libpng read error\nvipspng: libpng read error"));
+    try {
+      expect(await addPreviewImageForUpload(print.id, uploadId, picture)).toBeNull();
+    } finally {
+      failing.mockRestore();
+    }
     expect(await prisma.previewImageUpload.findUnique({ where })).toMatchObject({ imageId: null });
   });
 
@@ -1298,16 +1321,6 @@ describe("the model's thumbnail", () => {
 });
 
 describe("our own thumb and cover", () => {
-  // Each render is this test's own: an upload doesn't start one.
-  let previousPreviewMode: Awaited<ReturnType<typeof getPreviewMode>>;
-  beforeAll(async () => {
-    previousPreviewMode = await getPreviewMode();
-    await setPreviewMode("on-demand");
-  });
-  afterAll(async () => {
-    await setPreviewMode(previousPreviewMode);
-  });
-
   it("are drawn again from a render drawn anew, and an uploaded thumb stays", async () => {
     const print = await uploadStl();
     const plate = await prisma.plate.findFirstOrThrow({ where: { printId: print.id } });

@@ -144,11 +144,10 @@ async function encodePreviewUpload(buffer: Buffer): Promise<Buffer | null> {
     // Sharp reports input rejection through Error messages. A different decoder or encoder failure is retryable. A
     // truncated PNG fails as a libpng read error or, as the decoder's warning comes first, through failOn. WebP, TIFF
     // and HEIF readers name themselves when a valid header leads to pixels they can't read (their writers don't).
+    // Failures at the same moment share libvips's error buffer, so one message can repeat its line for each of them.
     const rejected =
-      /^(Input buffer (contains unsupported image format|has corrupt header:)|Input image exceeds (pixel|channel) limit|VipsJpeg: premature end of JPEG image|Warning treated as error due to failOn setting|(webp2vips|tiff2vips|heifload\w*): )/;
-    if (error instanceof Error && (rejected.test(error.message) || error.message === "vipspng: libpng read error")) {
-      return null;
-    }
+      /^(Input buffer (contains unsupported image format|has corrupt header:)|Input image exceeds (pixel|channel) limit|VipsJpeg: premature end of JPEG image|Warning treated as error due to failOn setting|vipspng: libpng read error(\n|$)|(webp2vips|tiff2vips|heifload\w*): )/;
+    if (error instanceof Error && rejected.test(error.message)) return null;
     throw error;
   }
 }
