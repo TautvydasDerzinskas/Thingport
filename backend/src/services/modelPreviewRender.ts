@@ -365,7 +365,7 @@ type InternalComponentRef = {
   refId: string;
   transform: number[] | null;
   extruder: number;
-  part: FastMesh["part"];
+  part: NonNullable<FastMesh["part"]>;
 };
 
 const MAX_COMPONENT_DEPTH = 8;
@@ -711,9 +711,12 @@ async function parseMainModel(
         resolved.push({
           ...placeMesh(mesh, ref.transform),
           extruder: mesh.ownColor ? mesh.extruder : ref.extruder,
-          // The component it's directly under: each level overwrites the one below. Named as the object it places
-          // where the settings don't name the part (a plain 3MF's assembly has none).
-          part: ref.part && ref.part.name === null && target.name ? { ...ref.part, name: target.name } : ref.part,
+          // A part of the object it places stays one under this placement, as the slicers flatten nested components
+          // into one volume each; a mesh of its own is the placement's part. Named as the settings name it, else as
+          // the object it places (a plain 3MF's assembly names none).
+          part: mesh.part
+            ? { key: `${ref.part.key}/${mesh.part.key}`, name: mesh.part.name ?? ref.part.name ?? target.name }
+            : { ...ref.part, name: ref.part.name ?? target.name },
         });
       }
     }

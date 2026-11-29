@@ -331,7 +331,9 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
       const extruder = objectExtruder.trim() === "0" ? "1" : objectExtruder;
       const leafIds: string[] = [];
       if (/<mesh[\s>]/.test(object.body)) {
-        components.push(`<component objectid="${member.objectId}" transform="${exact(relative)}"/>`);
+        // A package of the production extension, whose objects carry a UUID, gives every component one too.
+        const uuid = attrValue(object.attrs, "p:UUID") !== null ? ` p:UUID="${randomUUID()}"` : "";
+        components.push(`<component objectid="${member.objectId}"${uuid} transform="${exact(relative)}"/>`);
         leafIds.push(member.objectId);
       } else {
         for (const c of object.body.matchAll(COMPONENT_RE)) {

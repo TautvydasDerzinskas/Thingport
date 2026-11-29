@@ -361,13 +361,15 @@ a LICENSE.txt can go beside its files (`services/licenseService.ts`, `licenseFil
 ### What a site needs of a 3MF
 
 A site that takes 3MFs as print profiles (MakerWorld) says what it needs of one in `publishThreeMf` on its `PROVIDERS`
-entry (`ThreeMfRules`, `services/threeMfCheck/types.ts`): the slicer it opens uploads in, the brand its profiles are for,
-and the checks that find what it would turn down. The slicer has to read Bambu Studio's layout (`reads: "bambu"`), the
-only one the check reads and writes; a PrusaSlicer project is still checked, converted to that layout. `checkThreeMf`
-runs the checks on a file, and `fixThreeMf` writes the copy to upload in its place to a path no file has yet. Use that
-path only where `written` is true: a file that needs nothing, or something only the slicer can fix, gets no copy. The
-file itself never changes. Each issue says what the copy changes, or no fix where only the slicer can make one; one
-about a plate names it (`plate`, else null for the whole file), and one about objects names them (`objects`).
+entry (`ThreeMfRules`, `services/threeMfCheck/types.ts`): the slicer it opens uploads in, the brand its profiles are
+for, and the checks that find what it would turn down; `project` and `sliced` run whether it lists them or not. The
+slicer has to read Bambu Studio's layout (`reads: "bambu"`), the only one the check reads and writes; a PrusaSlicer
+project is still checked, converted to that layout. `checkThreeMf` runs the checks on a file, and `fixThreeMf` writes
+the copy to upload in its place to a path no file has yet. Use that path only where `written` is true: a file that needs
+nothing, or something only the slicer can fix, gets no copy. The file itself never changes. Each issue's `fix` is what a
+copy would change, or none where only the slicer can make it: it doesn't mean a copy was written (one still waiting for
+a printer, `needsPrinter`, gets none). One about a plate names it (`plate`, else null for the whole file), and one about
+objects names them (`objects`).
 
 - `project`: a project of the site's slicer for one of the brand's printers. The 3MF adapter makes it one where it isn't:
   a PrusaSlicer project converted, an OrcaSlicer one retagged, another printer's moved onto Bambu's preset. A file for

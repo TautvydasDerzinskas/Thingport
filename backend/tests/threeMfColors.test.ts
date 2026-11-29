@@ -163,6 +163,26 @@ it("names a plain 3MF assembly's parts after the objects they place, with no set
   expect(project.plates[0].parts.map((part) => part.name)).toEqual(["Left", "Right"]);
 });
 
+it("keeps the parts of an assembly a wrapper object places, one each", async () => {
+  const triangle = (x: number) =>
+    `<mesh><vertices><vertex x="${x}" y="0" z="0"/><vertex x="${x + 10}" y="0" z="0"/><vertex x="${x}" y="10" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02" unit="millimeter">
+ <resources>
+  <m:colorgroup id="1"><m:color color="#FF0000FF"/><m:color color="#0000FFFF"/></m:colorgroup>
+  <object id="2" type="model" name="Left" pid="1" pindex="0">${triangle(0)}</object>
+  <object id="3" type="model" name="Right" pid="1" pindex="1">${triangle(20)}</object>
+  <object id="4" type="model" name="Pair"><components><component objectid="2"/><component objectid="3"/></components></object>
+  <object id="5" type="model" name="Wrapper"><components><component objectid="4" transform="1 0 0 0 1 0 0 0 1 5 0 0"/></components></object>
+ </resources>
+ <build><item objectid="5"/></build>
+</model>`;
+  const project = await loadStudioThreeMf(await threeMf("studio-wrapped-assembly", xml), 10_000, 10);
+  if (typeof project === "string") throw new Error(project);
+  // Two bodies in their own colours, not one "Pair" holding both.
+  expect(project.plates[0].parts.map((part) => part.name)).toEqual(["Left", "Right"]);
+});
+
 it("reads 3MF vertex coordinates in any XML attribute order", async () => {
   const reordered = COLOURED_XML.replace(
     /<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/g,

@@ -2,7 +2,6 @@
 // worker, as it reads every mesh: the same limits as the adapter's copies.
 
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
@@ -59,7 +58,8 @@ export async function checkThreeMf(
 
 /** The copy to upload in the file's place written to `destPath`, where it needs one Thingport can make: `written`
  *  false when the file needs nothing, or has something only the slicer can fix (an issue with no fix). `destPath`
- *  must be new: a file already there, the checked one included, fails the call rather than being written over. */
+ *  must be new: where there's a copy to write, a file already there, the checked one included, fails the call rather
+ *  than being written over. */
 export async function fixThreeMf(
   srcPath: string,
   destPath: string,
@@ -82,14 +82,22 @@ export async function fixThreeMf(
   }
 }
 
-/** The whole copy at `destPath` at once, never over a file already there: linked where the disk allows it, else
- *  copied, which still refuses a file there but can be seen part way. */
+/** The whole copy at `destPath` at once, never over a file already there: linked where the disk allows it. Where it
+ *  doesn't, the name is taken with an empty file, which fails where one is already, and the copy moved over it in one
+ *  step; only a disk that won't do that either gets it copied over, which can be seen part way. */
 async function publish(staging: string, destPath: string) {
   try {
     await fs.link(staging, destPath);
+    return;
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === "EEXIST" || !["EPERM", "ENOTSUP", "EXDEV", "EOPNOTSUPP", "ENOSYS"].includes(code ?? "")) throw err;
-    await fs.copyFile(staging, destPath, constants.COPYFILE_EXCL);
+  }
+  await (await fs.open(destPath, "wx")).close();
+  try {
+    await fs.rename(staging, destPath);
+  } catch {
+    // The name is ours by now: only our own empty file is written over.
+    await fs.copyFile(staging, destPath);
   }
 }

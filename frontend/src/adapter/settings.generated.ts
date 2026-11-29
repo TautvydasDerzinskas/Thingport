@@ -5,8 +5,11 @@
 
 export type Settings = Record<string, unknown>;
 
-export function firstValue(value: unknown): unknown {
-  return Array.isArray(value) ? value[0] : value;
+/** A setting's value, its first where it's a list: text, a number or a flag, else nothing, as a project's JSON can hold
+ *  an object where a setting goes, which String() and Number() throw on. */
+export function firstValue(value: unknown): string | number | boolean | undefined {
+  const first: unknown = Array.isArray(value) ? value[0] : value;
+  return typeof first === "string" || typeof first === "number" || typeof first === "boolean" ? first : undefined;
 }
 
 export function asArray(value: unknown): unknown[] {

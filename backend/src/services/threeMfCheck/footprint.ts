@@ -282,8 +282,9 @@ export function plateFootprint(
 }
 
 /** Whether what's printed reaches into the box, past its edges: each printed cell the box covers tested by how far
- *  its contents reach. No-print areas aren't in it: they're tested exactly. */
-export function meets(f: Footprint, box: Box2): boolean {
+ *  its contents reach, and by `within` too where the box only bounds the shape tested. No-print areas aren't in it:
+ *  they're tested exactly. */
+export function meets(f: Footprint, box: Box2, within?: (reach: Box2) => boolean): boolean {
   if (!(box.maxX > box.minX && box.maxY > box.minY)) return false;
   const minC = Math.max(Math.floor((box.minX - f.x0) / f.cell), 0);
   const maxC = Math.min(Math.ceil((box.maxX - f.x0) / f.cell) - 1, f.cols - 1);
@@ -297,7 +298,9 @@ export function meets(f: Footprint, box: Box2): boolean {
       const at = cell * 4;
       const [cx, cy] = [f.x0 + c * f.cell, f.y0 + row * f.cell];
       const [minX, minY, maxX, maxY] = [box.minX - cx, box.minY - cy, box.maxX - cx, box.maxY - cy];
-      if (r[at] < maxX && r[at + 2] > minX && r[at + 1] < maxY && r[at + 3] > minY) return true;
+      if (!(r[at] < maxX && r[at + 2] > minX && r[at + 1] < maxY && r[at + 3] > minY)) continue;
+      if (!within) return true;
+      if (within({ minX: cx + r[at], minY: cy + r[at + 1], maxX: cx + r[at + 2], maxY: cy + r[at + 3] })) return true;
     }
   return false;
 }

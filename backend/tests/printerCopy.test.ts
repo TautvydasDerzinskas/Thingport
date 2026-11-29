@@ -198,6 +198,8 @@ describe("a copy's plates", () => {
       maxY: 271,
     });
     expect(bedBoxOf(["0x0"])).toBeNull();
+    // Each end a number, the width between them too far for one.
+    expect(bedBoxOf(["-1e308x0", "1e308x0", "1e308x256", "-1e308x256"])).toBeNull();
   });
 
   it("move from the middle of the designer's plate to the middle of the same plate on the printer's bed", () => {
