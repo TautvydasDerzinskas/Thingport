@@ -260,6 +260,15 @@ export const DOCS = [
       "Open a 3MF from any site in your slicer as if it had been made there: colours, parts, plates and print settings.",
   },
   {
+    slug: "features/publishing",
+    source: "docs/features/publishing.md",
+    group: "Features",
+    title: "Publish to MakerWorld",
+    nav: "Publishing",
+    description:
+      "Send a model from your library to MakerWorld: its details, pictures and print profiles, each 3MF checked and fixed the way MakerWorld needs it.",
+  },
+  {
     slug: "features/supporting-files",
     source: "docs/features/supporting-files.md",
     group: "Features",
