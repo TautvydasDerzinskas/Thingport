@@ -11,7 +11,7 @@ import type { LicenseOption } from "../../api/prints";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import Segmented from "../controls/Segmented";
 import HelpTip from "../HelpTip";
-import { isWebLink, TAG_MAX } from "./publishSteps";
+import { DESCRIPTION_MAX, isWebLink, TAG_MAX } from "./publishSteps";
 
 type Props = {
   form: PublishForm;
@@ -43,6 +43,7 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
   // Counted as it's sent, trimmed; what's typed stays as it is, spaces between words and all.
   const titleLength = input.title.trim().length;
   const longTag = input.tags.some((tag) => tag.trim().length > TAG_MAX);
+  const longDescription = input.description.length > DESCRIPTION_MAX;
 
   return (
     <Stack spacing={2}>
@@ -63,7 +64,14 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
         label={t("publish.details.description")}
         value={input.description}
         onChange={(event) => onChange({ description: event.target.value })}
-        helperText={input.source === "remix" ? t("publish.details.remixNote", { site }) : undefined}
+        error={longDescription}
+        helperText={
+          longDescription
+            ? t("publish.missing.descriptionLong")
+            : input.source === "remix"
+              ? t("publish.details.remixNote", { site })
+              : undefined
+        }
       />
       <Autocomplete
         size="small"

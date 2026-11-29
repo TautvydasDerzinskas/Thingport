@@ -10,6 +10,7 @@ export type Missing =
   | "title"
   | "titleLong"
   | "tagLong"
+  | "descriptionLong"
   | "category"
   | "license"
   | "originalUrl"
@@ -22,6 +23,8 @@ export type Missing =
 
 /** The longest tag the publish route takes, trimmed as it trims them. */
 export const TAG_MAX = 100;
+/** The longest description the publish route takes. */
+export const DESCRIPTION_MAX = 100_000;
 
 /** The print profiles a run sends: a draft holds only the first. */
 export const sentProfiles = (input: PublishInput) =>
@@ -56,6 +59,7 @@ export function missingByStep(
   if (!sentTitle) details.push("title");
   else if (sentTitle.length > rules.titleMax) details.push("titleLong");
   if (input.tags.some((tag) => tag.trim().length > TAG_MAX)) details.push("tagLong");
+  if (input.description.length > DESCRIPTION_MAX) details.push("descriptionLong");
   if (!input.category_id) details.push("category");
   if (!input.license) details.push("license");
   if (input.source === "remix" && !isWebLink(input.original_url)) details.push("originalUrl");

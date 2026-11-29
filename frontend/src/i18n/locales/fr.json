@@ -6549,6 +6549,7 @@
         "title": "Donnez-lui un titre",
         "titleLong": "Raccourcissez le titre",
         "tagLong": "Raccourcissez les étiquettes de plus de 100 caractères",
+        "descriptionLong": "Raccourcissez la description à 100 000 caractères",
         "category": "Choisissez une catégorie",
         "license": "Choisissez une licence",
         "originalUrl": "Donnez le lien de l'original",
@@ -6586,7 +6587,8 @@
         "open": "Ouvrir sur {{site}}",
         "openDraft": "Le terminer sur {{site}}",
         "stop": "Arrêter",
-        "stopped": "Publication arrêtée. Ce qui a été envoyé reste sur le site."
+        "stopped": "Publication arrêtée. Ce qui a été envoyé reste sur le site.",
+        "stopFailed": "Impossible d'arrêter la publication. Veuillez réessayer."
       },
       "errors": {
         "failed": "Un problème est survenu.",

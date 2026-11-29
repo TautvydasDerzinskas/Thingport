@@ -6302,6 +6302,7 @@
         "title": "Gib einen Titel ein",
         "titleLong": "Kürze den Titel",
         "tagLong": "Kürze die Tags über 100 Zeichen",
+        "descriptionLong": "Kürze die Beschreibung auf 100.000 Zeichen",
         "category": "Wähle eine Kategorie",
         "license": "Wähle eine Lizenz",
         "originalUrl": "Gib den Link zum Original an",
@@ -6339,7 +6340,8 @@
         "open": "Auf {{site}} öffnen",
         "openDraft": "Auf {{site}} fertigstellen",
         "stop": "Anhalten",
-        "stopped": "Veröffentlichung angehalten. Was gesendet wurde, bleibt auf der Plattform."
+        "stopped": "Veröffentlichung angehalten. Was gesendet wurde, bleibt auf der Plattform.",
+        "stopFailed": "Die Veröffentlichung konnte nicht angehalten werden. Bitte versuche es erneut."
       },
       "errors": {
         "failed": "Etwas ist schiefgelaufen.",

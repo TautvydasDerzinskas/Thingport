@@ -6536,6 +6536,7 @@
         "title": "Ponle un título",
         "titleLong": "Acorta el título",
         "tagLong": "Acorta las etiquetas de más de 100 caracteres",
+        "descriptionLong": "Acorta la descripción a 100.000 caracteres",
         "category": "Elige una categoría",
         "license": "Elige una licencia",
         "originalUrl": "Indica el enlace del original",
@@ -6573,7 +6574,8 @@
         "open": "Abrir en {{site}}",
         "openDraft": "Terminarlo en {{site}}",
         "stop": "Detener",
-        "stopped": "Publicación detenida. Lo enviado se queda en el sitio."
+        "stopped": "Publicación detenida. Lo enviado se queda en el sitio.",
+        "stopFailed": "No se pudo detener la publicación. Inténtalo de nuevo."
       },
       "errors": {
         "failed": "Algo salió mal.",

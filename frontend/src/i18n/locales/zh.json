@@ -6066,6 +6066,7 @@
         "title": "请填写标题",
         "titleLong": "请缩短标题",
         "tagLong": "请缩短超过 100 个字符的标签",
+        "descriptionLong": "请将描述缩短至 100,000 个字符以内",
         "category": "请选择分类",
         "license": "请选择许可证",
         "originalUrl": "请填写原作链接",
@@ -6103,7 +6104,8 @@
         "open": "在 {{site}} 打开",
         "openDraft": "在 {{site}} 完成",
         "stop": "停止",
-        "stopped": "发布已停止。已发送的内容会保留在网站上。"
+        "stopped": "发布已停止。已发送的内容会保留在网站上。",
+        "stopFailed": "无法停止发布。请重试。"
       },
       "errors": {
         "failed": "出了点问题。",
