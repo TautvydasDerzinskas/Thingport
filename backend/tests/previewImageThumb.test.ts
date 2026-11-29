@@ -10,7 +10,7 @@ import { PrismaClient } from "@prisma/client";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { attachImportedPreviewImages } from "../src/services/importService";
-import { ensureAssetHome, plateThumbPath, saveThumbFromBytes } from "../src/services/printService";
+import { ensureAssetHome, plateThumbPath, relocatePrint, saveThumbFromBytes } from "../src/services/printService";
 import {
   addPreviewImage,
   addPreviewImageForUpload,
@@ -36,7 +36,7 @@ import {
 import { MODEL_SUMMARY_SELECT, toModelSummary } from "../src/services/dashboardService";
 import { MOSAICS, renderTagMosaic } from "../src/services/tagMosaicService";
 import { STORAGE, TAG_MOSAICS } from "../src/config";
-import { track } from "./harness/lifecycle";
+import { pauseAt, track } from "./harness/lifecycle";
 import { blockedBy, sessionOf } from "./helpers/locks";
 import { disputeTransactions } from "./helpers/transactions";
 
@@ -243,6 +243,66 @@ describe("recoverable preview uploads", () => {
       await prisma.print.update({ where: { id: print.id }, data: { assetsPath: home } });
       await fs.rm(path.join(STORAGE, moved), { recursive: true, force: true });
     }
+  });
+
+  it("takes back a rolled-back first thumbnail from where a move of the model's pictures under way leaves it", async () => {
+    const print = await uploadStl();
+    const plate = await prisma.plate.findFirstOrThrow({ where: { printId: print.id } });
+    const thumb = assetTarget(await ensureAssetHome(print.id), plateThumbFile(plate.id));
+    await fs.rm(thumb, { force: true });
+    await prisma.plate.update({ where: { id: plate.id }, data: { thumbGenerated: false } });
+    const disputed = disputeTransactions(
+      { caller: "saveGeneratedPlateThumbnail", outcome: "rolled back" },
+      { caller: "takeBackRolledBackThumb", outcome: "fails" },
+    );
+    try {
+      await expect(saveGeneratedPlateThumbnail(print.id, plate.id, await png(60))).rejects.toThrow("rolled back");
+      expect(disputed.unconsumed()).toEqual([]);
+    } finally {
+      disputed.mockRestore();
+    }
+    // A move of the model's pictures has taken the leftover to its new folder, and is held at saving that folder.
+    const model = await prisma.print.findUniqueOrThrow({ where: { id: print.id }, include: { plates: true } });
+    const update = prisma.print.update;
+    let saving = () => {};
+    const atSave = new Promise<void>((resolve) => (saving = resolve));
+    let go = () => {};
+    const gate = new Promise<void>((resolve) => (go = resolve));
+    const holding = vi.spyOn(prisma.print, "update").mockImplementation((async (args: {
+      data: { assetsPath?: unknown };
+    }) => {
+      if (typeof args.data.assetsPath === "string") {
+        saving();
+        await gate;
+      }
+      return Reflect.apply(update, prisma.print, [args]);
+    }) as never);
+    const queued = pauseAt("lock:storage", 1, { path: plate.id });
+    const moving = track(relocatePrint(model, model.plates, "{creator}/{model}/{filename}"));
+    let saved: Promise<string> | undefined;
+    try {
+      await Promise.race([
+        atSave,
+        moving.then(() => {
+          throw new Error("The move ended before saving the folder");
+        }),
+      ]);
+      expect(fsSync.existsSync(thumb)).toBe(false);
+      // The next render's save waits for the move before it looks where the leftover is.
+      saved = track(saveGeneratedPlateThumbnail(print.id, plate.id, await png(200)));
+      await queued.reachedBy(saved);
+    } finally {
+      queued.release();
+      go();
+      holding.mockRestore();
+    }
+
+    await moving;
+    expect(await saved).toBe("saved");
+    const now = plateThumbPath(plate.id, await plateAssetHome(plate.id));
+    expect(now).not.toBe(thumb);
+    expect(await redOf(now)).toBeGreaterThan(180);
+    expect(await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } })).toMatchObject({ thumbGenerated: true });
   });
 
   it("puts an uploaded picture in place of a rolled-back render's leftover thumbnail", async () => {
@@ -1362,7 +1422,12 @@ describe("our own thumb and cover", () => {
       const row = await Reflect.apply(findUnique, prisma.plate, [args]);
       if (!other && args.select?.thumbGenerated && args.select.printId) {
         other = track(saveGeneratedPlateThumbnail(print.id, plate.id, await png(60)).catch((error: Error) => error));
-        await written;
+        await Promise.race([
+          written,
+          other.then((result) => {
+            throw new Error(`The other save ended before writing its file: ${String(result)}`);
+          }),
+        ]);
       }
       return row;
     }) as never);

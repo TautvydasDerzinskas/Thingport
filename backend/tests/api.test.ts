@@ -925,13 +925,14 @@ describe("plate add/remove/reorder/rename", () => {
       }
       return row;
     }) as never);
+    // Each plate where the other was: not in a folder of its own, waiting aside.
     const swapped = async () => {
-      for (const [id, filename, bytes] of [
-        [a.id, "lost-b.stl", "solid lost a endsolid"],
-        [b.id, "lost-a.stl", "solid lost b endsolid"],
+      for (const [id, filename, storagePath, bytes] of [
+        [a.id, "lost-b.stl", b.storagePath, "solid lost a endsolid"],
+        [b.id, "lost-a.stl", a.storagePath, "solid lost b endsolid"],
       ] as const) {
         const plate = await prisma.plate.findUniqueOrThrow({ where: { id } });
-        expect([plate.filename, path.basename(plate.storagePath)]).toEqual([filename, filename]);
+        expect([plate.filename, plate.storagePath]).toEqual([filename, storagePath]);
         expect(fs.readFileSync(resolvePlateFilePath(plate) ?? "", "utf8")).toBe(bytes);
       }
       expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
@@ -1043,10 +1044,11 @@ describe("plate add/remove/reorder/rename", () => {
     expect(stuck).toBe(true);
     expect(fs.existsSync(source)).toBe(false);
 
-    // The same rename again brings it back before choosing where it goes, so it lands at its name, not beside itself.
+    // The same rename again brings it back before choosing where it goes, so it lands at its name in the model's
+    // folder, not at a fallback beside itself.
     expect((await rename()).status).toBe(200);
     const plate = await prisma.plate.findUniqueOrThrow({ where: { id: a.id } });
-    expect(path.basename(plate.storagePath)).toBe("stuck-c.stl");
+    expect(plate.storagePath).toBe(path.join(path.dirname(a.storagePath), "stuck-c.stl"));
     expect(fs.readFileSync(resolvePlateFilePath(plate) ?? "", "utf8")).toBe("solid stuck a endsolid");
     expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
   });
