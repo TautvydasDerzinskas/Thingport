@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { PublishCheck, PublishInput, PublishJob } from "../../api/publish";
+import type { PublishCheck, PublishForm, PublishInput, PublishJob } from "../../api/publish";
 import type { PublishRules } from "../../providers/_lib/types.generated";
-import { jobStep, missingByStep, openingStep } from "./publishSteps";
+import { jobStep, licensesFor, missingByStep, openingStep, stepsFor } from "./publishSteps";
 
-const rules: PublishRules = {
+const makerworld: PublishRules = {
   titleMax: 50,
+  content: "profiles",
   profileTitleMax: 60,
   minPictures: 3,
   maxPictures: 16,
@@ -12,49 +13,112 @@ const rules: PublishRules = {
   sources: ["original", "remix"],
   visibilities: ["draft", "private", "public"],
 };
+const printables: PublishRules = {
+  titleMax: 60,
+  summaryMax: 120,
+  content: "files",
+  minPictures: 1,
+  maxPictures: 100,
+  sources: ["original", "remix", "reupload"],
+  remixNote: true,
+  aiGenerated: true,
+  visibilities: ["draft", "public"],
+};
 
 const input = (changes: Partial<PublishInput> = {}): PublishInput => ({
   title: "Coin",
+  summary: "",
   description: "",
   tags: [],
   category_id: "103",
   license: "CC-BY-4.0",
   source: "original",
   original_url: null,
+  remix_note: "",
+  ai_generated: null,
   pictures: ["a", "b", "c"],
   profiles: [{ plate_id: "p1", title: "Euro", pictures: [], printer: null }],
+  files: [],
   visibility: "draft",
+  ...changes,
+});
+const form = (changes: Partial<PublishForm> = {}): PublishForm => ({
+  provider: "makerworld",
+  source_url: null,
+  source_licenses: null,
+  problems: [],
+  options: { categories: [], licenses: ["CC-BY-4.0", "CC-BY-SA-4.0"] },
+  profiles: [],
+  files: [
+    { id: "p1", kind: "plate", filename: "coin.stl", folder: null, role: "MODEL" },
+    { id: "f1", kind: "file", filename: "guide.pdf", folder: null, role: "SUPPORTING" },
+  ],
+  pictures: [],
+  input: input(),
   ...changes,
 });
 const ready: PublishCheck = { printer: { id: "bambulab-p1s", nozzle: "0.4" }, needs_printer: false, issues: [] };
 
 describe("the publish wizard's steps", () => {
   it("opens on Send when nothing is missing, else on the first step that needs something", () => {
-    expect(openingStep(missingByStep(input(), rules, { p1: ready }))).toBe("send");
-    expect(openingStep(missingByStep(input({ pictures: ["a"] }), rules, { p1: ready }))).toBe("pictures");
-    expect(openingStep(missingByStep(input({ license: "", pictures: ["a"] }), rules, { p1: ready }))).toBe("details");
+    const steps = stepsFor(makerworld);
+    expect(openingStep(steps, missingByStep(form(), input(), makerworld, { p1: ready }))).toBe("send");
+    expect(openingStep(steps, missingByStep(form(), input({ pictures: ["a"] }), makerworld, { p1: ready }))).toBe(
+      "pictures",
+    );
+    expect(
+      openingStep(steps, missingByStep(form(), input({ license: "", pictures: ["a"] }), makerworld, { p1: ready })),
+    ).toBe("details");
   });
 
   it("names what each step lacks", () => {
     const missing = missingByStep(
+      form(),
       input({ title: "x".repeat(51), category_id: null, source: "remix", original_url: "nope" }),
-      rules,
+      makerworld,
       { p1: { printer: null, needs_printer: true, issues: [] } },
     );
     expect(missing.details).toEqual(["titleLong", "category", "originalUrl"]);
     expect(missing.profiles).toEqual(["printer"]);
-    expect(
-      missingByStep(input(), rules, {
-        p1: { ...ready, issues: [{ check: "sliced", problem: "sliced", plate: null, fix: null }] },
-      }).profiles,
-    ).toEqual(["cantPublish"]);
+    const sliced = { ...ready, issues: [{ check: "sliced", problem: "sliced", plate: null, fix: null }] };
+    expect(missingByStep(form(), input(), makerworld, { p1: sliced }).profiles).toEqual(["cantPublish"]);
     // A check still going holds Publish back.
-    expect(missingByStep(input(), rules, {}).profiles).toEqual(["checking"]);
+    expect(missingByStep(form(), input(), makerworld, {}).profiles).toEqual(["checking"]);
+  });
+
+  it("asks a site that takes files for its summary, the AI answer, a remix's changes and a file it can print", () => {
+    expect(stepsFor(printables)).toEqual(["details", "pictures", "files", "send"]);
+    const missing = missingByStep(
+      form(),
+      input({ source: "remix", original_url: "https://example.com/m/1", files: [{ id: "f1", kind: "file" }] }),
+      printables,
+      {},
+    );
+    expect(missing.details).toEqual(["summary", "remixNote", "aiGenerated"]);
+    expect(missing.files).toEqual(["files"]);
+    expect(missing.profiles).toEqual([]);
+    const done = input({ summary: "A coin.", ai_generated: false, files: [{ id: "p1", kind: "plate" }] });
+    expect(openingStep(stepsFor(printables), missingByStep(form(), done, printables, {}))).toBe("send");
+  });
+
+  it("holds a model from another site to the licences its source allows as each source", () => {
+    const imported = form({ source_licenses: { reupload: ["CC-BY-4.0"], remix: ["CC-BY-4.0", "CC-BY-SA-4.0"] } });
+    expect(licensesFor(imported, input({ source: "reupload" }))).toEqual(["CC-BY-4.0"]);
+    expect(
+      missingByStep(
+        imported,
+        input({ source: "reupload", license: "CC-BY-SA-4.0", original_url: "https://x.y/1" }),
+        makerworld,
+        { p1: ready },
+      ).details,
+    ).toEqual(["license"]);
   });
 
   it("names a run's step, a further profile's with its numbers", () => {
     const job = (status: PublishJob["status"], step: string | null) => ({ status, step }) as PublishJob;
     expect(jobStep(job("running", "uploading"))).toEqual({ key: "uploading" });
+    expect(jobStep(job("running", "reading"))).toEqual({ key: "reading" });
+    expect(jobStep(job("reviewing", "sign-in"))).toEqual({ key: "signIn" });
     expect(jobStep(job("reviewing", "reviewing"))).toEqual({ key: "reviewing" });
     expect(jobStep(job("running", "profile 2 of 3"))).toEqual({ key: "profile", values: { n: 2, total: 3 } });
     expect(jobStep(job("done", "draft"))).toEqual({ key: "done" });

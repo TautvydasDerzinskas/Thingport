@@ -3813,6 +3813,9 @@
       "title": "Proveedores",
       "subtitle": "Los sitios desde los que importas modelos. Haz clic derecho en uno para conectarlo o desconectarlo.",
       "connected": "Conectado",
+      "publishOn": "Publicar funciona",
+      "publishGrab": "Publicar: abre {{site}} con la sesión iniciada y Thingport Grab, o añade el inicio de sesión desde este menú",
+      "publishConnect": "Publicar: conecta tu cuenta de {{site}}",
       "connectedSites": "Conectado · {{sites}}",
       "notConnected": "No conectado",
       "connect": "Conectar",
@@ -6453,7 +6456,8 @@
         "details": "Datos",
         "pictures": "Imágenes",
         "profiles": "Perfiles de impresión",
-        "send": "Enviar"
+        "send": "Enviar",
+        "files": "Archivos"
       },
       "details": {
         "title": "Título",
@@ -6468,9 +6472,17 @@
         "original": "Original",
         "remix": "Remix",
         "originHelp": "Original: lo diseñaste tú. Remix: cambiaste el modelo de otra persona, que enlazas.",
-        "fromSourceHelp": "Viene de otro sitio, así que se envía como remix de su página allí.",
+        "fromSourceHelp": "Viene de otro sitio, así que se envía como remix o resubida de su página allí, según permita su licencia.",
         "originalUrl": "Enlace del original",
-        "count": "{{count}}/{{max}}"
+        "count": "{{count}}/{{max}}",
+        "summary": "Resumen",
+        "reupload": "Resubida",
+        "reuploadHelp": "Resubida: el modelo de otra persona publicado tal cual, citando su página, donde su licencia lo permite.",
+        "changes": "Qué cambiaste",
+        "aiGenerated": "¿Hecho con IA?",
+        "aiYes": "Sí",
+        "aiNo": "No",
+        "aiHelp": "{{site}} pregunta si un modelo se hizo con IA generativa, y no lo publica sin respuesta."
       },
       "pictures": {
         "count": "{{count}} elegidas: de {{min}} a {{max}}, la primera es la portada",
@@ -6542,13 +6554,19 @@
         "profileTitle": "Pon un título a cada perfil de impresión",
         "printer": "Elige una impresora para cada perfil de impresión",
         "cantPublish": "Quita los 3MF que no se pueden publicar",
-        "checking": "Espera a que se comprueben los perfiles de impresión"
+        "checking": "Espera a que se comprueben los perfiles de impresión",
+        "summary": "Escribe un resumen",
+        "summaryLong": "Acorta el resumen",
+        "remixNote": "Indica qué cambió el remix",
+        "aiGenerated": "Indica si se hizo con IA",
+        "files": "Elige un archivo de modelo o una impresión"
       },
       "problems": {
         "not-signed-in": "Primero inicia sesión en {{site}}, en Configuración → Proveedores.",
         "no-profiles": "{{site}} acepta modelos con 3MF de Bambu Studio, y este modelo no tiene ninguno.",
         "license-forbids": "La licencia de su origen no permite publicar un remix.",
-        "already-there": "Viene de {{site}}."
+        "already-there": "Viene de {{site}}.",
+        "no-files": "No hay ningún archivo de modelo ni impresión que publicar."
       },
       "refused": {
         "failed": "No se pudo empezar a publicar. Inténtalo de nuevo.",
@@ -6570,7 +6588,9 @@
         "open": "Abrir en {{site}}",
         "openDraft": "Terminarlo en {{site}}",
         "stop": "Detener",
-        "stopped": "Publicación detenida. Lo enviado se queda en el sitio."
+        "stopped": "Publicación detenida. Lo enviado se queda en el sitio.",
+        "reading": "{{site}} está leyendo los archivos",
+        "signIn": "Esperando tu inicio de sesión en {{site}}: abre {{site}} en un navegador con Thingport Grab"
       },
       "errors": {
         "failed": "Algo salió mal.",
@@ -6584,6 +6604,17 @@
         "profile-gone": "El archivo de un perfil de impresión ya no existe.",
         "license-not-offered": "{{site}} no ofrece esa licencia.",
         "siteSaid": "{{site}} respondió: {{message}}"
+      },
+      "actionMany": "Publicar en…",
+      "files": {
+        "count": "{{count}} de {{total}} archivos",
+        "include": "Publicar {{name}}",
+        "role": {
+          "MODEL": "Modelo",
+          "SUPPORTING": "De apoyo",
+          "PREPARED": "Impresión",
+          "LICENSE": "Licencia"
+        }
       }
     },
     "aiCategorization": {
@@ -8068,12 +8099,25 @@
       }
     },
     "printables": {
+      "connect": {
+        "publish": {
+          "title": "Pega el inicio de sesión de Printables",
+          "paste": "Pegar inicio de sesión para publicar",
+          "save": "Guardar",
+          "placeholder": "La cabecera Cookie de una petición a printables.com con la sesión iniciada",
+          "steps": [
+            "Lo más fácil: con Thingport Grab, abre printables.com con la sesión iniciada. Envía el inicio de sesión él mismo.",
+            "O a mano: abre las herramientas de desarrollo del navegador (F12) en una página de printables.com con la sesión iniciada y recárgala.",
+            "En Red, elige cualquier petición a printables.com, copia su cabecera Cookie (contiene auth.access_token) y pégala abajo."
+          ]
+        }
+      },
       "status": {
         "alwaysConnected": "Printables está conectado por defecto: no necesita cuenta ni clave."
       },
       "about": {
         "summary": "El repositorio gratuito de modelos de Prusa Research, antes PrusaPrinters, con concursos y recompensas Prusameters. Sus archivos funcionan en cualquier impresora.",
-        "signIn": "Nada que conectar.",
+        "signIn": "No hay nada que conectar para importar. Publicar usa tu inicio de sesión, que envía Thingport Grab.",
         "grab": "Solo hace falta para tus colecciones privadas y me gusta, que Printables solo te muestra a ti.",
         "setup": [
           "Nada que configurar: pega un enlace de Printables o importa desde su página con Thingport Grab.",

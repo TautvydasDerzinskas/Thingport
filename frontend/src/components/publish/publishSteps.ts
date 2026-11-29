@@ -1,23 +1,35 @@
 // What the publish wizard's steps still need, and where it opens: the logic of PublishDialog, kept apart to be tested.
-import type { PublishCheck, PublishInput, PublishJob } from "../../api/publish";
+import type { PublishCheck, PublishForm, PublishInput, PublishJob } from "../../api/publish";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 
-export const PUBLISH_STEPS = ["details", "pictures", "profiles", "send"] as const;
-export type PublishStep = (typeof PUBLISH_STEPS)[number];
+export type PublishStep = "details" | "pictures" | "profiles" | "files" | "send";
+
+/** The steps for a site: its print profiles' step where it takes 3MFs as those, its files' where it takes files. */
+export const stepsFor = (rules: PublishRules): PublishStep[] => [
+  "details",
+  "pictures",
+  rules.content === "profiles" ? "profiles" : "files",
+  "send",
+];
 
 /** What a step lacks, by the key its message is under (models:publish.missing.*). */
 export type Missing =
   | "title"
   | "titleLong"
+  | "summary"
+  | "summaryLong"
   | "category"
   | "license"
   | "originalUrl"
+  | "remixNote"
+  | "aiGenerated"
   | "pictures"
   | "profiles"
   | "profileTitle"
   | "printer"
   | "cantPublish"
-  | "checking";
+  | "checking"
+  | "files";
 
 /** A 3MF the site can't take at all, whatever the copy changes. */
 const UNPUBLISHABLE = new Set(["unreadable", "sliced", "not-a-project"]);
@@ -35,9 +47,15 @@ export function isWebLink(text: string | null): boolean {
   }
 }
 
+/** The licences the model may go under as it's sent: any the site offers, for a model of its own. */
+export function licensesFor(form: PublishForm, input: PublishInput): string[] {
+  return form.source_licenses ? (form.source_licenses[input.source] ?? []) : form.options.licenses;
+}
+
 /** What each step still needs before the model can be sent. A profile's check still running counts, so Publish
  *  waits for it. */
 export function missingByStep(
+  form: PublishForm,
   input: PublishInput,
   rules: PublishRules,
   checks: Record<string, PublishCheck | undefined>,
@@ -45,29 +63,45 @@ export function missingByStep(
   const details: Missing[] = [];
   if (!input.title.trim()) details.push("title");
   else if (input.title.length > rules.titleMax) details.push("titleLong");
+  if (rules.summaryMax) {
+    if (!input.summary.trim()) details.push("summary");
+    else if (input.summary.length > rules.summaryMax) details.push("summaryLong");
+  }
   if (!input.category_id) details.push("category");
-  if (!input.license) details.push("license");
-  if (input.source === "remix" && !isWebLink(input.original_url)) details.push("originalUrl");
+  if (!input.license || !licensesFor(form, input).includes(input.license)) details.push("license");
+  if (input.source !== "original" && !isWebLink(input.original_url)) details.push("originalUrl");
+  if (rules.remixNote && input.source === "remix" && !input.remix_note.trim()) details.push("remixNote");
+  if (rules.aiGenerated && input.ai_generated === null) details.push("aiGenerated");
 
   const pictures: Missing[] =
     input.pictures.length < rules.minPictures || input.pictures.length > rules.maxPictures ? ["pictures"] : [];
 
   const profiles: Missing[] = [];
-  if (!input.profiles.length) profiles.push("profiles");
-  for (const profile of input.profiles) {
-    const check = checks[profile.plate_id];
-    const title = profile.title.trim();
-    if (!title || title.length > rules.profileTitleMax) profiles.push("profileTitle");
-    if (!check) profiles.push("checking");
-    else if (blockingIssue(check)) profiles.push("cantPublish");
-    else if (check.needs_printer && !profile.printer) profiles.push("printer");
+  if (rules.content === "profiles") {
+    if (!input.profiles.length) profiles.push("profiles");
+    for (const profile of input.profiles) {
+      const check = checks[profile.plate_id];
+      const title = profile.title.trim();
+      if (!title || title.length > (rules.profileTitleMax ?? Infinity)) profiles.push("profileTitle");
+      if (!check) profiles.push("checking");
+      else if (blockingIssue(check)) profiles.push("cantPublish");
+      else if (check.needs_printer && !profile.printer) profiles.push("printer");
+    }
   }
-  return { details, pictures, profiles: [...new Set(profiles)], send: [] };
+
+  // A site that takes files wants one it can print: a model file or the prepared print.
+  const roles = new Map(form.files.map((f) => [`${f.kind}:${f.id}`, f.role]));
+  const files: Missing[] =
+    rules.content === "files" &&
+    !input.files.some((f) => f.kind === "plate" || roles.get(`file:${f.id}`) === "PREPARED")
+      ? ["files"]
+      : [];
+  return { details, pictures, profiles: [...new Set(profiles)], files, send: [] };
 }
 
 /** Where the wizard opens: the first step that needs something, else Send, ready to go. */
-export function openingStep(missing: Record<PublishStep, Missing[]>): PublishStep {
-  return PUBLISH_STEPS.find((step) => missing[step].length) ?? "send";
+export function openingStep(steps: PublishStep[], missing: Record<PublishStep, Missing[]>): PublishStep {
+  return steps.find((step) => missing[step].length) ?? "send";
 }
 
 /** A run still going, which the wizard shows instead of its steps. */
@@ -79,6 +113,9 @@ export function jobStep(job: PublishJob): { key: string; values?: Record<string,
   if (job.status !== "running" && job.status !== "reviewing") return { key: job.status };
   const profile = /^profile (\d+) of (\d+)$/.exec(job.step ?? "");
   if (profile) return { key: "profile", values: { n: Number(profile[1]), total: Number(profile[2]) } };
+  // Waiting for a fresh sign-in, which Thingport Grab renews and sends (Printables').
+  if (job.step === "sign-in") return { key: "signIn" };
   if (job.status === "reviewing" || job.step === "reviewing") return { key: "reviewing" };
-  return { key: job.step === "draft" ? "draft" : "uploading" };
+  if (job.step === "draft" || job.step === "reading") return { key: job.step };
+  return { key: "uploading" };
 }

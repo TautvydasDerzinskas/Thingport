@@ -3924,6 +3924,9 @@
       "title": "Šaltiniai",
       "subtitle": "Svetainės, iš kurių importuojate modelius. Spustelėkite dešiniuoju pelės mygtuku, kad prijungtumėte, atjungtumėte ar sužinotumėte daugiau.",
       "connected": "Prijungta",
+      "publishOn": "Skelbti galima",
+      "publishGrab": "Skelbimas: atidarykite {{site}} prisijungę su Thingport Grab arba pridėkite prisijungimą per šį meniu",
+      "publishConnect": "Skelbimas: prijunkite savo {{site}} paskyrą",
       "connectedSites": "Prijungta · {{sites}}",
       "notConnected": "Neprijungta",
       "connect": "Prijungti",
@@ -6591,7 +6594,8 @@
         "details": "Duomenys",
         "pictures": "Nuotraukos",
         "profiles": "Spausdinimo profiliai",
-        "send": "Siuntimas"
+        "send": "Siuntimas",
+        "files": "Failai"
       },
       "details": {
         "title": "Pavadinimas",
@@ -6606,9 +6610,17 @@
         "original": "Originalas",
         "remix": "Remiksas",
         "originHelp": "Originalas: jį sukūrėte jūs. Remiksas: pakeitėte kito žmogaus modelį ir pateikiate nuorodą į jį.",
-        "fromSourceHelp": "Jis atkeliavo iš kitos svetainės, todėl siunčiamas kaip jo puslapio ten remiksas.",
+        "fromSourceHelp": "Jis atkeliavo iš kitos svetainės, todėl siunčiamas kaip jo puslapio ten remiksas arba perkėlimas, kaip leidžia licencija.",
         "originalUrl": "Originalo nuoroda",
-        "count": "{{count}}/{{max}}"
+        "count": "{{count}}/{{max}}",
+        "summary": "Santrauka",
+        "reupload": "Perkėlimas",
+        "reuploadHelp": "Perkėlimas: kito žmogaus modelis, paskelbtas toks, koks yra, nurodant jo puslapį, jei licencija leidžia.",
+        "changes": "Ką pakeitėte",
+        "aiGenerated": "Sukurta su DI?",
+        "aiYes": "Taip",
+        "aiNo": "Ne",
+        "aiHelp": "{{site}} klausia, ar modelis sukurtas generatyviuoju DI, ir be atsakymo jo neskelbia."
       },
       "pictures": {
         "count": "Pasirinkta {{count}}: nuo {{min}} iki {{max}}, pirmoji yra viršelis",
@@ -6682,13 +6694,19 @@
         "profileTitle": "Įrašykite kiekvieno spausdinimo profilio pavadinimą",
         "printer": "Pasirinkite spausdintuvą kiekvienam spausdinimo profiliui",
         "cantPublish": "Praleiskite 3MF, kurių negalima paskelbti",
-        "checking": "Palaukite, kol bus patikrinti spausdinimo profiliai"
+        "checking": "Palaukite, kol bus patikrinti spausdinimo profiliai",
+        "summary": "Įrašykite santrauką",
+        "summaryLong": "Sutrumpinkite santrauką",
+        "remixNote": "Parašykite, ką remiksas pakeitė",
+        "aiGenerated": "Nurodykite, ar sukurta su DI",
+        "files": "Pasirinkite modelio failą arba spaudinį"
       },
       "problems": {
         "not-signed-in": "Pirmiausia prisijunkite prie {{site}}: Konfigūracija → Šaltiniai.",
         "no-profiles": "{{site}} priima modelius su Bambu Studio 3MF, o šis modelis jų neturi.",
         "license-forbids": "Jo šaltinio licencija neleidžia skelbti remikso.",
-        "already-there": "Jis atkeliavo iš {{site}}."
+        "already-there": "Jis atkeliavo iš {{site}}.",
+        "no-files": "Nėra modelio failo ar spaudinio, kurį būtų galima paskelbti."
       },
       "refused": {
         "failed": "Nepavyko pradėti skelbti. Bandykite dar kartą.",
@@ -6710,7 +6728,9 @@
         "open": "Atidaryti {{site}}",
         "openDraft": "Užbaigti {{site}}",
         "stop": "Sustabdyti",
-        "stopped": "Skelbimas sustabdytas. Tai, kas nusiųsta, lieka svetainėje."
+        "stopped": "Skelbimas sustabdytas. Tai, kas nusiųsta, lieka svetainėje.",
+        "reading": "{{site}} skaito failus",
+        "signIn": "Laukiama jūsų {{site}} prisijungimo: atidarykite {{site}} naršyklėje su Thingport Grab"
       },
       "errors": {
         "failed": "Kažkas nepavyko.",
@@ -6724,6 +6744,17 @@
         "profile-gone": "Spausdinimo profilio failo nebėra.",
         "license-not-offered": "{{site}} nesiūlo šios licencijos.",
         "siteSaid": "{{site}} atsakė: {{message}}"
+      },
+      "actionMany": "Paskelbti…",
+      "files": {
+        "count": "{{count}} iš {{total}} failų",
+        "include": "Paskelbti {{name}}",
+        "role": {
+          "MODEL": "Modelis",
+          "SUPPORTING": "Papildomas",
+          "PREPARED": "Spaudinys",
+          "LICENSE": "Licencija"
+        }
       }
     },
     "aiCategorization": {
@@ -8254,12 +8285,25 @@
       }
     },
     "printables": {
+      "connect": {
+        "publish": {
+          "title": "Įklijuokite Printables prisijungimą",
+          "paste": "Įklijuoti prisijungimą skelbimui",
+          "save": "Išsaugoti",
+          "placeholder": "Prisijungusio printables.com užklausos Cookie antraštė",
+          "steps": [
+            "Paprasčiausia: su Thingport Grab tiesiog atidarykite printables.com prisijungę. Jis pats nusiųs prisijungimą.",
+            "Arba rankiniu būdu: prisijungusiame printables.com puslapyje atidarykite naršyklės kūrėjo įrankius (F12) ir perkraukite puslapį.",
+            "Skiltyje Network pasirinkite bet kurią printables.com užklausą, nukopijuokite jos Cookie antraštę (joje yra auth.access_token) ir įklijuokite žemiau."
+          ]
+        }
+      },
       "status": {
         "alwaysConnected": "Printables prijungta iš karto: nereikia paskyros ar rakto."
       },
       "about": {
         "summary": "Nemokama Prusa Research modelių saugykla, anksčiau vadinta PrusaPrinters, su konkursais ir Prusameters apdovanojimais. Jos failai tinka bet kuriam spausdintuvui.",
-        "signIn": "Nieko jungti nereikia.",
+        "signIn": "Importavimui nieko jungti nereikia. Skelbimui naudojamas jūsų prisijungimas, kurį nusiunčia Thingport Grab.",
         "grab": "Reikia tik jūsų privačioms kolekcijoms ir pamėgtiems modeliams, kuriuos Printables rodo tik jums.",
         "setup": [
           "Nieko nustatyti nereikia: įklijuokite Printables nuorodą arba importuokite iš jos puslapio su Thingport Grab.",

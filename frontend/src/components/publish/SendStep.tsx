@@ -6,21 +6,22 @@ import Typography from "@mui/material/Typography";
 import type { PublishInput, PublishVisibility } from "../../api/publish";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import Segmented from "../controls/Segmented";
-import { PUBLISH_STEPS, type Missing, type PublishStep } from "./publishSteps";
+import type { Missing, PublishStep } from "./publishSteps";
 
 type Props = {
   input: PublishInput;
   rules: PublishRules;
   site: string;
+  steps: PublishStep[];
   missing: Record<PublishStep, Missing[]>;
   onChange: (changes: Partial<PublishInput>) => void;
   onGoTo: (step: PublishStep) => void;
 };
 
 /** How it's sent, what that means on the site, and what's still missing, each a link to its step. */
-export default function SendStep({ input, rules, site, missing, onChange, onGoTo }: Props) {
+export default function SendStep({ input, rules, site, steps, missing, onChange, onGoTo }: Props) {
   const { t } = useTranslation("models");
-  const gaps = PUBLISH_STEPS.flatMap((step) => missing[step].map((what) => ({ step, what })));
+  const gaps = steps.flatMap((step) => missing[step].map((what) => ({ step, what })));
   return (
     <Stack spacing={2}>
       <Segmented<PublishVisibility>

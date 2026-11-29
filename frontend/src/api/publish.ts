@@ -5,11 +5,16 @@ import { apiBase, readCodedError, UnauthorizedError } from "./client";
 import type { SiteLink } from "./prints";
 
 export type PublishVisibility = "draft" | "private" | "public";
-export type PublishSource = "original" | "remix";
+export type PublishSource = "original" | "remix" | "reupload";
 export type PublishPrinter = { id: string; nozzle: string };
+
+/** One of the model's files to publish as it is, on a site that takes files: a model file (a plate) or another. */
+export type PublishFileInput = { id: string; kind: "plate" | "file" };
 
 export type PublishInput = {
   title: string;
+  /** The short line beside the title, on a site with one; empty otherwise. */
+  summary: string;
   /** Markdown, as the model's own description. */
   description: string;
   tags: string[];
@@ -18,24 +23,39 @@ export type PublishInput = {
   license: string;
   source: PublishSource;
   original_url: string | null;
+  /** What a remix changed, on a site that asks apart. */
+  remix_note: string;
+  /** Whether it was made with AI, on a site that asks; null unanswered. */
+  ai_generated: boolean | null;
   /** The model's pictures by id, its cover first. */
   pictures: string[];
   profiles: { plate_id: string; title: string; pictures: string[]; printer: PublishPrinter | null }[];
+  files: PublishFileInput[];
   visibility: PublishVisibility;
 };
 
+/** One of the model's files, on a site that takes files. `role`: MODEL, SUPPORTING, PREPARED or LICENSE. */
+export type PublishModelFile = {
+  id: string;
+  kind: "plate" | "file";
+  filename: string;
+  folder: string | null;
+  role: string;
+};
+
 /** Why a model can't be published as it is. */
-export type PublishProblem = "not-signed-in" | "no-profiles" | "license-forbids" | "already-there";
+export type PublishProblem = "not-signed-in" | "no-profiles" | "no-files" | "license-forbids" | "already-there";
 
 export type PublishForm = {
   provider: string;
-  /** Its source's page, which a remix names. */
+  /** Its source's page, which a remix or a reupload names. */
   source_url: string | null;
-  /** The source's licence, which a remix keeps. */
-  locked_license: string | null;
+  /** For a model from another site, the licences it may go under as each source; none where its licence forbids it. */
+  source_licenses: Partial<Record<PublishSource, string[]>> | null;
   problems: PublishProblem[];
   options: { categories: { id: string; name: string; parent_id: string | null }[]; licenses: string[] };
   profiles: { plate_id: string; filename: string; title: string }[];
+  files: PublishModelFile[];
   pictures: { id: string; generated: boolean }[];
   input: PublishInput;
 };

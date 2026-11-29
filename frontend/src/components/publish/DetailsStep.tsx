@@ -5,13 +5,14 @@ import Chip from "@mui/material/Chip";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import Typography from "@mui/material/Typography";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import type { PublishForm, PublishInput, PublishSource } from "../../api/publish";
 import type { LicenseOption } from "../../api/prints";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import Segmented from "../controls/Segmented";
 import HelpTip from "../HelpTip";
-import { isWebLink } from "./publishSteps";
+import { isWebLink, licensesFor } from "./publishSteps";
 
 type Props = {
   form: PublishForm;
@@ -23,8 +24,10 @@ type Props = {
 };
 
 type Category = { id: string; name: string; group: string };
+type AiAnswer = "yes" | "no";
 
-/** What the model is: its title, description, category and tags on the site, its licence, and whose it is. */
+/** What the model is: its title, summary, description, category and tags on the site, its licence, whose it is, and
+ *  whether it was made with AI, where the site asks. */
 export default function DetailsStep({ form, input, rules, licenses, site, onChange }: Props) {
   const { t } = useTranslation("models");
   // Its sub-categories under their parents; a category with none is its own.
@@ -37,9 +40,21 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
   }, [form.options.categories]);
   const category = categories.find((c) => c.id === input.category_id) ?? null;
   const licenseName = (id: string) => licenses.find((l) => l.id === id)?.name ?? id;
-  const locked = form.locked_license !== null;
+  const allowed = licensesFor(form, input);
   const fromSource = Boolean(form.source_url);
+  const locked = fromSource && allowed.length === 1;
   const count = (length: number, max: number) => t("publish.details.count", { count: length, max });
+
+  const pickSource = (source: PublishSource) => {
+    const next = { ...input, source };
+    const fits = licensesFor(form, next);
+    onChange({
+      source,
+      original_url: source === "original" ? null : (input.original_url ?? form.source_url),
+      // A licence its source doesn't allow as this one gives way to the first that it does.
+      license: fits.includes(input.license) ? input.license : (fits[0] ?? ""),
+    });
+  };
 
   return (
     <Stack spacing={2}>
@@ -52,6 +67,17 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
         helperText={count(input.title.length, rules.titleMax)}
         slotProps={{ htmlInput: { maxLength: rules.titleMax + 20 } }}
       />
+      {rules.summaryMax && (
+        <TextField
+          size="small"
+          label={t("publish.details.summary")}
+          value={input.summary}
+          onChange={(event) => onChange({ summary: event.target.value })}
+          error={input.summary.length > rules.summaryMax}
+          helperText={count(input.summary.length, rules.summaryMax)}
+          slotProps={{ htmlInput: { maxLength: rules.summaryMax + 20 } }}
+        />
+      )}
       <TextField
         size="small"
         multiline
@@ -60,7 +86,7 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
         label={t("publish.details.description")}
         value={input.description}
         onChange={(event) => onChange({ description: event.target.value })}
-        helperText={input.source === "remix" ? t("publish.details.remixNote", { site }) : undefined}
+        helperText={input.source === "remix" && !rules.remixNote ? t("publish.details.remixNote", { site }) : undefined}
       />
       <Autocomplete
         size="small"
@@ -88,37 +114,28 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
           <TextField {...params} label={t("publish.details.tags")} placeholder={t("publish.details.tagsHint")} />
         )}
       />
-      <TextField
-        select
-        size="small"
-        label={t("publish.details.license")}
-        value={input.license}
-        onChange={(event) => onChange({ license: event.target.value })}
-        disabled={locked}
-        helperText={locked ? t("publish.details.licenseLocked") : undefined}
-        slotProps={{
-          input: locked ? { startAdornment: <LockOutlinedIcon fontSize="small" sx={{ mr: 1 }} /> } : undefined,
-        }}
-      >
-        {form.options.licenses.map((id) => (
-          <MenuItem key={id} value={id}>
-            {licenseName(id)}
-          </MenuItem>
-        ))}
-      </TextField>
-      <Stack direction="row" alignItems="center" spacing={1}>
+      <Stack direction="row" alignItems="center" spacing={1} useFlexGap flexWrap="wrap">
         <Segmented<PublishSource>
           label={t("publish.details.origin")}
           value={input.source}
-          disabled={fromSource}
-          options={rules.sources.map((source) => ({ value: source, label: t(`publish.details.${source}`) }))}
-          onChange={(source) =>
-            onChange({ source, original_url: source === "remix" ? (input.original_url ?? form.source_url) : null })
+          options={rules.sources
+            // A model from another site goes as a remix or a reupload of it, where its licence allows that.
+            .filter((source) =>
+              fromSource ? source !== "original" && (form.source_licenses?.[source]?.length ?? 0) > 0 : true,
+            )
+            .map((source) => ({ value: source, label: t(`publish.details.${source}`) }))}
+          onChange={pickSource}
+        />
+        <HelpTip
+          text={t(fromSource ? "publish.details.fromSourceHelp" : "publish.details.originHelp")}
+          content={
+            rules.sources.includes("reupload") ? (
+              <Typography variant="body2">{t("publish.details.reuploadHelp")}</Typography>
+            ) : undefined
           }
         />
-        <HelpTip text={t(fromSource ? "publish.details.fromSourceHelp" : "publish.details.originHelp")} />
       </Stack>
-      {input.source === "remix" && (
+      {input.source !== "original" && (
         <TextField
           size="small"
           label={t("publish.details.originalUrl")}
@@ -127,6 +144,49 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
           error={Boolean(input.original_url) && !isWebLink(input.original_url)}
           placeholder="https://"
         />
+      )}
+      {rules.remixNote && input.source === "remix" && (
+        <TextField
+          size="small"
+          multiline
+          minRows={2}
+          label={t("publish.details.changes")}
+          value={input.remix_note}
+          onChange={(event) => onChange({ remix_note: event.target.value })}
+        />
+      )}
+      <TextField
+        select
+        size="small"
+        label={t("publish.details.license")}
+        value={allowed.includes(input.license) ? input.license : ""}
+        onChange={(event) => onChange({ license: event.target.value })}
+        disabled={locked}
+        helperText={locked ? t("publish.details.licenseLocked") : undefined}
+        slotProps={{
+          input: locked ? { startAdornment: <LockOutlinedIcon fontSize="small" sx={{ mr: 1 }} /> } : undefined,
+        }}
+      >
+        {allowed.map((id) => (
+          <MenuItem key={id} value={id}>
+            {licenseName(id)}
+          </MenuItem>
+        ))}
+      </TextField>
+      {rules.aiGenerated && (
+        <Stack direction="row" alignItems="center" spacing={1}>
+          <Typography variant="body2">{t("publish.details.aiGenerated")}</Typography>
+          <Segmented<AiAnswer>
+            label={t("publish.details.aiGenerated")}
+            value={input.ai_generated === null ? ("" as AiAnswer) : input.ai_generated ? "yes" : "no"}
+            options={[
+              { value: "no", label: t("publish.details.aiNo") },
+              { value: "yes", label: t("publish.details.aiYes") },
+            ]}
+            onChange={(answer) => onChange({ ai_generated: answer === "yes" })}
+          />
+          <HelpTip text={t("publish.details.aiHelp", { site })} />
+        </Stack>
       )}
     </Stack>
   );

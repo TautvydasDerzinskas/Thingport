@@ -34,7 +34,8 @@ import { useToast } from "../../components/ToastProvider";
 import LinkSourceDialog from "../../components/linkSource/LinkSourceDialog";
 import AddSiteLinkDialog from "../../components/siteLinks/AddSiteLinkDialog";
 import PublishDialog from "../../components/publish/PublishDialog";
-import { MANIFESTS, PROVIDER_IDS } from "../../providers/index.generated";
+import { MANIFESTS, PROVIDER_IDS, type ProviderId } from "../../providers/index.generated";
+import { ProviderLogo } from "../../components/Layout/ConfigurationDialog/providerLogos";
 import { SITE_LINK_LIMIT } from "../../components/siteLinks/siteLinkProblem";
 import PlateThumbnail from "../../components/media/PlateThumbnail";
 import type { MenuPick } from "../../components/menus/menuAction";
@@ -120,7 +121,8 @@ export function useModelActions({
   const canAddSiteLink =
     offerLink && !owner && !toolOwned && Boolean(print.site_links) && print.site_links!.length < SITE_LINK_LIMIT;
   // The user's own model, to a site an admin hasn't turned off; the wizard says what else it needs.
-  const publishSite = !owner && !toolOwned ? PUBLISH_SITES.find((id) => !disabledProviders.has(id)) : undefined;
+  const publishSites = !owner && !toolOwned ? PUBLISH_SITES.filter((id) => !disabledProviders.has(id)) : [];
+  const [publishTo, setPublishTo] = useState<ProviderId | null>(null);
   const confirmDialog = useConfirm();
   const showToast = useToast();
   const navigate = useNavigate();
@@ -554,13 +556,29 @@ export function useModelActions({
       onSelect: () => openDialog("siteLink"),
     },
   );
+  const publishOn = (site: ProviderId) => {
+    setPublishTo(site);
+    openDialog("publish");
+  };
   add(
-    publishSite !== undefined && {
+    publishSites.length > 0 && {
       key: "publish",
       group: "source",
-      label: t("models:publish.action", { site: MANIFESTS[publishSite!].name }),
+      label:
+        publishSites.length === 1
+          ? t("models:publish.action", { site: MANIFESTS[publishSites[0]].name })
+          : t("models:publish.actionMany"),
       icon: <PublishIcon />,
-      onSelect: () => openDialog("publish"),
+      onSelect: publishSites.length === 1 ? () => publishOn(publishSites[0]) : undefined,
+      picks:
+        publishSites.length > 1
+          ? publishSites.map((site) => ({
+              key: site,
+              label: MANIFESTS[site].name,
+              media: <ProviderLogo id={site} size={20} />,
+              onSelect: () => publishOn(site),
+            }))
+          : undefined,
     },
   );
   add(
@@ -654,10 +672,10 @@ export function useModelActions({
         />
       )}
 
-      {dialogOpen("publish") && publishSite && (
+      {dialogOpen("publish") && publishTo && (
         <PublishDialog
           print={print}
-          provider={publishSite}
+          provider={publishTo}
           onClose={closeDialog("publish")}
           onLinksChanged={(links) =>
             onLinksUpdated?.({ ...print, site_links: links, site_link_providers: links.map((link) => link.provider) })
