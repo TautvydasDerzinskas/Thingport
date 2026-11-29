@@ -15,9 +15,15 @@ export type PublishProfileInput = {
   printer: ThreeMfPrinter | null;
 };
 
+/** One of the model's files to publish as it is, on a site that takes files (PublishRules.content "files"): a model
+ *  file (a plate) or another of its files (supporting, or the prepared print). */
+export type PublishFileInput = { id: string; kind: "plate" | "file" };
+
 /** The wizard's answers, as the publish route takes them. */
 export type PublishInput = {
   title: string;
+  /** The short line beside the title, on a site with one (PublishRules.summaryMax); empty otherwise. */
+  summary: string;
   /** Markdown, as the model's own description is: the publisher writes it as the site wants it. */
   description: string;
   tags: string[];
@@ -26,11 +32,18 @@ export type PublishInput = {
   /** A Thingport licence id, one of those the site offers (PublishOptions.licenses). */
   license: string;
   source: PublishSource;
-  /** A remix's original: the page it was changed from. */
+  /** A remix's or a reupload's original: the page it was changed from, or posted from. */
   originalUrl: string | null;
+  /** What a remix changed, on a site that asks for it apart (PublishRules.remixNote); empty otherwise. */
+  remixNote: string;
+  /** Whether it was made with AI, on a site that asks (PublishRules.aiGenerated); null unanswered. */
+  aiGenerated: boolean | null;
   /** The model's pictures by id, its cover first. */
   pictures: string[];
+  /** Its 3MFs as print profiles, on a site that takes those (content "profiles"). */
   profiles: PublishProfileInput[];
+  /** Its files as they are, on a site that takes those (content "files"). */
+  files: PublishFileInput[];
   visibility: PublishVisibility;
 };
 
@@ -39,6 +52,9 @@ export type PublishOptions = {
   categories: { id: string; name: string; parentId: string | null }[];
   /** Thingport licence ids, in the order the site lists them. */
   licenses: string[];
+  /** The licences a remix of one may take, by Thingport id, where the site says (Printables does); a remix keeps its
+   *  original's licence where it doesn't. */
+  remixLicenses?: Record<string, string[]>;
 };
 
 /** The wizard's starting point: the answers as the model gives them, what the site offers, and why it can't be
@@ -47,12 +63,15 @@ export type PublishPrepared = {
   provider: string;
   input: PublishInput;
   options: PublishOptions;
-  /** Its source's page, for a model that has one: published, it's a remix of that page and credits it. */
+  /** Its source's page, for a model that has one: published, it's a remix or a reupload of that page and credits it. */
   sourceUrl: string | null;
-  /** The source's licence, which a remix keeps; null for a model of its own. */
-  lockedLicense: string | null;
+  /** For a model from another site, the licences it may go under as each source the site takes (a reupload keeps its
+   *  original's, a remix what that licence allows); none where that licence forbids it. Null for a model of its own. */
+  sourceLicenses: Partial<Record<PublishSource, string[]>> | null;
   /** The model's 3MFs, each a print profile it can publish. */
   profiles: { plateId: string; filename: string; title: string }[];
+  /** The model's files, on a site that takes files: its model files, and its supporting files and prepared print. */
+  files: { id: string; kind: "plate" | "file"; filename: string; folder: string | null; role: string }[];
   pictures: { id: string; generated: boolean }[];
   problems: PublishProblem[];
 };
@@ -61,9 +80,11 @@ export type PublishPrepared = {
 export type PublishProblem =
   /** No sign-in to the site, or one it turned down. */
   | "not-signed-in"
-  /** No 3MF to publish as a print profile. */
+  /** No 3MF to publish as a print profile, on a site that takes those. */
   | "no-profiles"
-  /** Its source's licence doesn't allow a remix, or the site doesn't offer it. */
+  /** No model file or print to publish, on a site that takes files. */
+  | "no-files"
+  /** Its source's licence allows none of what the site takes from another's model, or the site doesn't offer it. */
   | "license-forbids"
   /** It came from this same site. */
   | "already-there";

@@ -26,8 +26,10 @@ import {
   type ProviderPublisher,
   type PublishError,
   type PublishInput,
+  type PublishOptions,
   type PublishPrepared,
   type PublishProblem,
+  type PublishSource,
   type PublishStatus,
 } from "./types";
 
@@ -55,6 +57,7 @@ async function ownModel(userId: string, printId: string) {
     include: {
       plates: { orderBy: { position: "asc" } },
       previewImages: { orderBy: { position: "asc" } },
+      files: { orderBy: [{ role: "asc" }, { filename: "asc" }] },
       category: { include: { siteIds: true } },
     },
   });
@@ -64,13 +67,38 @@ async function ownModel(userId: string, printId: string) {
 }
 type OwnModel = Awaited<ReturnType<typeof ownModel>>;
 
-/** The source's licence a remix keeps, and whether the site offers it and it allows a remix: null for a model of its
- *  own. */
-function sourceLicense(print: OwnModel, offered: string[]): { id: string | null; allowed: boolean } | null {
+/** For a model from another site, the licences it may go under as each source the site takes from another's model:
+ *  a reupload keeps its original's, where that allows passing it on; a remix keeps it too, or takes what the site says
+ *  a remix of it may (PublishOptions.remixLicenses), where it allows remixes. Null for a model of its own. */
+function sourceLicensesOf(
+  print: OwnModel,
+  rules: PublishRules,
+  options: PublishOptions,
+): Partial<Record<PublishSource, string[]>> | null {
   if (!print.sourceProvider) return null;
   const license = storedLicense(print.license);
   const id = license?.id ?? null;
-  return { id, allowed: !!id && offered.includes(id) && allowsOf(license).includes("remix") };
+  const allows = allowsOf(license);
+  const offered = (ids: string[]) => ids.filter((l) => options.licenses.includes(l));
+  const out: Partial<Record<PublishSource, string[]>> = {};
+  for (const source of rules.sources) {
+    if (source === "original") continue;
+    if (!id || !allows.includes(source === "reupload" ? "share" : "remix")) out[source] = [];
+    else out[source] = offered(source === "remix" ? (options.remixLicenses?.[id] ?? [id]) : [id]);
+  }
+  return out;
+}
+
+/** The first sentence or so of the description, as plain text, for a summary to start from. */
+function summaryOf(notes: string | null, max: number): string {
+  const text = (notes ?? "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[#>*_`~|-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const sentence = /^.+?[.!?](?=\s|$)/.exec(text)?.[0] ?? text;
+  return sentence.length <= max ? sentence : `${sentence.slice(0, max - 1).trimEnd()}…`;
 }
 
 /** The wizard's starting point for publishing the user's model to `provider`. */
@@ -78,49 +106,82 @@ export async function preparePublish(userId: string, printId: string, provider: 
   const { id, rules, publisher } = publisherOf(provider);
   const print = await ownModel(userId, printId);
   const options = await publisher.options(userId);
-  const profiles = print.plates.filter((plate) => isThreeMf(plate.filename));
-  const source = sourceLicense(print, options.licenses);
+  const profiles = rules.content === "profiles" ? print.plates.filter((plate) => isThreeMf(plate.filename)) : [];
+  const files = rules.content === "files" ? modelFilesOf(print) : [];
+  const sourceLicenses = sourceLicensesOf(print, rules, options);
   const own = storedLicense(print.license)?.id ?? null;
   const sourceUrl = buildImportSourceUrl(print.sourceProvider, print.sourceExternalId);
   const categoryId = print.category?.siteIds.find((site) => site.provider === id)?.siteId ?? null;
+  // From another site: posted as it is where the site takes that, else as a remix; whichever its licence allows.
+  const fromSource = (["reupload", "remix"] as const).find((s) => sourceLicenses?.[s]?.length);
 
   const problems: PublishProblem[] = [];
   if (!(await publisher.signedIn(userId))) problems.push("not-signed-in");
-  if (!profiles.length) problems.push("no-profiles");
+  if (rules.content === "profiles" && !profiles.length) problems.push("no-profiles");
+  if (rules.content === "files" && !files.some((f) => f.kind === "plate" || f.role === "PREPARED")) {
+    problems.push("no-files");
+  }
   if (print.sourceProvider === id) problems.push("already-there");
-  if (source && !source.allowed) problems.push("license-forbids");
+  if (sourceLicenses && !fromSource) problems.push("license-forbids");
 
   // Its own pictures before Thingport's renders, as many as the site takes.
   const pictures = [
     ...print.previewImages.filter((image) => !image.generated),
     ...print.previewImages.filter((image) => image.generated),
   ];
+  const source: PublishSource = print.sourceProvider ? (fromSource ?? "remix") : "original";
   return {
     provider: id,
     sourceUrl,
-    lockedLicense: source?.id ?? null,
+    sourceLicenses,
     problems,
     options,
     profiles: profiles.map((plate) => ({ plateId: plate.id, filename: plate.filename, title: profileTitle(plate) })),
+    files,
     pictures: pictures.map((image) => ({ id: image.id, generated: image.generated })),
     input: {
       title: (print.title?.trim() || print.name).slice(0, rules.titleMax),
+      summary: rules.summaryMax ? summaryOf(print.notes, rules.summaryMax) : "",
       description: print.notes ?? "",
       tags: print.tags,
       categoryId: options.categories.some((c) => c.id === categoryId) ? categoryId : null,
-      license: source ? (source.id ?? "") : own && options.licenses.includes(own) ? own : "",
-      source: print.sourceProvider ? "remix" : "original",
+      license: sourceLicenses ? (sourceLicenses[source]?.[0] ?? "") : own && options.licenses.includes(own) ? own : "",
+      source,
       originalUrl: print.sourceProvider ? sourceUrl : null,
+      remixNote: "",
+      aiGenerated: null,
       pictures: pictures.slice(0, rules.maxPictures).map((image) => image.id),
       profiles: profiles.map((plate) => ({
         plateId: plate.id,
-        title: profileTitle(plate).slice(0, rules.profileTitleMax),
+        title: profileTitle(plate).slice(0, rules.profileTitleMax ?? Infinity),
         pictures: [],
         printer: null,
       })),
+      // Everything but the LICENSE.txt Thingport writes, which the site's own licence stands in for.
+      files: files.filter((f) => f.role !== "LICENSE").map((f) => ({ id: f.id, kind: f.kind })),
       visibility: rules.visibilities[0],
     },
   };
+}
+
+/** The model's files a site that takes files can have: its model files, then its other files, each with its folder. */
+function modelFilesOf(print: OwnModel): PublishPrepared["files"] {
+  return [
+    ...print.plates.map((plate) => ({
+      id: plate.id,
+      kind: "plate" as const,
+      filename: plate.filename,
+      folder: plate.folder,
+      role: "MODEL",
+    })),
+    ...print.files.map((file) => ({
+      id: file.id,
+      kind: "file" as const,
+      filename: file.filename,
+      folder: file.folder,
+      role: file.role,
+    })),
+  ];
 }
 
 function profileTitle(plate: OwnModel["plates"][number]): string {
@@ -150,13 +211,16 @@ export async function checkPublishProfile(
 const printerSchema = z.object({ id: z.string().min(1).max(200), nozzle: z.string().min(1).max(10) }).nullable();
 const inputSchema = z.object({
   title: z.string().trim().min(1).max(500),
+  summary: z.string().trim().max(1000).default(""),
   description: z.string().max(100_000),
   tags: z.array(z.string().trim().min(1).max(100)).max(100),
   category_id: z.string().max(50).nullable(),
   license: z.string().min(1).max(100),
-  source: z.enum(["original", "remix"]),
+  source: z.enum(["original", "remix", "reupload"]),
   original_url: z.string().max(2048).nullable(),
-  pictures: z.array(z.string().max(50)).max(100),
+  remix_note: z.string().trim().max(10_000).default(""),
+  ai_generated: z.boolean().nullable().default(null),
+  pictures: z.array(z.string().max(50)).max(200),
   profiles: z
     .array(
       z.object({
@@ -166,8 +230,12 @@ const inputSchema = z.object({
         printer: printerSchema,
       }),
     )
-    .min(1)
-    .max(100),
+    .max(100)
+    .default([]),
+  files: z
+    .array(z.object({ id: z.string().max(50), kind: z.enum(["plate", "file"]) }))
+    .max(1000)
+    .default([]),
   visibility: z.enum(["draft", "private", "public"]),
 });
 
@@ -179,59 +247,85 @@ function checkedInput(body: unknown, prepared: PublishPrepared, rules: PublishRu
   };
   if (prepared.problems.length) throw new HttpError(409, "This model can't be published yet", prepared.problems[0]);
   if (raw.title.length > rules.titleMax) refuse(`A title takes up to ${rules.titleMax} characters`, "TITLE_LONG");
+  if (rules.summaryMax) {
+    if (!raw.summary) refuse("Give it a summary", "SUMMARY");
+    if (raw.summary.length > rules.summaryMax)
+      refuse(`A summary takes up to ${rules.summaryMax} characters`, "SUMMARY_LONG");
+  }
   const pictureIds = new Set(prepared.pictures.map((p) => p.id));
   const pictures = [...new Set(raw.pictures)];
   if (pictures.some((id) => !pictureIds.has(id))) refuse("That isn't one of the model's pictures", "NOT_A_PICTURE");
   if (pictures.length < rules.minPictures || pictures.length > rules.maxPictures) {
     refuse(`Pick ${rules.minPictures} to ${rules.maxPictures} pictures`, "PICTURE_COUNT");
   }
-  const plateIds = new Set(prepared.profiles.map((p) => p.plateId));
-  const seen = new Set<string>();
-  for (const profile of raw.profiles) {
-    if (!plateIds.has(profile.plate_id) || seen.has(profile.plate_id))
-      refuse("Not one of the model's 3MFs", "NOT_A_PROFILE");
-    seen.add(profile.plate_id);
-    if (profile.title.length > rules.profileTitleMax) {
-      refuse(`A print profile's title takes up to ${rules.profileTitleMax} characters`, "TITLE_LONG");
+  if (rules.content === "profiles") {
+    if (!raw.profiles.length) refuse("Pick a print profile", "NOT_A_PROFILE");
+    const plateIds = new Set(prepared.profiles.map((p) => p.plateId));
+    const seen = new Set<string>();
+    for (const profile of raw.profiles) {
+      if (!plateIds.has(profile.plate_id) || seen.has(profile.plate_id))
+        refuse("Not one of the model's 3MFs", "NOT_A_PROFILE");
+      seen.add(profile.plate_id);
+      if (profile.title.length > (rules.profileTitleMax ?? Infinity)) {
+        refuse(`A print profile's title takes up to ${rules.profileTitleMax} characters`, "TITLE_LONG");
+      }
+      if (profile.pictures.some((id) => !pictureIds.has(id)))
+        refuse("That isn't one of the model's pictures", "NOT_A_PICTURE");
     }
-    if (profile.pictures.some((id) => !pictureIds.has(id)))
-      refuse("That isn't one of the model's pictures", "NOT_A_PICTURE");
+  }
+  const files = new Map(prepared.files.map((f) => [`${f.kind}:${f.id}`, f]));
+  const picked = [...new Map(raw.files.map((f) => [`${f.kind}:${f.id}`, f])).values()];
+  if (rules.content === "files") {
+    if (picked.some((f) => !files.has(`${f.kind}:${f.id}`))) refuse("Not one of the model's files", "NOT_A_FILE");
+    const printable = picked.some((f) => f.kind === "plate" || files.get(`file:${f.id}`)?.role === "PREPARED");
+    if (!printable) refuse("Pick a model file or a print", "NO_MODEL_FILE");
   }
   if (raw.category_id === null || !prepared.options.categories.some((c) => c.id === raw.category_id)) {
     refuse("Pick one of the site's categories", "CATEGORY");
   }
   if (!prepared.options.licenses.includes(raw.license)) refuse("Pick one of the site's licences", "LICENSE");
-  if (prepared.lockedLicense !== null && raw.license !== prepared.lockedLicense) {
-    refuse("A remix keeps its original's licence", "LICENSE_LOCKED");
-  }
   if (!rules.sources.includes(raw.source)) refuse("The site doesn't take that", "SOURCE");
-  if (prepared.sourceUrl && raw.source !== "remix") refuse("A model from another site goes as a remix of it", "SOURCE");
+  if (prepared.sourceLicenses) {
+    if (raw.source === "original") refuse("A model from another site goes as a remix or a reupload of it", "SOURCE");
+    if (!prepared.sourceLicenses[raw.source]?.includes(raw.license)) {
+      refuse("Its original's licence doesn't allow that", "LICENSE_LOCKED");
+    }
+  }
   let originalUrl: string | null = null;
-  if (raw.source === "remix") {
+  if (raw.source !== "original") {
     try {
       const url = new URL(raw.original_url ?? "");
       if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("not a web page");
       originalUrl = url.toString();
     } catch {
-      refuse("A remix names the page of its original", "ORIGINAL_URL");
+      refuse("A remix or a reupload names the page of its original", "ORIGINAL_URL");
     }
   }
+  if (rules.remixNote && raw.source === "remix" && !raw.remix_note) refuse("Say what the remix changed", "REMIX_NOTE");
+  if (rules.aiGenerated && raw.ai_generated === null) refuse("Say whether it was made with AI", "AI_GENERATED");
   if (!rules.visibilities.includes(raw.visibility)) refuse("The site doesn't take that", "VISIBILITY");
   return {
     title: raw.title,
+    summary: rules.summaryMax ? raw.summary : "",
     description: raw.description,
     tags: [...new Set(raw.tags)],
     categoryId: raw.category_id,
     license: raw.license,
     source: raw.source,
     originalUrl,
+    remixNote: rules.remixNote && raw.source === "remix" ? raw.remix_note : "",
+    aiGenerated: rules.aiGenerated ? raw.ai_generated : null,
     pictures,
-    profiles: raw.profiles.map((p) => ({
-      plateId: p.plate_id,
-      title: p.title,
-      pictures: [...new Set(p.pictures)],
-      printer: p.printer,
-    })),
+    profiles:
+      rules.content === "profiles"
+        ? raw.profiles.map((p) => ({
+            plateId: p.plate_id,
+            title: p.title,
+            pictures: [...new Set(p.pictures)],
+            printer: p.printer,
+          }))
+        : [],
+    files: rules.content === "files" ? picked : [],
     visibility: raw.visibility,
   };
 }
@@ -468,6 +562,15 @@ async function failed(job: PublishJob, input: PublishInput, error: PublishError)
   }).catch(() => undefined);
 }
 
+/** A fresh sign-in came for the user's runs on `provider` waiting for one: they go on now, not at their next look. */
+export async function wakeRunsWaitingForSignIn(userId: string, provider: string): Promise<void> {
+  const { count } = await prisma.publishJob.updateMany({
+    where: { userId, provider, status: { in: ["queued", "reviewing"] }, step: "sign-in" },
+    data: { nextRunAt: null },
+  });
+  if (count) void kickPublishRunner().catch(() => undefined);
+}
+
 /** At startup: a run a restart cut short goes on from what it kept, and those waiting on a review are looked at
  *  again when they're due. */
 export async function resumePublishJobs(): Promise<void> {
@@ -483,22 +586,26 @@ export function publishFormOut(prepared: PublishPrepared) {
   return {
     provider: prepared.provider,
     source_url: prepared.sourceUrl,
-    locked_license: prepared.lockedLicense,
+    source_licenses: prepared.sourceLicenses,
     problems: prepared.problems,
     options: {
       categories: prepared.options.categories.map((c) => ({ id: c.id, name: c.name, parent_id: c.parentId })),
       licenses: prepared.options.licenses,
     },
     profiles: prepared.profiles.map((p) => ({ plate_id: p.plateId, filename: p.filename, title: p.title })),
+    files: prepared.files,
     pictures: prepared.pictures,
     input: {
       title: input.title,
+      summary: input.summary,
       description: input.description,
       tags: input.tags,
       category_id: input.categoryId,
       license: input.license,
       source: input.source,
       original_url: input.originalUrl,
+      remix_note: input.remixNote,
+      ai_generated: input.aiGenerated,
       pictures: input.pictures,
       profiles: input.profiles.map((p) => ({
         plate_id: p.plateId,
@@ -506,6 +613,7 @@ export function publishFormOut(prepared: PublishPrepared) {
         pictures: p.pictures,
         printer: p.printer,
       })),
+      files: input.files,
       visibility: input.visibility,
     },
   };

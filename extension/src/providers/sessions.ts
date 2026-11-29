@@ -10,6 +10,7 @@ import { makeronlineSession } from "./makeronline/background";
 import { myminifactorySession } from "./myminifactory/session";
 import { nexprintSession } from "./nexprint/session";
 import { pinshapeSession } from "./pinshape/session";
+import { printablesSession } from "./printables/session";
 import { snapmakerChinaSession, snapmakerSession } from "./snapmaker/session";
 import { thangsSession } from "./thangs/session";
 import { makerablesSession } from "./makerables/session";
@@ -34,6 +35,7 @@ export const SESSION_SOURCES: Partial<Record<SessionKey, SessionSource>> = {
   cults3d: cults3dSession,
   eufymake: eufymakeSession,
   pinshape: pinshapeSession,
+  printables: printablesSession,
   toymakr3d: toymakr3dSession,
   makerables: makerablesSession,
   cgtrader: cgtraderSession,

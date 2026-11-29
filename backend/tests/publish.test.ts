@@ -339,7 +339,7 @@ describe("publishing a model to MakerWorld", () => {
       },
     });
     const prepared = (await form(own.id)).body;
-    expect(prepared).toMatchObject({ locked_license: "CC-BY-SA-4.0", problems: [] });
+    expect(prepared).toMatchObject({ source_licenses: { remix: ["CC-BY-SA-4.0"] }, problems: [] });
     expect(prepared.input).toMatchObject({ source: "remix", license: "CC-BY-SA-4.0" });
     expect(prepared.input.original_url).toContain(`printables.com/model/${stamp}`);
     expect((await start(own.id, await answers(own.id, { license: "CC-BY-4.0" }))).body.code).toBe("LICENSE_LOCKED");

@@ -17,6 +17,38 @@ export async function getPrintablesToken(): Promise<string | null> {
   }
 }
 
+export const PRINTABLES_ALARM = "printables-publish-sign-in";
+const RENEWAL_CHECK_MINUTES = 10;
+
+/** While the browser runs: whether a Printables run of the instance's waits for a fresh sign-in, which only the browser
+ *  can renew. If one does, it's renewed as printables.com renews it, and the new cookie goes on to the instance. */
+export async function renewPrintablesIfWanted(): Promise<void> {
+  let wanted = false;
+  try {
+    const state = await apiCall<{ wanted?: boolean }>("GET", "/providers/printables/connection/publish");
+    wanted = state.wanted === true;
+  } catch {
+    // Not paired, or an instance from before publishing to Printables: nothing to renew for.
+    return;
+  }
+  if (!wanted) return;
+  const renewed = await fetch(`${printables.site}/auth/refresh`, {
+    method: "POST",
+    credentials: "include",
+    cache: "no-cache",
+  }).catch(() => null);
+  if (!renewed?.ok) return;
+  // Loaded here: the session sync reaches this module through the sign-in sources.
+  const { syncSession } = await import("../../background/sessionSync");
+  await syncSession(printables.id);
+}
+
+export async function schedulePrintablesRenewal(): Promise<void> {
+  if (!(await chrome.alarms.get(PRINTABLES_ALARM))) {
+    await chrome.alarms.create(PRINTABLES_ALARM, { delayInMinutes: 1, periodInMinutes: RENEWAL_CHECK_MINUTES });
+  }
+}
+
 const PRINTABLES_PUSH_INTERVAL_MS = 60 * 60 * 1000;
 // Likes have no count of their own: reading one means reading every page. Unsynced, they're read
 // this seldom, only to keep their tile in the web app's Browse tab current.

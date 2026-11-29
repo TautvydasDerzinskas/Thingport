@@ -100,6 +100,7 @@ import { cults3dApiConnection, cults3dBrowserConnection } from "./cults3d/connec
 import { eufymakeConnection } from "./eufymake/connection";
 import { makeronlineConnection } from "./makeronline/connection";
 import { makerworldConnection } from "./makerworld/connection";
+import { printablesConnection } from "./printables/connection";
 import { myminifactoryKeyConnection, myminifactorySessionConnection } from "./myminifactory/connection";
 import { nexprintConnection } from "./nexprint/connection";
 import { pinshapeConnection } from "./pinshape/connection";
@@ -408,7 +409,8 @@ export const PROVIDERS = {
   },
   printables: {
     starterCategories: printablesCategories,
-    connection: {},
+    connection: { publish: printablesConnection },
+    publish: lazyPublisher(async () => (await import("./printables/publish")).printablesPublisher),
     // Printables has no sign-in; its imports never stop for one.
     authStopText: `${name("printables")} turned the request down — wait a while, then retry`,
     sourcedImport: printablesImport,
