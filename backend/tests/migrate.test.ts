@@ -587,6 +587,41 @@ describe.skipIf(!hasPgTools)("migrating from an older Thingport instance", () =>
     }
   }, 240_000);
 
+  it("brings a working copy prepared on an earlier release up to this one before it merges", async () => {
+    const prepared = await request(app)
+      .post("/api/admin/migrate/thingport")
+      .set(auth())
+      .send({ dump_path: dumpFile, folder });
+    runs.push(prepared.body.id);
+    const ready = await until(prepared.body.id, (status) => status !== "preparing");
+    expect(ready.status).toBe("ready");
+    // As a release before the site links left it, which this one was then installed over.
+    const copy = new PrismaClient({ datasources: { db: { url: urlFor(stagingName(prepared.body.id)) } } });
+    try {
+      await copy.$executeRawUnsafe(`DROP TABLE "PrintSiteLink"`);
+      await copy.$executeRawUnsafe(
+        `DELETE FROM "_prisma_migrations" WHERE migration_name = '20261225120000_print_site_links'`,
+      );
+    } finally {
+      await copy.$disconnect();
+    }
+    const options = {
+      people: ready.plan.people.map((person: { id: string }) => person.id),
+      collections: true,
+      studio: true,
+      widgets: true,
+      tools: true,
+      syncs: true,
+      signIns: true,
+      settings: false,
+      secrets: false,
+    };
+    await request(app).post(`/api/admin/migrate/${prepared.body.id}/start`).set(auth()).send(options).expect(202);
+    const done = await until(prepared.body.id, (status) => status === "done" || status === "failed");
+    expect(done.error).toBeNull();
+    expect(done.status).toBe("done");
+  }, 240_000);
+
   it("discards a migration Discard caught as it was being made ready", async () => {
     const update = prisma.migrationRun.update.bind(prisma.migrationRun);
     let discarded = false;

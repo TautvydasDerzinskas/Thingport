@@ -3361,6 +3361,7 @@
           "background": "Uždarius šį langą, jis tęsiasi fone.",
           "resumeHint": "Pradėkite iš naujo, kad užbaigtumėte: kas jau perkelta, praleidžiama.",
           "phases": {
+            "upgrading": "Atnaujinama iki šio egzemplioriaus versijos",
             "people": "Perkeliami žmonės",
             "models": "Kopijuojami modeliai: {{done}} iš {{total}}",
             "collections": "Perkeliamos kolekcijos",

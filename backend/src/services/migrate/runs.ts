@@ -437,10 +437,26 @@ export async function startRun(id: string, adminId: string, options: MigrateOpti
   return getRun(id);
 }
 
+/** Gives a working copy the database changes of the release it's merged on: a run prepared on an earlier one has
+ *  tables that are missing, and the merge would stop part-way at the first one it reads. */
+async function upgradeBeforeMerge(state: Active, name: string): Promise<void> {
+  const source = stagingClient(name);
+  let missing: number;
+  try {
+    ({ missing } = await readSourceHistory(source));
+  } finally {
+    await source.$disconnect().catch(() => undefined);
+  }
+  if (!missing) return;
+  state.progress = { step: "upgrading", done: 0, total: missing };
+  await upgradeStaging(name, state.abort.signal);
+}
+
 async function execute(state: Active, name: string, run: MigrationRun, options: MigrateOptions, adminId: string) {
   const source = stagingClient(name);
   let merge: Merge | null = null;
   try {
+    await upgradeBeforeMerge(state, name);
     merge = new Merge(source, await filesOf(run), state.id, options, (progress) => {
       state.progress = { step: progress.phase, done: progress.done, total: progress.total };
     });

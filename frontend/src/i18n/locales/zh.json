@@ -3051,6 +3051,7 @@
           "background": "关闭此窗口后，它会在后台继续进行。",
           "resumeHint": "重新开始即可完成：已迁移的内容会被跳过。",
           "phases": {
+            "upgrading": "正在将其升级到本实例的版本",
             "people": "正在迁移用户",
             "models": "正在复制模型：{{done}}/{{total}}",
             "collections": "正在迁移合集",

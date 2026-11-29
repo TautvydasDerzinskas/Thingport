@@ -3173,6 +3173,7 @@
           "background": "Sie läuft im Hintergrund weiter, wenn du das schließt.",
           "resumeHint": "Starte sie erneut, um sie abzuschließen: Was schon gekommen ist, wird übersprungen.",
           "phases": {
+            "upgrading": "Wird auf die Version dieser Instanz gebracht",
             "people": "Personen werden übernommen",
             "models": "Modelle werden kopiert: {{done}} von {{total}}",
             "collections": "Sammlungen werden übernommen",

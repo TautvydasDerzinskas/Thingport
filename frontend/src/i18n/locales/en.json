@@ -3173,6 +3173,7 @@
           "background": "It goes on in the background if you close this.",
           "resumeHint": "Start it again to finish: what came already is skipped.",
           "phases": {
+            "upgrading": "Bringing it up to this instance's release",
             "people": "Bringing people over",
             "models": "Copying models: {{done}} of {{total}}",
             "collections": "Bringing collections over",
