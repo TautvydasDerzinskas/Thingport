@@ -6573,7 +6573,8 @@
       "refused": {
         "failed": "No se pudo empezar a publicar. Inténtalo de nuevo.",
         "PUBLISH_RUNNING": "Ya se está publicando allí.",
-        "LICENSE_LOCKED": "Un remix mantiene la licencia del original."
+        "LICENSE_LOCKED": "Un remix mantiene la licencia del original.",
+        "SITE_LINK_LIMIT": "Este modelo ya tiene 30 enlaces: quita uno para publicarlo."
       },
       "progress": {
         "queued": "Esperando para empezar",
@@ -6605,6 +6606,7 @@
         "model-gone": "El modelo ya no existe.",
         "profile-gone": "El archivo de un perfil de impresión ya no existe.",
         "license-not-offered": "{{site}} no ofrece esa licencia.",
+        "link-failed": "Está en {{site}}, pero su página no se pudo añadir a los enlaces del modelo.",
         "siteSaid": "{{site}} respondió: {{message}}"
       },
       "actionMany": "Publicar en…",

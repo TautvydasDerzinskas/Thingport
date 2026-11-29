@@ -6103,7 +6103,8 @@
       "refused": {
         "failed": "无法开始发布。请重试。",
         "PUBLISH_RUNNING": "它已在那里发布中。",
-        "LICENSE_LOCKED": "改编作品沿用原作的许可证。"
+        "LICENSE_LOCKED": "改编作品沿用原作的许可证。",
+        "SITE_LINK_LIMIT": "此模型已有 30 个链接：请移除一个后再发布。"
       },
       "progress": {
         "queued": "等待开始",
@@ -6135,6 +6136,7 @@
         "model-gone": "模型已不存在。",
         "profile-gone": "打印配置的文件已不存在。",
         "license-not-offered": "{{site}} 不提供该许可证。",
+        "link-failed": "模型已在 {{site}} 上，但无法将其页面添加到模型的链接中。",
         "siteSaid": "{{site}} 回复：{{message}}"
       },
       "actionMany": "发布到…",

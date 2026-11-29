@@ -6713,7 +6713,8 @@
       "refused": {
         "failed": "Nepavyko pradėti skelbti. Bandykite dar kartą.",
         "PUBLISH_RUNNING": "Jis ten jau skelbiamas.",
-        "LICENSE_LOCKED": "Remiksas išlaiko originalo licenciją."
+        "LICENSE_LOCKED": "Remiksas išlaiko originalo licenciją.",
+        "SITE_LINK_LIMIT": "Šis modelis jau turi 30 nuorodų: pašalinkite vieną, kad jį paskelbtumėte."
       },
       "progress": {
         "queued": "Laukiama pradžios",
@@ -6745,6 +6746,7 @@
         "model-gone": "Modelio nebėra.",
         "profile-gone": "Spausdinimo profilio failo nebėra.",
         "license-not-offered": "{{site}} nesiūlo šios licencijos.",
+        "link-failed": "Jis yra {{site}}, bet jo puslapio nepavyko pridėti prie modelio nuorodų.",
         "siteSaid": "{{site}} atsakė: {{message}}"
       },
       "actionMany": "Paskelbti…",

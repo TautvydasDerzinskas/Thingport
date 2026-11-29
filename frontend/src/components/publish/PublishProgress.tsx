@@ -47,8 +47,9 @@ export default function PublishProgress({ job, site, onCancel }: Props) {
             {t(job.status === "reviewing" ? "publish.progress.reviewNote" : "publish.progress.closeNote", { site })}
           </Typography>
         )}
-        {job.status === "failed" && job.error && (
-          <Alert severity="error" sx={{ textAlign: "left", width: "100%" }}>
+        {/* A run done with something left undone (its page not among the model's links) says so too. */}
+        {(job.status === "failed" || job.status === "done") && job.error && (
+          <Alert severity={job.status === "done" ? "warning" : "error"} sx={{ textAlign: "left", width: "100%" }}>
             {t([`publish.errors.${job.error.code}`, "publish.errors.failed"], { site })}
             {job.error.message && (
               <Box component="span" sx={{ display: "block", mt: 0.5, color: "text.secondary" }}>

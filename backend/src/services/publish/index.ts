@@ -19,7 +19,7 @@ import { createLog } from "../auditLog";
 import { allowsOf, storedLicense } from "../licenseService";
 import { createNotification } from "../notificationService";
 import { assertNotToolModel } from "../printEditService";
-import { addSiteLink, siteLinksOf, type SiteLinkOut } from "../siteLinkService";
+import { addSiteLink, SITE_LINK_LIMIT, siteLinksOf, type SiteLinkOut } from "../siteLinkService";
 import { checkThreeMf } from "../threeMfCheck";
 import type { ThreeMfCheckResult } from "../threeMfCheck/types";
 import {
@@ -377,6 +377,10 @@ export async function startPublish(
   const { rules } = publisherOf(provider);
   const prepared = await preparePublish(userId, printId, provider);
   const input = checkedInput(body, prepared, rules);
+  // Its page there will be one of its links: a model with as many as it can have can't take it.
+  if (input.visibility !== "draft" && (await prisma.printSiteLink.count({ where: { printId } })) >= SITE_LINK_LIMIT) {
+    throw new HttpError(409, `A model has up to ${SITE_LINK_LIMIT} links: remove one to publish it`, "SITE_LINK_LIMIT");
+  }
   const job = await prisma.$transaction(async (tx) => {
     // The model's row held, so two starts at once can't both find none running.
     await tx.$queryRaw`SELECT id FROM "Print" WHERE id = ${printId} AND "userId" = ${userId} FOR UPDATE`;
@@ -439,7 +443,11 @@ let recovered = false;
  *  database cut short is logged, and the next tick starts another. */
 export function kickPublishRunner(): Promise<void> {
   draining ??= drain()
-    .catch((err: unknown) => log.warn("the publish runner stopped", { error: err }))
+    .catch((err: unknown) => {
+      log.warn("the publish runner stopped", { error: err });
+      // It can leave the run it held as running: the next drain puts that back first, as at startup.
+      recovered = false;
+    })
     .finally(() => {
       draining = null;
     });
@@ -500,12 +508,16 @@ async function runJob(job: PublishJob): Promise<void> {
   // Every write is held to a run still going: a cancel's row stays cancelled.
   const update = (data: Prisma.PublishJobUpdateManyMutationInput) =>
     prisma.publishJob.updateMany({ where: { id: job.id, status: { in: ["running", "reviewing"] } }, data });
+  // What the site handed back goes on the row of a cancelled run too, its status left as it is: the ids of what it
+  // holds there.
+  const keep = (data: Pick<Prisma.PublishJobUpdateManyMutationInput, "state" | "resultUrl">) =>
+    prisma.publishJob.updateMany({
+      where: { id: job.id, status: { in: ["running", "reviewing", "cancelled"] } },
+      data,
+    });
   // The model's page there, once the site has made it, though a later step fails.
   let page: string | null = null;
-  const linkPage = (url: string) =>
-    addSiteLink(job.userId, job.printId, url, "publish").catch((err: unknown) =>
-      log.warn("couldn't add a published model's link", { job: job.id, error: err }),
-    );
+  const linkPage = (url: string) => addSiteLink(job.userId, job.printId, url, "publish");
   try {
     if (cancelling.has(job.id)) throw new Cancelled();
     const outcome = await publisher.publish({
@@ -516,17 +528,25 @@ async function runJob(job: PublishJob): Promise<void> {
       state,
       save: async ({ state: next, step, status }) => {
         if (next) state = next as typeof state;
-        await update({
-          ...(next ? { state: next as Prisma.InputJsonValue } : {}),
-          ...(step !== undefined ? { step } : {}),
-          ...(status ? { status } : {}),
-        });
-        if (cancelling.has(job.id)) throw new Cancelled();
+        if (!cancelling.has(job.id)) {
+          await update({
+            ...(next ? { state: next as Prisma.InputJsonValue } : {}),
+            ...(step !== undefined ? { step } : {}),
+            ...(status ? { status } : {}),
+          });
+        }
+        if (cancelling.has(job.id)) {
+          if (next) await keep({ state: next as Prisma.InputJsonValue });
+          throw new Cancelled();
+        }
       },
       published: async (url) => {
         page = url;
-        await update({ resultUrl: url });
-        await linkPage(url);
+        await keep({ resultUrl: url });
+        // Linked again as the run ends: a miss here is made up for then.
+        await linkPage(url).catch((err: unknown) =>
+          log.warn("couldn't add a published model's link", { job: job.id, error: err }),
+        );
       },
       wait: async (ms) => {
         const until = Date.now() + ms;
@@ -546,9 +566,26 @@ async function runJob(job: PublishJob): Promise<void> {
       await update({ status: "reviewing", nextRunAt: new Date(Date.now() + publishTiming.recheckMs) });
       return;
     }
-    // Its page among the model's links before the run reads as done, so whoever sees it done sees the link too.
-    if (!outcome.draft) await linkPage(outcome.url);
-    const { count } = await update({ status: "done", resultUrl: outcome.url, finishedAt: new Date() });
+    // Its page among the model's links before the run reads as done, so whoever sees it done sees the link too. One
+    // the model can't take (its links full) leaves the run done, saying so; a database out of reach has the run tried
+    // again, from what it kept, so nothing goes to the site again.
+    let linkError: PublishError | null = null;
+    if (!outcome.draft) {
+      page = outcome.url;
+      const refused = await linkPage(outcome.url).then(
+        () => null,
+        (err: unknown) => err,
+      );
+      if (refused) log.warn("couldn't add a published model's link", { job: job.id, error: refused });
+      if (refused instanceof HttpError) linkError = { code: "link-failed", message: null };
+      else if (refused) throw new PublishFailure("link-failed", null, true);
+    }
+    const { count } = await update({
+      status: "done",
+      resultUrl: outcome.url,
+      finishedAt: new Date(),
+      ...(linkError ? { error: linkError as unknown as Prisma.InputJsonValue } : {}),
+    });
     if (count) await finished(job, input, outcome.url, outcome.draft);
   } catch (err) {
     if (cancelling.has(job.id)) {
@@ -571,6 +608,7 @@ async function runJob(job: PublishJob): Promise<void> {
       status: "failed",
       error: error as unknown as Prisma.InputJsonValue,
       finishedAt: new Date(),
+      ...(page ? { resultUrl: page } : {}),
     });
     if (count) await failed(job, input, error, page);
   }
