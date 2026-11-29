@@ -77,10 +77,11 @@ describe("a model's pages on other sites", () => {
     expect((await add(model.id, "https://www.printables.com/model/42-cart")).status).toBe(200);
     expect((await add(model.id, "https://makerworld.com/en/models/1234567-coin")).status).toBe(200);
 
+    // Asked again, as after an addition whose answer was lost: answered with the model, which has it once.
     const again = await add(model.id, "https://printables.com/model/42/?x=1#photo");
 
-    expect(again.status).toBe(409);
-    expect(again.body.code).toBe("SITE_LINK_EXISTS");
+    expect(again.status).toBe(200);
+    expect(again.body.print.site_links).toHaveLength(2);
     const links = await prisma.printSiteLink.findMany({ where: { printId: model.id }, orderBy: { createdAt: "asc" } });
     expect(links.map((link) => [link.provider, link.externalId])).toEqual([
       ["printables", "42"],
@@ -201,6 +202,8 @@ describe("a model's pages on other sites", () => {
     expect(both.map((res) => res.status).toSorted()).toEqual([200, 409]);
     expect(both.find((res) => res.status === 409)!.body.code).toBe("SITE_LINK_LIMIT");
     expect(await prisma.printSiteLink.count({ where: { printId: model.id } })).toBe(SITE_LINK_LIMIT);
+    // A page it has already isn't refused for the limit: the last place may be the one an answer was lost for.
+    expect((await add(model.id, "https://www.printables.com/model/3000")).status).toBe(200);
 
     // While a merge holds the model's row, a removal waits for it.
     const link = await prisma.printSiteLink.findFirstOrThrow({ where: { printId: model.id } });

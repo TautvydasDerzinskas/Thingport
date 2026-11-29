@@ -294,6 +294,7 @@ export default function SiteLinkBadges({ print, canEdit, onUpdated, onLinkRemove
         anchorReference={menu?.at ? "anchorPosition" : "anchorEl"}
         anchorPosition={menu?.at ?? undefined}
         anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
+        transitionDuration={reducedMotion() ? 0 : "auto"}
         slotProps={{ list: { "aria-label": t("models:siteLinks.menu", { provider: label(menuProvider) }) } }}
       >
         {menuUrl && (

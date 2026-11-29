@@ -79,7 +79,8 @@ export async function siteLinkProvidersOf(printIds: string[]): Promise<Map<strin
 const lockPrint = (tx: Prisma.TransactionClient, userId: string, printId: string) =>
   tx.$queryRaw`SELECT id FROM "Print" WHERE id = ${printId} AND "userId" = ${userId} FOR UPDATE`;
 
-/** Adds the page at `rawUrl` to the user's model. */
+/** Adds the page at `rawUrl` to the user's model. A page it has already is answered as added: the link stands, as after
+ *  an addition whose answer was lost, which a retry then shows. */
 export async function addSiteLink(
   userId: string,
   printId: string,
@@ -87,7 +88,7 @@ export async function addSiteLink(
   addedBy: SiteLinkAddedBy = "owner",
 ): Promise<SiteLinkOut> {
   const site = siteModelOf(rawUrl);
-  let added: { link: PrintSiteLink; name: string };
+  let added: { link: PrintSiteLink; name: string; isNew: boolean };
   try {
     added = await prisma.$transaction(async (tx) => {
       await lockPrint(tx, userId, printId);
@@ -100,13 +101,17 @@ export async function addSiteLink(
       if (print.sourceProvider === site.provider && print.sourceExternalId === site.externalId) {
         throw new HttpError(409, "That's the page this model was imported from", "SITE_LINK_IS_SOURCE");
       }
+      const existing = await tx.printSiteLink.findUnique({
+        where: { printId_provider_externalId: { printId, provider: site.provider, externalId: site.externalId } },
+      });
+      if (existing) return { link: existing, name: print.name, isNew: false };
       if ((await tx.printSiteLink.count({ where: { printId } })) >= SITE_LINK_LIMIT) {
         throw new HttpError(409, `A model can have up to ${SITE_LINK_LIMIT} links`, "SITE_LINK_LIMIT");
       }
       const link = await tx.printSiteLink.create({
         data: { printId, provider: site.provider, externalId: site.externalId, url: site.url, addedBy },
       });
-      return { link, name: print.name };
+      return { link, name: print.name, isNew: true };
     });
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -114,12 +119,14 @@ export async function addSiteLink(
     }
     throw err;
   }
-  void createLog({
-    userId,
-    action: "site_link_added",
-    targetId: printId,
-    details: { name: added.name, url: site.url },
-  });
+  if (added.isNew) {
+    void createLog({
+      userId,
+      action: "site_link_added",
+      targetId: printId,
+      details: { name: added.name, url: site.url },
+    });
+  }
   return siteLinkOut(added.link);
 }
 

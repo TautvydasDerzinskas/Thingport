@@ -43,10 +43,9 @@ export default function AddSiteLinkDialog({ print, onClose, onAdded, onUnauthori
   const input = useRef<HTMLInputElement>(null);
   const [link, setLink] = useState("");
   const [adding, setAdding] = useState(false);
-  // What the backend refused, for the link it was asked about.
-  const [refused, setRefused] = useState<{ link: string; problem: SiteLinkProblem | null; message: string } | null>(
-    null,
-  );
+  // What the backend refused, for the link it was asked about. One it can't name is told in the reader's language, not
+  // the error's own words.
+  const [refused, setRefused] = useState<{ link: string; problem: SiteLinkProblem | null } | null>(null);
 
   const url = link.trim();
   const problem = url ? siteLinkProblem(url, print) : null;
@@ -72,7 +71,7 @@ export default function AddSiteLinkDialog({ print, onClose, onAdded, onUnauthori
         return;
       }
       const known = err instanceof SiteLinkError && err.code ? (SITE_LINK_ERROR_PROBLEMS[err.code] ?? null) : null;
-      setRefused({ link: url, problem: known, message: err instanceof Error ? err.message : "" });
+      setRefused({ link: url, problem: known });
     } finally {
       setAdding(false);
     }
@@ -155,7 +154,7 @@ export default function AddSiteLinkDialog({ print, onClose, onAdded, onUnauthori
         )}
         {refusal && !refusal.problem && (
           <Alert severity="error" sx={{ mt: 1.5 }}>
-            {refusal.message || t("models:siteLinks.failed")}
+            {t("models:siteLinks.failed")}
           </Alert>
         )}
       </DialogContent>
