@@ -189,8 +189,10 @@ export default function PublishDialog({ print, provider, onClose, onLinksChanged
       if (stopped.status === "done" && stopped.site_links) onLinksChanged(stopped.site_links);
       else showToast({ message: t("models:publish.progress.stopped") });
     } catch (err) {
-      // Still going: it's looked at again, and Stop can be tried again.
+      // Still going: it's looked at again, as after a failed look (a look that answered meanwhile was dropped), and Stop
+      // can be tried again.
       stopping.current = false;
+      setPollFailures((n) => n + 1);
       if (err instanceof UnauthorizedError) onUnauthorized?.();
       else showToast({ message: t("models:publish.progress.stopFailed"), severity: "error" });
     }
