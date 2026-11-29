@@ -87,26 +87,30 @@ regression or a bug in what it does, is a finding as usual.
   pulls) only reads the live one. In-process coordination is therefore enough.
 - **The storage lock.** `utils/storageLock.ts` is one process-wide promise chain, and it isn't reentrant: code holding
   it must not take it again.
-  - It guards checks followed by renames, at 21 call sites in 12 files: placing files, moving a model's files when its
-    folder changes (`printService.moveAllStored`), merges, deleting a model (`removeModel`, until its rows are gone),
-    the licence file, and GLB, slicer and build-plate previews.
+  - It guards checks followed by renames, at 22 call sites in 12 files: placing files, moving a model's files when its
+    folder changes (`printService.moveAllStored`), merges, deleting a model (`removeModel`, until its rows and their
+    files are gone), removing a plate (`printCreation.removePlate`, from settling its move through its file's
+    removal), the licence file, and GLB, slicer and build-plate previews.
     A plate's or `PrintFile`'s move (`moveStored`) whose save failed with its outcome unread is settled under it
-    (`printService.settleMove`). Settling never changes a row: it puts the file where the row says, so a row read
-    before it stays right, and only the file's place on disk waits for it. A move, removal or rename reads the rows to
-    know which records it acts on, then settles those before it looks at or moves their files, and reads them again
-    for the change it makes. A model's delete does the same, under the lock from that first read through its commit. Each
-    move settles again as it lists its file under the lock, which catches one recorded while that move waited. The
-    file goes back while its row still names the old place, only while it's still the one the move put there (by the
-    size and modified time its look before the rename found), and waits (409) while something else holds the old
-    place; a row that names neither place logs a warning and leaves the file where it is. Until then no other record
-    is given the place it went, when a place is picked or as a move lists. A picture folder's move (`relocateAssets`) records
-    nothing to settle: when saving `assetsPath` fails, the pictures go back.
+    (`printService.settleMove`). Settling never changes a row: it puts the file where the row says, so a row read before
+    it stays right, and only the file's place on disk waits for it. A move, removal or rename reads the rows to know
+    which records it acts on, then settles those before it looks at or moves their files, and reads them again for the
+    change it makes. A model's delete and a plate's removal do the same, under the lock from that first read through
+    their commit and the removal of the files their rows named: a move queued behind one, holding a row it read before,
+    then finds the file gone rather than moving it away and back once its own save fails. Each move settles again as it
+    lists its file under the lock, which catches one recorded while that move waited. The file goes back while its row
+    still names the old place, only while it's still the one the move put there (by the size and modified time its look
+    before the rename found), and waits (409) while something else holds the old place; a row that names neither place
+    logs a warning and leaves the file where it is. A move whose save failed and whose file won't go back is recorded
+    the same way, so the record's next move brings it back first. Until then no other record is given the place it went,
+    when a place is picked or as a move lists. A picture folder's move (`relocateAssets`) records nothing to settle:
+    when saving `assetsPath` fails, the pictures go back.
   - A plate's file placed by a creation whose transaction failed is taken back under it
     (`printCreation.takeBackPlacedPlate`): outright when the transaction never reached its commit, else only once a
     locked read finds no plate naming its path and it's still the file placed, by size and modified time.
-  - Some call sites also do database work inside it, such as merge's transaction, a model's delete and the licence
-    sync. A caller queuing for it reaches the checkpoint `lock:storage`, with the key it gives (a model's delete gives
-    the model's id).
+  - Some call sites also do database work inside it, such as merge's transaction, a model's delete, a plate's removal
+    and the licence sync. A caller queuing for it reaches the checkpoint `lock:storage`, with the key it gives (a
+    model's delete and a plate's removal give the model's id).
   - The per-model locks are `withPrintLock` (repair, `importService.ts`), `perModel` (copies, `modelCopyService.ts`)
     and `withPlateRenameLock` (`printCreation.ts`). That last one is in-process and lasts beyond a transaction: a
     rename holds it from its name commit through its file moves, and a plate's removal, a reorder and an upload's

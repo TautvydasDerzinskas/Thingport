@@ -396,10 +396,18 @@ async function moveAllStored(
         for (const [oldPath, newPath] of done) unread?.(oldPath, newPath, identities.get(oldPath)!);
         throw err;
       }
-      // Put them back, so the stored path still finds them.
-      for (const [oldPath, newPath] of done.toReversed()) {
-        await fs.mkdir(path.dirname(oldPath), { recursive: true });
-        await fs.rename(newPath, oldPath);
+      // Put them back, so the stored path still finds them. One that won't go back, and those after it, are left as
+      // moves whose record names the old place: the next move of that record brings its file back first.
+      const back = done.toReversed();
+      for (const [at, [oldPath, newPath]] of back.entries()) {
+        try {
+          await fs.mkdir(path.dirname(oldPath), { recursive: true });
+          await fs.rename(newPath, oldPath);
+        } catch (stuck) {
+          console.warn(`Couldn't put ${newPath} back at ${oldPath} after a failed save:`, stuck);
+          for (const [from, to] of back.slice(at)) unread?.(from, to, identities.get(from)!);
+          throw err;
+        }
         await pruneEmptyStorageDirs(path.dirname(newPath));
       }
       throw err;

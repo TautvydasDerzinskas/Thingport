@@ -243,15 +243,28 @@ const unsettledThumbs = new Map<string, { file: string; failedAt?: number; over:
 async function settleThumb(tx: Prisma.TransactionClient, plateId: string): Promise<void> {
   const unsettled = unsettledThumbs.get(plateId);
   if (unsettled?.failedAt === undefined) return;
-  const plate = await tx.plate.findFirst({ where: { id: plateId }, select: { thumbGenerated: true } });
+  const plate = await tx.plate.findFirst({
+    where: { id: plateId },
+    select: { thumbGenerated: true, print: { select: { assetsPath: true } } },
+  });
   if (plate && !plate.thumbGenerated) {
-    let written: fsSync.Stats | null = null;
-    try {
-      written = await fs.stat(unsettled.file);
-    } catch (error) {
-      if (!isMissingError(error)) throw error;
+    const look = async (file: string) => {
+      try {
+        return await fs.stat(file);
+      } catch (error) {
+        if (!isMissingError(error)) throw error;
+        return null;
+      }
+    };
+    // Where it was written, or where a move of the model's pictures has taken it since, which keeps its modified time.
+    let file = unsettled.file;
+    let written = await look(file);
+    const home = plate.print.assetsPath;
+    if (!written && home) {
+      file = assetTarget(home, plateThumbFile(plateId));
+      written = await look(file);
     }
-    if (written?.isFile() && written.mtimeMs <= unsettled.failedAt) await fs.rm(unsettled.file, { force: true });
+    if (written?.isFile() && written.mtimeMs <= unsettled.failedAt) await fs.rm(file, { force: true });
   }
   unsettledThumbs.delete(plateId);
 }
@@ -739,14 +752,21 @@ async function adoptRenderAsThumb(
   renderPath: string,
   colorPath: string | null,
 ): Promise<"covered" | "adopted" | "redrawn" | null> {
+  // A save of the plate's first thumbnail still under way may yet take its file back: whose the file is waits for it.
+  for (let wait = 0; wait < 5; wait++) {
+    const saving = unsettledThumbs.get(plateId);
+    if (!saving || saving.failedAt !== undefined) break;
+    await saving.over;
+  }
   const plate = await prisma.plate.findUnique({
     where: { id: plateId },
     select: { printId: true, thumbGenerated: true },
   });
   if (!plate) return null;
   const home = await plateAssetHome(plateId);
-  // A rolled-back render's leftover isn't a thumbnail: the save below, under the lock, takes it back first.
-  const leftover = unsettledThumbs.get(plateId)?.failedAt !== undefined;
+  // A rolled-back render's leftover isn't a thumbnail, nor one a save still under way wrote: the save below, under the
+  // lock, takes the first back and waits for the second.
+  const leftover = unsettledThumbs.has(plateId);
   const had = !leftover && plateThumbExists(plateId, home);
   if (had && !(plate.thumbGenerated && (await writtenBefore(plateThumbPath(plateId, home), renderPath)))) return null;
   const buffer = await renderThumbShade(renderPath, RENDER_THUMB_SHADE);

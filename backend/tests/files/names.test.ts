@@ -202,6 +202,7 @@ describe("a name cut without Intl.Segmenter", () => {
     "\u0600",
     "\u06DD",
     "\u200B",
+    "\u200C",
     "\u00AD",
     "ٌ",
     "ద",
@@ -226,6 +227,11 @@ describe("a name cut without Intl.Segmenter", () => {
     for (const name of names.map((tail) => "界".repeat(75) + tail)) {
       expect(fallback(name)).toBe(normalizeFileName(name));
     }
+  });
+
+  it("keeps apart the consonants a zero-width non-joiner stands between", async () => {
+    const name = "界".repeat(73) + "aa.gcode\u0915\u094D\u200C\u0937x.3mf";
+    expect((await withoutSegmenter())(name)).toBe(normalizeFileName(name));
   });
 
   it("keeps leading Hangul consonants together, which NFC leaves apart", async () => {

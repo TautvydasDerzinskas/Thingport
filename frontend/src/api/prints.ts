@@ -1240,7 +1240,10 @@ export const printsApi = {
       headers: authHeaders(),
     });
     if (res.status === 401) throw new UnauthorizedError();
-    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to remove preview image"));
+    if (!res.ok) {
+      const { message, code } = await readCodedError(res, "Failed to remove preview image");
+      throw new PrintApiError(message, res.status, code);
+    }
     return res.json();
   },
 

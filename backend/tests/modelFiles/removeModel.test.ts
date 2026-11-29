@@ -10,6 +10,7 @@ import { deleteAllPrintsForUser } from "../../src/services/adminService";
 import { discardPrintOrThrow } from "../../src/services/printCreation";
 import { deletePrint } from "../../src/services/printEditService";
 import { deleteUser } from "../../src/services/userAdminService";
+import { withStorageLock } from "../../src/utils/storageLock";
 import { checkLibraryInvariants, faults, pauseAt, useStorageKit, type KitModel, type KitUser } from "../harness";
 
 // The one delete (src/modelFiles/removeModel.ts): every way a model goes leaves nothing of it, a tool's file stays, a
@@ -153,16 +154,35 @@ describe("removing a model", () => {
     fs.rmSync(stuck);
   });
 
+  it("removes its files before a move queued behind it starts", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner);
+    const file = at(model.plates[0].storagePath);
+    const unlink = pauseAt("remove:delete.unlink", 1, { path: file });
+    const removing = kit.start(() => removeModel(model.print.id));
+    await unlink.reachedBy(removing);
+    // Queued now, as a move holding a row read before would be: it runs once the files are gone, not between.
+    const next = withStorageLock(async () => fs.existsSync(file));
+    unlink.release();
+
+    expect(await removing).toMatchObject({ userId: owner.id });
+    expect(await next).toBe(false);
+    await expectGone(model);
+  });
+
   it("goes on with an admin's delete when models went meanwhile", async () => {
     const owner = await kit.user();
     const models = [await kit.model(owner), await kit.model(owner)];
     const gate = pauseAt("fileState:delete.look");
     const all = kit.start(() => deleteAllPrintsForUser(owner.id));
     await gate.reachedBy(all);
-    // Both go another way: queued behind the delete looking at the first, they're done before it reaches the second.
-    const others = models.map((model) => removeModel(model.print.id).catch(() => undefined));
+    // Queued behind the delete looking at the first: that one is gone by its turn, and the other goes this way before
+    // the admin's delete reaches it.
+    const others = models.map((model) => removeModel(model.print.id));
     gate.release();
-    await Promise.all(others);
+    const results = await Promise.all(others);
+    expect(results.filter((result) => result === null)).toHaveLength(1);
+    expect(results.filter((result) => result !== null)).toEqual([expect.objectContaining({ userId: owner.id })]);
 
     expect(await all).toBe(2);
     expect(await prisma.print.count({ where: { userId: owner.id } })).toBe(0);

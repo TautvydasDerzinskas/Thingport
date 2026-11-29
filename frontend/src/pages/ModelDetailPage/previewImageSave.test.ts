@@ -208,6 +208,28 @@ describe("savePreviewUploads", () => {
     expect(resentIds).toBeUndefined();
   });
 
+  it("locks only the pictures an older server was sent when a later batch's answer is lost", async () => {
+    const items = Array.from({ length: 41 }, (_, at) => pendingImage(`p${at}`));
+    const { api, save, progress } = previewSaveFixture(...items);
+    api.getPreviewUploadResults.mockResolvedValue(null);
+    api.get.mockResolvedValue(printWithImages());
+    // The first batch is stored, the second's answer is lost, and the third is never sent.
+    api.addPreviewImages.mockImplementationOnce(async (_printId, _files, _ids, onBatchStored) => {
+      onBatchStored?.(20);
+      throw new Error("Response lost");
+    });
+
+    await save();
+    expect(progress().items.map((image) => image.kind)).toEqual([...Array<string>(40).fill("unconfirmed"), "new"]);
+
+    // The next Update sends the one it never sent, and not the others again.
+    api.addPreviewImages.mockResolvedValueOnce({ print: printWithImages() });
+    await save();
+    const [, resentFiles, resentIds] = api.addPreviewImages.mock.calls[1];
+    expect(resentFiles.map((file) => file.name)).toEqual(["p40.png"]);
+    expect(resentIds).toBeUndefined();
+  });
+
   it("keeps the key of a picture whose earlier try is still unknown when a later batch is refused", async () => {
     const earlier = { ...pendingImage("p20"), pendingUploadId: "earlier-key" };
     const items = [...Array.from({ length: 20 }, (_, at) => pendingImage(`p${at}`)), earlier];
@@ -388,6 +410,8 @@ describe("savePreviewRemovals", () => {
       deletePreviewImage: vi
         .fn<PreviewRemovalApi["deletePreviewImage"]>()
         .mockRejectedValueOnce(new Error("response lost"))
+        // Sent again, the server has no such picture: the first one went.
+        .mockRejectedValueOnce(new PrintApiError("Preview image not found", 404, null))
         .mockResolvedValueOnce({
           print: printWithImages(),
         }),
@@ -403,13 +427,14 @@ describe("savePreviewRemovals", () => {
 
     expect(api.deletePreviewImage.mock.calls).toEqual([
       ["model", "first"],
+      ["model", "first"],
       ["model", "second"],
     ]);
     expect(progress).toHaveBeenNthCalledWith(1, printWithImages(second), new Set(["second"]));
     expect(progress).toHaveBeenLastCalledWith(result, new Set());
   });
 
-  it("keeps a removal pending if the refreshed gallery still contains it", async () => {
+  it("keeps a removal pending when sending it again fails too", async () => {
     const initial = printWithImages(storedImage("first", 0));
     const api = {
       get: vi.fn<PreviewRemovalApi["get"]>().mockResolvedValue(initial),
@@ -421,6 +446,25 @@ describe("savePreviewRemovals", () => {
 
     await expect(savePreviewRemovals(initial, new Set(["first"]), api, progress)).rejects.toThrow("delete failed");
 
+    expect(api.deletePreviewImage).toHaveBeenCalledTimes(2);
     expect(progress).toHaveBeenLastCalledWith(initial, new Set(["first"]));
+  });
+
+  it("sends a removal the gallery leaves out, as it does a picture whose file can't be read", async () => {
+    const shown = printWithImages(storedImage("other", 0));
+    const api = {
+      get: vi.fn<PreviewRemovalApi["get"]>().mockResolvedValue(shown),
+      deletePreviewImage: vi
+        .fn<PreviewRemovalApi["deletePreviewImage"]>()
+        .mockRejectedValue(new PrintApiError("Disk unavailable", 500, null)),
+    };
+    const progress = vi.fn<Parameters<typeof savePreviewRemovals>[3]>();
+
+    await expect(savePreviewRemovals(shown, new Set(["unreadable"]), api, progress)).rejects.toThrow(
+      "Disk unavailable",
+    );
+
+    expect(api.deletePreviewImage).toHaveBeenCalledWith("model", "unreadable");
+    expect(progress).toHaveBeenLastCalledWith(shown, new Set(["unreadable"]));
   });
 });

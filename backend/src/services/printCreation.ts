@@ -36,6 +36,7 @@ import {
   renderPlateStoragePath,
   saveThumbFromFile,
   settleMove,
+  settleMoveLocked,
 } from "./printService";
 import { generateModelPreviewGlb, canRenderModelImage } from "./modelPreviewCache";
 import { generateCardRender } from "./previewImageService";
@@ -754,25 +755,31 @@ async function removePlateUnlocked(print: Pick<Print, "id" | "assetsPath">, plat
   if (!(await prisma.plate.count({ where: { id: plateId, printId: print.id } }))) {
     throw new HttpError(404, "Plate not found");
   }
-  // Its file may be where an earlier move left it, unrecorded: put right first, or the row stays to try again.
-  await settleMove(`plate:${plateId}`);
-  // The removal and the renumbering commit together, so a failure leaves the plates as they were.
-  const target = await prisma.$transaction(async (tx) => {
-    await lockPlateList(tx, print.id);
-    const plates = await tx.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
-    const found = plates.find((p) => p.id === plateId);
-    if (!found) throw new HttpError(404, "Plate not found");
-    if (plates.length <= 1) {
-      throw new HttpError(409, "Cannot remove the only plate of a print; delete the print instead.");
-    }
-    await tx.plate.delete({ where: { id: found.id } });
-    await renumberPlates(
-      tx,
-      plates.filter((p) => p.id !== found.id).map((p) => p.id),
-    );
+  // Under the storage lock from the settling to the file's removal: a move of the model's files under way finishes
+  // first, and one queued behind holding the row read before finds the file gone, rather than move it away from the
+  // removal and back once its own save fails.
+  const target = await withStorageLock(async () => {
+    // Its file may be where an earlier move left it, unrecorded: put right first, or the row stays to try again.
+    await settleMoveLocked(`plate:${plateId}`);
+    // The removal and the renumbering commit together, so a failure leaves the plates as they were.
+    const found = await prisma.$transaction(async (tx) => {
+      await lockPlateList(tx, print.id);
+      const plates = await tx.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
+      const row = plates.find((p) => p.id === plateId);
+      if (!row) throw new HttpError(404, "Plate not found");
+      if (plates.length <= 1) {
+        throw new HttpError(409, "Cannot remove the only plate of a print; delete the print instead.");
+      }
+      await tx.plate.delete({ where: { id: row.id } });
+      await renumberPlates(
+        tx,
+        plates.filter((p) => p.id !== row.id).map((p) => p.id),
+      );
+      return row;
+    });
+    await deletePlateFiles(found);
     return found;
-  });
-  await deletePlateFiles(target);
+  }, print.id);
   await removePlatePictures(target.id, print.assetsPath);
   if (target.position === 0) await refreshAutoPreparedMetadata(print.id);
 }

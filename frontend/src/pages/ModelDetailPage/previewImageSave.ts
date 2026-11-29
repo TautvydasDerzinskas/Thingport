@@ -1,5 +1,5 @@
 import { UnauthorizedError } from "../../api/client";
-import { PrintApiError, type PreviewImage, type Print, type printsApi } from "../../api/prints";
+import { PICTURE_UPLOAD_BATCH, PrintApiError, type PreviewImage, type Print, type printsApi } from "../../api/prints";
 import { newLocalId } from "../../utils/localId";
 
 export type ImageItem =
@@ -171,10 +171,11 @@ export async function savePreviewUploads(
       report(beforeUpload);
       throw error;
     }
-    // The refused batch and any after it stored nothing: a key this save gave them goes before the lookup, which may
-    // fail, so they can be removed and go as new next time. A key that was pending before this save stays, as its first
-    // try is still unknown.
-    const unsent = new Set(refused ? submitted.slice(storedFiles).map((image) => image.localId) : []);
+    // A refused batch and any after it stored nothing; after a batch whose answer is unknown, those after it were never
+    // sent. A key this save gave them goes before the lookup, which may fail, so they can be removed and go as new next
+    // time. A key that was pending before this save stays, as its first try is still unknown.
+    const sentThrough = refused ? storedFiles : Math.min(storedFiles + PICTURE_UPLOAD_BATCH, submitted.length);
+    const unsent = new Set(submitted.slice(sentThrough).map((image) => image.localId));
     const pendingBefore = new Set(beforeUpload.items.filter(isPendingPreviewImage).map((image) => image.localId));
     report({
       ...latest,
@@ -213,17 +214,30 @@ export async function savePreviewRemovals(
 ): Promise<Print> {
   let latest = print;
   const remaining = new Set(removedImageIds);
+  // Sent for each, shown or not: the gallery leaves out a picture whose file can't be read, row and all. Done once it
+  // goes, or once the server has no such picture: a 404 while the model is still there to read.
+  const remove = async (id: string) => {
+    try {
+      latest = (await api.deletePreviewImage(print.id, id)).print;
+    } catch (error) {
+      if (!(error instanceof PrintApiError && error.status === 404)) throw error;
+      latest = await api.get(print.id);
+    }
+  };
   for (const id of removedImageIds) {
-    if (latest.preview_images.some((image) => image.id === id)) {
+    try {
+      await remove(id);
+    } catch (error) {
+      if (error instanceof UnauthorizedError) throw error;
+      // Its answer may have been lost after it went: sent again, the server says which.
       try {
-        latest = (await api.deletePreviewImage(print.id, id)).print;
-      } catch (error) {
-        if (error instanceof UnauthorizedError) throw error;
-        latest = await api.get(print.id);
-        if (latest.preview_images.some((image) => image.id === id)) {
+        await remove(id);
+      } catch (again) {
+        if (!(again instanceof UnauthorizedError)) {
+          latest = await api.get(print.id).catch(() => latest);
           onProgress(latest, new Set(remaining));
-          throw error;
         }
+        throw again;
       }
     }
     remaining.delete(id);

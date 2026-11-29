@@ -77,13 +77,6 @@ async function removeRows(printId: string) {
 /** Removes the model and everything of it, or nothing when a look at one of its files fails first. Null when it was
  *  gone already. A file that can't be removed once the rows are gone is logged and left. */
 export async function removeModel(printId: string): Promise<RemovedModel | null> {
-  // Under the storage lock until the rows are gone: a move under way finishes first, so one whose outcome went unread
-  // is settled before the rows are read, and none starts on these files meanwhile.
-  const gone = await withStorageLock(() => removeRows(printId), printId);
-  if (!gone) return null;
-
-  const home = gone.assetsPath;
-  const owners = [...gone.plates, ...gone.previewImages, ...gone.descriptionImages].map((row) => row.id);
   const folders = new Set<string>();
   const attempt = async (what: string, step: () => Promise<unknown>) => {
     try {
@@ -92,10 +85,21 @@ export async function removeModel(printId: string): Promise<RemovedModel | null>
       log.warn(`couldn't remove ${what} of a deleted model`, { print: printId, error });
     }
   };
-  for (const abs of filesOf(gone)) {
-    await attempt("a file", () => removeFile(abs, "delete.unlink"));
-    folders.add(path.dirname(abs));
-  }
+  // Under the storage lock until the rows and their files are gone: a move under way finishes first, so one whose
+  // outcome went unread is settled before the rows are read, and a move queued behind holding a row read before finds
+  // its file gone, rather than move it away from the removal and back once its own save fails.
+  const gone = await withStorageLock(async () => {
+    const rows = await removeRows(printId);
+    for (const abs of rows ? filesOf(rows) : []) {
+      await attempt("a file", () => removeFile(abs, "delete.unlink"));
+      folders.add(path.dirname(abs));
+    }
+    return rows;
+  }, printId);
+  if (!gone) return null;
+
+  const home = gone.assetsPath;
+  const owners = [...gone.plates, ...gone.previewImages, ...gone.descriptionImages].map((row) => row.id);
   for (const plate of gone.plates) {
     await attempt("a plate's adapted copies", () => deleteAdapted3mfs(plate.id));
     await attempt("a plate's pictures", () => removePlatePictures(plate.id, home));
