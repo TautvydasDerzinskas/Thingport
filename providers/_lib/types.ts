@@ -113,6 +113,9 @@ export type ProviderManifest = {
     /** The kinds of 3MF its models come as, which Grab's Download adapted offers copies of for other slicers and
      *  printers: "bambu" Bambu Studio projects, "prusa" PrusaSlicer projects, "plain" plain 3MFs with colours. */
     adapted3mfs?: readonly ("bambu" | "prusa" | "plain")[];
+    /** Models can be published to it from Thingport, under these rules, which the publish wizard checks before
+     *  anything is sent (docs/PROVIDER_DEVELOPMENT.md, Publishing). */
+    publish?: PublishRules;
   };
   /** The slicers whose users the sync dialog shows this site to first: its printer maker's own, by the ids in the
    *  app's slicer setting (frontend/src/constants/settingsOptions.ts). */
@@ -139,6 +142,23 @@ export type ProviderManifest = {
      *  content script's matches don't count as. Optional sites' come with their granted access. */
     cookies?: true;
   };
+};
+
+/** What a site asks of a model published to it. */
+export type PublishRules = {
+  /** Characters a model's title may have, and a print profile's. */
+  titleMax: number;
+  profileTitleMax: number;
+  /** Pictures of the model it needs at least and takes at most, and of each print profile at least (a photo of it
+   *  printed, on a site that asks). */
+  minPictures: number;
+  maxPictures: number;
+  profilePictures: number;
+  /** Whose the model is: "original" its publisher's own, "remix" changed from another, which it then names. */
+  sources: readonly ("original" | "remix")[];
+  /** How it's sent: "draft" left on the site to finish there, "private" seen only by its publisher, "public" for
+   *  everyone, which the site reviews first. */
+  visibilities: readonly ("draft" | "private" | "public")[];
 };
 
 /** One field of a credential's connect form, by the name the API takes it under. */

@@ -1,0 +1,372 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import request from "supertest";
+import JSZip from "jszip";
+import sharp from "sharp";
+import { createApp } from "../src/app";
+import { prisma } from "../src/db";
+import { reviewTiming } from "../src/providers/makerworld/publish";
+import { kickPublishRunner, publishTiming, resumePublishJobs } from "../src/services/publish";
+
+// Publishing to MakerWorld against its recorded answers (what its upload pages call on api.bambulab.com). The real
+// site is never called: docs/PROVIDER_DEVELOPMENT.md's live check proves the calls.
+
+const app = createApp();
+const stamp = Date.now();
+const originalFetch = global.fetch;
+const timing = { ...publishTiming, retryMs: [...publishTiming.retryMs] };
+const review = { ...reviewTiming };
+
+let token = "";
+const auth = () => ({ Authorization: `Bearer ${token}` });
+
+/** Every call sent to the site, by method and path, with the body it carried. */
+const sent: { method: string; path: string; body: Record<string, unknown> | null }[] = [];
+const submitted = new Set<number>();
+/** Where each submitted draft's review stands: approved with a design, rejected, or still going. */
+let verdict: (draftId: number) => { status: "approved"; designId: number } | { status: "rejected" | "reviewing" };
+let messages: unknown[] = [];
+let failNext = 0;
+let draftNumber = 100;
+
+function mockSite() {
+  global.fetch = vi.fn<typeof fetch>(async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (url.hostname === "bucket.s3.amazonaws.com") {
+      sent.push({ method, path: url.pathname, body: null });
+      return new Response("", { status: 200 });
+    }
+    if (url.hostname !== "api.bambulab.com") return new Response("not here", { status: 404 });
+    const path = url.pathname.replace(/^\/v1/, "");
+    const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null;
+    sent.push({ method, path, body });
+    const json = (data: unknown, status = 200) =>
+      new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+    if (failNext > 0) {
+      failNext--;
+      return json({ message: "busy" }, 503);
+    }
+    if (path === "/design-user-service/my/upload") {
+      const names = (body?.fileNames as string[]) ?? [];
+      return json({
+        cdnPrefix: "https://public-cdn.bblmw.com",
+        urls: names.map((name) => `https://bucket.s3.amazonaws.com/makerworld/model/${name}?X-Amz-Signature=x`),
+      });
+    }
+    if (path === "/iot-service/api/slicer/device/compatibility") {
+      return json({
+        compatibility: { dev_model_name: "C12", dev_product_name: "P1S", nozzle_diameter: 0.4 },
+        other_compatibility: [{ dev_model_name: "BL-P001", dev_product_name: "X1 Carbon", nozzle_diameter: 0.4 }],
+      });
+    }
+    if (path === "/design-service/my/draft" && method === "POST") return json({ id: ++draftNumber });
+    if (/^\/design-service\/my\/draft\/\d+$/.test(path) && method === "PUT") return json({});
+    const submit = /^\/design-service\/my\/draft\/(\d+)\/submit$/.exec(path);
+    if (submit) {
+      submitted.add(Number(submit[1]));
+      return json({});
+    }
+    if (path === "/design-service/my/drafts") {
+      const status = url.searchParams.get("status");
+      const hits = [...submitted]
+        .map((id) => ({ id, ...verdict(id) }))
+        .filter((hit) => hit.status === status)
+        .map((hit) => ({ id: hit.id, designId: "designId" in hit ? hit.designId : 0 }));
+      return json({ hits });
+    }
+    const design = /^\/design-service\/design\/(\d+)$/.exec(path);
+    if (design) return json({ id: Number(design[1]), modelId: `US${design[1]}` });
+    if (path === "/user-service/my/messages") return json({ hits: messages });
+    return json({ message: "unknown" }, 404);
+  }) as unknown as typeof fetch;
+}
+
+/** A Bambu Studio project for a P1S with one plate and its picture, as a print profile's 3MF is. */
+async function profile3mf(): Promise<Buffer> {
+  const zip = new JSZip();
+  zip.file(
+    "3D/3dmodel.model",
+    `<?xml version="1.0"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">
+ <metadata name="Application">BambuStudio-02.07.01.57</metadata>
+ <resources>
+  <object id="2" type="model"><components><component p:path="/3D/Objects/object_1.model" objectid="1"/></components></object>
+ </resources>
+ <build><item objectid="2" transform="1 0 0 0 1 0 0 0 1 128 128 0" printable="1"/></build>
+</model>`,
+  );
+  zip.file(
+    "3D/Objects/object_1.model",
+    `<?xml version="1.0"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+ <resources>
+  <object id="1" type="model"><mesh>
+   <vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/><vertex x="0" y="0" z="10"/></vertices>
+   <triangles><triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/><triangle v1="0" v2="3" v3="2"/><triangle v1="1" v2="2" v3="3"/></triangles>
+  </mesh></object>
+ </resources>
+ <build/>
+</model>`,
+  );
+  zip.file(
+    "Metadata/project_settings.config",
+    JSON.stringify({
+      printer_settings_id: "Bambu Lab P1S 0.4 nozzle",
+      printer_model: "Bambu Lab P1S",
+      printer_variant: "0.4",
+      nozzle_diameter: ["0.4"],
+      layer_height: "0.2",
+      wall_loops: "2",
+      sparse_infill_density: "15%",
+      filament_colour: ["#FF0000"],
+    }),
+  );
+  zip.file(
+    "Metadata/plate_1.png",
+    await sharp({ create: { width: 4, height: 4, channels: 3, background: "#123456" } })
+      .png()
+      .toBuffer(),
+  );
+  return zip.generateAsync({ type: "nodebuffer" });
+}
+
+/** The user's model with two print profiles and three pictures of its own. */
+async function model(): Promise<{ id: string; plates: string[]; pictures: string[] }> {
+  const res = await request(app)
+    .post("/api/upload")
+    .set(auth())
+    .field("mode", "multiplate")
+    .attach("files", await profile3mf(), `coin-${stamp}-a.3mf`)
+    .attach("files", await profile3mf(), `coin-${stamp}-b.3mf`);
+  expect(res.status).toBe(200);
+  const printId: string = res.body.prints[0].id;
+  let upload = request(app).post(`/api/print/${printId}/preview-images`).set(auth());
+  for (const colour of ["#cc3366", "#33cc66", "#3366cc"]) {
+    const picture = await sharp({ create: { width: 8, height: 6, channels: 3, background: colour } })
+      .png()
+      .toBuffer();
+    upload = upload.attach("files", picture, `photo-${colour.slice(1)}.png`);
+  }
+  expect((await upload).status).toBe(200);
+  await prisma.print.update({ where: { id: printId }, data: { title: "Shopping cart coin", notes: "A **coin**." } });
+  const plates = await prisma.plate.findMany({ where: { printId }, orderBy: { position: "asc" } });
+  const pictures = await prisma.previewImage.findMany({
+    where: { printId, generated: false },
+    orderBy: { position: "asc" },
+  });
+  return { id: printId, plates: plates.map((p) => p.id), pictures: pictures.map((p) => p.id) };
+}
+
+const form = (printId: string) => request(app).get(`/api/print/${printId}/publish/makerworld`).set(auth());
+
+async function answers(printId: string, changes: Record<string, unknown> = {}) {
+  const prepared = (await form(printId)).body;
+  return { ...prepared.input, category_id: "903", license: "CC-BY-SA-4.0", ...changes };
+}
+
+const start = (printId: string, body: unknown) =>
+  request(app).post(`/api/print/${printId}/publish/makerworld`).set(auth()).send(body);
+
+async function finish(jobId: string) {
+  await kickPublishRunner();
+  return (await request(app).get(`/api/publish-jobs/${jobId}`).set(auth())).body;
+}
+
+const calls = (method: string, path: RegExp) => sent.filter((c) => c.method === method && path.test(c.path));
+
+describe("publishing a model to MakerWorld", () => {
+  beforeAll(async () => {
+    const res = await request(app)
+      .post("/api/register")
+      .send({ displayName: "Publisher", email: `publish-${stamp}@example.com`, password: "password123" });
+    token = res.body.token;
+    // Quick, for the tests: the waits on a review and before a retry.
+    Object.assign(publishTiming, { recheckMs: 0, retryMs: [0, 0, 0], tickMs: 60_000 });
+    Object.assign(reviewTiming, { waitMs: 0, pollMs: 1 });
+  });
+
+  beforeEach(async () => {
+    sent.length = 0;
+    submitted.clear();
+    messages = [];
+    failNext = 0;
+    verdict = (id) => ({ status: "approved", designId: id * 10 });
+    mockSite();
+    // Each test's runs alone: one left open by another would be run, and counted, with them.
+    await prisma.publishJob.updateMany({
+      where: { status: { in: ["queued", "running", "reviewing"] } },
+      data: { status: "cancelled" },
+    });
+    await request(app).patch("/api/settings/makerworld").set(auth()).send({ cookie: "token=test-bearer" });
+  });
+
+  afterAll(() => {
+    global.fetch = originalFetch;
+    Object.assign(publishTiming, timing);
+    Object.assign(reviewTiming, review);
+  });
+
+  it("starts the wizard from the model: its details, its pictures, and its 3MFs as print profiles", async () => {
+    const own = await model();
+    const res = await form(own.id);
+    expect(res.status).toBe(200);
+    expect(res.body.problems).toEqual([]);
+    expect(res.body.input).toMatchObject({
+      title: "Shopping cart coin",
+      description: "A **coin**.",
+      source: "original",
+      original_url: null,
+      visibility: "draft",
+      pictures: own.pictures,
+    });
+    expect(res.body.input.profiles.map((p: { plate_id: string }) => p.plate_id)).toEqual(own.plates);
+    expect(res.body.options.licenses).toContain("CC-BY-SA-4.0");
+    expect(res.body.options.categories).toContainEqual({ id: "903", name: "Test Models", parent_id: "900" });
+
+    await prisma.providerConnection.deleteMany({ where: { user: { email: `publish-${stamp}@example.com` } } });
+    expect((await form(own.id)).body.problems).toEqual(["not-signed-in"]);
+  });
+
+  it("turns away answers past the site's rules before anything is sent", async () => {
+    const own = await model();
+    const cases: [Record<string, unknown>, string][] = [
+      [{ title: "x".repeat(51) }, "TITLE_LONG"],
+      [{ pictures: own.pictures.slice(0, 2) }, "PICTURE_COUNT"],
+      [{ category_id: "999999" }, "CATEGORY"],
+      [{ license: "all-rights-reserved" }, "LICENSE"],
+      [{ source: "remix", original_url: "not a link" }, "ORIGINAL_URL"],
+    ];
+    for (const [change, code] of cases) {
+      const res = await start(own.id, await answers(own.id, change));
+      expect([res.status, res.body.code]).toEqual([400, code]);
+    }
+    expect(sent.filter((c) => c.method !== "GET")).toEqual([]);
+  });
+
+  it("leaves a draft with the first profile on MakerWorld, and adds no link for it", async () => {
+    const own = await model();
+    const res = await start(own.id, await answers(own.id));
+    expect(res.status).toBe(202);
+    const job = await finish(res.body.id);
+
+    expect(job).toMatchObject({ status: "done", url: expect.stringMatching(/\/my\/models\/drafts\/\d+\/edit$/) });
+    const [draft] = calls("POST", /^\/design-service\/my\/draft$/);
+    expect(draft.body).toMatchObject({
+      title: "Shopping cart coin",
+      summary: "<p>A <strong>coin</strong>.</p>",
+      categoryId: 903,
+      license: "BY-SA",
+      modelSource: "original",
+      mode: "uploadFile",
+      printer: { model: "Bambu Lab P1S", variant: 0.4, settingsId: "Bambu Lab P1S 0.4 nozzle" },
+      projectSettings: { layerHeight: "0.2", wallLoops: "2", sparseInfillDensity: "15%" },
+    });
+    expect((draft.body!.realPictures as unknown[]).length).toBe(3);
+    expect(calls("POST", /submit$/)).toEqual([]);
+    expect(await prisma.printSiteLink.count({ where: { printId: own.id } })).toBe(0);
+  });
+
+  it("publishes privately: submits, waits on the review, adds the next profile and keeps the page as a link", async () => {
+    const own = await model();
+    const res = await start(own.id, await answers(own.id, { visibility: "private" }));
+    const job = await finish(res.body.id);
+
+    expect(job.status).toBe("done");
+    const [design, profile] = calls("POST", /^\/design-service\/my\/draft$/);
+    expect(design.body).toMatchObject({ designSetting: { submitAsPrivate: true } });
+    const designId = Number(job.url.match(/\/models\/(\d+)/)[1]);
+    expect(profile.body).toMatchObject({ mode: "addProfile", parentId: designId, modelId: `US${designId}` });
+    expect(calls("POST", /submit$/)).toHaveLength(2);
+    const links = await prisma.printSiteLink.findMany({ where: { printId: own.id } });
+    expect(links.map((l) => [l.provider, l.externalId, l.addedBy])).toEqual([
+      ["makerworld", String(designId), "publish"],
+    ]);
+    // The finished run hands the model's links back, for its page to show the new one.
+    expect(job.site_links.map((l: { url: string }) => l.url)).toEqual([job.url]);
+  });
+
+  it("says why MakerWorld turned it down", async () => {
+    const own = await model();
+    verdict = () => ({ status: "rejected" });
+    messages = [
+      {
+        draftSliceFailed: {
+          draftInfo: { id: draftNumber + 1, resultDesc: "G-code conflicts detected", resultPlate: "1" },
+        },
+      },
+    ];
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "public" }))).body.id);
+    expect(job).toMatchObject({
+      status: "failed",
+      error: { code: "rejected", message: "Plate 1: G-code conflicts detected" },
+    });
+  });
+
+  it("waits on a long review without holding up others, and goes on after a restart sending nothing twice", async () => {
+    const own = await model();
+    verdict = () => ({ status: "reviewing" });
+    const id = (await start(own.id, await answers(own.id, { visibility: "public" }))).body.id;
+    expect(await finish(id)).toMatchObject({ status: "reviewing" });
+    const uploads = calls("POST", /my\/upload$/).length;
+
+    verdict = (draft) => ({ status: "approved", designId: draft * 10 });
+    // As a restart finds it.
+    await prisma.publishJob.update({ where: { id }, data: { status: "running" } });
+    await resumePublishJobs();
+    expect(await finish(id)).toMatchObject({ status: "done" });
+    expect(calls("POST", /my\/upload$/).length).toBe(uploads);
+    expect(calls("POST", /submit$/)).toHaveLength(2);
+    expect(calls("POST", /^\/design-service\/my\/draft$/)).toHaveLength(2);
+  });
+
+  it("tries again while MakerWorld is out of reach", async () => {
+    const own = await model();
+    failNext = 1;
+    const id = (await start(own.id, await answers(own.id))).body.id;
+    // The first try failed and was put back; the next one goes through.
+    await kickPublishRunner();
+    expect(await finish(id)).toMatchObject({ status: "done" });
+  });
+
+  it("publishes a model from another site as a remix of it, under its own licence, and only where that allows one", async () => {
+    const own = await model();
+    await prisma.print.update({
+      where: { id: own.id },
+      data: {
+        sourceProvider: "printables",
+        sourceExternalId: `${stamp}`,
+        license: { id: "CC-BY-SA-4.0", source: "provider", provider: "printables", v: 1 },
+      },
+    });
+    const prepared = (await form(own.id)).body;
+    expect(prepared).toMatchObject({ locked_license: "CC-BY-SA-4.0", problems: [] });
+    expect(prepared.input).toMatchObject({ source: "remix", license: "CC-BY-SA-4.0" });
+    expect(prepared.input.original_url).toContain(`printables.com/model/${stamp}`);
+    expect((await start(own.id, await answers(own.id, { license: "CC-BY-4.0" }))).body.code).toBe("LICENSE_LOCKED");
+    expect((await start(own.id, await answers(own.id, { source: "original" }))).body.code).toBe("SOURCE");
+
+    const job = await finish((await start(own.id, await answers(own.id))).body.id);
+    expect(job.status).toBe("done");
+    expect(calls("POST", /^\/design-service\/my\/draft$/)[0].body).toMatchObject({
+      modelSource: "remix",
+      original: [{ link: prepared.input.original_url }],
+    });
+
+    await prisma.print.update({
+      where: { id: own.id },
+      data: { license: { id: "CC-BY-ND-4.0", source: "provider", provider: "printables", v: 1 } },
+    });
+    expect((await form(own.id)).body.problems).toEqual(["license-forbids"]);
+  });
+
+  it("runs one at a time per model, and stops a run when it's cancelled", async () => {
+    const own = await model();
+    verdict = () => ({ status: "reviewing" });
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    expect((await start(own.id, await answers(own.id))).body.code).toBe("PUBLISH_RUNNING");
+    await finish(id);
+    const cancelled = await request(app).post(`/api/publish-jobs/${id}/cancel`).set(auth());
+    expect(cancelled.body.status).toBe("cancelled");
+    expect((await start(own.id, await answers(own.id))).status).toBe(202);
+  });
+});

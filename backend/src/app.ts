@@ -44,6 +44,7 @@ import dashboardRoutes from "./routes/dashboard";
 import widgetRoutes from "./routes/widgets";
 import toolRoutes from "./routes/tools";
 import studioRoutes from "./routes/studio";
+import publishRoutes from "./routes/publish";
 import { toolLocks } from "./routes/toolLocks";
 import migrateExportRoutes from "./routes/migrateExport";
 import activityRoutes from "./routes/activity";
@@ -107,6 +108,7 @@ export function createApp(): Express {
   app.use("/api", grabRoutes);
   app.use("/api", settingsRoutes);
   app.use("/api", printsRoutes);
+  app.use("/api", publishRoutes);
   app.use("/api", modelRepairRoutes);
   app.use("/api", aiCategorizationRoutes);
   app.use("/api", aiDescriptionRoutes);
