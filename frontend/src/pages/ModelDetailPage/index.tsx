@@ -126,7 +126,7 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
   // after another has opened: it's dropped rather than shown as this one.
   // Read past the links removed here, whichever answer it is: one built before a removal went through can't bring
   // the link back.
-  const { remember: rememberRemovedLink, withoutRemoved } = useRemovedSiteLinks();
+  const { remove: removeSiteLink, withoutRemoved } = useRemovedSiteLinks(setPrint);
   const updatePrint = useCallback(
     (updated: Print) => setPrint((prev) => (prev && prev.id !== updated.id ? prev : withoutRemoved(updated))),
     [withoutRemoved],
@@ -499,7 +499,7 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
               print={print}
               canEdit={!print.owner && !print.tool_id}
               onUpdated={updatePrint}
-              onLinkRemoved={rememberRemovedLink}
+              onLinkRemoved={removeSiteLink}
               onUnauthorized={onUnauthorized}
             />
 

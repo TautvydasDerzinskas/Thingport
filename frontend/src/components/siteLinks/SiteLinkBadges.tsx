@@ -70,7 +70,8 @@ type Props = {
   canEdit: boolean;
   /** Takes the model as an answer gives it: the page reads it past the links removed here (useRemovedSiteLinks). */
   onUpdated: (print: Print) => void;
-  /** A link removed, before its answer reaches onUpdated. */
+  /** A link's removal went through: the page drops it from the model it shows, rather than take the removal's answer,
+   *  which can be older than an addition's. */
   onLinkRemoved: (linkId: string) => void;
   onUnauthorized?: () => void;
   sx?: SxProps<Theme>;
@@ -81,7 +82,7 @@ type Props = {
  *  collection's sources do, which opens them all in a popup. A badge's right-click menu, or a tap's on a touch screen,
  *  opens, copies and removes its link. */
 export default function SiteLinkBadges({ print, canEdit, onUpdated, onLinkRemoved, onUnauthorized, sx }: Props) {
-  const { t } = useTranslation(["models", "common"]);
+  const { t, i18n } = useTranslation(["models", "common"]);
   const theme = useTheme();
   const confirm = useConfirm();
   const showToast = useToast();
@@ -94,11 +95,12 @@ export default function SiteLinkBadges({ print, canEdit, onUpdated, onLinkRemove
     print.source_provider,
     links.map((link) => link.provider),
   );
-  // Gone with the ring once a removal leaves three icons or fewer.
-  const listOpen = merged && Boolean(listAnchor);
+  // Gone with the ring once a removal leaves three icons or fewer, and not back unasked when an addition brings it.
+  if (listAnchor && !merged) setListAnchor(null);
+  const listOpen = Boolean(listAnchor);
   const label = siteLabel;
   const date = (iso: string) =>
-    new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    new Date(iso).toLocaleDateString(i18n.language, { year: "numeric", month: "short", day: "numeric" });
 
   const openMenu = (link: MenuTarget["link"]) => (event: MouseEvent<HTMLElement>) => {
     event.preventDefault();
@@ -145,12 +147,11 @@ export default function SiteLinkBadges({ print, canEdit, onUpdated, onLinkRemove
     if (!ok) return;
     setLeaving(link.id);
     try {
-      const [updated] = await Promise.all([
+      await Promise.all([
         printsApi.removeSiteLink(print.id, link.id),
         new Promise((resolve) => setTimeout(resolve, reducedMotion() ? 0 : LEAVE_MS)),
       ]);
       onLinkRemoved(link.id);
-      onUpdated(updated);
       showToast({ message: t("models:siteLinks.removed", { provider }) });
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();

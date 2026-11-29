@@ -32,10 +32,12 @@ const circle = (size: number) =>
     boxShadow: 2,
   }) as const;
 
+const NO_LINKS: string[] = [];
+
 /** Where a model is, on its card: its source's badge alone, as before it had links; with them, up to three icons
  *  overlapping, the source's in front, or past that one ring of the sites' colours with how many. A click on the ring
  *  or a link's icon opens the model, as the card does. */
-export default function CardSiteBadges({ provider, links = [], size = 28, interactive = true, sx }: Props) {
+export default function CardSiteBadges({ provider, links = NO_LINKS, size = 28, interactive = true, sx }: Props) {
   const { t, i18n } = useTranslation("models");
   const theme = useTheme();
   const outer = Array.isArray(sx) ? sx : [sx];

@@ -97,7 +97,8 @@ menu, and paste the page's link. Only the link is kept: nothing is read from the
 model's details stay as they are. A click on a badge opens the page, and right-click opens its menu to copy or remove
 the link. On a touch screen a tap opens that menu, with **Open** first. Past three sites, the badges merge into one ring
 of the sites' colours with how many there are, as a collection's sources do: click it to see them all. The model's card
-in a list shows them the same way. A model can have up to 30 links, and its source's page isn't one of them.
+in a list shows them the same way. A model can have up to 30 links, and its source's page isn't one of them: linking a
+model to a page it has a link to makes that page its source and removes the link.
 
 ## The import queue
 
