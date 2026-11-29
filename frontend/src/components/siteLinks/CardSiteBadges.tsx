@@ -35,9 +35,14 @@ const circle = (size: number) =>
 
 const NO_LINKS: string[] = [];
 
+/** The ring and the links' icons are buttons, so a keyboard reaches them and their tooltips name the sites. */
+const focusable = {
+  "&.Mui-focusVisible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 },
+} as const;
+
 /** Where a model is, on its card: its source's badge alone, as before it had links; with them, up to three icons
  *  overlapping, the source's in front, or past that one ring of the sites' colours with how many. A click on the ring
- *  or a link's icon opens the model, as the card does, and so does the ring's Enter. */
+ *  or the links' icons, or Enter on them, reaches the card, which opens the model. */
 export default function CardSiteBadges({ provider, links = NO_LINKS, size = 28, interactive = true, sx }: Props) {
   const { t, i18n } = useTranslation("models");
   const theme = useTheme();
@@ -59,15 +64,14 @@ export default function CardSiteBadges({ provider, links = NO_LINKS, size = 28, 
     return (
       <Tooltip title={label}>
         {interactive ? (
-          // A button, so a keyboard reaches it and its tooltip names the sites; its click reaches the card's.
           <ButtonBase
             aria-label={`${label}. ${t("siteLinks.openModel")}`}
             sx={[
               circle(size),
+              focusable,
               {
                 transition: "transform 150ms ease",
                 "&:hover, &.Mui-focusVisible": { transform: "scale(1.08)" },
-                "&.Mui-focusVisible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 },
                 "@media (prefers-reduced-motion: reduce)": {
                   transition: "none",
                   "&:hover, &.Mui-focusVisible": { transform: "none" },
@@ -97,6 +101,21 @@ export default function CardSiteBadges({ provider, links = NO_LINKS, size = 28, 
     seen.set(site, nth);
     return `${site}#${nth}`;
   });
+  const icons = links.map((site, index) => (
+    <Box
+      key={keys[index]}
+      aria-hidden
+      sx={{
+        ...circle(size),
+        position: "relative",
+        ml: `-${Math.round(size * 0.3)}px`,
+        // Each behind the one before, as the source is in front of them all.
+        zIndex: MAX_SITE_ICONS - 1 - index,
+      }}
+    >
+      {hasProviderLogo(site) && <ProviderLogo id={site} size={Math.round(size * 0.6)} />}
+    </Box>
+  ));
   return (
     <Box sx={[{ display: "flex", alignItems: "center" }, ...outer]}>
       <ProviderBadge
@@ -106,26 +125,21 @@ export default function CardSiteBadges({ provider, links = NO_LINKS, size = 28, 
         sx={{ position: "relative", zIndex: MAX_SITE_ICONS }}
       />
       <Tooltip title={label}>
-        <Box sx={{ display: "flex", ...quiet }}>
-          <Box component="span" sx={visuallyHiddenSx}>
-            {label}
-          </Box>
-          {links.map((site, index) => (
-            <Box
-              key={keys[index]}
-              aria-hidden
-              sx={{
-                ...circle(size),
-                position: "relative",
-                ml: `-${Math.round(size * 0.3)}px`,
-                // Each behind the one before, as the source is in front of them all.
-                zIndex: MAX_SITE_ICONS - 1 - index,
-              }}
-            >
-              {hasProviderLogo(site) && <ProviderLogo id={site} size={Math.round(size * 0.6)} />}
+        {interactive ? (
+          <ButtonBase
+            aria-label={`${label}. ${t("siteLinks.openModel")}`}
+            sx={[{ display: "flex", borderRadius: `${size / 2}px` }, focusable]}
+          >
+            {icons}
+          </ButtonBase>
+        ) : (
+          <Box sx={{ display: "flex", ...quiet }}>
+            <Box component="span" sx={visuallyHiddenSx}>
+              {label}
             </Box>
-          ))}
-        </Box>
+            {icons}
+          </Box>
+        )}
       </Tooltip>
     </Box>
   );

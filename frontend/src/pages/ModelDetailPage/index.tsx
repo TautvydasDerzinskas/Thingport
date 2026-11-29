@@ -22,7 +22,7 @@ import { type ResolvedTheme } from "../../constants/settingsOptions";
 import { dividerBorderColor } from "../../theme";
 import { extOf } from "../../utils/fileExtensions";
 import SiteLinkBadges, { siteLinkRevealSx } from "../../components/siteLinks/SiteLinkBadges";
-import { useRemovedSiteLinks } from "../../components/siteLinks/useRemovedSiteLinks";
+import { usePageSiteLinks } from "../../components/siteLinks/usePageSiteLinks";
 import { renderPreviewContent } from "../../components/media/renderPreviewContent";
 import { ModelSnapshot } from "../../components/media/ModelViewer/ModelSnapshot";
 import ModelRender from "../../components/media/ModelRender";
@@ -122,15 +122,8 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
   );
   const profilesOn = entries.length > 0 && Boolean(profilesView) && profilesView !== "off";
   const { quality, outcome } = useQualityCheck(printId ?? "", onUnauthorized);
-  // The header's menu stays across models, so an answer for the one before (a copy finishing, say) can arrive here
-  // after another has opened: it's dropped rather than shown as this one.
-  // Read past the links removed here, whichever answer it is: one built before a removal went through can't bring
-  // the link back.
-  const { remove: removeSiteLink, withoutRemoved } = useRemovedSiteLinks(setPrint);
-  const updatePrint = useCallback(
-    (updated: Print) => setPrint((prev) => (prev && prev.id !== updated.id ? prev : withoutRemoved(updated))),
-    [withoutRemoved],
-  );
+  // An answer for the model before is dropped, and only what changes its site links sets them (usePageSiteLinks).
+  const { update: updatePrint, updateLinks: updatePrintLinks, remove: removeSiteLink } = usePageSiteLinks(setPrint);
 
   // An older import's licence is read the first time its owner opens it, and lands here once it's there.
   const licenseFill = useLicenseFill(
@@ -163,6 +156,7 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
           onUnauthorized={onUnauthorized}
           onDeleted={goBack}
           onUpdated={updatePrint}
+          onLinksUpdated={updatePrintLinks}
           onCollectionCountChange={onCollectionCountChange}
           viewer={viewer}
           offerLink
@@ -498,7 +492,7 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
             <SiteLinkBadges
               print={print}
               canEdit={!print.owner && !print.tool_id}
-              onUpdated={updatePrint}
+              onUpdated={updatePrintLinks}
               onLinkRemoved={removeSiteLink}
               onUnauthorized={onUnauthorized}
             />

@@ -68,7 +68,7 @@ type Props = {
   print: Print;
   /** The owner's own model, not a tool's: links can be added and removed. */
   canEdit: boolean;
-  /** Takes the model as an answer gives it: the page reads it past the links removed here (useRemovedSiteLinks). */
+  /** An addition's answer, which sets the model's links (usePageSiteLinks). */
   onUpdated: (print: Print) => void;
   /** A link's removal went through: the page drops it from the model it shows, rather than take the removal's answer,
    *  which can be older than an addition's. */

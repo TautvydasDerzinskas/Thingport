@@ -16,11 +16,11 @@ await i18n.init({
   interpolation: { escapeValue: false },
 });
 
-const card = (interactive: boolean) =>
+const card = (interactive: boolean, links = ["printables", "thangs", "cults3d"]) =>
   renderToStaticMarkup(
     <I18nextProvider i18n={i18n}>
       <ThemeProvider theme={buildTheme("light")}>
-        <CardSiteBadges provider="makerworld" links={["printables", "thangs", "cults3d"]} interactive={interactive} />
+        <CardSiteBadges provider="makerworld" links={links} interactive={interactive} />
       </ThemeProvider>
     </I18nextProvider>,
   );
@@ -30,5 +30,13 @@ describe("a card's site badges", () => {
     expect(card(true)).toMatch(/<button[^>]*aria-label="On 4 sites: [^"]*Cults3D\. Open the model"/);
     expect(card(false)).not.toContain("<button");
     expect(card(false)).toContain("On 4 sites: ");
+  });
+
+  it("makes the links' icons beside the source's badge a button too, but not while the card is being selected", () => {
+    expect(card(true, ["printables", "thangs"])).toMatch(
+      /<button[^>]*aria-label="Also on Printables and Thangs\. Open the model"/,
+    );
+    expect(card(false, ["printables", "thangs"])).not.toContain("<button");
+    expect(card(false, ["printables", "thangs"])).toContain("Also on Printables and Thangs");
   });
 });

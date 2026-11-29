@@ -23,6 +23,8 @@ type Props = {
   onUnauthorized?: () => void;
   onDeleted: () => void;
   onUpdated?: (print: Print) => void;
+  /** Linking its source's or adding a site link's answer, which can change its links; onUpdated's otherwise. */
+  onLinksUpdated?: (print: Print) => void;
   /** Only for a real collection; shows "Remove from collection". */
   collectionId?: string;
   onRemovedFromCollection?: () => void;
