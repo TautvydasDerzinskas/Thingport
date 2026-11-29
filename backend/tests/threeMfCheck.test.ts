@@ -2390,5 +2390,34 @@ describe("3MF check for publishing", () => {
         copy.mockRestore();
       }
     });
+
+    it("frees the name again when the copy can be neither moved nor copied into place", async () => {
+      const src = path.join(dir, "stuck.3mf");
+      await fs.writeFile(
+        src,
+        await bambuProject({
+          objects: [coin(), logo()],
+          items: [
+            { object: 0, at: [120, 120] },
+            { object: 1, at: [120, 120] },
+          ],
+        }),
+      );
+      const fail = (code: string) => Object.assign(new Error(code), { code });
+      const link = vi.spyOn(fs, "link").mockRejectedValue(fail("ENOTSUP"));
+      const rename = vi.spyOn(fs, "rename").mockRejectedValue(fail("EXDEV"));
+      const copy = vi.spyOn(fs, "copyFile").mockRejectedValue(fail("ENOSPC"));
+      const dest = path.join(dir, "stuck.makerworld.3mf");
+      try {
+        await expect(fixThreeMf(src, dest, RULES)).rejects.toThrow(/ENOSPC/);
+      } finally {
+        link.mockRestore();
+        rename.mockRestore();
+        copy.mockRestore();
+      }
+      await expect(fs.access(dest)).rejects.toThrow(/ENOENT/);
+      // So trying again goes through.
+      expect((await fixThreeMf(src, dest, RULES)).written).toBe(true);
+    });
   });
 });

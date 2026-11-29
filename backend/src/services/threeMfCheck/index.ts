@@ -97,7 +97,13 @@ async function publish(staging: string, destPath: string) {
   try {
     await fs.rename(staging, destPath);
   } catch {
-    // The name is ours by now: only our own empty file is written over.
-    await fs.copyFile(staging, destPath);
+    try {
+      // The name is ours by now: only our own empty file is written over.
+      await fs.copyFile(staging, destPath);
+    } catch (err) {
+      // Nor is the name left taken, empty or part written, for a retry to find.
+      await fs.rm(destPath, { force: true }).catch(() => undefined);
+      throw err;
+    }
   }
 }
