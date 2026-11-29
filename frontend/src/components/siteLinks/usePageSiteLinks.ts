@@ -10,9 +10,10 @@ export function withoutRemovedLinks(print: Print, removed: ReadonlySet<string>):
   return { ...print, site_links: siteLinks, site_link_providers: siteLinks.map((link) => link.provider) };
 }
 
-/** A model's links on its page, its source among them. Only what changes them sets them (an addition, a source linked, a
- *  removal): any other answer, a favourite's or an edit's, can be older than an addition or the source's link and
- *  would undo it, so the links and the source shown stay. A
+/** A model's links on its page, its source among them. Only what changes them sets them: an addition the links, the
+ *  source's link the source and the links (it takes the page it links out of them), a removal one link. Any other
+ *  answer, a favourite's or an edit's, can be older than an addition or the source's link and would undo it, so what
+ *  it doesn't change stays as shown; an addition's can be older than the source's link, so the source stays. A
  *  removal that went through is taken from the model as it's shown, not from its answer, which can be older than an
  *  addition's too; and every answer after is read past it. An answer for the model before, which can arrive after
  *  another has opened (the header's menu stays across models, and a copy can finish then), is dropped. */
@@ -20,14 +21,20 @@ export function pageSiteLinks() {
   const removed = new Set<string>();
   const read = (print: Print) => withoutRemovedLinks(print, removed);
   const elsewhere = (shown: Print | null, answer: Print) => shown !== null && shown.id !== answer.id;
+  const sourceOf = (print: Print) => ({ source_provider: print.source_provider, source_url: print.source_url });
   return {
-    /** An answer that can change the links: they're its own, past those removed here. */
-    withLinks: (shown: Print | null, answer: Print) => (elsewhere(shown, answer) ? shown : read(answer)),
+    /** The source's link's answer: its source and its links, past those removed here. */
+    withSource: (shown: Print | null, answer: Print) => (elsewhere(shown, answer) ? shown : read(answer)),
+    /** An addition's answer: its links, past those removed here, and the source shown. */
+    withLinks: (shown: Print | null, answer: Print) => {
+      if (elsewhere(shown, answer)) return shown;
+      return shown ? { ...read(answer), ...sourceOf(shown) } : read(answer);
+    },
     /** Any other answer: the links and the source shown stay. */
     other: (shown: Print | null, answer: Print) => {
       if (elsewhere(shown, answer)) return shown;
       if (!shown) return read(answer);
-      const source = { source_provider: shown.source_provider, source_url: shown.source_url };
+      const source = sourceOf(shown);
       return shown.site_links
         ? { ...answer, ...source, site_links: shown.site_links, site_link_providers: shown.site_link_providers }
         : { ...read(answer), ...source };
@@ -45,11 +52,16 @@ export function usePageSiteLinks(setPrint: Dispatch<SetStateAction<Print | null>
   const [links] = useState(pageSiteLinks);
   /** Any answer that doesn't change the links. */
   const update = useCallback((answer: Print) => setPrint((shown) => links.other(shown, answer)), [links, setPrint]);
-  /** An addition's or a source link's answer. */
+  /** An addition's answer. */
   const updateLinks = useCallback(
     (answer: Print) => setPrint((shown) => links.withLinks(shown, answer)),
     [links, setPrint],
   );
+  /** The source's link's answer. */
+  const updateSource = useCallback(
+    (answer: Print) => setPrint((shown) => links.withSource(shown, answer)),
+    [links, setPrint],
+  );
   const remove = useCallback((linkId: string) => setPrint(links.remove(linkId)), [links, setPrint]);
-  return { update, updateLinks, remove };
+  return { update, updateLinks, updateSource, remove };
 }

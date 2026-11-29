@@ -48,13 +48,30 @@ describe("a model's links on its page", () => {
   it("keeps the source shown when an answer that doesn't change it is older than the source's link", () => {
     const links = pageSiteLinks();
     const source = { source_provider: "printables", source_url: "https://www.printables.com/model/1" };
-    const linked = links.withLinks(model(["a"]), model(["a"], source));
+    const linked = links.withSource(model(["a"]), model(["a"], source));
     // The favourite's answer was built before the source was linked.
     const favourite = links.other(linked, model(["a"], { is_favorite: true, source_provider: null, source_url: null }));
     expect(favourite).toMatchObject({ ...source, is_favorite: true });
     // Also on a model whose links haven't come yet.
     const bare = { ...linked!, site_links: undefined };
     expect(links.other(bare, model([], { source_provider: null, source_url: null }))).toMatchObject(source);
+  });
+
+  it("keeps the source shown when an addition's answer is older than the source's link", () => {
+    const links = pageSiteLinks();
+    const source = { source_provider: "printables", source_url: "https://www.printables.com/model/1" };
+    // Linking the source took page A out of the links.
+    const linked = links.withSource(model(["a", "b"]), model(["b"], source));
+    expect([ids(linked), linked?.source_url]).toEqual([["b"], source.source_url]);
+    // C's addition was built before the source was linked, and answered after it.
+    const added = links.withLinks(linked, model(["b", "c"], { source_provider: null, source_url: null }));
+    expect([ids(added), added?.source_provider, added?.source_url]).toEqual([
+      ["b", "c"],
+      source.source_provider,
+      source.source_url,
+    ]);
+    // With nothing shown yet, an addition's answer is taken as it is.
+    expect(links.withLinks(null, model(["c"], source))).toMatchObject(source);
   });
 
   it("takes a removal from the model as it's shown, so a link added while it was on its way stays", () => {
@@ -72,5 +89,6 @@ describe("a model's links on its page", () => {
     const shown = model(["a"], { id: "next" });
     expect(links.other(shown, model(["b"]))).toBe(shown);
     expect(links.withLinks(shown, model(["b"]))).toBe(shown);
+    expect(links.withSource(shown, model(["b"]))).toBe(shown);
   });
 });
