@@ -45,6 +45,18 @@ describe("a model's links on its page", () => {
     expect(ids(links.other(null, model(["a"])))).toEqual(["a"]);
   });
 
+  it("keeps the source shown when an answer that doesn't change it is older than the source's link", () => {
+    const links = pageSiteLinks();
+    const source = { source_provider: "printables", source_url: "https://www.printables.com/model/1" };
+    const linked = links.withLinks(model(["a"]), model(["a"], source));
+    // The favourite's answer was built before the source was linked.
+    const favourite = links.other(linked, model(["a"], { is_favorite: true, source_provider: null, source_url: null }));
+    expect(favourite).toMatchObject({ ...source, is_favorite: true });
+    // Also on a model whose links haven't come yet.
+    const bare = { ...linked!, site_links: undefined };
+    expect(links.other(bare, model([], { source_provider: null, source_url: null }))).toMatchObject(source);
+  });
+
   it("takes a removal from the model as it's shown, so a link added while it was on its way stays", () => {
     const links = pageSiteLinks();
     // C's addition answered first, while A's removal was still on its way.

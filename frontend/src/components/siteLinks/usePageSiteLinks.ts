@@ -10,8 +10,9 @@ export function withoutRemovedLinks(print: Print, removed: ReadonlySet<string>):
   return { ...print, site_links: siteLinks, site_link_providers: siteLinks.map((link) => link.provider) };
 }
 
-/** A model's links on its page. Only what changes them sets them (an addition, a source linked, a removal): any other
- *  answer, a favourite's or an edit's, can be older than an addition and would hide it, so the links shown stay. A
+/** A model's links on its page, its source among them. Only what changes them sets them (an addition, a source linked, a
+ *  removal): any other answer, a favourite's or an edit's, can be older than an addition or the source's link and
+ *  would undo it, so the links and the source shown stay. A
  *  removal that went through is taken from the model as it's shown, not from its answer, which can be older than an
  *  addition's too; and every answer after is read past it. An answer for the model before, which can arrive after
  *  another has opened (the header's menu stays across models, and a copy can finish then), is dropped. */
@@ -22,12 +23,14 @@ export function pageSiteLinks() {
   return {
     /** An answer that can change the links: they're its own, past those removed here. */
     withLinks: (shown: Print | null, answer: Print) => (elsewhere(shown, answer) ? shown : read(answer)),
-    /** Any other answer: the links shown stay. */
+    /** Any other answer: the links and the source shown stay. */
     other: (shown: Print | null, answer: Print) => {
       if (elsewhere(shown, answer)) return shown;
-      return shown?.site_links
-        ? { ...answer, site_links: shown.site_links, site_link_providers: shown.site_link_providers }
-        : read(answer);
+      if (!shown) return read(answer);
+      const source = { source_provider: shown.source_provider, source_url: shown.source_url };
+      return shown.site_links
+        ? { ...answer, ...source, site_links: shown.site_links, site_link_providers: shown.site_link_providers }
+        : { ...read(answer), ...source };
     },
     /** Takes a removal that went through; what it gives drops the link from the model as it's shown. */
     remove: (linkId: string) => {
