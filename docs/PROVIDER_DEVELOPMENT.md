@@ -398,7 +398,12 @@ the Thingport licence ids it offers), `signedIn`, and `publish`, which sends one
 the wizard's starting point from the model, the checks, the `PublishJob` row and a runner that takes one at a time.
 
 - `publish` goes on from `run.state` and keeps every id the site hands back with `run.save` before its next call, so a
-  run a restart cut short sends nothing twice.
+  run a restart cut short doesn't repeat what it recorded. A call the site took just before a restart, with its id not
+  saved yet, can be made again: a second draft there, say.
+- Once the run is cancelled, `run.save` keeps what it's given and then throws, so saving before each call to the site
+  stops the run before the next one. `run.wait` resolves early with false.
+- `run.published(url)` once the site has made the model's page, while the run goes on: it's among the model's links
+  even if a later step fails.
 - A review that's still going returns `"pending"`: the run gives way and comes round again later.
 - Throw `PublishFailure` with a code the app translates (`models.publish.errors`) and the site's own words, `retry` for
   one worth trying again (the site out of reach).

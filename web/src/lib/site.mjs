@@ -266,7 +266,7 @@ export const DOCS = [
     title: "Publish to MakerWorld",
     nav: "Publishing",
     description:
-      "Send a model from your library to MakerWorld: its details, pictures and print profiles, each 3MF checked and fixed the way MakerWorld needs it.",
+      "Send a model from your library to MakerWorld: its details, pictures and print profiles, each 3MF checked as MakerWorld would, with the fixes Thingport can make.",
   },
   {
     slug: "features/supporting-files",
