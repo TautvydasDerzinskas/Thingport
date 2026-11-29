@@ -1,0 +1,434 @@
+// A 3MF looked at for one site (types.ts): what the site would refuse, and the copy Thingport uploads instead, made the
+// site's slicer's project for the printer with what it would refuse fixed. The file itself is never changed.
+
+import JSZip from "jszip";
+import { adapt3mf, classify3mf, planAdaptation, slicerProfile, type ThreeMfFormat } from "../../adapter";
+import { parseModelSettings, parsePlates, readBambuPackage } from "../../adapter/readers/bambuProject";
+import { asArray, extractBambuSettings, firstValue, type Settings } from "../../adapter/settings";
+import { printerForName, printerSummary } from "../../printers/catalogue";
+import { printerTarget } from "../../printers/targets";
+import { convexHull, hullMeetsBox, plateFootprint } from "./footprint";
+import {
+  printedHeights,
+  readLayout,
+  withoutComments,
+  type Box2,
+  type Layout,
+  type LayoutItem,
+  type LayoutPlate,
+} from "./layout";
+import { itemPlaces, mergeLoses, mergeObjects, rangeFilaments, SIDE_FILES, sideFilePlaces } from "./merge";
+import { overlappingGroups, solidsOverlap, type Fill } from "./overlap";
+import type { ThreeMfCheckOptions, ThreeMfCheckResult, ThreeMfIssue, ThreeMfPrinter, ThreeMfRules } from "./types";
+import { placeTower, towerClear, towerSettings, type TowerPlate } from "./wipeTower";
+
+// Past the bed's edge or height by less than this is on it.
+const EDGE = 0.05;
+
+/** A zip entry by its name in any case. */
+function entryNamed(zip: JSZip, name: string): JSZip.JSZipObject | null {
+  return Object.values(zip.files).find((file) => !file.dir && file.name.toLowerCase() === name.toLowerCase()) ?? null;
+}
+
+async function textOf(zip: JSZip, name: string): Promise<string | null> {
+  return (await entryNamed(zip, name)?.async("string")) ?? null;
+}
+
+async function formatOf(zip: JSZip): Promise<ThreeMfFormat> {
+  const root = await textOf(zip, "3D/3dmodel.model");
+  return classify3mf({
+    entries: Object.values(zip.files)
+      .filter((file) => !file.dir)
+      .map((file) => file.name),
+    modelHead: root ? root.slice(0, 256 * 1024) : null,
+    projectSettings: await textOf(zip, "Metadata/project_settings.config"),
+    modelSettings: await textOf(zip, "Metadata/model_settings.config"),
+    prusaConfig: await textOf(zip, "Metadata/Slic3r_PE.config"),
+  });
+}
+
+function projectSettings(text: string | null): Settings {
+  try {
+    const parsed: unknown = JSON.parse(text ?? "");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Settings) : {};
+  } catch {
+    return {};
+  }
+}
+
+const nozzleOf = (value: unknown) => {
+  const n = Number(firstValue(value));
+  return Number.isFinite(n) && n > 0 ? String(n) : null;
+};
+
+/** The printer the project names, where it's one of the brand's: by its printer preset (`system`, the slicer's own),
+ *  else by its printer model, on the user's own preset. */
+function filePrinter(settings: Settings, brand: string): { printer: ThreeMfPrinter; system: boolean } | null {
+  // The nozzle its settings name, the variant where they name no diameter, and the common one where neither does.
+  const nozzle = nozzleOf(settings.nozzle_diameter) ?? nozzleOf(settings.printer_variant);
+  const preset = printerForName(String(firstValue(settings.printer_settings_id) ?? ""));
+  if (preset?.printer.brand === brand)
+    return { printer: { id: preset.printer.id, nozzle: preset.nozzle ?? nozzle ?? "0.4" }, system: true };
+  const model = printerForName(String(firstValue(settings.printer_model) ?? ""));
+  if (model?.printer.brand === brand)
+    return { printer: { id: model.printer.id, nozzle: nozzle ?? "0.4" }, system: false };
+  return null;
+}
+
+function towerEnabled(settings: Settings): boolean {
+  const value = firstValue(settings.enable_prime_tower);
+  return !(value === "0" || value === 0 || value === false || value === "false");
+}
+
+const xyOf = (item: LayoutItem): Box2 => ({
+  minX: item.bounds.min[0],
+  minY: item.bounds.min[1],
+  maxX: item.bounds.max[0],
+  maxY: item.bounds.max[1],
+});
+
+/** Whether the item prints on `area` of its plate, as Bambu Studio tests it: each part's outline from above, its
+ *  convex hull, against the area. */
+function onArea(item: LayoutItem, origin: [number, number], area: Box2): boolean {
+  const box = xyOf(item);
+  if (box.maxX <= area.minX || box.minX >= area.maxX || box.maxY <= area.minY || box.minY >= area.maxY) return false;
+  return item.parts.some(({ mesh, matrix: t }) => {
+    const p = mesh.positions;
+    const xy = new Float64Array((p.length / 3) * 2);
+    for (let i = 0, j = 0; i < p.length; i += 3, j += 2) {
+      xy[j] = p[i] * t[0] + p[i + 1] * t[3] + p[i + 2] * t[6] + t[9] - origin[0];
+      xy[j + 1] = p[i] * t[1] + p[i + 1] * t[4] + p[i + 2] * t[7] + t[10] - origin[1];
+    }
+    return hullMeetsBox(convexHull(xy), area);
+  });
+}
+
+/** How high a group prints once it's one object: the slicer lowers that onto the bed by its lowest point, which can
+ *  leave it taller than any of its objects was alone. */
+function mergedTop(group: LayoutItem[]): number {
+  const bottom = Math.min(...group.map((item) => item.world.min[2]));
+  return Math.max(...group.map((item) => item.world.max[2])) - Math.max(bottom, 0);
+}
+
+/** The filaments an item's layer ranges put its heights on (Metadata/layer_config_ranges.xml). */
+type Ranged = (item: LayoutItem) => number[];
+
+/** The filaments a plate prints with: its objects', those their layer ranges switch to, and their supports' where they
+ *  print supports on filaments of their own, which the tower primes too. */
+const filamentsOn = (plate: LayoutPlate, ranged: Ranged) =>
+  new Set(plate.items.flatMap((item) => [...item.filaments, ...item.supports, ...ranged(item)])).size;
+
+/** Whether a tower's printed with its settings (Print::has_wipe_tower): wrapping detection with an area to keep clear
+ *  and smooth timelapse print one whatever the filaments; otherwise two or more, and not in spiral mode. */
+function printsTower(settings: Settings, filaments: number): boolean {
+  const on = (key: string) => {
+    const value = firstValue(settings[key]);
+    return value === "1" || value === 1 || value === true || value === "true";
+  };
+  const wrapping = on("enable_wrapping_detection") && asArray(settings.wrapping_exclude_area).length > 2;
+  const smooth = String(firstValue(settings.timelapse_type) ?? "") === "1";
+  return wrapping || smooth || (!on("spiral_mode") && filaments > 1);
+}
+
+/** The plate as its tower sees it, with each group that's merged printing as one object, as tall as that makes it. */
+function towerPlate(plate: LayoutPlate, layout: Layout, merges: LayoutItem[][], ranged: Ranged): TowerPlate {
+  const merged = new Set(merges.flat());
+  const tops = [
+    ...plate.items.filter((item) => !merged.has(item)).map((item) => printedHeights(item)[1]),
+    ...merges.filter((group) => plate.items.includes(group[0])).map(mergedTop),
+  ];
+  // A merged group is lowered by its lowest point together, which can leave a part above the bed it was cut at.
+  const lifts = new Map<LayoutItem, number>();
+  for (const group of merges)
+    if (plate.items.includes(group[0])) {
+      const lift = Math.max(Math.min(...group.map((item) => item.world.min[2])), 0);
+      for (const item of group) lifts.set(item, lift);
+    }
+  return {
+    footprint: plateFootprint(plate, layout.bed, layout.exclude, (item) => lifts.get(item) ?? item.lift),
+    exclude: layout.exclude,
+    filaments: filamentsOn(plate, ranged),
+    height: Math.max(0, ...tops),
+  };
+}
+
+/** A group as the one object a merge makes of it: its parts together, lowered onto the bed by its lowest point. */
+function asOne(group: LayoutItem[]): LayoutItem {
+  const world = {
+    min: [0, 1, 2].map((a) => Math.min(...group.map((item) => item.world.min[a]))) as LayoutItem["world"]["min"],
+    max: [0, 1, 2].map((a) => Math.max(...group.map((item) => item.world.max[a]))) as LayoutItem["world"]["max"],
+  };
+  const bounds = {
+    min: [0, 1, 2].map((a) => Math.min(...group.map((item) => item.bounds.min[a]))) as LayoutItem["bounds"]["min"],
+    max: [0, 1, 2].map((a) => Math.max(...group.map((item) => item.bounds.max[a]))) as LayoutItem["bounds"]["max"],
+  };
+  return {
+    ...group[0],
+    parts: group.flatMap((item) => item.parts),
+    world,
+    bounds,
+    lift: Math.max(world.min[2], 0),
+    filaments: new Set(group.flatMap((item) => [...item.filaments])),
+  };
+}
+
+export type ThreeMfCheckRun = { result: ThreeMfCheckResult; zip: JSZip | null };
+
+/** What the site would refuse of the file, and the copy to upload instead: null when the file needs nothing, or has
+ *  something only the slicer can fix. */
+export async function runThreeMfCheck(
+  input: Uint8Array,
+  rules: ThreeMfRules,
+  options: ThreeMfCheckOptions = {},
+): Promise<ThreeMfCheckRun> {
+  // What's read and written is Bambu Studio's layout, which only the slicers reading it can be checked for.
+  if (slicerProfile(rules.slicer)?.reads !== "bambu")
+    throw new Error(`3MF checks are for slicers reading Bambu Studio projects, not "${rules.slicer}"`);
+  const checks = new Set(rules.checks);
+  const issues: ThreeMfIssue[] = [];
+  const done = (printer: ThreeMfPrinter | null, needsPrinter = false): ThreeMfCheckRun => ({
+    result: { printer, needsPrinter, issues },
+    zip: null,
+  });
+  // Its own archive, read from the bytes, which the fixes then change.
+  const source = await JSZip.loadAsync(input).catch(() => null);
+  if (!source || !entryNamed(source, "3D/3dmodel.model")) {
+    issues.push({ check: "project", problem: "unreadable", plate: null, fix: null });
+    return done(null);
+  }
+
+  const format = await formatOf(source);
+  if (format.kind === "sliced") {
+    issues.push({ check: "sliced", problem: "sliced", plate: null, fix: null });
+    return done(null);
+  }
+  if (format.kind !== "bambu" && format.kind !== "prusa") {
+    issues.push({ check: "project", problem: "not-a-project", plate: null, fix: null });
+    return done(null);
+  }
+
+  // The printer: the one asked for, else the file's where it's one of the brand's.
+  const own =
+    format.kind === "bambu"
+      ? filePrinter(projectSettings(await textOf(source, "Metadata/project_settings.config")), rules.brand)
+      : null;
+  const asked = options.printer && printerSummary(options.printer.id)?.brand === rules.brand ? options.printer : null;
+  const chosen = asked ?? own?.printer ?? null;
+  const target = chosen ? printerTarget(rules.slicer, chosen.id, chosen.nozzle) : null;
+  if (!chosen || !target) {
+    issues.push({
+      check: "project",
+      problem: format.kind === "prusa" ? "other-slicer" : "other-printer",
+      plate: null,
+      fix: format.kind === "prusa" ? "convert" : "retarget",
+    });
+    return done(null, true);
+  }
+  const printer: ThreeMfPrinter = { id: chosen.id, nozzle: target.choice.nozzle };
+
+  // The slicer's own project for that printer, through the adapter, which Thingport opens files in slicers with too.
+  // Every other check reads the project as the slicer would, so this one always runs.
+  const plan = planAdaptation(format, slicerProfile(rules.slicer), target.choice);
+  let changed = Boolean(plan);
+  if (plan) {
+    const sameAsOwn = own && own.printer.id === printer.id && own.printer.nozzle === printer.nozzle;
+    issues.push({
+      check: "project",
+      problem:
+        format.kind === "prusa"
+          ? "other-slicer"
+          : plan.output === "bambu" && plan.printer
+            ? sameAsOwn && !own.system
+              ? "custom-printer"
+              : "other-printer"
+            : "other-app",
+      plate: null,
+      fix: format.kind === "prusa" ? "convert" : plan.output === "bambu" && plan.printer ? "retarget" : "retag",
+    });
+  }
+  const zip = plan ? (await adapt3mf(source, plan, { printer: target.recipe })).zip : source;
+  const pkg = await readBambuPackage(zip);
+  // What the slicer reads of model_settings.config, comments left out as its XML reader leaves them.
+  if (pkg.modelSettingsXml?.includes("<!--")) {
+    const xml = withoutComments(pkg.modelSettingsXml);
+    pkg.modelSettings = parseModelSettings(xml);
+    pkg.plates = parsePlates(xml);
+  }
+  if (!pkg.config) {
+    issues.length = 0;
+    issues.push({ check: "project", problem: "not-a-project", plate: null, fix: null });
+    return done(null);
+  }
+  const settings: Settings = { ...pkg.config };
+
+  const nozzle = String(target.recipe.nozzle);
+  const noVariant = !String(firstValue(settings.printer_variant) ?? "").trim();
+  const noDiameter = nozzleOf(settings.nozzle_diameter) === null;
+  if (checks.has("nozzle") && (noVariant || noDiameter)) {
+    issues.push({ check: "nozzle", problem: "no-nozzle", plate: null, fix: "set-nozzle" });
+    if (noVariant) settings.printer_variant = nozzle;
+    if (noDiameter) settings.nozzle_diameter = Array.from({ length: target.recipe.extruders }, () => nozzle);
+    changed = true;
+  }
+  // A copy made for another printer or nozzle names it in each of that printer's extruders' diameters, as its preset
+  // and variant do: the adapter leaves per-extruder values as the designer had them, two for a two-nozzle project,
+  // which would size the tower for two nozzles.
+  if (plan && !noDiameter) {
+    const diameters = asArray(settings.nozzle_diameter).map(String);
+    const extruders = target.recipe.extruders;
+    if (diameters.length !== extruders || diameters.some((d) => Number(d) !== Number(nozzle)))
+      settings.nozzle_diameter = Array.from({ length: extruders }, () => nozzle);
+  }
+
+  const layout = await readLayout(pkg, target.recipe.bed);
+  // Objects whose meshes can't be placed are left out of every check, so they're said, and leave the copy to the slicer.
+  const named = [...new Set(layout.unreadable.map(({ plate: p }) => p))].map((plate): ThreeMfIssue => ({
+    check: "project",
+    problem: "unreadable",
+    plate: plate + 1,
+    objects: layout.unreadable.filter(({ plate: p }) => p === plate).map(({ name }) => name),
+    fix: null,
+  }));
+  if (!layout.plates.some((plate) => plate.items.length)) {
+    issues.length = 0;
+    // Which objects, where it can say; the file as a whole where nothing in it was read.
+    issues.push(
+      ...(named.length ? named : [{ check: "project", problem: "unreadable", plate: null, fix: null } as const]),
+    );
+    return done(null);
+  }
+  issues.push(...named);
+  // Its comments blanked, as an XML reader skips them: a commented-out item or object is neither checked nor merged.
+  const rootXml = withoutComments(await pkg.root.entry.async("string"));
+  const sideFiles: Record<string, string> = {};
+  for (const name of Object.keys(SIDE_FILES)) {
+    const rec = pkg.filesByKey[name.toLowerCase()];
+    if (rec) sideFiles[rec.relativePath] = await rec.entry.async("string");
+  }
+  const sidePlaces = sideFilePlaces(sideFiles);
+  const ranges = rangeFilaments(sideFiles);
+  const placeOf = itemPlaces(rootXml);
+  const ranged: Ranged = (item) => ranges.get(placeOf(item) ?? 0) ?? [];
+  const merges: LayoutItem[][] = [];
+  // How the slicer fills an object's cross-sections (slicing_mode): "close_holes" fills what the test can't tell
+  // apart, so an overlap found then is left to the slicer.
+  // The settings as Bambu Studio reads them, an older project's nested process block over the rest; the tower's
+  // position is read and written where it's kept, at the top.
+  const effective = extractBambuSettings(settings);
+  const mode = String(firstValue(effective.slicing_mode) ?? "regular");
+  const fill: Fill = mode === "even_odd" ? "even-odd" : "nonzero";
+
+  layout.plates.forEach((plate, p) => {
+    const number = p + 1;
+    const candidates: { group: LayoutItem[]; issue: ThreeMfIssue }[] = [];
+    if (checks.has("overlapping-objects"))
+      for (const group of overlappingGroups(plate, fill)) {
+        const loses = mergeLoses(group, pkg.modelSettings, rootXml, sidePlaces, pkg.modelSettingsXml);
+        const tooTall = layout.height !== null && mergedTop(group) > layout.height + EDGE;
+        const issue: ThreeMfIssue = {
+          check: "overlapping-objects",
+          problem: "overlapping-objects",
+          plate: number,
+          objects: group.map((item) => item.name),
+          fix: loses || tooTall || mode === "close_holes" ? null : "merge-objects",
+        };
+        issues.push(issue);
+        if (issue.fix) candidates.push({ group, issue });
+      }
+    // Merged, a part lowered with its object no longer: one that cleared the rest of the plate as an object of its
+    // own may then reach into another. A merge that would is left to the slicer.
+    const merged = new Set(candidates.flatMap(({ group }) => group));
+    const after = [...candidates.map(({ group }) => asOne(group)), ...plate.items.filter((item) => !merged.has(item))];
+    candidates.forEach(({ group, issue }, i) => {
+      const one = after[i];
+      if (after.some((other) => other !== one && solidsOverlap(one, other, fill))) issue.fix = null;
+      else merges.push(group);
+    });
+
+    if (checks.has("off-bed")) {
+      const { bed, height } = layout;
+      const off = plate.items.filter(
+        (item) =>
+          item.bounds.min[0] < bed.minX - EDGE ||
+          item.bounds.min[1] < bed.minY - EDGE ||
+          item.bounds.max[0] > bed.maxX + EDGE ||
+          item.bounds.max[1] > bed.maxY + EDGE ||
+          (height !== null && printedHeights(item)[1] > height + EDGE),
+      );
+      const blocked = plate.items.filter(
+        (item) => !off.includes(item) && layout.exclude.some((area) => onArea(item, plate.origin, area)),
+      );
+      if (off.length || blocked.length)
+        issues.push({
+          check: "off-bed",
+          problem: "off-bed",
+          plate: number,
+          objects: [...off, ...blocked].map((item) => item.name),
+          fix: null,
+        });
+    }
+  });
+
+  if (checks.has("wipe-tower") && towerEnabled(effective)) {
+    const sizing = towerSettings(effective);
+    const xs = asArray(settings.wipe_tower_x).map(String);
+    const ys = asArray(settings.wipe_tower_y).map(String);
+    const has = (p: number) =>
+      xs[p] !== undefined && ys[p] !== undefined && [xs[p], ys[p]].every((v) => Number.isFinite(Number(v)));
+    const write = (p: number, [sx, sy]: [number, number]) => {
+      xs[p] = String(Math.round(sx * 1000) / 1000);
+      ys[p] = String(Math.round(sy * 1000) / 1000);
+    };
+    // The plates whose tower needs moving or placing, each placed as the filaments it has size it.
+    let moved = false;
+    layout.plates.forEach((plate, p) => {
+      // Only a plate that prints a tower is worth the grid of what's on it.
+      if (!plate.items.length || !printsTower(effective, filamentsOn(plate, ranged))) return;
+      const tower = towerPlate(plate, layout, merges, ranged);
+      const placed = has(p);
+      if (!printsTower(effective, tower.filaments)) return;
+      if (placed && towerClear(tower, layout.bed, sizing, Number(xs[p]), Number(ys[p]))) return;
+      const { spot, clear } = placeTower({ ...tower, filaments: Math.max(tower.filaments, 1) }, layout.bed, sizing);
+      write(p, spot);
+      issues.push({
+        check: "wipe-tower",
+        problem: placed ? "tower-in-the-way" : "no-tower-position",
+        plate: p + 1,
+        // Nowhere on the plate keeps it clear: the plate needs room made for it.
+        fix: clear ? "place-tower" : null,
+      });
+      moved = true;
+    });
+    // Where the positions are written, a plate without one would take the first plate's, so each gets one.
+    if (moved)
+      layout.plates.forEach((plate, p) => {
+        if (has(p)) return;
+        const tower = towerPlate(plate, layout, merges, ranged);
+        write(p, placeTower({ ...tower, filaments: Math.max(tower.filaments, 2) }, layout.bed, sizing).spot);
+      });
+    if (moved) {
+      settings.wipe_tower_x = xs;
+      settings.wipe_tower_y = ys;
+      changed = true;
+    }
+  }
+
+  // Only what Thingport can fix makes a copy: with anything left for the slicer, the copy wouldn't be taken either.
+  if (issues.some((issue) => issue.fix === null)) return done(printer);
+  if (merges.length) {
+    const modelSettings = pkg.filesByKey["metadata/model_settings.config"];
+    const merged = mergeObjects(
+      { rootXml, modelSettingsXml: modelSettings ? await modelSettings.entry.async("string") : null, sideFiles },
+      merges,
+    );
+    zip.file(pkg.root.relativePath, merged.rootXml);
+    if (merged.modelSettingsXml !== null)
+      zip.file(modelSettings?.relativePath ?? "Metadata/model_settings.config", merged.modelSettingsXml);
+    for (const [name, text] of Object.entries(merged.sideFiles)) zip.file(name, text);
+    changed = true;
+  }
+  if (!changed) return done(printer);
+  const settingsEntry = pkg.filesByKey["metadata/project_settings.config"];
+  zip.file(settingsEntry?.relativePath ?? "Metadata/project_settings.config", JSON.stringify(settings, null, 4));
+  return { result: { printer, needsPrinter: false, issues }, zip };
+}
