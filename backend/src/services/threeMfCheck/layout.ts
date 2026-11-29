@@ -216,8 +216,11 @@ const printableOf = (value: string | null) => value === null || (Number.parseInt
 function transformValid(value: string | null): boolean {
   if (value === null) return true;
   const numbers = value.split(/ +/);
-  return numbers.length === 12 && numbers.every((n) => n !== "" && Number.isFinite(Number(n)));
+  return numbers.length === 12 && numbers.every((n) => DECIMAL.test(n) && Number.isFinite(Number(n)));
 }
+
+/** A number as atof reads all of it: JavaScript's Number reads "0b1111000" as 120, which atof reads as 0. */
+const DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 /** The text with its comments blanked to spaces, so what an XML reader skips is skipped and every offset still holds. */
 export function withoutComments(xml: string): string {

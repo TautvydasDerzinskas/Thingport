@@ -9,7 +9,7 @@
 import { randomUUID } from "node:crypto";
 import type { ObjectSettings } from "../../adapter/readers/bambuProject";
 import { composeTransform, parseTransform } from "../../adapter/transform";
-import { escapeXml } from "../../adapter/xml";
+import { decodeXml, escapeXml } from "../../adapter/xml";
 import { ATTRS, attrValue, buildItems, itemKey, withAttr, withoutComments, type LayoutItem } from "./layout";
 
 export type ProjectFiles = {
@@ -90,7 +90,8 @@ export function rangeFilaments(files: Record<string, string>): Map<number, numbe
       if (!Number.isInteger(place) || place <= 0 || out.has(place)) continue;
       const filaments = [...m[2].matchAll(OPTION_RE)]
         .filter((option) => attrValue(option[1], "opt_key") === "extruder")
-        .map((option) => Number.parseInt(option[2].trim(), 10))
+        // Its text as the XML reader hands it on, references expanded (&#50; is 2).
+        .map((option) => Number.parseInt(decodeXml(option[2]).trim(), 10))
         .filter((n) => n > 0);
       out.set(place, filaments);
     }

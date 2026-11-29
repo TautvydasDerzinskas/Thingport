@@ -2017,7 +2017,7 @@ describe("3MF check for publishing", () => {
     const tower = [{ check: "wipe-tower", problem: "no-tower-position", plate: 1, fix: "place-tower" }];
     const one = (settings: Record<string, unknown>, files?: Record<string, string>) =>
       bambuProject({ objects: [coin()], items: [{ object: 0, at: [120, 120] }], settings, files });
-    const ranges = (extruder: number) => ({
+    const ranges = (extruder: number | string) => ({
       "Metadata/layer_config_ranges.xml": `<?xml version="1.0" encoding="utf-8"?>
 <objects>
  <object id="1">
@@ -2032,6 +2032,8 @@ describe("3MF check for publishing", () => {
     expect((await fixed(await one(unplaced))).issues).toEqual([]);
     // Its first millimetre on filament 2: two filaments, so a tower.
     expect((await fixed(await one(unplaced, ranges(2)))).issues).toEqual(tower);
+    // As the XML reader hands it on, a character reference expanded.
+    expect((await fixed(await one(unplaced, ranges("&#50;")))).issues).toEqual(tower);
     // 0 is the object's own filament.
     expect((await fixed(await one(unplaced, ranges(0)))).issues).toEqual([]);
 
@@ -2058,6 +2060,14 @@ describe("3MF check for publishing", () => {
     expect(printer?.nozzle).toBe("0.6");
     const settings = await settingsOf(copy!);
     expect([settings.printer_variant, settings.nozzle_diameter]).toEqual(["0.6", ["0.6"]]);
+    // A project with a diameter for two nozzles gets the one the P1S has, or its tower is sized for two.
+    const twoNozzles = await bambuProject({
+      objects: [coin()],
+      items: [{ object: 0, at: [120, 120] }],
+      settings: { ...P1S_SETTINGS, nozzle_diameter: ["0.4", "0.4"] },
+    });
+    const retargeted = await fixed(twoNozzles, { printer: { id: "bambulab-p1s", nozzle: "0.6" } });
+    expect((await settingsOf(retargeted.copy!)).nozzle_diameter).toEqual(["0.6"]);
   });
 
   it("can't place an object with a component naming no object, or a transform the slicer reads as none", async () => {
@@ -2077,6 +2087,9 @@ describe("3MF check for publishing", () => {
         (_, start: string, value: string) => `${start}${value.replaceAll(" ", ",")}"`,
       );
     expect(await edited(commas)).toEqual(unreadable);
+    // atof reads "0b1111000" as 0 where Number reads it as 120: only decimal numbers are read alike.
+    const binary = (model: string) => model.replace(/(<item\b[^>]*transform="(?:\S+ ){9})\S+/, "$10b1111000");
+    expect(await edited(binary)).toEqual(unreadable);
   });
 
   it("merges build items written with an end tag as whole elements", async () => {

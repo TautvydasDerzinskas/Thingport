@@ -270,11 +270,14 @@ export async function runThreeMfCheck(
     if (noDiameter) settings.nozzle_diameter = Array.from({ length: target.recipe.extruders }, () => nozzle);
     changed = true;
   }
-  // A copy made for another nozzle names it in each extruder's diameter too, as its preset and variant do: the adapter
-  // leaves per-extruder values as the designer had them.
+  // A copy made for another printer or nozzle names it in each of that printer's extruders' diameters, as its preset
+  // and variant do: the adapter leaves per-extruder values as the designer had them, two for a two-nozzle project,
+  // which would size the tower for two nozzles.
   if (plan && !noDiameter) {
     const diameters = asArray(settings.nozzle_diameter).map(String);
-    if (diameters.some((d) => Number(d) !== Number(nozzle))) settings.nozzle_diameter = diameters.map(() => nozzle);
+    const extruders = target.recipe.extruders;
+    if (diameters.length !== extruders || diameters.some((d) => Number(d) !== Number(nozzle)))
+      settings.nozzle_diameter = Array.from({ length: extruders }, () => nozzle);
   }
 
   const layout = await readLayout(pkg, target.recipe.bed);
