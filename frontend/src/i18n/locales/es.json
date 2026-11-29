@@ -6548,6 +6548,7 @@
         "title": "Ponle un título",
         "titleLong": "Acorta el título",
         "tagLong": "Acorta las etiquetas de más de 100 caracteres",
+        "descriptionLong": "Acorta la descripción a 100.000 caracteres",
         "category": "Elige una categoría",
         "license": "Elige una licencia",
         "originalUrl": "Indica el enlace del original",
@@ -6593,7 +6594,8 @@
         "stop": "Detener",
         "stopped": "Publicación detenida. Lo enviado se queda en el sitio.",
         "reading": "{{site}} está leyendo los archivos",
-        "signIn": "Esperando tu inicio de sesión en {{site}}: abre {{site}} en un navegador con Thingport Grab"
+        "signIn": "Esperando tu inicio de sesión en {{site}}: abre {{site}} en un navegador con Thingport Grab",
+        "stopFailed": "No se pudo detener la publicación. Inténtalo de nuevo."
       },
       "errors": {
         "failed": "Algo salió mal.",

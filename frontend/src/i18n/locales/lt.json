@@ -6688,6 +6688,7 @@
         "title": "Įrašykite pavadinimą",
         "titleLong": "Sutrumpinkite pavadinimą",
         "tagLong": "Sutrumpinkite ilgesnes nei 100 simbolių žymas",
+        "descriptionLong": "Sutrumpinkite aprašymą iki 100 000 simbolių",
         "category": "Pasirinkite kategoriją",
         "license": "Pasirinkite licenciją",
         "originalUrl": "Įrašykite originalo nuorodą",
@@ -6733,7 +6734,8 @@
         "stop": "Sustabdyti",
         "stopped": "Skelbimas sustabdytas. Tai, kas nusiųsta, lieka svetainėje.",
         "reading": "{{site}} skaito failus",
-        "signIn": "Laukiama jūsų {{site}} prisijungimo: atidarykite {{site}} naršyklėje su Thingport Grab"
+        "signIn": "Laukiama jūsų {{site}} prisijungimo: atidarykite {{site}} naršyklėje su Thingport Grab",
+        "stopFailed": "Nepavyko sustabdyti skelbimo. Bandykite dar kartą."
       },
       "errors": {
         "failed": "Kažkas nepavyko.",

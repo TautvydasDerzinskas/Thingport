@@ -6314,6 +6314,7 @@
         "title": "Gib einen Titel ein",
         "titleLong": "Kürze den Titel",
         "tagLong": "Kürze die Tags über 100 Zeichen",
+        "descriptionLong": "Kürze die Beschreibung auf 100.000 Zeichen",
         "category": "Wähle eine Kategorie",
         "license": "Wähle eine Lizenz",
         "originalUrl": "Gib den Link zum Original an",
@@ -6359,7 +6360,8 @@
         "stop": "Anhalten",
         "stopped": "Veröffentlichung angehalten. Was gesendet wurde, bleibt auf der Plattform.",
         "reading": "{{site}} liest die Dateien",
-        "signIn": "Wartet auf deine {{site}}-Anmeldung: Öffne {{site}} in einem Browser mit Thingport Grab"
+        "signIn": "Wartet auf deine {{site}}-Anmeldung: Öffne {{site}} in einem Browser mit Thingport Grab",
+        "stopFailed": "Die Veröffentlichung konnte nicht angehalten werden. Bitte versuche es erneut."
       },
       "errors": {
         "failed": "Etwas ist schiefgelaufen.",

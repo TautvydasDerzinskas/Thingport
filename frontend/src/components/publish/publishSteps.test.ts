@@ -119,6 +119,12 @@ describe("the publish wizard's steps", () => {
     expect(fits.details).toEqual([]);
     const tags = missingByStep(form(), input({ tags: ["coin", "x".repeat(101)] }), makerworld, { p1: ready });
     expect(tags.details).toEqual(["tagLong"]);
+    // The description up to the route's limit, and not a character past it.
+    expect(
+      missingByStep(form(), input({ description: "x".repeat(100_000) }), makerworld, { p1: ready }).details,
+    ).toEqual([]);
+    const long = missingByStep(form(), input({ description: "x".repeat(100_001) }), makerworld, { p1: ready });
+    expect(long.details).toEqual(["descriptionLong"]);
   });
 
   it("holds a draft back only on the profile it holds, the first", () => {

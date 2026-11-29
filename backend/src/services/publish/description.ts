@@ -19,6 +19,11 @@ const markdown = new Marked({
   breaks: true,
   renderer: {
     html: () => "",
+    // Text is escaped whatever marked makes of the HTML around it: after a raw <code> or <pre> it hands on what follows
+    // as is, which would carry live markup (an <img> with its onerror) past the tags left out above.
+    text(token) {
+      return "tokens" in token && token.tokens ? this.parser.parseInline(token.tokens) : escapeHtml(token.text);
+    },
     image: ({ href, text }) =>
       PUBLIC_IMAGE.test(href) ? `<img src="${escapeAddress(href)}" alt="${escapeHtml(text)}">` : "",
     link({ href, text, tokens, autolink }) {

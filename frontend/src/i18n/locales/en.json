@@ -6311,6 +6311,7 @@
         "title": "Give it a title",
         "titleLong": "Shorten the title",
         "tagLong": "Shorten the tags past 100 characters",
+        "descriptionLong": "Shorten the description to 100,000 characters",
         "category": "Pick a category",
         "license": "Pick a licence",
         "originalUrl": "Give the original's link",
@@ -6356,7 +6357,8 @@
         "stop": "Stop",
         "stopped": "Publishing stopped. What was sent stays on the site.",
         "reading": "{{site}} is reading the files",
-        "signIn": "Waiting for your {{site}} sign-in: open {{site}} in a browser with Thingport Grab"
+        "signIn": "Waiting for your {{site}} sign-in: open {{site}} in a browser with Thingport Grab",
+        "stopFailed": "Couldn't stop publishing. Please try again."
       },
       "errors": {
         "failed": "Something went wrong.",

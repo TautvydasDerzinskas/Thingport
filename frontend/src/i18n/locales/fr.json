@@ -6561,6 +6561,7 @@
         "title": "Donnez-lui un titre",
         "titleLong": "Raccourcissez le titre",
         "tagLong": "Raccourcissez les étiquettes de plus de 100 caractères",
+        "descriptionLong": "Raccourcissez la description à 100 000 caractères",
         "category": "Choisissez une catégorie",
         "license": "Choisissez une licence",
         "originalUrl": "Donnez le lien de l'original",
@@ -6606,7 +6607,8 @@
         "stop": "Arrêter",
         "stopped": "Publication arrêtée. Ce qui a été envoyé reste sur le site.",
         "reading": "{{site}} lit les fichiers",
-        "signIn": "En attente de votre connexion à {{site}} : ouvrez {{site}} dans un navigateur avec Thingport Grab"
+        "signIn": "En attente de votre connexion à {{site}} : ouvrez {{site}} dans un navigateur avec Thingport Grab",
+        "stopFailed": "Impossible d'arrêter la publication. Veuillez réessayer."
       },
       "errors": {
         "failed": "Un problème est survenu.",

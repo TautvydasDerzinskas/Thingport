@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { keyframes } from "@emotion/react";
 import Alert from "@mui/material/Alert";
@@ -98,14 +98,15 @@ export default function PublishDialog({ print, provider, onClose, onLinksChanged
     };
   }, [print.id, provider, fail]);
 
-  // Each profile to publish is checked as MakerWorld would, again when its printer changes.
-  // Only print profiles are checked: a site that takes files reads them itself.
+  // Each profile it sends is checked as MakerWorld would, again when its printer changes: a draft's first only. Only
+  // print profiles are checked: a site that takes files reads them itself.
   const toCheck = useMemo(
     () =>
-      rules?.content === "profiles"
-        ? (input?.profiles ?? []).map((p) => ({ plateId: p.plate_id, printer: p.printer }))
+      input && rules?.content === "profiles"
+        ? sentProfiles(input).map((p) => ({ plateId: p.plate_id, printer: p.printer }))
         : [],
-    [input?.profiles, rules?.content],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [input?.profiles, input?.visibility, rules?.content],
   );
   const checkKey = JSON.stringify(toCheck);
   useEffect(() => {
@@ -137,7 +138,11 @@ export default function PublishDialog({ print, provider, onClose, onLinksChanged
   // A run going: its progress, looked at again until it ends. A look that fails is tried again, less often each time;
   // one that answers after the run has moved on (Stop) is dropped.
   const [pollFailures, setPollFailures] = useState(0);
+  // Set while a Stop is on its way: a look that answers meanwhile read the run before it.
+  const stopping = useRef(false);
   useEffect(() => {
+    // The run as Stop left it is shown now, so a look from here on reads it after.
+    stopping.current = false;
     if (!isOpenJob(job)) return;
     let live = true;
     const every = job!.status === "reviewing" ? 10_000 : 2_500;
@@ -146,7 +151,7 @@ export default function PublishDialog({ print, provider, onClose, onLinksChanged
         publishApi
           .job(job!.id)
           .then((next) => {
-            if (!live) return;
+            if (!live || stopping.current) return;
             setPollFailures(0);
             setJob(next);
             if (next.status === "done" && next.site_links) onLinksChanged(next.site_links);
@@ -182,6 +187,7 @@ export default function PublishDialog({ print, provider, onClose, onLinksChanged
 
   const cancelJob = async () => {
     if (!job) return;
+    stopping.current = true;
     try {
       const stopped = await publishApi.cancel(job.id);
       setJob(stopped);
@@ -189,7 +195,10 @@ export default function PublishDialog({ print, provider, onClose, onLinksChanged
       if (stopped.status === "done" && stopped.site_links) onLinksChanged(stopped.site_links);
       else showToast({ message: t("models:publish.progress.stopped") });
     } catch (err) {
-      fail(err);
+      // Still going: it's looked at again, and Stop can be tried again.
+      stopping.current = false;
+      if (err instanceof UnauthorizedError) onUnauthorized?.();
+      else showToast({ message: t("models:publish.progress.stopFailed"), severity: "error" });
     }
   };
 
