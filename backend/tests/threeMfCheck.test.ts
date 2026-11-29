@@ -1908,9 +1908,11 @@ describe("3MF check for publishing", () => {
       const zip = await JSZip.loadAsync(
         await bambuProject({
           objects: [coin(), logo()],
+          // A second coin apart: the merged one can't keep the coin's id, so it's a new object with a row of its own.
           items: [
-            { object: 0, at: [120, 120] },
-            { object: 1, at: [120, 120] },
+            { object: 0, at: [60, 60] },
+            { object: 0, at: [180, 180] },
+            { object: 1, at: [60, 60] },
           ],
         }),
       );
@@ -1920,16 +1922,22 @@ describe("3MF check for publishing", () => {
       return fixed(await zip.generateAsync({ type: "uint8array" }));
     };
 
+    // The second coin is where the tower would go, which is placed apart: only the merge is at issue here.
+    const merges = (run: { issues: { problem: string; fix: string | null }[] }) =>
+      run.issues.filter((issue) => issue.problem === "overlapping-objects").map((issue) => issue.fix);
     const spaced = await project((settings) => settings.replace("</config>", "</config >"));
-    expect(spaced.issues.map(({ problem, fix }) => [problem, fix])).toEqual([["overlapping-objects", "merge-objects"]]);
+    expect(merges(spaced)).toEqual(["merge-objects"]);
     const out = await JSZip.loadAsync(spaced.copy!);
     const written = await out.file("Metadata/model_settings.config")!.async("string");
-    const [merged] = written.match(/<object id="\d+">[\s\S]*?<\/object>/g)!;
-    expect(merged.match(/<part /g)).toHaveLength(2);
-    expect(written.indexOf(merged)).toBeLessThan(written.indexOf("</config >"));
+    const merged = [...written.matchAll(/<object id="(\d+)">[\s\S]*?<\/object>/g)].find(
+      ([, id]) => !["1", "2"].includes(id),
+    );
+    // The object's filament, then its parts': the coin's and the logo's.
+    expect([...merged![0].matchAll(/key="extruder" value="(\d+)"/g)].map((m) => m[1])).toEqual(["1", "1", "2"]);
+    expect(written.indexOf(merged![0])).toBeLessThan(written.indexOf("</config >"));
 
     const open = await project((settings) => settings.replace("</config>", ""));
-    expect(open.issues.map(({ problem, fix }) => [problem, fix])).toEqual([["overlapping-objects", null]]);
+    expect(merges(open)).toEqual([null]);
     expect(open.copy).toBeNull();
   });
 
