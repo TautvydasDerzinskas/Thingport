@@ -256,7 +256,8 @@ export default function LogsPage({ onUnauthorized }: Props) {
         return typeof d.source_url === "string" ? d.source_url : "";
       case "site_link_added":
       case "site_link_removed":
-        return typeof d.url === "string" ? d.url : "";
+        // The model's name too: two models can link to the same page.
+        return [d.name, d.url].filter((part): part is string => typeof part === "string" && part !== "").join(" · ");
       case "models_repaired": {
         // The run's own word for what it did, rather than the action as it is stored.
         const repairActions: Record<string, string> = {
