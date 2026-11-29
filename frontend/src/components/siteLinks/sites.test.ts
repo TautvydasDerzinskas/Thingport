@@ -21,8 +21,20 @@ describe("a model's site badges", () => {
     });
   });
 
-  it("names the sites as a list in the reader's language", () => {
+  it("counts a site holding several of the model's pages once, though each page has its icon", () => {
+    expect(siteStack("printables", ["printables", "printables", "printables"])).toEqual({
+      sites: ["printables"],
+      merged: true,
+    });
+    expect(siteStack("makerworld", ["printables", "thangs", "printables"])).toEqual({
+      sites: ["makerworld", "printables", "thangs"],
+      merged: true,
+    });
+  });
+
+  it("names the sites as a list in the reader's language, each once", () => {
     expect(siteList(["printables", "thangs", "cults3d"], "en")).toBe("Printables, Thangs, and Cults3D");
     expect(siteList(["printables", "thangs"], "lt")).toBe("Printables ir Thangs");
+    expect(siteList(["printables", "printables"], "en")).toBe("Printables");
   });
 });

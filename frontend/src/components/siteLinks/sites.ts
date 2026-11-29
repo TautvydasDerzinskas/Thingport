@@ -11,12 +11,13 @@ export const siteLabel = (provider: string) => importProviderInfo(provider)?.lab
 /** The colour a site draws its own things in, for its segment of the ring. */
 export const siteAccent = (provider: string) => (isProviderId(provider) ? MANIFESTS[provider].brand.accent : null);
 
-/** The sites named as a list in the reader's language: "Printables, Thangs and Cults". */
+/** The sites named as a list in the reader's language, each once: "Printables, Thangs and Cults". */
 export const siteList = (providers: string[], language: string) =>
-  new Intl.ListFormat(language, { type: "conjunction" }).format(providers.map(siteLabel));
+  new Intl.ListFormat(language, { type: "conjunction" }).format([...new Set(providers)].map(siteLabel));
 
-/** A model's sites, its source's first, and whether they're past MAX_SITE_ICONS and merge into one ring. An upload's
- *  Thingport mark takes the source's place among the icons, though it isn't a site. */
+/** A model's sites, each once and its source's first, and whether its icons, one per page, are past MAX_SITE_ICONS
+ *  and merge into one ring. An upload's Thingport mark takes the source's place among the icons, though it isn't a
+ *  site. */
 export function siteStack(source: string | null | undefined, links: string[]): { sites: string[]; merged: boolean } {
-  return { sites: source ? [source, ...links] : links, merged: 1 + links.length > MAX_SITE_ICONS };
+  return { sites: [...new Set(source ? [source, ...links] : links)], merged: 1 + links.length > MAX_SITE_ICONS };
 }

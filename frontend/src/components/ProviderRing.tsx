@@ -21,8 +21,8 @@ type Props = {
  *  mode, square everywhere, the hole turns square with the ring. */
 export default function ProviderRing({ colours, count = colours.length, size, countSize, hole }: Props) {
   const step = 360 / colours.length;
-  // A small gap between segments, so neighbours in similar colours stay apart.
-  const gap = colours.length > 6 ? 5 : 8;
+  // A small gap between segments, so neighbours in similar colours stay apart; none round a single one.
+  const gap = colours.length === 1 ? 0 : colours.length > 6 ? 5 : 8;
   const stops = colours
     .map((colour, index) => {
       const from = index * step + gap / 2;
