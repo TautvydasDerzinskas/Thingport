@@ -5,8 +5,8 @@ works out of the box.
 
 | At a glance    |                                                                                                           |
 | -------------- | --------------------------------------------------------------------------------------------------------- |
-| Sign-in        | None                                                                                                      |
-| Thingport Grab | Optional -- needed only for your private collections and your likes                                       |
+| Sign-in        | None for imports; your own for [publishing](../features/publishing.md), which Thingport Grab sends        |
+| Thingport Grab | Optional -- needed for your private collections and likes, and for publishing                             |
 | FlareSolverr   | **Recommended** -- without it, imports fail whenever Cloudflare challenges the server                     |
 | Imports        | Models, public and private collections, your likes, [synced collections](../guides/synced-collections.md) |
 
@@ -24,6 +24,12 @@ works out of the box.
 ## Setup
 
 Nothing to connect: Printables shows as connected in **Configuration → Providers** for everyone.
+
+To [publish your models](../features/publishing.md) to Printables, Thingport needs your Printables sign-in. Open
+printables.com signed in, with Thingport Grab, and Grab sends it; or right-click Printables in **Configuration →
+Providers** and paste it there. Its tile's corner badge turns from grey to coloured once publishing works. The sign-in
+lasts about two hours and only your browser can renew it, so a publish that finds none fresh waits: Grab renews it in
+your browser and sends it while your browser is open.
 
 Printables sits behind Cloudflare, which sometimes challenges servers. Set up
 [FlareSolverr](../PROVIDER_SETUP.md#flaresolverr) under **Administration → Connections** so those imports get
