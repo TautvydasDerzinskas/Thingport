@@ -21,10 +21,11 @@ details and collections need nothing; its files and your likes go only to a sign
 
 ## Publishing
 
-[Publish your models](../features/publishing.md) to it with the sign-in imports use. Each 3MF goes as a print profile,
-a Creality Print project for one of Creality's printers: a project of another slicer is made one for the printer you
-pick, as Creality Cloud slices each on upload and reads only Creality Print's own well. It takes up to 9 pictures, a
-title of up to 60 characters and 20 tags. A public model goes through its review first; a private one is there at once.
+[Publish your models](../features/publishing.md) to it with the sign-in imports use. Each 3MF goes as a print profile, a
+Creality Print project for one of Creality's printers: a Bambu Studio, OrcaSlicer or PrusaSlicer project is made one for
+the printer you pick, as Creality Cloud slices each on upload and reads only Creality Print's own well. It takes up to 9
+pictures, a title of up to 60 characters and 20 tags. A public model goes through its review first; a private one is
+there at once.
 
 ## Setup
 
