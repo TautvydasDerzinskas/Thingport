@@ -228,7 +228,12 @@ export async function runThreeMfCheck(
 
   // The slicer's own project for that printer, through the adapter, which Thingport opens files in slicers with too.
   // Every other check reads the project as the slicer would, so this one always runs.
-  const plan = planAdaptation(format, slicerProfile(rules.slicer), target.choice);
+  const profile = slicerProfile(rules.slicer);
+  const slicer =
+    profile && rules.ownTag
+      ? { ...profile, asksForPrinter: false, targetsPrinter: true, ownTag: rules.ownTag }
+      : profile;
+  const plan = planAdaptation(format, slicer, target.choice);
   let changed = Boolean(plan);
   if (plan) {
     const sameAsOwn = own && own.printer.id === printer.id && own.printer.nozzle === printer.nozzle;
