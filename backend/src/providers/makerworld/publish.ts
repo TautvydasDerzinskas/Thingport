@@ -245,17 +245,27 @@ type State = {
 
 const picture = (url: string, i: number) => ({ name: `picture-${i + 1}.jpg`, url });
 
-/** Where a submitted draft stands: still in review, or approved as a design, or turned down and why. */
-async function reviewOf(
-  token: string,
-  draftId: number,
-): Promise<
-  { state: "reviewing" } | { state: "approved"; designId: number } | { state: "rejected"; reason: string | null }
-> {
-  for (const status of ["approved", "rejected", "reviewing", "editing"]) {
-    const list = await cloud(token, "GET", `/design-service/my/drafts?offset=0&limit=50&status=${status}`);
-    const hit = (Array.isArray(list.hits) ? list.hits : []).find((d) => isRecord(d) && Number(d.id) === draftId);
-    if (!isRecord(hit)) continue;
+const DRAFTS_PAGE = 50;
+
+type Review =
+  { state: "reviewing" } | { state: "approved"; designId: number } | { state: "rejected"; reason: string | null };
+
+/** Where a submitted draft stands: still in review, or approved as a design, or turned down and why. Each status's
+ *  first page is looked through first, then the rest of each list that has more, a page at a time. */
+async function reviewOf(token: string, draftId: number): Promise<Review> {
+  const statuses = ["approved", "rejected", "reviewing", "editing"];
+  // The draft, if it's on that page of a status's list, and the ids the page holds.
+  const lookUp = async (status: string, offset: number) => {
+    const list = await cloud(
+      token,
+      "GET",
+      `/design-service/my/drafts?offset=${offset}&limit=${DRAFTS_PAGE}&status=${status}`,
+    );
+    const hits = Array.isArray(list.hits) ? list.hits : [];
+    const hit = hits.find((d) => isRecord(d) && Number(d.id) === draftId);
+    return { hit: isRecord(hit) ? hit : null, ids: hits.map((d) => Number(isRecord(d) ? d.id : NaN)) };
+  };
+  const found = async (status: string, hit: Record<string, unknown>): Promise<Review> => {
     const designId = Number(hit.designId);
     if (status === "approved" && designId) return { state: "approved", designId };
     if (status === "rejected") return { state: "rejected", reason: await rejectionOf(token, draftId) };
@@ -265,6 +275,23 @@ async function reviewOf(
       if (reason) return { state: "rejected", reason };
     }
     return { state: "reviewing" };
+  };
+
+  const longer: { status: string; seen: Set<number> }[] = [];
+  for (const status of statuses) {
+    const { hit, ids } = await lookUp(status, 0);
+    if (hit) return found(status, hit);
+    if (ids.length >= DRAFTS_PAGE) longer.push({ status, seen: new Set(ids) });
+  }
+  for (const { status, seen } of longer) {
+    for (let offset = DRAFTS_PAGE; ; offset += DRAFTS_PAGE) {
+      const { hit, ids } = await lookUp(status, offset);
+      if (hit) return found(status, hit);
+      // A short page is the list's last; one with nothing new is a list that doesn't page.
+      const fresh = ids.filter((id) => !seen.has(id));
+      if (ids.length < DRAFTS_PAGE || !fresh.length) break;
+      for (const id of fresh) seen.add(id);
+    }
   }
   return { state: "reviewing" };
 }
@@ -411,6 +438,8 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       mode: "editModelDraft",
       clickWhich: "publish",
     });
+    // A Stop that came while the draft was updated stops it here, before it goes for review.
+    await run.save({ state });
     await cloud(token, "POST", `/design-service/my/draft/${state.draftId}/submit`, {});
     state.submitted = true;
     await run.save({ state, step: "reviewing", status: "reviewing" });

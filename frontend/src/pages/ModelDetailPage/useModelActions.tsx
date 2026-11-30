@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Box from "@mui/material/Box";
@@ -150,6 +150,27 @@ export function useModelActions({
     const opening = dialogOpen(name) ? dialog : null;
     return () => setDialog((current) => (opening && current === opening ? null : current));
   };
+  // The sites whose publish dialog is kept, closed, while its run goes on: its page joins the links when it's done.
+  const [publishKept, setPublishKept] = useState<{ printId: string; sites: ProviderId[] }>({
+    printId: print.id,
+    sites: [],
+  });
+  if (publishKept.printId !== print.id) setPublishKept({ printId: print.id, sites: [] });
+  const keepPublish = useMemo(
+    () =>
+      Object.fromEntries(
+        PUBLISH_SITES.map((site) => [
+          site,
+          (running: boolean) =>
+            setPublishKept((kept) =>
+              kept.sites.includes(site) === running
+                ? kept
+                : { ...kept, sites: running ? [...kept.sites, site] : kept.sites.filter((s) => s !== site) },
+            ),
+        ]),
+      ) as Record<ProviderId, (running: boolean) => void>,
+    [],
+  );
   const sourceGaps = print.source_gaps ?? [];
   // Driven by ?edit=<id> so links and the back button open/close it.
   const editOpen = searchParams.get("edit") === print.id;
@@ -560,6 +581,8 @@ export function useModelActions({
       onSelect: () => openDialog("siteLink"),
     },
   );
+  // The site whose dialog is open; each kept one stays mounted beside it, closed.
+  const publishShown = dialogOpen("publish") ? publishTo : null;
   const publishOn = (site: ProviderId) => {
     setPublishTo(site);
     openDialog("publish");
@@ -676,17 +699,20 @@ export function useModelActions({
         />
       )}
 
-      {dialogOpen("publish") && publishTo && (
+      {[...new Set([...(publishShown ? [publishShown] : []), ...publishKept.sites])].map((site) => (
         <PublishDialog
+          key={`${print.id}:${site}`}
           print={print}
-          provider={publishTo}
+          provider={site}
+          open={site === publishShown}
           onClose={closeDialog("publish")}
+          onRunning={keepPublish[site]}
           onLinksChanged={(links) =>
             onLinksUpdated?.({ ...print, site_links: links, site_link_providers: links.map((link) => link.provider) })
           }
           onUnauthorized={onUnauthorized}
         />
-      )}
+      ))}
 
       {dialogOpen("siteLink") && (
         <AddSiteLinkDialog

@@ -615,6 +615,8 @@ async function runJob(job: PublishJob): Promise<void> {
     const error: PublishError = { code: failure.code, message: failure.siteMessage };
     const { count } = await update({
       status: "failed",
+      // What it knew of the site, a draft there among it, though the save that would have kept it failed.
+      state: state as Prisma.InputJsonValue,
       error: error as unknown as Prisma.InputJsonValue,
       finishedAt: new Date(),
       ...(page ? { resultUrl: page } : {}),
