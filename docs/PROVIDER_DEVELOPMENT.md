@@ -386,6 +386,35 @@ objects names them (`objects`).
 Anything else the slicer refuses (a layer too thin to print) still reaches the site. Prove a new check with the site's
 own slicer on real files, not only `backend/tests/threeMfCheck.test.ts`.
 
+### Publishing
+
+A site models can be published to says so in its manifest, `capabilities.publish` (`PublishRules`): how long a title
+and a print profile's title may be, how many pictures it takes, whose a model may be (`sources`: `original`, `remix`)
+and how it may go (`visibilities`: a `draft` left on the site, `private`, `public`). The wizard checks a form against
+these before anything is sent, and the publish route again.
+
+Its backend entry then has `publish` (`ProviderPublisher`, `services/publish/types.ts`): `options` (its categories and
+the Thingport licence ids it offers), `signedIn`, and `publish`, which sends one run. `services/publish/` does the rest:
+the wizard's starting point from the model, the checks, the `PublishJob` row and a runner that takes one at a time.
+
+- `publish` goes on from `run.state` and keeps every id the site hands back with `run.save` before its next call, so a
+  run a restart cut short doesn't repeat what it recorded. A call the site took just before a restart, with its id not
+  saved yet, can be made again: a second draft there, say.
+- Once the run is cancelled, `run.save` keeps what it's given and then throws, so saving before each call to the site
+  stops the run before the next one. `run.wait` resolves early with false.
+- `run.published(url)` once the site has made the model's page, while the run goes on: it's among the model's links
+  even if a later step fails.
+- A review that's still going returns `"pending"`: the run gives way and comes round again later.
+- Throw `PublishFailure` with a code the app translates (`models.publish.errors`) and the site's own words, `retry` for
+  one worth trying again (the site out of reach).
+- Only the site's licences the run can name go in `options.licenses`. A model from another site goes as a remix of its
+  page, under that page's licence, and only where it allows remixes.
+- A run that ends on the site's page adds it to the model's links, `addedBy: "publish"`; a draft adds none.
+
+Prove publishing on the real site with a model of yours, private or as a draft, and delete what it made afterwards: a
+site's private API can only be trusted once it has worked. Contract tests with recorded answers come on top
+(`backend/tests/publish.test.ts`).
+
 ### Choosing for a new site
 
 1. Find what the site's own pages call, and which calls need a sign-in. Record real responses for the contract test.
@@ -426,6 +455,8 @@ Open an issue first, then:
 11. If the site takes 3MFs as print profiles and opens them in a slicer reading Bambu Studio's layout, **what it needs
     of one** in `publishThreeMf` (see [What a site needs of a 3MF](#what-a-site-needs-of-a-3mf)). Another layout's
     site needs a reader and writer of its own first.
+12. If models can be published to it, **its rules and publisher**: `capabilities.publish` and `publish` (see
+    [Publishing](#publishing)), its errors and step names in every locale, and a live check on the real site.
 
 ## What never changes
 

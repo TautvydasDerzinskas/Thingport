@@ -30,6 +30,7 @@ export type LogAction =
   | "model_linked"
   | "site_link_added"
   | "site_link_removed"
+  | "model_published"
   | "model_deleted"
   | "models_merged"
   | "models_repaired"

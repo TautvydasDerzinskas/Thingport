@@ -24,6 +24,7 @@ export type ModelActionId =
   | "provider"
   | "link"
   | "siteLink"
+  | "publish"
   | "moreFrom"
   | "fillGaps";
 

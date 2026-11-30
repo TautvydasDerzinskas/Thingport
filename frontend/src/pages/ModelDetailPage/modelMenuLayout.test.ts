@@ -29,6 +29,7 @@ const GROUPS: Record<ModelActionId, ModelActionGroup> = {
   provider: "open",
   link: "source",
   siteLink: "source",
+  publish: "source",
   moreFrom: "source",
   fillGaps: "source",
 };

@@ -173,6 +173,7 @@ model User {
   peerRequests             PeerRequest[]
   achievements             UserAchievement[]
   activeDays               UserActiveDay[]
+  publishJobs              PublishJob[]
   createdAt                DateTime                 @default(now())
   updatedAt                DateTime                 @updatedAt
 }
@@ -308,6 +309,7 @@ model Print {
   // Sent in chats: whoever can read one of those chats can open it (socialService's readablePrintWhere).
   chatAttachments          ChatAttachment[]
   siteLinks                PrintSiteLink[]
+  publishJobs              PublishJob[]
 
   @@unique([userId, categoryId, nameNormalized])
   @@unique([userId, sourceProvider, sourceExternalId])
@@ -338,6 +340,38 @@ model PrintSiteLink {
   createdAt  DateTime @default(now())
 
   @@unique([printId, provider, externalId])
+}
+
+/// A model being published to a provider (services/publish/index.ts): what was asked, how far it got, and what the site
+/// gave back, kept so a run that a restart cut short goes on from there. What the site took after the last of those was
+/// kept can be sent again.
+model PublishJob {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  printId    String
+  print      Print     @relation(fields: [printId], references: [id], onDelete: Cascade)
+  provider   String
+  /// queued, running, reviewing (the site is checking what was sent), done, failed or cancelled.
+  status     String    @default("queued")
+  /// The step it's on, by the provider's own names ("uploading", "submitted", "profile 2 of 3"), for the app to show.
+  step       String?
+  /// The wizard's answers, as the publish route checked them.
+  input      Json
+  /// What the provider keeps between steps: the site's draft and design ids, the files it has uploaded.
+  state      Json      @default("{}")
+  /// Why it stopped, as { code, message }: a code the app translates, the site's own words where it gave them.
+  error      Json?
+  /// The model's page on the site once it's there, or its draft's.
+  resultUrl  String?
+  /// When a run waiting on the site's review, or on a try to go again, is due.
+  nextRunAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  finishedAt DateTime?
+
+  @@index([printId, createdAt])
+  @@index([status])
 }
 
 /// A user-curated group of models. Collection imports reuse a row by nameNormalized.

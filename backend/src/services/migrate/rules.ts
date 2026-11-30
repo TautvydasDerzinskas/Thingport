@@ -24,6 +24,7 @@ export const MERGE_RULES = {
   DescriptionImage: { part: "people" },
   PrintFile: { part: "people" },
   PrintSiteLink: { part: "people" },
+  PublishJob: { never: "A run publishing a model belongs to the old instance, which holds its site sign-in." },
   Author: { part: "people" },
   AuthorLink: { part: "people" },
   Activity: { part: "people" },

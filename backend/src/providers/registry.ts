@@ -193,6 +193,7 @@ import { readCgtraderLicense } from "./cgtrader/license";
 import { readGrabcadLicense } from "./grabcad/license";
 import type { ProviderLicense } from "../services/licenseCatalog";
 import type { ThreeMfRules } from "../services/threeMfCheck/types";
+import type { ProviderPublisher } from "../services/publish/types";
 
 /** A provider's ids for the starter categories, by their path ("Parent/Child"). */
 export type StarterCategories = Readonly<Record<string, readonly (number | string)[]>>;
@@ -264,7 +265,18 @@ export type ProviderBackend = {
   /** What a 3MF must be for the site to take it as a print profile: the checks publishing runs on one, and fixes in
    *  the copy it uploads (services/threeMfCheck/). */
   publishThreeMf?: ThreeMfRules;
+  /** Sends a model to the site, for one whose manifest has `capabilities.publish` (services/publish/). */
+  publish?: ProviderPublisher;
 };
+
+/** A publisher loaded when it's first used: it reaches services that reach this registry. */
+function lazyPublisher(load: () => Promise<ProviderPublisher>): ProviderPublisher {
+  return {
+    options: async (userId) => (await load()).options(userId),
+    signedIn: async (userId) => (await load()).signedIn(userId),
+    publish: async (run) => (await load()).publish(run),
+  };
+}
 
 /** Imports waiting for Thingport Grab, as GrabQueue's provider keeps them. */
 export type GrabQueue = {
@@ -361,6 +373,7 @@ export const PROVIDERS = {
     profileFacts: makerworldProfileFacts,
     profileUrls: listMakerworldProfileUrls,
     publishThreeMf: makerworldThreeMfRules,
+    publish: lazyPublisher(async () => (await import("./makerworld/publish")).makerworldPublisher),
     // Loaded when it runs: the import runner it shares reaches this registry.
     profilesJob: async (jobId, userId, body) =>
       (await import("./makerworld/jobs")).runMakerworldProfilesJob(jobId, userId, body),

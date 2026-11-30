@@ -1,0 +1,108 @@
+// Publishing a model to a provider (backend services/publish/): the wizard's starting point, the check of each print
+// profile, and the run that sends it.
+import { authHeaders } from "../utils/auth";
+import { apiBase, readCodedError, UnauthorizedError } from "./client";
+import type { SiteLink } from "./prints";
+
+export type PublishVisibility = "draft" | "private" | "public";
+export type PublishSource = "original" | "remix";
+export type PublishPrinter = { id: string; nozzle: string };
+
+export type PublishInput = {
+  title: string;
+  /** Markdown, as the model's own description. */
+  description: string;
+  tags: string[];
+  category_id: string | null;
+  /** A Thingport licence id the site offers. */
+  license: string;
+  source: PublishSource;
+  original_url: string | null;
+  /** The model's pictures by id, its cover first. */
+  pictures: string[];
+  profiles: { plate_id: string; title: string; pictures: string[]; printer: PublishPrinter | null }[];
+  visibility: PublishVisibility;
+};
+
+/** Why a model can't be published as it is. */
+export type PublishProblem = "not-signed-in" | "no-profiles" | "license-forbids" | "already-there";
+
+export type PublishForm = {
+  provider: string;
+  /** Its source's page, which a remix names. */
+  source_url: string | null;
+  /** The source's licence, which a remix keeps. */
+  locked_license: string | null;
+  problems: PublishProblem[];
+  options: { categories: { id: string; name: string; parent_id: string | null }[]; licenses: string[] };
+  profiles: { plate_id: string; filename: string; title: string }[];
+  /** Each with its address, read with the list, so a picture added since the page opened shows too. */
+  pictures: { id: string; generated: boolean; url: string }[];
+  input: PublishInput;
+};
+
+/** One thing the site would turn down in a print profile's 3MF, and what the copy it gets changes (null: only the
+ *  slicer can). */
+export type PublishIssue = {
+  check: string;
+  problem: string;
+  plate: number | null;
+  objects?: string[];
+  fix: string | null;
+};
+
+export type PublishCheck = { printer: PublishPrinter | null; needs_printer: boolean; issues: PublishIssue[] };
+
+export type PublishJobStatus = "queued" | "running" | "reviewing" | "done" | "failed" | "cancelled";
+
+export type PublishJob = {
+  id: string;
+  print_id: string;
+  provider: string;
+  status: PublishJobStatus;
+  step: string | null;
+  visibility: PublishVisibility;
+  error: { code: string; message?: string | null } | null;
+  url: string | null;
+  created_at: string;
+  finished_at: string | null;
+  /** Once it's done, the model's links, its new page among them (from a fetch of one run only). */
+  site_links?: SiteLink[] | null;
+};
+
+/** A refusal of the wizard's answers, by the code the backend gave (TITLE_LONG, PICTURE_COUNT, …). */
+export class PublishError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | null,
+  ) {
+    super(message);
+    this.name = "PublishError";
+  }
+}
+
+async function call<T>(path: string, init: RequestInit = {}, fallback = "Publishing failed"): Promise<T> {
+  const res = await fetch(`${apiBase()}${path}`, {
+    ...init,
+    headers: authHeaders(init.body ? { "Content-Type": "application/json" } : {}),
+  });
+  if (res.status === 401) throw new UnauthorizedError();
+  if (!res.ok) {
+    const { message, code } = await readCodedError(res, fallback);
+    throw new PublishError(message, code);
+  }
+  return res.json() as Promise<T>;
+}
+
+const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
+
+export const publishApi = {
+  form: (printId: string, provider: string) => call<PublishForm>(`/print/${printId}/publish/${provider}`),
+  check: (printId: string, provider: string, plateId: string, printer: PublishPrinter | null) =>
+    call<PublishCheck>(`/print/${printId}/publish/${provider}/check`, post({ plate_id: plateId, printer })),
+  start: (printId: string, provider: string, input: PublishInput) =>
+    call<PublishJob>(`/print/${printId}/publish/${provider}`, post(input)),
+  jobs: async (printId: string) => (await call<{ jobs: PublishJob[] }>(`/print/${printId}/publish-jobs`)).jobs,
+  job: (jobId: string) => call<PublishJob>(`/publish-jobs/${jobId}`),
+  cancel: (jobId: string) => call<PublishJob>(`/publish-jobs/${jobId}/cancel`, post({})),
+};
