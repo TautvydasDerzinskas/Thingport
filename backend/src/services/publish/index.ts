@@ -525,9 +525,10 @@ async function runJob(job: PublishJob): Promise<void> {
   let stopped = false;
   const halted = () => stopped || cancelling.has(job.id);
   const linkPage = (url: string) => addSiteLink(job.userId, job.printId, url, "publish");
-  // A cancelled run's end: what it knew of the site kept on its row again first, in case the save that tried failed.
+  // A cancelled run's end: what it knew of the site, and its page there if it had one, kept on its row again first, in
+  // case the write that tried failed.
   const stop = async () => {
-    await keep({ state: state as Prisma.InputJsonValue });
+    await keep({ state: state as Prisma.InputJsonValue, ...(page ? { resultUrl: page } : {}) });
     await update({ status: "cancelled", finishedAt: new Date() });
   };
   try {
