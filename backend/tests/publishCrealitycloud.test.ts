@@ -62,6 +62,8 @@ let stopOnStorage = false;
 /** How long its upload keys last, in seconds, and how many it has handed out. */
 let keyLife = 2400;
 let keysGiven = 0;
+/** Whether a Stop comes as fresh upload keys are asked for. */
+let stopOnRenewal = false;
 
 function mockSite() {
   global.fetch = vi.fn<typeof fetch>(async (input, init) => {
@@ -109,6 +111,11 @@ function mockSite() {
           },
         });
       case "/account/v2/getAliyunInfo":
+        if (stopOnRenewal && keysGiven === 1) {
+          stopOnRenewal = false;
+          const run = await prisma.publishJob.findFirstOrThrow({ where: { userId, status: "running" } });
+          await cancelPublishJob(userId, run.id);
+        }
         return ok({
           aliyunInfo: {
             accessKeyId: "key",
@@ -284,6 +291,7 @@ describe("publishing a model to Creality Cloud", () => {
     stopOnStorage = false;
     keyLife = 2400;
     keysGiven = 0;
+    stopOnRenewal = false;
     checker.around = null;
     made.models = [];
     made.profiles = [];
@@ -574,6 +582,29 @@ describe("publishing a model to Creality Cloud", () => {
     const job = await finish((await start(own.id, unpicked)).body.id);
     expect(job).toMatchObject({ status: "failed", error: { code: "needs-printer" } });
     expect(sentTo("/v3/model/modelGroupCreate")).toEqual([]);
+  });
+
+  it("sends nothing with fresh upload keys that came after a Stop", async () => {
+    const own = await model();
+    keyLife = 60;
+    stopOnRenewal = true;
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job.status).toBe("cancelled");
+    expect(sentTo("/account/v2/getAliyunInfo")).toHaveLength(2);
+    expect(puts).toEqual([]);
+  });
+
+  it("refuses more tags than it takes, rather than dropping some", async () => {
+    const own = await model();
+    const tags = Array.from({ length: 21 }, (_, i) => `tag${i}`);
+    const refused = await start(own.id, await answers(own.id, { visibility: "private", tags }));
+    expect(refused.status).toBe(400);
+    expect(refused.body.code).toBe("TAG_COUNT");
+    const job = await finish(
+      (await start(own.id, await answers(own.id, { visibility: "private", tags: tags.slice(1) }))).body.id,
+    );
+    expect(job).toMatchObject({ status: "done" });
+    expect(sentTo("/v3/model/modelGroupCreate")[0].body.groupItem).toMatchObject({ tags: tags.slice(1) });
   });
 
   it("asks for no upload keys once a Stop came as its storage was looked up", async () => {

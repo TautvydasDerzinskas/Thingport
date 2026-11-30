@@ -32,8 +32,6 @@ import { crealitycloudThreeMfRules } from "./threeMfRules";
 import { crealitycloudModelUrl } from "./urls.generated";
 
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
-/** Its tags: more than this and the model isn't made. */
-const TAGS_MAX = 20;
 /** How long a run waits on a public model's review before it gives way to the runs behind it, and between looks. */
 export const crealitycloudReviewTiming = { waitMs: 5 * 60_000, pollMs: 30_000 };
 
@@ -158,7 +156,11 @@ async function put(
   checkpoint: () => Promise<void>,
 ): Promise<void> {
   await checkpoint();
-  if (Date.now() >= store.key.until) store.key = await store.renew();
+  if (Date.now() >= store.key.until) {
+    store.key = await store.renew();
+    // A Stop while they were on their way sends nothing with them.
+    await checkpoint();
+  }
   const date = new Date().toUTCString();
   const signed = `PUT\n\n${type}\n${date}\nx-oss-security-token:${store.key.token}\n/${bucket}/${key}`;
   const signature = createHmac("sha1", store.key.secret).update(signed).digest("base64");
@@ -451,7 +453,8 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
         maturityRating: "general",
         include3mf: true,
         printType: [1],
-        tags: input.tags.slice(0, TAGS_MAX),
+        // As many as its rules allow (tagsMax): the route refuses more.
+        tags: input.tags,
         displayVersion: "cxy-gen2",
         type: 1,
       },
