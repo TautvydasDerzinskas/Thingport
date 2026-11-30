@@ -26,8 +26,12 @@ const markdown = new Marked({
       if ("tokens" in token && token.tokens) return this.parser.parseInline(token.tokens);
       return "escaped" in token && token.escaped ? escapeHtml(token.text) : escapeWritten(token.text);
     },
-    image: ({ href, text }) =>
-      PUBLIC_IMAGE.test(href) ? `<img src="${escapeWritten(href)}" alt="${escapeHtml(text)}">` : "",
+    // Its alt text plain, as marked's own renderer makes it: its words without their Markdown, references kept.
+    image({ href, text, tokens }) {
+      if (!PUBLIC_IMAGE.test(href)) return "";
+      const alt = tokens ? this.parser.parseInline(tokens, this.parser.textRenderer) : text;
+      return `<img src="${escapeWritten(href)}" alt="${escapeWritten(alt)}">`;
+    },
     link({ href, text, tokens, autolink }) {
       const label = autolink ? escapeHtml(text) : this.parser.parseInline(tokens);
       if (!SAFE_LINK.test(href)) return label;

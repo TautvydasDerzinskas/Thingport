@@ -17,6 +17,10 @@ describe("a description to publish", () => {
     expect(descriptionHtml("[raw](https://example.com/?a=1&b=2)")).toBe(
       '<p><a href="https://example.com/?a=1&amp;b=2">raw</a></p>',
     );
+    // A picture's alt text as plain words, its references kept.
+    expect(descriptionHtml("![A &amp; B **bold**](https://example.com/p.png)")).toBe(
+      '<p><img src="https://example.com/p.png" alt="A &amp; B bold"></p>',
+    );
   });
 
   it("leaves out raw HTML, links that aren't web or mail addresses, and pictures off the open web", () => {
@@ -35,6 +39,9 @@ describe("a description to publish", () => {
       "<p>A &lt;img/src=x onerror=alert(1)&gt; and <strong>bold</strong></p>",
     );
     expect(descriptionHtml("`<img src=x>` & 1 < 2")).toBe("<p><code>&lt;img src=x&gt;</code> &amp; 1 &lt; 2</p>");
+    expect(descriptionHtml('![<b>x</b> "q" <img src=x onerror=alert(1)>](https://example.com/p.png)')).toBe(
+      '<p><img src="https://example.com/p.png" alt="&lt;b&gt;x&lt;/b&gt; &quot;q&quot; &lt;img src=x onerror=alert(1)&gt;"></p>',
+    );
     // A character reference written in the text stays one: it reads "A & B", not "A &amp; B".
     expect(descriptionHtml("A &amp; B &lt;img&gt; &#38;")).toBe("<p>A &amp; B &lt;img&gt; &amp;</p>");
     // Not inside raw HTML, which is shown as it was written.
