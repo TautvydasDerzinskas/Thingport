@@ -60,6 +60,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 const text = (value: unknown) => (typeof value === "string" ? value : typeof value === "number" ? String(value) : "");
 const md5 = (bytes: Buffer) => createHash("md5").update(bytes).digest("hex");
+/** A 3MF's entry by its name in any case, as the 3MF check reads them: "metadata/…" is "Metadata/…". */
+const entryNamed = (zip: JSZip, name: string) =>
+  Object.values(zip.files).find((file) => !file.dir && file.name.toLowerCase() === name.toLowerCase()) ?? null;
 
 /** One call, as `{ result }` of a done answer, or the failure it is. */
 async function cxy(userId: string, auth: CrealitycloudAuth, apiPath: string, body: Record<string, unknown>) {
@@ -213,7 +216,9 @@ async function profileOf(
   const zip = await JSZip.loadAsync(bytes);
   let settings: Record<string, unknown> = {};
   try {
-    const parsed: unknown = JSON.parse((await zip.file("Metadata/project_settings.config")?.async("string")) ?? "{}");
+    const parsed: unknown = JSON.parse(
+      (await entryNamed(zip, "Metadata/project_settings.config")?.async("string")) ?? "{}",
+    );
     if (isRecord(parsed)) settings = parsed;
   } catch {
     // Read as having none: its own reading says what it lacks.
@@ -225,7 +230,7 @@ async function profileOf(
   const name = printers.get(model.toLowerCase()) ?? model;
 
   const plates = Object.keys(zip.files)
-    .map((file) => ({ file, n: Number(/^Metadata\/plate_(\d+)\.png$/.exec(file)?.[1]) }))
+    .map((file) => ({ file, n: Number(/^Metadata\/plate_(\d+)\.png$/i.exec(file)?.[1]) }))
     .filter((entry) => Number.isInteger(entry.n))
     .toSorted((a, b) => a.n - b.n);
   const plateList: Profile["plateList"] = [];
@@ -302,13 +307,17 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   if (!license) throw new PublishFailure("license-not-offered");
   const checkpoint = () => run.save({ step: "uploading" });
 
-  if (!state.pictures || !state.profiles) {
+  // Every picture and profile it hasn't sent yet: a run cut short part way goes on with the rest.
+  const pictureIds = [...new Set([...input.pictures, ...input.profiles.flatMap((p) => p.pictures)])];
+  const unsent =
+    pictureIds.some((id) => !state.pictures?.[id]) || input.profiles.some((p) => !state.profiles?.[p.plateId]);
+  if (unsent) {
     const store = await storageOf(run.userId, auth);
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "thingport-publish-"));
     try {
       // Pictures, then each profile's files, kept as they go up: a run cut short doesn't send them again.
       state.pictures ??= {};
-      for (const id of new Set([...input.pictures, ...input.profiles.flatMap((p) => p.pictures)])) {
+      for (const id of pictureIds) {
         if (state.pictures[id]) continue;
         state.pictures[id] = await putPicture(
           store,
