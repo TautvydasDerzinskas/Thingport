@@ -181,9 +181,9 @@ export default function PublishDialog({
     return () => {
       live = false;
     };
-    // checkKey stands for toCheck's contents.
+    // checkKey stands for toCheck's contents; a reload checks again what failed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [checkKey, print.id, provider, fail]);
+  }, [checkKey, print.id, provider, fail, reloads]);
 
   const steps = useMemo(() => (rules ? stepsFor(rules) : []), [rules]);
   const missing = form && input && rules ? missingByStep(form, input, rules, checks) : null;

@@ -87,6 +87,8 @@ export default function MultiPublishDialog({
   const [checks, setChecks] = useState<Partial<Record<ProviderId, Record<string, PublishCheck>>>>({});
   const [licenses, setLicenses] = useState<LicenseOption[]>([]);
   const [busy, setBusy] = useState<Set<ProviderId>>(new Set());
+  // The runs there were as it opened: one a start makes isn't among them.
+  const seenJobs = useRef(new Set<string>());
   // Sites whose form didn't load: left out, the others going on without them.
   const [broken, setBroken] = useState<Set<ProviderId>>(new Set());
   const [failed, setFailed] = useState(false);
@@ -135,6 +137,7 @@ export default function MultiPublishDialog({
         const loaded = results.flatMap(({ site, form }) => (form ? [{ site, form }] : []));
         if (!loaded.length) return fail(results[0]?.err);
         const failedSites = new Set(results.filter(({ form }) => !form).map(({ site }) => site));
+        seenJobs.current = new Set(runs.map((j) => j.id));
         const going = new Set(runs.filter(isOpenJob).map((j) => j.provider as ProviderId));
         setForms(Object.fromEntries(loaded.map(({ site, form }) => [site, form])));
         setInputs(Object.fromEntries(loaded.map(({ site, form }) => [site, form.input])));
@@ -267,7 +270,20 @@ export default function MultiPublishDialog({
           onUnauthorizedRef.current?.();
           break;
         }
-        setRefusals((prev) => ({ ...prev, [s.site]: err instanceof PublishError && err.code ? err.code : "failed" }));
+        // The run may have started though its answer was lost: that one is followed, not sent again, however far it got
+        // (one that ended read whole, for the model's links). A run here before the dialog opened isn't it unless it's
+        // still going. Only with none is it a refusal.
+        const found = await publishApi
+          .jobs(print.id)
+          .then((runs) => runs.find((j) => j.provider === s.site && (isOpenJob(j) || !seenJobs.current.has(j.id))))
+          .catch(() => undefined);
+        const run = found && !isOpenJob(found) ? await publishApi.job(found.id).catch(() => found) : found;
+        if (run) {
+          setJobs((prev) => ({ ...prev, [s.site]: run }));
+          if (run.site_links) onLinksChangedRef.current(run.site_links);
+        } else {
+          setRefusals((prev) => ({ ...prev, [s.site]: err instanceof PublishError && err.code ? err.code : "failed" }));
+        }
       }
     }
     setStarting(false);
@@ -288,7 +304,10 @@ export default function MultiPublishDialog({
             publishApi.job(job.id).then(
               (next) => {
                 if (!live) return true;
-                setJobs((prev) => ({ ...prev, [site]: next }));
+                // Only over the same run while it's still open here: a Stop's answer that came first stays.
+                setJobs((prev) =>
+                  isOpenJob(prev[site]) && prev[site]!.id === next.id ? { ...prev, [site]: next } : prev,
+                );
                 if (next.site_links) onLinksChangedRef.current(next.site_links);
                 return true;
               },

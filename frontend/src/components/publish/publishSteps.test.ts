@@ -120,6 +120,8 @@ describe("the publish wizard's steps", () => {
       "tagCount",
     ]);
     expect(missingByStep(form(), input({ tags: ["a", "b"] }), creality, { p1: ready }).details).toEqual([]);
+    // Counted as the route counts them: a tag there twice, or with spaces round it, is one.
+    expect(missingByStep(form(), input({ tags: ["a", "a ", "b"] }), creality, { p1: ready }).details).toEqual([]);
     // A site with no limit takes any number.
     expect(missingByStep(form(), input({ tags: ["a", "b", "c"] }), makerworld, { p1: ready }).details).toEqual([]);
   });

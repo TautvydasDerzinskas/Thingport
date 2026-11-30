@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import Alert from "@mui/material/Alert";
 import Autocomplete from "@mui/material/Autocomplete";
@@ -15,7 +16,15 @@ import type { PublishRules } from "../../providers/_lib/types.generated";
 import Segmented from "../controls/Segmented";
 import HelpTip from "../HelpTip";
 import { ProviderLogo } from "../Layout/ConfigurationDialog/providerLogos";
-import { DESCRIPTION_MAX, isWebLink, sharedLicenses, sharedSources, TAG_MAX, type SharedAnswers } from "./publishSteps";
+import {
+  DESCRIPTION_MAX,
+  isWebLink,
+  sharedLicenses,
+  sharedSources,
+  TAG_MAX,
+  tagCount,
+  type SharedAnswers,
+} from "./publishSteps";
 
 /** One site the model goes to, with its form, its own answers (the shared ones in them) and its rules. */
 export type SiteForm = { site: ProviderId; name: string; form: PublishForm; input: PublishInput; rules: PublishRules };
@@ -45,9 +54,11 @@ function categoriesOf(form: PublishForm): Category[] {
 export default function MultiDetailsStep({ sites, shared, licenses, onShared, onSite }: Props) {
   const { t } = useTranslation("models");
   const titleLength = shared.title.trim().length;
+  // The counts under the title, each site's limit: what the title field is described by.
+  const titleCounts = useId();
   const longTag = shared.tags.some((tag) => tag.trim().length > TAG_MAX);
   // The first site that takes fewer tags than are picked.
-  const fewerTags = sites.find((s) => s.rules.tagsMax && shared.tags.length > s.rules.tagsMax);
+  const fewerTags = sites.find((s) => s.rules.tagsMax && tagCount(shared.tags) > s.rules.tagsMax);
   const longDescription = shared.description.length > DESCRIPTION_MAX;
   const allowed = sharedLicenses(sites);
   const sources = sharedSources(sites);
@@ -76,9 +87,10 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
           value={shared.title}
           onChange={(event) => onShared({ title: event.target.value })}
           error={sites.some((s) => titleLength > s.rules.titleMax)}
+          slotProps={{ htmlInput: { "aria-describedby": titleCounts } }}
         />
         {/* Counted as it's sent, trimmed, against each site's limit. */}
-        <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mt: 0.5, px: 1.5 }}>
+        <Stack id={titleCounts} direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mt: 0.5, px: 1.5 }}>
           {sites.map((s) => (
             <Typography
               key={s.site}

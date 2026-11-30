@@ -47,6 +47,9 @@ export const TAG_MAX = 100;
 /** The longest description the publish route takes. */
 export const DESCRIPTION_MAX = 100_000;
 
+/** How many tags go, counted as the publish route counts them: trimmed, each once. */
+export const tagCount = (tags: string[]) => new Set(tags.map((tag) => tag.trim())).size;
+
 /** The print profiles a run sends: a draft holds only the first. */
 export const sentProfiles = (input: PublishInput) =>
   input.visibility === "draft" ? input.profiles.slice(0, 1) : input.profiles;
@@ -127,7 +130,7 @@ export function missingByStep(
   if (!sentTitle) details.push("title");
   else if (sentTitle.length > rules.titleMax) details.push("titleLong");
   if (input.tags.some((tag) => tag.trim().length > TAG_MAX)) details.push("tagLong");
-  if (rules.tagsMax && input.tags.length > rules.tagsMax) details.push("tagCount");
+  if (rules.tagsMax && tagCount(input.tags) > rules.tagsMax) details.push("tagCount");
   if (input.description.length > DESCRIPTION_MAX) details.push("descriptionLong");
   if (rules.summaryMax) {
     const sentSummary = input.summary.trim();

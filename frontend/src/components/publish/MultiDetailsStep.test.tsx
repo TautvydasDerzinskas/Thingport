@@ -56,5 +56,10 @@ describe("the Details step for several sites", () => {
     );
     // Title, licence (the select's hidden input), category, summary, changes.
     expect(html.match(/\srequired=""/g)).toHaveLength(5);
+    // The title is described by the counts under it, each site's limit.
+    const described = /<input[^>]*aria-describedby="([^"]+)"[^>]*value="Coin"/.exec(html)?.[1];
+    expect(described).toBeTruthy();
+    expect(html).toContain(`id="${described}"`);
+    expect(html.slice(html.indexOf(`id="${described}"`))).toMatch(/^[^>]*>.*?Printables/);
   });
 });
