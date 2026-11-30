@@ -536,8 +536,11 @@ async function runJob(job: PublishJob): Promise<void> {
       where: { id: job.id, status: { in: ["running", "reviewing", "cancelled"] } },
       data,
     });
-  // The model's page there, once the site has made it, though a later step fails.
+  // The model's page there, once the site has made it, though a later step fails; before that, its draft's, which the
+  // user can finish or remove there. Only the page joins the model's links.
   let page: string | null = null;
+  let draftPage: string | null = null;
+  const pageOrDraft = () => page ?? draftPage;
   // Set once a save finds its row no longer going: cancelled, or gone with its model.
   let stopped = false;
   const halted = () => stopped || cancelling.has(job.id);
@@ -545,7 +548,8 @@ async function runJob(job: PublishJob): Promise<void> {
   // A cancelled run's end: what it knew of the site, and its page there if it had one, kept on its row again first, in
   // case the write that tried failed.
   const stop = async () => {
-    await keep({ state: state as Prisma.InputJsonValue, ...(page ? { resultUrl: page } : {}) });
+    const at = pageOrDraft();
+    await keep({ state: state as Prisma.InputJsonValue, ...(at ? { resultUrl: at } : {}) });
     await update({ status: "cancelled", finishedAt: new Date() });
   };
   try {
@@ -573,6 +577,10 @@ async function runJob(job: PublishJob): Promise<void> {
           if (next) await keep({ state: next as Prisma.InputJsonValue });
           throw new Cancelled();
         }
+      },
+      drafted: async (url) => {
+        draftPage = url;
+        if (!page) await keep({ resultUrl: url });
       },
       published: async (url) => {
         page = url;
@@ -646,9 +654,9 @@ async function runJob(job: PublishJob): Promise<void> {
       state: state as Prisma.InputJsonValue,
       error: error as unknown as Prisma.InputJsonValue,
       finishedAt: new Date(),
-      ...(page ? { resultUrl: page } : {}),
+      ...(pageOrDraft() ? { resultUrl: pageOrDraft() } : {}),
     });
-    if (count) await failed(job, input, error, page);
+    if (count) await failed(job, input, error, pageOrDraft());
   }
 }
 

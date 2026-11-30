@@ -327,6 +327,9 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
     state.modelId = id;
     await run.save({ state });
   }
+  // Its draft there until it's out: what the user finishes or removes, should a later step fail.
+  const editUrl = `${manifest.site}/model/${state.modelId}/edit`;
+  await run.drafted(editUrl);
 
   // Each picture and file, kept as it goes up: a run cut short doesn't send it again.
   state.uploads ??= {};
@@ -397,7 +400,6 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
     await run.save({ state });
   }
 
-  const editUrl = `${manifest.site}/model/${state.modelId}/edit`;
   if (input.visibility === "draft") return { url: editUrl, externalId: null, draft: true };
 
   if (!state.requested) {

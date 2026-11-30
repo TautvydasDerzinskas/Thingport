@@ -109,6 +109,9 @@ export type PublishRun = {
   /** Keeps `state` and the step shown, before the next call that could be cut short. Once the run is cancelled it
    *  keeps them, then throws: a publisher saves before each call to the site, so it stops before the next one. */
   save(update: { state?: Record<string, unknown>; step?: string; status?: "running" | "reviewing" }): Promise<void>;
+  /** The model's draft on the site, where the user can finish or remove it: the run's link until it has a page, though a
+   *  later step fails. Never among the model's links. */
+  drafted(url: string): Promise<void>;
   /** The model's page on the site is there from now on, though the run goes on: it's among the model's links, and
    *  stays the run's link if a later step fails. */
   published(url: string): Promise<void>;

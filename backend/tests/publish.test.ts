@@ -365,6 +365,9 @@ describe("publishing a model to MakerWorld", () => {
       status: "failed",
       error: { code: "rejected", message: "Plate 1: G-code conflicts detected" },
     });
+    // The draft it made there is the failed run's link, and not among the model's links.
+    expect(job.url).toMatch(/\/my\/models\/drafts\/\d+\/edit$/);
+    expect(await prisma.printSiteLink.count({ where: { printId: own.id } })).toBe(0);
   });
 
   it("goes on with a long review after a restart, sending nothing twice", async () => {
@@ -620,7 +623,8 @@ describe("publishing a model to MakerWorld", () => {
     const down = vi.spyOn(prisma.publishJob, "updateMany").mockImplementation(((
       args: Prisma.PublishJobUpdateManyArgs,
     ) => {
-      if (!failed && args.data.resultUrl && !args.data.status) {
+      // The design's page, not the draft's address kept before it.
+      if (!failed && /\/models\/\d+/.test(String(args.data.resultUrl ?? "")) && !args.data.status) {
         failed = true;
         return Promise.reject(new Error("database out of reach"));
       }

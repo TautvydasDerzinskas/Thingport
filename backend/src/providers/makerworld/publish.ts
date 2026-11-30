@@ -459,6 +459,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     await run.save({ state });
   }
   const draftUrl = `${manifest.site}/en/my/models/drafts/${state.draftId}/edit`;
+  await run.drafted(draftUrl);
   if (input.visibility === "draft") return { url: draftUrl, externalId: null, draft: true };
 
   if (!state.submitted) {

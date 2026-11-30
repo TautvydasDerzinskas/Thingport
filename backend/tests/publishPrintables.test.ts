@@ -368,6 +368,9 @@ describe("publishing a model to Printables", () => {
       status: "failed",
       error: { code: "site-refused", message: expect.stringContaining("Can't read this file") },
     });
+    // Its draft there is the failed run's link, for the user to finish or remove; the model's links don't take it.
+    expect(read.url).toBe("https://www.printables.com/model/777/edit");
+    expect(await prisma.printSiteLink.count({ where: { printId: other } })).toBe(0);
   });
 
   it("posts a model from another site as a reupload or a remix of it, under what its licence allows", async () => {
