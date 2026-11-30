@@ -114,6 +114,16 @@ describe("the publish wizard's steps", () => {
     expect(openingStep(stepsFor(printables), missingByStep(form(), done, printables, {}))).toBe("send");
   });
 
+  it("holds back more tags than the site takes", () => {
+    const creality: PublishRules = { ...makerworld, tagsMax: 2 };
+    expect(missingByStep(form(), input({ tags: ["a", "b", "c"] }), creality, { p1: ready }).details).toEqual([
+      "tagCount",
+    ]);
+    expect(missingByStep(form(), input({ tags: ["a", "b"] }), creality, { p1: ready }).details).toEqual([]);
+    // A site with no limit takes any number.
+    expect(missingByStep(form(), input({ tags: ["a", "b", "c"] }), makerworld, { p1: ready }).details).toEqual([]);
+  });
+
   it("holds back an origin the site doesn't take", () => {
     const reupload = input({ source: "reupload", original_url: "https://example.com/m/1" });
     expect(missingByStep(form(), reupload, makerworld, { p1: ready }).details).toEqual(["source"]);

@@ -52,6 +52,7 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
   const titleLength = input.title.trim().length;
   const summaryLength = input.summary.trim().length;
   const longTag = input.tags.some((tag) => tag.trim().length > TAG_MAX);
+  const manyTags = Boolean(rules.tagsMax && input.tags.length > rules.tagsMax);
   const longDescription = input.description.length > DESCRIPTION_MAX;
 
   const originHelp = t(fromSource ? "publish.details.fromSourceHelp" : "publish.details.originHelp");
@@ -135,8 +136,14 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
             {...params}
             label={t("publish.details.tags")}
             placeholder={t("publish.details.tagsHint")}
-            error={longTag}
-            helperText={longTag ? t("publish.missing.tagLong") : undefined}
+            error={longTag || manyTags}
+            helperText={
+              longTag
+                ? t("publish.missing.tagLong")
+                : manyTags
+                  ? t("publish.missing.tagCount", { max: rules.tagsMax })
+                  : undefined
+            }
           />
         )}
       />

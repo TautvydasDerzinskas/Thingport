@@ -24,6 +24,7 @@ export type Missing =
   | "title"
   | "titleLong"
   | "tagLong"
+  | "tagCount"
   | "descriptionLong"
   | "summary"
   | "summaryLong"
@@ -126,6 +127,7 @@ export function missingByStep(
   if (!sentTitle) details.push("title");
   else if (sentTitle.length > rules.titleMax) details.push("titleLong");
   if (input.tags.some((tag) => tag.trim().length > TAG_MAX)) details.push("tagLong");
+  if (rules.tagsMax && input.tags.length > rules.tagsMax) details.push("tagCount");
   if (input.description.length > DESCRIPTION_MAX) details.push("descriptionLong");
   if (rules.summaryMax) {
     const sentSummary = input.summary.trim();

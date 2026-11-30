@@ -46,6 +46,8 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
   const { t } = useTranslation("models");
   const titleLength = shared.title.trim().length;
   const longTag = shared.tags.some((tag) => tag.trim().length > TAG_MAX);
+  // The first site that takes fewer tags than are picked.
+  const fewerTags = sites.find((s) => s.rules.tagsMax && shared.tags.length > s.rules.tagsMax);
   const longDescription = shared.description.length > DESCRIPTION_MAX;
   const allowed = sharedLicenses(sites);
   const sources = sharedSources(sites);
@@ -117,8 +119,14 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
             {...params}
             label={t("publish.details.tags")}
             placeholder={t("publish.details.tagsHint")}
-            error={longTag}
-            helperText={longTag ? t("publish.missing.tagLong") : undefined}
+            error={longTag || Boolean(fewerTags)}
+            helperText={
+              longTag
+                ? t("publish.missing.tagLong")
+                : fewerTags
+                  ? `${fewerTags.name}: ${t("publish.missing.tagCount", { max: fewerTags.rules.tagsMax })}`
+                  : undefined
+            }
           />
         )}
       />

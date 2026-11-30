@@ -17,6 +17,7 @@ import Stepper from "@mui/material/Stepper";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { UnauthorizedError } from "../../api/client";
+import { useToast } from "../ToastProvider";
 import {
   PublishError,
   publishApi,
@@ -95,6 +96,9 @@ export default function MultiPublishDialog({
   const [starting, setStarting] = useState(false);
   // Counts the looks at the runs going, so the next is set after each, whatever it found; and those that failed.
   const [polls, setPolls] = useState({ done: 0, failed: 0 });
+  // Sites whose print profiles' check failed: held back until it's tried again, the others going on.
+  const [checkFailed, setCheckFailed] = useState<Partial<Record<ProviderId, true>>>({});
+  const showToast = useToast();
 
   // The page's callbacks, read as they're needed: its own re-renders don't load anything again.
   const onUnauthorizedRef = useRef(onUnauthorized);
@@ -189,28 +193,41 @@ export default function MultiPublishDialog({
     if (!allowed.includes(shared.license) && allowed[0]) setShared((prev) => prev && { ...prev, license: allowed[0] });
   }, [shared, siteForms]);
 
-  // Each print profile sent checked as its site would, again when its printer changes.
+  // Each print profile sent checked as its site would, again when its printer changes; not once its run has started,
+  // nor again after a failed check until it's tried again. A check that fails holds back only its site.
   const toCheck = siteForms
-    .filter((s) => s.rules.content === "profiles")
+    .filter((s) => s.rules.content === "profiles" && !jobs[s.site] && !checkFailed[s.site])
     .flatMap((s) => sentProfiles(s.input).map((p) => ({ site: s.site, plateId: p.plate_id, printer: p.printer })));
   const checkKey = JSON.stringify(toCheck);
   useEffect(() => {
     let live = true;
     for (const { site, plateId, printer } of toCheck) {
+      // Answered already, for that printer.
+      if (checks[site]?.[checkId(plateId, printer)]) continue;
       publishApi
         .check(print.id, site, plateId, printer)
         .then(
           (result) =>
             live && setChecks((prev) => ({ ...prev, [site]: { ...prev[site], [checkId(plateId, printer)]: result } })),
         )
-        .catch((err: unknown) => live && fail(err));
+        .catch((err: unknown) => {
+          if (!live) return;
+          if (err instanceof UnauthorizedError) onUnauthorizedRef.current?.();
+          else setCheckFailed((prev) => ({ ...prev, [site]: true }));
+        });
     }
     return () => {
       live = false;
     };
     // checkKey stands for toCheck's contents.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [checkKey, print.id, fail]);
+  }, [checkKey, print.id]);
+  const checkAgain = (site: ProviderId) =>
+    setCheckFailed((prev) => {
+      const next = { ...prev };
+      delete next[site];
+      return next;
+    });
 
   const checksOf = (s: SiteForm) => checksByPlate(s.input, checks[s.site] ?? {});
   const missingOf = (s: SiteForm) => missingByStep(s.form, s.input, s.rules, checksOf(s));
@@ -219,11 +236,12 @@ export default function MultiPublishDialog({
   /** Why a site can't go yet: a problem with the site, else the first thing a step lacks. */
   const blockerOf = (s: SiteForm): string | null => {
     if (s.form.problems.length) return t(`models:publish.problems.${s.form.problems[0]}`, { site: s.name });
+    if (checkFailed[s.site]) return t("models:publish.multi.checkFailed");
     const missing = missingOf(s);
     const first: Missing | undefined = (["details", "pictures", "profiles", "files"] as const)
       .map((k) => missing[k][0])
       .find(Boolean);
-    return first ? t(`models:publish.missing.${first}`, { site: s.name }) : null;
+    return first ? t(`models:publish.missing.${first}`, { site: s.name, max: s.rules.tagsMax }) : null;
   };
   const ready = siteForms.filter((s) => !blockerOf(s) && !jobs[s.site]);
 
@@ -303,8 +321,11 @@ export default function MultiPublishDialog({
       const stopped = await publishApi.cancel(job.id);
       setJobs((prev) => ({ ...prev, [site]: stopped }));
       if (stopped.site_links) onLinksChangedRef.current(stopped.site_links);
+      if (stopped.status !== "done") showToast({ message: t("models:publish.progress.stopped") });
     } catch (err) {
+      // Still going, and still followed: Stop can be tried again.
       if (err instanceof UnauthorizedError) onUnauthorizedRef.current?.();
+      else showToast({ message: t("models:publish.progress.stopFailed"), severity: "error" });
     }
   };
 
@@ -460,6 +481,19 @@ export default function MultiPublishDialog({
                         {s.name}
                       </Typography>
                     </Stack>
+                    {checkFailed[s.site] && (
+                      <Alert
+                        severity="warning"
+                        sx={{ mb: 1 }}
+                        action={
+                          <Button color="inherit" size="small" onClick={() => checkAgain(s.site)}>
+                            {t("models:publish.multi.checkAgain")}
+                          </Button>
+                        }
+                      >
+                        {t("models:publish.multi.checkFailed")}
+                      </Alert>
+                    )}
                     {s.rules.content === "profiles" ? (
                       <ProfilesStep
                         form={s.form}
@@ -496,6 +530,11 @@ export default function MultiPublishDialog({
                           {blocker ?? t("models:publish.multi.ready")}
                         </Typography>
                       </Box>
+                      {checkFailed[s.site] && (
+                        <Button size="small" onClick={() => checkAgain(s.site)}>
+                          {t("models:publish.multi.checkAgain")}
+                        </Button>
+                      )}
                       <Segmented<Visibility>
                         label={t("models:publish.send.as")}
                         value={s.input.visibility}

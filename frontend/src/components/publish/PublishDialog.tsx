@@ -102,16 +102,25 @@ export default function PublishDialog({
   const [jobsRead, setJobsRead] = useState(false);
   // The runs there were as it opened: one a start makes isn't among them.
   const seenJobs = useRef(new Set<string>());
+  // Opened closed: kept for a run another dialog handed over (publishing to several sites).
+  const keptAtOpen = useRef(!open);
   useEffect(() => {
     let live = true;
     publishApi
       .jobs(print.id)
-      .then((jobs) => {
+      .then(async (jobs) => {
         if (!live) return;
         seenJobs.current = new Set(jobs.map((j) => j.id));
         const going = jobs.find((j) => j.provider === provider && isOpenJob(j));
         if (going) setJob(going);
-        setJobsRead(true);
+        else if (keptAtOpen.current) {
+          // The run handed over ended before this looked: its links, as its last look would have given them. A look
+          // that fails leaves them to the model's next load.
+          const ended = jobs.find((j) => j.provider === provider);
+          const read = ended ? await publishApi.job(ended.id).catch(() => null) : null;
+          if (live && read?.site_links) onLinksChangedRef.current(read.site_links);
+        }
+        if (live) setJobsRead(true);
       })
       .catch((err: unknown) => live && fail(err));
     Promise.all([publishApi.form(print.id, provider), printsApi.listLicenses()])
