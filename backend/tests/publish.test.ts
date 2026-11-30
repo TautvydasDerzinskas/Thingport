@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import fs from "node:fs/promises";
+import { join } from "node:path";
 import JSZip from "jszip";
 import sharp from "sharp";
 import type { Prisma } from "@prisma/client";
 import { createApp } from "../src/app";
+import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { reviewTiming } from "../src/providers/makerworld/publish";
 import { cancelPublishJob, kickPublishRunner, publishTiming, resumePublishJobs } from "../src/services/publish";
@@ -510,6 +512,46 @@ describe("publishing a model to MakerWorld", () => {
     const [, profile] = calls("POST", /^\/design-service\/my\/draft$/);
     expect(profile.body).toMatchObject({ modelId: `US${designId}` });
     expect(calls("GET", /^\/design-service\/design\/\d+$/)).toHaveLength(2);
+  });
+
+  it("sends nothing of a print profile that's sliced, though the wizard was passed by", async () => {
+    const own = await model();
+    const plate = await prisma.plate.findUniqueOrThrow({ where: { id: own.plates[0] } });
+    const zip = await JSZip.loadAsync(await profile3mf());
+    zip.file("Metadata/plate_1.gcode", "G28\n");
+    await fs.writeFile(join(STORAGE, plate.storagePath), await zip.generateAsync({ type: "nodebuffer" }));
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job).toMatchObject({ status: "failed", error: { code: "not-publishable" } });
+    // The pictures went first; nothing of the profile, and no draft.
+    expect(calls("POST", /my\/upload$/)).toHaveLength(1);
+    expect(calls("POST", /^\/design-service\/my\/draft$/)).toEqual([]);
+  });
+
+  it("keeps a draft's page on a run a cancel reached as it finished", async () => {
+    const own = await model();
+    const id = (await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id;
+    const real = prisma.publishJob.updateMany.bind(prisma.publishJob);
+    // The cancel's write lands just before the run's own as done.
+    const raced = vi.spyOn(prisma.publishJob, "updateMany").mockImplementation((async (
+      args: Prisma.PublishJobUpdateManyArgs,
+    ) => {
+      if (args.where?.id === id && args.data.status === "done") {
+        await real({ where: { id }, data: { status: "cancelled", finishedAt: new Date() } });
+      }
+      return real(args);
+    }) as unknown as typeof prisma.publishJob.updateMany);
+    try {
+      await kickPublishRunner();
+    } finally {
+      raced.mockRestore();
+    }
+    const row = await prisma.publishJob.findUniqueOrThrow({ where: { id } });
+    expect([row.status, row.resultUrl]).toEqual([
+      "cancelled",
+      expect.stringMatching(/\/my\/models\/drafts\/\d+\/edit$/),
+    ]);
+    // A draft is never among the model's links.
+    expect(await prisma.printSiteLink.count({ where: { printId: own.id } })).toBe(0);
   });
 
   it("keeps the draft a run made on its row when it fails before the run could save it", async () => {
