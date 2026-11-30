@@ -84,24 +84,38 @@ export default function PublishDialog({
   const [starting, setStarting] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
 
-  const fail = useCallback(
-    (err: unknown) => {
-      if (err instanceof UnauthorizedError) onUnauthorized?.();
-      else setFailed(true);
-    },
-    [onUnauthorized],
-  );
+  // The page's callbacks, read as they're needed: its own re-renders don't load the form again or put a look off.
+  const onLinksChangedRef = useRef(onLinksChanged);
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  useEffect(() => {
+    onLinksChangedRef.current = onLinksChanged;
+    onUnauthorizedRef.current = onUnauthorized;
+  }, [onLinksChanged, onUnauthorized]);
+  const fail = useCallback((err: unknown) => {
+    if (err instanceof UnauthorizedError) onUnauthorizedRef.current?.();
+    else setFailed(true);
+  }, []);
 
+  // Its runs apart from the form: one going is shown, and can be stopped, though the form doesn't load. The wizard
+  // waits for both, so it isn't offered for a model already on its way there.
+  const [jobsRead, setJobsRead] = useState(false);
   useEffect(() => {
     let live = true;
-    Promise.all([publishApi.form(print.id, provider), publishApi.jobs(print.id), printsApi.listLicenses()])
-      .then(([loaded, jobs, known]) => {
+    publishApi
+      .jobs(print.id)
+      .then((jobs) => {
         if (!live) return;
-        setForm(loaded);
-        setInput(loaded.input);
-        setLicenses(known);
         const going = jobs.find((j) => j.provider === provider && isOpenJob(j));
         if (going) setJob(going);
+        setJobsRead(true);
+      })
+      .catch((err: unknown) => live && fail(err));
+    Promise.all([publishApi.form(print.id, provider), printsApi.listLicenses()])
+      .then(([prepared, known]) => {
+        if (!live) return;
+        setForm(prepared);
+        setInput(prepared.input);
+        setLicenses(known);
       })
       .catch((err: unknown) => live && fail(err));
     return () => {
@@ -150,13 +164,6 @@ export default function PublishDialog({
   useEffect(() => {
     stopping.current = false;
   }, [job]);
-  // Read as a look answers, so the page's own updates don't put the next look off.
-  const onLinksChangedRef = useRef(onLinksChanged);
-  const onUnauthorizedRef = useRef(onUnauthorized);
-  useEffect(() => {
-    onLinksChangedRef.current = onLinksChanged;
-    onUnauthorizedRef.current = onUnauthorized;
-  }, [onLinksChanged, onUnauthorized]);
   useEffect(() => {
     if (!isOpenJob(job)) return;
     let live = true;
@@ -225,6 +232,7 @@ export default function PublishDialog({
 
   const update = (changes: Partial<PublishInput>) => setInput((prev) => (prev ? { ...prev, ...changes } : prev));
   const index = PUBLISH_STEPS.indexOf(shown);
+  const loaded = Boolean(form && input && rules && jobsRead);
   const blocked = form && form.problems.length > 0;
   const ready = missing ? PUBLISH_STEPS.every((s) => missing[s].length === 0) : false;
 
@@ -249,7 +257,7 @@ export default function PublishDialog({
         <DialogContent>
           <Alert severity="error">{t("models:publish.loadFailed")}</Alert>
         </DialogContent>
-      ) : !form || !input || !rules ? (
+      ) : !loaded || !form || !input || !rules ? (
         <DialogContent>
           <Stack spacing={1.5} aria-busy="true">
             <Skeleton variant="rounded" height={36} />
@@ -304,17 +312,17 @@ export default function PublishDialog({
       )}
 
       <DialogActions>
-        {!job && form && !blocked && index > 0 && (
+        {!job && loaded && !blocked && index > 0 && (
           <Button onClick={() => setStep(PUBLISH_STEPS[index - 1])}>{t("models:publish.back")}</Button>
         )}
         <Box sx={{ flex: 1 }} />
         <Button onClick={onClose}>{job ? t("common:close") : t("common:cancel")}</Button>
-        {!job && form && !blocked && shown !== "send" && (
+        {!job && loaded && !blocked && shown !== "send" && (
           <Button variant="contained" onClick={() => setStep(PUBLISH_STEPS[index + 1])}>
             {t("models:publish.next")}
           </Button>
         )}
-        {!job && form && !blocked && shown === "send" && (
+        {!job && loaded && !blocked && shown === "send" && (
           <Button
             variant="contained"
             disabled={!ready || starting}
