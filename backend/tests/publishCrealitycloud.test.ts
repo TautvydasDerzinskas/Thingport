@@ -563,10 +563,13 @@ describe("publishing a model to Creality Cloud", () => {
     }
     const plates = await prisma.plate.findMany({ where: { printId: own.id } });
     for (const plate of plates) await fs.writeFile(join(STORAGE, plate.storagePath), ownBytes);
-    // Just after each check, the plate's file is another (a rename swapping two plates' files, say).
+    // Just after its check, the checked plate's file is another (a rename swapping two plates' files, say); the next
+    // plate's is still its own when it's read. The check reads the run's copy, named for its plate, or (as it did) the
+    // plate's file itself.
     const other = await profile3mf();
-    checker.around = async () => {
-      for (const plate of plates) await fs.writeFile(join(STORAGE, plate.storagePath), other);
+    checker.around = async (src) => {
+      const plate = plates.find((p) => src.endsWith(`${p.id}.source.3mf`) || src === join(STORAGE, p.storagePath));
+      if (plate) await fs.writeFile(join(STORAGE, plate.storagePath), other);
     };
     const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
     expect(job).toMatchObject({ status: "done" });
