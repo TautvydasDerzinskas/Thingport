@@ -29,8 +29,9 @@ To [publish your models](../features/publishing.md) to Printables, Thingport nee
 `auth.access_token` cookie. Open printables.com signed in, with Thingport Grab, and Grab sends it. Or right-click
 Printables in **Configuration → Providers** and paste it there: the dialog's steps show where to copy it from, the
 Cookie request header of any printables.com request in your browser's developer tools, which holds it. Its tile's corner badge turns from grey to coloured once publishing works. The sign-in
-lasts about two hours and only your browser can renew it, so a publish that finds none fresh waits: Grab renews it in
-your browser and sends it while your browser is open. Without Grab, paste a fresh one when a publish waits for it.
+lasts about two hours and only your browser can renew it. A publish starts only with a fresh one; one already going
+that finds it run out waits, and Grab renews it in your browser and sends it while your browser is open. Without Grab,
+paste a fresh one when a publish waits for it.
 
 Printables sits behind Cloudflare, which sometimes challenges servers. Set up
 [FlareSolverr](../PROVIDER_SETUP.md#flaresolverr) under **Administration → Connections** so those imports get

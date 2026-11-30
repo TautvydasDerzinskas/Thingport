@@ -9,9 +9,10 @@ or its card, choose the site, and a short wizard sends its details, pictures and
   publish badge: coloured when publishing works, grey with a slash when it needs your sign-in. Its tooltip says how.
   - **MakerWorld:** connect your account, as for imports.
   - **Printables:** public imports need no sign-in, but publishing does, as do your private collections and likes. Open printables.com signed in, with Thingport Grab,
-    and Grab sends it; or right-click Printables and paste it. It lasts about two hours: a publish that finds none
-    fresh waits, and Grab renews it in your browser while it's open.
-- **Pictures:** MakerWorld takes 3 to 16, Printables 1 or more. Real photos of prints suit both best.
+    and Grab sends it; or right-click Printables and paste it. A publish starts only with a fresh one. It lasts about
+    two hours: a publish already going that finds it run out waits, and Grab renews it in your browser while it's
+    open.
+- **Pictures:** MakerWorld takes 3 to 16, Printables 1 to 100. Real photos of prints suit both best.
 - **Files the site takes:**
   - **MakerWorld** takes print profiles: a Bambu Studio 3MF for each, which it slices to check.
   - **Printables** takes the model's files as they are, in their folders: model files, G-codes, supporting files.
