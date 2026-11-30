@@ -121,19 +121,21 @@ export default function PublishDialog({
         if (going) setJob(going);
         else if (keptAtOpen.current) {
           // The run handed over ended before this looked: its links, as its last look would have given them. A look
-          // that fails leaves them to the model's next load.
+          // that fails fails the read, which is tried again: it isn't let go until they're in.
           const ended = jobs.find((j) => j.provider === provider);
-          const read = ended ? await publishApi.job(ended.id).catch(() => null) : null;
+          const read = ended ? await publishApi.job(ended.id) : null;
           if (live && read?.site_links) onLinksChangedRef.current(read.site_links);
         }
         if (live) setJobsRead(true);
       })
       .catch((err: unknown) => live && fail(err));
+    const reloaded = reloads > 0;
     Promise.all([publishApi.form(print.id, provider), printsApi.listLicenses()])
       .then(([prepared, known]) => {
         if (!live) return;
         setForm(prepared);
-        setInput(prepared.input);
+        // A reload keeps the answers given: only the first load sets them.
+        setInput((prev) => (reloaded && prev ? prev : prepared.input));
         setLicenses(known);
       })
       .catch((err: unknown) => live && fail(err));

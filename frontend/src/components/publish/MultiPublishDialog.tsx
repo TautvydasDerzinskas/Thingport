@@ -433,8 +433,9 @@ export default function MultiPublishDialog({
                     label={name}
                     color={on ? "primary" : "default"}
                     variant={on ? "outlined" : "filled"}
-                    onClick={off ? undefined : () => toggle(site)}
-                    disabled={Boolean(off)}
+                    // While runs are being started, nothing changes what they send.
+                    onClick={off || starting ? undefined : () => toggle(site)}
+                    disabled={Boolean(off) || starting}
                     aria-pressed={on}
                   />
                 );
@@ -451,7 +452,9 @@ export default function MultiPublishDialog({
           <Stepper nonLinear activeStep={index} sx={{ px: 3, pb: 1 }}>
             {STEPS.map((s) => (
               <Step key={s} completed={loaded && s !== "send" && !stepMissing(s)}>
-                <StepButton onClick={() => setStep(s)}>{t(`models:publish.multi.steps.${s}`)}</StepButton>
+                <StepButton onClick={() => setStep(s)} disabled={starting}>
+                  {t(`models:publish.multi.steps.${s}`)}
+                </StepButton>
               </Step>
             ))}
           </Stepper>
@@ -550,11 +553,12 @@ export default function MultiPublishDialog({
                         </Typography>
                       </Box>
                       {checkFailed[s.site] && (
-                        <Button size="small" onClick={() => checkAgain(s.site)}>
+                        <Button size="small" onClick={() => checkAgain(s.site)} disabled={starting}>
                           {t("models:publish.multi.checkAgain")}
                         </Button>
                       )}
                       <Segmented<Visibility>
+                        disabled={starting}
                         label={t("models:publish.send.as")}
                         value={s.input.visibility}
                         options={s.rules.visibilities.map((v) => ({ value: v, label: t(`models:publish.send.${v}`) }))}
@@ -577,7 +581,9 @@ export default function MultiPublishDialog({
 
       <DialogActions>
         {!sent && !failed && index > 0 && (
-          <Button onClick={() => setStep(STEPS[index - 1])}>{t("models:publish.back")}</Button>
+          <Button onClick={() => setStep(STEPS[index - 1])} disabled={starting}>
+            {t("models:publish.back")}
+          </Button>
         )}
         <Box sx={{ flex: 1 }} />
         <Button onClick={close} disabled={starting}>
