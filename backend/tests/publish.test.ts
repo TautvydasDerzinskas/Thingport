@@ -566,6 +566,34 @@ describe("publishing a model to MakerWorld", () => {
     expect([row.status, (row.state as { designId?: number }).designId]).toEqual(["cancelled", draftNumber * 10]);
   });
 
+  it("keeps a cancelled run's page though the write of it failed as the site made it", async () => {
+    const own = await model();
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    onReviewCheck = async () => {
+      await request(app).post(`/api/publish-jobs/${id}/cancel`).set(auth()).expect(200);
+    };
+    const real = prisma.publishJob.updateMany.bind(prisma.publishJob);
+    let failed = false;
+    // The page's write fails once, as the design is approved after the cancel; the run's end keeps it again.
+    const down = vi.spyOn(prisma.publishJob, "updateMany").mockImplementation(((
+      args: Prisma.PublishJobUpdateManyArgs,
+    ) => {
+      if (!failed && args.data.resultUrl && !args.data.status) {
+        failed = true;
+        return Promise.reject(new Error("database out of reach"));
+      }
+      return real(args);
+    }) as unknown as typeof prisma.publishJob.updateMany);
+    try {
+      await kickPublishRunner();
+    } finally {
+      down.mockRestore();
+    }
+    const row = await prisma.publishJob.findUniqueOrThrow({ where: { id } });
+    expect(failed).toBe(true);
+    expect([row.status, row.resultUrl]).toEqual(["cancelled", expect.stringMatching(`/models/${draftNumber * 10}`)]);
+  });
+
   it("stops a run a cancel reaches as the runner takes it, and one cancelled before it does", async () => {
     const own = await model();
     const done = await prisma.publishJob.findUniqueOrThrow({
