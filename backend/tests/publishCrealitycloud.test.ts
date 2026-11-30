@@ -14,6 +14,20 @@ import { fixThreeMf } from "../src/services/threeMfCheck";
 import { setUserCrealitycloudSession } from "../src/providers/crealitycloud/session";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
 
+/** What the 3MF check does: the real one, unless a test puts something around it. */
+const checker = vi.hoisted(() => ({ around: null as null | ((src: string) => Promise<void>) }));
+vi.mock("../src/services/threeMfCheck", async (original) => {
+  const real = await original<typeof import("../src/services/threeMfCheck")>();
+  return {
+    ...real,
+    fixThreeMf: async (...args: Parameters<typeof real.fixThreeMf>) => {
+      const result = await real.fixThreeMf(...args);
+      await checker.around?.(args[0]);
+      return result;
+    },
+  };
+});
+
 // Publishing to Creality Cloud against its recorded answers: what its upload page (/create-model) calls on its API,
 // and its Aliyun storage. The real site is never called: docs/PROVIDER_DEVELOPMENT.md's live check proves the calls.
 
@@ -29,7 +43,7 @@ const auth = () => ({ Authorization: `Bearer ${token}` });
 
 /** Every API call, by path, with its body; every file put in storage, with how it was sent. */
 const calls: { path: string; body: Record<string, unknown> }[] = [];
-const puts: { host: string; key: string; signed: boolean; guarded: boolean; bytes: Buffer }[] = [];
+const puts: { host: string; key: string; signed: boolean; guarded: boolean; token: string; bytes: Buffer }[] = [];
 /** The model's review as it's looked at: each look takes the next, the last one staying. */
 let reviews: number[] = [];
 /** Where its storage says to put files. */
@@ -45,6 +59,9 @@ const made: { models: Record<string, unknown>[]; profiles: Record<string, unknow
 const seconds = () => Math.floor(Date.now() / 1000);
 /** Whether a Stop comes as its storage is looked up. */
 let stopOnStorage = false;
+/** How long its upload keys last, in seconds, and how many it has handed out. */
+let keyLife = 2400;
+let keysGiven = 0;
 
 function mockSite() {
   global.fetch = vi.fn<typeof fetch>(async (input, init) => {
@@ -67,6 +84,7 @@ function mockSite() {
         signed:
           /^OSS [^:]+:.+/.test(headers.get("authorization") ?? "") && Boolean(headers.get("x-oss-security-token")),
         guarded: Boolean((init as { dispatcher?: unknown } | undefined)?.dispatcher),
+        token: headers.get("x-oss-security-token") ?? "",
         bytes: Buffer.from(init?.body as Uint8Array),
       });
       return new Response(null, { status: 200 });
@@ -92,7 +110,12 @@ function mockSite() {
         });
       case "/account/v2/getAliyunInfo":
         return ok({
-          aliyunInfo: { accessKeyId: "key", secretAccessKey: "secret", sessionToken: "sts", lifeTime: 2400 },
+          aliyunInfo: {
+            accessKeyId: "key",
+            secretAccessKey: "secret",
+            sessionToken: `sts-${++keysGiven}`,
+            lifeTime: keyLife,
+          },
         });
       case "/v2/printer3mf/list":
         return ok({
@@ -259,6 +282,9 @@ describe("publishing a model to Creality Cloud", () => {
     failSecondThreeMf = false;
     lose = null;
     stopOnStorage = false;
+    keyLife = 2400;
+    keysGiven = 0;
+    checker.around = null;
     made.models = [];
     made.profiles = [];
     mockSite();
@@ -320,6 +346,8 @@ describe("publishing a model to Creality Cloud", () => {
 
     // Every file signed with its keys, by the connection that only reaches public addresses, to its own buckets.
     expect(puts.length).toBeGreaterThan(0);
+    // Keys asked for once: they last the run.
+    expect(sentTo("/account/v2/getAliyunInfo")).toHaveLength(1);
     expect(puts.every((p) => p.signed && p.guarded)).toBe(true);
     const threeMfs = puts.filter((p) => p.key.startsWith("3mf/"));
     expect(threeMfs.map((p) => p.host)).toEqual(Array(2).fill("internal-creality-usa.oss-accelerate.aliyuncs.com"));
@@ -499,6 +527,44 @@ describe("publishing a model to Creality Cloud", () => {
       expect.objectContaining({ name: "plate_1", index: 1, thumbnail: expect.stringContaining(sent!.key) }),
     ]);
     expect(model3mf.thumbnail).toBe(model3mf.plateList[0].thumbnail);
+  });
+
+  it("asks for fresh upload keys once those it has are near their end", async () => {
+    const own = await model();
+    // Keys that run out within the minute it keeps in hand: every file goes with fresh ones.
+    keyLife = 60;
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job).toMatchObject({ status: "done" });
+    expect(puts.length).toBeGreaterThan(1);
+    expect(sentTo("/account/v2/getAliyunInfo")).toHaveLength(puts.length + 1);
+    expect(new Set(puts.map((p) => p.token)).size).toBe(puts.length);
+    expect(puts.map((p) => p.token)).not.toContain("sts-1");
+  });
+
+  it("sends the 3MF it checked, whatever happens to the plate's file after", async () => {
+    const own = await model();
+    // Creality Print's own project for the K1C: sent as it is, with no copy made.
+    const dir = await fs.mkdtemp(join(os.tmpdir(), "cc-snap-"));
+    let ownBytes: Buffer;
+    try {
+      await fs.writeFile(join(dir, "bambu.3mf"), await profile3mf());
+      await fixThreeMf(join(dir, "bambu.3mf"), join(dir, "own.3mf"), crealitycloudThreeMfRules, { printer: K1C });
+      ownBytes = await fs.readFile(join(dir, "own.3mf"));
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+    const plates = await prisma.plate.findMany({ where: { printId: own.id } });
+    for (const plate of plates) await fs.writeFile(join(STORAGE, plate.storagePath), ownBytes);
+    // Just after each check, the plate's file is another (a rename swapping two plates' files, say).
+    const other = await profile3mf();
+    checker.around = async () => {
+      for (const plate of plates) await fs.writeFile(join(STORAGE, plate.storagePath), other);
+    };
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job).toMatchObject({ status: "done" });
+    const threeMfs = puts.filter((p) => p.key.startsWith("3mf/"));
+    expect(threeMfs).toHaveLength(2);
+    expect(threeMfs.every((p) => p.bytes.equals(ownBytes))).toBe(true);
   });
 
   it("waits for a printer to be picked for a 3MF made for none of Creality's", async () => {

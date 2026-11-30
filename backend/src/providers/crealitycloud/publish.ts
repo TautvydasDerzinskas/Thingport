@@ -82,24 +82,43 @@ async function cxy(userId: string, auth: CrealitycloudAuth, apiPath: string, bod
   return isRecord(answer.result) ? answer.result : {};
 }
 
-/** Where its storage takes files, and the keys to put them with, which last a while. */
+/** Upload keys, and when to stop using them. */
+type Keys = { id: string; secret: string; token: string; until: number };
+
+/** Where its storage takes files, and the keys to put them with, which last a while: `renew` asks for fresh ones. */
 type Storage = {
   endpoint: string;
   image: { bucket: string; cdn: string; prefix: string };
   internal: { bucket: string };
-  key: { id: string; secret: string; token: string; until: number };
+  key: Keys;
+  renew: () => Promise<Keys>;
 };
 
 const BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 // Only its own storage gets the files: Aliyun's, by a name the site hands out.
 const ALIYUN = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.aliyuncs\.com$/;
 
+/** Upload keys for its storage, from the site. */
+async function keysOf(userId: string, auth: CrealitycloudAuth): Promise<Keys> {
+  const keys = (await cxy(userId, auth, "/account/v2/getAliyunInfo", {})).aliyunInfo;
+  const key = isRecord(keys)
+    ? {
+        id: text(keys.accessKeyId),
+        secret: text(keys.secretAccessKey),
+        token: text(keys.sessionToken),
+        // A minute short of when they run out; with no lifetime given, they're used as long as they work.
+        until: Date.now() + Math.max(0, Number(keys.lifeTime) - 60) * 1000,
+      }
+    : null;
+  if (!key?.id || !key.secret || !key.token) {
+    throw new PublishFailure("site-refused", "Creality Cloud gave no upload key");
+  }
+  return key;
+}
+
 async function storageOf(userId: string, auth: CrealitycloudAuth, checkpoint: () => Promise<void>): Promise<Storage> {
   const info = (await cxy(userId, auth, "/v2/common/getOssInfo", {})).info;
-  // A Stop meanwhile asks for no keys it can't use.
-  await checkpoint();
-  const keys = (await cxy(userId, auth, "/account/v2/getAliyunInfo", {})).aliyunInfo;
-  if (!isRecord(info) || !isRecord(keys) || !isRecord(info.image) || !isRecord(info.internal)) {
+  if (!isRecord(info) || !isRecord(info.image) || !isRecord(info.internal)) {
     throw new PublishFailure("site-refused", "Creality Cloud gave no storage to upload to");
   }
   const endpoint = text(info.endpoint);
@@ -115,20 +134,21 @@ async function storageOf(userId: string, auth: CrealitycloudAuth, checkpoint: ()
   ) {
     throw new PublishFailure("site-refused", "Creality Cloud gave storage Thingport won't send files to");
   }
-  const key = {
-    id: text(keys.accessKeyId),
-    secret: text(keys.secretAccessKey),
-    token: text(keys.sessionToken),
-    // A minute short of when its keys run out.
-    until: Date.now() + Math.max(0, Number(keys.lifeTime) - 60) * 1000,
+  // A Stop meanwhile asks for no keys it can't use.
+  await checkpoint();
+  const key = await keysOf(userId, auth);
+  return {
+    endpoint,
+    image: { ...image, cdn: cdn.href.replace(/\/?$/, "/") },
+    internal,
+    key,
+    renew: () => keysOf(userId, auth),
   };
-  if (!key.id || !key.secret || !key.token)
-    throw new PublishFailure("site-refused", "Creality Cloud gave no upload key");
-  return { endpoint, image: { ...image, cdn: cdn.href.replace(/\/?$/, "/") }, internal, key };
 }
 
-/** Puts a file in a bucket of its storage, signed with its keys as its page's OSS client does. `checkpoint` (the run's
- *  save) comes first, so a run cancelled meanwhile sends no more. */
+/** Puts a file in a bucket of its storage, signed with its keys as its page's OSS client does, fresh ones once they're
+ *  near their end (a profile's many pictures can outlast them). `checkpoint` (the run's save) comes first, so a run
+ *  cancelled meanwhile sends no more. */
 async function put(
   store: Storage,
   bucket: string,
@@ -138,6 +158,7 @@ async function put(
   checkpoint: () => Promise<void>,
 ): Promise<void> {
   await checkpoint();
+  if (Date.now() >= store.key.until) store.key = await store.renew();
   const date = new Date().toUTCString();
   const signed = `PUT\n\n${type}\n${date}\nx-oss-security-token:${store.key.token}\n/${bucket}/${key}`;
   const signature = createHmac("sha1", store.key.secret).update(signed).digest("base64");
@@ -208,7 +229,9 @@ async function profileOf(
   printer: PublishInput["profiles"][number]["printer"],
   checkpoint: () => Promise<void>,
 ): Promise<Profile> {
-  const src = path.join(STORAGE, plate.storagePath);
+  // Read once, into a file of the run's own: what's checked is what's sent, whatever happens to the plate's file meanwhile.
+  const src = path.join(dir, `${plate.id}.source.3mf`);
+  await fs.copyFile(path.join(STORAGE, plate.storagePath), src);
   const copy = path.join(dir, `${plate.id}.3mf`);
   const fixed = await fixThreeMf(src, copy, crealitycloudThreeMfRules, { printer });
   // One its servers can't slice whatever the copy changes, as the wizard holds back too: nothing of it goes.
