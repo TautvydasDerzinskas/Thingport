@@ -175,6 +175,7 @@ import { isMakerworldCaptchaFailure, liftCaptchaCooloffByHand } from "./makerwor
 import { makerworldProfileFacts } from "./makerworld/profileFacts";
 import { makerworldThreeMfRules } from "./makerworld/threeMfRules";
 import { crealitycloudThreeMfRules } from "./crealitycloud/threeMfRules";
+import { nexprintThreeMfRules } from "./nexprint/threeMfRules";
 import { snapmakerProfileFacts } from "./snapmaker/profileFacts";
 import { makeronlineProfileFacts } from "./makeronline/profileFacts";
 import { crealitycloudProfileFacts } from "./crealitycloud/profileFacts";
@@ -506,6 +507,8 @@ export const PROVIDERS = {
     trending: nexprintTrending,
     details: nexprintDetails,
     profileFacts: nexprintProfileFacts,
+    publishThreeMf: nexprintThreeMfRules,
+    publish: lazyPublisher(async () => (await import("./nexprint/publish")).nexprintPublisher),
   },
   thangs: {
     starterCategories: thangsCategories,

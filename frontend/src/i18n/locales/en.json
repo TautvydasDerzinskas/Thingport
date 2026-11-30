@@ -6301,7 +6301,7 @@
         "private": "Private",
         "public": "Public",
         "draftHelp": "Left on {{site}} as a draft with the first print profile, for you to finish there.",
-        "privateHelp": "Published for you only: {{site}} checks it in a few minutes. Make it public there when you're ready.",
+        "privateHelp": "Published for you only, once {{site}} has checked it. Make it public there when you're ready.",
         "publicHelp": "{{site}} reviews public models before anyone sees them: it takes longer, and wants real photos of each print.",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} print profile",

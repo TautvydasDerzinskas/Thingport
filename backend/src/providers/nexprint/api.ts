@@ -106,6 +106,14 @@ async function fetchApi(
   return { code, message: isRecord(json) ? str(json.msg) : null, data: isRecord(json) ? json.data : null };
 }
 
+/** One call to its API as its own pages make it, with the sign-in when given: `{ code, message, data }`, code 0 for
+ *  done. A token it turns down throws NexprintAuthError; one it can't reach throws as fetch does. */
+export const nexprintRequest = (
+  path: string,
+  request: { query?: Record<string, string | number>; body?: unknown },
+  token: string | null,
+) => fetchApi(path, request, token);
+
 function failure(what: string, code: number | null, message: string | null): Error {
   return new Error(`Couldn't read ${what} on NexPrint${message ? `: ${message}` : ` (code ${code})`}`);
 }

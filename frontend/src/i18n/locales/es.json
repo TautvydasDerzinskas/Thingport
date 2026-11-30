@@ -6536,7 +6536,7 @@
         "private": "Privado",
         "public": "Público",
         "draftHelp": "Se queda en {{site}} como borrador con el primer perfil de impresión, para que lo termines allí.",
-        "privateHelp": "Publicado solo para ti: {{site}} lo comprueba en unos minutos. Hazlo público allí cuando quieras.",
+        "privateHelp": "Publicado solo para ti, cuando {{site}} lo haya comprobado. Hazlo público allí cuando quieras.",
         "publicHelp": "{{site}} revisa los modelos públicos antes de que nadie los vea: tarda más y pide fotos reales de cada impresión.",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} perfil de impresión",

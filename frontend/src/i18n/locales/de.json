@@ -6304,7 +6304,7 @@
         "private": "Privat",
         "public": "Öffentlich",
         "draftHelp": "Bleibt als Entwurf mit dem ersten Druckprofil auf {{site}}, damit du ihn dort fertigstellst.",
-        "privateHelp": "Nur für dich veröffentlicht: {{site}} prüft es in wenigen Minuten. Stell es dort öffentlich, wenn du so weit bist.",
+        "privateHelp": "Nur für dich veröffentlicht, sobald {{site}} es geprüft hat. Stell es dort öffentlich, wenn du so weit bist.",
         "publicHelp": "{{site}} prüft öffentliche Modelle, bevor andere sie sehen: Das dauert länger und braucht echte Fotos jedes Drucks.",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} Druckprofil",
