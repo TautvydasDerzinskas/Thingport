@@ -39,7 +39,8 @@ It has four steps, and opens on the last one when nothing is missing.
    the site would check it:
    - **Fixed in the copy:** Thingport changes the copy it uploads, such as naming the nozzle, merging objects that print
      into each other, or moving the wipe tower. The file in your library stays as it is.
-   - **Fix in Bambu Studio:** something only the slicer can change. MakerWorld will likely turn it down until it's fixed.
+   - **Fix in Bambu Studio** (MakerWorld) or **Fix in Creality Print** (Creality Cloud): something only the site's
+     slicer can change. The site will likely turn it down until it's fixed.
    - A 3MF for another brand's printer asks which of the site's printers to publish it for: Bambu Lab's on MakerWorld,
      Creality's on Creality Cloud.
 

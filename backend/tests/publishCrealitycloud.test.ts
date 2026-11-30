@@ -38,6 +38,11 @@ let endpoint = "oss-accelerate.aliyuncs.com";
 let refuseProfile = false;
 /** Whether its storage fails the next run's second 3MF once (a 503). */
 let failSecondThreeMf = false;
+/** A request whose answer is lost though the site did it: the model's making, or a further profile's adding. */
+let lose: "create" | "profile" | null = null;
+/** What it has made for the user, as its lists give them. */
+const made: { models: Record<string, unknown>[]; profiles: Record<string, unknown>[] } = { models: [], profiles: [] };
+const seconds = () => Math.floor(Date.now() / 1000);
 
 function mockSite() {
   global.fetch = vi.fn<typeof fetch>(async (input, init) => {
@@ -89,12 +94,29 @@ function mockSite() {
             { name: "K1", internalName: "CR-K1" },
           ],
         });
-      case "/v3/model/modelGroupCreate":
+      case "/v3/model/modelGroupCreate": {
+        const groupName = (body.groupItem as { groupName?: string }).groupName;
+        made.models.unshift({ id: "6b0d82bd534ac027508d20f2", groupName, createTime: seconds() });
+        if (lose === "create") {
+          lose = null;
+          throw new Error("socket hang up");
+        }
         return ok({ groupItem: { id: "6b0d82bd534ac027508d20f2" } });
-      case "/v3/model/upload3mf":
-        return refuseProfile
-          ? json({ code: 20008, msg: "Some model files failed to upload", result: null })
-          : ok({ id: `p${calls.length}` });
+      }
+      case "/v3/model/listUploadPage":
+        return ok({ list: made.models, count: made.models.length });
+      case "/v3/model/3mfList":
+        return ok({ list: made.profiles, count: made.profiles.length });
+      case "/v3/model/upload3mf": {
+        if (refuseProfile) return json({ code: 20008, msg: "Some model files failed to upload", result: null });
+        const id = `p${calls.length}`;
+        made.profiles.push({ id, size: body.size, secondName: body.secondName, createTime: seconds() });
+        if (lose === "profile") {
+          lose = null;
+          throw new Error("socket hang up");
+        }
+        return ok({ id });
+      }
       case "/v3/model/modelGroupDetail": {
         const status = reviews.length > 1 ? reviews.shift()! : (reviews[0] ?? 2);
         return ok({ groupItem: { id: body.id, status } });
@@ -217,6 +239,9 @@ describe("publishing a model to Creality Cloud", () => {
     endpoint = "oss-accelerate.aliyuncs.com";
     refuseProfile = false;
     failSecondThreeMf = false;
+    lose = null;
+    made.models = [];
+    made.profiles = [];
     mockSite();
     await prisma.publishJob.updateMany({
       where: { userId, status: { in: ["queued", "running", "reviewing"] } },
@@ -343,6 +368,22 @@ describe("publishing a model to Creality Cloud", () => {
     });
     const links = await prisma.printSiteLink.findMany({ where: { printId: own.id } });
     expect(links.map((l) => [l.url, l.addedBy])).toEqual([[PAGE, "publish"]]);
+  });
+
+  it("takes the model or profile a request with a lost answer made, rather than making another", async () => {
+    for (const lost of ["create", "profile"] as const) {
+      const own = await model();
+      calls.length = 0;
+      made.models = [];
+      made.profiles = [];
+      lose = lost;
+      const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+      // The first try's answer never came; the next one finds what it made there.
+      await kickPublishRunner();
+      expect(await finish(id)).toMatchObject({ status: "done", url: PAGE });
+      expect(sentTo("/v3/model/modelGroupCreate")).toHaveLength(1);
+      expect(sentTo("/v3/model/upload3mf")).toHaveLength(1);
+    }
   });
 
   it("goes on with the profiles it hadn't sent when a try is cut short part way", async () => {
