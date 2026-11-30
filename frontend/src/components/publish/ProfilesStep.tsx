@@ -15,6 +15,7 @@ import type { PublishCheck, PublishForm, PublishInput, PublishPrinter } from "..
 import { printersApi, type PrinterSummary } from "../../api/printers";
 import { printsApi, type Print } from "../../api/prints";
 import type { PublishRules } from "../../providers/_lib/types.generated";
+import { SLICER_OPTIONS } from "../../constants/settingsOptions";
 import { blockingIssue, sentProfiles } from "./publishSteps";
 
 type Props = {
@@ -59,6 +60,8 @@ const printerKey = (printer: PublishPrinter | null) => (printer ? `${printer.id}
 export default function ProfilesStep({ form, input, rules, checks, print, onChange }: Props) {
   const { t } = useTranslation("models");
   const printers = useBrandPrinters(form.printer_brand);
+  // The site's slicer by its name, which what's fixed in a copy, and what only it can fix, name.
+  const slicer = SLICER_OPTIONS.find((option) => option.id === form.printer_slicer)?.label ?? "";
   const thumbOf = new Map(
     print.plates.map((plate) => [plate.id, plate.thumb_url ? printsApi.fileUrl(plate.thumb_url) : null]),
   );
@@ -149,9 +152,10 @@ export default function ProfilesStep({ form, input, rules, checks, print, onChan
                       variant="outlined"
                       label={
                         issue.fix
-                          ? t("publish.profiles.fixed", { fix: t(`publish.fix.${issue.fix}`) })
+                          ? t("publish.profiles.fixed", { fix: t(`publish.fix.${issue.fix}`, { slicer }) })
                           : t(blocked === issue.problem ? "publish.profiles.cannot" : "publish.profiles.slicer", {
                               problem: t(`publish.issue.${issue.problem}`),
+                              slicer,
                             })
                       }
                     />

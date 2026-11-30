@@ -6514,7 +6514,7 @@
         "checking": "Vérification…",
         "ready": "Prêt",
         "fixed": "Corrigé dans la copie : {{fix}}",
-        "slicer": "À corriger dans Bambu Studio : {{problem}}",
+        "slicer": "À corriger dans {{slicer}} : {{problem}}",
         "cannot": "Impossible à publier : {{problem}}",
         "printer": "Imprimante",
         "pickPrinter": "Choisissez l'imprimante pour laquelle le publier",
@@ -6536,9 +6536,9 @@
         "off-bed": "des objets hors du plateau"
       },
       "fix": {
-        "convert": "converti en Bambu Studio",
-        "retag": "marqué comme Bambu Studio",
-        "retarget": "passé sur les profils Bambu",
+        "convert": "converti en {{slicer}}",
+        "retag": "marqué comme {{slicer}}",
+        "retarget": "passé sur les profils {{slicer}}",
         "set-nozzle": "buse indiquée",
         "merge-objects": "objets réunis en un",
         "place-tower": "tour de purge déplacée"

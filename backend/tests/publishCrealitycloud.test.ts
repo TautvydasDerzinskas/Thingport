@@ -230,7 +230,7 @@ describe("publishing a model to Creality Cloud", () => {
     const res = await form(own.id);
     expect(res.status).toBe(200);
     expect(res.body.problems).toEqual([]);
-    expect(res.body.printer_brand).toBe("creality");
+    expect([res.body.printer_brand, res.body.printer_slicer]).toEqual(["creality", "crealityprintlink"]);
     expect(res.body.options.licenses).toEqual(expect.arrayContaining(["CC-BY-4.0", "crealitycloud-standard"]));
     expect(res.body.options.categories).toContainEqual({ id: "1316", name: "3D Printer Parts", parent_id: "1731" });
     expect(res.body.profiles).toHaveLength(2);

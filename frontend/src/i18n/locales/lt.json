@@ -6639,7 +6639,7 @@
         "checking": "Tikrinama…",
         "ready": "Paruošta",
         "fixed": "Pataisyta kopijoje: {{fix}}",
-        "slicer": "Pataisykite Bambu Studio: {{problem}}",
+        "slicer": "Pataisykite {{slicer}}: {{problem}}",
         "cannot": "Negalima paskelbti: {{problem}}",
         "printer": "Spausdintuvas",
         "pickPrinter": "Pasirinkite spausdintuvą, kuriam jį skelbti",
@@ -6661,9 +6661,9 @@
         "off-bed": "objektai už pagrindo ribų"
       },
       "fix": {
-        "convert": "paversta Bambu Studio projektu",
-        "retag": "pažymėta kaip Bambu Studio",
-        "retarget": "perkelta į Bambu nustatymus",
+        "convert": "paversta {{slicer}} projektu",
+        "retag": "pažymėta kaip {{slicer}}",
+        "retarget": "perkelta į {{slicer}} nustatymus",
         "set-nozzle": "nurodytas antgalis",
         "merge-objects": "objektai sujungti į vieną",
         "place-tower": "valymo bokštas perkeltas"

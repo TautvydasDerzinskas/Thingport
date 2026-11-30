@@ -8002,7 +8002,7 @@
         "checking": "Праверка…",
         "ready": "Гатова",
         "fixed": "Выпраўлена ў копіі: {{fix}}",
-        "slicer": "Выпраўце ў Bambu Studio: {{problem}}",
+        "slicer": "Выпраўце ў {{slicer}}: {{problem}}",
         "cannot": "Нельга апублікаваць: {{problem}}",
         "printer": "Прынтар",
         "pickPrinter": "Выберыце прынтар, для якога яго апублікаваць",
@@ -8024,9 +8024,9 @@
         "off-bed": "аб'екты па-за сталом"
       },
       "fix": {
-        "convert": "пераўтворана ў Bambu Studio",
-        "retag": "пазначана як Bambu Studio",
-        "retarget": "пераведзена на профілі Bambu",
+        "convert": "пераўтворана ў {{slicer}}",
+        "retag": "пазначана як {{slicer}}",
+        "retarget": "пераведзена на профілі {{slicer}}",
         "set-nozzle": "пазначана сапло",
         "merge-objects": "аб'екты аб'яднаны ў адзін",
         "place-tower": "вежа ачысткі перанесена"

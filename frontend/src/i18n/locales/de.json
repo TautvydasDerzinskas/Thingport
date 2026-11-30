@@ -6269,7 +6269,7 @@
         "checking": "Wird geprüft…",
         "ready": "Bereit",
         "fixed": "In der Kopie behoben: {{fix}}",
-        "slicer": "In Bambu Studio beheben: {{problem}}",
+        "slicer": "In {{slicer}} beheben: {{problem}}",
         "cannot": "Kann nicht veröffentlicht werden: {{problem}}",
         "printer": "Drucker",
         "pickPrinter": "Wähle den Drucker, für den es veröffentlicht wird",
@@ -6291,9 +6291,9 @@
         "off-bed": "Objekte außerhalb des Druckbetts"
       },
       "fix": {
-        "convert": "in Bambu Studio umgewandelt",
-        "retag": "als Bambu Studio gekennzeichnet",
-        "retarget": "auf Bambu-Presets umgestellt",
+        "convert": "in {{slicer}} umgewandelt",
+        "retag": "als {{slicer}} gekennzeichnet",
+        "retarget": "auf {{slicer}}-Presets umgestellt",
         "set-nozzle": "Düse angegeben",
         "merge-objects": "Objekte zusammengefügt",
         "place-tower": "Reinigungsturm verschoben"
