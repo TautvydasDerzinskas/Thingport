@@ -300,14 +300,16 @@ export async function startPublish(
   return jobOut(job);
 }
 
-/** The run, and once it's done the model's links, its new page there among them, for the model's page to show. */
+/** The run, and once it's done the model's links, its new page there among them, for the model's page to show: a run
+ *  that failed or was stopped after the site made its page has added that page to them too. */
 export async function getPublishJob(
   userId: string,
   jobId: string,
 ): Promise<PublishJobOut & { site_links: SiteLinkOut[] | null }> {
   const job = await prisma.publishJob.findFirst({ where: { id: jobId, userId } });
   if (!job) throw new HttpError(404, "No such publish run");
-  return { ...jobOut(job), site_links: job.status === "done" ? await siteLinksOf(job.printId) : null };
+  const linked = job.status === "done" || ((job.status === "failed" || job.status === "cancelled") && job.resultUrl);
+  return { ...jobOut(job), site_links: linked ? await siteLinksOf(job.printId) : null };
 }
 
 /** The model's runs, newest first: the wizard opens on one still going. */
@@ -429,6 +431,11 @@ async function runJob(job: PublishJob): Promise<void> {
   let stopped = false;
   const halted = () => stopped || cancelling.has(job.id);
   const linkPage = (url: string) => addSiteLink(job.userId, job.printId, url, "publish");
+  // A cancelled run's end: what it knew of the site kept on its row again first, in case the save that tried failed.
+  const stop = async () => {
+    await keep({ state: state as Prisma.InputJsonValue });
+    await update({ status: "cancelled", finishedAt: new Date() });
+  };
   try {
     if (cancelling.has(job.id)) throw new Cancelled();
     const outcome = await publisher.publish({
@@ -474,7 +481,7 @@ async function runJob(job: PublishJob): Promise<void> {
       cancelled: halted,
     });
     if (halted()) {
-      await update({ status: "cancelled", finishedAt: new Date() });
+      await stop();
       return;
     }
     if (outcome === "pending") {
@@ -504,7 +511,7 @@ async function runJob(job: PublishJob): Promise<void> {
     if (count) await finished(job, input, outcome.url, outcome.draft);
   } catch (err) {
     if (halted()) {
-      await update({ status: "cancelled", finishedAt: new Date() });
+      await stop();
       return;
     }
     const failure = err instanceof PublishFailure ? err : new PublishFailure("failed");
