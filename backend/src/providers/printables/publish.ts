@@ -9,6 +9,7 @@ import { openAsBlob } from "node:fs";
 import sharp from "sharp";
 import { IMPORT_BROWSER_USER_AGENT, STORAGE } from "../../config";
 import { prisma } from "../../db";
+import { PENDING_STORAGE_PATH } from "../../modelFiles/pending";
 import { previewImagePath } from "../../services/previewImageService";
 import { descriptionHtml } from "../../services/publish/description";
 import {
@@ -24,7 +25,7 @@ import { fetchPublic } from "../../utils/remoteRequest";
 import { credentialRequest } from "../credentialRequest";
 import { PRINTABLES_LICENSE_IDS } from "./license";
 import manifest from "./manifest.generated";
-import { printablesAccessToken, printablesSignedIn } from "./session";
+import { printablesAccessToken, printablesSignedIn, rejectPrintablesSession } from "./session";
 import { printablesModelUrl } from "./urls.generated";
 
 const GRAPHQL = manifest.endpoints.graphql;
@@ -73,7 +74,7 @@ async function graphql(token: string | null, query: string, variables: Record<st
   }
   const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
   // Turned down: it waits for a fresh sign-in, as a run that has none does.
-  if (res.status === 401 && token) throw new NeedsSignIn();
+  if (res.status === 401 && token) throw new NeedsSignIn(token);
   if (res.status === 401) throw new PublishFailure("not-signed-in");
   if (res.status === 429 || res.status >= 500) throw new PublishFailure("site-unreachable", null, true);
   const message = errorsText(body?.errors);
@@ -95,8 +96,12 @@ async function mutate(token: string, query: string, variables: Record<string, un
   return answer;
 }
 
-/** No fresh sign-in: the run waits for Thingport Grab to send one. */
-class NeedsSignIn extends Error {}
+/** No fresh sign-in: the run waits for Thingport Grab to send one. `rejected`, the token Printables turned down. */
+class NeedsSignIn extends Error {
+  constructor(readonly rejected: string | null = null) {
+    super("Printables needs a fresh sign-in");
+  }
+}
 
 async function tokenOf(userId: string): Promise<string> {
   const token = await printablesAccessToken(userId);
@@ -239,6 +244,8 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     return await send(run);
   } catch (err) {
     if (!(err instanceof NeedsSignIn)) throw err;
+    // One Printables turned down is no longer offered as a sign-in, so the connection says so too.
+    if (err.rejected) await rejectPrintablesSession(run.userId, err.rejected);
     // Grab, asking whether a run waits (printablesWanted), renews it in the browser and sends it.
     await run.save({ step: "sign-in", status: "reviewing" });
     return "pending";
@@ -254,7 +261,10 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
     select: {
       assetsPath: true,
       plates: { select: { id: true, filename: true, folder: true, storagePath: true } },
-      files: { select: { id: true, filename: true, folder: true, storagePath: true } },
+      files: {
+        where: { storagePath: { not: PENDING_STORAGE_PATH } },
+        select: { id: true, filename: true, folder: true, storagePath: true },
+      },
     },
   });
   if (!print) throw new PublishFailure("model-gone");
@@ -358,7 +368,10 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
   if (input.visibility === "draft") return { url: editUrl, externalId: null, draft: true };
 
   if (!state.requested) {
-    await mutate(await tokenOf(run.userId), PUBLISH_REQUEST, { printId: state.modelId }, "printPublishRequest");
+    const fresh = await tokenOf(run.userId);
+    // A Stop that came while its sign-in was read stops it here, before the model goes public.
+    if (run.cancelled()) throw new PublishFailure("cancelled");
+    await mutate(fresh, PUBLISH_REQUEST, { printId: state.modelId }, "printPublishRequest");
     state.requested = true;
     await run.save({ state, step: "reviewing", status: "reviewing" });
   }

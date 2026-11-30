@@ -7,7 +7,8 @@ import { printablesTiming } from "../src/providers/printables/publish";
 import { setPrintablesSession } from "../src/providers/printables/session";
 import { syncLicenseFile } from "../src/services/licenseFile";
 import { licenseData } from "../src/services/licenseService";
-import { kickPublishRunner, publishTiming } from "../src/services/publish";
+import { PENDING_STORAGE_PATH } from "../src/modelFiles/pending";
+import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
 import { crc32c } from "../src/utils/crc32c";
 
 // Publishing to Printables against its recorded answers: what its upload page calls on its GraphQL API, and the
@@ -35,6 +36,9 @@ const posted: { fields: string[]; file: string | null; guarded: boolean }[] = []
 let refused: "file" | null = null;
 let published: "now" | "held" | "rejected" = "now";
 let uploadNumber = 0;
+/** How Printables answers the sign-in check (`{ me { id } }`), and how many of the next signed-in calls it turns down. */
+let me: "ok" | 401 | 503 = "ok";
+let turnDown = 0;
 
 function mockSite() {
   global.fetch = vi.fn<typeof fetch>(async (input, init) => {
@@ -55,6 +59,15 @@ function mockSite() {
     const op = /(?:query|mutation)\s+(\w+)/.exec(body.query)?.[1] ?? "?";
     const headers = new Headers(init?.headers);
     calls.push({ op, variables: body.variables ?? {}, auth: headers.get("authorization") });
+    if (body.query.includes("me { id }")) {
+      if (me === 503) return json({ errors: [{ message: "Service unavailable" }] }, 503);
+      if (me === 401) return json({ errors: [{ message: "Unauthorized" }] }, 401);
+      return json({ data: { me: { id: "42" } } });
+    }
+    if (turnDown > 0 && headers.get("authorization")) {
+      turnDown--;
+      return json({ errors: [{ message: "Unauthorized" }] }, 401);
+    }
     switch (op) {
       case "Licenses":
         return json({
@@ -197,6 +210,8 @@ describe("publishing a model to Printables", () => {
     uploadsBy.clear();
     refused = null;
     published = "now";
+    me = "ok";
+    turnDown = 0;
     mockSite();
     await prisma.publishJob.updateMany({
       where: { status: { in: ["queued", "running", "reviewing"] } },
@@ -206,7 +221,13 @@ describe("publishing a model to Printables", () => {
     await setPrintablesSession(userId, jwt(Math.floor(Date.now() / 1000) + 7200));
   });
 
-  afterAll(() => {
+  afterAll(async () => {
+    // Every run left going stopped, and the runner done with it, before the real fetch is back.
+    const open = await prisma.publishJob.findMany({
+      where: { userId, status: { in: ["queued", "running", "reviewing"] } },
+    });
+    for (const job of open) await cancelPublishJob(job.userId, job.id);
+    await kickPublishRunner();
     global.fetch = originalFetch;
     Object.assign(publishTiming, timing);
     Object.assign(printablesTiming, pace);
@@ -401,6 +422,93 @@ describe("publishing a model to Printables", () => {
       status: "connected",
       wanted: false,
     });
+  });
+
+  it("tells a Printables that doesn't answer from one that turns the sign-in down", async () => {
+    const save = () =>
+      request(app)
+        .patch("/api/providers/printables/connection/publish")
+        .set(auth())
+        .send({ token: jwt(Math.floor(Date.now() / 1000) + 7200), verify: true });
+    me = 503;
+    expect((await save()).status).toBe(503);
+    me = 401;
+    expect((await save()).status).toBe(422);
+    me = "ok";
+    expect((await save()).status).toBe(200);
+  });
+
+  it("stops offering a sign-in Printables turned down, until Grab sends a new one", async () => {
+    const printId = await model();
+    const id = (await start(printId, await answers(printId))).body.id;
+    turnDown = 1;
+    publishTiming.recheckMs = 60_000;
+    try {
+      expect(await finish(id)).toMatchObject({ status: "reviewing", step: "sign-in" });
+      const asked = await request(app).get("/api/providers/printables/connection/publish").set(auth());
+      expect(asked.body).toMatchObject({ status: "expired", wanted: true });
+      await request(app)
+        .patch("/api/providers/printables/connection/publish")
+        .set(auth())
+        .send({ token: jwt(Math.floor(Date.now() / 1000) + 7200) })
+        .expect(200);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(await finish(id)).toMatchObject({ status: "done" });
+    } finally {
+      publishTiming.recheckMs = 0;
+    }
+  });
+
+  it("doesn't ask for it to go public once a Stop came as its sign-in was read", async () => {
+    const printId = await model();
+    const real = prisma.providerConnection.findUnique.bind(prisma.providerConnection);
+    let stopped = false;
+    // The sign-in read just before the request to publish: the draft is saved with its files by then.
+    const reading = vi.spyOn(prisma.providerConnection, "findUnique").mockImplementation((async (
+      args: Parameters<typeof prisma.providerConnection.findUnique>[0],
+    ) => {
+      if (!stopped && ops("ModelUpdate").length === 2) {
+        stopped = true;
+        const run = await prisma.publishJob.findFirstOrThrow({ where: { printId, status: "running" } });
+        await cancelPublishJob(userId, run.id);
+      }
+      return real(args);
+    }) as unknown as typeof prisma.providerConnection.findUnique);
+    let id = "";
+    try {
+      id = (await start(printId, await answers(printId, { visibility: "public" }))).body.id;
+      expect(await finish(id)).toMatchObject({ status: "cancelled" });
+    } finally {
+      reading.mockRestore();
+    }
+    expect(stopped).toBe(true);
+    expect(ops("PrintPublishRequest")).toEqual([]);
+  });
+
+  it("offers no file still being saved, and won't send one", async () => {
+    const printId = await model();
+    const pending = await prisma.printFile.create({
+      data: {
+        printId,
+        role: "SUPPORTING",
+        filename: "Coming.txt",
+        mime: "text/plain",
+        size: 9,
+        storagePath: PENDING_STORAGE_PATH,
+      },
+    });
+    try {
+      const prepared = (await form(printId)).body;
+      expect(prepared.files.map((f: { id: string }) => f.id)).not.toContain(pending.id);
+      expect(prepared.input.files).not.toContainEqual({ id: pending.id, kind: "file" });
+      const res = await start(
+        printId,
+        await answers(printId, { files: [...prepared.input.files, { id: pending.id, kind: "file" }] }),
+      );
+      expect([res.status, res.body.code]).toEqual([400, "NOT_A_FILE"]);
+    } finally {
+      await prisma.printFile.delete({ where: { id: pending.id } });
+    }
   });
 
   it("checks uploads as Cloud Storage does", () => {

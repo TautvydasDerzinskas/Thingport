@@ -2,7 +2,7 @@
 // about two hours, and only the browser can renew it (Printables renews by its own session, behind Cloudflare), so a
 // run that finds none fresh waits for Grab, which renews it in the browser while a run is waiting (printablesWanted).
 import { prisma } from "../../db";
-import { readConnection, writeConnection } from "../connections";
+import { readConnection, rejectConnection, writeConnection } from "../connections";
 import manifest from "./manifest.generated";
 
 const ID = manifest.id;
@@ -30,6 +30,11 @@ export async function setPrintablesSession(userId: string, token: string | null)
   const trimmed = token?.trim() || null;
   await writeConnection<Secret>(userId, ID, { secret: trimmed ? { token: trimmed } : null, rejectedAt: null }, SLOT);
   return Boolean(trimmed);
+}
+
+/** Marks the token Printables turned down, while it's still the one stored: one Grab has sent since stays good. */
+export async function rejectPrintablesSession(userId: string, token: string): Promise<void> {
+  await rejectConnection(userId, ID, SLOT, { token });
 }
 
 /** The user's Printables access token while it's still good for a while; null without one, or one about to run out. */

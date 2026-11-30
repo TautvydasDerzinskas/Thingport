@@ -20,6 +20,7 @@ import { allowsOf, storedLicense } from "../licenseService";
 import { createNotification } from "../notificationService";
 import { assertNotToolModel } from "../printEditService";
 import { addSiteLink, SITE_LINK_LIMIT, siteLinksOf, type SiteLinkOut } from "../siteLinkService";
+import { PENDING_STORAGE_PATH } from "../../modelFiles/pending";
 import { checkThreeMf } from "../threeMfCheck";
 import type { ThreeMfCheckResult } from "../threeMfCheck/types";
 import {
@@ -58,7 +59,8 @@ async function ownModel(userId: string, printId: string) {
     include: {
       plates: { orderBy: { position: "asc" } },
       previewImages: { orderBy: { position: "asc" } },
-      files: { orderBy: [{ role: "asc" }, { filename: "asc" }] },
+      // A file still being saved is in no list of the model's files: it can't be picked to send.
+      files: { where: { storagePath: { not: PENDING_STORAGE_PATH } }, orderBy: [{ role: "asc" }, { filename: "asc" }] },
       category: { include: { siteIds: true } },
     },
   });
