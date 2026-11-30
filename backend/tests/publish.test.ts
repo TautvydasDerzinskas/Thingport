@@ -31,6 +31,13 @@ let failNext = 0;
 let draftNumber = 100;
 /** Run once, as the next review is looked at: what happens meanwhile. */
 let onReviewCheck: (() => Promise<void>) | null = null;
+/** Run once, as the draft is updated before it's submitted. */
+let onDraftUpdate: (() => Promise<void>) | null = null;
+/** How many of the user's other drafts each status's list holds ahead of the run's, and whether the list ignores the
+ *  offset asked for, giving its first page each time. Each look at a list, as `status@offset`. */
+let crowd: Record<string, number> = {};
+let pagingIgnored = false;
+const draftLooks: string[] = [];
 
 function mockSite() {
   global.fetch = vi.fn<typeof fetch>(async (input, init) => {
@@ -65,7 +72,12 @@ function mockSite() {
       });
     }
     if (path === "/design-service/my/draft" && method === "POST") return json({ id: ++draftNumber });
-    if (/^\/design-service\/my\/draft\/\d+$/.test(path) && method === "PUT") return json({});
+    if (/^\/design-service\/my\/draft\/\d+$/.test(path) && method === "PUT") {
+      const hook = onDraftUpdate;
+      onDraftUpdate = null;
+      await hook?.();
+      return json({});
+    }
     const submit = /^\/design-service\/my\/draft\/(\d+)\/submit$/.exec(path);
     if (submit) {
       submitted.add(Number(submit[1]));
@@ -75,12 +87,15 @@ function mockSite() {
       const hook = onReviewCheck;
       onReviewCheck = null;
       await hook?.();
-      const status = url.searchParams.get("status");
+      const status = url.searchParams.get("status") ?? "";
+      const offset = pagingIgnored ? 0 : Number(url.searchParams.get("offset"));
+      draftLooks.push(`${status}@${url.searchParams.get("offset")}`);
+      const others = Array.from({ length: crowd[status] ?? 0 }, (_, i) => ({ id: 900_000 + i, designId: 0 }));
       const hits = [...submitted]
         .map((id) => ({ id, ...verdict(id) }))
         .filter((hit) => hit.status === status)
         .map((hit) => ({ id: hit.id, designId: "designId" in hit ? hit.designId : 0 }));
-      return json({ hits });
+      return json({ hits: [...others, ...hits].slice(offset, offset + Number(url.searchParams.get("limit"))) });
     }
     const design = /^\/design-service\/design\/(\d+)$/.exec(path);
     if (design) return json({ id: Number(design[1]), modelId: `US${design[1]}` });
@@ -199,6 +214,10 @@ describe("publishing a model to MakerWorld", () => {
     messages = [];
     failNext = 0;
     onReviewCheck = null;
+    onDraftUpdate = null;
+    crowd = {};
+    pagingIgnored = false;
+    draftLooks.length = 0;
     verdict = (id) => ({ status: "approved", designId: id * 10 });
     mockSite();
     // Each test's runs alone: one left open by another would be run, and counted, with them.
@@ -337,6 +356,27 @@ describe("publishing a model to MakerWorld", () => {
     expect(calls("POST", /^\/design-service\/my\/draft$/)).toHaveLength(2);
   });
 
+  it("finds a draft's review past the first page of a long list, and stops at a list that doesn't page", async () => {
+    const own = await model();
+    // More of the user's approved drafts ahead of the run's than a page holds, and a full page in review.
+    crowd = { approved: 120, reviewing: 50 };
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job.status).toBe("done");
+    // Every first page, then the approved list on to the run's draft; once for each profile.
+    const firstPages = ["approved@0", "rejected@0", "reviewing@0", "editing@0"];
+    const looks = [...firstPages, "approved@50", "approved@100"];
+    expect(draftLooks).toEqual([...looks, ...looks]);
+
+    const other = await model();
+    crowd = { approved: 50 };
+    pagingIgnored = true;
+    draftLooks.length = 0;
+    const waiting = await finish((await start(other.id, await answers(other.id, { visibility: "private" }))).body.id);
+    // A next page with nothing new is the list's end: the review reads as going on.
+    expect(waiting.status).toBe("reviewing");
+    expect(draftLooks).toEqual([...firstPages, "approved@50"]);
+  });
+
   it("keeps the design's page as the run's link when a later profile is turned down", async () => {
     const own = await model();
     const design = draftNumber + 1;
@@ -369,6 +409,38 @@ describe("publishing a model to MakerWorld", () => {
       where: { title: "Published on MakerWorld", internalPath: `/models/${own.id}` },
     });
     expect(published).toBe(0);
+  });
+
+  it("doesn't submit a draft a Stop reached while it was updated", async () => {
+    const own = await model();
+    const id = (await start(own.id, await answers(own.id, { visibility: "public" }))).body.id;
+    onDraftUpdate = async () => {
+      await request(app).post(`/api/publish-jobs/${id}/cancel`).set(auth()).expect(200);
+    };
+    expect(await finish(id)).toMatchObject({ status: "cancelled" });
+    expect(calls("PUT", /^\/design-service\/my\/draft\/\d+$/)).toHaveLength(1);
+    expect(calls("POST", /submit$/)).toEqual([]);
+  });
+
+  it("keeps the draft a run made on its row when it fails before the run could save it", async () => {
+    const own = await model();
+    const real = prisma.publishJob.updateMany.bind(prisma.publishJob);
+    // The save of the new draft fails; the failure written after it doesn't.
+    const down = vi
+      .spyOn(prisma.publishJob, "updateMany")
+      .mockImplementation(((args: Prisma.PublishJobUpdateManyArgs) =>
+        args.data.step === "draft"
+          ? Promise.reject(new Error("database out of reach"))
+          : real(args)) as unknown as typeof prisma.publishJob.updateMany);
+    let id = "";
+    try {
+      id = (await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id;
+      await kickPublishRunner();
+    } finally {
+      down.mockRestore();
+    }
+    const row = await prisma.publishJob.findUniqueOrThrow({ where: { id } });
+    expect([row.status, (row.state as { draftId?: number }).draftId]).toEqual(["failed", draftNumber]);
   });
 
   it("stops a run a cancel reaches as the runner takes it, and one cancelled before it does", async () => {
