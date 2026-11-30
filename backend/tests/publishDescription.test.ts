@@ -35,5 +35,9 @@ describe("a description to publish", () => {
       "<p>A &lt;img/src=x onerror=alert(1)&gt; and <strong>bold</strong></p>",
     );
     expect(descriptionHtml("`<img src=x>` & 1 < 2")).toBe("<p><code>&lt;img src=x&gt;</code> &amp; 1 &lt; 2</p>");
+    // A character reference written in the text stays one: it reads "A & B", not "A &amp; B".
+    expect(descriptionHtml("A &amp; B &lt;img&gt; &#38;")).toBe("<p>A &amp; B &lt;img&gt; &amp;</p>");
+    // Not inside raw HTML, which is shown as it was written.
+    expect(descriptionHtml("<code>a &amp; b</code>")).toBe("<p>a &amp;amp; b</p>");
   });
 });

@@ -15,7 +15,7 @@ import type { PublishCheck, PublishForm, PublishInput, PublishPrinter } from "..
 import { printersApi, type PrinterSummary } from "../../api/printers";
 import { printsApi, type Print } from "../../api/prints";
 import type { PublishRules } from "../../providers/_lib/types.generated";
-import { blockingIssue } from "./publishSteps";
+import { blockingIssue, sentProfiles } from "./publishSteps";
 
 type Props = {
   form: PublishForm;
@@ -63,6 +63,8 @@ export default function ProfilesStep({ form, input, rules, checks, print, onChan
     print.plates.map((plate) => [plate.id, plate.thumb_url ? printsApi.fileUrl(plate.thumb_url) : null]),
   );
   const included = new Map(input.profiles.map((p) => [p.plate_id, p]));
+  // Only these are checked: a draft's first profile, or every one picked.
+  const sent = new Set(sentProfiles(input).map((p) => p.plate_id));
 
   const toggle = (plateId: string, title: string) => {
     const next = included.has(plateId)
@@ -129,7 +131,7 @@ export default function ProfilesStep({ form, input, rules, checks, print, onChan
               <Typography variant="caption" color="text.secondary" noWrap component="div">
                 {filename}
               </Typography>
-              {profile && (
+              {profile && sent.has(plateId) && (
                 <Box sx={{ mt: 0.5, display: "flex", flexWrap: "wrap", gap: 0.5, alignItems: "center" }}>
                   {!check && (
                     <Chip size="small" icon={<CircularProgress size={12} />} label={t("publish.profiles.checking")} />
