@@ -53,8 +53,18 @@ function errorsText(errors: unknown): string | null {
   return lines.join("; ").slice(0, 500) || null;
 }
 
-async function graphql(token: string | null, query: string, variables: Record<string, unknown> = {}) {
+/** `cancelled`: the run's, asked once the call has waited its turn, so a Stop meanwhile sends nothing. `whole`: an
+ *  answer that came with errors is no answer, rather than as much of one as it holds. */
+type CallOptions = { cancelled?: () => boolean; whole?: boolean };
+
+async function graphql(
+  token: string | null,
+  query: string,
+  variables: Record<string, unknown> = {},
+  { cancelled, whole = false }: CallOptions = {},
+) {
   await pause(printablesTiming.paceMs);
+  if (cancelled?.()) throw new PublishFailure("cancelled");
   let res: Response;
   try {
     res = await credentialRequest("printables-api", GRAPHQL, {
@@ -79,16 +89,27 @@ async function graphql(token: string | null, query: string, variables: Record<st
   if (res.status === 429 || res.status >= 500) throw new PublishFailure("site-unreachable", null, true);
   const message = errorsText(body?.errors);
   if (message && /throttl/i.test(message)) throw new PublishFailure("site-unreachable", message, true);
-  if (message && /not authenticated|permission|login/i.test(message))
+  // A sign-in it no longer takes, said in its answer: waited out as a 401 is. Not being allowed something is a refusal.
+  if (message && /not authenticated|unauthenticated|log ?in/i.test(message)) {
+    if (token) throw new NeedsSignIn(token);
     throw new PublishFailure("not-signed-in", message);
+  }
+  if (message && /permission/i.test(message)) throw new PublishFailure("site-refused", message);
+  if (message && whole) throw new PublishFailure("site-unreachable", message, true);
   if (!res.ok || !body || !isRecord(body.data))
     throw new PublishFailure("site-refused", message ?? `HTTP ${res.status}`);
   return body.data;
 }
 
 /** A mutation's own answer, `{ ok errors output }`, or its refusal in its own words. */
-async function mutate(token: string, query: string, variables: Record<string, unknown>, field: string) {
-  const data = await graphql(token, query, variables);
+async function mutate(
+  token: string,
+  query: string,
+  variables: Record<string, unknown>,
+  field: string,
+  cancelled: () => boolean,
+) {
+  const data = await graphql(token, query, variables, { cancelled });
   const answer = isRecord(data[field]) ? data[field] : {};
   if (answer.ok === false || !("ok" in answer)) {
     throw new PublishFailure("site-refused", errorsText(answer.errors) ?? `Printables refused ${field}`);
@@ -156,7 +177,14 @@ type State = {
 };
 
 /** Uploads one file as its page does: a form to post it to, then word that it's up, with its checksum. */
-async function uploadFile(token: string, file: string, name: string, folder: string, image: boolean): Promise<string> {
+async function uploadFile(
+  run: PublishRun,
+  token: string,
+  file: string,
+  name: string,
+  folder: string,
+  image: boolean,
+): Promise<string> {
   const ext = path.extname(name);
   const fileName = `${path.basename(name, ext).slice(0, 150 - ext.length)}${ext}`;
   let size: { imageWidth?: number; imageHeight?: number } = {};
@@ -166,7 +194,7 @@ async function uploadFile(token: string, file: string, name: string, folder: str
       .catch(() => null);
     if (meta?.width && meta.height) size = { imageWidth: meta.width, imageHeight: meta.height };
   }
-  const answer = await mutate(token, UPLOAD, { fileName, folder, unzip: false, ...size }, "upload");
+  const answer = await mutate(token, UPLOAD, { fileName, folder, unzip: false, ...size }, "upload", run.cancelled);
   const data = isRecord(answer.uploadData) ? answer.uploadData : {};
   const uploadId = text(isRecord(answer.fileUpload) ? answer.fileUpload.id : "");
   const target = uploadTarget(data.url);
@@ -187,6 +215,7 @@ async function uploadFile(token: string, file: string, name: string, folder: str
     UPLOAD_FINISHED,
     { fileUploadId: uploadId, crc32c: await crc32cBase64OfFile(file) },
     "uploadFinished",
+    run.cancelled,
   );
   return uploadId;
 }
@@ -209,7 +238,8 @@ function uploadTarget(raw: unknown): URL {
 async function awaitRead(run: PublishRun, token: string, uploads: string[]): Promise<Record<string, Read[]> | null> {
   const until = Date.now() + printablesTiming.processedWaitMs;
   for (;;) {
-    const data = await graphql(token, POLL, { ids: uploads });
+    // A read cut short (errors beside a part of it) would send the model without the files it left out: tried again.
+    const data = await graphql(token, POLL, { ids: uploads }, { whole: true });
     const all = (Array.isArray(data.fileUploads) ? data.fileUploads : []).filter(isRecord);
     const refused = all.flatMap((u) => (Array.isArray(u.notInspectedFiles) ? u.notInspectedFiles : []));
     if (refused.length) {
@@ -289,7 +319,7 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
   // Saved as a draft first, as its page does, so everything after has a model to belong to.
   if (!state.modelId) {
     await run.save({ step: "draft" });
-    const answer = await mutate(token, MODEL_UPDATE, { ...details, draft: true }, "modelUpdate");
+    const answer = await mutate(token, MODEL_UPDATE, { ...details, draft: true }, "modelUpdate", run.cancelled);
     const id = text(isRecord(answer.output) ? answer.output.id : "");
     if (!id) throw new PublishFailure("site-refused", "Printables made no model");
     state.modelId = id;
@@ -322,7 +352,7 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
     if (state.uploads[source.key]) continue;
     await run.save({ step: "uploading" });
     const fresh = await tokenOf(run.userId);
-    state.uploads[source.key] = await uploadFile(fresh, source.file, source.name, source.folder, source.image);
+    state.uploads[source.key] = await uploadFile(run, fresh, source.file, source.name, source.folder, source.image);
     await run.save({ state });
   }
 
@@ -359,6 +389,7 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
         mainImage: images[0]?.id ?? null,
       },
       "modelUpdate",
+      run.cancelled,
     );
     state.saved = true;
     await run.save({ state });
@@ -368,10 +399,14 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
   if (input.visibility === "draft") return { url: editUrl, externalId: null, draft: true };
 
   if (!state.requested) {
-    const fresh = await tokenOf(run.userId);
-    // A Stop that came while its sign-in was read stops it here, before the model goes public.
-    if (run.cancelled()) throw new PublishFailure("cancelled");
-    await mutate(fresh, PUBLISH_REQUEST, { printId: state.modelId }, "printPublishRequest");
+    // A Stop that came while its sign-in was read, or as the call waited its turn, stops it before the model goes public.
+    await mutate(
+      await tokenOf(run.userId),
+      PUBLISH_REQUEST,
+      { printId: state.modelId },
+      "printPublishRequest",
+      run.cancelled,
+    );
     state.requested = true;
     await run.save({ state, step: "reviewing", status: "reviewing" });
   }

@@ -39,6 +39,8 @@ let uploadNumber = 0;
 /** How Printables answers the sign-in check (`{ me { id } }`), and how many of the next signed-in calls it turns down. */
 let me: "ok" | 401 | 503 = "ok";
 let turnDown = 0;
+/** The next call of this operation answers 200 with this error beside whatever data it holds. */
+let erring: { op: string; message: string } | null = null;
 
 function mockSite() {
   global.fetch = vi.fn<typeof fetch>(async (input, init) => {
@@ -63,6 +65,13 @@ function mockSite() {
       if (me === 503) return json({ errors: [{ message: "Service unavailable" }] }, 503);
       if (me === 401) return json({ errors: [{ message: "Unauthorized" }] }, 401);
       return json({ data: { me: { id: "42" } } });
+    }
+    if (erring?.op === op) {
+      const { message } = erring;
+      erring = null;
+      // A poll cut short: every upload read, but the lists of what it found in them missing.
+      const cut = (body.variables.ids as string[] | undefined)?.map((id) => ({ id, isProcessed: true })) ?? [];
+      return json({ data: op === "PollFileUploads" ? { fileUploads: cut } : {}, errors: [{ message }] });
     }
     if (turnDown > 0 && headers.get("authorization")) {
       turnDown--;
@@ -212,6 +221,7 @@ describe("publishing a model to Printables", () => {
     published = "now";
     me = "ok";
     turnDown = 0;
+    erring = null;
     mockSite();
     await prisma.publishJob.updateMany({
       where: { status: { in: ["queued", "running", "reviewing"] } },
@@ -253,10 +263,14 @@ describe("publishing a model to Printables", () => {
     });
     const plate = await prisma.plate.findFirstOrThrow({ where: { printId } });
     expect(res.body.input.files).toContainEqual({ id: plate.id, kind: "plate" });
-    // The LICENSE.txt Thingport writes is listed, not picked: the site's own licence stands in for it.
-    const license = res.body.files.find((f: { role: string }) => f.role === "LICENSE");
-    expect(license).toBeDefined();
-    expect(res.body.input.files).not.toContainEqual({ id: license.id, kind: "file" });
+    // The LICENSE.txt Thingport writes isn't offered, and can't be sent: the site's own licence stands in for it.
+    const license = await prisma.printFile.findFirstOrThrow({ where: { printId, role: "LICENSE" } });
+    expect(res.body.files.map((f: { id: string }) => f.id)).not.toContain(license.id);
+    const sent = await start(
+      printId,
+      await answers(printId, { files: [...res.body.input.files, { id: license.id, kind: "file" }] }),
+    );
+    expect([sent.status, sent.body.code]).toEqual([400, "NOT_A_FILE"]);
     expect(res.body.options.licenses).toEqual(["CC-BY-4.0", "CC-BY-SA-4.0", "CC-BY-ND-4.0"]);
     expect(res.body.options.categories).toContainEqual({ id: "12", name: "Test Models", parent_id: "1" });
 
@@ -457,6 +471,41 @@ describe("publishing a model to Printables", () => {
     } finally {
       publishTiming.recheckMs = 0;
     }
+  });
+
+  it("waits for a sign-in when Printables answers that it isn't signed in, and fails on a refusal", async () => {
+    const printId = await model();
+    const id = (await start(printId, await answers(printId))).body.id;
+    erring = { op: "ModelUpdate", message: "Not authenticated" };
+    publishTiming.recheckMs = 60_000;
+    try {
+      expect(await finish(id)).toMatchObject({ status: "reviewing", step: "sign-in" });
+      expect((await request(app).get("/api/providers/printables/connection/publish").set(auth())).body).toMatchObject({
+        status: "expired",
+      });
+    } finally {
+      publishTiming.recheckMs = 0;
+    }
+
+    const other = await model();
+    await setPrintablesSession(userId, jwt(Math.floor(Date.now() / 1000) + 7200));
+    erring = { op: "ModelUpdate", message: "You don't have permission to do this" };
+    const turnedDown = await finish((await start(other, await answers(other))).body.id);
+    expect(turnedDown).toMatchObject({
+      status: "failed",
+      error: { code: "site-refused", message: "You don't have permission to do this" },
+    });
+  });
+
+  it("reads the uploads again when Printables' answer comes with errors, so no file is left out", async () => {
+    const printId = await model();
+    erring = { op: "PollFileUploads", message: "Internal server error" };
+    const id = (await start(printId, await answers(printId))).body.id;
+    // The first try was put back; the next one reads them whole.
+    await kickPublishRunner();
+    expect(await finish(id)).toMatchObject({ status: "done" });
+    const saved = ops("ModelUpdate").at(-1)!;
+    expect(saved.variables.stls).toHaveLength(1);
   });
 
   it("doesn't ask for it to go public once a Stop came as its sign-in was read", async () => {

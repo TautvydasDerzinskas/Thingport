@@ -163,8 +163,7 @@ export async function preparePublish(userId: string, printId: string, provider: 
         pictures: [],
         printer: null,
       })),
-      // Everything but the LICENSE.txt Thingport writes, which the site's own licence stands in for.
-      files: files.filter((f) => f.role !== "LICENSE").map((f) => ({ id: f.id, kind: f.kind })),
+      files: files.map((f) => ({ id: f.id, kind: f.kind })),
       visibility: rules.visibilities[0],
     },
   };
@@ -180,13 +179,16 @@ function modelFilesOf(print: OwnModel): PublishPrepared["files"] {
       folder: plate.folder,
       role: "MODEL",
     })),
-    ...print.files.map((file) => ({
-      id: file.id,
-      kind: "file" as const,
-      filename: file.filename,
-      folder: file.folder,
-      role: file.role,
-    })),
+    // Not the LICENSE.txt Thingport writes, which the site's own licence stands in for: it can't be picked to send.
+    ...print.files
+      .filter((file) => file.role !== "LICENSE")
+      .map((file) => ({
+        id: file.id,
+        kind: "file" as const,
+        filename: file.filename,
+        folder: file.folder,
+        role: file.role,
+      })),
   ];
 }
 
