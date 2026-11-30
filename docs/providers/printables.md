@@ -5,8 +5,8 @@ works out of the box.
 
 | At a glance    |                                                                                                           |
 | -------------- | --------------------------------------------------------------------------------------------------------- |
-| Sign-in        | None for imports; your own for [publishing](../features/publishing.md), which Thingport Grab sends        |
-| Thingport Grab | Optional -- needed for your private collections and likes, and for publishing                             |
+| Sign-in        | None for imports; your own for [publishing](../features/publishing.md), from Thingport Grab or pasted     |
+| Thingport Grab | Optional -- needed for your private collections and likes, and to renew the publishing sign-in            |
 | FlareSolverr   | **Recommended** -- without it, imports fail whenever Cloudflare challenges the server                     |
 | Imports        | Models, public and private collections, your likes, [synced collections](../guides/synced-collections.md) |
 
@@ -25,11 +25,12 @@ works out of the box.
 
 Nothing to connect: Printables shows as connected in **Configuration → Providers** for everyone.
 
-To [publish your models](../features/publishing.md) to Printables, Thingport needs your Printables sign-in. Open
-printables.com signed in, with Thingport Grab, and Grab sends it; or right-click Printables in **Configuration →
-Providers** and paste it there. Its tile's corner badge turns from grey to coloured once publishing works. The sign-in
+To [publish your models](../features/publishing.md) to Printables, Thingport needs your Printables sign-in: its
+`auth.access_token` cookie. Open printables.com signed in, with Thingport Grab, and Grab sends it. Or right-click
+Printables in **Configuration → Providers** and paste it there: the dialog's steps show where to copy it from, the
+Cookie request header of any printables.com request in your browser's developer tools, which holds it. Its tile's corner badge turns from grey to coloured once publishing works. The sign-in
 lasts about two hours and only your browser can renew it, so a publish that finds none fresh waits: Grab renews it in
-your browser and sends it while your browser is open.
+your browser and sends it while your browser is open. Without Grab, paste a fresh one when a publish waits for it.
 
 Printables sits behind Cloudflare, which sometimes challenges servers. Set up
 [FlareSolverr](../PROVIDER_SETUP.md#flaresolverr) under **Administration → Connections** so those imports get
