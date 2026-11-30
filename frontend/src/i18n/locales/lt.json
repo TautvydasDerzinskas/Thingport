@@ -6616,7 +6616,9 @@
         "photo": "Nuotrauka",
         "picked": "{{label}}, pasirinkta {{n}}",
         "cover": "Viršelis",
-        "makeCover": "Padaryti viršeliu"
+        "makeCover": "Padaryti viršeliu",
+        "pick": "Pasirinkti",
+        "leaveOut": "Praleisti"
       },
       "profiles": {
         "draftFirstOnly": "Juodraštyje yra tik pirmasis spausdinimo profilis: paskelbkite, kad nusiųstumėte likusius.",

@@ -6246,7 +6246,9 @@
         "photo": "Bild",
         "picked": "{{label}}, ausgewählt als {{n}}",
         "cover": "Titelbild",
-        "makeCover": "Als Titelbild verwenden"
+        "makeCover": "Als Titelbild verwenden",
+        "pick": "Auswählen",
+        "leaveOut": "Weglassen"
       },
       "profiles": {
         "draftFirstOnly": "Ein Entwurf enthält nur das erste Druckprofil: Veröffentliche, um die übrigen zu senden.",

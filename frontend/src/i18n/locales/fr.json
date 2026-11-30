@@ -6491,7 +6491,9 @@
         "photo": "Image",
         "picked": "{{label}}, choisie en {{n}}",
         "cover": "Couverture",
-        "makeCover": "En faire la couverture"
+        "makeCover": "En faire la couverture",
+        "pick": "Choisir",
+        "leaveOut": "Laisser de côté"
       },
       "profiles": {
         "draftFirstOnly": "Un brouillon ne contient que le premier profil d'impression : publiez pour envoyer les autres.",
