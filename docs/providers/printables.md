@@ -5,7 +5,7 @@ works out of the box.
 
 | At a glance    |                                                                                                           |
 | -------------- | --------------------------------------------------------------------------------------------------------- |
-| Sign-in        | None for imports; your own for [publishing](../features/publishing.md), from Thingport Grab or pasted     |
+| Sign-in        | None for public imports; yours for private collections, likes and [publishing](../features/publishing.md) |
 | Thingport Grab | Optional -- needed for your private collections and likes, and to renew the publishing sign-in            |
 | FlareSolverr   | **Recommended** -- without it, imports fail whenever Cloudflare challenges the server                     |
 | Imports        | Models, public and private collections, your likes, [synced collections](../guides/synced-collections.md) |
