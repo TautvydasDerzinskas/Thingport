@@ -3,14 +3,22 @@
 // does: while a run of the instance's waits for a fresh one, background.ts renews it here.
 
 import type { SessionSource } from "../../background/sessionSync";
-import { getPrintablesToken } from "./background";
+import { MANIFESTS } from "../index.generated";
+
+const { printables } = MANIFESTS;
 
 const JWT = /^eyJ[\w-]+\.eyJ[\w-]+\.[\w-]+$/;
 
 export const printablesSession: SessionSource = {
   slot: "publish",
   async read() {
-    const token = await getPrintablesToken();
+    let token: string | undefined;
+    try {
+      token = (await chrome.cookies.get({ url: printables.site, name: printables.sessionCookies.token }))?.value;
+    } catch {
+      // A lookup that failed says nothing of the sign-in: what was sent before stays.
+      return undefined;
+    }
     if (!token || !JWT.test(token)) return null;
     return { value: token, body: { token } };
   },
