@@ -263,7 +263,54 @@ type State = {
   modelId?: string;
   /** Each further profile, by the plate it's of, once it's on the model. */
   added?: Record<string, string>;
+  /** When the model, and each further profile by its plate, was asked for (seconds since 1970, as its answers give
+   *  them): an answer that never came may still have made it, which the next try looks for before asking again. */
+  creating?: number;
+  adding?: Record<string, number>;
 };
+
+/** How far apart its clock and the instance's may be, for an item it made since a request. */
+const CLOCK_SLACK_S = 10 * 60;
+const nowS = () => Math.floor(Date.now() / 1000);
+
+/** A model of the user's, by its title, that Creality Cloud made since `since`: the one an unanswered request made. */
+async function modelMadeSince(
+  userId: string,
+  auth: CrealitycloudAuth,
+  title: string,
+  since: number,
+): Promise<string | null> {
+  const result = await cxy(userId, auth, "/v3/model/listUploadPage", { page: 1, pageSize: 20 });
+  const hit = (Array.isArray(result.list) ? result.list : [])
+    .filter(isRecord)
+    .find((m) => text(m.groupName) === title && Number(m.createTime) >= since - CLOCK_SLACK_S);
+  return hit ? text(hit.id) || null : null;
+}
+
+/** A print profile of the model, by its size and title, that Creality Cloud added since `since`. */
+async function profileAddedSince(
+  userId: string,
+  auth: CrealitycloudAuth,
+  modelId: string,
+  profile: { size: number; title: string },
+  since: number,
+): Promise<string | null> {
+  const result = await cxy(userId, auth, "/v3/model/3mfList", {
+    page: 1,
+    pageSize: 50,
+    modelGroupId: modelId,
+    filterType: 11,
+  });
+  const hit = (Array.isArray(result.list) ? result.list : [])
+    .filter(isRecord)
+    .find(
+      (p) =>
+        Number(p.size) === profile.size &&
+        text(p.secondName) === profile.title &&
+        Number(p.createTime) >= since - CLOCK_SLACK_S,
+    );
+  return hit ? text(hit.id) || null : null;
+}
 
 /** Its categories by id, a sub-category under its parent's ("3D Printer/3D Printer Parts"). */
 function categoryOptions(): PublishOptions["categories"] {
@@ -350,8 +397,17 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   });
   const [first, ...rest] = input.profiles;
 
+  // A try that asked for the model but had no answer: the model it may have made is taken, not made again.
+  if (!state.modelId && state.creating) {
+    const made = await modelMadeSince(run.userId, auth, input.title, state.creating);
+    if (made) {
+      state.modelId = made;
+      await run.save({ state });
+    }
+  }
   if (!state.modelId) {
-    await run.save({ step: "draft" });
+    state.creating = nowS();
+    await run.save({ state, step: "draft" });
     const created = await cxy(run.userId, auth, "/v3/model/modelGroupCreate", {
       groupItem: {
         groupName: input.title,
@@ -402,7 +458,24 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   state.added ??= {};
   for (const [i, profile] of rest.entries()) {
     if (state.added[profile.plateId]) continue;
-    await run.save({ step: `profile ${i + 2} of ${input.profiles.length}` });
+    // One asked for before, with no answer: the profile it may have added is taken, not added again.
+    const asked = state.adding?.[profile.plateId];
+    const earlier = asked
+      ? await profileAddedSince(
+          run.userId,
+          auth,
+          state.modelId,
+          { size: state.profiles![profile.plateId].size, title: profile.title },
+          asked,
+        )
+      : null;
+    if (earlier) {
+      state.added[profile.plateId] = earlier;
+      await run.save({ state });
+      continue;
+    }
+    state.adding = { ...state.adding, [profile.plateId]: nowS() };
+    await run.save({ state, step: `profile ${i + 2} of ${input.profiles.length}` });
     const added = await cxy(run.userId, auth, "/v3/model/upload3mf", {
       ...profileFields(profile),
       modelGroupId: state.modelId,
