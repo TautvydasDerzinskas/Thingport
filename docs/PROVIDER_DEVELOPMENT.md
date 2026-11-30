@@ -153,29 +153,29 @@ guards its pages but not the API its provider reads, so it only sends the browse
 
 `signIn` and `auth` in the manifest declare what's needed, and the provider's `session.ts` keeps it:
 
-| Provider       | What's kept                                                                     | How it stays valid                                                                                                  |
-| -------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Printables     | Nothing                                                                         | Private lists and likes come from Grab while the user is on the site (below)                                        |
-| Thingiverse    | An admin's App Token (instance)                                                 | Set once in Settings, and checked by `instanceHealth`                                                               |
-| MyMiniFactory  | An admin's API key, plus each user's `PHPSESSID` for paid models                | The user's session is pasted, or sent by Grab                                                                       |
-| MakerWorld     | The user's cookie                                                               | Grab sends it. A turned-down cookie is marked rejected until a new or re-verified one arrives                       |
-| Snapmaker      | A day-long access token                                                         | **Only Grab renews it.** Refresh tokens are single-use and sign the old holder out, so the backend never refreshes  |
-| MakerOnline    | A JWT good for about 90 days, needed only for likes and own lists               | Grab sends each new one                                                                                             |
-| Creality Cloud | `model_token` + `model_user_id`, set for 7 days                                 | Grab sends each new pair. The expiry is kept only for display, since the token may outlive the cookie               |
-| NexPrint       | `auth_token`, sent as a Bearer token                                            | The site refreshes it as it's used, and Grab sends each new one                                                     |
-| Thangs         | A 7-day access token and a refresh token good for about a year                  | **The backend renews it itself**, a little before expiry, since the refresh token survives use                      |
-| Cults3D        | API key (`default` slot) and the browser's session + clearance (`browser` slot) | The 20-day session slides with use, the backend's own use included                                                  |
-| eufyMake       | The auth token and user id the site keeps in page storage as `mk-userinfo`      | Grab reads it from an open site tab and sends each new one. Only the likes need it, with the id's MD5 as `Gtoken`   |
-| Pinshape       | Flask-Login's year-long `remember_token`, and the `session` cookie              | Grab sends each new pair, only from a signed-in page: a visitor gets a `session` cookie too                         |
-| Toymakr3D      | Laravel's session cookie and its `remember_web_…` one beside it                 | Grab sends each new pair, only from a signed-in page: a visitor gets a session cookie too                           |
-| Makerables     | Auth0's `__session` cookie, split across `__session__0`, `__session__1`, …      | Grab sends each new set; the backend turns it into the Bearer token the API takes, as the site's own pages do       |
-| CGTrader       | Rails' `_cgtrader_session_id`, and the browser's `aws-waf-token` beside it      | Grab sends each new pair, only while the browser has the signed-in `user_id` cookie: a visitor gets a session too   |
-| GrabCAD        | Rails' `_grabcad_session`, with no remember-me cookie beside it                 | Grab sends each new one, only from a signed-in page. It lasts two days from its last use, Thingport's included      |
-| OwlCAD         | Nothing                                                                         | Its gallery, its files and its one call all answer without a sign-in                                                |
-| Meshy          | Supabase's 15-minute access token and the refresh token in `sb-auth-auth-token` | **The backend renews it itself**, saving each rotated refresh token before using it, only while it's the one stored |
-| 3DExport       | Its ten-year remember-me pair, `nm_userid` and `nm_hash`                        | Any request turns it into a session of its own; signing out anywhere revokes the hash, which the site then clears   |
-| QIDI Maker     | Its 90-day `token` cookie, out of reach of the page's scripts                   | Grab reads it from the browser's cookies and sends each new one; its CSRF pair only has to match, so it's made up   |
-| VoxelShare     | Its 31-day `token` cookie, a JWT its pages send as a Bearer token               | Grab sends each new one the site renews; its refresh token is never used, as whether a renewal signs out is unknown |
+| Provider       | What's kept                                                                     | How it stays valid                                                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Printables     | Only for publishing (`publish` slot): its two-hour `auth.access_token` cookie   | **Only the browser renews it**, by Printables' own session: Grab sends each new one, and while a publish run waits (the slot's `wanted`), renews it on printables.com and sends it. Private lists and likes come from Grab (below) |
+| Thingiverse    | An admin's App Token (instance)                                                 | Set once in Settings, and checked by `instanceHealth`                                                                                                                                                                              |
+| MyMiniFactory  | An admin's API key, plus each user's `PHPSESSID` for paid models                | The user's session is pasted, or sent by Grab                                                                                                                                                                                      |
+| MakerWorld     | The user's cookie                                                               | Grab sends it. A turned-down cookie is marked rejected until a new or re-verified one arrives                                                                                                                                      |
+| Snapmaker      | A day-long access token                                                         | **Only Grab renews it.** Refresh tokens are single-use and sign the old holder out, so the backend never refreshes                                                                                                                 |
+| MakerOnline    | A JWT good for about 90 days, needed only for likes and own lists               | Grab sends each new one                                                                                                                                                                                                            |
+| Creality Cloud | `model_token` + `model_user_id`, set for 7 days                                 | Grab sends each new pair. The expiry is kept only for display, since the token may outlive the cookie                                                                                                                              |
+| NexPrint       | `auth_token`, sent as a Bearer token                                            | The site refreshes it as it's used, and Grab sends each new one                                                                                                                                                                    |
+| Thangs         | A 7-day access token and a refresh token good for about a year                  | **The backend renews it itself**, a little before expiry, since the refresh token survives use                                                                                                                                     |
+| Cults3D        | API key (`default` slot) and the browser's session + clearance (`browser` slot) | The 20-day session slides with use, the backend's own use included                                                                                                                                                                 |
+| eufyMake       | The auth token and user id the site keeps in page storage as `mk-userinfo`      | Grab reads it from an open site tab and sends each new one. Only the likes need it, with the id's MD5 as `Gtoken`                                                                                                                  |
+| Pinshape       | Flask-Login's year-long `remember_token`, and the `session` cookie              | Grab sends each new pair, only from a signed-in page: a visitor gets a `session` cookie too                                                                                                                                        |
+| Toymakr3D      | Laravel's session cookie and its `remember_web_…` one beside it                 | Grab sends each new pair, only from a signed-in page: a visitor gets a session cookie too                                                                                                                                          |
+| Makerables     | Auth0's `__session` cookie, split across `__session__0`, `__session__1`, …      | Grab sends each new set; the backend turns it into the Bearer token the API takes, as the site's own pages do                                                                                                                      |
+| CGTrader       | Rails' `_cgtrader_session_id`, and the browser's `aws-waf-token` beside it      | Grab sends each new pair, only while the browser has the signed-in `user_id` cookie: a visitor gets a session too                                                                                                                  |
+| GrabCAD        | Rails' `_grabcad_session`, with no remember-me cookie beside it                 | Grab sends each new one, only from a signed-in page. It lasts two days from its last use, Thingport's included                                                                                                                     |
+| OwlCAD         | Nothing                                                                         | Its gallery, its files and its one call all answer without a sign-in                                                                                                                                                               |
+| Meshy          | Supabase's 15-minute access token and the refresh token in `sb-auth-auth-token` | **The backend renews it itself**, saving each rotated refresh token before using it, only while it's the one stored                                                                                                                |
+| 3DExport       | Its ten-year remember-me pair, `nm_userid` and `nm_hash`                        | Any request turns it into a session of its own; signing out anywhere revokes the hash, which the site then clears                                                                                                                  |
+| QIDI Maker     | Its 90-day `token` cookie, out of reach of the page's scripts                   | Grab reads it from the browser's cookies and sends each new one; its CSRF pair only has to match, so it's made up                                                                                                                  |
+| VoxelShare     | Its 31-day `token` cookie, a JWT its pages send as a Bearer token               | Grab sends each new one the site renews; its refresh token is never used, as whether a renewal signs out is unknown                                                                                                                |
 
 Rules of thumb:
 
@@ -388,10 +388,16 @@ own slicer on real files, not only `backend/tests/threeMfCheck.test.ts`.
 
 ### Publishing
 
-A site models can be published to says so in its manifest, `capabilities.publish` (`PublishRules`): how long a title
-and a print profile's title may be, how many pictures it takes, whose a model may be (`sources`: `original`, `remix`)
-and how it may go (`visibilities`: a `draft` left on the site, `private`, `public`). The wizard checks a form against
-these before anything is sent, and the publish route again.
+A site models can be published to says so in its manifest, `capabilities.publish` (`PublishRules`): what of the model
+goes (`content`: its 3MFs as print profiles, MakerWorld's, or its files as they are, in their folders, Printables'),
+how long a title, a summary and a print profile's title may be, how many pictures it takes, whose a model may be
+(`sources`: `original`, `remix`, `reupload`), whether a remix says what it changed apart (`remixNote`), whether it asks
+about AI (`aiGenerated`), and how it may go (`visibilities`: a `draft` left on the site, `private`, `public`). The
+wizard checks a form against these before anything is sent, and the publish route again.
+
+Publishing uses the sign-in imports do. Where imports need none and publishing does (Printables), it's a sign-in slot
+of its own, `publish`, which Thingport Grab sends like any other: the site's tile stays connected without it, and its
+corner badge in Configuration → Providers says whether publishing works.
 
 Its backend entry then has `publish` (`ProviderPublisher`, `services/publish/types.ts`): `options` (its categories and
 the Thingport licence ids it offers), `signedIn`, and `publish`, which sends one run. `services/publish/` does the rest:
@@ -407,8 +413,9 @@ the wizard's starting point from the model, the checks, the `PublishJob` row and
 - A review that's still going returns `"pending"`: the run gives way and comes round again later.
 - Throw `PublishFailure` with a code the app translates (`models.publish.errors`) and the site's own words, `retry` for
   one worth trying again (the site out of reach).
-- Only the site's licences the run can name go in `options.licenses`. A model from another site goes as a remix of its
-  page, under that page's licence, and only where it allows remixes.
+- Only the site's licences the run can name go in `options.licenses`, and, where the site says which licences a remix of
+  each may take, `options.remixLicenses`. A model from another site goes as a remix or a reupload of its page, under
+  what that page's licence allows.
 - A run that ends on the site's page adds it to the model's links, `addedBy: "publish"`; a draft adds none.
 
 Prove publishing on the real site with a model of yours, private or as a draft, and delete what it made afterwards: a

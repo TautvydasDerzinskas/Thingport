@@ -7,7 +7,7 @@ import MoreVertIcon from "@mui/icons-material/MoreVert";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import LaunchIcon from "@mui/icons-material/Launch";
 import type { SxProps, Theme } from "@mui/material/styles";
-import type { Print } from "../../api/prints";
+import type { Print, SiteLink } from "../../api/prints";
 import type { AuthUser } from "../../api/auth";
 import NestedMenu from "../../components/menus/NestedMenu";
 import TileMenu from "../../components/menus/TileMenu";
@@ -28,6 +28,8 @@ type Props = {
   /** Linking its source's answer, which sets the source and can take a page out of its links; onLinksUpdated's
    *  otherwise. */
   onSourceLinked?: (print: Print) => void;
+  /** A publish run's links as it ended, to join to those shown; onLinksUpdated's otherwise. */
+  onLinksAdded?: (printId: string, links: SiteLink[]) => void;
   /** Only for a real collection; shows "Remove from collection". */
   collectionId?: string;
   onRemovedFromCollection?: () => void;

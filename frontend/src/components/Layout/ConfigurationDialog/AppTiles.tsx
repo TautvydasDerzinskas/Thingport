@@ -32,8 +32,12 @@ type TileProps = {
   on: boolean;
   /** The status bubble over the icon; none when undefined. */
   badge?: boolean | "add" | "disabled";
-  /** A small icon in the opposite corner, for something about how the app is used (Thingport Bridge's cable). */
+  /** A small icon in the opposite corner, for something about how the app is used (Thingport Bridge's cable, whether
+   *  models can be published to a site). */
   cornerIcon?: React.ReactNode;
+  /** Its circle: dark, the theme's primary colour for something that works, or muted with a slash for something that
+   *  doesn't yet. */
+  cornerTone?: "dark" | "primary" | "off";
   /** Shown as if hovered, while its menu or box is open. */
   highlighted?: boolean;
   tooltip?: string;
@@ -57,6 +61,7 @@ export function AppTile({
   on,
   badge,
   cornerIcon,
+  cornerTone = "dark",
   highlighted,
   tooltip,
   ariaLabel,
@@ -108,7 +113,7 @@ export function AppTile({
             {logo}
           </Box>
           {badge !== undefined && <StatusBadge ok={badge} />}
-          {cornerIcon && <IconBadge icon={cornerIcon} />}
+          {cornerIcon && <IconBadge icon={cornerIcon} tone={cornerTone} />}
         </Box>
         <Typography
           variant="caption"
@@ -243,7 +248,7 @@ function StatusBadge({ ok }: { ok: boolean | "add" | "disabled" }) {
 }
 
 /** An icon on a dark disc at the bottom-right corner. The disc is SVG, like StatusBadge's, so it stays round. */
-function IconBadge({ icon }: { icon: React.ReactNode }) {
+function IconBadge({ icon, tone }: { icon: React.ReactNode; tone: "dark" | "primary" | "off" }) {
   return (
     <Box
       aria-hidden="true"
@@ -265,10 +270,23 @@ function IconBadge({ icon }: { icon: React.ReactNode }) {
           r="7.25"
           stroke="currentColor"
           strokeWidth="1.5"
-          sx={{ fill: (theme) => theme.palette.grey[800] }}
+          sx={{
+            fill: (theme) =>
+              tone === "primary"
+                ? theme.palette.primary.main
+                : tone === "off"
+                  ? theme.palette.grey[500]
+                  : theme.palette.grey[800],
+          }}
         />
       </Box>
       {icon}
+      {/* Struck through, over the icon, in the page's colour: not yet. */}
+      {tone === "off" && (
+        <Box component="svg" viewBox="0 0 16 16" sx={{ position: "absolute", inset: 0, color: "background.paper" }}>
+          <Box component="line" x1="3" y1="13" x2="13" y2="3" strokeWidth="1.8" sx={{ stroke: "currentColor" }} />
+        </Box>
+      )}
     </Box>
   );
 }

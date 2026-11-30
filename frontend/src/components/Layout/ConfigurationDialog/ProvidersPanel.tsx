@@ -17,6 +17,7 @@ import LinkIcon from "@mui/icons-material/Link";
 import LinkOffIcon from "@mui/icons-material/LinkOff";
 import ContentPasteIcon from "@mui/icons-material/ContentPaste";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
+import PublishIcon from "@mui/icons-material/Publish";
 import { UnauthorizedError } from "../../../api/client";
 import { providersApi, type ProviderState } from "../../../api/providers";
 import { useConfirm } from "../../ConfirmProvider";
@@ -51,6 +52,11 @@ const isRegionSlot = (id: ProviderId, slot: string) => regionsOf(id).some((regio
 /** The sign-ins the tile connects, one per site, its connect form switching between them: its own and its regions'. */
 const siteAuths = (id: ProviderId) =>
   authOf(id).filter((auth) => auth.slot === "default" || isRegionSlot(id, auth.slot));
+/** Whether models can be published to the site (its manifest's `capabilities.publish`). */
+const takesModels = (id: ProviderId) => "publish" in MANIFESTS[id].capabilities;
+/** The sign-in publishing to it uses: its own publish one where it has that (Printables'), else its main one. */
+const publishSlot = (id: ProviderId) => (authOf(id).some((auth) => auth.slot === "publish") ? "publish" : "default");
+
 /** The user's other credentials, besides those the tile connects (Cults3D's browser sign-in). */
 const extraAuths = (id: ProviderId) =>
   authOf(id).filter((auth) => auth.slot !== "default" && auth.scope === "user" && !isRegionSlot(id, auth.slot));
@@ -216,6 +222,13 @@ export default function ProvidersPanel({ isAdmin, onUnauthorized }: Props) {
         {PROVIDERS.filter(({ id }) => stateOf(id)?.enabled !== false).map(({ id, name }) => {
           const connected = isConnected(id);
           const locked = lockedReason(id);
+          // Apart from whether it's connected: imports may need no sign-in where publishing does.
+          const publishReady = takesModels(id) && stateOf(id)?.slots[publishSlot(id)]?.status === "connected";
+          const publishing = !takesModels(id)
+            ? null
+            : publishReady
+              ? t("providers.publishOn")
+              : t(publishSlot(id) === "publish" ? "providers.publishGrab" : "providers.publishConnect", { site: name });
           const tileExpired = isExpired(id);
           const missing = missingOf(id);
           const status = connected === null ? null : connected && !tileExpired && !missing;
@@ -230,6 +243,7 @@ export default function ProvidersPanel({ isAdmin, onUnauthorized }: Props) {
                   : connected
                     ? connectedText(id)
                     : t(`providers:${id}.status.notConnected`, { defaultValue: t("providers.notConnected") });
+          const label = `${name}: ${tileExpired ? tooltip : connected ? connectedText(id) : t("providers.notConnected")}`;
           return (
             <AppTile
               key={id}
@@ -237,9 +251,11 @@ export default function ProvidersPanel({ isAdmin, onUnauthorized }: Props) {
               logo={<ProviderLogo id={id} size={26} />}
               on={Boolean(connected)}
               badge={status === null || isComingSoon(id) ? undefined : status}
+              cornerIcon={publishing ? <PublishIcon /> : undefined}
+              cornerTone={publishReady ? "primary" : "off"}
               highlighted={connecting?.id === id || menuId === id}
-              tooltip={status === null ? undefined : tooltip}
-              ariaLabel={`${name}: ${tileExpired ? tooltip : connected ? connectedText(id) : t("providers.notConnected")}`}
+              tooltip={status === null ? undefined : [tooltip, publishing].filter(Boolean).join(" · ")}
+              ariaLabel={[label, publishing].filter(Boolean).join(". ")}
               onContextMenu={(event) => openMenu(id, event)}
               onActivate={() => activate(id)}
             />

@@ -3643,6 +3643,9 @@
       "title": "Providers",
       "subtitle": "The sites you import models from. Right-click one to connect it, disconnect it or read about it.",
       "connected": "Connected",
+      "publishOn": "Publishing works",
+      "publishGrab": "Publishing: open {{site}} signed in with Thingport Grab, or add the sign-in from this menu",
+      "publishConnect": "Publishing: connect your {{site}} account",
       "connectedSites": "Connected · {{sites}}",
       "notConnected": "Not connected",
       "connect": "Connect",
@@ -6218,7 +6221,8 @@
         "details": "Details",
         "pictures": "Pictures",
         "profiles": "Print profiles",
-        "send": "Send"
+        "send": "Send",
+        "files": "Files"
       },
       "details": {
         "title": "Title",
@@ -6233,9 +6237,17 @@
         "original": "Original",
         "remix": "Remix",
         "originHelp": "Original: you designed it. Remix: you changed someone else's model, which you link to.",
-        "fromSourceHelp": "It came from another site, so it goes as a remix of its page there.",
+        "fromSourceHelp": "It came from another site, so it goes as a remix or a reupload of its page there, as its licence allows.",
         "originalUrl": "Original's link",
-        "count": "{{count}}/{{max}}"
+        "count": "{{count}}/{{max}}",
+        "summary": "Summary",
+        "reupload": "Reupload",
+        "reuploadHelp": "Reupload: someone else's model posted as it is, crediting its page, where its licence allows.",
+        "changes": "What you changed",
+        "aiGenerated": "Made with AI?",
+        "aiYes": "Yes",
+        "aiNo": "No",
+        "aiHelp": "{{site}} asks whether a model was made with generative AI, and won't publish it unanswered."
       },
       "pictures": {
         "count": "{{count}} picked: {{min}} to {{max}}, the first is the cover",
@@ -6310,13 +6322,19 @@
         "profileTitle": "Give each print profile a title",
         "printer": "Pick a printer for each print profile",
         "cantPublish": "Leave out the 3MFs that can't be published",
-        "checking": "Wait for the print profiles' check"
+        "checking": "Wait for the print profiles' check",
+        "summary": "Give it a summary",
+        "summaryLong": "Shorten the summary",
+        "remixNote": "Say what the remix changed",
+        "aiGenerated": "Say whether it was made with AI",
+        "files": "Pick a model file or a print"
       },
       "problems": {
         "not-signed-in": "Sign in to {{site}} first, in Configuration → Providers.",
         "no-profiles": "{{site}} takes models with Bambu Studio 3MFs, and this model has none.",
         "license-forbids": "Its source's licence doesn't allow publishing a remix.",
-        "already-there": "It came from {{site}}."
+        "already-there": "It came from {{site}}.",
+        "no-files": "There's no model file or print to publish."
       },
       "refused": {
         "failed": "Couldn't start publishing. Please try again.",
@@ -6340,6 +6358,8 @@
         "openDraft": "Finish it on {{site}}",
         "stop": "Stop",
         "stopped": "Publishing stopped. What was sent stays on the site.",
+        "reading": "{{site}} is reading the files",
+        "signIn": "Waiting for your {{site}} sign-in: open {{site}} in a browser with Thingport Grab",
         "stopFailed": "Couldn't stop publishing. Please try again."
       },
       "errors": {
@@ -6356,6 +6376,17 @@
         "license-not-offered": "{{site}} doesn't offer that licence.",
         "link-failed": "It's on {{site}}, but its page couldn't be added to the model's links.",
         "siteSaid": "{{site}} said: {{message}}"
+      },
+      "actionMany": "Publish to…",
+      "files": {
+        "count": "{{count}} of {{total}} files",
+        "include": "Publish {{name}}",
+        "role": {
+          "MODEL": "Model",
+          "SUPPORTING": "Supporting",
+          "PREPARED": "Print",
+          "LICENSE": "Licence"
+        }
       }
     },
     "aiCategorization": {
@@ -7740,12 +7771,25 @@
       }
     },
     "printables": {
+      "connect": {
+        "publish": {
+          "title": "Paste the Printables sign-in",
+          "paste": "Paste sign-in for publishing",
+          "save": "Save",
+          "placeholder": "The Cookie header of a signed-in printables.com request",
+          "steps": [
+            "Easiest: with Thingport Grab, just open printables.com while signed in. It sends the sign-in itself.",
+            "Or by hand: open your browser's developer tools (F12) on a signed-in printables.com page and reload it.",
+            "Under Network, pick any request to printables.com, copy its Cookie request header (it holds auth.access_token) and paste it below."
+          ]
+        }
+      },
       "status": {
         "alwaysConnected": "Printables is connected by default: it needs no account or key."
       },
       "about": {
         "summary": "Prusa Research's free model repository, formerly PrusaPrinters, with contests and Prusameters rewards. Its files work on any printer.",
-        "signIn": "Nothing to connect.",
+        "signIn": "Nothing to connect for imports. Publishing uses your sign-in, which Thingport Grab sends.",
         "grab": "Needed only for your private collections and likes, which Printables shows to you alone.",
         "setup": [
           "Nothing to set up: paste a Printables link, or import from its page with Thingport Grab.",

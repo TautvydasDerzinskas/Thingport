@@ -40,6 +40,8 @@ let onDraftUpdate: (() => Promise<void>) | null = null;
 let onUpload: (() => Promise<void>) | null = null;
 /** How many of the next printer look-ups fail, and how many of the next design look-ups answer with their body cut. */
 let compatFails = 0;
+/** How many of the next further profiles' drafts MakerWorld fails to make (503). */
+let profileDraftFails = 0;
 let designCut = 0;
 /** How many of the user's other drafts each status's list holds ahead of the run's, and whether the list ignores the
  *  offset asked for, giving its first page each time. Each look at a list, as `status@offset`. */
@@ -86,7 +88,13 @@ function mockSite() {
         other_compatibility: [{ dev_model_name: "BL-P001", dev_product_name: "X1 Carbon", nozzle_diameter: 0.4 }],
       });
     }
-    if (path === "/design-service/my/draft" && method === "POST") return json({ id: ++draftNumber });
+    if (path === "/design-service/my/draft" && method === "POST") {
+      if (profileDraftFails > 0 && body?.mode === "addProfile") {
+        profileDraftFails--;
+        return json({ message: "busy" }, 503);
+      }
+      return json({ id: ++draftNumber });
+    }
     if (/^\/design-service\/my\/draft\/\d+$/.test(path) && method === "PUT") {
       const hook = onDraftUpdate;
       onDraftUpdate = null;
@@ -236,6 +244,7 @@ describe("publishing a model to MakerWorld", () => {
     onDraftUpdate = null;
     onUpload = null;
     compatFails = 0;
+    profileDraftFails = 0;
     designCut = 0;
     crowd = {};
     pagingIgnored = false;
@@ -365,6 +374,9 @@ describe("publishing a model to MakerWorld", () => {
       status: "failed",
       error: { code: "rejected", message: "Plate 1: G-code conflicts detected" },
     });
+    // The draft it made there is the failed run's link, and not among the model's links.
+    expect(job.url).toMatch(/\/my\/models\/drafts\/\d+\/edit$/);
+    expect(await prisma.printSiteLink.count({ where: { printId: own.id } })).toBe(0);
   });
 
   it("goes on with a long review after a restart, sending nothing twice", async () => {
@@ -403,6 +415,19 @@ describe("publishing a model to MakerWorld", () => {
     // A next page with nothing new is the list's end: the review reads as going on.
     expect(waiting.status).toBe("reviewing");
     expect(draftLooks).toEqual([...firstPages, "approved@50"]);
+  });
+
+  it("keeps the design's page as the run's link when a try after it fails, not its draft's", async () => {
+    const own = await model();
+    const design = draftNumber + 1;
+    verdict = (id) => (id === design ? { status: "approved", designId: id * 10 } : { status: "rejected" });
+    // The design is out, then its next profile's draft can't be made: the run goes again, from its saved design.
+    profileDraftFails = 1;
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    await kickPublishRunner();
+    const job = await finish(id);
+    expect(job).toMatchObject({ status: "failed", error: { code: "rejected" } });
+    expect(job.url).toMatch(new RegExp(`/models/${design * 10}$`));
   });
 
   it("keeps the design's page as the run's link when a later profile is turned down", async () => {
@@ -620,7 +645,8 @@ describe("publishing a model to MakerWorld", () => {
     const down = vi.spyOn(prisma.publishJob, "updateMany").mockImplementation(((
       args: Prisma.PublishJobUpdateManyArgs,
     ) => {
-      if (!failed && args.data.resultUrl && !args.data.status) {
+      // The design's page, not the draft's address kept before it.
+      if (!failed && /\/models\/\d+/.test(String(args.data.resultUrl ?? "")) && !args.data.status) {
         failed = true;
         return Promise.reject(new Error("database out of reach"));
       }
@@ -808,7 +834,7 @@ describe("publishing a model to MakerWorld", () => {
       },
     });
     const prepared = (await form(own.id)).body;
-    expect(prepared).toMatchObject({ locked_license: "CC-BY-SA-4.0", problems: [] });
+    expect(prepared).toMatchObject({ source_licenses: { remix: ["CC-BY-SA-4.0"] }, problems: [] });
     expect(prepared.input).toMatchObject({ source: "remix", license: "CC-BY-SA-4.0" });
     expect(prepared.input.original_url).toContain(`printables.com/model/${stamp}`);
     expect((await start(own.id, await answers(own.id, { license: "CC-BY-4.0" }))).body.code).toBe("LICENSE_LOCKED");

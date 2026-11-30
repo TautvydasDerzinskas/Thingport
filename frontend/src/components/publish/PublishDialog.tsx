@@ -34,7 +34,8 @@ import DetailsStep from "./DetailsStep";
 import PicturesStep from "./PicturesStep";
 import ProfilesStep from "./ProfilesStep";
 import PublishProgress from "./PublishProgress";
-import { isOpenJob, missingByStep, openingStep, PUBLISH_STEPS, sentProfiles, type PublishStep } from "./publishSteps";
+import FilesStep from "./FilesStep";
+import { isOpenJob, missingByStep, openingStep, sentProfiles, stepsFor, type PublishStep } from "./publishSteps";
 import SendStep from "./SendStep";
 
 const enter = keyframes`
@@ -126,11 +127,15 @@ export default function PublishDialog({
     };
   }, [print.id, provider, fail]);
 
-  // Each profile it sends is checked as MakerWorld would, again when its printer changes: a draft's first only.
+  // Each profile it sends is checked as MakerWorld would, again when its printer changes: a draft's first only. Only
+  // print profiles are checked: a site that takes files reads them itself.
   const toCheck = useMemo(
-    () => (input ? sentProfiles(input) : []).map((p) => ({ plateId: p.plate_id, printer: p.printer })),
+    () =>
+      input && rules?.content === "profiles"
+        ? sentProfiles(input).map((p) => ({ plateId: p.plate_id, printer: p.printer }))
+        : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [input?.profiles, input?.visibility],
+    [input?.profiles, input?.visibility, rules?.content],
   );
   const checkKey = JSON.stringify(toCheck);
   useEffect(() => {
@@ -150,12 +155,13 @@ export default function PublishDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkKey, print.id, provider, fail]);
 
-  const missing = input && rules ? missingByStep(input, rules, checks) : null;
+  const steps = useMemo(() => (rules ? stepsFor(rules) : []), [rules]);
+  const missing = form && input && rules ? missingByStep(form, input, rules, checks) : null;
   // Opens on the first step that needs something, once the checks have said what they find.
   const checked = toCheck.every(({ plateId }) => checks[plateId]);
   useEffect(() => {
-    if (step === null && missing && checked) setStep(openingStep(missing));
-  }, [step, missing, checked]);
+    if (step === null && missing && checked) setStep(openingStep(steps, missing));
+  }, [step, missing, checked, steps]);
   const shown: PublishStep = step ?? "details";
 
   // A run going: its progress, looked at again until it ends. A look that fails is tried again, less often each time;
@@ -251,10 +257,10 @@ export default function PublishDialog({
   };
 
   const update = (changes: Partial<PublishInput>) => setInput((prev) => (prev ? { ...prev, ...changes } : prev));
-  const index = PUBLISH_STEPS.indexOf(shown);
+  const index = steps.indexOf(shown);
   const loaded = Boolean(form && input && rules && jobsRead);
   const blocked = form && form.problems.length > 0;
-  const ready = missing ? PUBLISH_STEPS.every((s) => missing[s].length === 0) : false;
+  const ready = missing ? steps.every((s) => missing[s].length === 0) : false;
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="publish-title">
@@ -298,7 +304,7 @@ export default function PublishDialog({
       ) : (
         <>
           <Stepper nonLinear activeStep={index} sx={{ px: 3, pb: 1 }}>
-            {PUBLISH_STEPS.map((s) => (
+            {steps.map((s) => (
               <Step key={s} completed={missing ? missing[s].length === 0 && s !== "send" : false}>
                 <StepButton onClick={() => setStep(s)}>{t(`models:publish.steps.${s}`)}</StepButton>
               </Step>
@@ -319,8 +325,17 @@ export default function PublishDialog({
             {shown === "profiles" && (
               <ProfilesStep form={form} input={input} rules={rules} checks={checks} print={print} onChange={update} />
             )}
+            {shown === "files" && <FilesStep form={form} input={input} onChange={update} />}
             {shown === "send" && missing && (
-              <SendStep input={input} rules={rules} site={site} missing={missing} onChange={update} onGoTo={setStep} />
+              <SendStep
+                input={input}
+                rules={rules}
+                site={site}
+                steps={steps}
+                missing={missing}
+                onChange={update}
+                onGoTo={setStep}
+              />
             )}
             {refusal && (
               <Alert severity="error" sx={{ mt: 2 }}>
@@ -333,12 +348,12 @@ export default function PublishDialog({
 
       <DialogActions>
         {!job && loaded && !blocked && index > 0 && (
-          <Button onClick={() => setStep(PUBLISH_STEPS[index - 1])}>{t("models:publish.back")}</Button>
+          <Button onClick={() => setStep(steps[index - 1])}>{t("models:publish.back")}</Button>
         )}
         <Box sx={{ flex: 1 }} />
         <Button onClick={onClose}>{job ? t("common:close") : t("common:cancel")}</Button>
         {!job && loaded && !blocked && shown !== "send" && (
-          <Button variant="contained" onClick={() => setStep(PUBLISH_STEPS[index + 1])}>
+          <Button variant="contained" onClick={() => setStep(steps[index + 1])}>
             {t("models:publish.next")}
           </Button>
         )}

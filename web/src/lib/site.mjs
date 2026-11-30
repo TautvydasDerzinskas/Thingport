@@ -263,10 +263,10 @@ export const DOCS = [
     slug: "features/publishing",
     source: "docs/features/publishing.md",
     group: "Features",
-    title: "Publish to MakerWorld",
+    title: "Publish to MakerWorld and Printables",
     nav: "Publishing",
     description:
-      "Send a model from your library to MakerWorld: its details, pictures and print profiles, each 3MF checked as MakerWorld would, with the fixes Thingport can make.",
+      "Send a model from your library to MakerWorld or Printables: its details, pictures and files. For MakerWorld, each 3MF is checked as MakerWorld would, with the fixes Thingport can make.",
   },
   {
     slug: "features/supporting-files",

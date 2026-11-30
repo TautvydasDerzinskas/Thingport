@@ -75,7 +75,8 @@ export type ProviderManifest = {
   /** The site's cookies a sign-in is kept in, by what they hold: Grab reads them, the backend picks them out of a
    *  pasted Cookie header. */
   sessionCookies?: Readonly<Record<string, string>>;
-  /** The credentials Thingport keeps for it, connected in Configuration → Providers; none for Printables. */
+  /** The credentials Thingport keeps for it, connected in Configuration → Providers; for Printables, only the one
+   *  publishing needs. */
   auth: readonly AuthSlot[];
   helpers: { grab: Need; flaresolverr: Need };
   /** Browser fallback entry points. Exact HTTPS hosts only; browser redirects/subrequests remain outside
@@ -148,18 +149,28 @@ export type ProviderManifest = {
 
 /** What a site asks of a model published to it. */
 export type PublishRules = {
-  /** Characters a model's title may have, and a print profile's. */
+  /** Characters a model's title may have. */
   titleMax: number;
-  profileTitleMax: number;
-  /** Pictures of the model it needs at least and takes at most, and of each print profile at least (a photo of it
-   *  printed, on a site that asks). */
+  /** A short line beside the title, and the characters it may have, on a site that has one. */
+  summaryMax?: number;
+  /** What of the model goes: "profiles" its 3MFs, each a print profile on the site (MakerWorld), or "files" its files
+   *  as they are, in their folders (Printables). */
+  content: "profiles" | "files";
+  /** Characters a print profile's title may have, and pictures each needs (a photo of it printed), for "profiles". */
+  profileTitleMax?: number;
+  profilePictures?: number;
+  /** Pictures of the model it needs at least and takes at most. */
   minPictures: number;
   maxPictures: number;
-  profilePictures: number;
-  /** Whose the model is: "original" its publisher's own, "remix" changed from another, which it then names. */
-  sources: readonly ("original" | "remix")[];
+  /** Whose the model is: "original" its publisher's own, "remix" changed from another, "reupload" another's posted
+   *  as it is with credit. A remix and a reupload name the page they're of. */
+  sources: readonly ("original" | "remix" | "reupload")[];
+  /** A remix says what it changed in a field of its own, not in its description. */
+  remixNote?: true;
+  /** The site asks whether the model was made with AI, and won't publish it unanswered. */
+  aiGenerated?: true;
   /** How it's sent: "draft" left on the site to finish there, "private" seen only by its publisher, "public" for
-   *  everyone, which the site reviews first. */
+   *  everyone, which the site may review first. */
   visibilities: readonly ("draft" | "private" | "public")[];
 };
 
@@ -169,8 +180,9 @@ export type AuthField = { name: string; secret?: boolean; multiline?: boolean };
 export type AuthSlot = {
   /** "default" is the one its tile connects. Others: Cults3D's "browser" sign-in its downloads need besides its API
    *  key, MyMiniFactory's "instance" API key beside each user's sign-in, and a region's own sign-in, named after it
-   *  (VoxelShare's "cn"), which the tile connects too. */
-  slot: "default" | "browser" | "instance" | RegionId;
+   *  (VoxelShare's "cn"), which the tile connects too. "publish" is one only publishing to the site needs, which
+   *  Thingport Grab sends: its imports need none, so its tile stays connected without it (Printables'). */
+  slot: "default" | "browser" | "instance" | "publish" | RegionId;
   /** One credential for the whole instance, which only an admin sets, or each user's own. */
   scope: "instance" | "user";
   fields: readonly AuthField[];

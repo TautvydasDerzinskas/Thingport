@@ -58,6 +58,7 @@ export default {
     adapted3mfs: ["bambu"],
     publish: {
       titleMax: 50,
+      content: "profiles",
       profileTitleMax: 60,
       minPictures: 3,
       maxPictures: 16,

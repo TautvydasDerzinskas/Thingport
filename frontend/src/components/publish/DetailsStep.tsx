@@ -5,13 +5,14 @@ import Chip from "@mui/material/Chip";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import Typography from "@mui/material/Typography";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import type { PublishForm, PublishInput, PublishSource } from "../../api/publish";
 import type { LicenseOption } from "../../api/prints";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import Segmented from "../controls/Segmented";
 import HelpTip from "../HelpTip";
-import { DESCRIPTION_MAX, isWebLink, TAG_MAX } from "./publishSteps";
+import { DESCRIPTION_MAX, isWebLink, licensesFor, TAG_MAX } from "./publishSteps";
 
 type Props = {
   form: PublishForm;
@@ -23,8 +24,11 @@ type Props = {
 };
 
 type Category = { id: string; name: string; group: string };
+/** Unanswered ("") until one of the two is picked. */
+type AiAnswer = "yes" | "no" | "";
 
-/** What the model is: its title, description, category and tags on the site, its licence, and whose it is. */
+/** What the model is: its title, summary, description, category and tags on the site, its licence, whose it is, and
+ *  whether it was made with AI, where the site asks. */
 export default function DetailsStep({ form, input, rules, licenses, site, onChange }: Props) {
   const { t } = useTranslation("models");
   // Its sub-categories under their parents; a category with none is its own.
@@ -37,13 +41,31 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
   }, [form.options.categories]);
   const category = categories.find((c) => c.id === input.category_id) ?? null;
   const licenseName = (id: string) => licenses.find((l) => l.id === id)?.name ?? id;
-  const locked = form.locked_license !== null;
-  const fromSource = Boolean(form.source_url);
+  const allowed = licensesFor(form, input);
+  // From another site as the server has it: what its licence allows decides how it may go. Its page there, where
+  // Thingport knows it, is the original's link, whatever is typed.
+  const fromSource = Boolean(form.source_licenses);
+  const linkedSource = Boolean(form.source_url);
+  const locked = fromSource && allowed.length === 1;
   const count = (length: number, max: number) => t("publish.details.count", { count: length, max });
   // Counted as it's sent, trimmed; what's typed stays as it is, spaces between words and all.
   const titleLength = input.title.trim().length;
+  const summaryLength = input.summary.trim().length;
   const longTag = input.tags.some((tag) => tag.trim().length > TAG_MAX);
   const longDescription = input.description.length > DESCRIPTION_MAX;
+
+  const originHelp = t(fromSource ? "publish.details.fromSourceHelp" : "publish.details.originHelp");
+
+  const pickSource = (source: PublishSource) => {
+    const next = { ...input, source };
+    const fits = licensesFor(form, next);
+    onChange({
+      source,
+      original_url: source === "original" ? null : (input.original_url ?? form.source_url),
+      // A licence its source doesn't allow as this one gives way to the first that it does.
+      license: fits.includes(input.license) ? input.license : (fits[0] ?? ""),
+    });
+  };
 
   return (
     <Stack spacing={2}>
@@ -56,6 +78,17 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
         helperText={count(titleLength, rules.titleMax)}
         slotProps={{ htmlInput: { maxLength: rules.titleMax + 20 } }}
       />
+      {rules.summaryMax && (
+        <TextField
+          size="small"
+          label={t("publish.details.summary")}
+          value={input.summary}
+          onChange={(event) => onChange({ summary: event.target.value })}
+          error={summaryLength > rules.summaryMax}
+          helperText={count(summaryLength, rules.summaryMax)}
+          slotProps={{ htmlInput: { maxLength: rules.summaryMax + 20 } }}
+        />
+      )}
       <TextField
         size="small"
         multiline
@@ -68,7 +101,7 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
         helperText={
           longDescription
             ? t("publish.missing.descriptionLong")
-            : input.source === "remix"
+            : input.source === "remix" && !rules.remixNote
               ? t("publish.details.remixNote", { site })
               : undefined
         }
@@ -105,11 +138,64 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
           />
         )}
       />
+      <Stack direction="row" alignItems="center" spacing={1} useFlexGap flexWrap="wrap">
+        <Segmented<PublishSource>
+          label={t("publish.details.origin")}
+          value={input.source}
+          options={rules.sources
+            // A model from another site goes as a remix or a reupload of it, where its licence allows that.
+            .filter((source) =>
+              fromSource ? source !== "original" && (form.source_licenses?.[source]?.length ?? 0) > 0 : true,
+            )
+            .map((source) => ({ value: source, label: t(`publish.details.${source}`) }))}
+          onChange={pickSource}
+        />
+        <HelpTip
+          text={[originHelp, ...(rules.sources.includes("reupload") ? [t("publish.details.reuploadHelp")] : [])].join(
+            " ",
+          )}
+          content={
+            rules.sources.includes("reupload") ? (
+              <>
+                <Typography variant="body2">{originHelp}</Typography>
+                <Typography variant="body2" sx={{ mt: 1 }}>
+                  {t("publish.details.reuploadHelp")}
+                </Typography>
+              </>
+            ) : undefined
+          }
+        />
+      </Stack>
+      {input.source !== "original" && (
+        <TextField
+          size="small"
+          label={t("publish.details.originalUrl")}
+          value={input.original_url ?? ""}
+          onChange={(event) => onChange({ original_url: event.target.value })}
+          // A model from another site is a remix of its page there, as the licence is that page's.
+          disabled={linkedSource}
+          error={!linkedSource && Boolean(input.original_url) && !isWebLink(input.original_url)}
+          placeholder="https://"
+          slotProps={{
+            input: linkedSource ? { startAdornment: <LockOutlinedIcon fontSize="small" sx={{ mr: 1 }} /> } : undefined,
+          }}
+        />
+      )}
+      {rules.remixNote && input.source === "remix" && (
+        <TextField
+          size="small"
+          multiline
+          minRows={2}
+          label={t("publish.details.changes")}
+          value={input.remix_note}
+          onChange={(event) => onChange({ remix_note: event.target.value })}
+        />
+      )}
       <TextField
         select
         size="small"
         label={t("publish.details.license")}
-        value={input.license}
+        value={allowed.includes(input.license) ? input.license : ""}
         onChange={(event) => onChange({ license: event.target.value })}
         disabled={locked}
         helperText={locked ? t("publish.details.licenseLocked") : undefined}
@@ -117,38 +203,26 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
           input: locked ? { startAdornment: <LockOutlinedIcon fontSize="small" sx={{ mr: 1 }} /> } : undefined,
         }}
       >
-        {form.options.licenses.map((id) => (
+        {allowed.map((id) => (
           <MenuItem key={id} value={id}>
             {licenseName(id)}
           </MenuItem>
         ))}
       </TextField>
-      <Stack direction="row" alignItems="center" spacing={1}>
-        <Segmented<PublishSource>
-          label={t("publish.details.origin")}
-          value={input.source}
-          disabled={fromSource}
-          options={rules.sources.map((source) => ({ value: source, label: t(`publish.details.${source}`) }))}
-          onChange={(source) =>
-            onChange({ source, original_url: source === "remix" ? (input.original_url ?? form.source_url) : null })
-          }
-        />
-        <HelpTip text={t(fromSource ? "publish.details.fromSourceHelp" : "publish.details.originHelp")} />
-      </Stack>
-      {input.source === "remix" && (
-        <TextField
-          size="small"
-          label={t("publish.details.originalUrl")}
-          value={input.original_url ?? ""}
-          onChange={(event) => onChange({ original_url: event.target.value })}
-          // A model from another site is a remix of its page there, as the licence is that page's.
-          disabled={fromSource}
-          error={!fromSource && Boolean(input.original_url) && !isWebLink(input.original_url)}
-          placeholder="https://"
-          slotProps={{
-            input: fromSource ? { startAdornment: <LockOutlinedIcon fontSize="small" sx={{ mr: 1 }} /> } : undefined,
-          }}
-        />
+      {rules.aiGenerated && (
+        <Stack direction="row" alignItems="center" spacing={1}>
+          <Typography variant="body2">{t("publish.details.aiGenerated")}</Typography>
+          <Segmented<AiAnswer>
+            label={t("publish.details.aiGenerated")}
+            value={input.ai_generated === null ? "" : input.ai_generated ? "yes" : "no"}
+            options={[
+              { value: "no", label: t("publish.details.aiNo") },
+              { value: "yes", label: t("publish.details.aiYes") },
+            ]}
+            onChange={(answer) => onChange({ ai_generated: answer === "yes" })}
+          />
+          <HelpTip text={t("publish.details.aiHelp", { site })} />
+        </Stack>
       )}
     </Stack>
   );

@@ -3475,6 +3475,9 @@
       "title": "模型网站",
       "subtitle": "你导入模型的来源网站。右键单击某个网站可连接、断开连接或查看介绍。",
       "connected": "已连接",
+      "publishOn": "可以发布",
+      "publishGrab": "发布：使用 Thingport Grab 在登录状态下打开 {{site}}，或通过此菜单添加登录信息",
+      "publishConnect": "发布：连接你的 {{site}} 账号",
       "connectedSites": "已连接 · {{sites}}",
       "notConnected": "未连接",
       "connect": "连接",
@@ -5987,7 +5990,8 @@
         "details": "信息",
         "pictures": "图片",
         "profiles": "打印配置",
-        "send": "发送"
+        "send": "发送",
+        "files": "文件"
       },
       "details": {
         "title": "标题",
@@ -6002,9 +6006,17 @@
         "original": "原创",
         "remix": "改编",
         "originHelp": "原创：由你设计。改编：你修改了别人的模型，并附上它的链接。",
-        "fromSourceHelp": "它来自另一个网站，所以作为其页面的改编作品发送。",
+        "fromSourceHelp": "它来自另一个网站，所以按其许可证允许的方式，作为其页面的改编或转载发送。",
         "originalUrl": "原作链接",
-        "count": "{{count}}/{{max}}"
+        "count": "{{count}}/{{max}}",
+        "summary": "简介",
+        "reupload": "转载",
+        "reuploadHelp": "转载：按原样发布别人的模型并注明其页面，仅限其许可证允许时。",
+        "changes": "你修改了什么",
+        "aiGenerated": "用 AI 制作？",
+        "aiYes": "是",
+        "aiNo": "否",
+        "aiHelp": "{{site}} 会询问模型是否由生成式 AI 制作，未回答则不予发布。"
       },
       "pictures": {
         "count": "已选 {{count}} 张：{{min}} 到 {{max}} 张，第一张为封面",
@@ -6077,13 +6089,19 @@
         "profileTitle": "请为每个打印配置填写标题",
         "printer": "请为每个打印配置选择打印机",
         "cantPublish": "请去掉无法发布的 3MF",
-        "checking": "请等待打印配置检查完成"
+        "checking": "请等待打印配置检查完成",
+        "summary": "请填写简介",
+        "summaryLong": "请缩短简介",
+        "remixNote": "请说明改编修改了什么",
+        "aiGenerated": "请说明是否用 AI 制作",
+        "files": "请选择模型文件或打印件"
       },
       "problems": {
         "not-signed-in": "请先登录 {{site}}：配置 → 模型网站。",
         "no-profiles": "{{site}} 只接受带 Bambu Studio 3MF 的模型，而这个模型没有。",
         "license-forbids": "其来源的许可证不允许发布改编作品。",
-        "already-there": "它来自 {{site}}。"
+        "already-there": "它来自 {{site}}。",
+        "no-files": "没有可发布的模型文件或打印件。"
       },
       "refused": {
         "failed": "无法开始发布。请重试。",
@@ -6107,6 +6125,8 @@
         "openDraft": "在 {{site}} 完成",
         "stop": "停止",
         "stopped": "发布已停止。已发送的内容会保留在网站上。",
+        "reading": "{{site}} 正在读取文件",
+        "signIn": "正在等待你的 {{site}} 登录：请在装有 Thingport Grab 的浏览器中打开 {{site}}",
         "stopFailed": "无法停止发布。请重试。"
       },
       "errors": {
@@ -6123,6 +6143,17 @@
         "license-not-offered": "{{site}} 不提供该许可证。",
         "link-failed": "模型已在 {{site}} 上，但无法将其页面添加到模型的链接中。",
         "siteSaid": "{{site}} 回复：{{message}}"
+      },
+      "actionMany": "发布到…",
+      "files": {
+        "count": "{{count}} / {{total}} 个文件",
+        "include": "发布 {{name}}",
+        "role": {
+          "MODEL": "模型",
+          "SUPPORTING": "附加",
+          "PREPARED": "打印件",
+          "LICENSE": "许可证"
+        }
       }
     },
     "aiCategorization": {
@@ -7409,12 +7440,25 @@
       }
     },
     "printables": {
+      "connect": {
+        "publish": {
+          "title": "粘贴 Printables 登录信息",
+          "paste": "粘贴用于发布的登录信息",
+          "save": "保存",
+          "placeholder": "已登录的 printables.com 请求的 Cookie 头",
+          "steps": [
+            "最简单：用 Thingport Grab 在登录状态下打开 printables.com，它会自动发送登录信息。",
+            "或手动：在已登录的 printables.com 页面打开浏览器开发者工具（F12）并刷新页面。",
+            "在 Network 中选择任意一个 printables.com 请求，复制它的 Cookie 请求头（其中包含 auth.access_token），粘贴到下方。"
+          ]
+        }
+      },
       "status": {
         "alwaysConnected": "Printables 默认已连接：无需账号或密钥。"
       },
       "about": {
         "summary": "Prusa Research 的免费模型库，前身为 PrusaPrinters，设有比赛和 Prusameters 奖励。其文件适用于任何打印机。",
-        "signIn": "无需连接。",
+        "signIn": "导入无需连接。发布会使用你的登录信息，由 Thingport Grab 发送。",
         "grab": "仅在获取你的私有合集和点赞时需要，因为 Printables 只向你本人显示它们。",
         "setup": [
           "无需设置：粘贴 Printables 链接，或用 Thingport Grab 从其页面导入。",

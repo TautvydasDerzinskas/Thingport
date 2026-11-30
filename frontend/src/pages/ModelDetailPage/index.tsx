@@ -127,6 +127,7 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
     update: updatePrint,
     updateLinks: updatePrintLinks,
     updateSource: updatePrintSource,
+    addLinks: addPrintLinks,
     remove: removeSiteLink,
   } = usePageSiteLinks(setPrint);
 
@@ -163,6 +164,7 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
           onUpdated={updatePrint}
           onLinksUpdated={updatePrintLinks}
           onSourceLinked={updatePrintSource}
+          onLinksAdded={addPrintLinks}
           onCollectionCountChange={onCollectionCountChange}
           viewer={viewer}
           offerLink

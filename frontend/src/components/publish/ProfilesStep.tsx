@@ -97,7 +97,7 @@ export default function ProfilesStep({ form, input, rules, checks, print, onChan
           >
             <Checkbox
               checked={Boolean(profile)}
-              onChange={() => toggle(plateId, title.slice(0, rules.profileTitleMax))}
+              onChange={() => toggle(plateId, title.slice(0, rules.profileTitleMax ?? Infinity))}
               slotProps={{ input: { "aria-label": t("publish.profiles.include", { name: filename }) } }}
               sx={{ p: 0.5 }}
             />
@@ -117,10 +117,10 @@ export default function ProfilesStep({ form, input, rules, checks, print, onChan
                   value={profile.title}
                   onChange={(event) => edit(plateId, { title: event.target.value })}
                   // Counted as it's sent, trimmed.
-                  error={!profile.title.trim() || profile.title.trim().length > rules.profileTitleMax}
+                  error={!profile.title.trim() || profile.title.trim().length > (rules.profileTitleMax ?? Infinity)}
                   helperText={t("publish.details.count", {
                     count: profile.title.trim().length,
-                    max: rules.profileTitleMax,
+                    max: rules.profileTitleMax ?? 0,
                   })}
                 />
               ) : (

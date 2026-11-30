@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Box from "@mui/material/Box";
@@ -24,7 +24,7 @@ import PlaylistRemoveIcon from "@mui/icons-material/PlaylistRemove";
 import PrintIcon from "@mui/icons-material/Print";
 import TuneIcon from "@mui/icons-material/Tune";
 import { UnauthorizedError } from "../../api/client";
-import { type Print, PrintApiError, printsApi } from "../../api/prints";
+import { type Print, PrintApiError, printsApi, type SiteLink } from "../../api/prints";
 import { aiCategorizationApi } from "../../api/aiCategorization";
 import { aiDescriptionsApi } from "../../api/aiDescriptions";
 import type { AuthUser } from "../../api/auth";
@@ -34,7 +34,8 @@ import { useToast } from "../../components/ToastProvider";
 import LinkSourceDialog from "../../components/linkSource/LinkSourceDialog";
 import AddSiteLinkDialog from "../../components/siteLinks/AddSiteLinkDialog";
 import PublishDialog from "../../components/publish/PublishDialog";
-import { MANIFESTS, PROVIDER_IDS } from "../../providers/index.generated";
+import { MANIFESTS, PROVIDER_IDS, type ProviderId } from "../../providers/index.generated";
+import { ProviderLogo } from "../../components/Layout/ConfigurationDialog/providerLogos";
 import { SITE_LINK_LIMIT } from "../../components/siteLinks/siteLinkProblem";
 import PlateThumbnail from "../../components/media/PlateThumbnail";
 import type { MenuPick } from "../../components/menus/menuAction";
@@ -66,6 +67,8 @@ export type ModelActionsOptions = {
   /** Linking its source's answer, which sets the source and can take a page out of its links; onLinksUpdated's
    *  otherwise. */
   onSourceLinked?: (print: Print) => void;
+  /** A publish run's links as it ended, to join to those shown; onLinksUpdated's otherwise. */
+  onLinksAdded?: (printId: string, links: SiteLink[]) => void;
   /** Only for a real collection; adds "Remove from collection". */
   collectionId?: string;
   onRemovedFromCollection?: () => void;
@@ -107,6 +110,7 @@ export function useModelActions({
   onUpdated,
   onLinksUpdated = onUpdated,
   onSourceLinked = onLinksUpdated,
+  onLinksAdded,
   collectionId,
   onRemovedFromCollection,
   onCollectionCountChange,
@@ -124,7 +128,8 @@ export function useModelActions({
   const canAddSiteLink =
     offerLink && !owner && !toolOwned && Boolean(print.site_links) && print.site_links!.length < SITE_LINK_LIMIT;
   // The user's own model, to a site an admin hasn't turned off; the wizard says what else it needs.
-  const publishSite = !owner && !toolOwned ? PUBLISH_SITES.find((id) => !disabledProviders.has(id)) : undefined;
+  const publishSites = !owner && !toolOwned ? PUBLISH_SITES.filter((id) => !disabledProviders.has(id)) : [];
+  const [publishTo, setPublishTo] = useState<ProviderId | null>(null);
   const confirmDialog = useConfirm();
   const showToast = useToast();
   const navigate = useNavigate();
@@ -148,10 +153,27 @@ export function useModelActions({
     const opening = dialogOpen(name) ? dialog : null;
     return () => setDialog((current) => (opening && current === opening ? null : current));
   };
-  // The model whose publish dialog is kept, closed, while its run goes on: its page joins the links when it's done.
-  const [publishKept, setPublishKept] = useState<string | null>(null);
-  if (publishKept && publishKept !== print.id) setPublishKept(null);
-  const keepPublish = useCallback((running: boolean) => setPublishKept(running ? print.id : null), [print.id]);
+  // The sites whose publish dialog is kept, closed, while its run goes on: its page joins the links when it's done.
+  const [publishKept, setPublishKept] = useState<{ printId: string; sites: ProviderId[] }>({
+    printId: print.id,
+    sites: [],
+  });
+  if (publishKept.printId !== print.id) setPublishKept({ printId: print.id, sites: [] });
+  const keepPublish = useMemo(
+    () =>
+      Object.fromEntries(
+        PUBLISH_SITES.map((site) => [
+          site,
+          (running: boolean) =>
+            setPublishKept((kept) =>
+              kept.sites.includes(site) === running
+                ? kept
+                : { ...kept, sites: running ? [...kept.sites, site] : kept.sites.filter((s) => s !== site) },
+            ),
+        ]),
+      ) as Record<ProviderId, (running: boolean) => void>,
+    [],
+  );
   const sourceGaps = print.source_gaps ?? [];
   // Driven by ?edit=<id> so links and the back button open/close it.
   const editOpen = searchParams.get("edit") === print.id;
@@ -562,13 +584,31 @@ export function useModelActions({
       onSelect: () => openDialog("siteLink"),
     },
   );
+  // The site whose dialog is open; each kept one stays mounted beside it, closed.
+  const publishShown = dialogOpen("publish") ? publishTo : null;
+  const publishOn = (site: ProviderId) => {
+    setPublishTo(site);
+    openDialog("publish");
+  };
   add(
-    publishSite !== undefined && {
+    publishSites.length > 0 && {
       key: "publish",
       group: "source",
-      label: t("models:publish.action", { site: MANIFESTS[publishSite!].name }),
+      label:
+        publishSites.length === 1
+          ? t("models:publish.action", { site: MANIFESTS[publishSites[0]].name })
+          : t("models:publish.actionMany"),
       icon: <PublishIcon />,
-      onSelect: () => openDialog("publish"),
+      onSelect: publishSites.length === 1 ? () => publishOn(publishSites[0]) : undefined,
+      picks:
+        publishSites.length > 1
+          ? publishSites.map((site) => ({
+              key: site,
+              label: MANIFESTS[site].name,
+              media: <ProviderLogo id={site} size={20} />,
+              onSelect: () => publishOn(site),
+            }))
+          : undefined,
     },
   );
   add(
@@ -662,20 +702,26 @@ export function useModelActions({
         />
       )}
 
-      {(dialogOpen("publish") || publishKept === print.id) && publishSite && (
+      {[...new Set([...(publishShown ? [publishShown] : []), ...publishKept.sites])].map((site) => (
         <PublishDialog
-          key={print.id}
+          key={`${print.id}:${site}`}
           print={print}
-          provider={publishSite}
-          open={dialogOpen("publish")}
+          provider={site}
+          open={site === publishShown}
           onClose={closeDialog("publish")}
-          onRunning={keepPublish}
+          onRunning={keepPublish[site]}
           onLinksChanged={(links) =>
-            onLinksUpdated?.({ ...print, site_links: links, site_link_providers: links.map((link) => link.provider) })
+            onLinksAdded
+              ? onLinksAdded(print.id, links)
+              : onLinksUpdated?.({
+                  ...print,
+                  site_links: links,
+                  site_link_providers: links.map((link) => link.provider),
+                })
           }
           onUnauthorized={onUnauthorized}
         />
-      )}
+      ))}
 
       {dialogOpen("siteLink") && (
         <AddSiteLinkDialog
