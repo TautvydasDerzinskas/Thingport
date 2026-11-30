@@ -41,7 +41,10 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
   const category = categories.find((c) => c.id === input.category_id) ?? null;
   const licenseName = (id: string) => licenses.find((l) => l.id === id)?.name ?? id;
   const allowed = licensesFor(form, input);
-  const fromSource = Boolean(form.source_url);
+  // From another site as the server has it: what its licence allows decides how it may go. Its page there, where
+  // Thingport knows it, is the original's link, whatever is typed.
+  const fromSource = Boolean(form.source_licenses);
+  const linkedSource = Boolean(form.source_url);
   const locked = fromSource && allowed.length === 1;
   const count = (length: number, max: number) => t("publish.details.count", { count: length, max });
   // Counted as it's sent, trimmed; what's typed stays as it is, spaces between words and all.
@@ -49,6 +52,8 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
   const summaryLength = input.summary.trim().length;
   const longTag = input.tags.some((tag) => tag.trim().length > TAG_MAX);
   const longDescription = input.description.length > DESCRIPTION_MAX;
+
+  const originHelp = t(fromSource ? "publish.details.fromSourceHelp" : "publish.details.originHelp");
 
   const pickSource = (source: PublishSource) => {
     const next = { ...input, source };
@@ -145,10 +150,17 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
           onChange={pickSource}
         />
         <HelpTip
-          text={t(fromSource ? "publish.details.fromSourceHelp" : "publish.details.originHelp")}
+          text={[originHelp, ...(rules.sources.includes("reupload") ? [t("publish.details.reuploadHelp")] : [])].join(
+            " ",
+          )}
           content={
             rules.sources.includes("reupload") ? (
-              <Typography variant="body2">{t("publish.details.reuploadHelp")}</Typography>
+              <>
+                <Typography variant="body2">{originHelp}</Typography>
+                <Typography variant="body2" sx={{ mt: 1 }}>
+                  {t("publish.details.reuploadHelp")}
+                </Typography>
+              </>
             ) : undefined
           }
         />
@@ -160,11 +172,11 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
           value={input.original_url ?? ""}
           onChange={(event) => onChange({ original_url: event.target.value })}
           // A model from another site is a remix of its page there, as the licence is that page's.
-          disabled={fromSource}
-          error={!fromSource && Boolean(input.original_url) && !isWebLink(input.original_url)}
+          disabled={linkedSource}
+          error={!linkedSource && Boolean(input.original_url) && !isWebLink(input.original_url)}
           placeholder="https://"
           slotProps={{
-            input: fromSource ? { startAdornment: <LockOutlinedIcon fontSize="small" sx={{ mr: 1 }} /> } : undefined,
+            input: linkedSource ? { startAdornment: <LockOutlinedIcon fontSize="small" sx={{ mr: 1 }} /> } : undefined,
           }}
         />
       )}
