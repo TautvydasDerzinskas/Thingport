@@ -6628,6 +6628,25 @@
         "siteSaid": "{{site}} a répondu : {{message}}"
       },
       "actionMany": "Publier sur…",
+      "multi": {
+        "action": "Plusieurs sites…",
+        "title": "Publier sur plusieurs sites",
+        "sites": "Sites où publier",
+        "going": "Il est déjà en route vers {{site}}",
+        "noSites": "Cochez les sites où publier.",
+        "noSharedLicense": "Aucune licence n'est proposée par tous les sites cochés. Décochez-en un, ou publiez-y à part.",
+        "firstPictures": "{{site}} prend les {{count}} premières.",
+        "ready": "Prêt",
+        "publishTo_one": "Publier sur {{count}} site",
+        "publishTo_many": "Publier sur {{count}} sites",
+        "publishTo_other": "Publier sur {{count}} sites",
+        "steps": {
+          "details": "Informations",
+          "pictures": "Images",
+          "profiles": "Profils et fichiers",
+          "send": "Envoi"
+        }
+      },
       "files": {
         "count": "{{count}} fichiers sur {{total}}",
         "include": "Publier {{name}}",

@@ -5,6 +5,7 @@ import Box from "@mui/material/Box";
 import AddLinkIcon from "@mui/icons-material/AddLink";
 import LinkIcon from "@mui/icons-material/Link";
 import PublishIcon from "@mui/icons-material/Publish";
+import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
 import AutoFixNormalIcon from "@mui/icons-material/AutoFixNormal";
@@ -34,6 +35,7 @@ import { useToast } from "../../components/ToastProvider";
 import LinkSourceDialog from "../../components/linkSource/LinkSourceDialog";
 import AddSiteLinkDialog from "../../components/siteLinks/AddSiteLinkDialog";
 import PublishDialog from "../../components/publish/PublishDialog";
+import MultiPublishDialog from "../../components/publish/MultiPublishDialog";
 import { MANIFESTS, PROVIDER_IDS, type ProviderId } from "../../providers/index.generated";
 import { ProviderLogo } from "../../components/Layout/ConfigurationDialog/providerLogos";
 import { SITE_LINK_LIMIT } from "../../components/siteLinks/siteLinkProblem";
@@ -82,7 +84,7 @@ export type ModelActionsOptions = {
 
 const THUMB = 28;
 
-type DialogName = "collection" | "fillGaps" | "link" | "siteLink" | "publish";
+type DialogName = "collection" | "fillGaps" | "link" | "siteLink" | "publish" | "publishMulti";
 
 /** The sites a model can be published to (a manifest's `capabilities.publish`). */
 const PUBLISH_SITES = PROVIDER_IDS.filter((id) => "publish" in MANIFESTS[id].capabilities);
@@ -602,12 +604,20 @@ export function useModelActions({
       onSelect: publishSites.length === 1 ? () => publishOn(publishSites[0]) : undefined,
       picks:
         publishSites.length > 1
-          ? publishSites.map((site) => ({
-              key: site,
-              label: MANIFESTS[site].name,
-              media: <ProviderLogo id={site} size={20} />,
-              onSelect: () => publishOn(site),
-            }))
+          ? [
+              ...publishSites.map((site) => ({
+                key: site,
+                label: MANIFESTS[site].name,
+                media: <ProviderLogo id={site} size={20} />,
+                onSelect: () => publishOn(site),
+              })),
+              {
+                key: "several",
+                label: t("models:publish.multi.action"),
+                media: <LayersOutlinedIcon fontSize="small" />,
+                onSelect: () => openDialog("publishMulti"),
+              },
+            ]
           : undefined,
     },
   );
@@ -702,6 +712,25 @@ export function useModelActions({
         />
       )}
 
+      {dialogOpen("publishMulti") && (
+        <MultiPublishDialog
+          print={print}
+          sites={publishSites}
+          onClose={closeDialog("publishMulti")}
+          onLinksChanged={(links) =>
+            onLinksAdded
+              ? onLinksAdded(print.id, links)
+              : onLinksUpdated?.({
+                  ...print,
+                  site_links: links,
+                  site_link_providers: links.map((link) => link.provider),
+                })
+          }
+          // Its runs still going, each followed on by its own site's dialog, kept closed, for their links.
+          onHandOver={(handed) => handed.forEach((site) => keepPublish[site](true))}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
       {[...new Set([...(publishShown ? [publishShown] : []), ...publishKept.sites])].map((site) => (
         <PublishDialog
           key={`${print.id}:${site}`}

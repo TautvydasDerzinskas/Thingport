@@ -1,5 +1,5 @@
 // What the publish wizard's steps still need, and where it opens: the logic of PublishDialog, kept apart to be tested.
-import type { PublishCheck, PublishForm, PublishInput, PublishJob } from "../../api/publish";
+import type { PublishCheck, PublishForm, PublishInput, PublishJob, PublishSource } from "../../api/publish";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 
 export type PublishStep = "details" | "pictures" | "profiles" | "files" | "send";
@@ -61,6 +61,36 @@ export function isWebLink(text: string | null): boolean {
 /** The licences the model may go under as it's sent: any the site offers, for a model of its own. */
 export function licensesFor(form: PublishForm, input: PublishInput): string[] {
   return form.source_licenses ? (form.source_licenses[input.source] ?? []) : form.options.licenses;
+}
+
+/** What several sites are sent alike: entered once, each site's own answers beside them. */
+export type SharedAnswers = Pick<
+  PublishInput,
+  "title" | "description" | "tags" | "license" | "source" | "original_url" | "pictures"
+>;
+
+/** A site's answers with the shared ones in them: the pictures it takes at most, the first ones, the cover first. */
+export function siteInput(input: PublishInput, shared: SharedAnswers, rules: PublishRules): PublishInput {
+  return { ...input, ...shared, pictures: shared.pictures.slice(0, rules.maxPictures) };
+}
+
+/** The licences every one of the sites offers the model under, as it goes. */
+export function sharedLicenses(sites: { form: PublishForm; input: PublishInput }[]): string[] {
+  const [first, ...rest] = sites.map(({ form, input }) => licensesFor(form, input));
+  return (first ?? []).filter((id) => rest.every((offered) => offered.includes(id)));
+}
+
+/** Whose the model can be on every one of the sites: what each takes, and for a model from another site only what its
+ *  licence allows there (never as an original). */
+export function sharedSources(sites: { form: PublishForm; rules: PublishRules }[]): PublishSource[] {
+  const all: PublishSource[] = ["original", "remix", "reupload"];
+  return all.filter((source) =>
+    sites.every(({ form, rules }) =>
+      rules.sources.includes(source) && form.source_licenses
+        ? source !== "original" && (form.source_licenses[source]?.length ?? 0) > 0
+        : rules.sources.includes(source),
+    ),
+  );
 }
 
 /** What each step still needs before the model can be sent. A profile's check still running counts, so Publish
