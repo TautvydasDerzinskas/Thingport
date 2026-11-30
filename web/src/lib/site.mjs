@@ -263,10 +263,10 @@ export const DOCS = [
     slug: "features/publishing",
     source: "docs/features/publishing.md",
     group: "Features",
-    title: "Publish to MakerWorld and Printables",
+    title: "Publish to MakerWorld, Printables and Creality Cloud",
     nav: "Publishing",
     description:
-      "Send a model from your library to MakerWorld or Printables: its details, pictures and files. For MakerWorld, each 3MF is checked as MakerWorld would, with the fixes Thingport can make.",
+      "Send a model from your library to MakerWorld, Printables or Creality Cloud: its details, pictures and files. For MakerWorld and Creality Cloud, each 3MF is checked as the site would, with the fixes Thingport can make.",
   },
   {
     slug: "features/supporting-files",
