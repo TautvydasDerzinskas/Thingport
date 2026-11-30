@@ -39,6 +39,8 @@ let uploadNumber = 0;
 /** How Printables answers the sign-in check (`{ me { id } }`), and how many of the next signed-in calls it turns down. */
 let me: "ok" | 401 | 503 | "errors" = "ok";
 let turnDown = 0;
+/** Run once, as the next upload is handed its address. */
+let onUploadModel: (() => Promise<void>) | null = null;
 /** The next call of this operation answers 200 with this error beside whatever data it holds. */
 let erring: { op: string; message: string } | null = null;
 
@@ -100,6 +102,9 @@ function mockSite() {
           },
         });
       case "UploadModel": {
+        const hook = onUploadModel;
+        onUploadModel = null;
+        await hook?.();
         const id = `u${++uploadNumber}`;
         uploadsBy.set(id, calls.at(-1)!);
         return json({
@@ -223,6 +228,7 @@ describe("publishing a model to Printables", () => {
     me = "ok";
     turnDown = 0;
     erring = null;
+    onUploadModel = null;
     mockSite();
     await prisma.publishJob.updateMany({
       where: { status: { in: ["queued", "running", "reviewing"] } },
@@ -566,6 +572,17 @@ describe("publishing a model to Printables", () => {
     expect(await finish(id)).toMatchObject({ status: "done" });
     const saved = ops("ModelUpdate").at(-1)!;
     expect(saved.variables.stls).toHaveLength(1);
+  });
+
+  it("sends no file once a Stop came as Printables handed out its upload", async () => {
+    const printId = await model();
+    onUploadModel = async () => {
+      const run = await prisma.publishJob.findFirstOrThrow({ where: { printId, status: "running" } });
+      await cancelPublishJob(userId, run.id);
+    };
+    const id = (await start(printId, await answers(printId))).body.id;
+    expect(await finish(id)).toMatchObject({ status: "cancelled" });
+    expect(posted).toEqual([]);
   });
 
   it("doesn't ask for it to go public once a Stop came as its sign-in was read", async () => {
