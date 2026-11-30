@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Box from "@mui/material/Box";
@@ -148,6 +148,10 @@ export function useModelActions({
     const opening = dialogOpen(name) ? dialog : null;
     return () => setDialog((current) => (opening && current === opening ? null : current));
   };
+  // The model whose publish dialog is kept, closed, while its run goes on: its page joins the links when it's done.
+  const [publishKept, setPublishKept] = useState<string | null>(null);
+  if (publishKept && publishKept !== print.id) setPublishKept(null);
+  const keepPublish = useCallback((running: boolean) => setPublishKept(running ? print.id : null), [print.id]);
   const sourceGaps = print.source_gaps ?? [];
   // Driven by ?edit=<id> so links and the back button open/close it.
   const editOpen = searchParams.get("edit") === print.id;
@@ -658,11 +662,14 @@ export function useModelActions({
         />
       )}
 
-      {dialogOpen("publish") && publishSite && (
+      {(dialogOpen("publish") || publishKept === print.id) && publishSite && (
         <PublishDialog
+          key={print.id}
           print={print}
           provider={publishSite}
+          open={dialogOpen("publish")}
           onClose={closeDialog("publish")}
+          onRunning={keepPublish}
           onLinksChanged={(links) =>
             onLinksUpdated?.({ ...print, site_links: links, site_link_providers: links.map((link) => link.provider) })
           }

@@ -45,15 +45,27 @@ const enter = keyframes`
 type Props = {
   print: Print;
   provider: string;
+  /** Shown, or closed and kept while its run goes on (onRunning), so its page still joins the model's links. */
+  open?: boolean;
   onClose: () => void;
   /** The model's links once it's published, its new page there among them. */
   onLinksChanged: (links: SiteLink[]) => void;
+  /** Whether a run is going in it. */
+  onRunning?: (running: boolean) => void;
   onUnauthorized?: () => void;
 };
 
 /** Publishes the user's model to a provider: Details, Pictures, Print profiles, Send, one at a time, opening on Send
  *  when nothing is missing; then the run's progress, which goes on with the dialog closed. */
-export default function PublishDialog({ print, provider, onClose, onLinksChanged, onUnauthorized }: Props) {
+export default function PublishDialog({
+  print,
+  provider,
+  open = true,
+  onClose,
+  onLinksChanged,
+  onRunning,
+  onUnauthorized,
+}: Props) {
   const { t } = useTranslation(["models", "common"]);
   const showToast = useToast();
   const site = isProviderId(provider) ? MANIFESTS[provider].name : provider;
@@ -88,8 +100,8 @@ export default function PublishDialog({ print, provider, onClose, onLinksChanged
         setForm(loaded);
         setInput(loaded.input);
         setLicenses(known);
-        const open = jobs.find((j) => j.provider === provider && isOpenJob(j));
-        if (open) setJob(open);
+        const going = jobs.find((j) => j.provider === provider && isOpenJob(j));
+        if (going) setJob(going);
       })
       .catch((err: unknown) => live && fail(err));
     return () => {
@@ -164,6 +176,9 @@ export default function PublishDialog({ print, provider, onClose, onLinksChanged
     };
   }, [job, pollFailures, onUnauthorized, onLinksChanged]);
 
+  const running = isOpenJob(job);
+  useEffect(() => onRunning?.(running), [running, onRunning]);
+
   const publish = async () => {
     if (!input) return;
     setStarting(true);
@@ -204,7 +219,7 @@ export default function PublishDialog({ print, provider, onClose, onLinksChanged
   const ready = missing ? PUBLISH_STEPS.every((s) => missing[s].length === 0) : false;
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="publish-title">
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="publish-title">
       <DialogTitle id="publish-title" sx={{ display: "flex", alignItems: "center", gap: 1.25, pb: 1 }}>
         {isProviderId(provider) && <ProviderLogo id={provider} size={28} />}
         <Box sx={{ minWidth: 0, flex: 1 }}>
