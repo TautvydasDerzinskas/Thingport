@@ -7,7 +7,7 @@ import type { Prisma } from "@prisma/client";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { reviewTiming } from "../src/providers/makerworld/publish";
-import { kickPublishRunner, publishTiming, resumePublishJobs } from "../src/services/publish";
+import { cancelPublishJob, kickPublishRunner, publishTiming, resumePublishJobs } from "../src/services/publish";
 
 // Publishing to MakerWorld against its recorded answers (what its upload pages call on api.bambulab.com). The real
 // site is never called: docs/PROVIDER_DEVELOPMENT.md's live check proves the calls.
@@ -248,7 +248,13 @@ describe("publishing a model to MakerWorld", () => {
     await request(app).patch("/api/settings/makerworld").set(auth()).send({ cookie: "token=test-bearer" });
   });
 
-  afterAll(() => {
+  afterAll(async () => {
+    // Every run left going stopped, and the runner done with it, before the real fetch is back: none reaches the site.
+    const open = await prisma.publishJob.findMany({
+      where: { user: { email: `publish-${stamp}@example.com` }, status: { in: ["queued", "running", "reviewing"] } },
+    });
+    for (const job of open) await cancelPublishJob(job.userId, job.id);
+    await kickPublishRunner();
     global.fetch = originalFetch;
     Object.assign(publishTiming, timing);
     Object.assign(reviewTiming, review);
