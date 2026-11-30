@@ -410,6 +410,8 @@ describe("publishing a model to MakerWorld", () => {
     const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
     expect(job).toMatchObject({ status: "failed", error: { code: "rejected" } });
     expect(job.url).toMatch(new RegExp(`/models/${design * 10}`));
+    // The failed run hands the model's links back too, the page it added among them.
+    expect(job.site_links.map((l: { url: string }) => l.url)).toEqual([job.url]);
     const links = await prisma.printSiteLink.findMany({ where: { printId: own.id } });
     expect(links.map((l) => [l.externalId, l.addedBy])).toEqual([[String(design * 10), "publish"]]);
   });
@@ -428,6 +430,7 @@ describe("publishing a model to MakerWorld", () => {
     const row = await prisma.publishJob.findUniqueOrThrow({ where: { id } });
     expect([row.status, (row.state as { designId?: number }).designId]).toEqual(["cancelled", draftNumber * 10]);
     expect(job.url).toMatch(new RegExp(`/models/${draftNumber * 10}`));
+    expect(job.site_links.map((l: { url: string }) => l.url)).toEqual([job.url]);
     // The design was approved and is there, but the second profile is never sent.
     expect(calls("POST", /^\/design-service\/my\/draft$/)).toHaveLength(1);
     expect(calls("POST", /submit$/)).toHaveLength(1);
@@ -532,6 +535,35 @@ describe("publishing a model to MakerWorld", () => {
     }
     const row = await prisma.publishJob.findUniqueOrThrow({ where: { id } });
     expect([row.status, (row.state as { draftId?: number }).draftId]).toEqual(["failed", draftNumber]);
+  });
+
+  it("keeps what the site handed a cancelled run though the save that tried to keep it failed", async () => {
+    const own = await model();
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    onReviewCheck = async () => {
+      await request(app).post(`/api/publish-jobs/${id}/cancel`).set(auth()).expect(200);
+    };
+    const real = prisma.publishJob.updateMany.bind(prisma.publishJob);
+    let failed = false;
+    // The cancelled run's save of the approved design fails once; the run's end keeps it again.
+    const down = vi.spyOn(prisma.publishJob, "updateMany").mockImplementation(((
+      args: Prisma.PublishJobUpdateManyArgs,
+    ) => {
+      const statuses = (args.where?.status as { in?: string[] } | undefined)?.in ?? [];
+      if (!failed && statuses.includes("cancelled") && (args.data.state as { designId?: number })?.designId) {
+        failed = true;
+        return Promise.reject(new Error("database out of reach"));
+      }
+      return real(args);
+    }) as unknown as typeof prisma.publishJob.updateMany);
+    try {
+      await kickPublishRunner();
+    } finally {
+      down.mockRestore();
+    }
+    const row = await prisma.publishJob.findUniqueOrThrow({ where: { id } });
+    expect(failed).toBe(true);
+    expect([row.status, (row.state as { designId?: number }).designId]).toEqual(["cancelled", draftNumber * 10]);
   });
 
   it("stops a run a cancel reaches as the runner takes it, and one cancelled before it does", async () => {

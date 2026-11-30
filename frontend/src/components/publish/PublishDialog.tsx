@@ -182,7 +182,8 @@ export default function PublishDialog({
             if (!live || stopping.current) return;
             setPollFailures(0);
             setJob(next);
-            if (next.status === "done" && next.site_links) onLinksChangedRef.current(next.site_links);
+            // A run that ended after the site made its page hands back the model's links, that page among them.
+            if (next.site_links) onLinksChangedRef.current(next.site_links);
           })
           .catch((err: unknown) => {
             if (!live) return;
@@ -210,7 +211,17 @@ export default function PublishDialog({
       // A draft holds only its first profile: only that one goes, though the others stay picked here.
       setJob(await publishApi.start(print.id, provider, { ...input, profiles: sentProfiles(input) }));
     } catch (err) {
-      if (err instanceof UnauthorizedError) onUnauthorized?.();
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized?.();
+        return;
+      }
+      // The run may have started though its answer was lost, or one was going already: that one is shown, not sent
+      // again. Only with none is it a refusal.
+      const going = await publishApi
+        .jobs(print.id)
+        .then((jobs) => jobs.find((j) => j.provider === provider && isOpenJob(j)))
+        .catch(() => undefined);
+      if (going) setJob(going);
       else setRefusal(err instanceof PublishError && err.code ? err.code : "failed");
     } finally {
       setStarting(false);
@@ -223,9 +234,10 @@ export default function PublishDialog({
     try {
       const stopped = await publishApi.cancel(job.id);
       setJob(stopped);
-      // It may have finished before Stop reached it: its new page is among the model's links then.
-      if (stopped.status === "done" && stopped.site_links) onLinksChanged(stopped.site_links);
-      else showToast({ message: t("models:publish.progress.stopped") });
+      // Its page there, where the site made it before Stop reached the run (or the run finished first), is among the
+      // model's links then.
+      if (stopped.site_links) onLinksChanged(stopped.site_links);
+      if (stopped.status !== "done") showToast({ message: t("models:publish.progress.stopped") });
     } catch (err) {
       // Still going: it's looked at again, as after a failed look (a look that answered meanwhile was dropped), and Stop
       // can be tried again.
