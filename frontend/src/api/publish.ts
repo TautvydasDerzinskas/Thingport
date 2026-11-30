@@ -55,6 +55,9 @@ export type PublishForm = {
   problems: PublishProblem[];
   options: { categories: { id: string; name: string; parent_id: string | null }[]; licenses: string[] };
   profiles: { plate_id: string; filename: string; title: string }[];
+  /** The printer brand its print profiles are for (the catalogue's id: "bambulab", "creality"), whose printers one is
+   *  picked from; null where it takes no profiles. */
+  printer_brand: string | null;
   files: PublishModelFile[];
   /** Each with its address, read with the list, so a picture added since the page opened shows too. */
   pictures: { id: string; generated: boolean; url: string }[];

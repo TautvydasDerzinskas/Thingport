@@ -127,7 +127,7 @@ export default function PublishDialog({
     };
   }, [print.id, provider, fail]);
 
-  // Each profile it sends is checked as MakerWorld would, again when its printer changes: a draft's first only. Only
+  // Each profile it sends is checked as the site would, again when its printer changes: a draft's first only. Only
   // print profiles are checked: a site that takes files reads them itself.
   const toCheck = useMemo(
     () =>

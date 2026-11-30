@@ -723,6 +723,8 @@ export function publishFormOut(prepared: PublishPrepared) {
       licenses: prepared.options.licenses,
     },
     profiles: prepared.profiles.map((p) => ({ plate_id: p.plateId, filename: p.filename, title: p.title })),
+    // The printer catalogue's brand its print profiles are for, whose printers one is picked from.
+    printer_brand: PROVIDERS[prepared.provider as ProviderId].publishThreeMf?.brand ?? null,
     files: prepared.files,
     pictures: prepared.pictures,
     input: {

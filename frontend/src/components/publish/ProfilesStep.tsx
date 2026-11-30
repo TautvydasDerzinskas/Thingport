@@ -26,9 +26,9 @@ type Props = {
   onChange: (changes: Partial<PublishInput>) => void;
 };
 
-/** The printers MakerWorld's profiles are for: Bambu Lab's, each nozzle a choice of its own; `failed` once the
- *  catalogue couldn't be read, until `retry` reads it again. */
-function useBambuPrinters() {
+/** The printers the site's profiles are for, its brand's, each nozzle a choice of its own; `failed` once the catalogue
+ *  couldn't be read, until `retry` reads it again. */
+function useBrandPrinters(brand: string | null) {
   const [printers, setPrinters] = useState<PrinterSummary[]>([]);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -37,14 +37,14 @@ function useBambuPrinters() {
     setFailed(false);
     printersApi
       .catalogue()
-      .then((catalogue) => live && setPrinters(catalogue.printers.filter((p) => p.brand === "bambulab")))
+      .then((catalogue) => live && setPrinters(catalogue.printers.filter((p) => p.brand === brand)))
       .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
     // `attempt` isn't read here: it's what asks for the catalogue again.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
-  }, [attempt]);
+  }, [attempt, brand]);
   return {
     options: printers.flatMap((printer) => printer.nozzles.map((nozzle) => ({ printer, nozzle }))),
     failed,
@@ -54,11 +54,11 @@ function useBambuPrinters() {
 
 const printerKey = (printer: PublishPrinter | null) => (printer ? `${printer.id}|${printer.nozzle}` : "");
 
-/** Which of the model's 3MFs go as print profiles, their titles, and what MakerWorld's check would find in each: what
+/** Which of the model's 3MFs go as print profiles, their titles, and what the site's check would find in each: what
  *  the copy sent fixes, and what only the slicer can. */
 export default function ProfilesStep({ form, input, rules, checks, print, onChange }: Props) {
   const { t } = useTranslation("models");
-  const printers = useBambuPrinters();
+  const printers = useBrandPrinters(form.printer_brand);
   const thumbOf = new Map(
     print.plates.map((plate) => [plate.id, plate.thumb_url ? printsApi.fileUrl(plate.thumb_url) : null]),
   );

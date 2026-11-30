@@ -1,0 +1,419 @@
+// Publishing a model to Creality Cloud, through what its own upload page (/create-model) calls on its API, as the
+// user, with the sign-in imports use. Files go to its Aliyun storage, put with the short-lived keys it hands out; the
+// model is made with its first print profile, each further one added to it; a public one waits on its review
+// (docs/PROVIDER_DEVELOPMENT.md, Publishing).
+
+import { createHash, createHmac } from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import JSZip from "jszip";
+import sharp from "sharp";
+import { firstValue } from "../../adapter/settings";
+import { STORAGE } from "../../config";
+import { prisma } from "../../db";
+import { previewImagePath } from "../../services/previewImageService";
+import { descriptionHtml } from "../../services/publish/description";
+import {
+  PublishFailure,
+  type ProviderPublisher,
+  type PublishInput,
+  type PublishOptions,
+  type PublishOutcome,
+  type PublishRun,
+} from "../../services/publish/types";
+import { fixThreeMf } from "../../services/threeMfCheck";
+import { fetchPublic } from "../../utils/remoteRequest";
+import { CrealitycloudAuthError, crealitycloudRequest, type CrealitycloudAuth } from "./api";
+import categories from "./categories.json";
+import { CREALITYCLOUD_LICENSES } from "./license";
+import { getUserCrealitycloudAuth, markCrealitycloudSessionRejected } from "./session";
+import { crealitycloudThreeMfRules } from "./threeMfRules";
+import { crealitycloudModelUrl } from "./urls.generated";
+
+const UPLOAD_TIMEOUT_MS = 10 * 60_000;
+/** Its tags: more than this and the model isn't made. */
+const TAGS_MAX = 20;
+/** How long a run waits on a public model's review before it gives way to the runs behind it, and between looks. */
+export const crealitycloudReviewTiming = { waitMs: 5 * 60_000, pollMs: 30_000 };
+
+const CODE_OK = 0;
+// "Please do not repeat the same operation many times": it throttles quick runs of the same call.
+const CODE_THROTTLED = 1088;
+// A model's state: 1 in review, 2 out (a private one at once), 3 turned down.
+const STATUS_REVIEWING = 1;
+const STATUS_OUT = 2;
+const STATUS_TURNED_DOWN = 3;
+
+// Whose the model is, as its form sends it: its own, another's shared as it is, or a copy changed from another's.
+const MODEL_SOURCE: Record<PublishInput["source"], number> = { original: 1, reupload: 2, remix: 3 };
+
+// Thingport's licence ids by the names its form sends.
+const SITE_LICENSES: Record<string, string> = Object.fromEntries(
+  Object.entries(CREALITYCLOUD_LICENSES).map(([name, id]) => [id, name]),
+);
+
+/** A 3MF that isn't a project its servers can slice: sliced already, unreadable, or with no print settings. */
+const UNPUBLISHABLE = new Set(["unreadable", "sliced", "not-a-project"]);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === "object" && !Array.isArray(value);
+const text = (value: unknown) => (typeof value === "string" ? value : typeof value === "number" ? String(value) : "");
+const md5 = (bytes: Buffer) => createHash("md5").update(bytes).digest("hex");
+
+/** One call, as `{ result }` of a done answer, or the failure it is. */
+async function cxy(userId: string, auth: CrealitycloudAuth, apiPath: string, body: Record<string, unknown>) {
+  let answer: Awaited<ReturnType<typeof crealitycloudRequest>>;
+  try {
+    answer = await crealitycloudRequest(apiPath, body, auth);
+  } catch (err) {
+    if (err instanceof CrealitycloudAuthError) {
+      await markCrealitycloudSessionRejected(userId, auth.token);
+      throw new PublishFailure("not-signed-in");
+    }
+    throw new PublishFailure("site-unreachable", null, true);
+  }
+  if (answer.code === CODE_THROTTLED) throw new PublishFailure("site-unreachable", answer.message, true);
+  if (answer.code === null) throw new PublishFailure("site-unreachable", null, true);
+  if (answer.code !== CODE_OK) throw new PublishFailure("site-refused", answer.message ?? `code ${answer.code}`);
+  return isRecord(answer.result) ? answer.result : {};
+}
+
+/** Where its storage takes files, and the keys to put them with, which last a while. */
+type Storage = {
+  endpoint: string;
+  image: { bucket: string; cdn: string; prefix: string };
+  internal: { bucket: string };
+  key: { id: string; secret: string; token: string; until: number };
+};
+
+const BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+// Only its own storage gets the files: Aliyun's, by a name the site hands out.
+const ALIYUN = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.aliyuncs\.com$/;
+
+async function storageOf(userId: string, auth: CrealitycloudAuth): Promise<Storage> {
+  const info = (await cxy(userId, auth, "/v2/common/getOssInfo", {})).info;
+  const keys = (await cxy(userId, auth, "/account/v2/getAliyunInfo", {})).aliyunInfo;
+  if (!isRecord(info) || !isRecord(keys) || !isRecord(info.image) || !isRecord(info.internal)) {
+    throw new PublishFailure("site-refused", "Creality Cloud gave no storage to upload to");
+  }
+  const endpoint = text(info.endpoint);
+  const image = { bucket: text(info.image.bucket), cdn: text(info.image.cdnHost), prefix: text(info.image.prefixPath) };
+  const internal = { bucket: text(info.internal.bucket) };
+  const cdn = URL.canParse(image.cdn) ? new URL(image.cdn) : null;
+  if (
+    !ALIYUN.test(endpoint) ||
+    !BUCKET.test(image.bucket) ||
+    !BUCKET.test(internal.bucket) ||
+    cdn?.protocol !== "https:" ||
+    !/^[\w-]+$/.test(image.prefix)
+  ) {
+    throw new PublishFailure("site-refused", "Creality Cloud gave storage Thingport won't send files to");
+  }
+  const key = {
+    id: text(keys.accessKeyId),
+    secret: text(keys.secretAccessKey),
+    token: text(keys.sessionToken),
+    // A minute short of when its keys run out.
+    until: Date.now() + Math.max(0, Number(keys.lifeTime) - 60) * 1000,
+  };
+  if (!key.id || !key.secret || !key.token)
+    throw new PublishFailure("site-refused", "Creality Cloud gave no upload key");
+  return { endpoint, image: { ...image, cdn: cdn.href.replace(/\/?$/, "/") }, internal, key };
+}
+
+/** Puts a file in a bucket of its storage, signed with its keys as its page's OSS client does. `checkpoint` (the run's
+ *  save) comes first, so a run cancelled meanwhile sends no more. */
+async function put(
+  store: Storage,
+  bucket: string,
+  key: string,
+  bytes: Buffer,
+  type: string,
+  checkpoint: () => Promise<void>,
+): Promise<void> {
+  await checkpoint();
+  const date = new Date().toUTCString();
+  const signed = `PUT\n\n${type}\n${date}\nx-oss-security-token:${store.key.token}\n/${bucket}/${key}`;
+  const signature = createHmac("sha1", store.key.secret).update(signed).digest("base64");
+  // Connected only to an address it resolved and checked: a name that resolves onto the instance's network is refused.
+  const res = await fetchPublic(`https://${bucket}.${store.endpoint}/${key}`, {
+    method: "PUT",
+    headers: {
+      Date: date,
+      "Content-Type": type,
+      "x-oss-security-token": store.key.token,
+      Authorization: `OSS ${store.key.id}:${signature}`,
+    },
+    body: bytes,
+    redirect: "error",
+    signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+  }).catch(() => null);
+  if (!res?.ok) throw new PublishFailure("upload-failed", res ? `HTTP ${res.status}` : null, true);
+}
+
+type Cover = { type: 2; width: number; height: number; url: string };
+
+/** A picture on its image CDN, by its content: the same picture is the same file. */
+async function putPicture(store: Storage, bytes: Buffer, checkpoint: () => Promise<void>): Promise<Cover> {
+  const meta = await sharp(bytes)
+    .metadata()
+    .catch(() => null);
+  const format = meta?.format === "jpeg" ? "jpg" : meta?.format;
+  if (!format || !["jpg", "png", "webp", "gif"].includes(format)) {
+    throw new PublishFailure("upload-failed", "A picture isn't one Creality Cloud shows");
+  }
+  const key = `${store.image.prefix}/${md5(bytes)}.${format}`;
+  await put(store, store.image.bucket, key, bytes, `image/${format === "jpg" ? "jpeg" : format}`, checkpoint);
+  return { type: 2, width: meta?.width ?? 0, height: meta?.height ?? 0, url: `${store.image.cdn}${key}` };
+}
+
+/** A print profile as it goes up: its 3MF in storage, and what the site shows of it, read off the copy sent. */
+type Profile = {
+  filekey: string;
+  size: number;
+  name: string;
+  thumbnail: string;
+  printerName: string;
+  relationPrinters: string[];
+  layerHeight: string;
+  currBedType: string;
+  nozzleDiameter: string[];
+  sparseInfillDensity: string;
+  wallLoops: string;
+  plateList: { name: string; index: number; thumbnail: string; hasGcode: boolean }[];
+};
+
+/** Its printers' names, and the internal names a profile is filed under, by name. */
+async function printerNames(userId: string, auth: CrealitycloudAuth): Promise<Map<string, string>> {
+  const result = await cxy(userId, auth, "/v2/printer3mf/list", {});
+  const list = Array.isArray(result.list) ? result.list : [];
+  return new Map(
+    list.filter(isRecord).map((p) => [text(p.name).toLowerCase(), text(p.internalName) || text(p.name)] as const),
+  );
+}
+
+/** The profile's 3MF as Creality Cloud takes it (the 3MF check's copy for its printer, where one was needed), up in its
+ *  storage with its plates' pictures, and what the site reads off it. */
+async function profileOf(
+  store: Storage,
+  printers: Map<string, string>,
+  dir: string,
+  plate: { id: string; filename: string; storagePath: string },
+  printer: PublishInput["profiles"][number]["printer"],
+  checkpoint: () => Promise<void>,
+): Promise<Profile> {
+  const src = path.join(STORAGE, plate.storagePath);
+  const copy = path.join(dir, `${plate.id}.3mf`);
+  const fixed = await fixThreeMf(src, copy, crealitycloudThreeMfRules, { printer });
+  // One its servers can't slice whatever the copy changes, as the wizard holds back too: nothing of it goes.
+  if (fixed.issues.some((issue) => UNPUBLISHABLE.has(issue.problem))) throw new PublishFailure("not-publishable");
+  if (fixed.needsPrinter) throw new PublishFailure("needs-printer", plate.filename);
+  const bytes = await fs.readFile(fixed.written ? copy : src);
+  const zip = await JSZip.loadAsync(bytes);
+  let settings: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse((await zip.file("Metadata/project_settings.config")?.async("string")) ?? "{}");
+    if (isRecord(parsed)) settings = parsed;
+  } catch {
+    // Read as having none: its own reading says what it lacks.
+  }
+  const setting = (key: string) => text(firstValue(settings[key]));
+  // "Creality K1C", as its page files it: the printer's name without the maker's.
+  const model = setting("printer_model").replace(/^Creality\s+/i, "");
+  if (!model) throw new PublishFailure("needs-printer", plate.filename);
+  const name = printers.get(model.toLowerCase()) ?? model;
+
+  const plates = Object.keys(zip.files)
+    .map((file) => ({ file, n: Number(/^Metadata\/plate_(\d+)\.png$/.exec(file)?.[1]) }))
+    .filter((entry) => Number.isInteger(entry.n))
+    .toSorted((a, b) => a.n - b.n);
+  const plateList: Profile["plateList"] = [];
+  for (const { file, n } of plates) {
+    const cover = await putPicture(store, await zip.file(file)!.async("nodebuffer"), checkpoint);
+    plateList.push({ name: `plate_${n}`, index: n, thumbnail: cover.url, hasGcode: false });
+  }
+  const filekey = `3mf/${md5(bytes)}.3mf`;
+  await put(store, store.internal.bucket, filekey, bytes, "model/3mf", checkpoint);
+  const nozzles = Array.isArray(settings.nozzle_diameter) ? settings.nozzle_diameter.map(text).filter(Boolean) : [];
+  return {
+    filekey,
+    size: bytes.length,
+    name: /\.3mf$/i.test(plate.filename) ? plate.filename : `${plate.filename}.3mf`,
+    thumbnail: plateList[0]?.thumbnail ?? "",
+    printerName: name,
+    relationPrinters: [model],
+    layerHeight: setting("layer_height"),
+    currBedType: setting("curr_bed_type"),
+    nozzleDiameter: nozzles.length ? nozzles : [setting("printer_variant")].filter(Boolean),
+    sparseInfillDensity: setting("sparse_infill_density"),
+    wallLoops: setting("wall_loops"),
+    plateList,
+  };
+}
+
+type State = {
+  pictures?: Record<string, Cover>;
+  profiles?: Record<string, Profile>;
+  modelId?: string;
+  /** Each further profile, by the plate it's of, once it's on the model. */
+  added?: Record<string, string>;
+};
+
+/** Its categories by id, a sub-category under its parent's ("3D Printer/3D Printer Parts"). */
+function categoryOptions(): PublishOptions["categories"] {
+  const byPath = categories as Record<string, number[]>;
+  const idOf = (p: string) => String(byPath[p]?.[0] ?? "");
+  return Object.keys(byPath).map((p) => {
+    const cut = p.lastIndexOf("/");
+    return {
+      id: idOf(p),
+      name: cut < 0 ? p : p.slice(cut + 1),
+      parentId: cut < 0 ? null : idOf(p.slice(0, cut)) || null,
+    };
+  });
+}
+
+/** Waits for a public model's review; null while it's still going after this run's share of waiting. */
+async function awaitReview(run: PublishRun, userId: string, auth: CrealitycloudAuth, id: string): Promise<boolean> {
+  const until = Date.now() + crealitycloudReviewTiming.waitMs;
+  for (;;) {
+    const detail = await cxy(userId, auth, "/v3/model/modelGroupDetail", { id });
+    const status = Number(isRecord(detail.groupItem) ? detail.groupItem.status : NaN);
+    if (status === STATUS_OUT) return true;
+    if (status === STATUS_TURNED_DOWN) throw new PublishFailure("rejected");
+    if (status !== STATUS_REVIEWING) throw new PublishFailure("site-refused", `Its review stands at ${status}`);
+    if (Date.now() >= until || !(await run.wait(crealitycloudReviewTiming.pollMs))) return false;
+  }
+}
+
+async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
+  const auth = await getUserCrealitycloudAuth(run.userId);
+  if (!auth) throw new PublishFailure("not-signed-in");
+  const input = run.input;
+  const state = run.state as State;
+  const isPublic = input.visibility === "public";
+  const print = await prisma.print.findUnique({
+    where: { id: run.printId },
+    select: { assetsPath: true, plates: { select: { id: true, filename: true, storagePath: true } } },
+  });
+  if (!print) throw new PublishFailure("model-gone");
+  const license = SITE_LICENSES[input.license];
+  if (!license) throw new PublishFailure("license-not-offered");
+  const checkpoint = () => run.save({ step: "uploading" });
+
+  if (!state.pictures || !state.profiles) {
+    const store = await storageOf(run.userId, auth);
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "thingport-publish-"));
+    try {
+      // Pictures, then each profile's files, kept as they go up: a run cut short doesn't send them again.
+      state.pictures ??= {};
+      for (const id of new Set([...input.pictures, ...input.profiles.flatMap((p) => p.pictures)])) {
+        if (state.pictures[id]) continue;
+        state.pictures[id] = await putPicture(
+          store,
+          await fs.readFile(previewImagePath(id, print.assetsPath)),
+          checkpoint,
+        );
+        await run.save({ state });
+      }
+      state.profiles ??= {};
+      const printers = await printerNames(run.userId, auth);
+      for (const profile of input.profiles) {
+        if (state.profiles[profile.plateId]) continue;
+        const plate = print.plates.find((p) => p.id === profile.plateId);
+        if (!plate) throw new PublishFailure("profile-gone");
+        state.profiles[profile.plateId] = await profileOf(store, printers, dir, plate, profile.printer, checkpoint);
+        await run.save({ state });
+      }
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  const covers = (ids: string[]) => ids.map((id) => state.pictures![id]).filter(Boolean);
+  const profileFields = (profile: PublishInput["profiles"][number]) => ({
+    ...state.profiles![profile.plateId],
+    secondName: profile.title,
+    desc: "",
+    isCanPrint: false,
+    covers: covers(profile.pictures.length ? profile.pictures : input.pictures.slice(0, 1)),
+  });
+  const [first, ...rest] = input.profiles;
+
+  if (!state.modelId) {
+    await run.save({ step: "draft" });
+    const created = await cxy(run.userId, auth, "/v3/model/modelGroupCreate", {
+      groupItem: {
+        groupName: input.title,
+        groupDesc: descriptionHtml(input.description),
+        categoryId: input.categoryId,
+        isShared: isPublic,
+        covers: covers(input.pictures),
+        modelSource: MODEL_SOURCE[input.source],
+        // The page it's of, as its form keeps one from a link: by its address and a title (the site's own read of
+        // the page can come back as a Cloudflare challenge's).
+        ...(input.source !== "original" && input.originalUrl
+          ? {
+              modelOrigin: [
+                {
+                  url: input.originalUrl,
+                  title: input.title,
+                  pic: "",
+                  modelId: "",
+                  userId: 0,
+                  nickName: "",
+                  isUrl: true,
+                },
+              ],
+            }
+          : {}),
+        pricingMethod: 0,
+        isPay: false,
+        license,
+        maturityRating: "general",
+        include3mf: true,
+        printType: [1],
+        tags: input.tags.slice(0, TAGS_MAX),
+        displayVersion: "cxy-gen2",
+        type: 1,
+      },
+      model3mf: profileFields(first),
+    });
+    const id = text(isRecord(created.groupItem) ? created.groupItem.id : "");
+    if (!/^[0-9a-f]{24}$/i.test(id)) throw new PublishFailure("site-refused", "Creality Cloud made no model");
+    state.modelId = id;
+    await run.save({ state });
+  }
+  const page = crealitycloudModelUrl(state.modelId);
+  // A private model is there for its publisher at once; a public one once its review is through.
+  if (!isPublic) await run.published(page);
+
+  // The rest of its profiles, each added to it.
+  state.added ??= {};
+  for (const [i, profile] of rest.entries()) {
+    if (state.added[profile.plateId]) continue;
+    await run.save({ step: `profile ${i + 2} of ${input.profiles.length}` });
+    const added = await cxy(run.userId, auth, "/v3/model/upload3mf", {
+      ...profileFields(profile),
+      modelGroupId: state.modelId,
+    });
+    const id = text(added.id);
+    if (!id) throw new PublishFailure("site-refused", "Creality Cloud added no print profile");
+    state.added[profile.plateId] = id;
+    await run.save({ state });
+  }
+
+  if (isPublic) {
+    await run.save({ step: "reviewing", status: "reviewing" });
+    if (!(await awaitReview(run, run.userId, auth, state.modelId))) return "pending";
+    await run.published(page);
+  }
+  return { url: page, externalId: state.modelId, draft: false };
+}
+
+export const crealitycloudPublisher: ProviderPublisher = {
+  options: async () => ({ categories: categoryOptions(), licenses: Object.keys(SITE_LICENSES) }),
+  signedIn: async (userId) => Boolean(await getUserCrealitycloudAuth(userId)),
+  publish,
+};

@@ -126,6 +126,11 @@ async function fetchApi(
   return { code, message: isRecord(json) ? str(json.msg) : null, result: isRecord(json) ? json.result : null };
 }
 
+/** One call to its API as its own pages make it, with the sign-in when given: `{ code, message, result }`, code 0 for
+ *  done. A token it turns down throws CrealitycloudAuthError; one it can't reach throws as fetch does. */
+export const crealitycloudRequest = (path: string, body: Record<string, unknown>, auth: CrealitycloudAuth | null) =>
+  fetchApi(path, body, auth);
+
 function failure(what: string, code: number | null, message: string | null): Error {
   return new Error(`Couldn't read ${what} on Creality Cloud${message ? `: ${message}` : ` (code ${code})`}`);
 }

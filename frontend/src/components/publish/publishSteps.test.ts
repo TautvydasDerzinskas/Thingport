@@ -49,6 +49,7 @@ const form = (changes: Partial<PublishForm> = {}): PublishForm => ({
   problems: [],
   options: { categories: [], licenses: ["CC-BY-4.0", "CC-BY-SA-4.0"] },
   profiles: [],
+  printer_brand: "bambulab",
   files: [
     { id: "p1", kind: "plate", filename: "coin.stl", folder: null, role: "MODEL" },
     { id: "f1", kind: "file", filename: "guide.pdf", folder: null, role: "SUPPORTING" },

@@ -1,0 +1,352 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import request from "supertest";
+import JSZip from "jszip";
+import sharp from "sharp";
+import { createApp } from "../src/app";
+import { prisma } from "../src/db";
+import fs from "node:fs/promises";
+import os from "node:os";
+import { join } from "node:path";
+import { crealitycloudReviewTiming } from "../src/providers/crealitycloud/publish";
+import { crealitycloudThreeMfRules } from "../src/providers/crealitycloud/threeMfRules";
+import { fixThreeMf } from "../src/services/threeMfCheck";
+import { setUserCrealitycloudSession } from "../src/providers/crealitycloud/session";
+import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
+
+// Publishing to Creality Cloud against its recorded answers: what its upload page (/create-model) calls on its API,
+// and its Aliyun storage. The real site is never called: docs/PROVIDER_DEVELOPMENT.md's live check proves the calls.
+
+const app = createApp();
+const stamp = Date.now();
+const originalFetch = global.fetch;
+const timing = { ...publishTiming, retryMs: [...publishTiming.retryMs] };
+const review = { ...crealitycloudReviewTiming };
+
+let token = "";
+let userId = "";
+const auth = () => ({ Authorization: `Bearer ${token}` });
+
+/** Every API call, by path, with its body; every file put in storage, with how it was sent. */
+const calls: { path: string; body: Record<string, unknown> }[] = [];
+const puts: { host: string; key: string; signed: boolean; guarded: boolean; bytes: Buffer }[] = [];
+/** The model's review as it's looked at: each look takes the next, the last one staying. */
+let reviews: number[] = [];
+/** Where its storage says to put files. */
+let endpoint = "oss-accelerate.aliyuncs.com";
+/** Whether it turns down a further print profile. */
+let refuseProfile = false;
+
+function mockSite() {
+  global.fetch = vi.fn<typeof fetch>(async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const json = (data: unknown) =>
+      new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
+    if (url.hostname.endsWith(".aliyuncs.com")) {
+      const headers = new Headers(init?.headers);
+      puts.push({
+        host: url.hostname,
+        key: url.pathname.slice(1),
+        signed:
+          /^OSS [^:]+:.+/.test(headers.get("authorization") ?? "") && Boolean(headers.get("x-oss-security-token")),
+        guarded: Boolean((init as { dispatcher?: unknown } | undefined)?.dispatcher),
+        bytes: Buffer.from(init?.body as Uint8Array),
+      });
+      return new Response(null, { status: 200 });
+    }
+    if (url.hostname !== "www.crealitycloud.com") return new Response("not here", { status: 404 });
+    const path = url.pathname.replace(/^\/api\/cxy/, "");
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    calls.push({ path, body });
+    const ok = (result: unknown) => json({ code: 0, msg: "ok", result });
+    switch (path) {
+      case "/v2/common/getOssInfo":
+        return ok({
+          info: {
+            endpoint,
+            image: { bucket: "pic2-creality", cdnHost: "https://pic2-cdn.creality.com/", prefixPath: "model" },
+            internal: { bucket: "internal-creality-usa", cdnHost: "", prefixPath: "model" },
+          },
+        });
+      case "/account/v2/getAliyunInfo":
+        return ok({
+          aliyunInfo: { accessKeyId: "key", secretAccessKey: "secret", sessionToken: "sts", lifeTime: 2400 },
+        });
+      case "/v2/printer3mf/list":
+        return ok({
+          list: [
+            { name: "K1C", internalName: "K1C" },
+            { name: "K1", internalName: "CR-K1" },
+          ],
+        });
+      case "/v3/model/modelGroupCreate":
+        return ok({ groupItem: { id: "6b0d82bd534ac027508d20f2" } });
+      case "/v3/model/upload3mf":
+        return refuseProfile
+          ? json({ code: 20008, msg: "Some model files failed to upload", result: null })
+          : ok({ id: `p${calls.length}` });
+      case "/v3/model/modelGroupDetail": {
+        const status = reviews.length > 1 ? reviews.shift()! : (reviews[0] ?? 2);
+        return ok({ groupItem: { id: body.id, status } });
+      }
+      default:
+        return json({ code: 1, msg: "Invalid Parameter", result: null });
+    }
+  }) as unknown as typeof fetch;
+}
+
+/** A Bambu Studio project for a Bambu P1S: for none of Creality's printers until one is picked. */
+async function profile3mf(): Promise<Buffer> {
+  const zip = new JSZip();
+  zip.file(
+    "3D/3dmodel.model",
+    `<?xml version="1.0"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">
+ <metadata name="Application">BambuStudio-02.07.01.57</metadata>
+ <resources>
+  <object id="2" type="model"><components><component p:path="/3D/Objects/object_1.model" objectid="1"/></components></object>
+ </resources>
+ <build><item objectid="2" transform="1 0 0 0 1 0 0 0 1 128 128 0" printable="1"/></build>
+</model>`,
+  );
+  zip.file(
+    "3D/Objects/object_1.model",
+    `<?xml version="1.0"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+ <resources>
+  <object id="1" type="model"><mesh>
+   <vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/><vertex x="0" y="0" z="10"/></vertices>
+   <triangles><triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/><triangle v1="0" v2="3" v3="2"/><triangle v1="1" v2="2" v3="3"/></triangles>
+  </mesh></object>
+ </resources>
+ <build/>
+</model>`,
+  );
+  zip.file(
+    "Metadata/project_settings.config",
+    JSON.stringify({
+      printer_settings_id: "Bambu Lab P1S 0.4 nozzle",
+      printer_model: "Bambu Lab P1S",
+      printer_variant: "0.4",
+      nozzle_diameter: ["0.4"],
+      layer_height: "0.2",
+      wall_loops: "2",
+      sparse_infill_density: "15%",
+      filament_colour: ["#FF0000"],
+    }),
+  );
+  zip.file(
+    "Metadata/plate_1.png",
+    await sharp({ create: { width: 4, height: 4, channels: 3, background: "#123456" } })
+      .png()
+      .toBuffer(),
+  );
+  return zip.generateAsync({ type: "nodebuffer" });
+}
+
+/** The user's model with two print profiles and a picture of its own. */
+async function model(): Promise<{ id: string; plates: string[] }> {
+  const res = await request(app)
+    .post("/api/upload")
+    .set(auth())
+    .field("mode", "multiplate")
+    .attach("files", await profile3mf(), `coin-${stamp}-a.3mf`)
+    .attach("files", await profile3mf(), `coin-${stamp}-b.3mf`);
+  expect(res.status).toBe(200);
+  const printId: string = res.body.prints[0].id;
+  const picture = await sharp({ create: { width: 8, height: 6, channels: 3, background: "#cc3366" } })
+    .png()
+    .toBuffer();
+  await request(app).post(`/api/print/${printId}/preview-images`).set(auth()).attach("files", picture, "photo.png");
+  await prisma.print.update({ where: { id: printId }, data: { title: "Shopping cart coin", notes: "A **coin**." } });
+  const plates = await prisma.plate.findMany({ where: { printId }, orderBy: { position: "asc" } });
+  return { id: printId, plates: plates.map((p) => p.id) };
+}
+
+const form = (printId: string) => request(app).get(`/api/print/${printId}/publish/crealitycloud`).set(auth());
+const K1C = { id: "creality-k1c", nozzle: "0.4" };
+
+async function answers(printId: string, changes: Record<string, unknown> = {}) {
+  const prepared = (await form(printId)).body;
+  return {
+    ...prepared.input,
+    category_id: "1316",
+    license: "CC-BY-4.0",
+    tags: ["coin"],
+    profiles: prepared.input.profiles.map((p: Record<string, unknown>) => ({ ...p, printer: K1C })),
+    ...changes,
+  };
+}
+
+const start = (printId: string, body: unknown) =>
+  request(app).post(`/api/print/${printId}/publish/crealitycloud`).set(auth()).send(body);
+
+async function finish(jobId: string) {
+  await kickPublishRunner();
+  return (await request(app).get(`/api/publish-jobs/${jobId}`).set(auth())).body;
+}
+
+const sentTo = (path: string) => calls.filter((c) => c.path === path);
+const PAGE = "https://www.crealitycloud.com/model-detail/6b0d82bd534ac027508d20f2";
+
+describe("publishing a model to Creality Cloud", () => {
+  beforeAll(async () => {
+    const res = await request(app)
+      .post("/api/register")
+      .send({ displayName: "Creality publisher", email: `cc-publish-${stamp}@example.com`, password: "password123" });
+    token = res.body.token;
+    userId = res.body.user.id;
+    Object.assign(publishTiming, { recheckMs: 0, retryMs: [0, 0, 0], tickMs: 60_000 });
+    Object.assign(crealitycloudReviewTiming, { waitMs: 0, pollMs: 1 });
+  });
+
+  beforeEach(async () => {
+    calls.length = 0;
+    puts.length = 0;
+    reviews = [];
+    endpoint = "oss-accelerate.aliyuncs.com";
+    refuseProfile = false;
+    mockSite();
+    await prisma.publishJob.updateMany({
+      where: { userId, status: { in: ["queued", "running", "reviewing"] } },
+      data: { status: "cancelled" },
+    });
+    await setUserCrealitycloudSession(userId, { token: "a".repeat(64), userId: "2859484974", expiresAt: null });
+  });
+
+  afterAll(async () => {
+    // Every run left going stopped, and the runner done with it, before the real fetch is back.
+    const open = await prisma.publishJob.findMany({
+      where: { userId, status: { in: ["queued", "running", "reviewing"] } },
+    });
+    for (const job of open) await cancelPublishJob(job.userId, job.id);
+    await kickPublishRunner();
+    global.fetch = originalFetch;
+    Object.assign(publishTiming, timing);
+    Object.assign(crealitycloudReviewTiming, review);
+  });
+
+  it("starts the wizard on Creality's printers, its licences and its categories", async () => {
+    const own = await model();
+    const res = await form(own.id);
+    expect(res.status).toBe(200);
+    expect(res.body.problems).toEqual([]);
+    expect(res.body.printer_brand).toBe("creality");
+    expect(res.body.options.licenses).toEqual(expect.arrayContaining(["CC-BY-4.0", "crealitycloud-standard"]));
+    expect(res.body.options.categories).toContainEqual({ id: "1316", name: "3D Printer Parts", parent_id: "1731" });
+    expect(res.body.profiles).toHaveLength(2);
+  });
+
+  it("publishes privately: each 3MF a Creality Print project for the printer picked, sent signed to its storage", async () => {
+    const own = await model();
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job).toMatchObject({ status: "done", url: PAGE });
+    expect(job.site_links.map((l: { url: string }) => l.url)).toEqual([PAGE]);
+
+    const [created] = sentTo("/v3/model/modelGroupCreate");
+    expect(created.body.groupItem).toMatchObject({
+      groupName: "Shopping cart coin",
+      isShared: false,
+      license: "CC BY",
+      categoryId: "1316",
+      tags: ["coin"],
+      modelSource: 1,
+      include3mf: true,
+    });
+    expect(created.body.model3mf).toMatchObject({
+      printerName: "K1C",
+      relationPrinters: ["K1C"],
+      nozzleDiameter: ["0.4"],
+      plateList: [expect.objectContaining({ name: "plate_1", index: 1, hasGcode: false })],
+    });
+    const added = sentTo("/v3/model/upload3mf");
+    expect(added).toHaveLength(1);
+    expect(added[0].body).toMatchObject({ modelGroupId: "6b0d82bd534ac027508d20f2", printerName: "K1C" });
+
+    // Every file signed with its keys, by the connection that only reaches public addresses, to its own buckets.
+    expect(puts.length).toBeGreaterThan(0);
+    expect(puts.every((p) => p.signed && p.guarded)).toBe(true);
+    const threeMfs = puts.filter((p) => p.key.startsWith("3mf/"));
+    expect(threeMfs.map((p) => p.host)).toEqual(Array(2).fill("internal-creality-usa.oss-accelerate.aliyuncs.com"));
+    // What went up is Creality Print's own project for the K1C, not the Bambu one.
+    const zip = await JSZip.loadAsync(threeMfs[0].bytes);
+    const settings = JSON.parse(await zip.file("Metadata/project_settings.config")!.async("string"));
+    expect(settings.printer_model).toBe("Creality K1C");
+    expect(await zip.file("3D/3dmodel.model")!.async("string")).toContain("Creality_Print");
+    // Creality Print's own project for that printer is sent as it is: nothing in it to change.
+    const dir = await fs.mkdtemp(join(os.tmpdir(), "cc-own-"));
+    try {
+      await fs.writeFile(join(dir, "own.3mf"), threeMfs[0].bytes);
+      const again = await fixThreeMf(join(dir, "own.3mf"), join(dir, "copy.3mf"), crealitycloudThreeMfRules, {
+        printer: K1C,
+      });
+      expect([again.written, again.issues]).toEqual([false, []]);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("publishes publicly once its review is through, and says when it's turned down", async () => {
+    const own = await model();
+    reviews = [1, 2];
+    const id = (await start(own.id, await answers(own.id, { visibility: "public" }))).body.id;
+    // In review at first: the run gives way, and its page isn't a link yet.
+    expect(await finish(id)).toMatchObject({ status: "reviewing", step: "reviewing" });
+    expect(await prisma.printSiteLink.count({ where: { printId: own.id } })).toBe(0);
+    const job = await finish(id);
+    expect(job).toMatchObject({ status: "done", url: PAGE });
+    expect(sentTo("/v3/model/modelGroupCreate")[0].body.groupItem).toMatchObject({ isShared: true });
+
+    const other = await model();
+    reviews = [3];
+    const turnedDown = await finish((await start(other.id, await answers(other.id, { visibility: "public" }))).body.id);
+    expect(turnedDown).toMatchObject({ status: "failed", error: { code: "rejected" } });
+  });
+
+  it("names the original of a remix and a reupload by its page", async () => {
+    const own = await model();
+    const original = "https://www.printables.com/model/3161-3d-benchy";
+    for (const [source, code] of [
+      ["remix", 3],
+      ["reupload", 2],
+    ] as const) {
+      calls.length = 0;
+      const body = await answers(own.id, { visibility: "private", source, original_url: original });
+      const job = await finish((await start(own.id, body)).body.id);
+      expect(job.status).toBe("done");
+      expect(sentTo("/v3/model/modelGroupCreate")[0].body.groupItem).toMatchObject({
+        modelSource: code,
+        modelOrigin: [expect.objectContaining({ url: original, title: "Shopping cart coin" })],
+      });
+    }
+  });
+
+  it("keeps a private model's page as the run's link when a later profile is turned down", async () => {
+    const own = await model();
+    refuseProfile = true;
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job).toMatchObject({
+      status: "failed",
+      url: PAGE,
+      error: { code: "site-refused", message: "Some model files failed to upload" },
+    });
+    const links = await prisma.printSiteLink.findMany({ where: { printId: own.id } });
+    expect(links.map((l) => [l.url, l.addedBy])).toEqual([[PAGE, "publish"]]);
+  });
+
+  it("waits for a printer to be picked for a 3MF made for none of Creality's", async () => {
+    const own = await model();
+    const unpicked = await answers(own.id, { visibility: "private" });
+    unpicked.profiles = unpicked.profiles.map((p: Record<string, unknown>) => ({ ...p, printer: null }));
+    const job = await finish((await start(own.id, unpicked)).body.id);
+    expect(job).toMatchObject({ status: "failed", error: { code: "needs-printer" } });
+    expect(sentTo("/v3/model/modelGroupCreate")).toEqual([]);
+  });
+
+  it("sends no file to storage that isn't Aliyun's", async () => {
+    const own = await model();
+    endpoint = "files.example.com";
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job).toMatchObject({ status: "failed", error: { code: "site-refused" } });
+    expect(puts).toEqual([]);
+  });
+});
