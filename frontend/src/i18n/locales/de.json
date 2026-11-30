@@ -6387,6 +6387,7 @@
         "title": "Auf mehreren Seiten veröffentlichen",
         "sites": "Seiten zum Veröffentlichen",
         "going": "Es ist schon auf dem Weg zu {{site}}",
+        "siteFailed": "Was {{site}} braucht, konnte nicht geladen werden. Bitte versuche es erneut.",
         "noSites": "Wähle die Seiten zum Veröffentlichen.",
         "noSharedLicense": "Keine Lizenz wird von allen gewählten Seiten angeboten. Wähle eine ab oder veröffentliche dort einzeln.",
         "firstPictures": "{{site}} nimmt die ersten {{count}}.",

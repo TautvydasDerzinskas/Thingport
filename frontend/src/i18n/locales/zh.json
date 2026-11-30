@@ -6151,6 +6151,7 @@
         "title": "发布到多个网站",
         "sites": "要发布的网站",
         "going": "它已在发往 {{site}} 的路上",
+        "siteFailed": "无法加载 {{site}} 所需的内容。请重试。",
         "noSites": "勾选要发布的网站。",
         "noSharedLicense": "没有一个许可被所有勾选的网站提供。取消勾选一个，或单独发布到那里。",
         "firstPictures": "{{site}} 只取前 {{count}} 张。",

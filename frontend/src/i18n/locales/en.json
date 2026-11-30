@@ -6384,6 +6384,7 @@
         "title": "Publish to several sites",
         "sites": "Sites to publish to",
         "going": "It's already on its way to {{site}}",
+        "siteFailed": "Couldn't load what {{site}} needs. Please try again.",
         "noSites": "Tick the sites to publish to.",
         "noSharedLicense": "No licence is offered by every site ticked. Untick one, or publish to it on its own.",
         "firstPictures": "{{site}} takes the first {{count}}.",

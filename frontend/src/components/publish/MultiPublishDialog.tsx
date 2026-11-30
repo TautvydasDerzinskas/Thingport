@@ -86,6 +86,8 @@ export default function MultiPublishDialog({
   const [checks, setChecks] = useState<Partial<Record<ProviderId, Record<string, PublishCheck>>>>({});
   const [licenses, setLicenses] = useState<LicenseOption[]>([]);
   const [busy, setBusy] = useState<Set<ProviderId>>(new Set());
+  // Sites whose form didn't load: left out, the others going on without them.
+  const [broken, setBroken] = useState<Set<ProviderId>>(new Set());
   const [failed, setFailed] = useState(false);
   const [step, setStep] = useState<MultiStep>("details");
   const [jobs, setJobs] = useState<Partial<Record<ProviderId, PublishJob>>>({});
@@ -106,22 +108,36 @@ export default function MultiPublishDialog({
     else setFailed(true);
   }, []);
 
-  // Every site's form, and the runs already going: a site the model is on its way to already isn't offered again.
+  // Every site's form, and the runs already going: a site the model is on its way to already isn't offered again. Each
+  // form loads on its own, so one that fails leaves only its site out; one needing a sign-in, or nothing loaded, fails.
   useEffect(() => {
     let live = true;
     Promise.all([
-      Promise.all(sites.map((site) => publishApi.form(print.id, site))),
+      Promise.all(
+        sites.map((site) =>
+          publishApi.form(print.id, site).then(
+            (form) => ({ site, form, err: null as unknown }),
+            (err: unknown) => ({ site, form: null, err }),
+          ),
+        ),
+      ),
       publishApi.jobs(print.id),
       printsApi.listLicenses(),
     ])
-      .then(([loaded, runs, known]) => {
+      .then(([results, runs, known]) => {
         if (!live) return;
+        const signedOut = results.find(({ err }) => err instanceof UnauthorizedError);
+        if (signedOut) return fail(signedOut.err);
+        const loaded = results.flatMap(({ site, form }) => (form ? [{ site, form }] : []));
+        if (!loaded.length) return fail(results[0]?.err);
+        const failedSites = new Set(results.filter(({ form }) => !form).map(({ site }) => site));
         const going = new Set(runs.filter(isOpenJob).map((j) => j.provider as ProviderId));
-        setForms(Object.fromEntries(sites.map((site, i) => [site, loaded[i]])));
-        setInputs(Object.fromEntries(sites.map((site, i) => [site, loaded[i].input])));
+        setForms(Object.fromEntries(loaded.map(({ site, form }) => [site, form])));
+        setInputs(Object.fromEntries(loaded.map(({ site, form }) => [site, form.input])));
         setBusy(going);
-        setTicked((prev) => prev.filter((site) => !going.has(site)));
-        const first = loaded[0].input;
+        setBroken(failedSites);
+        setTicked((prev) => prev.filter((site) => !going.has(site) && !failedSites.has(site)));
+        const first = loaded[0].form.input;
         setShared({
           title: first.title,
           description: first.description,
@@ -362,21 +378,28 @@ export default function MultiPublishDialog({
             >
               {sites.map((site) => {
                 const on = ticked.includes(site);
+                const name = MANIFESTS[site].name;
+                // Why it can't be ticked: it's on its way there already, or its form didn't load.
+                const off = busy.has(site)
+                  ? t("models:publish.multi.going", { site: name })
+                  : broken.has(site)
+                    ? t("models:publish.multi.siteFailed", { site: name })
+                    : null;
                 const chip = (
                   <Chip
                     key={site}
                     size="small"
                     avatar={<ProviderLogo id={site} size={18} />}
-                    label={MANIFESTS[site].name}
+                    label={name}
                     color={on ? "primary" : "default"}
                     variant={on ? "outlined" : "filled"}
-                    onClick={busy.has(site) ? undefined : () => toggle(site)}
-                    disabled={busy.has(site)}
+                    onClick={off ? undefined : () => toggle(site)}
+                    disabled={Boolean(off)}
                     aria-pressed={on}
                   />
                 );
-                return busy.has(site) ? (
-                  <Tooltip key={site} title={t("models:publish.multi.going", { site: MANIFESTS[site].name })}>
+                return off ? (
+                  <Tooltip key={site} title={off}>
                     <span>{chip}</span>
                   </Tooltip>
                 ) : (

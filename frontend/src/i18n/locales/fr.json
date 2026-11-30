@@ -6634,6 +6634,7 @@
         "title": "Publier sur plusieurs sites",
         "sites": "Sites où publier",
         "going": "Il est déjà en route vers {{site}}",
+        "siteFailed": "Impossible de charger ce dont {{site}} a besoin. Veuillez réessayer.",
         "noSites": "Cochez les sites où publier.",
         "noSharedLicense": "Aucune licence n'est proposée par tous les sites cochés. Décochez-en un, ou publiez-y à part.",
         "firstPictures": "{{site}} prend les {{count}} premières.",

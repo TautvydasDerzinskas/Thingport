@@ -10,6 +10,16 @@ export function withoutRemovedLinks(print: Print, removed: ReadonlySet<string>):
   return { ...print, site_links: siteLinks, site_link_providers: siteLinks.map((link) => link.provider) };
 }
 
+/** The model with a publish run's links joined to its own: it adds its page and takes none away, as another run's,
+ *  ending first, can come after it with fewer, and a look at a run can answer after a later one. */
+export function withLinksAdded(print: Print, added: SiteLink[]): Print {
+  const have = new Set((print.site_links ?? []).map((page) => page.id));
+  const fresh = added.filter((page) => !have.has(page.id));
+  if (!fresh.length) return print;
+  const siteLinks = [...(print.site_links ?? []), ...fresh];
+  return { ...print, site_links: siteLinks, site_link_providers: siteLinks.map((page) => page.provider) };
+}
+
 /** A model's links on its page, its source among them. Only what changes them sets them: an addition the links, the
  *  source's link the source and the links (it takes the page it links out of them), a removal one link. Any other
  *  answer, a favourite's or an edit's, can be older than an addition or the source's link and would undo it, so what
@@ -47,15 +57,13 @@ export function pageSiteLinks() {
         ? { ...answer, ...source, site_links: shown.site_links, site_link_providers: shown.site_link_providers }
         : { ...read(answer), ...source };
     },
-    /** A publish run's links as it ended, joined to those shown: it adds its page and takes none away, as another run's,
-     *  ending first, can come after it with fewer. */
+    /** A publish run's links as it ended, joined to those shown (withLinksAdded), past those removed here. */
     withAddedLinks: (shown: Print | null, printId: string, added: SiteLink[]) => {
       if (!shown || shown.id !== printId) return shown;
-      const have = new Set((shown.site_links ?? []).map((page) => page.id));
-      const fresh = added.filter((page) => !have.has(page.id) && !removed.has(page.id));
-      if (!fresh.length) return shown;
-      const siteLinks = [...(shown.site_links ?? []), ...fresh];
-      return { ...shown, site_links: siteLinks, site_link_providers: siteLinks.map((page) => page.provider) };
+      return withLinksAdded(
+        shown,
+        added.filter((page) => !removed.has(page.id)),
+      );
     },
     /** Takes a removal that went through; what it gives drops the link from the model as it's shown. */
     remove: (linkId: string) => {

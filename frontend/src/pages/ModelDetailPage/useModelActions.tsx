@@ -39,6 +39,7 @@ import MultiPublishDialog from "../../components/publish/MultiPublishDialog";
 import { MANIFESTS, PROVIDER_IDS, type ProviderId } from "../../providers/index.generated";
 import { ProviderLogo } from "../../components/Layout/ConfigurationDialog/providerLogos";
 import { SITE_LINK_LIMIT } from "../../components/siteLinks/siteLinkProblem";
+import { withLinksAdded } from "../../components/siteLinks/usePageSiteLinks";
 import PlateThumbnail from "../../components/media/PlateThumbnail";
 import type { MenuPick } from "../../components/menus/menuAction";
 import { importProviderInfo } from "../../constants/importProviders";
@@ -651,6 +652,14 @@ export function useModelActions({
       },
   );
 
+  // A publish run's links: joined to those shown by the page's own handler, else to the model as shown here, as a look
+  // at a run can answer after a later one, with fewer.
+  const publishLinks = (links: SiteLink[]) => {
+    if (onLinksAdded) return onLinksAdded(print.id, links);
+    const next = withLinksAdded(print, links);
+    if (next !== print) onLinksUpdated?.(next);
+  };
+
   const dialogs = (
     <>
       {adapted.dialog}
@@ -717,15 +726,7 @@ export function useModelActions({
           print={print}
           sites={publishSites}
           onClose={closeDialog("publishMulti")}
-          onLinksChanged={(links) =>
-            onLinksAdded
-              ? onLinksAdded(print.id, links)
-              : onLinksUpdated?.({
-                  ...print,
-                  site_links: links,
-                  site_link_providers: links.map((link) => link.provider),
-                })
-          }
+          onLinksChanged={publishLinks}
           // Its runs still going, each followed on by its own site's dialog, kept closed, for their links.
           onHandOver={(handed) => handed.forEach((site) => keepPublish[site](true))}
           onUnauthorized={onUnauthorized}
@@ -739,15 +740,7 @@ export function useModelActions({
           open={site === publishShown}
           onClose={closeDialog("publish")}
           onRunning={keepPublish[site]}
-          onLinksChanged={(links) =>
-            onLinksAdded
-              ? onLinksAdded(print.id, links)
-              : onLinksUpdated?.({
-                  ...print,
-                  site_links: links,
-                  site_link_providers: links.map((link) => link.provider),
-                })
-          }
+          onLinksChanged={publishLinks}
           onUnauthorized={onUnauthorized}
         />
       ))}

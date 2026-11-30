@@ -6621,6 +6621,7 @@
         "title": "Publicar en varios sitios",
         "sites": "Sitios donde publicar",
         "going": "Ya va camino de {{site}}",
+        "siteFailed": "No se pudo cargar lo que necesita {{site}}. Inténtalo de nuevo.",
         "noSites": "Marca los sitios donde publicar.",
         "noSharedLicense": "Ninguna licencia la ofrecen todos los sitios marcados. Desmarca uno o publica en él por separado.",
         "firstPictures": "{{site}} toma las primeras {{count}}.",
