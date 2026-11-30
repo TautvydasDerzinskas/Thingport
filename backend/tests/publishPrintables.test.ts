@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { printablesTiming } from "../src/providers/printables/publish";
-import { setPrintablesSession } from "../src/providers/printables/session";
+import { printablesAccessToken, setPrintablesSession } from "../src/providers/printables/session";
 import { syncLicenseFile } from "../src/services/licenseFile";
 import { licenseData } from "../src/services/licenseService";
 import { PENDING_STORAGE_PATH } from "../src/modelFiles/pending";
@@ -495,6 +495,35 @@ describe("publishing a model to Printables", () => {
       status: "failed",
       error: { code: "site-refused", message: "You don't have permission to do this" },
     });
+
+    // "log in" as a word only: a refusal that quotes "catalog included" is a refusal, the sign-in left as it is.
+    const third = await model();
+    erring = { op: "ModelUpdate", message: "Tag catalog included twice" };
+    const quoted = await finish((await start(third, await answers(third))).body.id);
+    expect(quoted).toMatchObject({ status: "failed", error: { code: "site-refused" } });
+    expect(await printablesAccessToken(userId)).not.toBeNull();
+  });
+
+  it("clears only the sign-in Grab sent when the browser signs out of Printables", async () => {
+    const sent = jwt(Math.floor(Date.now() / 1000) + 7200);
+    const pasted = jwt(Math.floor(Date.now() / 1000) + 7300);
+    const patch = (body: Record<string, unknown>) =>
+      request(app).patch("/api/providers/printables/connection/publish").set(auth()).send(body);
+    await setPrintablesSession(userId, sent);
+    expect((await patch({ token: null, signed_out_of: sent })).body).toEqual({ configured: false });
+    // One pasted in Thingport since stays.
+    await setPrintablesSession(userId, pasted);
+    expect((await patch({ token: null, signed_out_of: sent })).body).toEqual({ configured: true });
+    expect(await printablesAccessToken(userId)).toBe(pasted);
+  });
+
+  it("starts the summary from the description's words, its formatting gone and its text kept", async () => {
+    const printId = await model();
+    await prisma.print.update({
+      where: { id: printId },
+      data: { notes: "Offset **-5 mm** at ~20 °C, [see](https://example.com) & more. Next part." },
+    });
+    expect((await form(printId)).body.input.summary).toBe("Offset -5 mm at ~20 °C, see & more.");
   });
 
   it("reads the uploads again when Printables' answer comes with errors, so no file is left out", async () => {

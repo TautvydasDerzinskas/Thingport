@@ -22,6 +22,7 @@ import { assertNotToolModel } from "../printEditService";
 import { addSiteLink, SITE_LINK_LIMIT, siteLinksOf, type SiteLinkOut } from "../siteLinkService";
 import { PENDING_STORAGE_PATH } from "../../modelFiles/pending";
 import { checkThreeMf } from "../threeMfCheck";
+import { descriptionHtml } from "./description";
 import type { ThreeMfCheckResult } from "../threeMfCheck/types";
 import {
   PublishFailure,
@@ -92,12 +93,24 @@ function sourceLicensesOf(
   return out;
 }
 
-/** The first sentence or so of the description, as plain text, for a summary to start from. */
+const BLOCK_TAG = /<\/?(?:p|h[1-6]|li|ul|ol|blockquote|pre|br|hr|table|thead|tbody|tr|th|td)\b[^>]*>/gi;
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"' };
+/** A character reference as the character, once: `&amp;lt;` stays `&lt;`. */
+const decode = (html: string) =>
+  html.replace(/&(?:(amp|lt|gt|quot)|#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6}));/g, (match, name, dec, hex) => {
+    if (name) return NAMED[name as string];
+    const code = dec ? Number(dec) : Number.parseInt(hex as string, 16);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : match;
+  });
+
+/** The first sentence or so of the description, as plain text, for a summary to start from: the Markdown read as the
+ *  site's copy reads it, so only its formatting goes, never a character of the text (a minus, a tilde). */
 function summaryOf(notes: string | null, max: number): string {
-  const text = (notes ?? "")
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[#>*_`~|-]+/g, " ")
+  const text = decode(
+    descriptionHtml(notes ?? "")
+      .replace(BLOCK_TAG, " ")
+      .replace(/<[^>]*>/g, ""),
+  )
     .replace(/\s+/g, " ")
     .trim();
   const sentence = /^.+?[.!?](?=\s|$)/.exec(text)?.[0] ?? text;

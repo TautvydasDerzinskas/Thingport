@@ -1,6 +1,7 @@
 // A Printables sign-in for publishing: the access token Thingport Grab sends whenever the browser's changes. It lasts
 // about two hours, and only the browser can renew it (Printables renews by its own session, behind Cloudflare), so a
 // run that finds none fresh waits for Grab, which renews it in the browser while a run is waiting (printablesWanted).
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../db";
 import { readConnection, rejectConnection, writeConnection } from "../connections";
 import manifest from "./manifest.generated";
@@ -30,6 +31,14 @@ export async function setPrintablesSession(userId: string, token: string | null)
   const trimmed = token?.trim() || null;
   await writeConnection<Secret>(userId, ID, { secret: trimmed ? { token: trimmed } : null, rejectedAt: null }, SLOT);
   return Boolean(trimmed);
+}
+
+/** Forgets the sign-in Grab sent, while it's still the one stored: one pasted in Thingport since stays. */
+export async function clearPrintablesSessionIf(userId: string, token: string): Promise<void> {
+  await prisma.providerConnection.updateMany({
+    where: { userId, provider: ID, slot: SLOT, secret: { equals: { token } satisfies Secret } },
+    data: { secret: Prisma.DbNull, rejectedAt: null },
+  });
 }
 
 /** Marks the token Printables turned down, while it's still the one stored: one Grab has sent since stays good. */

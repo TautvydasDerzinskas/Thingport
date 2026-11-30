@@ -4,6 +4,7 @@ import { parseBody } from "../../utils/validate";
 import type { ConnectionSlot } from "../types";
 import manifest from "./manifest.generated";
 import {
+  clearPrintablesSessionIf,
   expiryOf,
   printablesAccessToken,
   printablesConnectionState,
@@ -76,5 +77,12 @@ export const printablesConnection: ConnectionSlot = {
         .catch(() => undefined);
     }
     return { configured };
+  },
+  // Grab saw the browser sign out: the token it sent goes, while it's still the one stored. One pasted in Thingport
+  // since is someone's own choice, and stays.
+  async signOut(userId, lastSent) {
+    const sent = tokenOf(lastSent);
+    if (sent) await clearPrintablesSessionIf(userId, sent);
+    return { configured: (await printablesConnectionState(userId)) !== "disconnected" };
   },
 };

@@ -90,7 +90,7 @@ async function graphql(
   const message = errorsText(body?.errors);
   if (message && /throttl/i.test(message)) throw new PublishFailure("site-unreachable", message, true);
   // A sign-in it no longer takes, said in its answer: waited out as a 401 is. Not being allowed something is a refusal.
-  if (message && /not authenticated|unauthenticated|log ?in/i.test(message)) {
+  if (message && /not authenticated|unauthenticated|\blog ?in\b/i.test(message)) {
     if (token) throw new NeedsSignIn(token);
     throw new PublishFailure("not-signed-in", message);
   }
@@ -432,9 +432,12 @@ let licenses: { at: number; rows: LicenseRow[] } | null = null;
 /** Its licences, and which a remix of each may take, from its own public list (read again after an hour). */
 async function licenseRows(): Promise<LicenseRow[]> {
   if (licenses && Date.now() - licenses.at < 60 * 60_000) return licenses.rows;
+  // Kept an hour: an answer with errors beside it isn't kept as the whole list.
   const data = await graphql(
     null,
     "query Licenses { licenses { id isSelectable allowedLicensesAfterRemixing { id } } }",
+    {},
+    { whole: true },
   );
   const rows = (Array.isArray(data.licenses) ? data.licenses : []).filter(isRecord).map((l) => ({
     id: text(l.id),
@@ -452,7 +455,12 @@ let categories: { at: number; rows: PublishOptions["categories"] } | null = null
 /** Its category tree, from its own public list (read again after a day). */
 async function categoryRows(): Promise<PublishOptions["categories"]> {
   if (categories && Date.now() - categories.at < 24 * 60 * 60_000) return categories.rows;
-  const data = await graphql(null, "query Categories { categories { id name level path { id } } }");
+  const data = await graphql(
+    null,
+    "query Categories { categories { id name level path { id } } }",
+    {},
+    { whole: true },
+  );
   const rows = (Array.isArray(data.categories) ? data.categories : []).filter(isRecord).map((c) => {
     const trail = (Array.isArray(c.path) ? c.path : []).filter(isRecord).map((p) => text(p.id));
     const parent = trail.findLast((id) => id !== text(c.id)) ?? null;
