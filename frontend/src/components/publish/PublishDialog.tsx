@@ -223,7 +223,7 @@ export default function PublishDialog({
       const run = found && !isOpenJob(found) ? await publishApi.job(found.id).catch(() => found) : found;
       if (run) {
         setJob(run);
-        if (run.site_links) onLinksChanged(run.site_links);
+        if (run.site_links) onLinksChangedRef.current(run.site_links);
       } else setRefusal(err instanceof PublishError && err.code ? err.code : "failed");
     } finally {
       setStarting(false);
@@ -238,7 +238,7 @@ export default function PublishDialog({
       setJob(stopped);
       // Its page there, where the site made it before Stop reached the run (or the run finished first), is among the
       // model's links then.
-      if (stopped.site_links) onLinksChanged(stopped.site_links);
+      if (stopped.site_links) onLinksChangedRef.current(stopped.site_links);
       if (stopped.status !== "done") showToast({ message: t("models:publish.progress.stopped") });
     } catch (err) {
       // Still going: it's looked at again, as after a failed look (a look that answered meanwhile was dropped), and Stop
