@@ -6266,7 +6266,7 @@
         "checking": "Checking…",
         "ready": "Ready",
         "fixed": "Fixed in the copy: {{fix}}",
-        "slicer": "Fix in Bambu Studio: {{problem}}",
+        "slicer": "Fix in {{slicer}}: {{problem}}",
         "cannot": "Can't be published: {{problem}}",
         "printer": "Printer",
         "pickPrinter": "Pick the printer to publish it for",
@@ -6288,9 +6288,9 @@
         "off-bed": "objects off the bed"
       },
       "fix": {
-        "convert": "converted to Bambu Studio",
-        "retag": "named as Bambu Studio's",
-        "retarget": "moved onto Bambu presets",
+        "convert": "converted to {{slicer}}",
+        "retag": "named as {{slicer}}'s",
+        "retarget": "moved onto {{slicer}} presets",
         "set-nozzle": "nozzle named",
         "merge-objects": "objects merged into one",
         "place-tower": "wipe tower moved"

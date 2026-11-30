@@ -6035,7 +6035,7 @@
         "checking": "检查中…",
         "ready": "就绪",
         "fixed": "已在副本中修复：{{fix}}",
-        "slicer": "请在 Bambu Studio 中修复：{{problem}}",
+        "slicer": "请在 {{slicer}} 中修复：{{problem}}",
         "cannot": "无法发布：{{problem}}",
         "printer": "打印机",
         "pickPrinter": "选择要发布到的打印机",
@@ -6057,9 +6057,9 @@
         "off-bed": "对象超出热床"
       },
       "fix": {
-        "convert": "已转换为 Bambu Studio",
-        "retag": "已标为 Bambu Studio",
-        "retarget": "已改用 Bambu 预设",
+        "convert": "已转换为 {{slicer}}",
+        "retag": "已标为 {{slicer}}",
+        "retarget": "已改用 {{slicer}} 预设",
         "set-nozzle": "已注明喷嘴",
         "merge-objects": "对象已合并为一个",
         "place-tower": "擦料塔已移动"

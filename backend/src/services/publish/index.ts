@@ -725,6 +725,8 @@ export function publishFormOut(prepared: PublishPrepared) {
     profiles: prepared.profiles.map((p) => ({ plate_id: p.plateId, filename: p.filename, title: p.title })),
     // The printer catalogue's brand its print profiles are for, whose printers one is picked from.
     printer_brand: PROVIDERS[prepared.provider as ProviderId].publishThreeMf?.brand ?? null,
+    // The slicer its profiles are for (an adapter/slicers/ id), whose name what's said of a profile's fixes names.
+    printer_slicer: PROVIDERS[prepared.provider as ProviderId].publishThreeMf?.slicer ?? null,
     files: prepared.files,
     pictures: prepared.pictures,
     input: {

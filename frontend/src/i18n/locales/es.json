@@ -6501,7 +6501,7 @@
         "checking": "Comprobando…",
         "ready": "Listo",
         "fixed": "Corregido en la copia: {{fix}}",
-        "slicer": "Corrígelo en Bambu Studio: {{problem}}",
+        "slicer": "Corrígelo en {{slicer}}: {{problem}}",
         "cannot": "No se puede publicar: {{problem}}",
         "printer": "Impresora",
         "pickPrinter": "Elige la impresora para la que publicarlo",
@@ -6523,9 +6523,9 @@
         "off-bed": "objetos fuera de la cama"
       },
       "fix": {
-        "convert": "convertido a Bambu Studio",
-        "retag": "marcado como de Bambu Studio",
-        "retarget": "pasado a perfiles de Bambu",
+        "convert": "convertido a {{slicer}}",
+        "retag": "marcado como de {{slicer}}",
+        "retarget": "pasado a perfiles de {{slicer}}",
         "set-nozzle": "boquilla indicada",
         "merge-objects": "objetos unidos en uno",
         "place-tower": "torre de purga movida"

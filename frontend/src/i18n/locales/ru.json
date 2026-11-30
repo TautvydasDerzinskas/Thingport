@@ -7996,7 +7996,7 @@
         "checking": "Проверка…",
         "ready": "Готово",
         "fixed": "Исправлено в копии: {{fix}}",
-        "slicer": "Исправьте в Bambu Studio: {{problem}}",
+        "slicer": "Исправьте в {{slicer}}: {{problem}}",
         "cannot": "Нельзя опубликовать: {{problem}}",
         "printer": "Принтер",
         "pickPrinter": "Выберите принтер, для которого его опубликовать",
@@ -8018,9 +8018,9 @@
         "off-bed": "объекты за пределами стола"
       },
       "fix": {
-        "convert": "преобразовано в Bambu Studio",
-        "retag": "помечено как Bambu Studio",
-        "retarget": "переведено на профили Bambu",
+        "convert": "преобразовано в {{slicer}}",
+        "retag": "помечено как {{slicer}}",
+        "retarget": "переведено на профили {{slicer}}",
         "set-nozzle": "указано сопло",
         "merge-objects": "объекты объединены в один",
         "place-tower": "черновая башня перемещена"

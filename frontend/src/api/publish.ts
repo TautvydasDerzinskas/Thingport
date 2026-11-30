@@ -58,6 +58,8 @@ export type PublishForm = {
   /** The printer brand its print profiles are for (the catalogue's id: "bambulab", "creality"), whose printers one is
    *  picked from; null where it takes no profiles. */
   printer_brand: string | null;
+  /** The slicer its print profiles are for, by its id ("bambustudio", "crealityprintlink"); null without profiles. */
+  printer_slicer: string | null;
   files: PublishModelFile[];
   /** Each with its address, read with the list, so a picture added since the page opened shows too. */
   pictures: { id: string; generated: boolean; url: string }[];
