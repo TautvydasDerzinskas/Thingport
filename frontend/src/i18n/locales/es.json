@@ -6615,6 +6615,25 @@
         "siteSaid": "{{site}} respondió: {{message}}"
       },
       "actionMany": "Publicar en…",
+      "multi": {
+        "action": "Varios sitios…",
+        "title": "Publicar en varios sitios",
+        "sites": "Sitios donde publicar",
+        "going": "Ya va camino de {{site}}",
+        "noSites": "Marca los sitios donde publicar.",
+        "noSharedLicense": "Ninguna licencia la ofrecen todos los sitios marcados. Desmarca uno o publica en él por separado.",
+        "firstPictures": "{{site}} toma las primeras {{count}}.",
+        "ready": "Listo",
+        "publishTo_one": "Publicar en {{count}} sitio",
+        "publishTo_many": "Publicar en {{count}} sitios",
+        "publishTo_other": "Publicar en {{count}} sitios",
+        "steps": {
+          "details": "Datos",
+          "pictures": "Imágenes",
+          "profiles": "Perfiles y archivos",
+          "send": "Enviar"
+        }
+      },
       "files": {
         "count": "{{count}} de {{total}} archivos",
         "include": "Publicar {{name}}",

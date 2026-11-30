@@ -128,14 +128,16 @@ export default function PublishDialog({
   }, [print.id, provider, fail]);
 
   // Each profile it sends is checked as the site would, again when its printer changes: a draft's first only. Only
-  // print profiles are checked: a site that takes files reads them itself.
+  // print profiles are checked: a site that takes files reads them itself. Not while a run goes on: the wizard isn't
+  // shown then, and one kept for its run's links needn't check anything.
+  const running = starting || isOpenJob(job);
   const toCheck = useMemo(
     () =>
-      input && rules?.content === "profiles"
+      input && rules?.content === "profiles" && !running
         ? sentProfiles(input).map((p) => ({ plateId: p.plate_id, printer: p.printer }))
         : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [input?.profiles, input?.visibility, rules?.content],
+    [input?.profiles, input?.visibility, rules?.content, running],
   );
   const checkKey = JSON.stringify(toCheck);
   useEffect(() => {
@@ -203,8 +205,10 @@ export default function PublishDialog({
   }, [job, pollFailures]);
 
   // From the start's request on: a dialog closed while it's on its way is kept for the run it starts.
-  const running = starting || isOpenJob(job);
-  useEffect(() => onRunning?.(running), [running, onRunning]);
+  // Said once its runs are read: one opened to follow a run handed over (from several sites') isn't let go first.
+  useEffect(() => {
+    if (jobsRead || running) onRunning?.(running);
+  }, [running, jobsRead, onRunning]);
 
   const publish = async () => {
     if (!input) return;

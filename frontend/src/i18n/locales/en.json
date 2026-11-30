@@ -6378,6 +6378,24 @@
         "siteSaid": "{{site}} said: {{message}}"
       },
       "actionMany": "Publish to…",
+      "multi": {
+        "action": "Several sites…",
+        "title": "Publish to several sites",
+        "sites": "Sites to publish to",
+        "going": "It's already on its way to {{site}}",
+        "noSites": "Tick the sites to publish to.",
+        "noSharedLicense": "No licence is offered by every site ticked. Untick one, or publish to it on its own.",
+        "firstPictures": "{{site}} takes the first {{count}}.",
+        "ready": "Ready",
+        "publishTo_one": "Publish to {{count}} site",
+        "publishTo_other": "Publish to {{count}} sites",
+        "steps": {
+          "details": "Details",
+          "pictures": "Pictures",
+          "profiles": "Profiles & files",
+          "send": "Send"
+        }
+      },
       "files": {
         "count": "{{count}} of {{total}} files",
         "include": "Publish {{name}}",

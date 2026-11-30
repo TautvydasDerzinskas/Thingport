@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { PublishCheck, PublishForm, PublishInput } from "../../api/publish";
 import type { PublishRules } from "../../providers/_lib/types.generated";
-import { jobStep, licensesFor, missingByStep, openingStep, stepsFor } from "./publishSteps";
+import {
+  jobStep,
+  licensesFor,
+  missingByStep,
+  openingStep,
+  sharedLicenses,
+  sharedSources,
+  siteInput,
+  stepsFor,
+} from "./publishSteps";
 
 const makerworld: PublishRules = {
   titleMax: 50,
@@ -154,5 +163,55 @@ describe("the publish wizard's steps", () => {
     expect(jobStep(job("reviewing", "reviewing"))).toEqual({ key: "reviewing" });
     expect(jobStep(job("running", "profile 2 of 3"))).toEqual({ key: "profile", values: { n: 2, total: 3 } });
     expect(jobStep(job("done", "draft"))).toEqual({ key: "done" });
+  });
+});
+
+describe("publishing to several sites at once", () => {
+  const shared = {
+    title: "Coin",
+    description: "A coin.",
+    tags: ["coin"],
+    license: "CC-BY-4.0",
+    source: "original" as const,
+    original_url: null,
+    pictures: Array.from({ length: 12 }, (_, i) => `pic${i}`),
+  };
+
+  it("puts the shared answers in each site's, with as many pictures as it takes, the cover first", () => {
+    const own = input({ category_id: "12", visibility: "private", pictures: [] });
+    const creality: PublishRules = { ...makerworld, maxPictures: 9 };
+    expect(siteInput(own, shared, creality)).toMatchObject({
+      title: "Coin",
+      category_id: "12",
+      visibility: "private",
+      pictures: shared.pictures.slice(0, 9),
+    });
+    expect(siteInput(own, shared, makerworld).pictures).toHaveLength(12);
+  });
+
+  it("offers the licences and origins every site takes", () => {
+    const mw = form({ options: { categories: [], licenses: ["CC-BY-4.0", "CC-BY-SA-4.0", "standard-digital"] } });
+    const pr = form({ options: { categories: [], licenses: ["CC-BY-4.0", "CC-BY-NC-4.0"] } });
+    expect(
+      sharedLicenses([
+        { form: mw, input: input() },
+        { form: pr, input: input() },
+      ]),
+    ).toEqual(["CC-BY-4.0"]);
+    expect(
+      sharedSources([
+        { form: mw, rules: makerworld },
+        { form: pr, rules: printables },
+      ]),
+    ).toEqual(["original", "remix"]);
+    // A model from another site goes only as what its licence allows on each, never as an original.
+    const imported = (licenses: Partial<Record<"remix" | "reupload", string[]>>) =>
+      form({ source_url: "https://example.com/m/1", source_licenses: licenses });
+    expect(
+      sharedSources([
+        { form: imported({ remix: ["CC-BY-4.0"], reupload: ["CC-BY-4.0"] }), rules: printables },
+        { form: imported({ remix: [], reupload: ["CC-BY-4.0"] }), rules: printables },
+      ]),
+    ).toEqual(["reupload"]);
   });
 });

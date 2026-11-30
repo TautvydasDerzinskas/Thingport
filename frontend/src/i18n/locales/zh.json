@@ -6145,6 +6145,23 @@
         "siteSaid": "{{site}} 回复：{{message}}"
       },
       "actionMany": "发布到…",
+      "multi": {
+        "action": "多个网站…",
+        "title": "发布到多个网站",
+        "sites": "要发布的网站",
+        "going": "它已在发往 {{site}} 的路上",
+        "noSites": "勾选要发布的网站。",
+        "noSharedLicense": "没有一个许可被所有勾选的网站提供。取消勾选一个，或单独发布到那里。",
+        "firstPictures": "{{site}} 只取前 {{count}} 张。",
+        "ready": "就绪",
+        "publishTo_other": "发布到 {{count}} 个网站",
+        "steps": {
+          "details": "信息",
+          "pictures": "图片",
+          "profiles": "配置和文件",
+          "send": "发送"
+        }
+      },
       "files": {
         "count": "{{count}} / {{total}} 个文件",
         "include": "发布 {{name}}",

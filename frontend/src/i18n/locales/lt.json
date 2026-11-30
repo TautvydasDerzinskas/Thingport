@@ -6755,6 +6755,26 @@
         "siteSaid": "{{site}} atsakė: {{message}}"
       },
       "actionMany": "Paskelbti…",
+      "multi": {
+        "action": "Keliose svetainėse…",
+        "title": "Paskelbti keliose svetainėse",
+        "sites": "Svetainės, kuriose paskelbti",
+        "going": "Jis jau siunčiamas į {{site}}",
+        "noSites": "Pažymėkite svetaines, kuriose paskelbti.",
+        "noSharedLicense": "Nė vienos licencijos nesiūlo visos pažymėtos svetainės. Nužymėkite vieną arba paskelbkite joje atskirai.",
+        "firstPictures": "{{site}} paima pirmąsias {{count}}.",
+        "ready": "Paruošta",
+        "publishTo_one": "Paskelbti {{count}} svetainėje",
+        "publishTo_few": "Paskelbti {{count}} svetainėse",
+        "publishTo_many": "Paskelbti {{count}} svetainėse",
+        "publishTo_other": "Paskelbti {{count}} svetainėse",
+        "steps": {
+          "details": "Duomenys",
+          "pictures": "Nuotraukos",
+          "profiles": "Profiliai ir failai",
+          "send": "Siuntimas"
+        }
+      },
       "files": {
         "count": "{{count}} iš {{total}} failų",
         "include": "Paskelbti {{name}}",
