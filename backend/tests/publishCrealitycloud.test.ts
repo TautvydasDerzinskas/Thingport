@@ -39,10 +39,12 @@ let refuseProfile = false;
 /** Whether its storage fails the next run's second 3MF once (a 503). */
 let failSecondThreeMf = false;
 /** A request whose answer is lost though the site did it: the model's making, or a further profile's adding. */
-let lose: "create" | "profile" | null = null;
+let lose: "create" | "profile" | "create-unsent" | "profile-unsent" | null = null;
 /** What it has made for the user, as its lists give them. */
 const made: { models: Record<string, unknown>[]; profiles: Record<string, unknown>[] } = { models: [], profiles: [] };
 const seconds = () => Math.floor(Date.now() / 1000);
+/** Whether a Stop comes as its storage is looked up. */
+let stopOnStorage = false;
 
 function mockSite() {
   global.fetch = vi.fn<typeof fetch>(async (input, init) => {
@@ -76,6 +78,11 @@ function mockSite() {
     const ok = (result: unknown) => json({ code: 0, msg: "ok", result });
     switch (path) {
       case "/v2/common/getOssInfo":
+        if (stopOnStorage) {
+          stopOnStorage = false;
+          const run = await prisma.publishJob.findFirstOrThrow({ where: { userId, status: "running" } });
+          await cancelPublishJob(userId, run.id);
+        }
         return ok({
           info: {
             endpoint,
@@ -95,8 +102,15 @@ function mockSite() {
           ],
         });
       case "/v3/model/modelGroupCreate": {
+        if (lose === "create-unsent") {
+          lose = null;
+          throw new Error("socket hang up");
+        }
         const groupName = (body.groupItem as { groupName?: string }).groupName;
         made.models.unshift({ id: "6b0d82bd534ac027508d20f2", groupName, createTime: seconds() });
+        // Its first profile, which the model's profiles list too.
+        const first = body.model3mf as { size?: number; secondName?: string };
+        made.profiles.push({ id: "first", size: first.size, secondName: first.secondName, createTime: seconds() });
         if (lose === "create") {
           lose = null;
           throw new Error("socket hang up");
@@ -109,6 +123,10 @@ function mockSite() {
         return ok({ list: made.profiles, count: made.profiles.length });
       case "/v3/model/upload3mf": {
         if (refuseProfile) return json({ code: 20008, msg: "Some model files failed to upload", result: null });
+        if (lose === "profile-unsent") {
+          lose = null;
+          throw new Error("socket hang up");
+        }
         const id = `p${calls.length}`;
         made.profiles.push({ id, size: body.size, secondName: body.secondName, createTime: seconds() });
         if (lose === "profile") {
@@ -240,6 +258,7 @@ describe("publishing a model to Creality Cloud", () => {
     refuseProfile = false;
     failSecondThreeMf = false;
     lose = null;
+    stopOnStorage = false;
     made.models = [];
     made.profiles = [];
     mockSite();
@@ -386,6 +405,31 @@ describe("publishing a model to Creality Cloud", () => {
     }
   });
 
+  it("never takes a model or profile that was there before for one whose request was lost unsent", async () => {
+    // A model of the same title the user made minutes ago; the run's own request never reaches the site.
+    const own = await model();
+    made.models = [{ id: "a".repeat(24), groupName: "Shopping cart coin", createTime: seconds() - 300 }];
+    lose = "create-unsent";
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    await kickPublishRunner();
+    expect(await finish(id)).toMatchObject({ status: "done", url: PAGE });
+    expect(sentTo("/v3/model/modelGroupCreate")).toHaveLength(2);
+
+    // Two profiles of the same file and title: the second's request never reaches the site, and the first, which
+    // matches it, isn't taken for it.
+    const twin = await model();
+    calls.length = 0;
+    made.models = [];
+    made.profiles = [];
+    lose = "profile-unsent";
+    const body = await answers(twin.id, { visibility: "private" });
+    body.profiles = body.profiles.map((p: Record<string, unknown>) => ({ ...p, title: "Coin" }));
+    const second = (await start(twin.id, body)).body.id;
+    await kickPublishRunner();
+    expect(await finish(second)).toMatchObject({ status: "done" });
+    expect(made.profiles.map((p) => p.id)).toEqual(["first", expect.stringMatching(/^p\d+$/)]);
+  });
+
   it("goes on with the profiles it hadn't sent when a try is cut short part way", async () => {
     const own = await model();
     failSecondThreeMf = true;
@@ -433,6 +477,15 @@ describe("publishing a model to Creality Cloud", () => {
     const job = await finish((await start(own.id, unpicked)).body.id);
     expect(job).toMatchObject({ status: "failed", error: { code: "needs-printer" } });
     expect(sentTo("/v3/model/modelGroupCreate")).toEqual([]);
+  });
+
+  it("asks for no upload keys once a Stop came as its storage was looked up", async () => {
+    const own = await model();
+    stopOnStorage = true;
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job.status).toBe("cancelled");
+    expect(sentTo("/account/v2/getAliyunInfo")).toEqual([]);
+    expect(puts).toEqual([]);
   });
 
   it("sends no file to storage that isn't Aliyun's", async () => {
