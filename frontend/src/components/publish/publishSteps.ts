@@ -1,5 +1,12 @@
 // What the publish wizard's steps still need, and where it opens: the logic of PublishDialog, kept apart to be tested.
-import type { PublishCheck, PublishForm, PublishInput, PublishJob, PublishSource } from "../../api/publish";
+import type {
+  PublishCheck,
+  PublishForm,
+  PublishInput,
+  PublishJob,
+  PublishPrinter,
+  PublishSource,
+} from "../../api/publish";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 
 export type PublishStep = "details" | "pictures" | "profiles" | "files" | "send";
@@ -21,6 +28,7 @@ export type Missing =
   | "summary"
   | "summaryLong"
   | "category"
+  | "source"
   | "license"
   | "originalUrl"
   | "remixNote"
@@ -41,6 +49,17 @@ export const DESCRIPTION_MAX = 100_000;
 /** The print profiles a run sends: a draft holds only the first. */
 export const sentProfiles = (input: PublishInput) =>
   input.visibility === "draft" ? input.profiles.slice(0, 1) : input.profiles;
+
+/** A check's request: what it found holds only for the printer it was asked about. */
+export const checkId = (plateId: string, printer: PublishPrinter | null) => JSON.stringify([plateId, printer]);
+
+/** The checks by plate, from those kept by request: each profile's for the printer it has now, none (still checking)
+ *  until that one's back. */
+export const checksByPlate = (
+  input: PublishInput,
+  byRequest: Record<string, PublishCheck>,
+): Record<string, PublishCheck | undefined> =>
+  Object.fromEntries(input.profiles.map((p) => [p.plate_id, byRequest[checkId(p.plate_id, p.printer)]]));
 
 /** A 3MF the site can't take at all, whatever the copy changes. */
 const UNPUBLISHABLE = new Set(["unreadable", "sliced", "not-a-project"]);
@@ -114,6 +133,7 @@ export function missingByStep(
     else if (sentSummary.length > rules.summaryMax) details.push("summaryLong");
   }
   if (!input.category_id) details.push("category");
+  if (!rules.sources.includes(input.source)) details.push("source");
   if (!input.license || !licensesFor(form, input).includes(input.license)) details.push("license");
   if (input.source !== "original" && !isWebLink(input.original_url)) details.push("originalUrl");
   if (rules.remixNote && input.source === "remix" && !input.remix_note.trim()) details.push("remixNote");

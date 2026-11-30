@@ -6692,6 +6692,7 @@
         "tagLong": "Sutrumpinkite ilgesnes nei 100 simbolių žymas",
         "descriptionLong": "Sutrumpinkite aprašymą iki 100 000 simbolių",
         "category": "Pasirinkite kategoriją",
+        "source": "Pasirinkite kilmę, kurią priima ši svetainė",
         "license": "Pasirinkite licenciją",
         "originalUrl": "Įrašykite originalo nuorodą",
         "pictures": "Pasirinkite nuotraukas",

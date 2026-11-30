@@ -69,6 +69,7 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
         <TextField
           size="small"
           fullWidth
+          required
           label={t("publish.details.title")}
           value={shared.title}
           onChange={(event) => onShared({ title: event.target.value })}
@@ -149,6 +150,7 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
         <TextField
           select
           size="small"
+          required
           label={t("publish.details.license")}
           value={allowed.includes(shared.license) ? shared.license : ""}
           onChange={(event) => onShared({ license: event.target.value })}
@@ -194,11 +196,14 @@ function SiteRow({ siteForm, onSite }: { siteForm: SiteForm; onSite: Props["onSi
         value={category}
         onChange={(_event, next) => change({ category_id: next?.id ?? null })}
         isOptionEqualToValue={(a, b) => a.id === b.id}
-        renderInput={(params) => <TextField {...params} label={t("publish.details.category", { site: name })} />}
+        renderInput={(params) => (
+          <TextField {...params} required label={t("publish.details.category", { site: name })} />
+        )}
       />
       {rules.summaryMax && (
         <TextField
           size="small"
+          required
           label={t("publish.details.summary")}
           value={input.summary}
           onChange={(event) => change({ summary: event.target.value })}
@@ -212,6 +217,7 @@ function SiteRow({ siteForm, onSite }: { siteForm: SiteForm; onSite: Props["onSi
           size="small"
           multiline
           minRows={2}
+          required
           label={t("publish.details.changes")}
           value={input.remix_note}
           onChange={(event) => change({ remix_note: event.target.value })}

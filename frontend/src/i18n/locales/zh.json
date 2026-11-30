@@ -6082,6 +6082,7 @@
         "tagLong": "请缩短超过 100 个字符的标签",
         "descriptionLong": "请将描述缩短至 100,000 个字符以内",
         "category": "请选择分类",
+        "source": "请选择此网站接受的来源",
         "license": "请选择许可证",
         "originalUrl": "请填写原作链接",
         "pictures": "请选择图片",

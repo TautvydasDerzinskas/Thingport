@@ -6315,6 +6315,7 @@
         "tagLong": "Shorten the tags past 100 characters",
         "descriptionLong": "Shorten the description to 100,000 characters",
         "category": "Pick a category",
+        "source": "Pick an origin this site takes",
         "license": "Pick a licence",
         "originalUrl": "Give the original's link",
         "pictures": "Pick the pictures",

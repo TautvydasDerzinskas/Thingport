@@ -36,10 +36,13 @@ import PicturesStep from "./PicturesStep";
 import ProfilesStep from "./ProfilesStep";
 import PublishProgress from "./PublishProgress";
 import {
+  checkId,
+  checksByPlate,
   isOpenJob,
   missingByStep,
   sentProfiles,
   sharedLicenses,
+  sharedSources,
   siteInput,
   type Missing,
   type PublishStep,
@@ -79,7 +82,8 @@ export default function MultiPublishDialog({
   const [forms, setForms] = useState<Partial<Record<ProviderId, PublishForm>>>({});
   const [inputs, setInputs] = useState<Partial<Record<ProviderId, PublishInput>>>({});
   const [shared, setShared] = useState<SharedAnswers | null>(null);
-  const [checks, setChecks] = useState<Partial<Record<ProviderId, Record<string, PublishCheck | undefined>>>>({});
+  // By site, then by checkId.
+  const [checks, setChecks] = useState<Partial<Record<ProviderId, Record<string, PublishCheck>>>>({});
   const [licenses, setLicenses] = useState<LicenseOption[]>([]);
   const [busy, setBusy] = useState<Set<ProviderId>>(new Set());
   const [failed, setFailed] = useState(false);
@@ -87,6 +91,8 @@ export default function MultiPublishDialog({
   const [jobs, setJobs] = useState<Partial<Record<ProviderId, PublishJob>>>({});
   const [refusals, setRefusals] = useState<Partial<Record<ProviderId, string>>>({});
   const [starting, setStarting] = useState(false);
+  // Counts the looks at the runs going, so the next is set after each, whatever it found; and those that failed.
+  const [polls, setPolls] = useState({ done: 0, failed: 0 });
 
   // The page's callbacks, read as they're needed: its own re-renders don't load anything again.
   const onUnauthorizedRef = useRef(onUnauthorized);
@@ -149,9 +155,20 @@ export default function MultiPublishDialog({
     [ticked, forms, inputs, shared],
   );
 
-  // The licence they share: where the one picked isn't offered by every site ticked, the first one that is.
+  // The origin and licence they share: where the one picked isn't taken by every site ticked, the first one that is;
+  // the licence again once the origin has changed, as what's offered depends on it.
   useEffect(() => {
     if (!shared || !siteForms.length) return;
+    const sources = sharedSources(siteForms);
+    if (!sources.includes(shared.source) && sources[0]) {
+      const source = sources[0];
+      const sourceUrl = siteForms[0].form.source_url ?? null;
+      setShared(
+        (prev) =>
+          prev && { ...prev, source, original_url: source === "original" ? null : (prev.original_url ?? sourceUrl) },
+      );
+      return;
+    }
     const allowed = sharedLicenses(siteForms);
     if (!allowed.includes(shared.license) && allowed[0]) setShared((prev) => prev && { ...prev, license: allowed[0] });
   }, [shared, siteForms]);
@@ -166,7 +183,10 @@ export default function MultiPublishDialog({
     for (const { site, plateId, printer } of toCheck) {
       publishApi
         .check(print.id, site, plateId, printer)
-        .then((result) => live && setChecks((prev) => ({ ...prev, [site]: { ...prev[site], [plateId]: result } })))
+        .then(
+          (result) =>
+            live && setChecks((prev) => ({ ...prev, [site]: { ...prev[site], [checkId(plateId, printer)]: result } })),
+        )
         .catch((err: unknown) => live && fail(err));
     }
     return () => {
@@ -176,7 +196,8 @@ export default function MultiPublishDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkKey, print.id, fail]);
 
-  const missingOf = (s: SiteForm) => missingByStep(s.form, s.input, s.rules, checks[s.site] ?? {});
+  const checksOf = (s: SiteForm) => checksByPlate(s.input, checks[s.site] ?? {});
+  const missingOf = (s: SiteForm) => missingByStep(s.form, s.input, s.rules, checksOf(s));
   const stepOf = (key: MultiStep): PublishStep[] => (key === "profiles" ? ["profiles", "files"] : [key]);
   const stepMissing = (key: MultiStep) => siteForms.some((s) => stepOf(key).some((k) => missingOf(s)[k].length));
   /** Why a site can't go yet: a problem with the site, else the first thing a step lacks. */
@@ -200,6 +221,8 @@ export default function MultiPublishDialog({
 
   const publish = async () => {
     setStarting(true);
+    // Each site tried again says anew whether it went.
+    setRefusals({});
     for (const s of ready) {
       try {
         // A draft holds only its first profile: only that one goes.
@@ -216,34 +239,46 @@ export default function MultiPublishDialog({
     setStarting(false);
   };
 
-  // Each run going looked at again until it ends, a run in review less often.
+  // Each run going looked at again until it ends, a run in review less often; after a look that failed, less often each
+  // time. A look that finds nothing new still sets the next.
   const jobsKey = JSON.stringify(Object.values(jobs).map((j) => j && [j.id, j.status, j.step]));
   useEffect(() => {
     const going = Object.entries(jobs).filter(([, job]) => isOpenJob(job)) as [ProviderId, PublishJob][];
     if (!going.length) return;
     let live = true;
     const every = going.every(([, job]) => job.status === "reviewing") ? 10_000 : 2_500;
-    const timer = setTimeout(() => {
-      for (const [site, job] of going) {
-        publishApi
-          .job(job.id)
-          .then((next) => {
-            if (!live) return;
-            setJobs((prev) => ({ ...prev, [site]: next }));
-            if (next.site_links) onLinksChangedRef.current(next.site_links);
-          })
-          .catch((err: unknown) => {
-            if (live && err instanceof UnauthorizedError) onUnauthorizedRef.current?.();
-          });
-      }
-    }, every);
+    const timer = setTimeout(
+      () => {
+        void Promise.all(
+          going.map(([site, job]) =>
+            publishApi.job(job.id).then(
+              (next) => {
+                if (!live) return true;
+                setJobs((prev) => ({ ...prev, [site]: next }));
+                if (next.site_links) onLinksChangedRef.current(next.site_links);
+                return true;
+              },
+              (err: unknown) => {
+                // Signed out: nothing more is looked at until the sign-in is back.
+                if (live && err instanceof UnauthorizedError) onUnauthorizedRef.current?.();
+                return err instanceof UnauthorizedError ? null : false;
+              },
+            ),
+          ),
+        ).then((answers) => {
+          if (!live || answers.includes(null)) return;
+          setPolls((prev) => ({ done: prev.done + 1, failed: answers.every(Boolean) ? 0 : prev.failed + 1 }));
+        });
+      },
+      Math.min(every * 2 ** polls.failed, 60_000),
+    );
     return () => {
       live = false;
       clearTimeout(timer);
     };
-    // jobsKey stands for the runs' state.
+    // jobsKey stands for the runs' state, polls.done for each look made.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobsKey]);
+  }, [jobsKey, polls.done]);
 
   const cancel = async (site: ProviderId) => {
     const job = jobs[site];
@@ -257,8 +292,10 @@ export default function MultiPublishDialog({
     }
   };
 
-  // Closed with runs going: they're followed on, so their pages still join the model's links.
+  // Closed with runs going: they're followed on, so their pages still join the model's links. Not while runs are being
+  // started: one that starts after would be followed by no one.
   const close = () => {
+    if (starting) return;
     const going = (Object.entries(jobs) as [ProviderId, PublishJob][]).filter(([, job]) => isOpenJob(job));
     if (going.length) onHandOver(going.map(([site]) => site));
     onClose();
@@ -266,6 +303,12 @@ export default function MultiPublishDialog({
 
   const loaded = Boolean(shared && siteForms.length === ticked.length);
   const sent = Object.keys(jobs).length > 0;
+  const refused = (Object.entries(refusals) as [ProviderId, string][]).map(([site, code]) => (
+    <Alert key={site} severity="error">
+      {MANIFESTS[site].name}:{" "}
+      {t([`models:publish.refused.${code}`, "models:publish.refused.failed"], { site: MANIFESTS[site].name })}
+    </Alert>
+  ));
   const index = STEPS.indexOf(step);
   const firstPicture = siteForms[0];
   const pictureRules = firstPicture && {
@@ -301,17 +344,13 @@ export default function MultiPublishDialog({
                 <PublishProgress job={job} site={MANIFESTS[site].name} onCancel={() => void cancel(site)} />
               </Box>
             ))}
-            {(Object.entries(refusals) as [ProviderId, string][]).map(([site, code]) => (
-              <Alert key={site} severity="error">
-                {MANIFESTS[site].name}:{" "}
-                {t([`models:publish.refused.${code}`, "models:publish.refused.failed"], { site: MANIFESTS[site].name })}
-              </Alert>
-            ))}
+            {refused}
           </Stack>
         </DialogContent>
       ) : (
         <>
-          <Box sx={{ px: 3, pb: 1 }}>
+          {/* Above the stepper: its buttons reach up over the row, and would take a click on a site. */}
+          <Box sx={{ px: 3, pb: 1, position: "relative", zIndex: 1 }}>
             <Stack
               component="fieldset"
               direction="row"
@@ -403,7 +442,7 @@ export default function MultiPublishDialog({
                         form={s.form}
                         input={s.input}
                         rules={s.rules}
-                        checks={checks[s.site] ?? {}}
+                        checks={checksOf(s)}
                         print={print}
                         onChange={(changes) => changeSite(s.site, changes)}
                       />
@@ -443,6 +482,12 @@ export default function MultiPublishDialog({
                     </Stack>
                   );
                 })}
+                {/* No site went: why, beside the rows to change and send again. */}
+                {refused.length > 0 && (
+                  <Stack spacing={1} sx={{ pt: 1.5 }}>
+                    {refused}
+                  </Stack>
+                )}
               </Stack>
             )}
           </DialogContent>
@@ -454,7 +499,9 @@ export default function MultiPublishDialog({
           <Button onClick={() => setStep(STEPS[index - 1])}>{t("models:publish.back")}</Button>
         )}
         <Box sx={{ flex: 1 }} />
-        <Button onClick={close}>{sent ? t("common:close") : t("common:cancel")}</Button>
+        <Button onClick={close} disabled={starting}>
+          {sent ? t("common:close") : t("common:cancel")}
+        </Button>
         {!sent && !failed && step !== "send" && (
           <Button variant="contained" onClick={() => setStep(STEPS[index + 1])}>
             {t("models:publish.next")}

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { PublishCheck, PublishForm, PublishInput } from "../../api/publish";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import {
+  checkId,
+  checksByPlate,
   jobStep,
   licensesFor,
   missingByStep,
@@ -112,6 +114,25 @@ describe("the publish wizard's steps", () => {
     expect(openingStep(stepsFor(printables), missingByStep(form(), done, printables, {}))).toBe("send");
   });
 
+  it("holds back an origin the site doesn't take", () => {
+    const reupload = input({ source: "reupload", original_url: "https://example.com/m/1" });
+    expect(missingByStep(form(), reupload, makerworld, { p1: ready }).details).toEqual(["source"]);
+    expect(missingByStep(form(), reupload, printables, {}).details).not.toContain("source");
+  });
+
+  it("uses a profile's check only for the printer it was made for", () => {
+    const k1c = { id: "creality-k1c", nozzle: "0.4" };
+    const asked = input({ profiles: [{ plate_id: "p1", title: "Euro", pictures: [], printer: null }] });
+    const needsOne = { printer: null, needs_printer: true, issues: [] };
+    const kept = { [checkId("p1", null)]: needsOne };
+    expect(checksByPlate(asked, kept)).toEqual({ p1: needsOne });
+    // Its printer picked: the check made before says nothing of it, so the profile waits for its own.
+    const picked = input({ profiles: [{ plate_id: "p1", title: "Euro", pictures: [], printer: k1c }] });
+    expect(checksByPlate(picked, kept)).toEqual({ p1: undefined });
+    expect(missingByStep(form(), picked, makerworld, checksByPlate(picked, kept)).profiles).toEqual(["checking"]);
+    expect(checksByPlate(picked, { ...kept, [checkId("p1", k1c)]: ready })).toEqual({ p1: ready });
+  });
+
   it("holds a model from another site to the licences its source allows as each source", () => {
     const imported = form({ source_licenses: { reupload: ["CC-BY-4.0"], remix: ["CC-BY-4.0", "CC-BY-SA-4.0"] } });
     expect(licensesFor(imported, input({ source: "reupload" }))).toEqual(["CC-BY-4.0"]);
@@ -119,7 +140,7 @@ describe("the publish wizard's steps", () => {
       missingByStep(
         imported,
         input({ source: "reupload", license: "CC-BY-SA-4.0", original_url: "https://x.y/1" }),
-        makerworld,
+        { ...makerworld, sources: ["original", "remix", "reupload"] },
         { p1: ready },
       ).details,
     ).toEqual(["license"]);

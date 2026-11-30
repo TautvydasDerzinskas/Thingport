@@ -6318,6 +6318,7 @@
         "tagLong": "Kürze die Tags über 100 Zeichen",
         "descriptionLong": "Kürze die Beschreibung auf 100.000 Zeichen",
         "category": "Wähle eine Kategorie",
+        "source": "Wähle eine Herkunft, die diese Seite annimmt",
         "license": "Wähle eine Lizenz",
         "originalUrl": "Gib den Link zum Original an",
         "pictures": "Wähle die Bilder",

@@ -6565,6 +6565,7 @@
         "tagLong": "Raccourcissez les étiquettes de plus de 100 caractères",
         "descriptionLong": "Raccourcissez la description à 100 000 caractères",
         "category": "Choisissez une catégorie",
+        "source": "Choisissez une origine que ce site accepte",
         "license": "Choisissez une licence",
         "originalUrl": "Donnez le lien de l'original",
         "pictures": "Choisissez les images",
