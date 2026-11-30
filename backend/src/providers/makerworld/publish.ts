@@ -167,6 +167,9 @@ const toCompat = (c: unknown): Compat | null =>
 /** What the site says a printer's profiles also print on. */
 type Compatibility = { compatibility: Compat | null; otherCompatibility: Compat[] };
 
+/** A 3MF that isn't a project the site can slice: sliced already, unreadable, or with no print settings. */
+const UNPUBLISHABLE = new Set(["unreadable", "sliced", "not-a-project"]);
+
 /** A print profile as it goes up: its 3MF and plate pictures on the site, and the printer the copy is for; then what
  *  that printer's profiles also print on, looked up once the files are up and kept apart, so a failed look-up doesn't
  *  send them again. */
@@ -203,6 +206,10 @@ async function profileFiles(
   const src = path.join(STORAGE, plate.storagePath);
   const copy = path.join(dir, `${plate.id}.3mf`);
   const fixed = await fixThreeMf(src, copy, makerworldThreeMfRules, { printer });
+  // One the site can't take whatever the copy changes, as the wizard holds back too: nothing of it goes.
+  if (fixed.issues.some((issue) => UNPUBLISHABLE.has(issue.problem))) {
+    throw new PublishFailure("not-publishable");
+  }
   if (fixed.needsPrinter) throw new PublishFailure("needs-printer", plate.filename);
   const file = fixed.written ? copy : src;
   const zip = await JSZip.loadAsync(await fs.readFile(file));

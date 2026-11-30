@@ -6372,6 +6372,7 @@
         "rejected": "{{site}}'s check turned it down.",
         "model-gone": "The model is gone.",
         "profile-gone": "A print profile's file is gone.",
+        "not-publishable": "A print profile's file can't go to {{site}}: it's sliced, unreadable or has no print settings.",
         "license-not-offered": "{{site}} doesn't offer that licence.",
         "link-failed": "It's on {{site}}, but its page couldn't be added to the model's links.",
         "siteSaid": "{{site}} said: {{message}}"

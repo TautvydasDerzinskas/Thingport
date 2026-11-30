@@ -6609,6 +6609,7 @@
         "rejected": "La comprobación de {{site}} lo rechazó.",
         "model-gone": "El modelo ya no existe.",
         "profile-gone": "El archivo de un perfil de impresión ya no existe.",
+        "not-publishable": "El archivo de un perfil de impresión no puede ir a {{site}}: está laminado, no se puede leer o no tiene ajustes de impresión.",
         "license-not-offered": "{{site}} no ofrece esa licencia.",
         "link-failed": "Está en {{site}}, pero su página no se pudo añadir a los enlaces del modelo.",
         "siteSaid": "{{site}} respondió: {{message}}"

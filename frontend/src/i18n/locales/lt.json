@@ -6749,6 +6749,7 @@
         "rejected": "{{site}} patikra tai atmetė.",
         "model-gone": "Modelio nebėra.",
         "profile-gone": "Spausdinimo profilio failo nebėra.",
+        "not-publishable": "Spausdinimo profilio failo negalima siųsti į {{site}}: jis supjaustytas, neperskaitomas arba neturi spausdinimo nustatymų.",
         "license-not-offered": "{{site}} nesiūlo šios licencijos.",
         "link-failed": "Jis yra {{site}}, bet jo puslapio nepavyko pridėti prie modelio nuorodų.",
         "siteSaid": "{{site}} atsakė: {{message}}"

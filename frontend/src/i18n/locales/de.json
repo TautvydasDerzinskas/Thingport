@@ -6375,6 +6375,7 @@
         "rejected": "Die Prüfung von {{site}} hat es abgelehnt.",
         "model-gone": "Das Modell gibt es nicht mehr.",
         "profile-gone": "Die Datei eines Druckprofils gibt es nicht mehr.",
+        "not-publishable": "Die Datei eines Druckprofils kann nicht zu {{site}}: Sie ist gesliced, nicht lesbar oder hat keine Druckeinstellungen.",
         "license-not-offered": "{{site}} bietet diese Lizenz nicht an.",
         "link-failed": "Es ist auf {{site}}, aber seine Seite konnte nicht zu den Links des Modells hinzugefügt werden.",
         "siteSaid": "{{site}} meldet: {{message}}"

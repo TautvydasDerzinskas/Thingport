@@ -604,6 +604,8 @@ async function runJob(job: PublishJob): Promise<void> {
       ...(linkError ? { error: linkError as unknown as Prisma.InputJsonValue } : {}),
     });
     if (count) await finished(job, input, outcome.url, outcome.draft);
+    // A cancel that came first keeps its status, with where the run left the model there: a draft's page among it.
+    else await keep({ resultUrl: outcome.url });
   } catch (err) {
     if (halted()) {
       await stop();
