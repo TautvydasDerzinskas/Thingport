@@ -1,15 +1,22 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import IconButton from "@mui/material/IconButton";
+import ListItemIcon from "@mui/material/ListItemIcon";
+import ListItemText from "@mui/material/ListItemText";
+import Menu from "@mui/material/Menu";
+import MenuItem from "@mui/material/MenuItem";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
+import RemoveCircleOutlineIcon from "@mui/icons-material/RemoveCircleOutline";
 import StarIcon from "@mui/icons-material/Star";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
 import type { PublishForm, PublishInput } from "../../api/publish";
 import { printsApi } from "../../api/prints";
 import type { PublishRules } from "../../providers/_lib/types.generated";
+import { menuPosition, reopenContextMenuBelow } from "../Layout/ConfigurationDialog/AppTiles";
 
 type Props = {
   form: PublishForm;
@@ -19,7 +26,7 @@ type Props = {
 };
 
 /** The model's pictures to send, in order, the first its cover: a click picks one or drops it, the star makes it the
- *  cover. */
+ *  cover; right-click has both. */
 export default function PicturesStep({ form, input, rules, onChange }: Props) {
   const { t } = useTranslation("models");
   const picked = input.pictures;
@@ -31,6 +38,11 @@ export default function PicturesStep({ form, input, rules, onChange }: Props) {
     // Its star goes with it being the cover: the picture itself keeps the focus.
     tiles.current.get(id)?.focus();
   };
+  // A picture's right-click menu: which one, and where.
+  const [menu, setMenu] = useState<{ id: string; at: { top: number; left: number } } | null>(null);
+  const closeMenu = () => setMenu(null);
+  const menuAt = menu ? picked.indexOf(menu.id) : -1;
+  const menuPicture = menu ? form.pictures.find((p) => p.id === menu.id) : undefined;
   const tooFew = picked.length < rules.minPictures;
   const tooMany = picked.length > rules.maxPictures;
 
@@ -53,6 +65,11 @@ export default function PicturesStep({ form, input, rules, onChange }: Props) {
                 aria-pressed={at >= 0}
                 aria-label={at >= 0 ? t("publish.pictures.picked", { label, n: at + 1 }) : label}
                 onClick={() => toggle(id)}
+                onContextMenu={(event) => {
+                  // Focus goes back to the picture as its menu closes.
+                  event.currentTarget.focus();
+                  setMenu({ id, at: menuPosition(event) });
+                }}
                 sx={{
                   display: "block",
                   width: "100%",
@@ -88,6 +105,8 @@ export default function PicturesStep({ form, input, rules, onChange }: Props) {
                     position: "absolute",
                     top: 4,
                     left: 4,
+                    // A click on it is the picture's.
+                    pointerEvents: "none",
                     px: 0.75,
                     borderRadius: 999,
                     fontSize: 11,
@@ -121,13 +140,52 @@ export default function PicturesStep({ form, input, rules, onChange }: Props) {
                 <StarIcon
                   aria-hidden
                   fontSize="small"
-                  sx={{ position: "absolute", top: 6, right: 6, color: "warning.main" }}
+                  sx={{ position: "absolute", top: 6, right: 6, color: "warning.main", pointerEvents: "none" }}
                 />
               )}
             </Box>
           );
         })}
       </Box>
+      <Menu
+        open={Boolean(menu)}
+        onClose={closeMenu}
+        onContextMenu={(event) => reopenContextMenuBelow(event, closeMenu)}
+        anchorReference="anchorPosition"
+        anchorPosition={menu?.at}
+        slotProps={{
+          list: {
+            "aria-label": menuPicture?.generated ? t("publish.pictures.render") : t("publish.pictures.photo"),
+          },
+        }}
+      >
+        {menu && menuAt !== 0 && (
+          <MenuItem
+            onClick={() => {
+              closeMenu();
+              makeCover(menu.id);
+            }}
+          >
+            <ListItemIcon>
+              <StarBorderIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>{t("publish.pictures.makeCover")}</ListItemText>
+          </MenuItem>
+        )}
+        {menu && (
+          <MenuItem
+            onClick={() => {
+              closeMenu();
+              toggle(menu.id);
+            }}
+          >
+            <ListItemIcon>
+              {menuAt >= 0 ? <RemoveCircleOutlineIcon fontSize="small" /> : <AddCircleOutlineIcon fontSize="small" />}
+            </ListItemIcon>
+            <ListItemText>{t(menuAt >= 0 ? "publish.pictures.leaveOut" : "publish.pictures.pick")}</ListItemText>
+          </MenuItem>
+        )}
+      </Menu>
     </>
   );
 }

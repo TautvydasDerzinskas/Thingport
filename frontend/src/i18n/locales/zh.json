@@ -6024,7 +6024,9 @@
         "photo": "图片",
         "picked": "{{label}}，第 {{n}} 张",
         "cover": "封面",
-        "makeCover": "设为封面"
+        "makeCover": "设为封面",
+        "pick": "选用",
+        "leaveOut": "不选"
       },
       "profiles": {
         "draftFirstOnly": "草稿只包含第一个打印配置：发布后才会发送其余的。",

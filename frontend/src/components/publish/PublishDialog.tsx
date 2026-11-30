@@ -152,9 +152,18 @@ export default function PublishDialog({
   const [pollFailures, setPollFailures] = useState(0);
   // Set while a Stop is on its way: a look that answers meanwhile read the run before it.
   const stopping = useRef(false);
+  // A run shown anew (as Stop left it, once that answers) is read after: a look from here on is the run's own.
   useEffect(() => {
-    // The run as Stop left it is shown now, so a look from here on reads it after.
     stopping.current = false;
+  }, [job]);
+  // Read as a look answers, so the page's own updates don't put the next look off.
+  const onLinksChangedRef = useRef(onLinksChanged);
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  useEffect(() => {
+    onLinksChangedRef.current = onLinksChanged;
+    onUnauthorizedRef.current = onUnauthorized;
+  }, [onLinksChanged, onUnauthorized]);
+  useEffect(() => {
     if (!isOpenJob(job)) return;
     let live = true;
     const every = job!.status === "reviewing" ? 10_000 : 2_500;
@@ -166,11 +175,11 @@ export default function PublishDialog({
             if (!live || stopping.current) return;
             setPollFailures(0);
             setJob(next);
-            if (next.status === "done" && next.site_links) onLinksChanged(next.site_links);
+            if (next.status === "done" && next.site_links) onLinksChangedRef.current(next.site_links);
           })
           .catch((err: unknown) => {
             if (!live) return;
-            if (err instanceof UnauthorizedError) onUnauthorized?.();
+            if (err instanceof UnauthorizedError) onUnauthorizedRef.current?.();
             else setPollFailures((n) => n + 1);
           });
       },
@@ -180,9 +189,10 @@ export default function PublishDialog({
       live = false;
       clearTimeout(timer);
     };
-  }, [job, pollFailures, onUnauthorized, onLinksChanged]);
+  }, [job, pollFailures]);
 
-  const running = isOpenJob(job);
+  // From the start's request on: a dialog closed while it's on its way is kept for the run it starts.
+  const running = starting || isOpenJob(job);
   useEffect(() => onRunning?.(running), [running, onRunning]);
 
   const publish = async () => {

@@ -6255,7 +6255,9 @@
         "photo": "Picture",
         "picked": "{{label}}, picked {{n}}",
         "cover": "Cover",
-        "makeCover": "Make it the cover"
+        "makeCover": "Make it the cover",
+        "pick": "Pick it",
+        "leaveOut": "Leave it out"
       },
       "profiles": {
         "draftFirstOnly": "A draft holds only the first print profile: publish to send the rest.",

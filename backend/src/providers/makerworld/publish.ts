@@ -119,8 +119,13 @@ function uploadTarget(raw: unknown): URL {
 type Uploaded = { name: string; size: number; url: string };
 
 /** Uploads the files as the site's form does: it hands out an address for each, which the bytes are put to, and the
- *  file is then known by its address on its CDN. */
-async function upload(token: string, files: { file: string; name: string }[]): Promise<Uploaded[]> {
+ *  file is then known by its address on its CDN. `checkpoint` (the run's save) comes before each file, so a run
+ *  cancelled part way sends no more. */
+async function upload(
+  token: string,
+  files: { file: string; name: string }[],
+  checkpoint: () => Promise<void>,
+): Promise<Uploaded[]> {
   if (!files.length) return [];
   const day = new Date().toISOString().slice(0, 10);
   const answer = await cloud(token, "POST", "/design-user-service/my/upload", {
@@ -134,6 +139,7 @@ async function upload(token: string, files: { file: string; name: string }[]): P
   const out: Uploaded[] = [];
   for (const [i, f] of files.entries()) {
     const target = uploadTarget(urls[i]);
+    await checkpoint();
     const bytes = await fs.readFile(f.file);
     // Connected only to an address it resolved and checked: a name that resolves onto the instance's network is refused.
     const put = await fetchPublic(target.href, {
@@ -158,15 +164,32 @@ const toCompat = (c: unknown): Compat | null =>
       }
     : null;
 
-/** A print profile as it goes up: its 3MF and plate pictures on the site, and the printer the copy is for. */
+/** What the site says a printer's profiles also print on. */
+type Compatibility = { compatibility: Compat | null; otherCompatibility: Compat[] };
+
+/** A print profile as it goes up: its 3MF and plate pictures on the site, and the printer the copy is for; then what
+ *  that printer's profiles also print on, looked up once the files are up and kept apart, so a failed look-up doesn't
+ *  send them again. */
 type ProfileFiles = {
   model3Mf: Uploaded;
   details: string[];
   printer: { model: string; variant: number; settingsId: string };
-  compatibility: Compat | null;
-  otherCompatibility: Compat[];
   projectSettings: { layerHeight: string; wallLoops: string; sparseInfillDensity: string };
-};
+} & Partial<Compatibility>;
+
+async function compatibilityOf(token: string, settingsId: string): Promise<Compatibility> {
+  const compat = await cloud(
+    token,
+    "GET",
+    `/iot-service/api/slicer/device/compatibility?dev_setting_name=${encodeURIComponent(settingsId)}`,
+  );
+  return {
+    compatibility: toCompat(compat.compatibility),
+    otherCompatibility: (Array.isArray(compat.other_compatibility) ? compat.other_compatibility : [])
+      .map(toCompat)
+      .filter((c): c is Compat => c !== null),
+  };
+}
 
 /** The profile's 3MF as MakerWorld takes it (the 3MF check's copy, where one was needed), with what the site reads
  *  off it: its printer, three of its settings and its plates' pictures, which the site wants with each profile. */
@@ -175,6 +198,7 @@ async function profileFiles(
   dir: string,
   plate: { id: string; filename: string; storagePath: string },
   printer: PublishInput["profiles"][number]["printer"],
+  checkpoint: () => Promise<void>,
 ): Promise<ProfileFiles> {
   const src = path.join(STORAGE, plate.storagePath);
   const copy = path.join(dir, `${plate.id}.3mf`);
@@ -191,8 +215,9 @@ async function profileFiles(
   }
   const setting = (key: string) => text(firstValue(settings[key]));
   const settingsId = setting("printer_settings_id");
+  // Its nozzle, which a file without one would send as 0 ("" read as a number).
   const variant = Number(setting("printer_variant"));
-  if (!settingsId || !Number.isFinite(variant)) throw new PublishFailure("needs-printer", plate.filename);
+  if (!settingsId || !(variant > 0)) throw new PublishFailure("needs-printer", plate.filename);
 
   const pictures = Object.keys(zip.files)
     .map((name) => ({ name, n: Number(/^Metadata\/plate_(\d+)\.png$/.exec(name)?.[1]) }))
@@ -205,21 +230,11 @@ async function profileFiles(
     pictureFiles.push({ file: out, name: `plate_${picture.n}.png` });
   }
   const name = /\.3mf$/i.test(plate.filename) ? plate.filename : `${plate.filename}.3mf`;
-  const [model3Mf, ...details] = await upload(token, [{ file, name }, ...pictureFiles]);
-
-  const compat = await cloud(
-    token,
-    "GET",
-    `/iot-service/api/slicer/device/compatibility?dev_setting_name=${encodeURIComponent(settingsId)}`,
-  );
+  const [model3Mf, ...details] = await upload(token, [{ file, name }, ...pictureFiles], checkpoint);
   return {
     model3Mf,
     details: details.map((d) => d.url),
     printer: { model: setting("printer_model"), variant, settingsId },
-    compatibility: toCompat(compat.compatibility),
-    otherCompatibility: (Array.isArray(compat.other_compatibility) ? compat.other_compatibility : [])
-      .map(toCompat)
-      .filter((c): c is Compat => c !== null),
     projectSettings: {
       layerHeight: setting("layer_height"),
       wallLoops: setting("wall_loops"),
@@ -351,17 +366,24 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
         file: previewImagePath(id, print.assetsPath),
         name: `picture-${i + 1}.jpg`,
       }));
-      const sent = await upload(token, files);
+      const sent = await upload(token, files, () => run.save({ step: "uploading" }));
       state.pictures = Object.fromEntries(ids.map((id, i) => [id, sent[i].url]));
       await run.save({ state });
     }
     state.profiles ??= {};
     for (const profile of sending) {
-      if (state.profiles[profile.plateId]) continue;
-      const plate = print.plates.find((p) => p.id === profile.plateId);
-      if (!plate) throw new PublishFailure("profile-gone");
-      state.profiles[profile.plateId] = await profileFiles(token, dir, plate, profile.printer);
-      await run.save({ state });
+      let files = state.profiles[profile.plateId];
+      if (!files) {
+        const plate = print.plates.find((p) => p.id === profile.plateId);
+        if (!plate) throw new PublishFailure("profile-gone");
+        files = await profileFiles(token, dir, plate, profile.printer, () => run.save({ step: "uploading" }));
+        state.profiles[profile.plateId] = files;
+        await run.save({ state });
+      }
+      if (!files.otherCompatibility) {
+        Object.assign(files, await compatibilityOf(token, files.printer.settingsId));
+        await run.save({ state });
+      }
     }
   } finally {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
@@ -379,8 +401,8 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       details: files.details,
       model3Mf: files.model3Mf,
       printer: files.printer,
-      compatibility: files.compatibility,
-      otherCompatibility: files.otherCompatibility,
+      compatibility: files.compatibility ?? null,
+      otherCompatibility: files.otherCompatibility ?? [],
       projectSettings: files.projectSettings,
     };
   };
@@ -418,6 +440,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   };
 
   if (!state.draftId) {
+    await run.save({ step: "draft" });
     const created = await cloud(token, "POST", "/design-service/my/draft", {
       ...design,
       mode: "uploadFile",
@@ -426,7 +449,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     const draftId = Number(created.id);
     if (!draftId) throw new PublishFailure("site-refused", siteMessage(created) ?? "MakerWorld made no draft");
     state.draftId = draftId;
-    await run.save({ state, step: "draft" });
+    await run.save({ state });
   }
   const draftUrl = `${manifest.site}/en/my/models/drafts/${state.draftId}/edit`;
   if (input.visibility === "draft") return { url: draftUrl, externalId: null, draft: true };
@@ -450,8 +473,11 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     // Its page is there from now on, whatever comes of the profiles after the first.
     await run.published(makerworldModelUrl(String(designId)));
     const read = await cloud(token, "GET", `/design-service/design/${designId}`);
+    const modelId = text(read.modelId);
+    // The further profiles are sent against it: an answer without one (cut short) is looked up again.
+    if (rest.length && !modelId) throw new PublishFailure("site-unreachable", null, true);
     state.designId = designId;
-    state.modelId = text(read.modelId);
+    state.modelId = modelId;
     await run.save({ state, status: "running" });
   }
 

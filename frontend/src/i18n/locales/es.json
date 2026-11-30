@@ -6490,7 +6490,9 @@
         "photo": "Imagen",
         "picked": "{{label}}, elegida {{n}}",
         "cover": "Portada",
-        "makeCover": "Usar como portada"
+        "makeCover": "Usar como portada",
+        "pick": "Elegir",
+        "leaveOut": "Dejar fuera"
       },
       "profiles": {
         "draftFirstOnly": "Un borrador solo lleva el primer perfil de impresión: publica para enviar el resto.",
