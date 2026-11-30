@@ -470,6 +470,37 @@ describe("publishing a model to Creality Cloud", () => {
     });
   });
 
+  it("shows a copy converted from a PrusaSlicer project by its one picture, as plate 1's", async () => {
+    const own = await model();
+    // Creality Print's own project for the K1C with the one picture a converted PrusaSlicer project carries.
+    const dir = await fs.mkdtemp(join(os.tmpdir(), "cc-thumb-"));
+    const thumbnail = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#654321" } })
+      .png()
+      .toBuffer();
+    try {
+      await fs.writeFile(join(dir, "bambu.3mf"), await profile3mf());
+      await fixThreeMf(join(dir, "bambu.3mf"), join(dir, "own.3mf"), crealitycloudThreeMfRules, { printer: K1C });
+      const zip = await JSZip.loadAsync(await fs.readFile(join(dir, "own.3mf")));
+      for (const name of Object.keys(zip.files).filter((f) => /^Metadata\/plate_\d+\.png$/.test(f))) zip.remove(name);
+      zip.file("Metadata/thumbnail.png", thumbnail);
+      const bytes = await zip.generateAsync({ type: "nodebuffer" });
+      for (const plate of await prisma.plate.findMany({ where: { printId: own.id } })) {
+        await fs.writeFile(join(STORAGE, plate.storagePath), bytes);
+      }
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job).toMatchObject({ status: "done" });
+    const sent = puts.find((p) => Buffer.from(p.bytes).equals(thumbnail));
+    expect(sent?.key).toMatch(/^model\/[0-9a-f]{32}\.png$/);
+    const { model3mf } = sentTo("/v3/model/modelGroupCreate")[0].body;
+    expect(model3mf.plateList).toEqual([
+      expect.objectContaining({ name: "plate_1", index: 1, thumbnail: expect.stringContaining(sent!.key) }),
+    ]);
+    expect(model3mf.thumbnail).toBe(model3mf.plateList[0].thumbnail);
+  });
+
   it("waits for a printer to be picked for a 3MF made for none of Creality's", async () => {
     const own = await model();
     const unpicked = await answers(own.id, { visibility: "private" });

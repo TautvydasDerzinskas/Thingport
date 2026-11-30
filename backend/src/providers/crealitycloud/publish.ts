@@ -231,10 +231,13 @@ async function profileOf(
   if (!model) throw new PublishFailure("needs-printer", plate.filename);
   const name = printers.get(model.toLowerCase()) ?? model;
 
-  const plates = Object.keys(zip.files)
+  let plates = Object.keys(zip.files)
     .map((file) => ({ file, n: Number(/^Metadata\/plate_(\d+)\.png$/i.exec(file)?.[1]) }))
     .filter((entry) => Number.isInteger(entry.n))
     .toSorted((a, b) => a.n - b.n);
+  // A copy converted from a PrusaSlicer project, whose one plate has one picture under the project's own name.
+  const thumbnail = plates.length ? null : entryNamed(zip, "Metadata/thumbnail.png");
+  if (thumbnail) plates = [{ file: thumbnail.name, n: 1 }];
   const plateList: Profile["plateList"] = [];
   for (const { file, n } of plates) {
     const cover = await putPicture(store, await zip.file(file)!.async("nodebuffer"), checkpoint);
