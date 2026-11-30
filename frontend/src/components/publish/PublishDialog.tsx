@@ -104,6 +104,12 @@ export default function PublishDialog({
   const seenJobs = useRef(new Set<string>());
   // Opened closed: kept for a run another dialog handed over (publishing to several sites).
   const keptAtOpen = useRef(!open);
+  // How many times its runs and form were read again after a failure.
+  const [reloads, setReloads] = useState(0);
+  const reload = useCallback(() => {
+    setFailed(false);
+    setReloads((n) => n + 1);
+  }, []);
   useEffect(() => {
     let live = true;
     publishApi
@@ -134,7 +140,20 @@ export default function PublishDialog({
     return () => {
       live = false;
     };
-  }, [print.id, provider, fail]);
+  }, [print.id, provider, fail, reloads]);
+
+  // A read that failed is tried again: while it's kept closed, after a while, less often each time, so a run handed to
+  // it is still followed (it's let go only once its runs are read); once it's opened again, at once.
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open && !wasOpen.current && failed) reload();
+    wasOpen.current = open;
+  }, [open, failed, reload]);
+  useEffect(() => {
+    if (!failed || open) return;
+    const timer = setTimeout(reload, Math.min(5_000 * 2 ** reloads, 60_000));
+    return () => clearTimeout(timer);
+  }, [failed, open, reloads, reload]);
 
   // Each profile it sends is checked as the site would, again when its printer changes: a draft's first only. Only
   // print profiles are checked: a site that takes files reads them itself. Not while a run goes on: the wizard isn't
@@ -294,7 +313,16 @@ export default function PublishDialog({
         <PublishProgress job={job} site={site} onCancel={cancelJob} />
       ) : failed ? (
         <DialogContent>
-          <Alert severity="error">{t("models:publish.loadFailed")}</Alert>
+          <Alert
+            severity="error"
+            action={
+              <Button color="inherit" size="small" onClick={reload}>
+                {t("common:retry")}
+              </Button>
+            }
+          >
+            {t("models:publish.loadFailed")}
+          </Alert>
         </DialogContent>
       ) : !loaded || !form || !input || !rules ? (
         <DialogContent>
