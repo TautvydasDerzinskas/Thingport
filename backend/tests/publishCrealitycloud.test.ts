@@ -3,6 +3,7 @@ import request from "supertest";
 import JSZip from "jszip";
 import sharp from "sharp";
 import { createApp } from "../src/app";
+import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -35,6 +36,8 @@ let reviews: number[] = [];
 let endpoint = "oss-accelerate.aliyuncs.com";
 /** Whether it turns down a further print profile. */
 let refuseProfile = false;
+/** Whether its storage fails the next run's second 3MF once (a 503). */
+let failSecondThreeMf = false;
 
 function mockSite() {
   global.fetch = vi.fn<typeof fetch>(async (input, init) => {
@@ -43,6 +46,14 @@ function mockSite() {
       new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
     if (url.hostname.endsWith(".aliyuncs.com")) {
       const headers = new Headers(init?.headers);
+      if (
+        failSecondThreeMf &&
+        url.pathname.startsWith("/3mf/") &&
+        puts.filter((p) => p.key.startsWith("3mf/")).length === 1
+      ) {
+        failSecondThreeMf = false;
+        return new Response("busy", { status: 503 });
+      }
       puts.push({
         host: url.hostname,
         key: url.pathname.slice(1),
@@ -205,6 +216,7 @@ describe("publishing a model to Creality Cloud", () => {
     reviews = [];
     endpoint = "oss-accelerate.aliyuncs.com";
     refuseProfile = false;
+    failSecondThreeMf = false;
     mockSite();
     await prisma.publishJob.updateMany({
       where: { userId, status: { in: ["queued", "running", "reviewing"] } },
@@ -331,6 +343,46 @@ describe("publishing a model to Creality Cloud", () => {
     });
     const links = await prisma.printSiteLink.findMany({ where: { printId: own.id } });
     expect(links.map((l) => [l.url, l.addedBy])).toEqual([[PAGE, "publish"]]);
+  });
+
+  it("goes on with the profiles it hadn't sent when a try is cut short part way", async () => {
+    const own = await model();
+    failSecondThreeMf = true;
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    // The first try sent the first profile, then failed on the second's 3MF; the next one sends the second only.
+    await kickPublishRunner();
+    expect(await finish(id)).toMatchObject({ status: "done", url: PAGE });
+    expect(puts.filter((p) => p.key.startsWith("3mf/"))).toHaveLength(2);
+    const [added] = sentTo("/v3/model/upload3mf");
+    expect(added.body).toMatchObject({ filekey: expect.stringMatching(/^3mf\//), plateList: [expect.anything()] });
+  });
+
+  it("reads a Creality Print project's settings whatever case its entries are in", async () => {
+    const own = await model();
+    // Creality Print's own project for the K1C, its Metadata/ entries named in lower case.
+    const dir = await fs.mkdtemp(join(os.tmpdir(), "cc-case-"));
+    try {
+      await fs.writeFile(join(dir, "bambu.3mf"), await profile3mf());
+      await fixThreeMf(join(dir, "bambu.3mf"), join(dir, "own.3mf"), crealitycloudThreeMfRules, { printer: K1C });
+      const zip = await JSZip.loadAsync(await fs.readFile(join(dir, "own.3mf")));
+      const lower = new JSZip();
+      for (const file of Object.values(zip.files).filter((f) => !f.dir)) {
+        lower.file(file.name.replace(/^Metadata\//, "metadata/"), await file.async("nodebuffer"));
+      }
+      const bytes = await lower.generateAsync({ type: "nodebuffer" });
+      for (const plate of await prisma.plate.findMany({ where: { printId: own.id } })) {
+        await fs.writeFile(join(STORAGE, plate.storagePath), bytes);
+      }
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job).toMatchObject({ status: "done" });
+    expect(sentTo("/v3/model/modelGroupCreate")[0].body.model3mf).toMatchObject({
+      printerName: "K1C",
+      nozzleDiameter: ["0.4"],
+      plateList: [expect.objectContaining({ name: "plate_1" })],
+    });
   });
 
   it("waits for a printer to be picked for a 3MF made for none of Creality's", async () => {
