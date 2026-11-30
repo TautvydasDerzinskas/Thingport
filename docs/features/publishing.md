@@ -52,6 +52,14 @@ It has four steps, and opens on the last one when nothing is missing.
    - **Public:** for everyone. MakerWorld and Creality Cloud review it first, which takes longer and wants real photos
      of each print; Printables may hold it for approval.
 
+## Several sites at once
+
+Pick **Publish to… → Several sites…** to send the model to more than one site in one go. Tick the sites at the top;
+what they all get (title, description, tags, origin, licence and pictures) is entered once, and each site's own answers
+sit under its name: its category, its print profiles or files, and what only it asks. The title shows a count for each
+site's limit, and a site that takes fewer pictures gets the first ones. **Send** says which sites are ready and what the
+others still need, and starts a run on each ready one; each then goes on as a single publish does.
+
 ## While it's sent
 
 You can close the wizard: publishing goes on, and you get a notification when it's done or if the site turns it down,
