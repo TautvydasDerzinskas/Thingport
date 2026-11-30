@@ -99,12 +99,15 @@ export default function PublishDialog({
   // Its runs apart from the form: one going is shown, and can be stopped, though the form doesn't load. The wizard
   // waits for both, so it isn't offered for a model already on its way there.
   const [jobsRead, setJobsRead] = useState(false);
+  // The runs there were as it opened: one a start makes isn't among them.
+  const seenJobs = useRef(new Set<string>());
   useEffect(() => {
     let live = true;
     publishApi
       .jobs(print.id)
       .then((jobs) => {
         if (!live) return;
+        seenJobs.current = new Set(jobs.map((j) => j.id));
         const going = jobs.find((j) => j.provider === provider && isOpenJob(j));
         if (going) setJob(going);
         setJobsRead(true);
@@ -210,13 +213,18 @@ export default function PublishDialog({
         return;
       }
       // The run may have started though its answer was lost, or one was going already: that one is shown, not sent
-      // again. Only with none is it a refusal.
-      const going = await publishApi
+      // again, however far it got. A run here before the dialog opened isn't this one unless it's still going. Only
+      // with none is it a refusal.
+      const found = await publishApi
         .jobs(print.id)
-        .then((jobs) => jobs.find((j) => j.provider === provider && isOpenJob(j)))
+        .then((jobs) => jobs.find((j) => j.provider === provider && (isOpenJob(j) || !seenJobs.current.has(j.id))))
         .catch(() => undefined);
-      if (going) setJob(going);
-      else setRefusal(err instanceof PublishError && err.code ? err.code : "failed");
+      // One that ended is read whole, for the model's links it hands back.
+      const run = found && !isOpenJob(found) ? await publishApi.job(found.id).catch(() => found) : found;
+      if (run) {
+        setJob(run);
+        if (run.site_links) onLinksChanged(run.site_links);
+      } else setRefusal(err instanceof PublishError && err.code ? err.code : "failed");
     } finally {
       setStarting(false);
     }
