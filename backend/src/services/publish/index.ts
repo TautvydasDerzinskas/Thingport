@@ -537,10 +537,11 @@ async function runJob(job: PublishJob): Promise<void> {
       data,
     });
   // The model's page there, once the site has made it, though a later step fails; before that, its draft's, which the
-  // user can finish or remove there. Only the page joins the model's links.
+  // user can finish or remove there. Only the page joins the model's links. What an earlier try of the run kept on its
+  // row (its page, made before a retry) comes before this try's draft.
   let page: string | null = null;
   let draftPage: string | null = null;
-  const pageOrDraft = () => page ?? draftPage;
+  const pageOrDraft = () => page ?? job.resultUrl ?? draftPage;
   // Set once a save finds its row no longer going: cancelled, or gone with its model.
   let stopped = false;
   const halted = () => stopped || cancelling.has(job.id);
@@ -580,7 +581,7 @@ async function runJob(job: PublishJob): Promise<void> {
       },
       drafted: async (url) => {
         draftPage = url;
-        if (!page) await keep({ resultUrl: url });
+        if (!page && !job.resultUrl) await keep({ resultUrl: url });
       },
       published: async (url) => {
         page = url;
