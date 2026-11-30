@@ -409,6 +409,9 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
     );
     state.requested = true;
     await run.save({ state, step: "reviewing", status: "reviewing" });
+  } else {
+    // Back from a wait for a fresh sign-in, say: it says it waits on Printables again, not for a sign-in.
+    await run.save({ step: "reviewing", status: "reviewing" });
   }
   // Published at once, or held for Printables' approval, which a draft reason says it turned down.
   const until = Date.now() + printablesTiming.approvalWaitMs;

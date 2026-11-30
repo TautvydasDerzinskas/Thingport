@@ -36,8 +36,14 @@ async function checkToken(token: string): Promise<"ok" | "rejected" | "unreachab
     if (res.status === 401 || res.status === 403) return "rejected";
     // Any other failure is Printables not answering, not an answer about the token.
     if (!res.ok) return "unreachable";
-    const body = (await res.json().catch(() => null)) as { data?: { me?: { id?: unknown } | null } } | null;
-    return body?.data?.me?.id ? "ok" : "rejected";
+    const body = (await res.json().catch(() => null)) as {
+      data?: { me?: { id?: unknown } | null };
+      errors?: unknown;
+    } | null;
+    if (body?.data?.me?.id) return "ok";
+    // It turns a token down with a 401, above: an answer with errors, or none it can read, says nothing of the token.
+    if (!body || (Array.isArray(body.errors) && body.errors.length)) return "unreachable";
+    return "rejected";
   } catch {
     return "unreachable";
   }

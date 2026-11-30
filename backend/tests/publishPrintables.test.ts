@@ -37,7 +37,7 @@ let refused: "file" | null = null;
 let published: "now" | "held" | "rejected" = "now";
 let uploadNumber = 0;
 /** How Printables answers the sign-in check (`{ me { id } }`), and how many of the next signed-in calls it turns down. */
-let me: "ok" | 401 | 503 = "ok";
+let me: "ok" | 401 | 503 | "errors" = "ok";
 let turnDown = 0;
 /** The next call of this operation answers 200 with this error beside whatever data it holds. */
 let erring: { op: string; message: string } | null = null;
@@ -64,6 +64,7 @@ function mockSite() {
     if (body.query.includes("me { id }")) {
       if (me === 503) return json({ errors: [{ message: "Service unavailable" }] }, 503);
       if (me === 401) return json({ errors: [{ message: "Unauthorized" }] }, 401);
+      if (me === "errors") return json({ data: { me: null }, errors: [{ message: "Internal server error" }] });
       return json({ data: { me: { id: "42" } } });
     }
     if (erring?.op === op) {
@@ -446,6 +447,9 @@ describe("publishing a model to Printables", () => {
         .send({ token: jwt(Math.floor(Date.now() / 1000) + 7200), verify: true });
     me = 503;
     expect((await save()).status).toBe(503);
+    // An answer with errors and no account says nothing of the token either.
+    me = "errors";
+    expect((await save()).status).toBe(503);
     me = 401;
     expect((await save()).status).toBe(422);
     me = "ok";
@@ -468,6 +472,33 @@ describe("publishing a model to Printables", () => {
         .expect(200);
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(await finish(id)).toMatchObject({ status: "done" });
+    } finally {
+      publishTiming.recheckMs = 0;
+    }
+  });
+
+  it("says it waits on Printables' approval again once a sign-in it waited for came", async () => {
+    const printId = await model();
+    published = "held";
+    const id = (await start(printId, await answers(printId, { visibility: "public" }))).body.id;
+    expect(await finish(id)).toMatchObject({ status: "reviewing", step: "reviewing" });
+    // Its sign-in runs out while Printables holds it: it waits for a fresh one.
+    await setPrintablesSession(userId, jwt(Math.floor(Date.now() / 1000) + 300));
+    publishTiming.recheckMs = 60_000;
+    try {
+      await prisma.publishJob.update({ where: { id }, data: { nextRunAt: null } });
+      expect(await finish(id)).toMatchObject({ status: "reviewing", step: "sign-in" });
+      await request(app)
+        .patch("/api/providers/printables/connection/publish")
+        .set(auth())
+        .send({ token: jwt(Math.floor(Date.now() / 1000) + 7200) })
+        .expect(200);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(await finish(id)).toMatchObject({ status: "reviewing", step: "reviewing" });
+      // Nothing left for Grab to renew.
+      expect((await request(app).get("/api/providers/printables/connection/publish").set(auth())).body).toMatchObject({
+        wanted: false,
+      });
     } finally {
       publishTiming.recheckMs = 0;
     }
