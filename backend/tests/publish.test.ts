@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
+import fs from "node:fs/promises";
 import JSZip from "jszip";
 import sharp from "sharp";
 import type { Prisma } from "@prisma/client";
@@ -33,6 +34,11 @@ let draftNumber = 100;
 let onReviewCheck: (() => Promise<void>) | null = null;
 /** Run once, as the draft is updated before it's submitted. */
 let onDraftUpdate: (() => Promise<void>) | null = null;
+/** Run once, as the next file is put to its upload address. */
+let onUpload: (() => Promise<void>) | null = null;
+/** How many of the next printer look-ups fail, and how many of the next design look-ups answer with their body cut. */
+let compatFails = 0;
+let designCut = 0;
 /** How many of the user's other drafts each status's list holds ahead of the run's, and whether the list ignores the
  *  offset asked for, giving its first page each time. Each look at a list, as `status@offset`. */
 let crowd: Record<string, number> = {};
@@ -46,6 +52,9 @@ function mockSite() {
     if (url.hostname === "bucket.s3.amazonaws.com") {
       const guarded = Boolean((init as { dispatcher?: unknown } | undefined)?.dispatcher);
       sent.push({ method, path: url.pathname, body: null, guarded });
+      const hook = onUpload;
+      onUpload = null;
+      await hook?.();
       return new Response("", { status: 200 });
     }
     if (url.hostname !== "api.bambulab.com") return new Response("not here", { status: 404 });
@@ -66,6 +75,10 @@ function mockSite() {
       });
     }
     if (path === "/iot-service/api/slicer/device/compatibility") {
+      if (compatFails > 0) {
+        compatFails--;
+        return json({ message: "busy" }, 503);
+      }
       return json({
         compatibility: { dev_model_name: "C12", dev_product_name: "P1S", nozzle_diameter: 0.4 },
         other_compatibility: [{ dev_model_name: "BL-P001", dev_product_name: "X1 Carbon", nozzle_diameter: 0.4 }],
@@ -98,6 +111,10 @@ function mockSite() {
       return json({ hits: [...others, ...hits].slice(offset, offset + Number(url.searchParams.get("limit"))) });
     }
     const design = /^\/design-service\/design\/(\d+)$/.exec(path);
+    if (design && designCut > 0) {
+      designCut--;
+      return new Response("", { status: 200 });
+    }
     if (design) return json({ id: Number(design[1]), modelId: `US${design[1]}` });
     if (path === "/user-service/my/messages") return json({ hits: messages });
     return json({ message: "unknown" }, 404);
@@ -215,6 +232,9 @@ describe("publishing a model to MakerWorld", () => {
     failNext = 0;
     onReviewCheck = null;
     onDraftUpdate = null;
+    onUpload = null;
+    compatFails = 0;
+    designCut = 0;
     crowd = {};
     pagingIgnored = false;
     draftLooks.length = 0;
@@ -339,7 +359,7 @@ describe("publishing a model to MakerWorld", () => {
     });
   });
 
-  it("waits on a long review without holding up others, and goes on after a restart sending nothing twice", async () => {
+  it("goes on with a long review after a restart, sending nothing twice", async () => {
     const own = await model();
     verdict = () => ({ status: "reviewing" });
     const id = (await start(own.id, await answers(own.id, { visibility: "public" }))).body.id;
@@ -422,16 +442,81 @@ describe("publishing a model to MakerWorld", () => {
     expect(calls("POST", /submit$/)).toEqual([]);
   });
 
+  it("sends no more files once a Stop reaches it part way through the pictures", async () => {
+    const own = await model();
+    const id = (await start(own.id, await answers(own.id, { visibility: "public" }))).body.id;
+    onUpload = async () => {
+      await request(app).post(`/api/publish-jobs/${id}/cancel`).set(auth()).expect(200);
+    };
+    expect(await finish(id)).toMatchObject({ status: "cancelled" });
+    // The first of its three pictures went; the rest, and everything after, didn't.
+    expect(sent.filter((c) => c.path.startsWith("/makerworld/"))).toHaveLength(1);
+    expect(calls("POST", /^\/design-service\/my\/draft$/)).toEqual([]);
+  });
+
+  it("looks a profile's printers up again after a failure without sending its files again", async () => {
+    const own = await model();
+    compatFails = 1;
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    // The first try failed and was put back; the next one goes through.
+    await kickPublishRunner();
+    const job = await finish(id);
+    expect(job.status).toBe("done");
+    // The pictures', then each profile's files once; the look-up that failed, then one for each profile.
+    expect(calls("POST", /my\/upload$/)).toHaveLength(3);
+    expect(calls("GET", /device\/compatibility$/)).toHaveLength(3);
+    const [first] = calls("POST", /^\/design-service\/my\/draft$/);
+    expect(first.body).toMatchObject({ compatibility: { devProductName: "P1S" } });
+  });
+
+  it("checks for a Stop before making the draft", async () => {
+    const own = await model();
+    const realRm = fs.rm.bind(fs);
+    let id = "";
+    // Stopped as the run clears away its files, after its last save there.
+    const clearing = vi.spyOn(fs, "rm").mockImplementation((async (target, options) => {
+      // The run's own folder, not the 3MF check's file in it.
+      if (String(target).includes("thingport-publish-") && options?.recursive && id) {
+        await request(app).post(`/api/publish-jobs/${id}/cancel`).set(auth()).expect(200);
+      }
+      return realRm(target, options);
+    }) as typeof fs.rm);
+    try {
+      id = (await start(own.id, await answers(own.id, { visibility: "public" }))).body.id;
+      expect(await finish(id)).toMatchObject({ status: "cancelled" });
+    } finally {
+      clearing.mockRestore();
+    }
+    expect(calls("POST", /^\/design-service\/my\/draft$/)).toEqual([]);
+  });
+
+  it("looks the design up again when its answer comes without its model id", async () => {
+    const own = await model();
+    designCut = 1;
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    await kickPublishRunner();
+    const job = await finish(id);
+    expect(job.status).toBe("done");
+    const designId = Number(job.url.match(/\/models\/(\d+)/)[1]);
+    const [, profile] = calls("POST", /^\/design-service\/my\/draft$/);
+    expect(profile.body).toMatchObject({ modelId: `US${designId}` });
+    expect(calls("GET", /^\/design-service\/design\/\d+$/)).toHaveLength(2);
+  });
+
   it("keeps the draft a run made on its row when it fails before the run could save it", async () => {
     const own = await model();
     const real = prisma.publishJob.updateMany.bind(prisma.publishJob);
     // The save of the new draft fails; the failure written after it doesn't.
-    const down = vi
-      .spyOn(prisma.publishJob, "updateMany")
-      .mockImplementation(((args: Prisma.PublishJobUpdateManyArgs) =>
-        args.data.step === "draft"
-          ? Promise.reject(new Error("database out of reach"))
-          : real(args)) as unknown as typeof prisma.publishJob.updateMany);
+    let failed = false;
+    const down = vi.spyOn(prisma.publishJob, "updateMany").mockImplementation(((
+      args: Prisma.PublishJobUpdateManyArgs,
+    ) => {
+      if (!failed && (args.data.state as { draftId?: number } | undefined)?.draftId) {
+        failed = true;
+        return Promise.reject(new Error("database out of reach"));
+      }
+      return real(args);
+    }) as unknown as typeof prisma.publishJob.updateMany);
     let id = "";
     try {
       id = (await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id;
@@ -506,11 +591,13 @@ describe("publishing a model to MakerWorld", () => {
     const own = await model();
     const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
     // Deleted, its run with it, while the run looks at the design's review.
+    let deleted: number | null = null;
     onReviewCheck = async () => {
-      await request(app).delete(`/api/print/${own.id}`).set(auth()).expect(200);
-      expect(await prisma.publishJob.count({ where: { id } })).toBe(0);
+      deleted = (await request(app).delete(`/api/print/${own.id}`).set(auth())).status;
     };
     await kickPublishRunner();
+    expect(deleted).toBe(200);
+    expect(await prisma.publishJob.count({ where: { id } })).toBe(0);
     // The design was approved there, but nothing more is sent for a model that's gone.
     expect(calls("POST", /^\/design-service\/my\/draft$/)).toHaveLength(1);
     expect(calls("POST", /submit$/)).toHaveLength(1);
