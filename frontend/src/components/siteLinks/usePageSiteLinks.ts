@@ -1,5 +1,5 @@
 import { useCallback, useState, type Dispatch, type SetStateAction } from "react";
-import type { Print } from "../../api/prints";
+import type { Print, SiteLink } from "../../api/prints";
 
 /** The model without the links removed on its page: an answer built before a removal went through can't bring one
  *  back. */
@@ -39,6 +39,16 @@ export function pageSiteLinks() {
         ? { ...answer, ...source, site_links: shown.site_links, site_link_providers: shown.site_link_providers }
         : { ...read(answer), ...source };
     },
+    /** A publish run's links as it ended, joined to those shown: it adds its page and takes none away, as another run's,
+     *  ending first, can come after it with fewer. */
+    withAddedLinks: (shown: Print | null, printId: string, added: SiteLink[]) => {
+      if (!shown || shown.id !== printId) return shown;
+      const have = new Set((shown.site_links ?? []).map((page) => page.id));
+      const fresh = added.filter((page) => !have.has(page.id) && !removed.has(page.id));
+      if (!fresh.length) return shown;
+      const siteLinks = [...(shown.site_links ?? []), ...fresh];
+      return { ...shown, site_links: siteLinks, site_link_providers: siteLinks.map((page) => page.provider) };
+    },
     /** Takes a removal that went through; what it gives drops the link from the model as it's shown. */
     remove: (linkId: string) => {
       removed.add(linkId);
@@ -62,6 +72,11 @@ export function usePageSiteLinks(setPrint: Dispatch<SetStateAction<Print | null>
     (answer: Print) => setPrint((shown) => links.withSource(shown, answer)),
     [links, setPrint],
   );
+  /** A publish run's links as it ended. */
+  const addLinks = useCallback(
+    (printId: string, added: SiteLink[]) => setPrint((shown) => links.withAddedLinks(shown, printId, added)),
+    [links, setPrint],
+  );
   const remove = useCallback((linkId: string) => setPrint(links.remove(linkId)), [links, setPrint]);
-  return { update, updateLinks, updateSource, remove };
+  return { update, updateLinks, updateSource, addLinks, remove };
 }

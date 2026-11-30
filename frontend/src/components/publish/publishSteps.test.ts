@@ -148,6 +148,8 @@ describe("the publish wizard's steps", () => {
     expect(jobStep(job("running", "uploading"))).toEqual({ key: "uploading" });
     expect(jobStep(job("running", "reading"))).toEqual({ key: "reading" });
     expect(jobStep(job("reviewing", "sign-in"))).toEqual({ key: "signIn" });
+    expect(jobStep(job("queued", "sign-in"))).toEqual({ key: "signIn" });
+    expect(jobStep(job("queued", null))).toEqual({ key: "queued" });
     expect(jobStep(job("reviewing", "reviewing"))).toEqual({ key: "reviewing" });
     expect(jobStep(job("running", "profile 2 of 3"))).toEqual({ key: "profile", values: { n: 2, total: 3 } });
     expect(jobStep(job("done", "draft"))).toEqual({ key: "done" });

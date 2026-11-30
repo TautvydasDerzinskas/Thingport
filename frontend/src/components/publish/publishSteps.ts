@@ -127,6 +127,8 @@ export const isOpenJob = (job: PublishJob | null | undefined) =>
 
 /** A run's step as the app names it: its key under models:publish.progress, and the numbers it carries. */
 export function jobStep(job: Pick<PublishJob, "status" | "step">): { key: string; values?: Record<string, number> } {
+  // A run a fresh sign-in woke is queued until it goes on: it still says what it waited for.
+  if (job.status === "queued" && job.step === "sign-in") return { key: "signIn" };
   if (job.status !== "running" && job.status !== "reviewing") return { key: job.status };
   const profile = /^profile (\d+) of (\d+)$/.exec(job.step ?? "");
   if (profile) return { key: "profile", values: { n: Number(profile[1]), total: Number(profile[2]) } };

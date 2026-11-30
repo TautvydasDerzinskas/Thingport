@@ -91,4 +91,15 @@ describe("a model's links on its page", () => {
     expect(links.withLinks(shown, model(["b"]))).toBe(shown);
     expect(links.withSource(shown, model(["b"]))).toBe(shown);
   });
+  it("joins a publish run's links to those shown, never taking one away", () => {
+    const links = pageSiteLinks();
+    const shown = model(["a", "b"]);
+    // Another run's answer, from before this one's page was added, comes after it.
+    expect(ids(links.withAddedLinks(shown, "m", [link("a")]))).toEqual(["a", "b"]);
+    expect(ids(links.withAddedLinks(shown, "m", [link("a"), link("b"), link("c")]))).toEqual(["a", "b", "c"]);
+    expect(links.withAddedLinks(shown, "other", [link("c")])).toBe(shown);
+    // One removed on the page stays removed.
+    links.remove("c");
+    expect(ids(links.withAddedLinks(shown, "m", [link("c")]))).toEqual(["a", "b"]);
+  });
 });

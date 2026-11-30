@@ -24,7 +24,7 @@ import PlaylistRemoveIcon from "@mui/icons-material/PlaylistRemove";
 import PrintIcon from "@mui/icons-material/Print";
 import TuneIcon from "@mui/icons-material/Tune";
 import { UnauthorizedError } from "../../api/client";
-import { type Print, PrintApiError, printsApi } from "../../api/prints";
+import { type Print, PrintApiError, printsApi, type SiteLink } from "../../api/prints";
 import { aiCategorizationApi } from "../../api/aiCategorization";
 import { aiDescriptionsApi } from "../../api/aiDescriptions";
 import type { AuthUser } from "../../api/auth";
@@ -67,6 +67,8 @@ export type ModelActionsOptions = {
   /** Linking its source's answer, which sets the source and can take a page out of its links; onLinksUpdated's
    *  otherwise. */
   onSourceLinked?: (print: Print) => void;
+  /** A publish run's links as it ended, to join to those shown; onLinksUpdated's otherwise. */
+  onLinksAdded?: (printId: string, links: SiteLink[]) => void;
   /** Only for a real collection; adds "Remove from collection". */
   collectionId?: string;
   onRemovedFromCollection?: () => void;
@@ -108,6 +110,7 @@ export function useModelActions({
   onUpdated,
   onLinksUpdated = onUpdated,
   onSourceLinked = onLinksUpdated,
+  onLinksAdded,
   collectionId,
   onRemovedFromCollection,
   onCollectionCountChange,
@@ -708,7 +711,13 @@ export function useModelActions({
           onClose={closeDialog("publish")}
           onRunning={keepPublish[site]}
           onLinksChanged={(links) =>
-            onLinksUpdated?.({ ...print, site_links: links, site_link_providers: links.map((link) => link.provider) })
+            onLinksAdded
+              ? onLinksAdded(print.id, links)
+              : onLinksUpdated?.({
+                  ...print,
+                  site_links: links,
+                  site_link_providers: links.map((link) => link.provider),
+                })
           }
           onUnauthorized={onUnauthorized}
         />
