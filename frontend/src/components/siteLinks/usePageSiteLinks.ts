@@ -24,7 +24,15 @@ export function pageSiteLinks() {
   const sourceOf = (print: Print) => ({ source_provider: print.source_provider, source_url: print.source_url });
   return {
     /** The source's link's answer: its source and its links, past those removed here. */
-    withSource: (shown: Print | null, answer: Print) => (elsewhere(shown, answer) ? shown : read(answer)),
+    withSource: (shown: Print | null, answer: Print) => {
+      if (elsewhere(shown, answer)) return shown;
+      // The page it took for the source leaves the links for good: a publish run's list from before can't bring it back.
+      const kept = new Set((answer.site_links ?? []).map((page) => page.id));
+      for (const page of shown?.site_links ?? []) {
+        if (page.provider === answer.source_provider && !kept.has(page.id)) removed.add(page.id);
+      }
+      return read(answer);
+    },
     /** An addition's answer: its links, past those removed here, and the source shown. */
     withLinks: (shown: Print | null, answer: Print) => {
       if (elsewhere(shown, answer)) return shown;

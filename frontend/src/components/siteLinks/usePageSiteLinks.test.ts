@@ -102,4 +102,12 @@ describe("a model's links on its page", () => {
     links.remove("c");
     expect(ids(links.withAddedLinks(shown, "m", [link("c")]))).toEqual(["a", "b"]);
   });
+
+  it("keeps a page that became the model's source out of a publish run's links from before", () => {
+    const links = pageSiteLinks();
+    // "a" is linked as the source: it leaves the links.
+    const sourced = links.withSource(model(["a", "b"]), model(["b"], { source_provider: "printables" }));
+    expect(ids(sourced)).toEqual(["b"]);
+    expect(ids(links.withAddedLinks(sourced, "m", [link("a"), link("b")]))).toEqual(["b"]);
+  });
 });

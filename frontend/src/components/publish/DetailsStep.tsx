@@ -24,7 +24,8 @@ type Props = {
 };
 
 type Category = { id: string; name: string; group: string };
-type AiAnswer = "yes" | "no";
+/** Unanswered ("") until one of the two is picked. */
+type AiAnswer = "yes" | "no" | "";
 
 /** What the model is: its title, summary, description, category and tags on the site, its licence, whose it is, and
  *  whether it was made with AI, where the site asks. */
@@ -213,7 +214,7 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
           <Typography variant="body2">{t("publish.details.aiGenerated")}</Typography>
           <Segmented<AiAnswer>
             label={t("publish.details.aiGenerated")}
-            value={input.ai_generated === null ? ("" as AiAnswer) : input.ai_generated ? "yes" : "no"}
+            value={input.ai_generated === null ? "" : input.ai_generated ? "yes" : "no"}
             options={[
               { value: "no", label: t("publish.details.aiNo") },
               { value: "yes", label: t("publish.details.aiYes") },
