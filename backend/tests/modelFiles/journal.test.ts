@@ -93,6 +93,43 @@ describe("a supporting file's save", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
+  it("places across disks by a copy beside its place, and leaves no partial file", async () => {
+    const { owner, model } = await newModel();
+    faults.at("rename:journal.place", 1, "EXDEV");
+    await saveFileFromTemp(owner.id, model.print.id, await staged(), "across.pdf", null);
+    const row = await prisma.printFile.findFirstOrThrow({ where: { printId: model.print.id, filename: "across.pdf" } });
+    const folder = path.dirname(managedPrintFilePath(row));
+    expect(fs.readdirSync(folder).filter((name) => name.endsWith(".part"))).toEqual([]);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("takes back a copy across disks that fails before its rename", async () => {
+    const { owner, model } = await newModel();
+    const folder = path.join(STORAGE, path.dirname(model.plates[0].storagePath));
+    faults.at("rename:journal.place", 1, "EXDEV");
+    // The look at the staged file, at the place, then at the copy beside it.
+    faults.at("fileState:journal.place", 3, "EIO");
+    await expect(saveFileFromTemp(owner.id, model.print.id, await staged(), "half.pdf", null)).rejects.toThrow(/EIO/);
+    expect(fs.readdirSync(folder).filter((name) => name.endsWith(".part"))).toEqual([]);
+    expect(await operations(model.print.id)).toEqual([]);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("leaves no folder a failed save made", async () => {
+    const { owner, model } = await newModel();
+    const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    try {
+      await expect(
+        saveFileFromTemp(owner.id, model.print.id, await staged(), "deep.pdf", null, { folder: "Made/For it" }),
+      ).rejects.toThrow("rolled back");
+    } finally {
+      failed.mockRestore();
+    }
+    const folder = path.join(STORAGE, path.dirname(model.plates[0].storagePath));
+    expect(fs.readdirSync(folder)).not.toContain("Made");
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
   it("leaves a file it couldn't take back for the next start, which takes it", async () => {
     const { owner, model } = await newModel();
     const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });

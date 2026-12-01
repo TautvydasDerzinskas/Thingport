@@ -1,3 +1,4 @@
+import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Prisma, type Plate, type Print, type PrintFile } from "@prisma/client";
@@ -118,7 +119,9 @@ async function stageSource(sourceId: string): Promise<Staged> {
   const dir = await stagingDir("copy");
   const aside = async (from: string, name: string) => {
     const temp = path.join(dir, name);
-    await fs.link(from, temp).catch(() => fs.copyFile(from, temp));
+    // A clone where the disk can make one, else a copy: never a hard link, which would be the original's own file, so
+    // an edit of either on disk would change both.
+    await fs.copyFile(from, temp, fsConstants.COPYFILE_FICLONE);
     return temp;
   };
   try {

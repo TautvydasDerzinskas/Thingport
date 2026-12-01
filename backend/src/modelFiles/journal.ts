@@ -17,11 +17,13 @@ import {
   entryState,
   fileState,
   makeFolder,
+  pruneEmptyFolders,
   removeFile,
   renameEntry,
   syncEntry,
   type FileState,
 } from "./storageFs";
+import { STORAGE } from "../config";
 
 const log = createLogger("journal");
 
@@ -33,7 +35,9 @@ export type Entry =
   /** A file placed at one of `candidates`, which is undone only where the file there is still `staged`. */
   | { t: "place"; candidates: string[]; staged: Identity }
   /** A file removed once the operation commits, only while it's still `identity` (Journal 5). */
-  | { t: "remove"; path: string; identity: Identity | null };
+  | { t: "remove"; path: string; identity: Identity | null }
+  /** A copy across disks under way, at a name carrying the operation's id: undone whatever it holds. */
+  | { t: "temp"; path: string };
 
 export type Op = { readonly id: string; readonly printId: string };
 
@@ -79,6 +83,10 @@ export async function beginOp(
   await settleUnknown(o.printId);
   if (o.clientKey) {
     const prior = await prisma.modelOperation.findUnique({ where: { clientKey: o.clientKey } });
+    // A key names one change of one model, by one person: another's is a request made wrong.
+    if (prior && (prior.printId !== o.printId || prior.userId !== (o.userId ?? null))) {
+      throw new HttpError(409, "This request's key was already used for another change", "operation_key_reused");
+    }
     if (prior?.status === "RUNNING") {
       if (live.has(prior.id)) throw new OperationBusyError();
       const outcome = await settle(prior.id);
@@ -86,7 +94,8 @@ export async function beginOp(
     }
     const now = prior && (await prisma.modelOperation.findUnique({ where: { id: prior.id } }));
     if (now?.status === "COMMITTED") return { replay: now.result };
-    if (now) await prisma.modelOperation.deleteMany({ where: { id: now.id, status: "ABORTED" } });
+    // Run again only once what it placed is taken back: an undo that fails throws here, and the key waits.
+    if (now?.status === "ABORTED") await undo(now.id, now.entries, null);
   }
   const id = randomUUID();
   await prisma.modelOperation.create({
@@ -144,6 +153,8 @@ export async function place(op: Op, staged: string, candidates: readonly string[
 async function placeAcross(op: Op, staged: string, to: string): Promise<void> {
   log.info("placing a file across disks, by a copy", { op: op.id, to });
   const temp = path.join(path.dirname(to), `.${path.basename(to)}.${op.id}.part`);
+  // Journalled before the copy starts, so a crash mid-copy leaves nothing the journal can't find.
+  await intend(op, [{ t: "temp", path: temp }]);
   await copyExclusive(staged, temp);
   await syncEntry(temp);
   const copied = identityOf(await fileState(temp, "journal.place"));
@@ -246,13 +257,17 @@ export async function settle(opId: string): Promise<Outcome> {
   return "committed";
 }
 
-/** Takes back what an aborted operation placed, where the file is still the one it staged. */
+/** Takes back what an aborted operation placed, where the file is still the one it staged, and the folders placing it
+ *  made, while they're empty. */
 async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string | null): Promise<void> {
   for (const entry of entriesOf(entries)) {
-    if (entry.t !== "place") continue;
-    for (const candidate of entry.candidates) {
+    const places = entry.t === "place" ? entry.candidates : entry.t === "temp" ? [entry.path] : [];
+    for (const candidate of places) {
       const there = await fileState(candidate, "journal.undo");
-      if (isIdentity(there, entry.staged)) await removeFile(candidate, "journal.undo");
+      if (entry.t === "temp" ? there.state === "file" : entry.t === "place" && isIdentity(there, entry.staged)) {
+        await removeFile(candidate, "journal.undo");
+      }
+      await pruneEmptyFolders(path.dirname(candidate), STORAGE);
     }
   }
   // A keyed one stays, so a retry of its key runs again rather than replay an abort (Journal 6).
@@ -318,9 +333,9 @@ export async function reconcileAtBoot(
   });
   for (const { id } of running) report[await settle(id).catch((): Outcome => "unknown")] += 1;
   const settled = await prisma.modelOperation.findMany({
+    // Keyed ones too: a committed one's removals, or an aborted one's undo, may not have finished. Both repeat safely.
     where: {
       status: { in: ["COMMITTED", "ABORTED"] },
-      clientKey: null,
       ...(o.bootIds ? { bootId: { in: o.bootIds } } : {}),
     },
     select: { id: true },

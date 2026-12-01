@@ -1,5 +1,6 @@
 import fsSync from "node:fs";
 import fs, { type FileHandle } from "node:fs/promises";
+import { dirname } from "node:path";
 import { checkpoint, checkpointSync } from "./checkpoints";
 
 // The door storage code asks the disk through about a stored file (docs/STORAGE_DEVELOPMENT.md, Fs 1 and Fs 2): only
@@ -206,4 +207,18 @@ export async function removeTree(abs: string): Promise<void> {
 /** A copy of `from` at `to`, never over a file there: a placement across disks (EXDEV). */
 export async function copyExclusive(from: string, to: string): Promise<void> {
   await fs.copyFile(from, to, fsSync.constants.COPYFILE_EXCL);
+}
+
+/** Removes `from` and the folders above it while they're empty, up to (never) `root`: rmdir only, so a folder with
+ *  anything in it stays, and one a writer fills meanwhile stops the walk (Staging 5). */
+export async function pruneEmptyFolders(from: string, root: string): Promise<void> {
+  let dir = from;
+  while (dir.startsWith(root + "/") && dir !== root) {
+    try {
+      await fs.rmdir(dir);
+    } catch {
+      return;
+    }
+    dir = dirname(dir);
+  }
 }
