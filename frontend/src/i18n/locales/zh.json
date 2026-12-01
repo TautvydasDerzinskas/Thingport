@@ -6035,7 +6035,7 @@
         "checking": "检查中…",
         "ready": "就绪",
         "fixed": "已在副本中修复：{{fix}}",
-        "slicer": "请在 Bambu Studio 中修复：{{problem}}",
+        "slicer": "请在 {{slicer}} 中修复：{{problem}}",
         "cannot": "无法发布：{{problem}}",
         "printer": "打印机",
         "pickPrinter": "选择要发布到的打印机",
@@ -6057,9 +6057,9 @@
         "off-bed": "对象超出热床"
       },
       "fix": {
-        "convert": "已转换为 Bambu Studio",
-        "retag": "已标为 Bambu Studio",
-        "retarget": "已改用 Bambu 预设",
+        "convert": "已转换为 {{slicer}}",
+        "retag": "已标为 {{slicer}}",
+        "retarget": "已改用 {{slicer}} 预设",
         "set-nozzle": "已注明喷嘴",
         "merge-objects": "对象已合并为一个",
         "place-tower": "擦料塔已移动"
@@ -6080,8 +6080,10 @@
         "title": "请填写标题",
         "titleLong": "请缩短标题",
         "tagLong": "请缩短超过 100 个字符的标签",
+        "tagCount": "标签最多 {{max}} 个",
         "descriptionLong": "请将描述缩短至 100,000 个字符以内",
         "category": "请选择分类",
+        "source": "请选择此网站接受的来源",
         "license": "请选择许可证",
         "originalUrl": "请填写原作链接",
         "pictures": "请选择图片",
@@ -6141,10 +6143,32 @@
         "profile-gone": "打印配置的文件已不存在。",
         "not-publishable": "打印配置的文件无法发送到 {{site}}：它已切片、无法读取或没有打印设置。",
         "license-not-offered": "{{site}} 不提供该许可证。",
+        "other-account": "你登录的 {{site}} 账号不是开始发布时的那个：请重新发布，发送到当前账号。",
         "link-failed": "模型已在 {{site}} 上，但无法将其页面添加到模型的链接中。",
         "siteSaid": "{{site}} 回复：{{message}}"
       },
       "actionMany": "发布到…",
+      "multi": {
+        "action": "多个网站…",
+        "title": "发布到多个网站",
+        "sites": "要发布的网站",
+        "going": "它已在发往 {{site}} 的路上",
+        "checkFailed": "无法检查打印配置",
+        "checkAgain": "重新检查",
+        "siteFailed": "无法加载 {{site}} 所需的内容。请重试。",
+        "finding": "正在确认是否已开始…",
+        "noSites": "勾选要发布的网站。",
+        "noSharedLicense": "没有一个许可被所有勾选的网站提供。取消勾选一个，或单独发布到那里。",
+        "firstPictures": "{{site}} 只取前 {{count}} 张。",
+        "ready": "就绪",
+        "publishTo_other": "发布到 {{count}} 个网站",
+        "steps": {
+          "details": "信息",
+          "pictures": "图片",
+          "profiles": "配置和文件",
+          "send": "发送"
+        }
+      },
       "files": {
         "count": "{{count}} / {{total}} 个文件",
         "include": "发布 {{name}}",

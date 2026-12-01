@@ -5,6 +5,7 @@ import Box from "@mui/material/Box";
 import AddLinkIcon from "@mui/icons-material/AddLink";
 import LinkIcon from "@mui/icons-material/Link";
 import PublishIcon from "@mui/icons-material/Publish";
+import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
 import AutoFixNormalIcon from "@mui/icons-material/AutoFixNormal";
@@ -34,9 +35,11 @@ import { useToast } from "../../components/ToastProvider";
 import LinkSourceDialog from "../../components/linkSource/LinkSourceDialog";
 import AddSiteLinkDialog from "../../components/siteLinks/AddSiteLinkDialog";
 import PublishDialog from "../../components/publish/PublishDialog";
+import MultiPublishDialog from "../../components/publish/MultiPublishDialog";
 import { MANIFESTS, PROVIDER_IDS, type ProviderId } from "../../providers/index.generated";
 import { ProviderLogo } from "../../components/Layout/ConfigurationDialog/providerLogos";
 import { SITE_LINK_LIMIT } from "../../components/siteLinks/siteLinkProblem";
+import { withLinksAdded } from "../../components/siteLinks/usePageSiteLinks";
 import PlateThumbnail from "../../components/media/PlateThumbnail";
 import type { MenuPick } from "../../components/menus/menuAction";
 import { importProviderInfo } from "../../constants/importProviders";
@@ -82,7 +85,7 @@ export type ModelActionsOptions = {
 
 const THUMB = 28;
 
-type DialogName = "collection" | "fillGaps" | "link" | "siteLink" | "publish";
+type DialogName = "collection" | "fillGaps" | "link" | "siteLink" | "publish" | "publishMulti";
 
 /** The sites a model can be published to (a manifest's `capabilities.publish`). */
 const PUBLISH_SITES = PROVIDER_IDS.filter((id) => "publish" in MANIFESTS[id].capabilities);
@@ -153,12 +156,23 @@ export function useModelActions({
     const opening = dialogOpen(name) ? dialog : null;
     return () => setDialog((current) => (opening && current === opening ? null : current));
   };
-  // The sites whose publish dialog is kept, closed, while its run goes on: its page joins the links when it's done.
-  const [publishKept, setPublishKept] = useState<{ printId: string; sites: ProviderId[] }>({
-    printId: print.id,
-    sites: [],
-  });
-  if (publishKept.printId !== print.id) setPublishKept({ printId: print.id, sites: [] });
+  // The sites whose publish dialog is kept, closed, while its run goes on: its page joins the links when it's done. Each
+  // run handed over (from several sites') gets a dialog of its own, mounted anew, which reads the site's runs and
+  // follows the newest: one kept already for an earlier run of that site's knows nothing of it.
+  const [publishKept, setPublishKept] = useState<{
+    printId: string;
+    sites: ProviderId[];
+    handovers: Partial<Record<ProviderId, number>>;
+  }>({ printId: print.id, sites: [], handovers: {} });
+  if (publishKept.printId !== print.id) setPublishKept({ printId: print.id, sites: [], handovers: {} });
+  const handOver = (sites: ProviderId[]) =>
+    setPublishKept((kept) => ({
+      ...kept,
+      sites: [...new Set([...kept.sites, ...sites])],
+      handovers: Object.fromEntries(
+        PUBLISH_SITES.map((site) => [site, (kept.handovers[site] ?? 0) + (sites.includes(site) ? 1 : 0)]),
+      ),
+    }));
   const keepPublish = useMemo(
     () =>
       Object.fromEntries(
@@ -602,12 +616,20 @@ export function useModelActions({
       onSelect: publishSites.length === 1 ? () => publishOn(publishSites[0]) : undefined,
       picks:
         publishSites.length > 1
-          ? publishSites.map((site) => ({
-              key: site,
-              label: MANIFESTS[site].name,
-              media: <ProviderLogo id={site} size={20} />,
-              onSelect: () => publishOn(site),
-            }))
+          ? [
+              ...publishSites.map((site) => ({
+                key: site,
+                label: MANIFESTS[site].name,
+                media: <ProviderLogo id={site} size={20} />,
+                onSelect: () => publishOn(site),
+              })),
+              {
+                key: "several",
+                label: t("models:publish.multi.action"),
+                media: <LayersOutlinedIcon fontSize="small" />,
+                onSelect: () => openDialog("publishMulti"),
+              },
+            ]
           : undefined,
     },
   );
@@ -640,6 +662,14 @@ export function useModelActions({
         onSelect: () => void remove(),
       },
   );
+
+  // A publish run's links: joined to those shown by the page's own handler, else to the model as shown here, as a look
+  // at a run can answer after a later one, with fewer.
+  const publishLinks = (links: SiteLink[]) => {
+    if (onLinksAdded) return onLinksAdded(print.id, links);
+    const next = withLinksAdded(print, links);
+    if (next !== print) onLinksUpdated?.(next);
+  };
 
   const dialogs = (
     <>
@@ -702,23 +732,26 @@ export function useModelActions({
         />
       )}
 
+      {dialogOpen("publishMulti") && (
+        <MultiPublishDialog
+          print={print}
+          sites={publishSites}
+          onClose={closeDialog("publishMulti")}
+          onLinksChanged={publishLinks}
+          // Its runs still going, each followed on by its own site's dialog, kept closed, for their links.
+          onHandOver={handOver}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
       {[...new Set([...(publishShown ? [publishShown] : []), ...publishKept.sites])].map((site) => (
         <PublishDialog
-          key={`${print.id}:${site}`}
+          key={`${print.id}:${site}:${publishKept.handovers[site] ?? 0}`}
           print={print}
           provider={site}
           open={site === publishShown}
           onClose={closeDialog("publish")}
           onRunning={keepPublish[site]}
-          onLinksChanged={(links) =>
-            onLinksAdded
-              ? onLinksAdded(print.id, links)
-              : onLinksUpdated?.({
-                  ...print,
-                  site_links: links,
-                  site_link_providers: links.map((link) => link.provider),
-                })
-          }
+          onLinksChanged={publishLinks}
           onUnauthorized={onUnauthorized}
         />
       ))}

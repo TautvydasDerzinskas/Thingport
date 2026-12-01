@@ -1,5 +1,12 @@
 // What the publish wizard's steps still need, and where it opens: the logic of PublishDialog, kept apart to be tested.
-import type { PublishCheck, PublishForm, PublishInput, PublishJob } from "../../api/publish";
+import type {
+  PublishCheck,
+  PublishForm,
+  PublishInput,
+  PublishJob,
+  PublishPrinter,
+  PublishSource,
+} from "../../api/publish";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 
 export type PublishStep = "details" | "pictures" | "profiles" | "files" | "send";
@@ -17,10 +24,12 @@ export type Missing =
   | "title"
   | "titleLong"
   | "tagLong"
+  | "tagCount"
   | "descriptionLong"
   | "summary"
   | "summaryLong"
   | "category"
+  | "source"
   | "license"
   | "originalUrl"
   | "remixNote"
@@ -38,9 +47,23 @@ export const TAG_MAX = 100;
 /** The longest description the publish route takes. */
 export const DESCRIPTION_MAX = 100_000;
 
+/** How many tags go, counted as the publish route counts them: trimmed, each once. */
+export const tagCount = (tags: string[]) => new Set(tags.map((tag) => tag.trim())).size;
+
 /** The print profiles a run sends: a draft holds only the first. */
 export const sentProfiles = (input: PublishInput) =>
   input.visibility === "draft" ? input.profiles.slice(0, 1) : input.profiles;
+
+/** A check's request: what it found holds only for the printer it was asked about. */
+export const checkId = (plateId: string, printer: PublishPrinter | null) => JSON.stringify([plateId, printer]);
+
+/** The checks by plate, from those kept by request: each profile's for the printer it has now, none (still checking)
+ *  until that one's back. */
+export const checksByPlate = (
+  input: PublishInput,
+  byRequest: Record<string, PublishCheck>,
+): Record<string, PublishCheck | undefined> =>
+  Object.fromEntries(input.profiles.map((p) => [p.plate_id, byRequest[checkId(p.plate_id, p.printer)]]));
 
 /** A 3MF the site can't take at all, whatever the copy changes. */
 const UNPUBLISHABLE = new Set(["unreadable", "sliced", "not-a-project"]);
@@ -63,6 +86,36 @@ export function licensesFor(form: PublishForm, input: PublishInput): string[] {
   return form.source_licenses ? (form.source_licenses[input.source] ?? []) : form.options.licenses;
 }
 
+/** What several sites are sent alike: entered once, each site's own answers beside them. */
+export type SharedAnswers = Pick<
+  PublishInput,
+  "title" | "description" | "tags" | "license" | "source" | "original_url" | "pictures"
+>;
+
+/** A site's answers with the shared ones in them: the pictures it takes at most, the first ones, the cover first. */
+export function siteInput(input: PublishInput, shared: SharedAnswers, rules: PublishRules): PublishInput {
+  return { ...input, ...shared, pictures: shared.pictures.slice(0, rules.maxPictures) };
+}
+
+/** The licences every one of the sites offers the model under, as it goes. */
+export function sharedLicenses(sites: { form: PublishForm; input: PublishInput }[]): string[] {
+  const [first, ...rest] = sites.map(({ form, input }) => licensesFor(form, input));
+  return (first ?? []).filter((id) => rest.every((offered) => offered.includes(id)));
+}
+
+/** Whose the model can be on every one of the sites: what each takes, and for a model from another site only what its
+ *  licence allows there (never as an original). */
+export function sharedSources(sites: { form: PublishForm; rules: PublishRules }[]): PublishSource[] {
+  const all: PublishSource[] = ["original", "remix", "reupload"];
+  return all.filter((source) =>
+    sites.every(({ form, rules }) =>
+      rules.sources.includes(source) && form.source_licenses
+        ? source !== "original" && (form.source_licenses[source]?.length ?? 0) > 0
+        : rules.sources.includes(source),
+    ),
+  );
+}
+
 /** What each step still needs before the model can be sent. A profile's check still running counts, so Publish
  *  waits for it. */
 export function missingByStep(
@@ -77,6 +130,7 @@ export function missingByStep(
   if (!sentTitle) details.push("title");
   else if (sentTitle.length > rules.titleMax) details.push("titleLong");
   if (input.tags.some((tag) => tag.trim().length > TAG_MAX)) details.push("tagLong");
+  if (rules.tagsMax && tagCount(input.tags) > rules.tagsMax) details.push("tagCount");
   if (input.description.length > DESCRIPTION_MAX) details.push("descriptionLong");
   if (rules.summaryMax) {
     const sentSummary = input.summary.trim();
@@ -84,6 +138,7 @@ export function missingByStep(
     else if (sentSummary.length > rules.summaryMax) details.push("summaryLong");
   }
   if (!input.category_id) details.push("category");
+  if (!rules.sources.includes(input.source)) details.push("source");
   if (!input.license || !licensesFor(form, input).includes(input.license)) details.push("license");
   if (input.source !== "original" && !isWebLink(input.original_url)) details.push("originalUrl");
   if (rules.remixNote && input.source === "remix" && !input.remix_note.trim()) details.push("remixNote");
@@ -124,6 +179,11 @@ export function openingStep(steps: PublishStep[], missing: Record<PublishStep, M
 /** A run still going, which the wizard shows instead of its steps. */
 export const isOpenJob = (job: PublishJob | null | undefined) =>
   !!job && (job.status === "queued" || job.status === "running" || job.status === "reviewing");
+
+/** The run a start whose answer didn't come made, among the model's runs, or one going there already: one still going,
+ *  or one that wasn't there before it (`before`), however far it got. */
+export const lostRunOf = (runs: PublishJob[], site: string, before: ReadonlySet<string>) =>
+  runs.find((j) => j.provider === site && (isOpenJob(j) || !before.has(j.id))) ?? null;
 
 /** A run's step as the app names it: its key under models:publish.progress, and the numbers it carries. */
 export function jobStep(job: Pick<PublishJob, "status" | "step">): { key: string; values?: Record<string, number> } {

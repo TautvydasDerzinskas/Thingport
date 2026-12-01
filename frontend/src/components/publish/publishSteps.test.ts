@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
-import type { PublishCheck, PublishForm, PublishInput } from "../../api/publish";
+import type { PublishCheck, PublishForm, PublishInput, PublishJob } from "../../api/publish";
 import type { PublishRules } from "../../providers/_lib/types.generated";
-import { jobStep, licensesFor, missingByStep, openingStep, stepsFor } from "./publishSteps";
+import {
+  checkId,
+  checksByPlate,
+  jobStep,
+  licensesFor,
+  lostRunOf,
+  missingByStep,
+  openingStep,
+  sharedLicenses,
+  sharedSources,
+  siteInput,
+  stepsFor,
+} from "./publishSteps";
 
 const makerworld: PublishRules = {
   titleMax: 50,
@@ -49,6 +61,8 @@ const form = (changes: Partial<PublishForm> = {}): PublishForm => ({
   problems: [],
   options: { categories: [], licenses: ["CC-BY-4.0", "CC-BY-SA-4.0"] },
   profiles: [],
+  printer_brand: "bambulab",
+  printer_slicer: "bambustudio",
   files: [
     { id: "p1", kind: "plate", filename: "coin.stl", folder: null, role: "MODEL" },
     { id: "f1", kind: "file", filename: "guide.pdf", folder: null, role: "SUPPORTING" },
@@ -101,6 +115,37 @@ describe("the publish wizard's steps", () => {
     expect(openingStep(stepsFor(printables), missingByStep(form(), done, printables, {}))).toBe("send");
   });
 
+  it("holds back more tags than the site takes", () => {
+    const creality: PublishRules = { ...makerworld, tagsMax: 2 };
+    expect(missingByStep(form(), input({ tags: ["a", "b", "c"] }), creality, { p1: ready }).details).toEqual([
+      "tagCount",
+    ]);
+    expect(missingByStep(form(), input({ tags: ["a", "b"] }), creality, { p1: ready }).details).toEqual([]);
+    // Counted as the route counts them: a tag there twice, or with spaces round it, is one.
+    expect(missingByStep(form(), input({ tags: ["a", "a ", "b"] }), creality, { p1: ready }).details).toEqual([]);
+    // A site with no limit takes any number.
+    expect(missingByStep(form(), input({ tags: ["a", "b", "c"] }), makerworld, { p1: ready }).details).toEqual([]);
+  });
+
+  it("holds back an origin the site doesn't take", () => {
+    const reupload = input({ source: "reupload", original_url: "https://example.com/m/1" });
+    expect(missingByStep(form(), reupload, makerworld, { p1: ready }).details).toEqual(["source"]);
+    expect(missingByStep(form(), reupload, printables, {}).details).not.toContain("source");
+  });
+
+  it("uses a profile's check only for the printer it was made for", () => {
+    const k1c = { id: "creality-k1c", nozzle: "0.4" };
+    const asked = input({ profiles: [{ plate_id: "p1", title: "Euro", pictures: [], printer: null }] });
+    const needsOne = { printer: null, needs_printer: true, issues: [] };
+    const kept = { [checkId("p1", null)]: needsOne };
+    expect(checksByPlate(asked, kept)).toEqual({ p1: needsOne });
+    // Its printer picked: the check made before says nothing of it, so the profile waits for its own.
+    const picked = input({ profiles: [{ plate_id: "p1", title: "Euro", pictures: [], printer: k1c }] });
+    expect(checksByPlate(picked, kept)).toEqual({ p1: undefined });
+    expect(missingByStep(form(), picked, makerworld, checksByPlate(picked, kept)).profiles).toEqual(["checking"]);
+    expect(checksByPlate(picked, { ...kept, [checkId("p1", k1c)]: ready })).toEqual({ p1: ready });
+  });
+
   it("holds a model from another site to the licences its source allows as each source", () => {
     const imported = form({ source_licenses: { reupload: ["CC-BY-4.0"], remix: ["CC-BY-4.0", "CC-BY-SA-4.0"] } });
     expect(licensesFor(imported, input({ source: "reupload" }))).toEqual(["CC-BY-4.0"]);
@@ -108,7 +153,7 @@ describe("the publish wizard's steps", () => {
       missingByStep(
         imported,
         input({ source: "reupload", license: "CC-BY-SA-4.0", original_url: "https://x.y/1" }),
-        makerworld,
+        { ...makerworld, sources: ["original", "remix", "reupload"] },
         { p1: ready },
       ).details,
     ).toEqual(["license"]);
@@ -153,5 +198,80 @@ describe("the publish wizard's steps", () => {
     expect(jobStep(job("reviewing", "reviewing"))).toEqual({ key: "reviewing" });
     expect(jobStep(job("running", "profile 2 of 3"))).toEqual({ key: "profile", values: { n: 2, total: 3 } });
     expect(jobStep(job("done", "draft"))).toEqual({ key: "done" });
+  });
+});
+
+describe("publishing to several sites at once", () => {
+  const shared = {
+    title: "Coin",
+    description: "A coin.",
+    tags: ["coin"],
+    license: "CC-BY-4.0",
+    source: "original" as const,
+    original_url: null,
+    pictures: Array.from({ length: 12 }, (_, i) => `pic${i}`),
+  };
+
+  it("puts the shared answers in each site's, with as many pictures as it takes, the cover first", () => {
+    const own = input({ category_id: "12", visibility: "private", pictures: [] });
+    const creality: PublishRules = { ...makerworld, maxPictures: 9 };
+    expect(siteInput(own, shared, creality)).toMatchObject({
+      title: "Coin",
+      category_id: "12",
+      visibility: "private",
+      pictures: shared.pictures.slice(0, 9),
+    });
+    expect(siteInput(own, shared, makerworld).pictures).toHaveLength(12);
+  });
+
+  it("offers the licences and origins every site takes", () => {
+    const mw = form({ options: { categories: [], licenses: ["CC-BY-4.0", "CC-BY-SA-4.0", "standard-digital"] } });
+    const pr = form({ options: { categories: [], licenses: ["CC-BY-4.0", "CC-BY-NC-4.0"] } });
+    expect(
+      sharedLicenses([
+        { form: mw, input: input() },
+        { form: pr, input: input() },
+      ]),
+    ).toEqual(["CC-BY-4.0"]);
+    expect(
+      sharedSources([
+        { form: mw, rules: makerworld },
+        { form: pr, rules: printables },
+      ]),
+    ).toEqual(["original", "remix"]);
+    // A model from another site goes only as what its licence allows on each, never as an original.
+    const imported = (licenses: Partial<Record<"remix" | "reupload", string[]>>) =>
+      form({ source_url: "https://example.com/m/1", source_licenses: licenses });
+    expect(
+      sharedSources([
+        { form: imported({ remix: ["CC-BY-4.0"], reupload: ["CC-BY-4.0"] }), rules: printables },
+        { form: imported({ remix: [], reupload: ["CC-BY-4.0"] }), rules: printables },
+      ]),
+    ).toEqual(["reupload"]);
+  });
+});
+
+describe("a start whose answer was lost", () => {
+  const run = (id: string, provider: string, status: PublishJob["status"]): PublishJob => ({
+    id,
+    print_id: "p1",
+    provider,
+    status,
+    step: null,
+    visibility: "private",
+    error: null,
+    url: null,
+    created_at: "2026-12-01T10:00:00Z",
+    finished_at: null,
+  });
+
+  it("is the site's run going, or one new since the dialog opened however it ended; never an older one that ended", () => {
+    const seen = new Set(["old", "going"]);
+    expect(lostRunOf([run("old", "crealitycloud", "done")], "crealitycloud", seen)).toBeNull();
+    expect(lostRunOf([run("going", "crealitycloud", "running")], "crealitycloud", seen)?.id).toBe("going");
+    expect(
+      lostRunOf([run("new", "crealitycloud", "done"), run("old", "crealitycloud", "done")], "crealitycloud", seen)?.id,
+    ).toBe("new");
+    expect(lostRunOf([run("new", "nexprint", "done")], "crealitycloud", seen)).toBeNull();
   });
 });

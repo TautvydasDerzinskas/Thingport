@@ -157,6 +157,8 @@ export type PublishRules = {
   /** Characters a print profile's title may have, and pictures each needs (a photo of it printed), for "profiles". */
   profileTitleMax?: number;
   profilePictures?: number;
+  /** Tags a model may have, where the site limits them: more and it's refused, none dropped. */
+  tagsMax?: number;
   /** Pictures of the model it needs at least and takes at most. */
   minPictures: number;
   maxPictures: number;

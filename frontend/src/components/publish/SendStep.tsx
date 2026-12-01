@@ -57,7 +57,7 @@ export default function SendStep({ input, rules, site, steps, missing, onChange,
                 onClick={() => onGoTo(step)}
                 sx={{ textAlign: "left" }}
               >
-                {t(`publish.missing.${what}`)}
+                {t(`publish.missing.${what}`, { max: rules.tagsMax })}
               </Link>
             ))}
           </Stack>

@@ -6269,7 +6269,7 @@
         "checking": "Wird geprüft…",
         "ready": "Bereit",
         "fixed": "In der Kopie behoben: {{fix}}",
-        "slicer": "In Bambu Studio beheben: {{problem}}",
+        "slicer": "In {{slicer}} beheben: {{problem}}",
         "cannot": "Kann nicht veröffentlicht werden: {{problem}}",
         "printer": "Drucker",
         "pickPrinter": "Wähle den Drucker, für den es veröffentlicht wird",
@@ -6291,9 +6291,9 @@
         "off-bed": "Objekte außerhalb des Druckbetts"
       },
       "fix": {
-        "convert": "in Bambu Studio umgewandelt",
-        "retag": "als Bambu Studio gekennzeichnet",
-        "retarget": "auf Bambu-Presets umgestellt",
+        "convert": "in {{slicer}} umgewandelt",
+        "retag": "als {{slicer}} gekennzeichnet",
+        "retarget": "auf {{slicer}}-Presets umgestellt",
         "set-nozzle": "Düse angegeben",
         "merge-objects": "Objekte zusammengefügt",
         "place-tower": "Reinigungsturm verschoben"
@@ -6316,8 +6316,10 @@
         "title": "Gib einen Titel ein",
         "titleLong": "Kürze den Titel",
         "tagLong": "Kürze die Tags über 100 Zeichen",
+        "tagCount": "Höchstens {{max}} Tags",
         "descriptionLong": "Kürze die Beschreibung auf 100.000 Zeichen",
         "category": "Wähle eine Kategorie",
+        "source": "Wähle eine Herkunft, die diese Seite annimmt",
         "license": "Wähle eine Lizenz",
         "originalUrl": "Gib den Link zum Original an",
         "pictures": "Wähle die Bilder",
@@ -6377,10 +6379,33 @@
         "profile-gone": "Die Datei eines Druckprofils gibt es nicht mehr.",
         "not-publishable": "Die Datei eines Druckprofils kann nicht zu {{site}}: Sie ist gesliced, nicht lesbar oder hat keine Druckeinstellungen.",
         "license-not-offered": "{{site}} bietet diese Lizenz nicht an.",
+        "other-account": "Du bist bei einem anderen {{site}}-Konto angemeldet als dem, mit dem das begonnen wurde: Veröffentliche es erneut, um es dorthin zu senden.",
         "link-failed": "Es ist auf {{site}}, aber seine Seite konnte nicht zu den Links des Modells hinzugefügt werden.",
         "siteSaid": "{{site}} meldet: {{message}}"
       },
       "actionMany": "Veröffentlichen auf…",
+      "multi": {
+        "action": "Mehrere Seiten…",
+        "title": "Auf mehreren Seiten veröffentlichen",
+        "sites": "Seiten zum Veröffentlichen",
+        "going": "Es ist schon auf dem Weg zu {{site}}",
+        "checkFailed": "Die Druckprofile konnten nicht geprüft werden",
+        "checkAgain": "Erneut prüfen",
+        "siteFailed": "Was {{site}} braucht, konnte nicht geladen werden. Bitte versuche es erneut.",
+        "finding": "Wird geprüft, ob es gestartet ist…",
+        "noSites": "Wähle die Seiten zum Veröffentlichen.",
+        "noSharedLicense": "Keine Lizenz wird von allen gewählten Seiten angeboten. Wähle eine ab oder veröffentliche dort einzeln.",
+        "firstPictures": "{{site}} nimmt die ersten {{count}}.",
+        "ready": "Bereit",
+        "publishTo_one": "Auf {{count}} Seite veröffentlichen",
+        "publishTo_other": "Auf {{count}} Seiten veröffentlichen",
+        "steps": {
+          "details": "Angaben",
+          "pictures": "Bilder",
+          "profiles": "Profile & Dateien",
+          "send": "Senden"
+        }
+      },
       "files": {
         "count": "{{count}} von {{total}} Dateien",
         "include": "{{name}} veröffentlichen",

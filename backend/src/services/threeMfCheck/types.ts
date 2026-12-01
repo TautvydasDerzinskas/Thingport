@@ -11,6 +11,10 @@ export type ThreeMfRules = {
   slicer: string;
   /** The printer catalogue's brand whose printers its print profiles are for. */
   brand: string;
+  /** For a slicer that asks for a printer when it opens another app's project (Creality Print), the Application its
+   *  own projects carry: the copy is then made for the printer picked, under this tag, as the site reads only its
+   *  slicer's own projects well. Opening a file in that slicer is left as it is. */
+  ownTag?: string;
   checks: readonly ThreeMfCheckId[];
 };
 

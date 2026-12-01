@@ -268,6 +268,7 @@ function checkedInput(body: unknown, prepared: PublishPrepared, rules: PublishRu
   };
   if (prepared.problems.length) throw new HttpError(409, "This model can't be published yet", prepared.problems[0]);
   if (raw.title.length > rules.titleMax) refuse(`A title takes up to ${rules.titleMax} characters`, "TITLE_LONG");
+  if (rules.tagsMax && new Set(raw.tags).size > rules.tagsMax) refuse(`Up to ${rules.tagsMax} tags`, "TAG_COUNT");
   if (rules.summaryMax) {
     if (!raw.summary) refuse("Give it a summary", "SUMMARY");
     if (raw.summary.length > rules.summaryMax)
@@ -723,6 +724,10 @@ export function publishFormOut(prepared: PublishPrepared) {
       licenses: prepared.options.licenses,
     },
     profiles: prepared.profiles.map((p) => ({ plate_id: p.plateId, filename: p.filename, title: p.title })),
+    // The printer catalogue's brand its print profiles are for, whose printers one is picked from.
+    printer_brand: PROVIDERS[prepared.provider as ProviderId].publishThreeMf?.brand ?? null,
+    // The slicer its profiles are for (an adapter/slicers/ id), whose name what's said of a profile's fixes names.
+    printer_slicer: PROVIDERS[prepared.provider as ProviderId].publishThreeMf?.slicer ?? null,
     files: prepared.files,
     pictures: prepared.pictures,
     input: {

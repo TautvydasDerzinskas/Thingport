@@ -6639,7 +6639,7 @@
         "checking": "Tikrinama…",
         "ready": "Paruošta",
         "fixed": "Pataisyta kopijoje: {{fix}}",
-        "slicer": "Pataisykite Bambu Studio: {{problem}}",
+        "slicer": "Pataisykite {{slicer}}: {{problem}}",
         "cannot": "Negalima paskelbti: {{problem}}",
         "printer": "Spausdintuvas",
         "pickPrinter": "Pasirinkite spausdintuvą, kuriam jį skelbti",
@@ -6661,9 +6661,9 @@
         "off-bed": "objektai už pagrindo ribų"
       },
       "fix": {
-        "convert": "paversta Bambu Studio projektu",
-        "retag": "pažymėta kaip Bambu Studio",
-        "retarget": "perkelta į Bambu nustatymus",
+        "convert": "paversta {{slicer}} projektu",
+        "retag": "pažymėta kaip {{slicer}}",
+        "retarget": "perkelta į {{slicer}} nustatymus",
         "set-nozzle": "nurodytas antgalis",
         "merge-objects": "objektai sujungti į vieną",
         "place-tower": "valymo bokštas perkeltas"
@@ -6690,8 +6690,10 @@
         "title": "Įrašykite pavadinimą",
         "titleLong": "Sutrumpinkite pavadinimą",
         "tagLong": "Sutrumpinkite ilgesnes nei 100 simbolių žymas",
+        "tagCount": "Žymų – ne daugiau kaip {{max}}",
         "descriptionLong": "Sutrumpinkite aprašymą iki 100 000 simbolių",
         "category": "Pasirinkite kategoriją",
+        "source": "Pasirinkite kilmę, kurią priima ši svetainė",
         "license": "Pasirinkite licenciją",
         "originalUrl": "Įrašykite originalo nuorodą",
         "pictures": "Pasirinkite nuotraukas",
@@ -6751,10 +6753,35 @@
         "profile-gone": "Spausdinimo profilio failo nebėra.",
         "not-publishable": "Spausdinimo profilio failo negalima siųsti į {{site}}: jis supjaustytas, neperskaitomas arba neturi spausdinimo nustatymų.",
         "license-not-offered": "{{site}} nesiūlo šios licencijos.",
+        "other-account": "Esate prisijungę prie kitos {{site}} paskyros nei ta, kurioje tai pradėta: paskelbkite iš naujo, kad nusiųstumėte ten.",
         "link-failed": "Jis yra {{site}}, bet jo puslapio nepavyko pridėti prie modelio nuorodų.",
         "siteSaid": "{{site}} atsakė: {{message}}"
       },
       "actionMany": "Paskelbti…",
+      "multi": {
+        "action": "Keliose svetainėse…",
+        "title": "Paskelbti keliose svetainėse",
+        "sites": "Svetainės, kuriose paskelbti",
+        "going": "Jis jau siunčiamas į {{site}}",
+        "checkFailed": "Nepavyko patikrinti spausdinimo profilių",
+        "checkAgain": "Tikrinti dar kartą",
+        "siteFailed": "Nepavyko įkelti, ko reikia {{site}}. Bandykite dar kartą.",
+        "finding": "Tikrinama, ar pradėta…",
+        "noSites": "Pažymėkite svetaines, kuriose paskelbti.",
+        "noSharedLicense": "Nė vienos licencijos nesiūlo visos pažymėtos svetainės. Nužymėkite vieną arba paskelbkite joje atskirai.",
+        "firstPictures": "{{site}} paima pirmąsias {{count}}.",
+        "ready": "Paruošta",
+        "publishTo_one": "Paskelbti {{count}} svetainėje",
+        "publishTo_few": "Paskelbti {{count}} svetainėse",
+        "publishTo_many": "Paskelbti {{count}} svetainėse",
+        "publishTo_other": "Paskelbti {{count}} svetainėse",
+        "steps": {
+          "details": "Duomenys",
+          "pictures": "Nuotraukos",
+          "profiles": "Profiliai ir failai",
+          "send": "Siuntimas"
+        }
+      },
       "files": {
         "count": "{{count}} iš {{total}} failų",
         "include": "Paskelbti {{name}}",

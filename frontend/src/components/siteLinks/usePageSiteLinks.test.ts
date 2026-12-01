@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Print, SiteLink } from "../../api/prints";
-import { pageSiteLinks, withoutRemovedLinks } from "./usePageSiteLinks";
+import { pageSiteLinks, withLinksAdded, withoutRemovedLinks } from "./usePageSiteLinks";
 
 const link = (id: string): SiteLink => ({
   id,
@@ -101,6 +101,16 @@ describe("a model's links on its page", () => {
     // One removed on the page stays removed.
     links.remove("c");
     expect(ids(links.withAddedLinks(shown, "m", [link("c")]))).toEqual(["a", "b"]);
+  });
+
+  it("joins a run's links to a model shown anywhere, so a look answering late with fewer takes none away", () => {
+    // A card's model: a look at a run read before its page was saved answers after the one that has it.
+    const shown = withLinksAdded(model(["a"]), [link("a"), link("b")]);
+    expect(ids(shown)).toEqual(["a", "b"]);
+    expect(withLinksAdded(shown, [link("a")])).toBe(shown);
+    // Another run's, with its own page but not one shown: that one's added, none taken away.
+    expect(ids(withLinksAdded(shown, [link("c")]))).toEqual(["a", "b", "c"]);
+    expect(shown.site_link_providers).toEqual(["printables", "printables"]);
   });
 
   it("keeps a page that became the model's source out of a publish run's links from before", () => {

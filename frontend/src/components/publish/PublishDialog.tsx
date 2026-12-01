@@ -34,6 +34,7 @@ import DetailsStep from "./DetailsStep";
 import PicturesStep from "./PicturesStep";
 import ProfilesStep from "./ProfilesStep";
 import PublishProgress from "./PublishProgress";
+import { useLostStarts } from "./useLostStarts";
 import FilesStep from "./FilesStep";
 import { isOpenJob, missingByStep, openingStep, sentProfiles, stepsFor, type PublishStep } from "./publishSteps";
 import SendStep from "./SendStep";
@@ -102,40 +103,82 @@ export default function PublishDialog({
   const [jobsRead, setJobsRead] = useState(false);
   // The runs there were as it opened: one a start makes isn't among them.
   const seenJobs = useRef(new Set<string>());
+  // Opened closed: kept for a run another dialog handed over (publishing to several sites).
+  const keptAtOpen = useRef(!open);
+  // How many times its runs and form were read again after a failure.
+  const [reloads, setReloads] = useState(0);
+  const reload = useCallback(() => {
+    setFailed(false);
+    setReloads((n) => n + 1);
+  }, []);
   useEffect(() => {
     let live = true;
     publishApi
       .jobs(print.id)
-      .then((jobs) => {
+      .then(async (jobs) => {
         if (!live) return;
         seenJobs.current = new Set(jobs.map((j) => j.id));
         const going = jobs.find((j) => j.provider === provider && isOpenJob(j));
-        if (going) setJob(going);
-        setJobsRead(true);
+        // A read sent before a Stop can answer after it: the run it shows as going doesn't undo the end shown since.
+        if (going) setJob((shown) => (shown?.id === going.id && !isOpenJob(shown) ? shown : going));
+        else if (keptAtOpen.current) {
+          // The run handed over ended before this looked: its links, as its last look would have given them. A look
+          // that fails fails the read, which is tried again: it isn't let go until they're in.
+          const ended = jobs.find((j) => j.provider === provider);
+          const read = ended ? await publishApi.job(ended.id) : null;
+          if (live && read?.site_links) onLinksChangedRef.current(read.site_links);
+        }
+        if (live) setJobsRead(true);
       })
       .catch((err: unknown) => live && fail(err));
+    const reloaded = reloads > 0;
     Promise.all([publishApi.form(print.id, provider), printsApi.listLicenses()])
       .then(([prepared, known]) => {
         if (!live) return;
         setForm(prepared);
-        setInput(prepared.input);
+        // A reload keeps the answers given: only the first load sets them.
+        setInput((prev) => (reloaded && prev ? prev : prepared.input));
         setLicenses(known);
       })
       .catch((err: unknown) => live && fail(err));
     return () => {
       live = false;
     };
-  }, [print.id, provider, fail]);
+  }, [print.id, provider, fail, reloads]);
 
-  // Each profile it sends is checked as MakerWorld would, again when its printer changes: a draft's first only. Only
-  // print profiles are checked: a site that takes files reads them itself.
+  // A start whose answer was lost: what it made, followed until it's known. Till then it's still being sent.
+  const { recover, lost, unread } = useLostStarts(print.id, {
+    onRun: (_, run) => setJob((shown) => (shown && shown.id !== run.id ? shown : run)),
+    onRefused: (_, code) => setRefusal(code),
+    onLinksChanged: (links) => onLinksChangedRef.current(links),
+    onUnauthorized: () => onUnauthorizedRef.current?.(),
+  });
+  const sending = starting || provider in lost;
+
+  // A read that failed is tried again: while it's kept closed, after a while, less often each time, so a run handed to
+  // it is still followed (it's let go only once its runs are read); once it's opened again, at once.
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open && !wasOpen.current && failed) reload();
+    wasOpen.current = open;
+  }, [open, failed, reload]);
+  useEffect(() => {
+    if (!failed || open) return;
+    const timer = setTimeout(reload, Math.min(5_000 * 2 ** reloads, 60_000));
+    return () => clearTimeout(timer);
+  }, [failed, open, reloads, reload]);
+
+  // Each profile it sends is checked as the site would, again when its printer changes: a draft's first only. Only
+  // print profiles are checked: a site that takes files reads them itself. Not while a run goes on: the wizard isn't
+  // shown then, and one kept for its run's links needn't check anything.
+  const running = sending || isOpenJob(job);
   const toCheck = useMemo(
     () =>
-      input && rules?.content === "profiles"
+      input && rules?.content === "profiles" && !running
         ? sentProfiles(input).map((p) => ({ plateId: p.plate_id, printer: p.printer }))
         : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [input?.profiles, input?.visibility, rules?.content],
+    [input?.profiles, input?.visibility, rules?.content, running],
   );
   const checkKey = JSON.stringify(toCheck);
   useEffect(() => {
@@ -151,9 +194,9 @@ export default function PublishDialog({
     return () => {
       live = false;
     };
-    // checkKey stands for toCheck's contents.
+    // checkKey stands for toCheck's contents; a reload checks again what failed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [checkKey, print.id, provider, fail]);
+  }, [checkKey, print.id, provider, fail, reloads]);
 
   const steps = useMemo(() => (rules ? stepsFor(rules) : []), [rules]);
   const missing = form && input && rules ? missingByStep(form, input, rules, checks) : null;
@@ -202,14 +245,21 @@ export default function PublishDialog({
     };
   }, [job, pollFailures]);
 
-  // From the start's request on: a dialog closed while it's on its way is kept for the run it starts.
-  const running = starting || isOpenJob(job);
-  useEffect(() => onRunning?.(running), [running, onRunning]);
+  // From the start's request on: a dialog closed while it's on its way is kept for the run it starts, and for the links
+  // of one that ended before it was read whole. Said once its runs are read: one opened to follow a run handed over
+  // (from several sites') isn't let go first.
+  const kept = running || provider in unread;
+  useEffect(() => {
+    if (jobsRead || kept) onRunning?.(kept);
+  }, [kept, jobsRead, onRunning]);
 
   const publish = async () => {
     if (!input) return;
     setStarting(true);
     setRefusal(null);
+    // The runs there were before this start, the one shown among them: only one that wasn't is one it made. Taken now,
+    // so a read of the runs that answers after (a reload's) can't count the run it makes among them.
+    const before = new Set([...seenJobs.current, ...(job ? [job.id] : [])]);
     try {
       // A draft holds only its first profile: only that one goes, though the others stay picked here.
       setJob(await publishApi.start(print.id, provider, { ...input, profiles: sentProfiles(input) }));
@@ -219,18 +269,8 @@ export default function PublishDialog({
         return;
       }
       // The run may have started though its answer was lost, or one was going already: that one is shown, not sent
-      // again, however far it got. A run here before the dialog opened isn't this one unless it's still going. Only
-      // with none is it a refusal.
-      const found = await publishApi
-        .jobs(print.id)
-        .then((jobs) => jobs.find((j) => j.provider === provider && (isOpenJob(j) || !seenJobs.current.has(j.id))))
-        .catch(() => undefined);
-      // One that ended is read whole, for the model's links it hands back.
-      const run = found && !isOpenJob(found) ? await publishApi.job(found.id).catch(() => found) : found;
-      if (run) {
-        setJob(run);
-        if (run.site_links) onLinksChangedRef.current(run.site_links);
-      } else setRefusal(err instanceof PublishError && err.code ? err.code : "failed");
+      // again, however far it got. Only a look at the runs that finds none makes it a refusal.
+      await recover(provider, err instanceof PublishError && err.code ? err.code : "failed", before);
     } finally {
       setStarting(false);
     }
@@ -281,7 +321,16 @@ export default function PublishDialog({
         <PublishProgress job={job} site={site} onCancel={cancelJob} />
       ) : failed ? (
         <DialogContent>
-          <Alert severity="error">{t("models:publish.loadFailed")}</Alert>
+          <Alert
+            severity="error"
+            action={
+              <Button color="inherit" size="small" onClick={reload}>
+                {t("common:retry")}
+              </Button>
+            }
+          >
+            {t("models:publish.loadFailed")}
+          </Alert>
         </DialogContent>
       ) : !loaded || !form || !input || !rules ? (
         <DialogContent>
@@ -360,9 +409,9 @@ export default function PublishDialog({
         {!job && loaded && !blocked && shown === "send" && (
           <Button
             variant="contained"
-            disabled={!ready || starting}
+            disabled={!ready || sending}
             onClick={() => void publish()}
-            startIcon={starting ? <CircularProgress size={14} /> : undefined}
+            startIcon={sending ? <CircularProgress size={14} /> : undefined}
           >
             {t(input?.visibility === "draft" ? "models:publish.sendDraft" : "models:publish.publish")}
           </Button>

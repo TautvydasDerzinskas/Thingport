@@ -6501,7 +6501,7 @@
         "checking": "Comprobando…",
         "ready": "Listo",
         "fixed": "Corregido en la copia: {{fix}}",
-        "slicer": "Corrígelo en Bambu Studio: {{problem}}",
+        "slicer": "Corrígelo en {{slicer}}: {{problem}}",
         "cannot": "No se puede publicar: {{problem}}",
         "printer": "Impresora",
         "pickPrinter": "Elige la impresora para la que publicarlo",
@@ -6523,9 +6523,9 @@
         "off-bed": "objetos fuera de la cama"
       },
       "fix": {
-        "convert": "convertido a Bambu Studio",
-        "retag": "marcado como de Bambu Studio",
-        "retarget": "pasado a perfiles de Bambu",
+        "convert": "convertido a {{slicer}}",
+        "retag": "marcado como de {{slicer}}",
+        "retarget": "pasado a perfiles de {{slicer}}",
         "set-nozzle": "boquilla indicada",
         "merge-objects": "objetos unidos en uno",
         "place-tower": "torre de purga movida"
@@ -6550,8 +6550,10 @@
         "title": "Ponle un título",
         "titleLong": "Acorta el título",
         "tagLong": "Acorta las etiquetas de más de 100 caracteres",
+        "tagCount": "Usa como máximo {{max}} etiquetas",
         "descriptionLong": "Acorta la descripción a 100.000 caracteres",
         "category": "Elige una categoría",
+        "source": "Elige un origen que acepte este sitio",
         "license": "Elige una licencia",
         "originalUrl": "Indica el enlace del original",
         "pictures": "Elige las imágenes",
@@ -6611,10 +6613,34 @@
         "profile-gone": "El archivo de un perfil de impresión ya no existe.",
         "not-publishable": "El archivo de un perfil de impresión no puede ir a {{site}}: está laminado, no se puede leer o no tiene ajustes de impresión.",
         "license-not-offered": "{{site}} no ofrece esa licencia.",
+        "other-account": "Has iniciado sesión en otra cuenta de {{site}} distinta de aquella en la que se empezó: publícalo de nuevo para enviarlo allí.",
         "link-failed": "Está en {{site}}, pero su página no se pudo añadir a los enlaces del modelo.",
         "siteSaid": "{{site}} respondió: {{message}}"
       },
       "actionMany": "Publicar en…",
+      "multi": {
+        "action": "Varios sitios…",
+        "title": "Publicar en varios sitios",
+        "sites": "Sitios donde publicar",
+        "going": "Ya va camino de {{site}}",
+        "checkFailed": "No se pudieron comprobar los perfiles de impresión",
+        "checkAgain": "Comprobar de nuevo",
+        "siteFailed": "No se pudo cargar lo que necesita {{site}}. Inténtalo de nuevo.",
+        "finding": "Comprobando si ha empezado…",
+        "noSites": "Marca los sitios donde publicar.",
+        "noSharedLicense": "Ninguna licencia la ofrecen todos los sitios marcados. Desmarca uno o publica en él por separado.",
+        "firstPictures": "{{site}} toma las primeras {{count}}.",
+        "ready": "Listo",
+        "publishTo_one": "Publicar en {{count}} sitio",
+        "publishTo_many": "Publicar en {{count}} sitios",
+        "publishTo_other": "Publicar en {{count}} sitios",
+        "steps": {
+          "details": "Datos",
+          "pictures": "Imágenes",
+          "profiles": "Perfiles y archivos",
+          "send": "Enviar"
+        }
+      },
       "files": {
         "count": "{{count}} de {{total}} archivos",
         "include": "Publicar {{name}}",

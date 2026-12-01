@@ -6266,7 +6266,7 @@
         "checking": "Checking…",
         "ready": "Ready",
         "fixed": "Fixed in the copy: {{fix}}",
-        "slicer": "Fix in Bambu Studio: {{problem}}",
+        "slicer": "Fix in {{slicer}}: {{problem}}",
         "cannot": "Can't be published: {{problem}}",
         "printer": "Printer",
         "pickPrinter": "Pick the printer to publish it for",
@@ -6288,9 +6288,9 @@
         "off-bed": "objects off the bed"
       },
       "fix": {
-        "convert": "converted to Bambu Studio",
-        "retag": "named as Bambu Studio's",
-        "retarget": "moved onto Bambu presets",
+        "convert": "converted to {{slicer}}",
+        "retag": "named as {{slicer}}'s",
+        "retarget": "moved onto {{slicer}} presets",
         "set-nozzle": "nozzle named",
         "merge-objects": "objects merged into one",
         "place-tower": "wipe tower moved"
@@ -6313,8 +6313,10 @@
         "title": "Give it a title",
         "titleLong": "Shorten the title",
         "tagLong": "Shorten the tags past 100 characters",
+        "tagCount": "Use up to {{max}} tags",
         "descriptionLong": "Shorten the description to 100,000 characters",
         "category": "Pick a category",
+        "source": "Pick an origin this site takes",
         "license": "Pick a licence",
         "originalUrl": "Give the original's link",
         "pictures": "Pick the pictures",
@@ -6374,10 +6376,33 @@
         "profile-gone": "A print profile's file is gone.",
         "not-publishable": "A print profile's file can't go to {{site}}: it's sliced, unreadable or has no print settings.",
         "license-not-offered": "{{site}} doesn't offer that licence.",
+        "other-account": "You're signed in to another {{site}} account than the one this was started on: publish it again to send it there.",
         "link-failed": "It's on {{site}}, but its page couldn't be added to the model's links.",
         "siteSaid": "{{site}} said: {{message}}"
       },
       "actionMany": "Publish to…",
+      "multi": {
+        "action": "Several sites…",
+        "title": "Publish to several sites",
+        "sites": "Sites to publish to",
+        "going": "It's already on its way to {{site}}",
+        "checkFailed": "Couldn't check its print profiles",
+        "checkAgain": "Check again",
+        "siteFailed": "Couldn't load what {{site}} needs. Please try again.",
+        "finding": "Checking whether it started…",
+        "noSites": "Tick the sites to publish to.",
+        "noSharedLicense": "No licence is offered by every site ticked. Untick one, or publish to it on its own.",
+        "firstPictures": "{{site}} takes the first {{count}}.",
+        "ready": "Ready",
+        "publishTo_one": "Publish to {{count}} site",
+        "publishTo_other": "Publish to {{count}} sites",
+        "steps": {
+          "details": "Details",
+          "pictures": "Pictures",
+          "profiles": "Profiles & files",
+          "send": "Send"
+        }
+      },
       "files": {
         "count": "{{count}} of {{total}} files",
         "include": "Publish {{name}}",
