@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useParams } from "react-router-dom";
 import Box from "@mui/material/Box";
@@ -130,6 +130,12 @@ export default function ElsewhereModelPage({ onUnauthorized }: { onUnauthorized?
   const [tab, setTab] = useState<DescriptionTab>("description");
   const tabbed = supporting.length > 0;
   const shownTab: DescriptionTab = tabbed ? tab : "description";
+  const detailTabsId = useId().replace(/:/g, "");
+  const descriptionTabId = `${detailTabsId}-description-tab`;
+  const supportingTabId = `${detailTabsId}-supporting-tab`;
+  const descriptionPanelId = `${detailTabsId}-description-panel`;
+  const supportingPanelId = `${detailTabsId}-supporting-panel`;
+  const detailTabsLabel = `${t("models:detail.description")} / ${t("models:supporting.title")}`;
   // The first a slicer opens, until one is picked.
   const selected =
     files.find((file) => file.key === selectedKey) ?? files.find((file) => file.caps.openInSlicer) ?? files[0] ?? null;
@@ -278,10 +284,19 @@ export default function ElsewhereModelPage({ onUnauthorized }: { onUnauthorized?
               onChange={(_event, next: DescriptionTab) => setTab(next)}
               variant="scrollable"
               allowScrollButtonsMobile
+              aria-label={detailTabsLabel}
               sx={{ mx: -2, mt: -1, mb: 1.5, px: 1, minHeight: 42, borderBottom: 1, borderColor: "divider" }}
             >
-              <Tab value="description" label={t("models:detail.description")} sx={{ minHeight: 42 }} />
               <Tab
+                id={descriptionTabId}
+                aria-controls={descriptionPanelId}
+                value="description"
+                label={t("models:detail.description")}
+                sx={{ minHeight: 42 }}
+              />
+              <Tab
+                id={supportingTabId}
+                aria-controls={supportingPanelId}
                 value="supporting"
                 label={
                   <Stack component="span" direction="row" spacing={0.75} alignItems="baseline">
@@ -296,14 +311,21 @@ export default function ElsewhereModelPage({ onUnauthorized }: { onUnauthorized?
             </Tabs>
           )}
           {shownTab === "supporting" ? (
-            <SupportingFilesList
-              items={supporting}
-              onDownload={(item) => {
-                if (item.url) void download({ url: item.url, filename: item.name });
-              }}
-            />
+            <Box id={supportingPanelId} role="tabpanel" aria-labelledby={supportingTabId}>
+              <SupportingFilesList
+                items={supporting}
+                onDownload={(item) => {
+                  if (item.url) void download({ url: item.url, filename: item.name });
+                }}
+              />
+            </Box>
           ) : (
-            <>
+            <Box
+              id={descriptionPanelId}
+              role="tabpanel"
+              aria-labelledby={tabbed ? descriptionTabId : undefined}
+              tabIndex={0}
+            >
               {!tabbed && (
                 <Typography
                   variant="subtitle1"
@@ -328,7 +350,7 @@ export default function ElsewhereModelPage({ onUnauthorized }: { onUnauthorized?
                   credit={{ title: model.title, creator: model.creator, sourceUrl: model.source_url }}
                 />
               )}
-            </>
+            </Box>
           )}
         </Paper>
       </Stack>
