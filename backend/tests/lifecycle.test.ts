@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { closeLanes, LanesClosedError, reopenLanesForTest, withModel } from "../src/modelFiles/lane";
-import { shutDown } from "../src/lifecycle";
+import { graceFrom, shutDown } from "../src/lifecycle";
 import { PrismaClient } from "@prisma/client";
 
 // A stop (src/lifecycle.ts): turns under way finish within the grace, new ones are refused with a 503, and the server
@@ -103,6 +103,22 @@ describe("shutting down", () => {
       expect(Date.now() - started).toBeGreaterThanOrEqual(40);
     } finally {
       disconnect.mockRestore();
+    }
+  });
+
+  it.each([
+    [undefined, 8000],
+    ["", 8000],
+    ["2500", 2500],
+    ["0", 0],
+    ["8s", 8000],
+    ["-5", 8000],
+  ])("reads SHUTDOWN_GRACE_MS %o as %d ms", (value, ms) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      expect(graceFrom(value)).toBe(ms);
+    } finally {
+      warn.mockRestore();
     }
   });
 });

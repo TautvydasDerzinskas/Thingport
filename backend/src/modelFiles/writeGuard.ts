@@ -36,6 +36,7 @@ export function guardedWrite(params: Pick<Prisma.MiddlewareParams, "model" | "ac
 export const writeGuard: Prisma.Middleware = async (params, next) => {
   const what = guardedWrite(params);
   if (what && inApp() && !inTurn() && !inBulkImport()) {
+    // regression/run.sh fails the run on this text in the backend's log: change both together.
     const message = `${what} outside a turn of its model's lane`;
     if (process.env.VITEST) throw new Error(message);
     console.warn(`${message}:`, new Error().stack);

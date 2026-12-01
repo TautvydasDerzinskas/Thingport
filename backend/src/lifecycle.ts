@@ -5,8 +5,21 @@
 import type { Server } from "node:http";
 import { prisma } from "./db";
 import { closeLanes } from "./modelFiles/lane";
+import { stopLinks } from "./federation/links";
 
-export const SHUTDOWN_GRACE_MS = Math.max(0, Number(process.env.SHUTDOWN_GRACE_MS ?? 8000) || 0);
+const DEFAULT_GRACE_MS = 8000;
+
+/** SHUTDOWN_GRACE_MS, or the default where it isn't a whole number of milliseconds, 0 or more: a typo mustn't turn the
+ *  grace off and cut every save at once. */
+export function graceFrom(value: string | undefined): number {
+  if (value === undefined || value.trim() === "") return DEFAULT_GRACE_MS;
+  const ms = Number(value);
+  if (Number.isFinite(ms) && ms >= 0) return Math.floor(ms);
+  console.warn(`SHUTDOWN_GRACE_MS=${value} isn't a number of milliseconds; using ${DEFAULT_GRACE_MS}`);
+  return DEFAULT_GRACE_MS;
+}
+
+export const SHUTDOWN_GRACE_MS = graceFrom(process.env.SHUTDOWN_GRACE_MS);
 
 /** Stops the process gracefully; resolves once it's ready to exit. Exported for its test. */
 export async function shutDown(
@@ -16,8 +29,10 @@ export async function shutDown(
   const started = Date.now();
   // Resolves once every connection has ended: requests under way, an upload or a download, get the grace too.
   const ended = new Promise<void>((resolve) => server.close(() => resolve()));
-  // Keep-alive connections waiting for their next request go now; ones with a request under way finish it.
+  // Keep-alive connections waiting for their next request go now; ones with a request under way finish it. A partner's
+  // long poll down its link is answered at once, rather than hold the stop for its 10 s.
   server.closeIdleConnections();
+  stopLinks();
   const { drained, cut } = await closeLanes(graceMs);
   if (!drained) console.warn(`Stopped before the turns of ${cut.join(", ")} finished; the next start settles them`);
   const left = Math.max(0, graceMs - (Date.now() - started));

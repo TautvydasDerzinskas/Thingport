@@ -301,9 +301,9 @@ async function fillProfiles(printId: string): Promise<void> {
     for (const plate of print.plates) {
       const stored = next.get(plate.id)!;
       if (JSON.stringify(stored) === JSON.stringify(storedProfile(plate.profile) ?? {})) continue;
-      // The plate may have gone while this ran.
+      // Only while it's still this model's: it may have gone, or a merge taken it to another, while this ran.
       await prisma.plate
-        .update({ where: { id: plate.id }, data: { profile: stored as Prisma.InputJsonValue } })
+        .updateMany({ where: { id: plate.id, printId }, data: { profile: stored as Prisma.InputJsonValue } })
         .catch(() => undefined);
     }
   });

@@ -99,9 +99,11 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   throws under tests and is logged elsewhere (`modelFiles/writeGuard.ts`, a Prisma middleware on every client). It
   watches the rows, not what caused them; a test seeding rows itself isn't checked. `regression/run.sh` fails on a
   guard line in the backend's log. Pinned by `tests/modelFiles/writeGuard.test.ts` and the whole suite under it.
-- **A stop lets saves finish.** On `SIGTERM` or `SIGINT` the server stops taking requests, turns asked for after are
-  refused with a 503 (`closeLanes`), and those under way get `SHUTDOWN_GRACE_MS` (8000 by default, under Docker's
-  10 s) to finish before the connections are cut. Pinned by `tests/lifecycle.test.ts`.
+- **A stop lets turns and requests under way finish.** On `SIGTERM` or `SIGINT` the server stops taking requests, a
+  partner's long poll is answered at once, turns asked for after are refused with a 503 (`closeLanes`), and turns and
+  requests under way get `SHUTDOWN_GRACE_MS` (8000 by default, under Docker's 10 s; an invalid value falls back to it)
+  to finish before the connections are cut. Migrate's `bulkImport` and detached work aren't waited for: a stop cuts
+  them, and the next start settles what they left (PR 21). Pinned by `tests/lifecycle.test.ts`.
 - **Who writes a model's file tables is listed.** Every module that writes `Plate`, `PrintFile`, `PreviewImage` or
   `DescriptionImage` rows is in `tests/modelFiles/laneArchitecture.test.ts` with its reason; the list only shrinks.
 - **What's read from a file is kept only for that file (Fs 3).** A 3MF's format is read before any turn and kept only

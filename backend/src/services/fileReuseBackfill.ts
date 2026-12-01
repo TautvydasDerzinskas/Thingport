@@ -399,14 +399,20 @@ async function rehash(member: Member, sha: string, actual: string): Promise<void
 }
 
 /** A write of a stored file's record, in a short turn of its model's lane (Lane 1): the file itself is swapped under
- *  the storage lock, which every move of it holds too. Nothing when the row has gone. */
+ *  the storage lock, which every move of it holds too. Its model is read again in the turn, as a merge may have moved
+ *  the record to another meanwhile; then it's tried in that one's. Nothing when the row has gone. */
 async function inModelOf<T>(kind: StoredKind, id: string, write: () => Promise<T>): Promise<T | undefined> {
-  const row = await (delegate(kind) as unknown as RowsOfAModel).findUnique({
-    where: { id },
-    select: { printId: true },
-  });
-  if (!row) return undefined;
-  return withModel(row.printId, "file-reuse", write);
+  const rows = delegate(kind) as unknown as RowsOfAModel;
+  const modelOf = async () => (await rows.findUnique({ where: { id }, select: { printId: true } }))?.printId;
+  for (let tries = 0; tries < 3; tries++) {
+    const printId = await modelOf();
+    if (!printId) return undefined;
+    const done = await withModel(printId, "file-reuse", async () =>
+      (await modelOf()) === printId ? { value: await write() } : null,
+    );
+    if (done) return done.value;
+  }
+  return undefined;
 }
 
 type RowsOfAModel = {
