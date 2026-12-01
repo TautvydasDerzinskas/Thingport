@@ -199,3 +199,8 @@ export function inTurnOf<T>(
   assertLane(lane, printId);
   return fn(lane);
 }
+
+/** Whether a turn of the model is running or queued now: for a reader that would rather queue its write than wait. */
+export function laneBusy(printId: string): boolean {
+  return tails.has(printId);
+}

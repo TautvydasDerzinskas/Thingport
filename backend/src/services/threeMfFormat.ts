@@ -9,7 +9,7 @@ import { Prisma, type Plate } from "@prisma/client";
 import { prisma } from "../db";
 import { classify3mf, plainModelScanner, storedFormat, type PlainModelScan, type ThreeMfFormat } from "../adapter";
 import { listZipEntries, readZipEntry, readZipEntryHead, walkZipEntries } from "../utils/zipReader";
-import { assertLane, startDetached, withModel, type Lane } from "../modelFiles/lane";
+import { assertLane, laneBusy, startDetached, withModel, type Lane } from "../modelFiles/lane";
 
 const SMALL_FILE_LIMIT = 16 * 1024 * 1024;
 // Far more than the Application and OrcaSlicer tags at the top of a model file take.
@@ -104,8 +104,9 @@ async function stampOf(filePath: string): Promise<FileStamp | null> {
 }
 
 /** Reads and keeps the plate's format. Never throws: a format it can't read is left for the next look. Read before
- *  any turn; kept in the caller's turn of the plate's model (`lane`), else queued for a short one of its own, so a page
- *  asking for it never waits on the model. Kept only while the file is still the one read (Fs 3). */
+ *  any turn; kept in the caller's turn of the plate's model (`lane`), else in a short one of its own while the model is
+ *  free, or queued for one while it's busy, so a page asking for it never waits on the model. Kept only while the file
+ *  is still the one read (Fs 3). */
 export async function storePlateFormat(
   plateId: string,
   filename: string,
@@ -134,9 +135,10 @@ export async function storePlateFormat(
         return null;
       });
     if (plate) {
-      startDetached("plate format", () =>
-        withModel(plate.printId, "plate-format", (turn) => keepPlateFormat(turn, plateId, filePath, keep)),
-      );
+      const keepIt = () =>
+        withModel(plate.printId, "plate-format", (turn) => keepPlateFormat(turn, plateId, filePath, keep));
+      if (laneBusy(plate.printId)) startDetached("plate format", keepIt);
+      else await keepIt().catch((err: unknown) => console.warn(`Keeping plate ${plateId}'s 3MF format failed:`, err));
     }
   }
   return format;

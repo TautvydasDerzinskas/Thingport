@@ -95,7 +95,7 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   `DescriptionImage` rows is in `tests/modelFiles/laneArchitecture.test.ts` with its reason; the list only shrinks.
 - **What's read from a file is kept only for that file (Fs 3).** A 3MF's format is read before any turn and kept only
   while the file is still the one read (size and modified time); a page asking for it doesn't wait on the model, as its
-  keep is queued. A profile match's hashes are recorded the same way. Pinned by `lanePictures.test.ts` and the profile
+  keep is queued while the model is busy. A profile match's hashes are recorded the same way. Pinned by `lanePictures.test.ts` and the profile
   cases in `tests/imports.test.ts`.
 - **An edit that saved answers success.** The files' move after an edit is logged when it fails; saving the edit again
   moves them. Pinned by `lanePictures.test.ts`.
