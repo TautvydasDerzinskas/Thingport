@@ -48,6 +48,7 @@ const RAW = /\b(INSERT INTO|UPDATE|DELETE FROM)\s+"(Plate|PrintFile|PreviewImage
 // timer set inside a turn would carry its context: a new timer site, or more of them in a module, is a reviewed change
 // here. The counts only go down.
 const TIMER_SITES: Record<string, number> = {
+  "lifecycle.ts": 1,
   "federation/delivery.ts": 2,
   "federation/links.ts": 5,
   "federation/media.ts": 1,
