@@ -222,14 +222,3 @@ export async function pruneEmptyFolders(from: string, root: string): Promise<voi
     dir = dirname(dir);
   }
 }
-
-/** Whether anything is at `abs`, a final link followed; a disk that can't answer throws. */
-export async function isThere(abs: string): Promise<boolean> {
-  try {
-    await fs.stat(abs);
-    return true;
-  } catch (err) {
-    if (isMissingError(err)) return false;
-    throw err;
-  }
-}

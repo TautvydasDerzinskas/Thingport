@@ -9,6 +9,7 @@ import { Accessor, Document, NodeIO } from "@gltf-transform/core";
 import { createApp } from "../src/app";
 import { ADAPTED_3MFS, MODEL_PREVIEWS, STORAGE } from "../src/config";
 import { prisma } from "../src/db";
+import { settleDetached } from "../src/modelFiles/lane";
 import { attachImportedPreviewImages } from "../src/services/importService";
 import { assetTarget, plateGlbFile, PREVIEW_FORMAT_VERSION } from "../src/services/modelAssets";
 import { generateModelPreviewGlb } from "../src/services/modelPreviewCache";
@@ -199,6 +200,8 @@ describe("Free up space", () => {
         .attach("files", await png(red), "photo.png");
       expect(added.status).toBe(200);
     }
+    // The upload's own render lands first: it removes older renders as it does, the one planted below among them.
+    await settleDetached();
     const photos = await prisma.previewImage.findMany({ where: { printId }, orderBy: { position: "asc" } });
     const own = photos.filter((image) => !image.generated);
     expect(own).toHaveLength(3);

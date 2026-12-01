@@ -17,7 +17,6 @@ import {
   entryState,
   fileState,
   makeFolder,
-  isThere,
   pruneEmptyFolders,
   removeFile,
   renameEntry,
@@ -129,8 +128,6 @@ export async function place(op: Op, staged: string, candidates: readonly string[
   await intend(op, [{ t: "place", candidates: [...candidates], staged: identity }]);
   for (const to of candidates) {
     for (let tries = 0; tries < 3; tries++) {
-      // The folders made here are synced into their parents below, or a power cut could drop them with the file.
-      const made = await missingFolders(path.dirname(to));
       await makeFolder(path.dirname(to));
       const outcome = await claim(async () => {
         if ((await entryState(to, "journal.place")).state !== "missing") return "taken";
@@ -148,8 +145,7 @@ export async function place(op: Op, staged: string, candidates: readonly string[
       if (outcome === "folder gone") continue;
       const at = outcome === "other disk" ? await placeAcross(op, staged, to) : identity;
       await intend(op, [{ t: "placed", path: to, staged: at }]);
-      await syncEntry(path.dirname(to));
-      for (const folder of made) await syncEntry(path.dirname(folder));
+      await syncChain(path.dirname(to));
       return to;
     }
   }
@@ -176,11 +172,13 @@ async function placeAcross(op: Op, staged: string, to: string): Promise<Identity
   return copied;
 }
 
-/** The folders on the way to `dir` that aren't there yet, the deepest first. */
-async function missingFolders(dir: string): Promise<string[]> {
-  const missing: string[] = [];
-  for (let at = dir; at.startsWith(STORAGE + path.sep) && !(await isThere(at)); at = path.dirname(at)) missing.push(at);
-  return missing;
+/** Syncs `dir` and every folder above it up to STORAGE, so a power cut keeps the file and the folders on its way: one
+ *  of them may have been made by another model's placement that hasn't synced it yet (Journal 7). */
+async function syncChain(dir: string): Promise<void> {
+  for (let at = dir; ; at = path.dirname(at)) {
+    await syncEntry(at);
+    if (at === STORAGE || !at.startsWith(STORAGE + path.sep)) return;
+  }
 }
 
 /** The files the operation removes once it commits, as they are now. */
