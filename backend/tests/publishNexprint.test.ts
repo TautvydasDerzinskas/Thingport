@@ -3,7 +3,10 @@ import request from "supertest";
 import JSZip from "jszip";
 import sharp from "sharp";
 import { createHash } from "node:crypto";
+import fs from "node:fs/promises";
+import { join } from "node:path";
 import { createApp } from "../src/app";
+import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { nexprintReviewTiming } from "../src/providers/nexprint/publish";
 import { getNexprintConnection, setUserNexprintSession } from "../src/providers/nexprint/session";
@@ -47,8 +50,9 @@ let signedOut = false;
 let made: { id: string; modelName: string; status: number; coverImgFileId?: string; out?: boolean }[] = [];
 /** The user's member id, as its home page's address names it. */
 const MEMBER = "U1234567890";
-/** A Stop as the model is asked for. */
+/** A Stop as the model is asked for, or as the user's models are first listed. */
 let stopOnCreate = false;
+let stopOnList = false;
 /** A Stop as a file's upload address is asked for, or as the file goes up. */
 let stopOnPresign = false;
 let stopOnPut = false;
@@ -107,6 +111,11 @@ function mockSite() {
     }
     const ok = (data: unknown) => json({ code: 0, msg: "", data });
     if (path.startsWith("/model-library-server/model-base-info/selfList/")) {
+      if (stopOnList) {
+        stopOnList = false;
+        const run = await prisma.publishJob.findFirstOrThrow({ where: { userId, status: "running" } });
+        await cancelPublishJob(userId, run.id);
+      }
       const tab = Number(path.split("/").pop());
       return ok(
         made
@@ -184,7 +193,7 @@ function mockSite() {
 }
 
 /** A Bambu Studio project for a Bambu P1S: for none of Elegoo's printers until one is picked. */
-async function profile3mf(): Promise<Buffer> {
+async function profile3mf(plateColour = "#123456"): Promise<Buffer> {
   const zip = new JSZip();
   zip.file(
     "3D/3dmodel.model",
@@ -226,7 +235,7 @@ async function profile3mf(): Promise<Buffer> {
   );
   zip.file(
     "Metadata/plate_1.png",
-    await sharp({ create: { width: 4, height: 4, channels: 3, background: "#123456" } })
+    await sharp({ create: { width: 4, height: 4, channels: 3, background: plateColour } })
       .png()
       .toBuffer(),
   );
@@ -305,6 +314,7 @@ describe("publishing a model to NexPrint", () => {
     lose = null;
     signedOut = false;
     stopOnCreate = false;
+    stopOnList = false;
     stopOnPresign = false;
     stopOnPut = false;
     refuseUploads = false;
@@ -546,6 +556,29 @@ describe("publishing a model to NexPrint", () => {
     expect(puts.filter((p) => p.key.endsWith(".png"))).toHaveLength(2);
     expect(puts.filter((p) => p.key.endsWith(".3mf"))).toHaveLength(2);
     expect(created()).toHaveLength(1);
+  });
+
+  it("puts a plate's picture up again when its file changed since an earlier try", async () => {
+    const own = await model();
+    failNextThreeMf = true;
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    await finish(id);
+    // Another file in the first plate's place before the next try: its picture is another too.
+    const [first] = await prisma.plate.findMany({ where: { printId: own.id }, orderBy: { position: "asc" } });
+    await fs.writeFile(join(STORAGE, first.storagePath), await profile3mf("#abcdef"));
+    expect(await finish(id)).toMatchObject({ status: "done" });
+    expect(puts.filter((p) => p.key.endsWith(".png"))).toHaveLength(3);
+  });
+
+  it("asks nothing more of the user's models once a Stop came as they were listed", async () => {
+    const own = await model();
+    stopOnList = true;
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id);
+    expect(job.status).toBe("cancelled");
+    expect(calls.filter((c) => c.path.includes("/selfList/"))).toHaveLength(1);
+    expect(sentTo("/model-user-server/member/user_data")).toEqual([]);
+    expect(sentTo("/model-library-server/model-base-info/list/page")).toEqual([]);
+    expect(created()).toEqual([]);
   });
 
   it("makes no model once a Stop came as it was asked for, and asks nothing more", async () => {

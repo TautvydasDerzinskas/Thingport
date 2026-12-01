@@ -185,7 +185,8 @@ type Profile = {
 
 /** The profile's 3MF as NexPrint takes it (the 3MF check's copy for its printer, where one was needed), on the site with
  *  its plates' pictures, and what its page reads off it. `sent` holds the plates' pictures an earlier try put up, by
- *  plate number, which aren't put up again; `kept` keeps each new one as it goes. */
+ *  plate number: one that's the same picture isn't put up again (a plate's file changed since has others). `kept` keeps
+ *  each new one as it goes. */
 async function profileOf(
   userId: string,
   token: string,
@@ -233,9 +234,9 @@ async function profileOf(
   if (thumbnail) pictures = [{ file: thumbnail.name, n: 1 }];
   const plates: Profile["plates"] = [];
   for (const { file, n } of pictures) {
-    let picture = sent[n];
+    const bytesOf = await zip.file(file)!.async("nodebuffer");
+    let picture = sent[n]?.md5 === hex("md5", bytesOf) ? sent[n] : null;
     if (!picture) {
-      const bytesOf = await zip.file(file)!.async("nodebuffer");
       picture = await uploadPicture(userId, token, bytesOf, `plate_${n}`, checkpoint);
       await kept(n, picture);
     }
@@ -268,14 +269,20 @@ type State = {
 
 /** The user's models titled `title`, each with its cover's file id: those not out yet, as its creator pages list them by
  *  tab (in review, turned down, drafts), and those out, as their home page lists them, newest first: one its review let
- *  through since it was asked for is among them. */
-async function ownTitled(userId: string, token: string, title: string): Promise<{ id: string; cover: string }[]> {
+ *  through since it was asked for is among them. A run stopped meanwhile asks for no more. */
+async function ownTitled(
+  userId: string,
+  token: string,
+  title: string,
+  checkpoint: () => Promise<void>,
+): Promise<{ id: string; cover: string }[]> {
   const found: { id: string; cover: string }[] = [];
   const add = (model: Record<string, unknown>) => {
     if (text(model.modelName) === title && siteId(model.id))
       found.push({ id: siteId(model.id), cover: siteId(model.coverImgFileId) });
   };
   for (const tab of UNPUBLISHED_TABS) {
+    await checkpoint();
     const listed = await api(userId, token, `/model-library-server/model-base-info/selfList/${tab}`, {
       query: { contentType: "MODEL" },
     });
@@ -285,9 +292,11 @@ async function ownTitled(userId: string, token: string, title: string): Promise<
     }
   }
   // Its member id ("U…"), as its home page's address names it.
+  await checkpoint();
   const me = await api(userId, token, "/model-user-server/member/user_data", { body: {} });
   const member = text(isRecord(me) && isRecord(me.userData) ? me.userData.userId : null).toUpperCase();
   if (!/^U\d+$/.test(member)) throw new PublishFailure("site-refused", "NexPrint didn't say whose account this is");
+  await checkpoint();
   const out = await api(userId, token, "/model-library-server/model-base-info/list/page", {
     query: { listType: LIST_OUT, sortType: SORT_PUBLISHED, visitMemberId: member, pageNo: 1, pageSize: 50 },
   });
@@ -419,6 +428,8 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   const licenseType = NEXPRINT_LICENSES.indexOf(input.license);
   if (licenseType < 0) throw new PublishFailure("license-not-offered");
   const checkpoint = () => run.save({ step: "uploading" });
+  // The same, the step shown left as it is.
+  const stillGoing = () => run.save({ state });
 
   if (!state.modelId) {
     // Every picture and profile it hasn't sent yet: a run cut short part way goes on with the rest.
@@ -466,7 +477,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     if (state.creating) {
       const before = new Set(state.creating.before);
       const cover = state.pictures![input.pictures[0]]?.fileId;
-      const made = (await ownTitled(run.userId, token, input.title)).find(
+      const made = (await ownTitled(run.userId, token, input.title, stillGoing)).find(
         (model) => !before.has(model.id) && Boolean(cover) && model.cover === cover,
       );
       if (made) {
@@ -485,7 +496,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       const coverId = state.pictures![profile.pictures[0]]?.fileId ?? sent.plates[0]?.picture?.fileId ?? cover.fileId;
       return profileEntries(sent, profile.title, coverId);
     });
-    state.creating = { before: (await ownTitled(run.userId, token, input.title)).map((model) => model.id) };
+    state.creating = { before: (await ownTitled(run.userId, token, input.title, stillGoing)).map((model) => model.id) };
     await run.save({ state, step: "draft" });
     const created = await api(run.userId, token, "/model-library-server/model-base-info/createOrUpdateBatch", {
       body: {
