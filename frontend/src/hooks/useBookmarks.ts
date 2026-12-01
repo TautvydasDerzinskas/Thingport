@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { bookmarksApi, type BookmarkEntry } from "../api/bookmarks";
 import { UnauthorizedError } from "../api/client";
@@ -46,14 +46,42 @@ export function showBookmarks(entries: BookmarkEntry[]) {
   publish(entries);
 }
 
+// The tools whose bookmark is being switched, and to what: every switch shows it at once, the Tools page's menu and
+// the tool's window alike, and a second switch for the same tool isn't sent while the first is on its way.
+let switching: Readonly<Record<string, boolean>> = {};
+const switchingListeners = new Set<(value: Readonly<Record<string, boolean>>) => void>();
+
+function setSwitching(next: Readonly<Record<string, boolean>>) {
+  switching = next;
+  switchingListeners.forEach((listener) => listener(next));
+}
+
 /** Forgets the previous account's bookmarks; call on sign-in and sign-out. */
 export function resetBookmarks() {
   account++;
   generation++;
   cached = undefined;
   inFlight = null;
+  setSwitching({});
   // Whoever signs in next loads their own: the sidebar does as it mounts.
   listeners.forEach((listener) => listener([]));
+}
+
+/** Bookmarks a tool or takes its bookmark away, and shows the bookmarks the server answers with: the change shows as
+ *  saved, with no second request that could fail. Does nothing while that tool's switch is already on its way. */
+export async function switchToolBookmark(toolId: string, on: boolean): Promise<void> {
+  if (toolId in switching) return;
+  const forAccount = account;
+  setSwitching({ ...switching, [toolId]: on });
+  try {
+    const entries = await (on ? toolsApi.bookmark(toolId) : toolsApi.unbookmark(toolId));
+    if (forAccount === account) showBookmarks(entries);
+  } finally {
+    if (forAccount === account) {
+      const { [toolId]: _done, ...rest } = switching;
+      setSwitching(rest);
+    }
+  }
 }
 
 /** The user's bookmarks in their order, empty until they've loaded. Given `refresh`, they're loaded afresh on mount
@@ -82,26 +110,23 @@ export function useToolBookmarks(onUnauthorized?: () => void) {
     () => new Set(entries.flatMap((entry) => (entry.type === "tool" ? [entry.tool_id] : []))),
     [entries],
   );
-  // What each switch was flipped to, until the server has answered and the list is loaded again.
-  const [pending, setPending] = useState<Record<string, boolean>>({});
-  const busy = useRef(new Set<string>());
+  const [pending, setPending] = useState(switching);
+  useEffect(() => {
+    switchingListeners.add(setPending);
+    setPending(switching);
+    return () => {
+      switchingListeners.delete(setPending);
+    };
+  }, []);
 
   const isBookmarked = (toolId: string) => pending[toolId] ?? stored.has(toolId);
 
   const toggle = async (toolId: string) => {
-    if (busy.current.has(toolId)) return;
-    busy.current.add(toolId);
-    const next = !isBookmarked(toolId);
-    setPending((previous) => ({ ...previous, [toolId]: next }));
     try {
-      await (next ? toolsApi.bookmark(toolId) : toolsApi.unbookmark(toolId));
-      await reloadBookmarks();
+      await switchToolBookmark(toolId, !isBookmarked(toolId));
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
       else toast({ message: t("tools.bookmark.failed"), severity: "error" });
-    } finally {
-      busy.current.delete(toolId);
-      setPending(({ [toolId]: _settled, ...rest }) => rest);
     }
   };
 

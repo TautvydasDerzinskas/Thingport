@@ -2,9 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BookmarkEntry } from "../api/bookmarks";
 
 const mounted: { value: unknown; cleanups: (() => void)[] } = { value: null, cleanups: [] };
-const calls = vi.hoisted(() => ({ list: vi.fn<() => Promise<BookmarkEntry[]>>() }));
-vi.mock("../api/bookmarks", () => ({ bookmarksApi: calls }));
-vi.mock("../api/tools", () => ({ toolsApi: {} }));
+const calls = vi.hoisted(() => ({
+  list: vi.fn<() => Promise<BookmarkEntry[]>>(),
+  bookmark: vi.fn<(id: string) => Promise<BookmarkEntry[]>>(),
+}));
+vi.mock("../api/bookmarks", () => ({ bookmarksApi: { list: calls.list } }));
+vi.mock("../api/tools", () => ({ toolsApi: { bookmark: calls.bookmark } }));
 vi.mock("../components/ToastProvider", () => ({ useToast: () => vi.fn<() => void>() }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("react", () => ({
@@ -38,6 +41,7 @@ afterEach(() => {
   mounted.cleanups = [];
   mounted.value = null;
   calls.list.mockReset();
+  calls.bookmark.mockReset();
 });
 
 describe("the shared bookmarks", () => {
@@ -72,5 +76,21 @@ describe("the shared bookmarks", () => {
     expect(calls.list).toHaveBeenCalledTimes(before);
     store.useBookmarks(1);
     expect(calls.list).toHaveBeenCalledTimes(before + 1);
+  });
+
+  it("shows the list a switch is answered with, and sends one switch per tool at a time", async () => {
+    calls.list.mockResolvedValue([tag]);
+    const store = await import("./useBookmarks");
+    store.useBookmarks();
+    await settled();
+    let answer!: (entries: BookmarkEntry[]) => void;
+    calls.bookmark.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const first = store.switchToolBookmark("t1", true);
+    await store.switchToolBookmark("t1", true);
+    expect(calls.bookmark).toHaveBeenCalledTimes(1);
+    answer([tag, tool]);
+    await first;
+    expect(mounted.value).toEqual([tag, tool]);
+    expect(calls.list).toHaveBeenCalledTimes(1);
   });
 });

@@ -21,7 +21,7 @@ import {
   usableTool,
   type ToolUser,
 } from "../services/toolsService";
-import { addToolBookmark, removeToolBookmark } from "../services/bookmarkService";
+import { addToolBookmark, listBookmarks, removeToolBookmark } from "../services/bookmarkService";
 import {
   audienceSchema,
   deleteSharedData,
@@ -94,13 +94,16 @@ router.delete(
   }),
 );
 
+/** The user's bookmarks as GET /bookmarks lists them, so a client shows the change without asking again. */
+const bookmarksOf = async (req: Request) => listBookmarks(req.userId!, new Set((await toolStatus(userOf(req))).ids));
+
 // Pins it to the sidebar's bookmarks, beside tags and collections. Unpinning needs no access: it's the user's own row.
 router.post(
   "/tools/:id/bookmark",
   asyncHandler(async (req, res) => {
     const tool = await usableTool(userOf(req), String(req.params.id));
     await addToolBookmark(req.userId!, tool.id);
-    res.json({ ok: true });
+    res.json(await bookmarksOf(req));
   }),
 );
 
@@ -108,7 +111,7 @@ router.delete(
   "/tools/:id/bookmark",
   asyncHandler(async (req, res) => {
     await removeToolBookmark(req.userId!, String(req.params.id));
-    res.json({ ok: true });
+    res.json(await bookmarksOf(req));
   }),
 );
 

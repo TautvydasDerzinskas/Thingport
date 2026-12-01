@@ -62,6 +62,8 @@ const pin = (toolId: string, token = memberToken) =>
 beforeAll(async () => {
   ({ token: memberToken, id: memberId } = await register("member"));
   ({ token: otherToken, id: otherId } = await register("other"));
+  // On an empty database the first sign-up is the admin, who may use every tool.
+  await prisma.user.updateMany({ where: { id: { in: [memberId, otherId] } }, data: { role: "MEMBER" } });
 });
 
 afterEach(async () => {
@@ -79,9 +81,12 @@ describe("tool bookmarks", () => {
     const toolId = await repoTool("Calculator", "builtin:mdi/calculator");
     expect((await request(app).post("/api/tags/benchy/bookmark").set(auth(memberToken))).status).toBe(200);
     expect((await pin(toolId)).status).toBe(200);
-    expect((await pin(toolId)).status).toBe(200);
+    const again = await pin(toolId);
+    expect(again.status).toBe(200);
 
+    // Each answers with the list as it's now, so the client needn't ask for it again.
     const entries = await list();
+    expect(again.body).toEqual(entries);
     expect(entries).toEqual([
       expect.objectContaining({ type: "tag", tag: "Benchy" }),
       expect.objectContaining({
@@ -94,8 +99,17 @@ describe("tool bookmarks", () => {
 
     const unpin = () => request(app).delete(`/api/tools/${toolId}/bookmark`).set(auth(memberToken));
     expect((await unpin()).status).toBe(200);
-    expect((await unpin()).status).toBe(200);
+    const unpinned = await unpin();
+    expect(unpinned.status).toBe(200);
+    expect(unpinned.body).toEqual([expect.objectContaining({ type: "tag", tag: "Benchy" })]);
     expect(await list()).toEqual([expect.objectContaining({ type: "tag", tag: "Benchy" })]);
+  });
+
+  it("pins a tool once when several tabs ask at the same time", async () => {
+    const toolId = await repoTool("Slicer");
+    const answers = await Promise.all(Array.from({ length: 6 }, () => pin(toolId)));
+    expect(answers.map((answer) => answer.status)).toEqual(Array(6).fill(200));
+    expect(await prisma.bookmark.count({ where: { userId: memberId, type: "TOOL", toolId } })).toBe(1);
   });
 
   it("pins only a tool the user may open", async () => {

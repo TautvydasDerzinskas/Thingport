@@ -54,12 +54,13 @@ export async function removeCollectionBookmark(userId: string, collectionId: str
   await prisma.bookmark.deleteMany({ where: { userId, type: "COLLECTION", collectionId } });
 }
 
-/** Idempotent. Callers must check the user may open the tool. */
+/** Idempotent, also for two at once from two tabs. Callers must check the user may open the tool. */
 export async function addToolBookmark(userId: string, toolId: string): Promise<void> {
   const existing = await prisma.bookmark.findFirst({ where: { userId, type: "TOOL", toolId } });
   if (existing) return;
   const order = await nextBookmarkOrder(userId);
-  await prisma.bookmark.create({ data: { userId, type: "TOOL", toolId, order } });
+  // Two at once both pass the check above: the unique index keeps the first, and the second isn't an error.
+  await prisma.bookmark.createMany({ data: [{ userId, type: "TOOL", toolId, order }], skipDuplicates: true });
 }
 
 export async function removeToolBookmark(userId: string, toolId: string): Promise<void> {
