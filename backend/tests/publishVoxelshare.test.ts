@@ -330,14 +330,39 @@ async function profile3mf(plateColour = "#123456"): Promise<Buffer> {
   return zip.generateAsync({ type: "nodebuffer" });
 }
 
-/** The user's model with two print profiles and a picture of its own. */
-async function model(): Promise<{ id: string; plates: string[]; picture: string }> {
+/** A Flash Studio project for an Adventurer 5M with an id in its header already: sent as it is. */
+async function flashStudio3mf(): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(await profile3mf());
+  const root = await zip.file("3D/3dmodel.model")!.async("string");
+  zip.file("3D/3dmodel.model", root.replace("BambuStudio-02.07.01.57", "BambuStudio-01.10.01.50"));
+  zip.file(
+    "Metadata/project_settings.config",
+    JSON.stringify({
+      printer_settings_id: "Flashforge Adventurer 5M 0.4 Nozzle",
+      printer_model: "Flashforge Adventurer 5M",
+      printer_variant: "0.4",
+      nozzle_diameter: ["0.4"],
+      layer_height: "0.2",
+      wall_loops: "2",
+      sparse_infill_density: "15%",
+      filament_colour: ["#FF0000"],
+    }),
+  );
+  zip.file(
+    "Metadata/slice_info.config",
+    `<?xml version="1.0" encoding="UTF-8"?>\n<config><header><header_item key="X-BBL-Client-Type" value="slicer"/><uuid value="${"a".repeat(32)}"/></header></config>\n`,
+  );
+  return zip.generateAsync({ type: "nodebuffer" });
+}
+
+/** The user's model with two print profiles (the files given, else two Bambu projects) and a picture of its own. */
+async function model(files?: [Buffer, Buffer]): Promise<{ id: string; plates: string[]; picture: string }> {
   const res = await request(app)
     .post("/api/upload")
     .set(auth())
     .field("mode", "multiplate")
-    .attach("files", await profile3mf(), `coin-${stamp}-a.3mf`)
-    .attach("files", await profile3mf("#654321"), `coin-${stamp}-b.3mf`);
+    .attach("files", files?.[0] ?? (await profile3mf()), `coin-${stamp}-a.3mf`)
+    .attach("files", files?.[1] ?? (await profile3mf("#654321")), `coin-${stamp}-b.3mf`);
   expect(res.status).toBe(200);
   const printId: string = res.body.prints[0].id;
   const picture = await sharp({ create: { width: 8, height: 6, channels: 3, background: "#cc3366" } })
@@ -800,6 +825,24 @@ describe("publishing a model to VoxelShare", () => {
       expect(added()).toHaveLength(lost === "profile" ? 1 : 2);
       expect(profiles.filter((p) => p.modelId === MODEL_ID)).toHaveLength(2);
     }
+  });
+
+  it("never takes another plate's profile of the same bytes for the one a lost request was to add", async () => {
+    const same = await flashStudio3mf();
+    const own = await model([same, same]);
+    reviews = [1];
+    lose = "profile-unsent";
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    await finish(id);
+    expect(await finish(id)).toMatchObject({ status: "done", url: PAGE });
+    // Both plates' 3MFs went as the same bytes, so their digests are one.
+    const sent = puts.filter((p) => p.key.endsWith(".3mf"));
+    expect(sent).toHaveLength(2);
+    expect(new Set(sent.map((p) => md5(p.bytes))).size).toBe(1);
+    // The first profile, of the same digest, isn't taken for the one whose request never got there: it's asked again.
+    expect(added()).toHaveLength(2);
+    expect(profiles.filter((p) => p.modelId === MODEL_ID)).toHaveLength(2);
+    expect(sentTo("v3/model/detail/print_config_detail").map((c) => c.body.id)).toContain(ADDED_ID);
   });
 
   it("goes on with what it hadn't sent when a try is cut short part way", async () => {

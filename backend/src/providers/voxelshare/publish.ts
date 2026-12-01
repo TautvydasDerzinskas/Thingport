@@ -631,9 +631,13 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     if (state.added[profile.plateId]) continue;
     await run.save({ state, step: `profile ${i + 2} of ${input.profiles.length}` });
     const md5 = state.profiles![profile.plateId].md5;
-    const onModel = (item: Record<string, unknown>) => isId(item.modelId, modelId) && item.md5 === md5;
-    // One asked for before, with no answer: the profile on the model with its 3MF is the one it added, taken rather
-    // than added again.
+    // The profiles this run has on the model already: another plate's 3MF can be the same bytes, so its digest alone
+    // doesn't tell them apart.
+    const taken = new Set([state.firstProfileId, ...Object.values(state.added).map((entry) => entry.id)]);
+    const onModel = (item: Record<string, unknown>) =>
+      isId(item.modelId, modelId) && item.md5 === md5 && !taken.has(siteId(item.id));
+    // One asked for before, with no answer: the profile on the model with its 3MF that isn't one of those is the one it
+    // added, taken rather than added again.
     if (state.adding[profile.plateId]) {
       let unsure = false;
       for (const status of ["auditing", "published", "failed"]) {
