@@ -14,6 +14,7 @@ import { checkPlateQuality, READER_VERSION } from "./modelPreviewCache";
 import { resolvePlateFilePath } from "./printCreation";
 import { getQualityChecks, getQualityChecksOff } from "./settingsService";
 import { readablePrintWhere } from "./socialService";
+import { withModel } from "../modelFiles/lane";
 
 // Printability checks run when a model is opened, never on import: each file is checked once, the first time its
 // model is viewed with checks switched on, and again only when the rules change (QUALITY_CHECK_VERSION).
@@ -148,10 +149,11 @@ async function checkPlate(plate: Plate): Promise<void> {
         if (outcome.status === "unsupported") result.reader = READER_VERSION;
       }
     }
-    await prisma.plate.update({
-      where: { id: plate.id },
-      data: { qualityCheck: result as unknown as Prisma.InputJsonValue },
-    });
+    // Read outside any turn; kept in a short one of the model's lane.
+    const qualityCheck = result as unknown as Prisma.InputJsonValue;
+    await withModel(plate.printId, "quality-check", () =>
+      prisma.plate.update({ where: { id: plate.id }, data: { qualityCheck } }),
+    );
   } catch (err) {
     // Most likely the plate was deleted mid-check.
     console.warn(`Quality check for plate ${plate.id} not saved:`, err);

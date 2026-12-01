@@ -35,6 +35,7 @@ import {
   UNSUPPORTED_MARKER,
   type RenderOutcome,
 } from "./modelPreviewJobs";
+import { withModel } from "../modelFiles/lane";
 
 export { READER_VERSION, SIMPLIFY_TARGET_TRIANGLES } from "./modelPreviewJobs";
 
@@ -366,23 +367,30 @@ export async function generateModelImage(
         const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } });
         // Deleted while it was drawn.
         if (!plate) return;
-        const assetsPath = await ensureAssetHome(plate.printId);
-        const dest = assetTarget(assetsPath, file);
-        await fs.mkdir(path.dirname(dest), { recursive: true });
-        await fs.rename(tmp, dest);
-        await removeAsset(null, file);
-        let colorDest: string | null = null;
-        if (outcome.colored) {
-          colorDest = assetTarget(assetsPath, colorFile);
-          await fs.rename(colorTmp, colorDest);
-          await removeAsset(null, colorFile);
-        }
-        // Renders of an earlier look, which nothing shows any more.
-        for (const older of olderPlateFiles(plateId).filter((candidate) => candidate.kind === "render")) {
-          await removeAsset(assetsPath, older);
-        }
+        // Placed in a short turn of the model's lane, so the folder chosen is still the model's when the render lands.
+        const placed = await withModel(plate.printId, "render", async (lane) => {
+          // Removed while the render waited for the turn: nothing is placed under its name.
+          if (!(await prisma.plate.count({ where: { id: plateId, printId: plate.printId } }))) return null;
+          const assetsPath = await ensureAssetHome(plate.printId, lane);
+          const placedAt = assetTarget(assetsPath, file);
+          await fs.mkdir(path.dirname(placedAt), { recursive: true });
+          await fs.rename(tmp, placedAt);
+          await removeAsset(null, file);
+          let colored: string | null = null;
+          if (outcome.colored) {
+            colored = assetTarget(assetsPath, colorFile);
+            await fs.rename(colorTmp, colored);
+            await removeAsset(null, colorFile);
+          }
+          // Renders of an earlier look, which nothing shows any more.
+          for (const older of olderPlateFiles(plateId).filter((candidate) => candidate.kind === "render")) {
+            await removeAsset(assetsPath, older);
+          }
+          return { dest: placedAt, colorDest: colored };
+        });
+        if (!placed) return;
         await fs.rm(errorPath, { force: true });
-        await onReady?.(dest, colorDest, true);
+        await onReady?.(placed.dest, placed.colorDest, true);
       } else {
         const reason =
           outcome.status === "error" ? outcome.error : outcome.status === "limit" ? outcome.reason : outcome.status;
