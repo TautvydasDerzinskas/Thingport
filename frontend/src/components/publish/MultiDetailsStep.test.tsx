@@ -4,6 +4,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import type { PublishForm, PublishInput } from "../../api/publish";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import { buildTheme } from "../../theme";
+import DetailsStep from "./DetailsStep";
 import MultiDetailsStep, { type SiteForm } from "./MultiDetailsStep";
 
 const input: PublishInput = {
@@ -47,19 +48,31 @@ const rules: PublishRules = {
 };
 
 describe("the Details step for several sites", () => {
-  it("marks every field Publish waits for as required: title, licence, and each site's category, summary, changes", () => {
+  it("marks every field Publish waits for as required: title, licence, the original's page, each site's category, summary, changes", () => {
     const site: SiteForm = { site: "printables", name: "Printables", form, input, rules };
     const html = renderToStaticMarkup(
       <ThemeProvider theme={buildTheme("light")}>
         <MultiDetailsStep sites={[site]} shared={input} licenses={[]} onShared={() => {}} onSite={() => {}} />
       </ThemeProvider>,
     );
-    // Title, licence (the select's hidden input), category, summary, changes.
-    expect(html.match(/\srequired=""/g)).toHaveLength(5);
+    // Title, licence (the select's hidden input), the original's page (a remix's), category, summary, changes.
+    expect(html.match(/\srequired=""/g)).toHaveLength(6);
+    expect(html).toMatch(/<input[^>]*required=""[^>]*value="https:\/\/example.com\/m\/1"/);
     // The title is described by the counts under it, each site's limit.
     const described = /<input[^>]*aria-describedby="([^"]+)"[^>]*value="Coin"/.exec(html)?.[1];
     expect(described).toBeTruthy();
     expect(html).toContain(`id="${described}"`);
     expect(html.slice(html.indexOf(`id="${described}"`))).toMatch(/^[^>]*>.*?Printables/);
+  });
+});
+
+describe("the Details step for one site", () => {
+  it("marks the original's page required for a remix", () => {
+    const html = renderToStaticMarkup(
+      <ThemeProvider theme={buildTheme("light")}>
+        <DetailsStep form={form} input={input} rules={rules} licenses={[]} site="Printables" onChange={() => {}} />
+      </ThemeProvider>,
+    );
+    expect(html).toMatch(/<input[^>]*required=""[^>]*value="https:\/\/example.com\/m\/1"/);
   });
 });

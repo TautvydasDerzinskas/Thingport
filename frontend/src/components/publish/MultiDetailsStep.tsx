@@ -154,6 +154,7 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
       {shared.source !== "original" && (
         <TextField
           size="small"
+          required
           label={t("publish.details.originalUrl")}
           value={shared.original_url ?? ""}
           onChange={(event) => onShared({ original_url: event.target.value })}
