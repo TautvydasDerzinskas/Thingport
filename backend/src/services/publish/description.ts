@@ -43,3 +43,8 @@ const markdown = new Marked({
 export function descriptionHtml(text: string): string {
   return text.trim() ? (markdown.parse(text, { async: false }) as string).trim() : "";
 }
+
+/** A line of plain text (a title) as a paragraph of HTML, nothing in it read as Markdown. */
+export function paragraphHtml(text: string): string {
+  return text.trim() ? `<p>${escapeHtml(text.trim())}</p>` : "";
+}

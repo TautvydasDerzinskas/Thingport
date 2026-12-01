@@ -86,7 +86,8 @@ export class VoxelshareAuthError extends Error {
   }
 }
 
-type Answer = { status: number; code: number | null; message: string | null; data: unknown };
+/** An answer, and the text it came as: the ids it gives as numbers can be past what a JS number holds. */
+type Answer = { status: number; code: number | null; message: string | null; data: unknown; text: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -102,8 +103,10 @@ export function voxelshareId(value: unknown): string | null {
   return text && /^\d{1,20}$/.test(text) ? text : null;
 }
 
+type Method = "GET" | "POST" | "DELETE";
+
 async function call(
-  method: "GET" | "POST",
+  method: Method,
   path: string,
   params: Record<string, unknown>,
   token: string | null,
@@ -130,19 +133,27 @@ async function call(
         "Translate-Language": site.lang,
         did: DEVICE_ID,
         "X-Log-Token": LOG_TOKEN,
-        ...(method === "POST" ? { "Content-Type": "application/json" } : {}),
+        ...(method !== "GET" ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      ...(method === "POST" ? { body: JSON.stringify(params) } : {}),
+      // Its pages send a deletion's body as JSON too.
+      ...(method !== "GET" ? { body: JSON.stringify(params) } : {}),
       signal: controller.signal,
     });
-    const json: unknown = await res.json().catch(() => null);
+    const text = await res.text().catch(() => "");
+    let json: unknown = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      // Not JSON: an answer with no code, which callers read as the site's own trouble.
+    }
     const record = isRecord(json) ? json : null;
     return {
       status: res.status,
       code: typeof record?.code === "number" ? record.code : null,
       message: str(record?.msg),
       data: record?.data,
+      text,
     };
   } finally {
     clearTimeout(timeout);
@@ -150,23 +161,40 @@ async function call(
 }
 
 /** One call's answer from a site, a burst past its limit waited out a few times, then a 429. A sign-in it turns down
- *  throws. */
+ *  throws. A call asked again is asked only after `beforeRetry`, which may throw to ask no more. */
 async function fetchApi(
-  method: "GET" | "POST",
+  method: Method,
   path: string,
   params: Record<string, unknown>,
   token: string | null,
   region: VoxelshareRegion = null,
+  beforeRetry?: () => Promise<void>,
 ): Promise<Answer> {
   let res = await call(method, path, params, token, region);
   for (let retry = 1; retry <= RATE_LIMIT_RETRIES && res.status === 429; retry++) {
     await sleep(RATE_LIMIT_WAIT_MS * retry);
+    await beforeRetry?.();
     res = await call(method, path, params, token, region);
   }
   if (res.status === 429) throw new HttpError(429, "VoxelShare rate-limited this request. Wait a bit and try again.");
   if (token && (res.status === 401 || res.code === CODE_AUTH || res.code === CODE_REGION))
     throw new VoxelshareAuthError(region);
   return res;
+}
+
+export type VoxelshareAnswer = Answer;
+
+/** A call on its main site's API as its upload page makes it, as the user, to publish there: its answer as it came. One
+ *  asked again after a burst past its limit is asked only after `beforeRetry` (the run's save, so a run stopped
+ *  meanwhile sends no more); a sign-in it turns down throws VoxelshareAuthError. */
+export function voxelshareRequest(
+  method: Method,
+  path: string,
+  params: Record<string, unknown>,
+  token: string | null,
+  beforeRetry?: () => Promise<void>,
+): Promise<VoxelshareAnswer> {
+  return fetchApi(method, path, params, token, null, beforeRetry);
 }
 
 function failure(what: string, res: Answer): Error {

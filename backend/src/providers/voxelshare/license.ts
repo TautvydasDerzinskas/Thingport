@@ -15,6 +15,18 @@ const LICENSES: Record<string, string> = {
   "STANDARD DIGITAL FILE LICENSE": "sdfl",
 };
 
+/** The licences its publish form offers, by Thingport id, in its order: each sent by the name the form gives it. */
+export const VOXELSHARE_PUBLISH_LICENSES: Readonly<Record<string, string>> = {
+  "CC0-1.0": "CC0",
+  "CC-BY-4.0": "CC BY",
+  "CC-BY-SA-4.0": "CC BY-SA",
+  "CC-BY-NC-4.0": "CC BY-NC",
+  "CC-BY-NC-SA-4.0": "CC BY-NC-SA",
+  "CC-BY-ND-4.0": "CC BY-ND",
+  "CC-BY-NC-ND-4.0": "CC BY-NC-ND",
+  sdfl: "Standard Digital File License",
+};
+
 /** The form's spelling of a name, to look it up by: "CC-BY-SA" and "cc by-sa" are its "CC BY-SA". */
 function spelling(value: string): string {
   return value.toUpperCase().replace(/^CC[ -]BY/, "CC BY");
