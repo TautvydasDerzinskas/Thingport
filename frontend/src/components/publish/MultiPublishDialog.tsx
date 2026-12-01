@@ -115,7 +115,7 @@ export default function MultiPublishDialog({
     else setFailed(true);
   }, []);
   // Starts whose answer was lost: what each made, followed until it's known.
-  const { recover, lost, unread } = useLostStarts(print.id, seenJobs, {
+  const { recover, lost, unread } = useLostStarts(print.id, {
     onRun: (site, run) =>
       setJobs((prev) => {
         const shown = prev[site as ProviderId];
@@ -272,6 +272,8 @@ export default function MultiPublishDialog({
     setStarting(true);
     // Each site tried again says anew whether it went.
     setRefusals({});
+    // The runs there were before these starts, those shown among them: only one that wasn't is one a start made.
+    const before = new Set([...seenJobs.current, ...Object.values(jobs).flatMap((job) => (job ? [job.id] : []))]);
     for (const s of ready) {
       try {
         // A draft holds only its first profile: only that one goes.
@@ -284,7 +286,8 @@ export default function MultiPublishDialog({
         }
         // The run may have started though its answer was lost: that one is followed, not sent again, however far it got.
         // Only a look at the runs that finds none makes it a refusal.
-        if ((await recover(s.site, err instanceof PublishError && err.code ? err.code : "failed")) === null) break;
+        const code = err instanceof PublishError && err.code ? err.code : "failed";
+        if ((await recover(s.site, code, before)) === null) break;
       }
     }
     setStarting(false);

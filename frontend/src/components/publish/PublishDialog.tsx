@@ -146,7 +146,7 @@ export default function PublishDialog({
   }, [print.id, provider, fail, reloads]);
 
   // A start whose answer was lost: what it made, followed until it's known. Till then it's still being sent.
-  const { recover, lost, unread } = useLostStarts(print.id, seenJobs, {
+  const { recover, lost, unread } = useLostStarts(print.id, {
     onRun: (_, run) => setJob((shown) => (shown && shown.id !== run.id ? shown : run)),
     onRefused: (_, code) => setRefusal(code),
     onLinksChanged: (links) => onLinksChangedRef.current(links),
@@ -256,6 +256,9 @@ export default function PublishDialog({
     if (!input) return;
     setStarting(true);
     setRefusal(null);
+    // The runs there were before this start, the one shown among them: only one that wasn't is one it made. Taken now,
+    // so a read of the runs that answers after (a reload's) can't count the run it makes among them.
+    const before = new Set([...seenJobs.current, ...(job ? [job.id] : [])]);
     try {
       // A draft holds only its first profile: only that one goes, though the others stay picked here.
       setJob(await publishApi.start(print.id, provider, { ...input, profiles: sentProfiles(input) }));
@@ -266,7 +269,7 @@ export default function PublishDialog({
       }
       // The run may have started though its answer was lost, or one was going already: that one is shown, not sent
       // again, however far it got. Only a look at the runs that finds none makes it a refusal.
-      await recover(provider, err instanceof PublishError && err.code ? err.code : "failed");
+      await recover(provider, err instanceof PublishError && err.code ? err.code : "failed", before);
     } finally {
       setStarting(false);
     }
