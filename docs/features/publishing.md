@@ -29,7 +29,7 @@ It has four steps, and opens on the last one when nothing is missing.
    - **Original**, your own design;
    - **Remix** of someone else's, naming the original's link (Printables asks what you changed in a field of its own;
      on MakerWorld, say it in the description, or its moderators remove the remix);
-   - **Reupload** on Printables: someone else's model posted as it is, crediting its page.
+   - **Reupload** on Printables and Creality Cloud: someone else's model posted as it is, crediting its page.
 
    Printables also asks for a **summary** (up to 120 characters, started from your description) and whether the model
    was **made with AI**.
