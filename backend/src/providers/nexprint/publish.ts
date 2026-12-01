@@ -48,6 +48,9 @@ const ORIGINALITY: Record<PublishInput["source"], number> = { original: 1, remix
 const PRINT_FDM = 1;
 // The user's models not out yet, as its creator pages list them by tab: in review, turned down, drafts.
 const UNPUBLISHED_TABS = [0, 1, 2];
+// Its home page's list of a member's models that are out (`listType` 0), newest first (`sortType` PUBLISHED).
+const LIST_OUT = 0;
+const SORT_PUBLISHED = 1;
 
 /** A 3MF that isn't a project: sliced already, unreadable, or with no print settings. */
 const UNPUBLISHABLE = new Set(["unreadable", "sliced", "not-a-project"]);
@@ -85,7 +88,7 @@ async function api(
     answer = await nexprintRequest(apiPath, request, token);
   } catch (err) {
     if (err instanceof NexprintAuthError) {
-      await markNexprintSessionRejected(userId);
+      await markNexprintSessionRejected(userId, token);
       throw new PublishFailure("not-signed-in");
     }
     throw new PublishFailure("site-unreachable", null, true);
@@ -99,7 +102,7 @@ async function api(
 type SiteFile = { fileId: string; fileUrl: string; fileName: string; fileSize: number; fileExt: string; md5: string };
 
 /** Puts a file in its storage, at the address it signs for it, and has it recorded. `checkpoint` (the run's save)
- *  comes first, so a run cancelled meanwhile sends no more. */
+ *  comes before each call, so a run cancelled meanwhile sends no more. */
 async function upload(
   userId: string,
   token: string,
@@ -126,6 +129,7 @@ async function upload(
   ) {
     throw new PublishFailure("site-refused", "NexPrint gave storage Thingport won't send files to");
   }
+  await checkpoint();
   // Connected only to an address it resolved and checked: a name that resolves onto the instance's network is refused.
   const res = await fetchPublic(target.href, {
     method: "PUT",
@@ -134,8 +138,11 @@ async function upload(
     redirect: "error",
     signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
   }).catch(() => null);
+  // Its answer isn't read (a refusal's XML, say): let go, as one left unread holds on to its connection.
+  await res?.body?.cancel().catch(() => undefined);
   if (!res?.ok) throw new PublishFailure("upload-failed", res ? `HTTP ${res.status}` : null, true);
   const fileExt = ext.slice(1).toLowerCase();
+  await checkpoint();
   const fileId = siteId(
     await api(userId, token, "/infra-server/file/create", {
       body: { configId, url, path: key, name, type, size: bytes.length, fileExtension: fileExt },
@@ -244,25 +251,38 @@ type State = {
   profiles?: Record<string, Profile>;
   /** The model's id on the site (its edit page's), once it's made. */
   modelId?: string;
-  /** What was there as the model was asked for: the user's unpublished models of its title. An answer that never came
-   *  may still have made it: the next try takes a new one of those, never one that was there before, before asking
-   *  again. */
+  /** What was there as the model was asked for: the user's models of its title. An answer that never came may still
+   *  have made it: the next try takes a new one of those, never one that was there before, before asking again. */
   creating?: { before: string[] };
 };
 
-/** The user's models not out yet, titled `title`, as its creator pages list them: in review, turned down, drafts. */
-async function unpublishedTitled(userId: string, token: string, title: string): Promise<string[]> {
-  const ids: string[] = [];
+/** The user's models titled `title`, each with its cover's file id: those not out yet, as its creator pages list them by
+ *  tab (in review, turned down, drafts), and those out, as their home page lists them, newest first: one its review let
+ *  through since it was asked for is among them. */
+async function ownTitled(userId: string, token: string, title: string): Promise<{ id: string; cover: string }[]> {
+  const found: { id: string; cover: string }[] = [];
+  const add = (model: Record<string, unknown>) => {
+    if (text(model.modelName) === title && siteId(model.id))
+      found.push({ id: siteId(model.id), cover: siteId(model.coverImgFileId) });
+  };
   for (const tab of UNPUBLISHED_TABS) {
     const listed = await api(userId, token, `/model-library-server/model-base-info/selfList/${tab}`, {
       query: { contentType: "MODEL" },
     });
     for (const entry of Array.isArray(listed) ? listed : []) {
       const model = isRecord(entry) && isRecord(entry.modelBaseInfoRespVO) ? entry.modelBaseInfoRespVO : null;
-      if (model && text(model.modelName) === title && siteId(model.id)) ids.push(siteId(model.id));
+      if (model) add(model);
     }
   }
-  return ids;
+  // Its member id ("U…"), as its home page's address names it.
+  const me = await api(userId, token, "/model-user-server/member/user_data", { body: {} });
+  const member = text(isRecord(me) && isRecord(me.userData) ? me.userData.userId : null).toUpperCase();
+  if (!/^U\d+$/.test(member)) throw new PublishFailure("site-refused", "NexPrint didn't say whose account this is");
+  const out = await api(userId, token, "/model-library-server/model-base-info/list/page", {
+    query: { listType: LIST_OUT, sortType: SORT_PUBLISHED, visitMemberId: member, pageNo: 1, pageSize: 50 },
+  });
+  for (const model of isRecord(out) && Array.isArray(out.list) ? out.list : []) if (isRecord(model)) add(model);
+  return found;
 }
 
 /** Its categories, as its upload page offers them: each top one, and those under it. */
@@ -416,13 +436,16 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       }
     }
 
-    // A try that asked for the model but had no answer: a model of its title that wasn't there then is the one it made,
-    // taken rather than made again.
+    // A try that asked for the model but had no answer: one of its title that wasn't there then, with the cover this
+    // run put up (a file id of its own, which no other upload has), is the one it made, taken rather than made again.
     if (state.creating) {
       const before = new Set(state.creating.before);
-      const made = (await unpublishedTitled(run.userId, token, input.title)).find((id) => !before.has(id));
+      const cover = state.pictures![input.pictures[0]]?.fileId;
+      const made = (await ownTitled(run.userId, token, input.title)).find(
+        (model) => !before.has(model.id) && Boolean(cover) && model.cover === cover,
+      );
       if (made) {
-        state.modelId = made;
+        state.modelId = made.id;
         await run.save({ state });
       }
     }
@@ -437,7 +460,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       const coverId = state.pictures![profile.pictures[0]]?.fileId ?? sent.plates[0]?.picture?.fileId ?? cover.fileId;
       return profileEntries(sent, profile.title, coverId);
     });
-    state.creating = { before: await unpublishedTitled(run.userId, token, input.title) };
+    state.creating = { before: (await ownTitled(run.userId, token, input.title)).map((model) => model.id) };
     await run.save({ state, step: "draft" });
     const created = await api(run.userId, token, "/model-library-server/model-base-info/createOrUpdateBatch", {
       body: {

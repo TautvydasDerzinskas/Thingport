@@ -43,10 +43,20 @@ let failNextThreeMf = false;
 let lose: "create" | "create-unsent" | null = null;
 /** Whether it turns the token down. */
 let signedOut = false;
-/** The models it has made for the user, as its creator pages list them. */
-let made: { id: string; modelName: string; status: number }[] = [];
+/** The models it has made for the user, as its creator pages list them; `out` once its review let one through. */
+let made: { id: string; modelName: string; status: number; coverImgFileId?: string; out?: boolean }[] = [];
+/** The user's member id, as its home page's address names it. */
+const MEMBER = "U1234567890";
 /** A Stop as the model is asked for. */
 let stopOnCreate = false;
+/** A Stop as a file's upload address is asked for, or as the file goes up. */
+let stopOnPresign = false;
+let stopOnPut = false;
+/** Whether its storage refuses every file (a 403 with an XML body), and whether that body was let go. */
+let refuseUploads = false;
+let refusalReleased = false;
+/** A new sign-in that comes as the token it turns down was on its way. */
+let renewedMeanwhile: string | null = null;
 
 function mockSite() {
   global.fetch = vi.fn<typeof fetch>(async (input, init) => {
@@ -54,6 +64,21 @@ function mockSite() {
     const json = (data: unknown) =>
       new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
     if (url.hostname.endsWith(".aliyuncs.com")) {
+      if (refuseUploads) {
+        const body = new ReadableStream({
+          start: (controller) =>
+            controller.enqueue(new TextEncoder().encode("<Error><Code>AccessDenied</Code></Error>")),
+          cancel: () => {
+            refusalReleased = true;
+          },
+        });
+        return new Response(body, { status: 403, headers: { "content-type": "application/xml" } });
+      }
+      if (stopOnPut) {
+        stopOnPut = false;
+        const run = await prisma.publishJob.findFirstOrThrow({ where: { userId, status: "running" } });
+        await cancelPublishJob(userId, run.id);
+      }
       const key = decodeURIComponent(url.pathname.slice(1));
       if (failNextThreeMf && key.endsWith(".3mf")) {
         failNextThreeMf = false;
@@ -73,19 +98,40 @@ function mockSite() {
     const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
     calls.push({ path, query: url.searchParams, body });
     // A turned-down token, on the calls that send one: its categories need none.
-    if (signedOut && new Headers(init?.headers).get("authorization"))
+    if (signedOut && new Headers(init?.headers).get("authorization")) {
+      if (renewedMeanwhile) {
+        await setUserNexprintSession(userId, { token: renewedMeanwhile, expiresAt: null });
+        renewedMeanwhile = null;
+      }
       return json({ code: 401, msg: "账号未登录", data: null });
+    }
     const ok = (data: unknown) => json({ code: 0, msg: "", data });
     if (path.startsWith("/model-library-server/model-base-info/selfList/")) {
       const tab = Number(path.split("/").pop());
       return ok(
         made
-          .filter((m) => (tab === 2 ? m.status === 0 : tab === 0 ? m.status !== 0 : false))
+          .filter((m) => !m.out && (tab === 2 ? m.status === 0 : tab === 0 ? m.status !== 0 : false))
           .map((m) => ({ type: 1, isToBeConfirmed: false, modelBaseInfoRespVO: m })),
       );
     }
     switch (path) {
+      case "/model-user-server/member/user_data":
+        return ok({ userData: { userId: MEMBER, nickname: "Publisher" } });
+      case "/model-library-server/model-base-info/list/page": {
+        const mine = url.searchParams.get("visitMemberId") === MEMBER && url.searchParams.get("listType") === "0";
+        const out = mine
+          ? made
+              .filter((m) => m.out)
+              .map((m) => ({ id: m.id, modelName: m.modelName, coverImgFileId: m.coverImgFileId, status: 1 }))
+          : [];
+        return ok({ list: out, total: out.length });
+      }
       case "/infra-server/file/presigned-url": {
+        if (stopOnPresign) {
+          stopOnPresign = false;
+          const run = await prisma.publishJob.findFirstOrThrow({ where: { userId, status: "running" } });
+          await cancelPublishJob(userId, run.id);
+        }
         const key = url.searchParams.get("path") ?? "";
         return ok({
           configId: 29,
@@ -115,7 +161,12 @@ function mockSite() {
           await cancelPublishJob(userId, run.id);
         }
         const info = (body.modelInfoList as Record<string, unknown>[])[0];
-        made.unshift({ id: MODEL_ID, modelName: String(info.modelName), status: Number(info.status) });
+        made.unshift({
+          id: MODEL_ID,
+          modelName: String(info.modelName),
+          status: Number(info.status),
+          coverImgFileId: String(info.coverImgFileId),
+        });
         if (lose === "create") {
           lose = null;
           throw new Error("socket hang up");
@@ -254,6 +305,11 @@ describe("publishing a model to NexPrint", () => {
     lose = null;
     signedOut = false;
     stopOnCreate = false;
+    stopOnPresign = false;
+    stopOnPut = false;
+    refuseUploads = false;
+    refusalReleased = false;
+    renewedMeanwhile = null;
     made = [];
     mockSite();
     await prisma.publishJob.updateMany({
@@ -440,6 +496,31 @@ describe("publishing a model to NexPrint", () => {
     expect(created()).toHaveLength(1);
   });
 
+  it("takes the model a lost answer made though its review let it out before the next try", async () => {
+    const own = await model();
+    lose = "create";
+    reviews = [1];
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    await finish(id);
+    // Out by the next try: no longer among those in review, but on the user's page.
+    made[0].out = true;
+    const job = await finish(id);
+    expect(job).toMatchObject({ status: "done", url: PAGE });
+    expect(created()).toHaveLength(1);
+  });
+
+  it("never takes a model of its title made elsewhere meanwhile for one whose request was lost unsent", async () => {
+    const own = await model();
+    lose = "create-unsent";
+    const id = (await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id;
+    await finish(id);
+    // Made in another session as this run's answer was lost: of its title and new since, but with a cover of its own.
+    made.unshift({ id: "2127498241704558999", modelName: "Shopping cart coin", status: 0, coverImgFileId: "999" });
+    const job = await finish(id);
+    expect(job).toMatchObject({ status: "done", url: EDIT });
+    expect(created()).toHaveLength(2);
+  });
+
   it("never takes a model of its title that was there before for one whose request was lost unsent", async () => {
     const own = await model();
     made = [{ id: "2127498241704550000", modelName: "Shopping cart coin", status: 0 }];
@@ -491,6 +572,41 @@ describe("publishing a model to NexPrint", () => {
     const job = await finish((await start(own.id, body)).body.id);
     expect(job).toMatchObject({ status: "failed", error: { code: "not-signed-in" } });
     expect(await getNexprintConnection(userId)).not.toBe("connected");
+  });
+
+  it("leaves a sign-in that came since alone when NexPrint turns the run's token down", async () => {
+    const own = await model();
+    const body = await answers(own.id, { visibility: "draft" });
+    signedOut = true;
+    renewedMeanwhile = "c".repeat(32);
+    const job = await finish((await start(own.id, body)).body.id);
+    expect(job).toMatchObject({ status: "failed", error: { code: "not-signed-in" } });
+    expect(await getNexprintConnection(userId)).toBe("connected");
+  });
+
+  it("sends no file once a Stop came as its upload address was asked for, and records none sent as it went up", async () => {
+    const own = await model();
+    stopOnPresign = true;
+    const early = await finish((await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id);
+    expect(early.status).toBe("cancelled");
+    expect(puts).toEqual([]);
+    expect(recorded).toEqual([]);
+
+    const again = await model();
+    stopOnPut = true;
+    const late = await finish((await start(again.id, await answers(again.id, { visibility: "draft" }))).body.id);
+    expect(late.status).toBe("cancelled");
+    expect(puts).toHaveLength(1);
+    expect(recorded).toEqual([]);
+  });
+
+  it("lets a refused upload's answer go unread", async () => {
+    const own = await model();
+    refuseUploads = true;
+    // Tried again later, as an upload that fails is.
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id);
+    expect(job).toMatchObject({ status: "queued" });
+    expect(refusalReleased).toBe(true);
   });
 
   it("refuses more tags than it takes, rather than dropping some", async () => {
