@@ -33,7 +33,9 @@ export type Rule =
   /** A prepared slot naming a row that isn't the model's own prepared print. */
   | "prepared-slot"
   /** A tool's plate whose file is gone or not its size, or with anything at the path reserved for it. */
-  | "tool-plate";
+  | "tool-plate"
+  /** An operation on a model's files left RUNNING once everything has settled (src/modelFiles/journal.ts). */
+  | "operation-running";
 
 export type Violation = { rule: Rule; path?: string; printId?: string; id?: string; detail?: string };
 
@@ -168,6 +170,14 @@ export async function checkLibraryInvariants({ userIds }: Scope): Promise<Violat
       if (pictureOwners.get(path.dirname(abs))?.has(path.basename(abs).split(".")[0])) continue;
       found.push({ rule: "unowned", path: abs });
     }
+  }
+  // Every operation on a model's files ends committed or aborted: one left RUNNING means a writer neither committed nor
+  // aborted it.
+  for (const op of await prisma.modelOperation.findMany({
+    where: { status: "RUNNING", userId: { in: [...userIds] } },
+    select: { id: true, printId: true, kind: true },
+  })) {
+    found.push({ rule: "operation-running", id: op.id, printId: op.printId ?? undefined, detail: op.kind });
   }
   return found;
 }
