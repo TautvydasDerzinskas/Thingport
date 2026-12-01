@@ -97,6 +97,7 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
         multiline
         minRows={3}
         maxRows={8}
+        required={Boolean(rules.descriptionRequired)}
         label={t("publish.details.description")}
         value={input.description}
         onChange={(event) => onChange({ description: event.target.value })}
@@ -142,7 +143,9 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
                 ? t("publish.missing.tagLong", { tagMax: tagMaxOf(rules) })
                 : manyTags
                   ? t("publish.missing.tagCount", { max: rules.tagsMax })
-                  : undefined
+                  : rules.listedTagsOnly
+                    ? t("publish.details.listedTags", { site })
+                    : undefined
             }
           />
         )}

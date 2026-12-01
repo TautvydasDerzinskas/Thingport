@@ -8,6 +8,8 @@ import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { qidimakerReviewTiming } from "../src/providers/qidimaker/publish";
 import { previewImagePath } from "../src/services/previewImageService";
+import { STORAGE } from "../src/config";
+import { join } from "node:path";
 import { setUserQidimakerSession } from "../src/providers/qidimaker/session";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
 
@@ -76,6 +78,8 @@ let stopOnUploadAddress = false;
 let stopOnCreate = false;
 /** Whether the post for review answers that its clock is out, as a Stop comes. */
 let staleOnPost = false;
+/** A path whose next answer is an HTTP failure with a body that reads as done, and that does nothing. */
+let httpFailure: { path: string; status: number } | null = null;
 
 const typeOf = (name: string) =>
   name.endsWith(".3mf") ? "application/octet-stream" : name.endsWith(".png") ? "image/png" : "image/jpeg";
@@ -110,6 +114,18 @@ function mockSite() {
     const path = url.pathname.replace(/^\/community\/v1\//, "");
     const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
     calls.push({ path, method: String(init?.method ?? "GET"), body });
+    if (httpFailure?.path === path) {
+      const { status } = httpFailure;
+      httpFailure = null;
+      return new Response(
+        JSON.stringify({
+          code: 200,
+          message: "Success",
+          data: { modelId: MODEL_ID, modelConfigurationId: PROFILE_ID },
+        }),
+        { status, headers: { "content-type": "application/json" } },
+      );
+    }
     const ok = (data: unknown) => json({ code: 200, message: "Success", data, timestamp: Date.now() });
     if (path.startsWith("sliceModelConfiguration/editNewModel/")) {
       if (staleOnPost) {
@@ -358,6 +374,7 @@ describe("publishing a model to QIDI Maker", () => {
     stopOnUploadAddress = false;
     stopOnCreate = false;
     staleOnPost = false;
+    httpFailure = null;
     profileReviews = [];
     profileReason = null;
     checker.around = null;
@@ -570,6 +587,61 @@ describe("publishing a model to QIDI Maker", () => {
     expect(sentTo("sliceModel/getModelPageByUserId").map((c) => c.body.pageNum)).toEqual([1, 2]);
   });
 
+  it("never makes the draft again when its search can't reach the end of the user's drafts", async () => {
+    const own = await model();
+    lose = "create";
+    const id = (await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id;
+    await finish(id);
+    // More drafts the user changed since than its pages go through: it can't tell whether its own is among the rest.
+    for (let i = 0; i < 500; i++) {
+      made.unshift({
+        id: String(2127722529634186000n + BigInt(i)),
+        modelName: `Newer ${i}`,
+        status: 1,
+        modelPictureWeb: `https://maker-cdn.qidimaker.com/model/picture/newer-${i}.jpg`,
+      });
+    }
+    expect(await finish(id)).toMatchObject({
+      status: "failed",
+      error: { code: "site-refused", message: expect.stringContaining("look through all your drafts") },
+    });
+    expect(created()).toHaveLength(1);
+  });
+
+  it("takes no HTTP failure for a done answer, whatever its body says, and logs a failed request's cause", async () => {
+    const own = await model();
+    httpFailure = { path: "sliceClassify/getList", status: 503 };
+    expect((await form(own.id)).status).not.toBe(200);
+    httpFailure = { path: "sliceModelConfiguration/addNewModel", status: 503 };
+    const id = (await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id;
+    // Tried again, as the site out of reach: no draft taken from the answer, no link.
+    const first = await finish(id);
+    expect(first.status).toBe("queued");
+    expect(first.url).toBeFalsy();
+    expect(made).toEqual([]);
+    expect(await finish(id)).toMatchObject({ status: "done", url: EDIT });
+
+    const warnings: string[] = [];
+    vi.spyOn(console, "warn").mockImplementation((line: unknown) => void warnings.push(String(line)));
+    const other = await model();
+    lose = "create-unsent";
+    const again = (await start(other.id, await answers(other.id, { visibility: "draft" }))).body.id;
+    expect(await finish(again)).toMatchObject({ status: "queued" });
+    vi.mocked(console.warn).mockRestore();
+    expect(
+      warnings.some((line) => line.includes("a QIDI Maker request failed") && line.includes("socket hang up")),
+    ).toBe(true);
+  });
+
+  it("stops at a print profile whose file is gone, read through the file door", async () => {
+    const own = await model();
+    const plate = await prisma.plate.findUniqueOrThrow({ where: { id: own.plates[0] } });
+    await fs.rm(join(STORAGE, plate.storagePath));
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id);
+    expect(job).toMatchObject({ status: "failed", error: { code: "profile-gone" } });
+    expect(created()).toEqual([]);
+  });
+
   it("never takes an earlier run's draft of the same picture for the one a lost request made", async () => {
     // Its storage keeps one file for the same bytes: the same picture's crops are one file unless each run's is its own.
     dedupe = true;
@@ -623,7 +695,7 @@ describe("publishing a model to QIDI Maker", () => {
   it("goes on with what it hadn't sent when a try is cut short part way", async () => {
     const own = await model();
     failNextThreeMf = true;
-    const id = (await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id;
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
     await finish(id);
     expect(await finish(id)).toMatchObject({ status: "done" });
     // The picture, its two cover crops and each plate's picture went once; the 3MF that failed went again.
@@ -644,6 +716,16 @@ describe("publishing a model to QIDI Maker", () => {
     expect((created()[0].body.sliceModel as { modelPictures: { modelPictureUrl: string }[] }).modelPictures).toEqual([
       expect.objectContaining({ modelPictureUrl: expect.stringContaining("/old/") }),
     ]);
+  });
+
+  it("prepares only the first print profile for a draft, which holds only that one", async () => {
+    const own = await model();
+    // The wizard lets a draft go whatever its other profiles lack: here, a printer.
+    const body = await answers(own.id, { visibility: "draft" });
+    body.profiles[1] = { ...body.profiles[1], printer: null };
+    expect(await finish((await start(own.id, body)).body.id)).toMatchObject({ status: "done", url: EDIT });
+    expect(puts.filter((p) => p.key.endsWith(".3mf"))).toHaveLength(1);
+    expect(sentTo("printer/3mf/model/validate")).toHaveLength(1);
   });
 
   it("waits for a printer QIDI Maker knows to be picked", async () => {

@@ -59,6 +59,19 @@ export default {
     trending: { kind: "trending", moreUrl: "https://www.voxelshare.com/en/home", rank: 22 },
     // Flashforge's slicers write OrcaSlicer's kind of Bambu project, which the site takes for a print profile.
     adapted3mfs: ["bambu"],
+    // As its upload page (/model-publisher) asks: its cover crop is the first of its 8 pictures.
+    publish: {
+      titleMax: 50,
+      content: "profiles",
+      profileTitleMax: 50,
+      profilePictures: 1,
+      listedTagsOnly: true,
+      descriptionRequired: true,
+      minPictures: 1,
+      maxPictures: 7,
+      sources: ["original", "remix"],
+      visibilities: ["draft", "private", "public"],
+    },
   },
   examples: {
     model: "https://www.voxelshare.com/en/models/8242660-flexi-mechanical-dragon",

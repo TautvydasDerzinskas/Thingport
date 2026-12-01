@@ -105,6 +105,60 @@ describe("the Details step's tag limits for several sites", () => {
   });
 });
 
+describe("the Details step for a site that keeps only its own tags and wants a description", () => {
+  // An original, so no remix's changes box is asked for: the description is the only box that can be required.
+  const original: PublishInput = { ...input, source: "original", original_url: null };
+  const voxelshareRules: PublishRules = {
+    ...rules,
+    remixNote: undefined,
+    listedTagsOnly: true,
+    descriptionRequired: true,
+  };
+  const several = (withVoxelshare: boolean) => {
+    const printables: SiteForm = { site: "printables", name: "Printables", form, input: original, rules };
+    const voxelshare: SiteForm = {
+      site: "voxelshare",
+      name: "VoxelShare",
+      form,
+      input: original,
+      rules: voxelshareRules,
+    };
+    return renderToStaticMarkup(
+      <ThemeProvider theme={buildTheme("light")}>
+        <MultiDetailsStep
+          sites={withVoxelshare ? [printables, voxelshare] : [printables]}
+          shared={original}
+          licenses={[]}
+          onShared={() => {}}
+          onSite={() => {}}
+        />
+      </ThemeProvider>,
+    );
+  };
+
+  it("says its tags are kept only where it has them, and marks the description required", () => {
+    const one = renderToStaticMarkup(
+      <ThemeProvider theme={buildTheme("light")}>
+        <DetailsStep
+          form={form}
+          input={original}
+          rules={voxelshareRules}
+          licenses={[]}
+          site="VoxelShare"
+          onChange={() => {}}
+        />
+      </ThemeProvider>,
+    );
+    expect(one).toContain("publish.details.listedTags");
+    expect(one).toMatch(/<textarea[^>]*required=""/);
+    expect(several(true)).toContain("publish.details.listedTags");
+    expect(several(true)).toMatch(/<textarea[^>]*required=""/);
+    // Without such a site, neither.
+    expect(several(false)).not.toContain("publish.details.listedTags");
+    expect(several(false)).not.toMatch(/<textarea[^>]*required=""/);
+  });
+});
+
 describe("the Details step for one site", () => {
   it("marks the original's page required for a remix", () => {
     const html = renderToStaticMarkup(
