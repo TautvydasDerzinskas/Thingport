@@ -6143,6 +6143,7 @@
         "profile-gone": "打印配置的文件已不存在。",
         "not-publishable": "打印配置的文件无法发送到 {{site}}：它已切片、无法读取或没有打印设置。",
         "license-not-offered": "{{site}} 不提供该许可证。",
+        "other-account": "你登录的 {{site}} 账号不是开始发布时的那个：请重新发布，发送到当前账号。",
         "link-failed": "模型已在 {{site}} 上，但无法将其页面添加到模型的链接中。",
         "siteSaid": "{{site}} 回复：{{message}}"
       },

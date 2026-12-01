@@ -6613,6 +6613,7 @@
         "profile-gone": "El archivo de un perfil de impresión ya no existe.",
         "not-publishable": "El archivo de un perfil de impresión no puede ir a {{site}}: está laminado, no se puede leer o no tiene ajustes de impresión.",
         "license-not-offered": "{{site}} no ofrece esa licencia.",
+        "other-account": "Has iniciado sesión en otra cuenta de {{site}} distinta de aquella en la que se empezó: publícalo de nuevo para enviarlo allí.",
         "link-failed": "Está en {{site}}, pero su página no se pudo añadir a los enlaces del modelo.",
         "siteSaid": "{{site}} respondió: {{message}}"
       },

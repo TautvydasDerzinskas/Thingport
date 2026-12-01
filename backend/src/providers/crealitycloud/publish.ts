@@ -178,6 +178,8 @@ async function put(
     redirect: "error",
     signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
   }).catch(() => null);
+  // Its answer isn't read (a refusal's XML, say): let go, as one left unread holds on to its connection.
+  await res?.body?.cancel().catch(() => undefined);
   if (!res?.ok) throw new PublishFailure("upload-failed", res ? `HTTP ${res.status}` : null, true);
 }
 
@@ -292,6 +294,8 @@ async function profileOf(
 }
 
 type State = {
+  /** The Creality account it was started on, whose the ids it keeps are. */
+  account?: string;
   pictures?: Record<string, Cover>;
   profiles?: Record<string, Profile>;
   modelId?: string;
@@ -310,16 +314,19 @@ async function newestModels(userId: string, auth: CrealitycloudAuth): Promise<Re
   return (Array.isArray(result.list) ? result.list : []).filter(isRecord);
 }
 
-/** The model's print profiles, every page of them: a model can hold more than a page. */
+/** The model's print profiles, every page of them: a model can hold more than a page. A run stopped meanwhile asks for
+ *  no more. */
 async function profilesOf(
   userId: string,
   auth: CrealitycloudAuth,
   modelId: string,
+  checkpoint: () => Promise<void>,
 ): Promise<Record<string, unknown>[]> {
   const pageSize = 50;
   const profiles = new Map<string, Record<string, unknown>>();
   // A page that adds none ends it too: a list that paid no heed to `page` would give the same one each time.
   for (let page = 1; page <= 100; page++) {
+    await checkpoint();
     const result = await cxy(userId, auth, "/v3/model/3mfList", {
       page,
       pageSize,
@@ -366,10 +373,19 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   if (!auth) throw new PublishFailure("not-signed-in");
   const input = run.input;
   const state = run.state as State;
+  // What it kept is that account's: a try after another one's sign-in (while it waited for one, say) goes no further
+  // with it. By account, not sign-in: a renewed one goes on.
+  if (state.account && state.account !== auth.userId) throw new PublishFailure("other-account");
+  state.account = auth.userId;
   const isPublic = input.visibility === "public";
-  // Its page as soon as it's there: a private model's there for its publisher at once, so it's the model's; a public
-  // one's the user's to see to there until its review is through, as a draft is.
-  const shown = (url: string) => (isPublic ? run.drafted(url) : run.published(url));
+  // Its page as soon as it's there, once a try: a private model's there for its publisher at once, so it's the model's;
+  // a public one's the user's to see to there until its review is through, as a draft is.
+  let reported: string | null = null;
+  const shown = async (url: string) => {
+    if (reported === url) return;
+    reported = url;
+    await (isPublic ? run.drafted(url) : run.published(url));
+  };
   const print = await prisma.print.findUnique({
     where: { id: run.printId },
     select: { assetsPath: true, plates: { select: { id: true, filename: true, storagePath: true } } },
@@ -378,6 +394,8 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   const license = SITE_LICENSES[input.license];
   if (!license) throw new PublishFailure("license-not-offered");
   const checkpoint = () => run.save({ step: "uploading" });
+  // The same, the step shown left as it is.
+  const stillGoing = () => run.save({ state });
 
   // Every picture and profile it hasn't sent yet: a run cut short part way goes on with the rest.
   const pictureIds = [...new Set([...input.pictures, ...input.profiles.flatMap((p) => p.pictures)])];
@@ -399,6 +417,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
         await run.save({ state });
       }
       state.profiles ??= {};
+      await checkpoint();
       const printers = await printerNames(run.userId, auth);
       for (const profile of input.profiles) {
         if (state.profiles[profile.plateId]) continue;
@@ -431,6 +450,8 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     );
     if (made && text(made.id)) {
       state.modelId = text(made.id);
+      // Its page kept first, as when it's made: a Stop ends the run at the save.
+      await shown(crealitycloudModelUrl(state.modelId));
       await run.save({ state });
     }
   }
@@ -495,7 +516,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     if (asked) {
       const before = new Set(asked.before);
       const size = state.profiles![profile.plateId].size;
-      const earlier = (await profilesOf(run.userId, auth, state.modelId)).find(
+      const earlier = (await profilesOf(run.userId, auth, state.modelId, stillGoing)).find(
         (p) => Number(p.size) === size && text(p.secondName) === profile.title && !before.has(text(p.id)),
       );
       if (earlier && text(earlier.id)) {
@@ -504,7 +525,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
         continue;
       }
     }
-    const there = await profilesOf(run.userId, auth, state.modelId);
+    const there = await profilesOf(run.userId, auth, state.modelId, stillGoing);
     state.adding = { ...state.adding, [profile.plateId]: { before: there.map((p) => text(p.id)) } };
     await run.save({ state, step: `profile ${i + 2} of ${input.profiles.length}` });
     const added = await cxy(run.userId, auth, "/v3/model/upload3mf", {

@@ -60,6 +60,14 @@ const seconds = () => Math.floor(Date.now() / 1000);
 /** Whether a Stop comes as its storage is looked up, or as the model is made. */
 let stopOnStorage = false;
 let stopOnCreate = false;
+/** Whether a Stop comes as the model's profiles or the user's models are listed. */
+let stopOnProfiles = false;
+let stopOnModels = false;
+/** Whether its storage refuses every file (a 403 with an XML body), and whether that body was let go. */
+let refuseUploads = false;
+let refusalReleased = false;
+/** Every host asked that's neither the site nor its storage. */
+const strays: string[] = [];
 /** How long its upload keys last, in seconds, and how many it has handed out. */
 let keyLife = 2400;
 let keysGiven = 0;
@@ -72,6 +80,16 @@ function mockSite() {
     const json = (data: unknown) =>
       new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
     if (url.hostname.endsWith(".aliyuncs.com")) {
+      if (refuseUploads) {
+        const body = new ReadableStream({
+          start: (controller) =>
+            controller.enqueue(new TextEncoder().encode("<Error><Code>AccessDenied</Code></Error>")),
+          cancel: () => {
+            refusalReleased = true;
+          },
+        });
+        return new Response(body, { status: 403, headers: { "content-type": "application/xml" } });
+      }
       const headers = new Headers(init?.headers);
       if (
         failSecondThreeMf &&
@@ -92,7 +110,10 @@ function mockSite() {
       });
       return new Response(null, { status: 200 });
     }
-    if (url.hostname !== "www.crealitycloud.com") return new Response("not here", { status: 404 });
+    if (url.hostname !== "www.crealitycloud.com") {
+      strays.push(url.hostname);
+      return new Response("not here", { status: 404 });
+    }
     const path = url.pathname.replace(/^\/api\/cxy/, "");
     const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
     calls.push({ path, body });
@@ -154,8 +175,18 @@ function mockSite() {
         return ok({ groupItem: { id: "6b0d82bd534ac027508d20f2" } });
       }
       case "/v3/model/listUploadPage":
+        if (stopOnModels) {
+          stopOnModels = false;
+          const run = await prisma.publishJob.findFirstOrThrow({ where: { userId, status: "running" } });
+          await cancelPublishJob(userId, run.id);
+        }
         return ok({ list: made.models, count: made.models.length });
       case "/v3/model/3mfList": {
+        if (stopOnProfiles) {
+          stopOnProfiles = false;
+          const run = await prisma.publishJob.findFirstOrThrow({ where: { userId, status: "running" } });
+          await cancelPublishJob(userId, run.id);
+        }
         const size = Number(body.pageSize);
         const from = (Number(body.page) - 1) * size;
         return ok({ list: made.profiles.slice(from, from + size), count: made.profiles.length });
@@ -299,6 +330,11 @@ describe("publishing a model to Creality Cloud", () => {
     lose = null;
     stopOnStorage = false;
     stopOnCreate = false;
+    stopOnProfiles = false;
+    stopOnModels = false;
+    refuseUploads = false;
+    refusalReleased = false;
+    strays.length = 0;
     keyLife = 2400;
     keysGiven = 0;
     stopOnRenewal = false;
@@ -696,11 +732,67 @@ describe("publishing a model to Creality Cloud", () => {
     }
   });
 
+  it("lets a refused upload's answer go unread", async () => {
+    const own = await model();
+    refuseUploads = true;
+    // Tried again later, as an upload that fails is.
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job).toMatchObject({ status: "queued" });
+    expect(refusalReleased).toBe(true);
+  });
+
+  it("asks for no more of a model's profiles once a Stop came as they were listed", async () => {
+    const own = await model();
+    // More than a page: a Stop that came as the first was listed asks for no second.
+    made.profiles = Array.from({ length: 55 }, (_, i) => ({
+      id: `old${i}`,
+      size: 1,
+      secondName: "Old",
+      createTime: 0,
+    }));
+    stopOnProfiles = true;
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job.status).toBe("cancelled");
+    expect(sentTo("/v3/model/3mfList").map((c) => c.body.page)).toEqual([1]);
+    expect(sentTo("/v3/model/upload3mf")).toEqual([]);
+  });
+
+  it("keeps a found model's page as a stopped run's link when the Stop came as it was looked for", async () => {
+    const own = await model();
+    lose = "create";
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    await kickPublishRunner();
+    // The next try finds the model the lost answer made, as the Stop comes.
+    stopOnModels = true;
+    expect(await finish(id)).toMatchObject({ status: "cancelled", url: PAGE });
+    expect(sentTo("/v3/model/modelGroupCreate")).toHaveLength(1);
+  });
+
+  it("goes no further with what it kept once another Creality account is signed in", async () => {
+    const own = await model();
+    lose = "create";
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    await kickPublishRunner();
+    await setUserCrealitycloudSession(userId, { token: "b".repeat(64), userId: "1111111111", expiresAt: null });
+    expect(await finish(id)).toMatchObject({ status: "failed", error: { code: "other-account" } });
+    expect(sentTo("/v3/model/modelGroupCreate")).toHaveLength(1);
+    expect(sentTo("/v3/model/upload3mf")).toEqual([]);
+    // The same account signed in anew goes on with it.
+    await setUserCrealitycloudSession(userId, { token: "a".repeat(64), userId: "2859484974", expiresAt: null });
+    const again = await model();
+    lose = "create";
+    const next = (await start(again.id, await answers(again.id, { visibility: "private" }))).body.id;
+    await kickPublishRunner();
+    await setUserCrealitycloudSession(userId, { token: "c".repeat(64), userId: "2859484974", expiresAt: null });
+    expect(await finish(next)).toMatchObject({ status: "done", url: PAGE });
+  });
+
   it("sends no file to storage that isn't Aliyun's", async () => {
     const own = await model();
     endpoint = "files.example.com";
     const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
     expect(job).toMatchObject({ status: "failed", error: { code: "site-refused" } });
     expect(puts).toEqual([]);
+    expect(strays).toEqual([]);
   });
 });

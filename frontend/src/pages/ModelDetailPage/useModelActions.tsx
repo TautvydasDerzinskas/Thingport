@@ -156,12 +156,23 @@ export function useModelActions({
     const opening = dialogOpen(name) ? dialog : null;
     return () => setDialog((current) => (opening && current === opening ? null : current));
   };
-  // The sites whose publish dialog is kept, closed, while its run goes on: its page joins the links when it's done.
-  const [publishKept, setPublishKept] = useState<{ printId: string; sites: ProviderId[] }>({
-    printId: print.id,
-    sites: [],
-  });
-  if (publishKept.printId !== print.id) setPublishKept({ printId: print.id, sites: [] });
+  // The sites whose publish dialog is kept, closed, while its run goes on: its page joins the links when it's done. Each
+  // run handed over (from several sites') gets a dialog of its own, mounted anew, which reads the site's runs and
+  // follows the newest: one kept already for an earlier run of that site's knows nothing of it.
+  const [publishKept, setPublishKept] = useState<{
+    printId: string;
+    sites: ProviderId[];
+    handovers: Partial<Record<ProviderId, number>>;
+  }>({ printId: print.id, sites: [], handovers: {} });
+  if (publishKept.printId !== print.id) setPublishKept({ printId: print.id, sites: [], handovers: {} });
+  const handOver = (sites: ProviderId[]) =>
+    setPublishKept((kept) => ({
+      ...kept,
+      sites: [...new Set([...kept.sites, ...sites])],
+      handovers: Object.fromEntries(
+        PUBLISH_SITES.map((site) => [site, (kept.handovers[site] ?? 0) + (sites.includes(site) ? 1 : 0)]),
+      ),
+    }));
   const keepPublish = useMemo(
     () =>
       Object.fromEntries(
@@ -728,13 +739,13 @@ export function useModelActions({
           onClose={closeDialog("publishMulti")}
           onLinksChanged={publishLinks}
           // Its runs still going, each followed on by its own site's dialog, kept closed, for their links.
-          onHandOver={(handed) => handed.forEach((site) => keepPublish[site](true))}
+          onHandOver={handOver}
           onUnauthorized={onUnauthorized}
         />
       )}
       {[...new Set([...(publishShown ? [publishShown] : []), ...publishKept.sites])].map((site) => (
         <PublishDialog
-          key={`${print.id}:${site}`}
+          key={`${print.id}:${site}:${publishKept.handovers[site] ?? 0}`}
           print={print}
           provider={site}
           open={site === publishShown}

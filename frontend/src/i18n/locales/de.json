@@ -6379,6 +6379,7 @@
         "profile-gone": "Die Datei eines Druckprofils gibt es nicht mehr.",
         "not-publishable": "Die Datei eines Druckprofils kann nicht zu {{site}}: Sie ist gesliced, nicht lesbar oder hat keine Druckeinstellungen.",
         "license-not-offered": "{{site}} bietet diese Lizenz nicht an.",
+        "other-account": "Du bist bei einem anderen {{site}}-Konto angemeldet als dem, mit dem das begonnen wurde: Veröffentliche es erneut, um es dorthin zu senden.",
         "link-failed": "Es ist auf {{site}}, aber seine Seite konnte nicht zu den Links des Modells hinzugefügt werden.",
         "siteSaid": "{{site}} meldet: {{message}}"
       },
