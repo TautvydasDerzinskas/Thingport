@@ -476,7 +476,8 @@ describe("plate add/remove/reorder/rename", () => {
       }
       return Reflect.apply(update, prisma.plate, [args]);
     }) as never);
-    const queued = pauseAt("lock:storage", 1, { path: modelId });
+    // The removal queues for the model's turn, which the move holds until its save.
+    const queued = pauseAt("lock:lane", 1, { path: modelId });
     const moving = track(relocatePrint(print, print.plates, "{creator}/{model}/{filename}"));
     let removal: Promise<request.Response> | undefined;
     try {
@@ -1123,8 +1124,6 @@ describe("plate add/remove/reorder/rename", () => {
     const held = new Promise<void>((resolve) => (release = resolve));
     let saving = () => {};
     const atSave = new Promise<void>((resolve) => (saving = resolve));
-    let chose = () => {};
-    const chosen = new Promise<void>((resolve) => (chose = resolve));
     let holding = false;
     let failRead = false;
     // The rename moves its file, and the save of its path waits, then fails with the read that would tell.
@@ -1147,8 +1146,6 @@ describe("plate add/remove/reorder/rename", () => {
         failRead = false;
         throw new Error("The database went away");
       }
-      // The name change has settled what it could and is choosing where the file goes.
-      if (holding && args.where.storagePath) chose();
       return Reflect.apply(findUnique, prisma.plate, [args]);
     }) as never);
     const endedFirst = (what: string) => (res: { status: number }) => {
@@ -1163,11 +1160,13 @@ describe("plate add/remove/reorder/rename", () => {
         ),
       );
       await Promise.race([atSave, rename.then(endedFirst("rename"))]);
-      // The model's name moves its files too, without the rename's lock.
+      // The model's name moves its files too: its move queues for the model's turn, which the rename holds.
+      const queued = pauseAt("lock:lane", 1, { path: modelId });
       const named = track(
         Promise.resolve(auth(request(app).post(`/api/print/${modelId}/meta`)).send({ name: "race renamed" })),
       );
-      await Promise.race([chosen, named.then(endedFirst("name change"))]);
+      await queued.reachedBy(named);
+      queued.release();
       release();
       expect((await rename).status).not.toBe(200);
       expect((await named).status).toBe(200);

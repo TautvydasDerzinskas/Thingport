@@ -23,12 +23,12 @@ const WRITERS: Record<string, string> = {
   "services/printCreation.ts": "plates: every writer takes the model's lane",
   "services/printFileService.ts": "supporting files and the prepared print, in the model's lane",
   "services/licenseFile.ts": "LICENSE.txt, in the model's lane",
-  "services/importService.ts": "profile plates in the model's lane; a plate's recorded hash is derived data (PR 11)",
-  "services/printService.ts": "relocation and plate thumbnails (PR 11)",
-  "services/previewImageService.ts": "pictures (PR 11)",
-  "services/descriptionImageService.ts": "description pictures (PR 11)",
-  "services/threeMfFormat.ts": "a plate's 3MF format, derived data (PR 11)",
-  "services/modelQualityService.ts": "a plate's quality check, derived data (PR 11)",
+  "services/importService.ts": "profile plates and their recorded hashes, in the model's lane",
+  "services/printService.ts": "relocation and plate thumbnails, in the model's lane",
+  "services/previewImageService.ts": "the gallery and generated thumbnails, in short turns of the model's lane",
+  "services/descriptionImageService.ts": "description pictures, in short turns of the model's lane",
+  "services/threeMfFormat.ts": "a plate's 3MF format, kept in a turn while its file is the one read",
+  "services/modelQualityService.ts": "a plate's quality check, kept in a short turn",
   "services/modelMergeService.ts": "the merge (PR 13)",
   "services/migrate/merge.ts": "Migrate's merge (PR 13)",
   "services/modelFilesReplace.ts": "the repair's swap (PR 13)",
@@ -43,6 +43,73 @@ const DIRECT =
 const NESTED =
   /\b(plates|files|printFiles|previewImages|descriptionImages)\s*:\s*\{\s*(create|createMany|connect|connectOrCreate|deleteMany|delete|update|updateMany|upsert|set)\b/;
 const RAW = /\b(INSERT INTO|UPDATE|DELETE FROM)\s+"(Plate|PrintFile|PreviewImage|DescriptionImage)"/;
+
+// How many timers each module sets. Work a turn can reach starts through startDetached or outsideLanes (Lane 3), and a
+// timer set inside a turn would carry its context: a new timer site, or more of them in a module, is a reviewed change
+// here. The counts only go down.
+const TIMER_SITES: Record<string, number> = {
+  "federation/delivery.ts": 2,
+  "federation/links.ts": 5,
+  "federation/media.ts": 1,
+  "federation/remoteCopy.ts": 1,
+  "mcp/tools.ts": 1,
+  "modelFiles/lane.ts": 1,
+  "providers/cgtrader/api.ts": 1,
+  "providers/crealitycloud/api.ts": 1,
+  "providers/eufymake/api.ts": 1,
+  "providers/fab365/api.ts": 1,
+  "providers/grabcad/api.ts": 1,
+  "providers/makerables/api.ts": 2,
+  "providers/makeronline/api.ts": 1,
+  "providers/makerworld/api.ts": 3,
+  "providers/makerworld/collections.ts": 1,
+  "providers/meshy/api.ts": 2,
+  "providers/nexprint/api.ts": 1,
+  "providers/owlcad/api.ts": 1,
+  "providers/pinshape/api.ts": 1,
+  "providers/pixup3d/api.ts": 1,
+  "providers/printables/api.ts": 1,
+  "providers/printables/publish.ts": 1,
+  "providers/qidimaker/api.ts": 1,
+  "providers/snapmaker/api.ts": 2,
+  "providers/threedexport/api.ts": 1,
+  "providers/toymakr3d/api.ts": 1,
+  "providers/voxelshare/api.ts": 1,
+  "services/achievementService.ts": 1,
+  "services/adapted3mfCache.ts": 1,
+  "services/aiAnthropicClient.ts": 2,
+  "services/aiProviderClient.ts": 4,
+  "services/collectionSyncRunner.ts": 2,
+  "services/consumeService.ts": 1,
+  "services/customWidgetGuide.ts": 1,
+  "services/databaseSettingsService.ts": 1,
+  "services/descriptionImageService.ts": 1,
+  "services/fileReuseBackfill.ts": 1,
+  "services/flaresolverr.ts": 3,
+  "services/guardedFetch.ts": 1,
+  "services/importQueueService.ts": 1,
+  "services/importResolvers.ts": 1,
+  "services/importWorker.ts": 5,
+  "services/licenseService.ts": 2,
+  "services/migrate/remote.ts": 1,
+  "services/migrate/runs.ts": 1,
+  "services/modelPreviewJobs.ts": 2,
+  "services/notificationService.ts": 1,
+  "services/printProfileService.ts": 1,
+  "services/publish/index.ts": 2,
+  "services/settingsService.ts": 1,
+  "services/storageMoveService.ts": 1,
+  "services/studioInspect.ts": 1,
+  "services/systemHealthService.ts": 1,
+  "services/systemNotificationService.ts": 1,
+  "services/systemStatsService.ts": 1,
+  "services/threeMfCheck/index.ts": 1,
+  "services/toolsService.ts": 1,
+  "services/weatherService.ts": 1,
+  "utils/browserFetch.ts": 1,
+  "utils/concurrency.ts": 1,
+  "utils/readCapped.ts": 1,
+};
 
 // Modules whose every function may run in a turn: work started and not awaited there would carry the turn's context
 // past its end, or run while the model is held. It goes through lane.afterCommit or startDetached instead.
@@ -69,5 +136,15 @@ describe("the model lane, read from the code", () => {
         ({ line }) => !line.startsWith("//") && !line.startsWith("*") && /\bvoid\s+(?!0\b)[\w$.]+\s*\(/.test(line),
       );
     expect(starts).toEqual([]);
+  });
+
+  it("counts every module's timers, and no module has more than its count", () => {
+    const counts: Record<string, number> = {};
+    for (const file of sources()) {
+      const found = fs.readFileSync(file, "utf8").match(/\bset(Timeout|Interval|Immediate)\(/g)?.length ?? 0;
+      if (found) counts[rel(file)] = found;
+    }
+    const over = Object.entries(counts).filter(([file, count]) => count > (TIMER_SITES[file] ?? 0));
+    expect(over).toEqual([]);
   });
 });
