@@ -66,6 +66,45 @@ describe("the Details step for several sites", () => {
   });
 });
 
+describe("the Details step's tag limits for several sites", () => {
+  const sites = (tags: string[]) => {
+    const shared = { ...input, tags };
+    const printables: SiteForm = { site: "printables", name: "Printables", form, input: shared, rules };
+    const qidi: SiteForm = {
+      site: "qidimaker",
+      name: "QIDI Maker",
+      form,
+      input: shared,
+      rules: { ...rules, tagMax: 30, tagsMax: 3 },
+    };
+    const creality: SiteForm = {
+      site: "crealitycloud",
+      name: "Creality Cloud",
+      form,
+      input: shared,
+      rules: { ...rules, tagsMax: 5 },
+    };
+    return renderToStaticMarkup(
+      <ThemeProvider theme={buildTheme("light")}>
+        <MultiDetailsStep
+          sites={[printables, creality, qidi]}
+          shared={shared}
+          licenses={[]}
+          onShared={() => {}}
+          onSite={() => {}}
+        />
+      </ThemeProvider>,
+    );
+  };
+
+  it("names the strictest limit a tag breaks, so one change fits every site", () => {
+    // Too long for Printables (100) and QIDI Maker (30): the shorter is the one to meet.
+    expect(sites(["x".repeat(101)])).toContain("QIDI Maker: publish.missing.tagLong");
+    // Too many for Creality Cloud (5) and QIDI Maker (3): the fewer is the one to meet.
+    expect(sites(["a", "b", "c", "d", "e", "f"])).toContain("QIDI Maker: publish.missing.tagCount");
+  });
+});
+
 describe("the Details step for one site", () => {
   it("marks the original's page required for a remix", () => {
     const html = renderToStaticMarkup(

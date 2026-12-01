@@ -46,6 +46,7 @@ import {
   sharedLicenses,
   sharedSources,
   siteInput,
+  tagMaxOf,
   type Missing,
   type PublishStep,
   type SharedAnswers,
@@ -256,7 +257,9 @@ export default function MultiPublishDialog({
     const first: Missing | undefined = (["details", "pictures", "profiles", "files"] as const)
       .map((k) => missing[k][0])
       .find(Boolean);
-    return first ? t(`models:publish.missing.${first}`, { site: s.name, max: s.rules.tagsMax }) : null;
+    return first
+      ? t(`models:publish.missing.${first}`, { site: s.name, max: s.rules.tagsMax, tagMax: tagMaxOf(s.rules) })
+      : null;
   };
   const ready = siteForms.filter((s) => !blockerOf(s) && !jobs[s.site] && !lost[s.site]);
 

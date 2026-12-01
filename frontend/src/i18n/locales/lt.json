@@ -6689,7 +6689,7 @@
       "missing": {
         "title": "Įrašykite pavadinimą",
         "titleLong": "Sutrumpinkite pavadinimą",
-        "tagLong": "Sutrumpinkite ilgesnes nei 100 simbolių žymas",
+        "tagLong": "Sutrumpinkite ilgesnes nei {{tagMax}} simbolių žymas",
         "tagCount": "Žymų – ne daugiau kaip {{max}}",
         "descriptionLong": "Sutrumpinkite aprašymą iki 100 000 simbolių",
         "category": "Pasirinkite kategoriją",

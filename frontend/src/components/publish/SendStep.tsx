@@ -6,7 +6,7 @@ import Typography from "@mui/material/Typography";
 import type { PublishInput, PublishVisibility } from "../../api/publish";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import Segmented from "../controls/Segmented";
-import type { Missing, PublishStep } from "./publishSteps";
+import { tagMaxOf, type Missing, type PublishStep } from "./publishSteps";
 
 type Props = {
   input: PublishInput;
@@ -57,7 +57,7 @@ export default function SendStep({ input, rules, site, steps, missing, onChange,
                 onClick={() => onGoTo(step)}
                 sx={{ textAlign: "left" }}
               >
-                {t(`publish.missing.${what}`, { max: rules.tagsMax })}
+                {t(`publish.missing.${what}`, { max: rules.tagsMax, tagMax: tagMaxOf(rules) })}
               </Link>
             ))}
           </Stack>

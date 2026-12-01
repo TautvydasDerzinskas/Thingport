@@ -6079,7 +6079,7 @@
       "missing": {
         "title": "请填写标题",
         "titleLong": "请缩短标题",
-        "tagLong": "请缩短超过 100 个字符的标签",
+        "tagLong": "请缩短超过 {{tagMax}} 个字符的标签",
         "tagCount": "标签最多 {{max}} 个",
         "descriptionLong": "请将描述缩短至 100,000 个字符以内",
         "category": "请选择分类",

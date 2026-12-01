@@ -6562,7 +6562,7 @@
       "missing": {
         "title": "Donnez-lui un titre",
         "titleLong": "Raccourcissez le titre",
-        "tagLong": "Raccourcissez les étiquettes de plus de 100 caractères",
+        "tagLong": "Raccourcissez les étiquettes de plus de {{tagMax}} caractères",
         "tagCount": "{{max}} étiquettes au maximum",
         "descriptionLong": "Raccourcissez la description à 100 000 caractères",
         "category": "Choisissez une catégorie",

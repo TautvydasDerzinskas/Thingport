@@ -6,10 +6,11 @@ their files and anyone's public collections need nothing; your own collections a
 
 | At a glance    |                                                                                                                                              |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sign-in        | None to import; your own sign-in for your collections and likes                                                                              |
+| Sign-in        | None to import; your own sign-in for your collections, likes and publishing                                                                  |
 | Thingport Grab | Recommended -- it sends your sign-in as you visit www.qidimaker.com                                                                          |
 | FlareSolverr   | Not used                                                                                                                                     |
 | Imports        | Models with their print profiles, with their category and licence; collections and your likes, [synced](../guides/synced-collections.md) too |
+| Publishing     | [Your models](../features/publishing.md) as drafts, private or public, their 3MFs as print profiles                                          |
 
 ## How it works
 
@@ -41,9 +42,21 @@ Its print profiles are QIDI Studio projects; other slicers open them as [adapted
 Thingport Grab's **Download adapted**, under a model's **Open in QIDI Studio** once you allow Grab there, saves a copy
 of the picked profile made for yours, without your sign-in.
 
+## Publishing
+
+[Publish your models](../features/publishing.md) to it with the sign-in imports use. Each 3MF goes as a print profile,
+a QIDI Studio project for one of QIDI's printers: a Bambu Studio, OrcaSlicer or PrusaSlicer project is made one for the
+printer you pick, saying in it that QIDI Studio wrote it, as QIDI Maker asks of every profile. It takes up to 10
+pictures, a title of up to 50 characters and 50 tags of up to 30 characters each, and original models and remixes, not
+reuploads. The cover is cut from the first picture, 4:3 for the web and 3:4 for its app. A draft holds only the first
+print profile picked: add the rest on QIDI Maker as you finish it. Private and public models alike go through its
+review first; until it's out, the run's link opens its edit page. A model with more print profiles goes out with its
+first: Thingport adds the others once the review has let it out, and QIDI Maker reviews each on its own, which the run
+waits for as it does the model's, and reports if one is turned down.
+
 ## Setup: your sign-in
 
-Per-user (**Configuration → Providers → QIDI Maker**), only for your own collections and likes. Opening
+Per-user (**Configuration → Providers → QIDI Maker**), for your own collections and likes, and for publishing. Opening
 www.qidimaker.com signed in, with Grab allowed there, connects it, and it sends a new one whenever you sign in there
 again. The sign-in is the site's `token` cookie, which lasts 90 days. By hand:
 

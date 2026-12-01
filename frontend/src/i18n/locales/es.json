@@ -6549,7 +6549,7 @@
       "missing": {
         "title": "Ponle un título",
         "titleLong": "Acorta el título",
-        "tagLong": "Acorta las etiquetas de más de 100 caracteres",
+        "tagLong": "Acorta las etiquetas de más de {{tagMax}} caracteres",
         "tagCount": "Usa como máximo {{max}} etiquetas",
         "descriptionLong": "Acorta la descripción a 100.000 caracteres",
         "category": "Elige una categoría",

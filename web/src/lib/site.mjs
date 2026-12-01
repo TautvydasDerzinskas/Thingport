@@ -263,10 +263,10 @@ export const DOCS = [
     slug: "features/publishing",
     source: "docs/features/publishing.md",
     group: "Features",
-    title: "Publish to MakerWorld, Printables, Creality Cloud and NexPrint",
+    title: "Publish to MakerWorld, Printables, Creality Cloud, NexPrint and QIDI Maker",
     nav: "Publishing",
     description:
-      "Send a model from your library to MakerWorld, Printables, Creality Cloud or NexPrint: its details, pictures and files. For the sites that take print profiles, each 3MF is checked as the site would, with the fixes Thingport can make.",
+      "Send a model from your library to MakerWorld, Printables, Creality Cloud, NexPrint or QIDI Maker: its details, pictures and files. For the sites that take print profiles, each 3MF is checked as the site would, with the fixes Thingport can make.",
   },
   {
     slug: "features/supporting-files",

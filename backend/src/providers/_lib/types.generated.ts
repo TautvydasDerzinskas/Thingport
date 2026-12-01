@@ -161,6 +161,8 @@ export type PublishRules = {
   profilePictures?: number;
   /** Tags a model may have, where the site limits them: more and it's refused, none dropped. */
   tagsMax?: number;
+  /** Characters a tag may have, where the site takes fewer than the 100 Thingport does: a longer one is refused. */
+  tagMax?: number;
   /** Pictures of the model it needs at least and takes at most. */
   minPictures: number;
   maxPictures: number;

@@ -6312,7 +6312,7 @@
       "missing": {
         "title": "Give it a title",
         "titleLong": "Shorten the title",
-        "tagLong": "Shorten the tags past 100 characters",
+        "tagLong": "Shorten the tags past {{tagMax}} characters",
         "tagCount": "Use up to {{max}} tags",
         "descriptionLong": "Shorten the description to 100,000 characters",
         "category": "Pick a category",

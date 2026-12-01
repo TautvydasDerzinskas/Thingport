@@ -164,6 +164,12 @@ describe("the publish wizard's steps", () => {
     expect(fits.details).toEqual([]);
     const tags = missingByStep(form(), input({ tags: ["coin", "x".repeat(101)] }), makerworld, { p1: ready });
     expect(tags.details).toEqual(["tagLong"]);
+    // A site that takes shorter tags holds back one past its own limit.
+    const shortTags = { ...makerworld, tagMax: 30 };
+    expect(missingByStep(form(), input({ tags: ["x".repeat(30)] }), shortTags, { p1: ready }).details).toEqual([]);
+    expect(missingByStep(form(), input({ tags: ["x".repeat(31)] }), shortTags, { p1: ready }).details).toEqual([
+      "tagLong",
+    ]);
     // The description up to the route's limit, and not a character past it.
     expect(
       missingByStep(form(), input({ description: "x".repeat(100_000) }), makerworld, { p1: ready }).details,

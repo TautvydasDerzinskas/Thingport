@@ -44,6 +44,9 @@ export type Missing =
 
 /** The longest tag the publish route takes, trimmed as it trims them. */
 export const TAG_MAX = 100;
+
+/** Characters a tag may have on the site: its own limit, where it takes fewer than Thingport. */
+export const tagMaxOf = (rules: PublishRules) => rules.tagMax ?? TAG_MAX;
 /** The longest description the publish route takes. */
 export const DESCRIPTION_MAX = 100_000;
 
@@ -129,7 +132,7 @@ export function missingByStep(
   const sentTitle = input.title.trim();
   if (!sentTitle) details.push("title");
   else if (sentTitle.length > rules.titleMax) details.push("titleLong");
-  if (input.tags.some((tag) => tag.trim().length > TAG_MAX)) details.push("tagLong");
+  if (input.tags.some((tag) => tag.trim().length > tagMaxOf(rules))) details.push("tagLong");
   if (rules.tagsMax && tagCount(input.tags) > rules.tagsMax) details.push("tagCount");
   if (input.description.length > DESCRIPTION_MAX) details.push("descriptionLong");
   if (rules.summaryMax) {
