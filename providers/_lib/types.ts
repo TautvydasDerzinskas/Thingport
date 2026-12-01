@@ -161,6 +161,11 @@ export type PublishRules = {
   tagsMax?: number;
   /** Characters a tag may have, where the site takes fewer than the 100 Thingport does: a longer one is refused. */
   tagMax?: number;
+  /** The site keeps only tags it has already, which its form picks from: a model's tags go where one of its has the same
+   *  name, and the rest are left out, as the wizard says. */
+  listedTagsOnly?: true;
+  /** The site won't publish a model without a description. */
+  descriptionRequired?: true;
   /** Pictures of the model it needs at least and takes at most. */
   minPictures: number;
   maxPictures: number;

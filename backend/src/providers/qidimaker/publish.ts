@@ -11,10 +11,11 @@ import path from "node:path";
 import JSZip from "jszip";
 import sharp from "sharp";
 import { firstValue } from "../../adapter/settings";
-import { STORAGE } from "../../config";
 import { prisma } from "../../db";
+import { createLogger } from "../../logger";
 import { previewImagePath } from "../../services/previewImageService";
 import { descriptionHtml } from "../../services/publish/description";
+import { plateFileToPublish } from "../../services/publish/files";
 import {
   PublishFailure,
   type ProviderPublisher,
@@ -32,6 +33,7 @@ import { getUserQidimakerToken, markQidimakerSessionRejected } from "./session";
 import { qidimakerThreeMfRules } from "./threeMfRules";
 import { qidimakerModelUrl } from "./urls.generated";
 
+const log = createLogger("publish");
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
 /** How long a run waits on a model's review before it gives way to the runs behind it, and between looks. */
 export const qidimakerReviewTiming = { waitMs: 5 * 60_000, pollMs: 30_000 };
@@ -90,6 +92,8 @@ const editUrl = (id: string) => `${manifest.site}/en/upload/edit?id=${id}`;
 /** One call to its API, as the user: a done answer's `data`, or the failure it is. */
 type Call = (method: "GET" | "POST" | "PUT", apiPath: string, body?: unknown) => Promise<unknown>;
 
+const httpOk = (answer: { status: number }) => answer.status >= 200 && answer.status < 300;
+
 /** Calls as the user. One asked again (a burst past its limit waited out, or a timestamp it turned down) is asked only
  *  after `beforeRetry`, the run's save: a run stopped meanwhile sends it no more. */
 function caller(userId: string, token: string, beforeRetry: () => Promise<void>): Call {
@@ -102,10 +106,16 @@ function caller(userId: string, token: string, beforeRetry: () => Promise<void>)
         await markQidimakerSessionRejected(userId, token);
         throw new PublishFailure("not-signed-in");
       }
+      // Tried again as the site out of reach, its cause kept in the log: the run logs only what isn't a PublishFailure.
+      log.warn("a QIDI Maker request failed", { path: apiPath, error: err });
       throw new PublishFailure("site-unreachable", null, true);
     }
+    // An HTTP failure is one whatever its body says.
+    if (!httpOk(answer) && answer.status >= 500) throw new PublishFailure("site-unreachable", null, true);
     if (answer.code === null || answer.code === CODE_BUSY) throw new PublishFailure("site-unreachable", null, true);
-    if (answer.code !== CODE_OK) throw new PublishFailure("site-refused", answer.message ?? `code ${answer.code}`);
+    if (!httpOk(answer) || answer.code !== CODE_OK) {
+      throw new PublishFailure("site-refused", answer.message ?? `HTTP ${answer.status}, code ${answer.code}`);
+    }
     return answer.data;
   };
 }
@@ -242,7 +252,7 @@ type Profile = {
 async function profileOf(
   call: Call,
   dir: string,
-  plate: { id: string; filename: string; storagePath: string },
+  plate: { id: string; filename: string; storagePath: string; sourcePath: string | null },
   printer: PublishInput["profiles"][number]["printer"],
   checkpoint: () => Promise<void>,
   sent: Record<number, SiteFile>,
@@ -250,7 +260,7 @@ async function profileOf(
 ): Promise<Profile> {
   // Read once, into a file of the run's own: what's checked is what's sent, whatever happens to the plate's file meanwhile.
   const src = path.join(dir, `${plate.id}.source.3mf`);
-  await fs.copyFile(path.join(STORAGE, plate.storagePath), src);
+  await fs.copyFile(plateFileToPublish(plate), src);
   const copy = path.join(dir, `${plate.id}.3mf`);
   const fixed = await fixThreeMf(src, copy, qidimakerThreeMfRules, { printer });
   // One that's no project whatever the copy changes, as the wizard holds back too: nothing of it goes.
@@ -336,7 +346,7 @@ async function categoryOptions(): Promise<PublishOptions["categories"]> {
   } catch {
     throw new PublishFailure("site-unreachable", null, true);
   }
-  if (answer.code !== CODE_OK || !Array.isArray(answer.data)) {
+  if (!httpOk(answer) || answer.code !== CODE_OK || !Array.isArray(answer.data)) {
     throw new PublishFailure("site-unreachable", answer.message, true);
   }
   const options: PublishOptions["categories"] = [];
@@ -367,7 +377,9 @@ const DRAFT_PAGE_SIZE = 20;
 const DRAFT_PAGES_MAX = 25;
 
 /** The user's draft with this web cover, among their drafts as its my-models page lists them, newest first, a page at
- *  a time until it's found or the list ends; a run stopped meanwhile asks for no more. */
+ *  a time until it's found or the list ends (null); a run stopped meanwhile asks for no more. One that goes through its
+ *  pages without reaching the list's end can't say the draft isn't there: it ends the run, rather than have it make the
+ *  draft again. */
 async function ownDraft(call: Call, cover: string, checkpoint: () => Promise<void>) {
   for (let pageNum = 1; pageNum <= DRAFT_PAGES_MAX; pageNum++) {
     await checkpoint();
@@ -382,7 +394,10 @@ async function ownDraft(call: Call, cover: string, checkpoint: () => Promise<voi
     if (found) return found;
     if (drafts.length < DRAFT_PAGE_SIZE) return null;
   }
-  return null;
+  throw new PublishFailure(
+    "site-refused",
+    "Thingport couldn't look through all your drafts on QIDI Maker: see them there",
+  );
 }
 
 /** Where a review stands: true once it's let through, false while it goes on; one turned down, or a state it has no
@@ -443,9 +458,14 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   if (!token) throw new PublishFailure("not-signed-in");
   const input = run.input;
   const state = run.state as State;
+  // A draft holds only the first print profile: the rest aren't prepared or sent for one.
+  const sending = input.visibility === "draft" ? input.profiles.slice(0, 1) : input.profiles;
   const print = await prisma.print.findUnique({
     where: { id: run.printId },
-    select: { assetsPath: true, plates: { select: { id: true, filename: true, storagePath: true } } },
+    select: {
+      assetsPath: true,
+      plates: { select: { id: true, filename: true, storagePath: true, sourcePath: true } },
+    },
   });
   if (!print) throw new PublishFailure("model-gone");
   const license = QIDIMAKER_PUBLISH_LICENSES[input.license];
@@ -460,7 +480,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
 
   if (!state.modelId) {
     // Every picture and profile it hasn't sent yet: a run cut short part way goes on with the rest.
-    const pictureIds = [...new Set([...input.pictures, ...input.profiles.flatMap((p) => p.pictures)])];
+    const pictureIds = [...new Set([...input.pictures, ...sending.flatMap((p) => p.pictures)])];
     state.pictures ??= {};
     for (const id of pictureIds) {
       if (state.pictures[id]) continue;
@@ -488,10 +508,10 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       await run.save({ state });
     }
     state.profiles ??= {};
-    if (input.profiles.some((p) => !state.profiles![p.plateId])) {
+    if (sending.some((p) => !state.profiles![p.plateId])) {
       const dir = await fs.mkdtemp(path.join(os.tmpdir(), "thingport-publish-"));
       try {
-        for (const profile of input.profiles) {
+        for (const profile of sending) {
           if (state.profiles[profile.plateId]) continue;
           const plate = print.plates.find((p) => p.id === profile.plateId);
           if (!plate) throw new PublishFailure("profile-gone");
@@ -562,7 +582,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       exportPrinter: sent.printer,
     };
   };
-  const [first, ...rest] = input.profiles;
+  const [first, ...rest] = sending;
   /** The model as its pages send it, in the state given. */
   const modelFields = (status: number) => ({
     uploadType: UPLOAD_STUDIO,

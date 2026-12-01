@@ -178,6 +178,16 @@ describe("the publish wizard's steps", () => {
     expect(long.details).toEqual(["descriptionLong"]);
   });
 
+  it("holds back a model without a description on a site that won't publish one", () => {
+    const voxelshare: PublishRules = { ...makerworld, descriptionRequired: true };
+    expect(missingByStep(form(), input({ description: " \n " }), voxelshare, { p1: ready }).details).toEqual([
+      "description",
+    ]);
+    expect(missingByStep(form(), input({ description: "A coin." }), voxelshare, { p1: ready }).details).toEqual([]);
+    // Elsewhere it may go without one.
+    expect(missingByStep(form(), input({ description: "" }), makerworld, { p1: ready }).details).toEqual([]);
+  });
+
   it("holds a draft back only on the profile it holds, the first", () => {
     const sliced = { ...ready, issues: [{ check: "sliced", problem: "sliced", plate: null, fix: null }] };
     const two = (visibility: PublishInput["visibility"]) =>

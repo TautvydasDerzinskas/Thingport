@@ -274,6 +274,7 @@ function checkedInput(body: unknown, prepared: PublishPrepared, rules: PublishRu
   if (rules.tagsMax && new Set(raw.tags).size > rules.tagsMax) refuse(`Up to ${rules.tagsMax} tags`, "TAG_COUNT");
   const tagMax = rules.tagMax ?? TAG_MAX;
   if (raw.tags.some((tag) => tag.length > tagMax)) refuse(`A tag takes up to ${tagMax} characters`, "TAG_LONG");
+  if (rules.descriptionRequired && !raw.description.trim()) refuse("Give it a description", "DESCRIPTION");
   if (rules.summaryMax) {
     if (!raw.summary) refuse("Give it a summary", "SUMMARY");
     if (raw.summary.length > rules.summaryMax)
