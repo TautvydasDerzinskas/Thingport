@@ -50,9 +50,12 @@ import migrateExportRoutes from "./routes/migrateExport";
 import activityRoutes from "./routes/activity";
 import aiCategorizationRoutes from "./routes/aiCategorization";
 import aiDescriptionRoutes from "./routes/aiDescriptions";
+import { runAsApp } from "./modelFiles/context";
 
 export function createApp(): Express {
   const app = express();
+  // A request is the app's own work: its model writes are checked by the write guard.
+  app.use((_req, _res, next) => runAsApp(next));
 
   const origins = resolveCorsOrigins();
   app.use(

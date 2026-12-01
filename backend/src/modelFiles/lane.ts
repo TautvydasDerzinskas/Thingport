@@ -2,10 +2,11 @@
 // out, in this one backend process. Nothing else changes the model during a turn, so a writer reads, decides and writes
 // without checking again. The rules (Lane 1 to 7) are in docs/STORAGE_DEVELOPMENT.md.
 
-import { AsyncLocalStorage } from "node:async_hooks";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../db";
+import { laneContext as context, inTurn, runAsApp } from "./context";
 import { lockQueued } from "./storageFs";
+import { HttpError } from "../utils/fileUtils";
 
 /** An open turn: the models it holds, and what a writer in it may do. */
 export interface Lane {
@@ -25,8 +26,15 @@ export interface Lane {
 /** A lane call inside an open turn (Lane 2), or inside the storage lock (Lane 7). */
 export class LaneNestingError extends Error {}
 
-type Context = { turn?: Turn; storageLock?: true };
-const context = new AsyncLocalStorage<Context>();
+/** A turn asked for once the process is stopping: answered as 503, to be tried again once it's back. */
+export class LanesClosedError extends HttpError {
+  constructor() {
+    super(503, "Thingport is restarting; try again in a moment", "stopping");
+  }
+}
+
+// Set once the process is stopping (closeLanes): turns asked for after it are refused.
+let closed = false;
 
 const TURN_WATCHDOG_MS = 10_000;
 
@@ -95,6 +103,7 @@ export async function withModels<T>(
   fn: (lane: Lane) => Promise<T>,
 ): Promise<T> {
   refuseNesting(`${label} on ${printIds.join(", ")}`);
+  if (closed) throw new LanesClosedError();
   const ids = [...new Set(printIds)].toSorted();
   if (!ids.length) throw new Error(`The ${label} turn names no model`);
   const releases: (() => void)[] = [];
@@ -109,7 +118,9 @@ export async function withModels<T>(
     );
     watchdog.unref();
     try {
-      return await context.run({ turn }, () => fn(turn));
+      // Awaited inside the turn's context: a Prisma query handed back unawaited runs only when awaited, and must run
+      // in the turn.
+      return await context.run({ turn }, async () => await fn(turn));
     } finally {
       clearTimeout(watchdog);
     }
@@ -150,9 +161,11 @@ const running = new Set<Promise<unknown>>();
 /** Starts `task` outside every lane and turn (Lane 3): for loops, queues and timers that a turn reaches, which would
  *  otherwise carry that turn's context into work that runs long after it. Its failure is logged. */
 export function startDetached(label: string, task: () => Promise<unknown> | void): void {
+  // The app's own work, which the write guard checks.
   context.exit(() => {
     const run = Promise.resolve()
-      .then(task)
+      // Awaited inside, so a query handed back unawaited still runs as the app's.
+      .then(() => runAsApp(async () => await task()))
       .catch((err) => console.error(`${label} failed:`, err));
     if (process.env.VITEST) {
       running.add(run);
@@ -176,10 +189,7 @@ export function markedStorageLock<T>(fn: () => Promise<T>): Promise<T> {
   return context.run({ ...context.getStore(), storageLock: true }, fn);
 }
 
-/** Whether the code calling runs in an open turn. */
-export function inTurn(): boolean {
-  return context.getStore()?.turn?.open === true;
-}
+export { inTurn };
 
 /** Runs `fn` now, outside every lane and turn, for a scheduler that must set its state at once: what it queues or
  *  times from here (a fill, a queue's drain) starts with no turn's context (Lane 3). */
@@ -203,4 +213,34 @@ export function inTurnOf<T>(
 /** Whether a turn of the model is running or queued now: for a reader that would rather queue its write than wait. */
 export function laneBusy(printId: string): boolean {
   return tails.has(printId);
+}
+
+/** Migrate's merge only: the rows of models that don't exist yet, in one transaction, which nothing else can know of
+ *  before it commits. The write guard lets them through outside any turn. */
+export function bulkImport<T>(
+  label: string,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>,
+  options?: { timeout?: number; maxWait?: number },
+): Promise<T> {
+  refuseNesting(label);
+  return context.run({ ...context.getStore(), bulkImport: true }, () => prisma.$transaction(fn, options));
+}
+
+/** On a stop: refuses every turn asked for from now, and waits up to `graceMs` for those running or queued to end.
+ *  `drained` says whether they all did; `cut` names the models whose turns were still going. */
+export async function closeLanes(graceMs: number): Promise<{ drained: boolean; cut: string[] }> {
+  closed = true;
+  const deadline = Date.now() + graceMs;
+  // Read through a call: the turns end elsewhere, while this waits.
+  const busy = () => openTurns > 0;
+  while (busy() && Date.now() < deadline) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 25).unref());
+  }
+  return { drained: openTurns === 0, cut: [...tails.keys()] };
+}
+
+/** Tests only: lets turns in again after closeLanes. */
+export function reopenLanesForTest(): void {
+  if (!process.env.VITEST) throw new Error("Reopening the lanes is a test seam");
+  closed = false;
 }

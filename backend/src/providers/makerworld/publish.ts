@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import JSZip from "jszip";
 import { firstValue } from "../../adapter/settings";
-import { IMPORT_BROWSER_USER_AGENT, STORAGE } from "../../config";
+import { IMPORT_BROWSER_USER_AGENT } from "../../config";
 import { prisma } from "../../db";
 import { previewImagePath } from "../../services/previewImageService";
 import { descriptionHtml } from "../../services/publish/description";
@@ -29,6 +29,7 @@ import manifest from "./manifest.generated";
 import { getUserMakerworldCookie } from "./session";
 import { makerworldThreeMfRules } from "./threeMfRules";
 import { makerworldModelUrl } from "./urls.generated";
+import { plateFileToPublish } from "../../services/publish/files";
 
 const API = manifest.endpoints.cloudApi;
 const CALL_TIMEOUT_MS = 60_000;
@@ -199,11 +200,11 @@ async function compatibilityOf(token: string, settingsId: string): Promise<Compa
 async function profileFiles(
   token: string,
   dir: string,
-  plate: { id: string; filename: string; storagePath: string },
+  plate: { id: string; filename: string; storagePath: string; sourcePath: string | null },
   printer: PublishInput["profiles"][number]["printer"],
   checkpoint: () => Promise<void>,
 ): Promise<ProfileFiles> {
-  const src = path.join(STORAGE, plate.storagePath);
+  const src = plateFileToPublish(plate);
   const copy = path.join(dir, `${plate.id}.3mf`);
   const fixed = await fixThreeMf(src, copy, makerworldThreeMfRules, { printer });
   // One the site can't take whatever the copy changes, as the wizard holds back too: nothing of it goes.
@@ -357,7 +358,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   const sending = input.visibility === "draft" ? input.profiles.slice(0, 1) : input.profiles;
   const print = await prisma.print.findUnique({
     where: { id: run.printId },
-    select: { assetsPath: true, plates: { select: { id: true, filename: true, storagePath: true } } },
+    select: { assetsPath: true, plates: { select: { id: true, filename: true, storagePath: true, sourcePath: true } } },
   });
   if (!print) throw new PublishFailure("model-gone");
   const license = SITE_LICENSES[input.license];

@@ -24,6 +24,7 @@ import { ensureUsername, isUsernameFree } from "../usernames";
 import { MigrateError } from "./errors";
 import { MERGE_RULES, SECRET_SETTING_KEYS, SETTING_KEYS } from "./rules";
 import type { SourceFiles } from "./sourceFiles";
+import { bulkImport } from "../../modelFiles/lane";
 
 // Merges the working copy, brought up to this instance's release, into this instance. Rows keep their ids, which are
 // random, so a second run of the same migration finds what the first brought and goes on from there. Someone with an
@@ -494,7 +495,9 @@ export class Merge {
       ...row
     } = print;
     try {
-      await prisma.$transaction(
+      // A model nothing knows yet: its rows go in as one, outside any turn (bulkImport).
+      await bulkImport(
+        "migrate",
         async (tx) => {
           await tx.print.create({
             data: rowFor<Prisma.PrintUncheckedCreateInput>("Print", {

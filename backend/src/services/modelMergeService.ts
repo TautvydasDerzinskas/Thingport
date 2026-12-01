@@ -23,6 +23,7 @@ import {
   removeAssetHome,
   saveThumbFromBytes,
 } from "./printService";
+import { assertLane, withModels, type Lane } from "../modelFiles/lane";
 
 // Merging models into one, for a model whose parts each arrived as a model of their own. Only the user's own uploads:
 // an imported model is tied to its source, which knows nothing of the others' files.
@@ -88,31 +89,32 @@ async function leadWithAdoptedCover(primary: Pick<Print, "id">, home: string, pl
  *
  *  A commit whose answer was lost rejects too, and the rows then find only the copies, so they go only if `notSaved` is
  *  sure: one left behind is just a stray file. */
-function withPicturesCopied<T>(
+async function withPicturesCopied<T>(
   copies: [string, string][],
   notSaved: () => Promise<boolean>,
   save: () => Promise<T>,
 ): Promise<T> {
-  // Under the storage lock, as moveAllStored: nothing moves or swaps these between the listing and the commit.
-  return withStorageLock(async () => {
-    const made: string[] = [];
-    try {
+  // In the merge's turn, which holds every model, so nothing moves these between the listing and the commit. Only the
+  // copies are under the storage lock, as the file reuse backfill's swaps are; the long transaction isn't.
+  const made: string[] = [];
+  try {
+    await withStorageLock(async () => {
       for (const [from, to] of copies) {
         await fs.mkdir(path.dirname(to), { recursive: true });
         await fs.copyFile(from, to);
         made.push(to);
       }
-      return await save();
-    } catch (err) {
-      if (await notSaved().catch(() => false)) {
-        for (const to of made) {
-          await fs.rm(to, { force: true }).catch(() => undefined);
-          await pruneEmptyStorageDirs(path.dirname(to));
-        }
+    });
+    return await save();
+  } catch (err) {
+    if (await notSaved().catch(() => false)) {
+      for (const to of made) {
+        await fs.rm(to, { force: true }).catch(() => undefined);
+        await pruneEmptyStorageDirs(path.dirname(to));
       }
-      throw err;
     }
-  });
+    throw err;
+  }
 }
 
 /**
@@ -128,10 +130,38 @@ export async function mergeModels(
   primaryId: string,
   ids: string[],
 ): Promise<{ primary: Print; merged: Print[] }> {
-  const [primary, ...others] = await mergeableModels(userId, [primaryId, ...ids]);
+  // Whose they are is checked before their lanes (Lane 5), and again in the turn, which takes them all in sorted order.
+  const asked = await mergeableModels(userId, [primaryId, ...ids]);
+  if (asked.length < 2) throw new HttpError(400, "Pick at least one other model to merge");
+  const { primary, others, home, cover } = await withModels(
+    asked.map((model) => model.id),
+    "merge",
+    (lane) => mergeIn(lane, userId, [primaryId, ...ids]),
+  );
+  // The merge stands from here on, so nothing below fails it. What follows takes the kept model's turns of its own.
+  const didNot = (step: string) => (error: unknown) => log.warn(`couldn't ${step}`, { print: primary.id, error });
+  const kept = await prisma.print
+    .findUnique({ where: { id: primary.id }, include: { plates: { orderBy: { position: "asc" } } } })
+    .catch(didNot("read it back"));
+  if (kept) {
+    // Before the move below takes the pictures it reads.
+    await leadWithAdoptedCover(primary, home, kept.plates[0], cover).catch(didNot("take on its new cover"));
+    await relocatePrint(kept, kept.plates).catch(didNot("move its files where the storage structure puts them"));
+  }
+  // The merged models' LICENSE.txt files came along with their other files: only the kept model's licence stays.
+  await afterLicenseChange(primary.id);
+  await pruneDescriptionImages(primary.id).catch(didNot("remove description images nothing uses"));
+  await pruneWhatModelsLeft(userId, others).catch(didNot("tidy what the merged models left"));
+  return { primary, merged: others };
+}
+
+/** The merge's rows and files, in the turn holding every model it takes. */
+async function mergeIn(lane: Lane, userId: string, ids: string[]) {
+  const [primary, ...others] = await mergeableModels(userId, ids);
+  for (const model of [primary, ...others]) assertLane(lane, model.id);
   if (!others.length) throw new HttpError(400, "Pick at least one other model to merge");
   const otherIds = others.map((other) => other.id);
-  const home = await ensureAssetHome(primary.id);
+  const home = await ensureAssetHome(primary.id, lane);
 
   const everyone = [primary, ...others];
   const everyoneIds = everyone.map((print) => print.id);
@@ -315,17 +345,5 @@ export async function mergeModels(
     for (const plate of other.plates) await removeAsset(other.assetsPath, plateThumbFile(plate.id));
     await removeAssetHome(other.assetsPath, ownerIds(other)).catch(didNot("clear a merged model's pictures"));
   }
-  const kept = await prisma.print
-    .findUnique({ where: { id: primary.id }, include: { plates: { orderBy: { position: "asc" } } } })
-    .catch(didNot("read it back"));
-  if (kept) {
-    // Before the move below takes the pictures it reads.
-    await leadWithAdoptedCover(primary, home, kept.plates[0], cover).catch(didNot("take on its new cover"));
-    await relocatePrint(kept, kept.plates).catch(didNot("move its files where the storage structure puts them"));
-  }
-  // The merged models' LICENSE.txt files came along with their other files: only the kept model's licence stays.
-  await afterLicenseChange(primary.id);
-  await pruneDescriptionImages(primary.id).catch(didNot("remove description images nothing uses"));
-  await pruneWhatModelsLeft(userId, others).catch(didNot("tidy what the merged models left"));
-  return { primary, merged: others };
+  return { primary, others, home, cover };
 }

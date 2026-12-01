@@ -7,7 +7,7 @@ import type { Plate, Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { PROFILE_FILL_AFTER_IMPORT_MS } from "../config";
 import { createLogger } from "../logger";
-import { outsideLanes } from "../modelFiles/lane";
+import { outsideLanes, withModel } from "../modelFiles/lane";
 import { isProviderId } from "../providers/index.generated";
 import type { ProviderBackend } from "../providers/registry";
 import { resolvePlateFilePath } from "./printCreation";
@@ -296,14 +296,17 @@ async function fillProfiles(printId: string): Promise<void> {
     }
   }
 
-  for (const plate of print.plates) {
-    const stored = next.get(plate.id)!;
-    if (JSON.stringify(stored) === JSON.stringify(storedProfile(plate.profile) ?? {})) continue;
-    // The plate may have gone while this ran.
-    await prisma.plate
-      .update({ where: { id: plate.id }, data: { profile: stored as Prisma.InputJsonValue } })
-      .catch(() => undefined);
-  }
+  // Read outside any turn; kept in a short one of the model's lane.
+  await withModel(printId, "profile-fill", async () => {
+    for (const plate of print.plates) {
+      const stored = next.get(plate.id)!;
+      if (JSON.stringify(stored) === JSON.stringify(storedProfile(plate.profile) ?? {})) continue;
+      // The plate may have gone while this ran.
+      await prisma.plate
+        .update({ where: { id: plate.id }, data: { profile: stored as Prisma.InputJsonValue } })
+        .catch(() => undefined);
+    }
+  });
 }
 
 // One model at a time, so a page full of older imports doesn't fire every provider request at once.

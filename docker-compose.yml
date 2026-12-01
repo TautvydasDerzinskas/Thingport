@@ -38,6 +38,7 @@ services:
       - CORS_ORIGINS=${CORS_ORIGINS:-}
       - AUTH_SECRET=${AUTH_SECRET:-changeme-secret}
       - AUTH_TOKEN_TTL=${AUTH_TOKEN_TTL:-43200}
+      - SHUTDOWN_GRACE_MS=${SHUTDOWN_GRACE_MS:-8000}
       - PUBLIC_URL=${PUBLIC_URL:-}
       - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-587}

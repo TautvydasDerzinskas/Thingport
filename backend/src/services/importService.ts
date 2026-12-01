@@ -12,8 +12,6 @@ import { HttpError, guessMimeFromPath } from "../utils/fileUtils";
 import { LEGACY } from "../files/kinds";
 import { isJunk, normalizeFileName } from "../files/names";
 
-import { createKeyedLock } from "../utils/concurrency";
-
 import { type ImportCookies, type ImportedPageMetadata, type ParametricSourceInfo } from "./importResolvers";
 import { type MakerworldProfileRef } from "../providers/makerworld/pageData";
 // MakerWorld's models import through this shared link import, which reads their pages, resolves their downloads
@@ -1193,7 +1191,6 @@ const log = createLogger("import-files");
 
 /** One model's replacement at a time, with the look that says it needs one inside it: a repair's download takes
  *  minutes, in which a Grab import of the same model, or an upload, can put the files back. */
-const withPrintLock = createKeyedLock();
 
 /** Puts downloaded files on a model whose own are gone, in place of them, and brings its pictures back when they
  *  went too: the repair of a model that is already in the library (services/modelRepairService.ts). Everything
@@ -1208,36 +1205,39 @@ export async function replaceModelFiles(
 ): Promise<{ print: Print; plates: Plate[]; previewImages: PreviewImage[] } | null> {
   const { inputs, coverImageUrl, galleryImages, profiles } = files;
   try {
-    return await withPrintLock(printId, async () => {
-      if (!(await modelStillBroken(userId, printId))) return null;
-
-      const { plates, galleryWhole } = await replaceModelPlates(userId, printId, inputs);
-      // A gallery that survived the accident is the one the owner has been looking at, so it stays. One missing any
-      // of its pictures is taken from the source afresh instead of left half there -- but what the model has goes
-      // only once a picture is in to replace it: some of them may be the owner's own photographs, and a source
-      // whose pictures can't be fetched would otherwise leave the gallery empty with nothing to bring it back.
-      // The new ones land beside the old, which is why they take their places only here, renumbered as they go.
-      if (!galleryWhole) {
-        const had = await prisma.previewImage.findMany({ where: { printId }, select: { id: true } });
-        // The files are in place by now, so a picture that won't come is no reason to call the repair a failure and
-        // leave the model out of the next one -- the look only ever reads the plates.
-        const stored = await attachImportedPreviewImages(printId, plates[0]?.id, coverImageUrl, galleryImages).catch(
-          (error: unknown) => {
-            log.warn("couldn't bring a repaired model's gallery back", { print: printId, error });
-            return 0;
-          },
-        );
-        if (stored > 0) {
-          for (const image of had) await removePreviewImage(printId, image.id).catch(() => undefined);
-        }
-      }
-      await applyProfileCovers(printId, profiles.covers);
-      const [print, previewImages] = await Promise.all([
-        prisma.print.findUniqueOrThrow({ where: { id: printId } }),
-        prisma.previewImage.findMany({ where: { printId }, orderBy: { position: "asc" } }),
-      ]);
-      return { print, plates, previewImages };
+    // One turn for the look and the swap: a second repair of the model queues behind it, and finds the files back.
+    // The pictures are fetched after it, outside any turn, and each saved in a short one.
+    const swapped = await withModel(printId, "repair", async (lane) => {
+      if (!(await modelStillBroken(lane, userId, printId))) return null;
+      return replaceModelPlates(lane, userId, printId, inputs);
     });
+    if (!swapped) return null;
+    const { plates, galleryWhole } = swapped;
+    // A gallery that survived the accident is the one the owner has been looking at, so it stays. One missing any
+    // of its pictures is taken from the source afresh instead of left half there -- but what the model has goes
+    // only once a picture is in to replace it: some of them may be the owner's own photographs, and a source
+    // whose pictures can't be fetched would otherwise leave the gallery empty with nothing to bring it back.
+    // The new ones land beside the old, which is why they take their places only here, renumbered as they go.
+    if (!galleryWhole) {
+      const had = await prisma.previewImage.findMany({ where: { printId }, select: { id: true } });
+      // The files are in place by now, so a picture that won't come is no reason to call the repair a failure and
+      // leave the model out of the next one -- the look only ever reads the plates.
+      const stored = await attachImportedPreviewImages(printId, plates[0]?.id, coverImageUrl, galleryImages).catch(
+        (error: unknown) => {
+          log.warn("couldn't bring a repaired model's gallery back", { print: printId, error });
+          return 0;
+        },
+      );
+      if (stored > 0) {
+        for (const image of had) await removePreviewImage(printId, image.id).catch(() => undefined);
+      }
+    }
+    await applyProfileCovers(printId, profiles.covers);
+    const [print, previewImages] = await Promise.all([
+      prisma.print.findUniqueOrThrow({ where: { id: printId } }),
+      prisma.previewImage.findMany({ where: { printId }, orderBy: { position: "asc" } }),
+    ]);
+    return { print, plates, previewImages };
   } finally {
     for (const input of inputs) {
       if (input.tempFilePath && fsSync.existsSync(input.tempFilePath)) {

@@ -1,10 +1,11 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { Prisma, type Print, type PrintFile } from "@prisma/client";
+import { Prisma, type Plate, type Print, type PrintFile } from "@prisma/client";
 import { prisma } from "../db";
 import { createLogger } from "../logger";
 import { fileState } from "../modelFiles/storageFs";
+import { withModel } from "../modelFiles/lane";
 import { createKeyedLock } from "../utils/concurrency";
 import { HttpError } from "../utils/fileUtils";
 import { createLog } from "./auditLog";
@@ -70,13 +71,41 @@ async function copyNow(userId: string, printId: string): Promise<{ print: Print;
 
   // A model left without a file to its name (a replacement of its files that failed halfway) has nothing to copy.
   if (!source.plates.length) throw new HttpError(409, "This model can't be copied: it has no files", "copy_no_plates");
-  // All of it or nothing: a copy missing a file would quietly be a different model. Only a file that's gone refuses
-  // it; a look that fails throws, rather than call a file that may well be there missing.
-  const plates = source.plates.map((plate) => ({ plate, from: resolvePlateFilePath(plate) }));
+  // Read in the source's turn: its files are set aside, linked where the disk allows, before its owner can move or
+  // remove them, and the copy is made from those outside that turn.
+  const staged = await withModel(source.id, "copy-source", () => stageSource(source.id));
+  try {
+    return await copyStaged(userId, source, staged);
+  } finally {
+    await fs.rm(staged.dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+type Source = Prisma.PrintGetPayload<{
+  include: { plates: true; previewImages: true; descriptionImages: true; files: true };
+}>;
+
+type Staged = {
+  dir: string;
+  plates: { plate: Plate; temp: string }[];
+  files: { file: PrintFile; temp: string }[];
+};
+
+/** The source's plates and files, as its rows say now, set aside in a folder of their own. All of it or nothing: a copy
+ *  missing a file would quietly be a different model. Only a file that's gone refuses it; a look that fails throws,
+ *  rather than call a file that may well be there missing. */
+async function stageSource(sourceId: string): Promise<Staged> {
+  const now = await prisma.print.findUnique({
+    where: { id: sourceId },
+    include: { plates: { orderBy: { position: "asc" } }, files: true },
+  });
+  if (!now) throw new HttpError(404, "Print not found");
+  if (!now.plates.length) throw new HttpError(409, "This model can't be copied: it has no files", "copy_no_plates");
+  const plates = now.plates.map((plate) => ({ plate, from: resolvePlateFilePath(plate) }));
   const missing = plates.flatMap(({ plate, from }) => (from ? [] : [plate.filename]));
-  for (const file of source.files) {
-    // Not its LICENSE.txt, which the copy writes for itself.
-    if (file.role === "LICENSE") continue;
+  // Not its LICENSE.txt, which the copy writes for itself.
+  const files = now.files.filter((file) => file.role !== "LICENSE");
+  for (const file of files) {
     if ((await fileState(managedPrintFilePath(file), "copy.source")).state !== "file") missing.push(file.filename);
   }
   if (missing.length) {
@@ -86,7 +115,29 @@ async function copyNow(userId: string, printId: string): Promise<{ print: Print;
       "copy_files_missing",
     );
   }
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "thingport-copy-"));
+  const aside = async (from: string, name: string) => {
+    const temp = path.join(dir, name);
+    await fs.link(from, temp).catch(() => fs.copyFile(from, temp));
+    return temp;
+  };
+  try {
+    const stagedPlates = [];
+    for (const [index, { plate, from }] of plates.entries()) {
+      stagedPlates.push({ plate, temp: await aside(from!, `plate-${index}`) });
+    }
+    const stagedFiles = [];
+    for (const [index, file] of files.entries()) {
+      stagedFiles.push({ file, temp: await aside(managedPrintFilePath(file), `file-${index}`) });
+    }
+    return { dir, plates: stagedPlates, files: stagedFiles };
+  } catch (err) {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    throw err;
+  }
+}
 
+async function copyStaged(userId: string, source: Source, staged: Staged): Promise<{ print: Print; copied: boolean }> {
   const categoryId = await matchingCategoryId(userId, await categoryRefOf(source.categoryId));
   let created: Awaited<ReturnType<typeof createPrint>>;
   try {
@@ -117,20 +168,14 @@ async function copyNow(userId: string, printId: string): Promise<{ print: Print;
         },
       },
       source.name,
-      plates.flatMap(({ plate, from }) =>
-        from
-          ? [
-              {
-                filename: plate.filename,
-                folder: plate.folder,
-                mime: plate.mime,
-                copyFromPath: from,
-                sourceInstanceId: plate.sourceInstanceId,
-                profile: plate.profile,
-              },
-            ]
-          : [],
-      ),
+      staged.plates.map(({ plate, temp }) => ({
+        filename: plate.filename,
+        folder: plate.folder,
+        mime: plate.mime,
+        tempFilePath: temp,
+        sourceInstanceId: plate.sourceInstanceId,
+        profile: plate.profile,
+      })),
       // It has its description already.
       { describe: false },
     );
@@ -146,11 +191,7 @@ async function copyNow(userId: string, printId: string): Promise<{ print: Print;
   // Supporting files and the prepared print: what the model is, so a copy without them would be a different one.
   try {
     // Its LICENSE.txt is written from the licence the copy carries, not copied.
-    await copyFiles(
-      userId,
-      print.id,
-      source.files.flatMap((file) => (file.role === "LICENSE" ? [] : [{ ...file, role: file.role }])),
-    );
+    await copyFiles(userId, print.id, staged.files);
   } catch (err) {
     await discardPrint(print.id);
     throw err;
@@ -170,24 +211,13 @@ async function copyNow(userId: string, printId: string): Promise<{ print: Print;
   return { print: (await prisma.print.findUnique({ where: { id: print.id } })) ?? print, copied: true };
 }
 
-/** Through a temporary copy each, as saveFileFromTemp takes the file it's given. Each keeps the role it has: one named
- *  like a prepared print may be a supporting file (a merge demotes all but one), and only the prepared one may replace
- *  the copy's. */
-async function copyFiles(
-  userId: string,
-  printId: string,
-  files: (Pick<PrintFile, "storagePath" | "filename" | "folder" | "mime"> & { role: "SUPPORTING" | "PREPARED" })[],
-) {
-  if (!files.length) return;
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "thingport-copy-"));
-  try {
-    for (const [index, file] of files.entries()) {
-      const temp = path.join(dir, String(index));
-      await fs.copyFile(managedPrintFilePath(file), temp);
-      await saveFileFromTemp(userId, printId, temp, file.filename, file.mime, { role: file.role, folder: file.folder });
-    }
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+/** From the files set aside, as saveFileFromTemp takes the file it's given. Each keeps the role it has: one named like
+ *  a prepared print may be a supporting file (a merge demotes all but one), and only the prepared one may replace the
+ *  copy's. */
+async function copyFiles(userId: string, printId: string, files: Staged["files"]) {
+  for (const { file, temp } of files) {
+    const role = file.role === "PREPARED" ? "PREPARED" : "SUPPORTING";
+    await saveFileFromTemp(userId, printId, temp, file.filename, file.mime, { role, folder: file.folder });
   }
 }
 
@@ -221,7 +251,11 @@ async function copyPictures(printId: string, source: PictureSource) {
     const copy = copyPlates[index];
     if (!copy || !plateThumbExists(plate.id, source.assetsPath) || !(await plateThumbReplaceable(copy.id))) continue;
     if (!(await saveThumbFromFile(copy.id, plateThumbPath(plate.id, source.assetsPath)))) continue;
-    if (plate.thumbGenerated) await prisma.plate.update({ where: { id: copy.id }, data: { thumbGenerated: true } });
+    if (plate.thumbGenerated) {
+      await withModel(printId, "copy-thumbnail", () =>
+        prisma.plate.update({ where: { id: copy.id }, data: { thumbGenerated: true } }),
+      );
+    }
   }
 }
 

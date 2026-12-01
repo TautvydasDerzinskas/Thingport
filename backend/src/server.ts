@@ -22,6 +22,8 @@ import { linkUnattributedPrints } from "./services/authorService";
 import { startDeliveryWorker } from "./federation/delivery";
 import { startLinks } from "./federation/links";
 import { getFederationSettings } from "./federation/settings";
+import { installShutdown } from "./lifecycle";
+import { runAsApp } from "./modelFiles/context";
 
 const app = createApp();
 
@@ -74,8 +76,11 @@ async function boot(): Promise<void> {
   // A whole request may take up to an hour: a partner's file coming up its link, or a big upload, on a slow
   // connection. Headers still have to arrive within a minute (headersTimeout), and nginx in front has its own limits.
   server.requestTimeout = 60 * 60 * 1000;
+  // A stop lets saves under way finish (lifecycle.ts).
+  installShutdown(server);
   if (recovered) startImportWorker();
   else startImportWorkerAfterRecovery(bootedAt);
 }
 
-void boot();
+// Boot work, and the workers and timers it starts, is the app's own: its model writes are checked by the write guard.
+void runAsApp(boot);

@@ -2,10 +2,8 @@
 // from the model, its answers checked against the site's rules, and the jobs that send it, one at a time, going on
 // after a restart from what the site already has. A provider sends it (ProviderBackend.publish); this decides what.
 
-import path from "node:path";
 import type { Prisma, PublishJob } from "@prisma/client";
 import { z } from "zod";
-import { STORAGE } from "../../config";
 import { prisma } from "../../db";
 import { previewImageUrl } from "../../dto";
 import { createLogger } from "../../logger";
@@ -35,6 +33,7 @@ import {
   type PublishSource,
   type PublishStatus,
 } from "./types";
+import { plateFileToPublish } from "./files";
 
 const log = createLogger("publish");
 
@@ -226,7 +225,7 @@ export async function checkPublishProfile(
   const plate = print.plates.find((p) => p.id === plateId && isThreeMf(p.filename));
   if (!plate) throw new HttpError(404, "Not one of the model's 3MFs");
   if (!rules) return { printer: null, needsPrinter: false, issues: [] };
-  return checkThreeMf(path.join(STORAGE, plate.storagePath), rules, { printer });
+  return checkThreeMf(plateFileToPublish(plate), rules, { printer });
 }
 
 const printerSchema = z.object({ id: z.string().min(1).max(200), nozzle: z.string().min(1).max(10) }).nullable();
