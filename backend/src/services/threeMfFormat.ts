@@ -126,7 +126,13 @@ export async function storePlateFormat(
   const keep = { format, file };
   if (lane) await keepPlateFormat(lane, plateId, filePath, keep);
   else {
-    const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } });
+    // Best-effort like the keep itself: a lookup that fails leaves the format for the next look.
+    const plate = await prisma.plate
+      .findUnique({ where: { id: plateId }, select: { printId: true } })
+      .catch((err: unknown) => {
+        console.warn(`Couldn't queue keeping plate ${plateId}'s 3MF format:`, err);
+        return null;
+      });
     if (plate) {
       startDetached("plate format", () =>
         withModel(plate.printId, "plate-format", (turn) => keepPlateFormat(turn, plateId, filePath, keep)),

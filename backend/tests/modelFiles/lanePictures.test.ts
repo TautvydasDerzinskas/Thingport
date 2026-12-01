@@ -7,6 +7,7 @@ import { createApp } from "../../src/app";
 import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
 import { settleDetached, withModel } from "../../src/modelFiles/lane";
+import { plateThumbPath, saveThumbFromFile } from "../../src/services/printService";
 import { previewImagePath } from "../../src/services/previewImageService";
 import { storePlateFormat } from "../../src/services/threeMfFormat";
 import { checkLibraryInvariants, faults, useStorageKit } from "../harness";
@@ -116,5 +117,20 @@ describe("moves and pictures, one change of a model at a time", () => {
     expect(read).not.toBeNull();
     expect((await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } })).format).toBeNull();
     fs.writeFileSync(file, plate.bytes);
+  });
+
+  it("chooses a model's pictures folder in the turn of a thumbnail that's the model's first picture", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner);
+    const plate = model.plates[0];
+    // A model from before pictures had a folder of their own.
+    await prisma.print.update({ where: { id: model.print.id }, data: { assetsPath: null } });
+    const source = path.join(kit.tempStorage(), `thumb-${kit.nonce()}.png`);
+    fs.writeFileSync(source, await picture());
+    expect(await saveThumbFromFile(plate.id, source)).toBe(true);
+    const { assetsPath } = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
+    expect(assetsPath).not.toBeNull();
+    expect(fs.existsSync(plateThumbPath(plate.id, assetsPath))).toBe(true);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 });

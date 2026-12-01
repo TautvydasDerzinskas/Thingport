@@ -368,7 +368,9 @@ export async function generateModelImage(
         // Deleted while it was drawn.
         if (!plate) return;
         // Placed in a short turn of the model's lane, so the folder chosen is still the model's when the render lands.
-        const { dest, colorDest } = await withModel(plate.printId, "render", async (lane) => {
+        const placed = await withModel(plate.printId, "render", async (lane) => {
+          // Removed while the render waited for the turn: nothing is placed under its name.
+          if (!(await prisma.plate.count({ where: { id: plateId, printId: plate.printId } }))) return null;
           const assetsPath = await ensureAssetHome(plate.printId, lane);
           const placedAt = assetTarget(assetsPath, file);
           await fs.mkdir(path.dirname(placedAt), { recursive: true });
@@ -386,8 +388,9 @@ export async function generateModelImage(
           }
           return { dest: placedAt, colorDest: colored };
         });
+        if (!placed) return;
         await fs.rm(errorPath, { force: true });
-        await onReady?.(dest, colorDest, true);
+        await onReady?.(placed.dest, placed.colorDest, true);
       } else {
         const reason =
           outcome.status === "error" ? outcome.error : outcome.status === "limit" ? outcome.reason : outcome.status;

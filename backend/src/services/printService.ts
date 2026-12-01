@@ -155,10 +155,10 @@ async function chooseAssetHome(printId: string): Promise<string> {
   return saved?.assetsPath ?? chosen;
 }
 
-async function ensurePlateAssetHome(plateId: string): Promise<string> {
+async function ensurePlateAssetHome(plateId: string, lane?: Lane): Promise<string> {
   const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } });
   if (!plate) throw new HttpError(404, "Plate not found");
-  return ensureAssetHome(plate.printId);
+  return ensureAssetHome(plate.printId, lane);
 }
 export function normalizeName(name: string): string {
   return name.trim().toLowerCase();
@@ -833,16 +833,17 @@ async function saveThumbBuffer(
   if (target) return writeThumb(plateId, jpeg, target);
   const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } });
   if (!plate) return false;
-  return inTurnOf(lane, plate.printId, "plate-thumbnail", () => writeThumb(plateId, jpeg));
+  return inTurnOf(lane, plate.printId, "plate-thumbnail", (turn) => writeThumb(plateId, jpeg, undefined, turn));
 }
 
-async function writeThumb(plateId: string, jpeg: Buffer, target?: ThumbTarget): Promise<boolean> {
+/** With `target`, in the caller's gallery transaction; else in `lane`, the turn of the plate's model it runs in. */
+async function writeThumb(plateId: string, jpeg: Buffer, target?: ThumbTarget, lane?: Lane): Promise<boolean> {
   let tmp: string | null = null;
   let placed = false;
   try {
     const file = plateThumbFile(plateId);
     // Read again just before the write, so a folder move since the caller looked takes the thumbnail along.
-    const home = target ? await currentThumbHome(target, plateId) : await ensurePlateAssetHome(plateId);
+    const home = target ? await currentThumbHome(target, plateId) : await ensurePlateAssetHome(plateId, lane);
     const dest = assetTarget(home, file);
     tmp = `${dest}.${process.pid}.${Date.now()}.tmp`;
     await fs.mkdir(path.dirname(dest), { recursive: true });
@@ -916,7 +917,7 @@ export async function extract3mfThumbnail(plateId: string, srcPath: string, lane
   if (!jpeg) return false;
   const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } });
   if (!plate) return false;
-  return inTurnOf(lane, plate.printId, "plate-thumbnail", () => writeThumb(plateId, jpeg));
+  return inTurnOf(lane, plate.printId, "plate-thumbnail", (turn) => writeThumb(plateId, jpeg, undefined, turn));
 }
 
 export async function ensurePlateThumbnail(plateId: string, srcPath: string, lane?: Lane): Promise<boolean> {
