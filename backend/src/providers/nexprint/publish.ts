@@ -184,7 +184,8 @@ type Profile = {
 };
 
 /** The profile's 3MF as NexPrint takes it (the 3MF check's copy for its printer, where one was needed), on the site with
- *  its plates' pictures, and what its page reads off it. */
+ *  its plates' pictures, and what its page reads off it. `sent` holds the plates' pictures an earlier try put up, by
+ *  plate number, which aren't put up again; `kept` keeps each new one as it goes. */
 async function profileOf(
   userId: string,
   token: string,
@@ -192,6 +193,8 @@ async function profileOf(
   plate: { id: string; filename: string; storagePath: string },
   printer: PublishInput["profiles"][number]["printer"],
   checkpoint: () => Promise<void>,
+  sent: Record<number, SiteFile>,
+  kept: (n: number, picture: SiteFile) => Promise<void>,
 ): Promise<Profile> {
   // Read once, into a file of the run's own: what's checked is what's sent, whatever happens to the plate's file meanwhile.
   const src = path.join(dir, `${plate.id}.source.3mf`);
@@ -230,8 +233,13 @@ async function profileOf(
   if (thumbnail) pictures = [{ file: thumbnail.name, n: 1 }];
   const plates: Profile["plates"] = [];
   for (const { file, n } of pictures) {
-    const bytesOf = await zip.file(file)!.async("nodebuffer");
-    plates.push({ picture: await uploadPicture(userId, token, bytesOf, `plate_${n}`, checkpoint) });
+    let picture = sent[n];
+    if (!picture) {
+      const bytesOf = await zip.file(file)!.async("nodebuffer");
+      picture = await uploadPicture(userId, token, bytesOf, `plate_${n}`, checkpoint);
+      await kept(n, picture);
+    }
+    plates.push({ picture });
   }
   if (!plates.length) plates.push({ picture: null });
   const name = /\.3mf$/i.test(plate.filename) ? plate.filename : `${plate.filename}.3mf`;
@@ -249,6 +257,8 @@ async function profileOf(
 type State = {
   pictures?: Record<string, SiteFile>;
   profiles?: Record<string, Profile>;
+  /** Each profile's plates' pictures put up so far, by plate and plate number, till the profile is whole. */
+  platePictures?: Record<string, Record<number, SiteFile>>;
   /** The model's id on the site (its edit page's), once it's made. */
   modelId?: string;
   /** What was there as the model was asked for: the user's models of its title. An answer that never came may still
@@ -428,7 +438,22 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
           if (state.profiles[profile.plateId]) continue;
           const plate = print.plates.find((p) => p.id === profile.plateId);
           if (!plate) throw new PublishFailure("profile-gone");
-          state.profiles[profile.plateId] = await profileOf(run.userId, token, dir, plate, profile.printer, checkpoint);
+          state.platePictures ??= {};
+          const pictures = (state.platePictures[profile.plateId] ??= {});
+          state.profiles[profile.plateId] = await profileOf(
+            run.userId,
+            token,
+            dir,
+            plate,
+            profile.printer,
+            checkpoint,
+            pictures,
+            async (n, picture) => {
+              pictures[n] = picture;
+              await run.save({ state });
+            },
+          );
+          delete state.platePictures[profile.plateId];
           await run.save({ state });
         }
       } finally {

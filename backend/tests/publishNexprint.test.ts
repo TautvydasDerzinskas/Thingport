@@ -541,10 +541,10 @@ describe("publishing a model to NexPrint", () => {
     await finish(id);
     const job = await finish(id);
     expect(job).toMatchObject({ status: "done", url: PAGE });
-    // The picture and the first plate's picture went once; the 3MF that failed went again.
-    const pictures = puts.filter((p) => p.key.endsWith(".png"));
-    expect(pictures).toHaveLength(3);
-    expect(new Set(pictures.map((p) => p.key)).size).toBe(3);
+    // The picture and each profile's plate picture went once, the first one's before its 3MF failed; that 3MF went again.
+    expect(puts.filter((p) => p.key.endsWith(".jpg"))).toHaveLength(1);
+    expect(puts.filter((p) => p.key.endsWith(".png"))).toHaveLength(2);
+    expect(puts.filter((p) => p.key.endsWith(".3mf"))).toHaveLength(2);
     expect(created()).toHaveLength(1);
   });
 
