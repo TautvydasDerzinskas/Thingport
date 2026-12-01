@@ -14,7 +14,7 @@ type Handlers = {
 };
 
 /** The record without the site's entry. */
-const without = (record: Record<string, string>, site: string) => {
+const without = <T>(record: Record<string, T>, site: string) => {
   const next = { ...record };
   delete next[site];
   return next;
@@ -23,16 +23,16 @@ const without = (record: Record<string, string>, site: string) => {
 /**
  * Starts whose answer didn't come, followed until it's known what they made: the run, found among the model's runs (one
  * that ended read whole, for the model's links it hands back), else the start's refusal. A look that fails says neither:
- * it's tried again, less often each time, and meanwhile the start is neither refused nor sent again. `seen` holds the
- * runs there were as the dialog opened.
+ * it's tried again, less often each time, and meanwhile the start is neither refused nor sent again.
  */
-export function useLostStarts(printId: string, seen: { readonly current: ReadonlySet<string> }, handlers: Handlers) {
+export function useLostStarts(printId: string, handlers: Handlers) {
   const handlersRef = useRef(handlers);
   useEffect(() => {
     handlersRef.current = handlers;
   });
-  // By site: the refusal of each start not known yet; the id of each run it made that ended and isn't read whole yet.
-  const [lost, setLost] = useState<Record<string, string>>({});
+  // By site: each start not known yet, its refusal and the runs there were before it; the id of each run one made that
+  // ended and isn't read whole yet.
+  const [lost, setLost] = useState<Record<string, { code: string; before: string[] }>>({});
   const [unread, setUnread] = useState<Record<string, string>>({});
   // Counts the looks made, so the next is set after each, and those that failed in a row.
   const [looks, setLooks] = useState({ done: 0, failed: 0 });
@@ -54,17 +54,19 @@ export function useLostStarts(printId: string, seen: { readonly current: Readonl
     }
   }, []);
 
+  /** `before`: the runs there were as the start was asked for, any the dialog shows among them, kept for every look at
+   *  it: only a run not among them is one it made, whatever's read of the runs meanwhile. */
   const recover = useCallback(
-    async (site: string, code: string): Promise<boolean | null> => {
+    async (site: string, code: string, before: ReadonlySet<string>): Promise<boolean | null> => {
       let found: PublishJob | null;
       try {
-        found = lostRunOf(await publishApi.jobs(printId), site, seen.current);
+        found = lostRunOf(await publishApi.jobs(printId), site, before);
       } catch (err) {
         if (err instanceof UnauthorizedError) {
           handlersRef.current.onUnauthorized?.();
           return null;
         }
-        setLost((prev) => ({ ...prev, [site]: code }));
+        setLost((prev) => ({ ...prev, [site]: { code, before: [...before] } }));
         return false;
       }
       if (!found) {
@@ -82,16 +84,16 @@ export function useLostStarts(printId: string, seen: { readonly current: Readonl
       setLost((prev) => without(prev, site));
       return readEnded(site, found.id);
     },
-    [printId, seen, readEnded],
+    [printId, readEnded],
   );
 
   const key = JSON.stringify([lost, unread]);
   useEffect(() => {
     const due = [
       ...Object.entries(lost).map(
-        ([site, code]) =>
+        ([site, { code, before }]) =>
           () =>
-            recover(site, code),
+            recover(site, code, new Set(before)),
       ),
       ...Object.entries(unread).map(
         ([site, id]) =>

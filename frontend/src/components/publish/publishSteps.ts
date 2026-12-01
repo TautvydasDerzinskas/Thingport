@@ -181,9 +181,9 @@ export const isOpenJob = (job: PublishJob | null | undefined) =>
   !!job && (job.status === "queued" || job.status === "running" || job.status === "reviewing");
 
 /** The run a start whose answer didn't come made, among the model's runs, or one going there already: one still going,
- *  or one new since the dialog opened (`seen`), however far it got. */
-export const lostRunOf = (runs: PublishJob[], site: string, seen: ReadonlySet<string>) =>
-  runs.find((j) => j.provider === site && (isOpenJob(j) || !seen.has(j.id))) ?? null;
+ *  or one that wasn't there before it (`before`), however far it got. */
+export const lostRunOf = (runs: PublishJob[], site: string, before: ReadonlySet<string>) =>
+  runs.find((j) => j.provider === site && (isOpenJob(j) || !before.has(j.id))) ?? null;
 
 /** A run's step as the app names it: its key under models:publish.progress, and the numbers it carries. */
 export function jobStep(job: Pick<PublishJob, "status" | "step">): { key: string; values?: Record<string, number> } {
