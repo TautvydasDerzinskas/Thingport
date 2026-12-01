@@ -149,8 +149,11 @@ function mockSite() {
       }
       case "/v3/model/listUploadPage":
         return ok({ list: made.models, count: made.models.length });
-      case "/v3/model/3mfList":
-        return ok({ list: made.profiles, count: made.profiles.length });
+      case "/v3/model/3mfList": {
+        const size = Number(body.pageSize);
+        const from = (Number(body.page) - 1) * size;
+        return ok({ list: made.profiles.slice(from, from + size), count: made.profiles.length });
+      }
       case "/v3/model/upload3mf": {
         if (refuseProfile) return json({ code: 20008, msg: "Some model files failed to upload", result: null });
         if (lose === "profile-unsent") {
@@ -441,6 +444,23 @@ describe("publishing a model to Creality Cloud", () => {
     }
   });
 
+  it("finds a profile a lost answer added past the first page of the model's profiles", async () => {
+    const own = await model();
+    // A model already holding more profiles than a page lists: the one added falls on the second page.
+    made.profiles = Array.from({ length: 55 }, (_, i) => ({
+      id: `old${i}`,
+      size: 1,
+      secondName: "Old",
+      createTime: 0,
+    }));
+    lose = "profile";
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    await kickPublishRunner();
+    expect(await finish(id)).toMatchObject({ status: "done", url: PAGE });
+    expect(sentTo("/v3/model/upload3mf")).toHaveLength(1);
+    expect(sentTo("/v3/model/3mfList").some((c) => c.body.page === 2)).toBe(true);
+  });
+
   it("never takes a model or profile that was there before for one whose request was lost unsent", async () => {
     // A model of the same title the user made minutes ago; the run's own request never reaches the site.
     const own = await model();
@@ -506,31 +526,36 @@ describe("publishing a model to Creality Cloud", () => {
     });
   });
 
-  it("names the printer of a Creality Print project that names only its printer's preset", async () => {
-    const own = await model();
-    // Creality Print's own project for the K1C, sent as it is, with no printer_model beside its preset's name.
-    const dir = await fs.mkdtemp(join(os.tmpdir(), "cc-preset-"));
-    try {
-      await fs.writeFile(join(dir, "bambu.3mf"), await profile3mf());
-      await fixThreeMf(join(dir, "bambu.3mf"), join(dir, "own.3mf"), crealitycloudThreeMfRules, { printer: K1C });
-      const zip = await JSZip.loadAsync(await fs.readFile(join(dir, "own.3mf")));
-      const settings = JSON.parse(await zip.file("Metadata/project_settings.config")!.async("string"));
-      expect(settings.printer_settings_id).toBe("Creality K1C 0.4 nozzle");
-      delete settings.printer_model;
-      zip.file("Metadata/project_settings.config", JSON.stringify(settings));
-      const bytes = await zip.generateAsync({ type: "nodebuffer" });
-      for (const plate of await prisma.plate.findMany({ where: { printId: own.id } })) {
-        await fs.writeFile(join(STORAGE, plate.storagePath), bytes);
+  it("names a Creality Print project's printer by its preset, whatever its printer_model says or if it has none", async () => {
+    for (const printerModel of [undefined, "Creality K1"]) {
+      const own = await model();
+      calls.length = 0;
+      // Creality Print's own project for the K1C, sent as it is, with no printer_model beside its preset's name or
+      // one naming another printer.
+      const dir = await fs.mkdtemp(join(os.tmpdir(), "cc-preset-"));
+      try {
+        await fs.writeFile(join(dir, "bambu.3mf"), await profile3mf());
+        await fixThreeMf(join(dir, "bambu.3mf"), join(dir, "own.3mf"), crealitycloudThreeMfRules, { printer: K1C });
+        const zip = await JSZip.loadAsync(await fs.readFile(join(dir, "own.3mf")));
+        const settings = JSON.parse(await zip.file("Metadata/project_settings.config")!.async("string"));
+        expect(settings.printer_settings_id).toBe("Creality K1C 0.4 nozzle");
+        if (printerModel) settings.printer_model = printerModel;
+        else delete settings.printer_model;
+        zip.file("Metadata/project_settings.config", JSON.stringify(settings));
+        const bytes = await zip.generateAsync({ type: "nodebuffer" });
+        for (const plate of await prisma.plate.findMany({ where: { printId: own.id } })) {
+          await fs.writeFile(join(STORAGE, plate.storagePath), bytes);
+        }
+      } finally {
+        await fs.rm(dir, { recursive: true, force: true });
       }
-    } finally {
-      await fs.rm(dir, { recursive: true, force: true });
+      const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+      expect(job).toMatchObject({ status: "done" });
+      expect(sentTo("/v3/model/modelGroupCreate")[0].body.model3mf).toMatchObject({
+        printerName: "K1C",
+        relationPrinters: ["K1C"],
+      });
     }
-    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
-    expect(job).toMatchObject({ status: "done" });
-    expect(sentTo("/v3/model/modelGroupCreate")[0].body.model3mf).toMatchObject({
-      printerName: "K1C",
-      relationPrinters: ["K1C"],
-    });
   });
 
   it("shows a copy converted from a PrusaSlicer project by its one picture, as plate 1's", async () => {

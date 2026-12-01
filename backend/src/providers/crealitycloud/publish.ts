@@ -252,11 +252,11 @@ async function profileOf(
     // Read as having none: its own reading says what it lacks.
   }
   const setting = (key: string) => text(firstValue(settings[key]));
-  // "Creality K1C", as its page files it: the printer's name without the maker's. A project naming only its printer's
-  // preset, which the check knows it by, has the model that printer's preset belongs to.
+  // "Creality K1C", as its page files it: the printer's name without the maker's. The printer the check knows the
+  // project by, as Creality Print loads it, by its preset: the model that preset belongs to, whatever printer_model says.
   const known =
     fixed.printer && printerTarget(crealitycloudThreeMfRules.slicer, fixed.printer.id, fixed.printer.nozzle);
-  const model = (setting("printer_model") || (known && known.recipe.model) || "").replace(/^Creality\s+/i, "");
+  const model = ((known && known.recipe.model) || setting("printer_model")).replace(/^Creality\s+/i, "");
   if (!model) throw new PublishFailure("needs-printer", plate.filename);
   const name = printers.get(model.toLowerCase()) ?? model;
 
@@ -310,19 +310,28 @@ async function newestModels(userId: string, auth: CrealitycloudAuth): Promise<Re
   return (Array.isArray(result.list) ? result.list : []).filter(isRecord);
 }
 
-/** The model's print profiles. */
+/** The model's print profiles, every page of them: a model can hold more than a page. */
 async function profilesOf(
   userId: string,
   auth: CrealitycloudAuth,
   modelId: string,
 ): Promise<Record<string, unknown>[]> {
-  const result = await cxy(userId, auth, "/v3/model/3mfList", {
-    page: 1,
-    pageSize: 50,
-    modelGroupId: modelId,
-    filterType: 11,
-  });
-  return (Array.isArray(result.list) ? result.list : []).filter(isRecord);
+  const pageSize = 50;
+  const profiles = new Map<string, Record<string, unknown>>();
+  // A page that adds none ends it too: a list that paid no heed to `page` would give the same one each time.
+  for (let page = 1; page <= 100; page++) {
+    const result = await cxy(userId, auth, "/v3/model/3mfList", {
+      page,
+      pageSize,
+      modelGroupId: modelId,
+      filterType: 11,
+    });
+    const list = (Array.isArray(result.list) ? result.list : []).filter(isRecord);
+    const before = profiles.size;
+    for (const profile of list) profiles.set(text(profile.id), profile);
+    if (list.length < pageSize || profiles.size === before) break;
+  }
+  return [...profiles.values()];
 }
 
 /** Its categories by id, a sub-category under its parent's ("3D Printer/3D Printer Parts"). */
