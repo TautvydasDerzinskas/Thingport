@@ -1,4 +1,4 @@
-# Publish to MakerWorld, Printables, Creality Cloud and NexPrint
+# Publish to MakerWorld, Printables, Creality Cloud, NexPrint and QIDI Maker
 
 Share a model from your library without leaving Thingport. Pick **Publish to…** in the model's **⋮** menu, on its page
 or its card, choose the site, and a short wizard sends its details, pictures and files.
@@ -7,13 +7,13 @@ or its card, choose the site, and a short wizard sends its details, pictures and
 
 - **Your sign-in to the site.** Thingport publishes as you. In **Configuration → Providers**, a site's tile has a small
   publish badge: coloured when publishing works, grey with a slash when it needs your sign-in. Its tooltip says how.
-  - **MakerWorld**, **Creality Cloud** and **NexPrint:** connect your account, as for imports.
+  - **MakerWorld**, **Creality Cloud**, **NexPrint** and **QIDI Maker:** connect your account, as for imports.
   - **Printables:** public imports need no sign-in, but publishing does, as do your private collections and likes. Open printables.com signed in, with Thingport Grab,
     and Grab sends it; or right-click Printables and paste it. A publish starts only with a fresh one. It lasts about
     two hours: a publish already going that finds it run out waits, and Grab renews it in your browser while it's
     open.
-- **Pictures:** MakerWorld takes 3 to 16, Printables 1 to 100, Creality Cloud and NexPrint 1 to 9. Real photos of
-  prints suit them best.
+- **Pictures:** MakerWorld takes 3 to 16, Printables 1 to 100, Creality Cloud and NexPrint 1 to 9, QIDI Maker 1 to 10.
+  Real photos of prints suit them best.
 - **Files the site takes:**
   - **MakerWorld** takes print profiles: a Bambu Studio 3MF for each, which it slices to check.
   - **Printables** takes the model's files as they are, in their folders: model files, G-codes, supporting files.
@@ -22,6 +22,8 @@ or its card, choose the site, and a short wizard sends its details, pictures and
     pick: Creality Cloud reads only those well.
   - **NexPrint** takes print profiles as well: an ElegooSlicer 3MF for one of Elegoo's printers for each. A Bambu
     Studio, OrcaSlicer or PrusaSlicer project goes as one for the Elegoo printer you pick.
+  - **QIDI Maker** takes print profiles: a QIDI Studio 3MF for one of QIDI's printers for each. A Bambu Studio,
+    OrcaSlicer or PrusaSlicer project goes as QIDI Studio's own for the QIDI printer you pick.
 
 ## The wizard
 
@@ -37,24 +39,25 @@ It has four steps, and opens on the last one when nothing is missing.
    was **made with AI**.
 
 2. **Pictures:** click the ones to send, in order. The first is the cover; the star makes another one the cover.
-3. **Print profiles** (MakerWorld, Creality Cloud, NexPrint): tick the 3MFs to publish and give each a title. Each is checked as
-   the site would check it:
+3. **Print profiles** (MakerWorld, Creality Cloud, NexPrint, QIDI Maker): tick the 3MFs to publish and give each a title.
+   Each is checked as the site would check it:
    - **Fixed in the copy:** Thingport changes the copy it uploads, such as naming the nozzle, merging objects that print
      into each other, or moving the wipe tower. The file in your library stays as it is.
-   - **Fix in Bambu Studio** (MakerWorld), **Fix in Creality Print** (Creality Cloud) or **Fix in ElegooSlicer**
-     (NexPrint): something only the site's slicer can change. The site will likely turn it down until it's fixed.
+   - **Fix in Bambu Studio** (MakerWorld), **Fix in Creality Print** (Creality Cloud), **Fix in ElegooSlicer**
+     (NexPrint) or **Fix in QIDI Studio** (QIDI Maker): something only the site's slicer can change. The site will likely
+     turn it down until it's fixed.
    - A 3MF for another brand's printer asks which of the site's printers to publish it for: Bambu Lab's on MakerWorld,
-     Creality's on Creality Cloud, Elegoo's on NexPrint.
+     Creality's on Creality Cloud, Elegoo's on NexPrint, QIDI's on QIDI Maker.
 
    **Files** (Printables): tick the files to send, shown in their folders. One model file or print is needed.
 
 4. **Send:** choose how it goes:
-   - **Draft** (MakerWorld, Printables, NexPrint): left on the site for you to finish there, with the first print
-     profile where it takes print profiles.
-   - **Private** (MakerWorld, Creality Cloud, NexPrint): published for you only. MakerWorld checks it in a few minutes,
-     NexPrint reviews it first as it does a public model; make it public there.
-   - **Public:** for everyone. MakerWorld, Creality Cloud and NexPrint review it first, which takes longer and wants
-     real photos of each print; Printables may hold it for approval.
+   - **Draft** (MakerWorld, Printables, NexPrint, QIDI Maker): left on the site for you to finish there, with the first
+     print profile where it takes print profiles.
+   - **Private** (MakerWorld, Creality Cloud, NexPrint, QIDI Maker): published for you only. MakerWorld checks it in a
+     few minutes, NexPrint and QIDI Maker review it first as they do a public model; make it public there.
+   - **Public:** for everyone. MakerWorld, Creality Cloud, NexPrint and QIDI Maker review it first, which takes longer
+     and wants real photos of each print; Printables may hold it for approval.
 
 ## Several sites at once
 
@@ -67,8 +70,9 @@ others still need, and starts a run on each ready one; each then goes on as a si
 ## While it's sent
 
 You can close the wizard: publishing goes on, and you get a notification when it's done or if the site turns it down,
-with its reason. Thingport waits for each review, also across a restart. On MakerWorld, a model with several print
-profiles goes in turns: the site adds the others once it has approved the first.
+with its reason. Thingport waits for each review, also across a restart. On MakerWorld and QIDI Maker, a model with
+several print profiles goes in turns: the others are added once the site has let the model out, and each is reviewed on
+its own.
 
 Once it's published, its page shows among the model's [links to its other pages](importing.md#links-to-the-models-other-pages).
 **Stop** halts the run; what was already sent stays on the site, to finish or delete there.
