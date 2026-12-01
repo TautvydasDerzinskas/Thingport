@@ -1,6 +1,6 @@
 import fsSync from "node:fs";
 import fs, { type FileHandle } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, isAbsolute, relative, sep } from "node:path";
 import { checkpoint, checkpointSync } from "./checkpoints";
 
 // The door storage code asks the disk through about a stored file (docs/STORAGE_DEVELOPMENT.md, Fs 1 and Fs 2): only
@@ -170,11 +170,15 @@ export async function renameEntry(from: string, to: string, site: StorageSite): 
   await fs.rename(from, to);
 }
 
-/** Flushes a file, through a handle that may write, as some systems need to flush one; or a folder, so the renames in
- *  it survive a power cut. A folder some shares can't flush (EINVAL, EISDIR, EPERM) is let be; a file's failure throws. */
+// Windows flushes a file only through a handle that may write. Elsewhere a read-only one does, so a file kept
+// read-only (a copy keeps its source's mode) is flushed without being opened for writing.
+const FILE_FLUSH_FLAGS = process.platform === "win32" ? fsSync.constants.O_RDWR : fsSync.constants.O_RDONLY;
+
+/** Flushes a file, or a folder so the renames in it survive a power cut. A folder some shares can't flush (EINVAL,
+ *  EISDIR, EPERM) is let be; a file's failure throws. */
 export async function syncEntry(abs: string): Promise<void> {
   const folder = (await fs.stat(abs)).isDirectory();
-  const handle = await fs.open(abs, folder ? fsSync.constants.O_RDONLY : fsSync.constants.O_RDWR);
+  const handle = await fs.open(abs, folder ? fsSync.constants.O_RDONLY : FILE_FLUSH_FLAGS);
   try {
     await handle.sync();
   } catch (err) {
@@ -214,7 +218,7 @@ export async function copyExclusive(from: string, to: string): Promise<void> {
  *  anything in it stays, and one a writer fills meanwhile stops the walk (Staging 5). */
 export async function pruneEmptyFolders(from: string, root: string): Promise<void> {
   let dir = from;
-  while (dir.startsWith(root + "/") && dir !== root) {
+  while (isInside(dir, root)) {
     try {
       await fs.rmdir(dir);
     } catch {
@@ -222,4 +226,10 @@ export async function pruneEmptyFolders(from: string, root: string): Promise<voi
     }
     dir = dirname(dir);
   }
+}
+
+/** Whether `dir` is below `root` (never `root` itself), in the platform's path rules. */
+function isInside(dir: string, root: string): boolean {
+  const rel = relative(root, dir);
+  return rel !== "" && !isAbsolute(rel) && rel.split(sep)[0] !== "..";
 }

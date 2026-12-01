@@ -1,6 +1,7 @@
 import fs from "node:fs";
+import fsPromises from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app";
 import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
@@ -18,6 +19,7 @@ import {
 import { withModel } from "../../src/modelFiles/lane";
 import { BOOT_ID, stagingPath } from "../../src/modelFiles/staging";
 import { dropPendingRows, managedPrintFilePath, saveFileFromTemp } from "../../src/services/printFileService";
+import { testHealth } from "../../src/services/systemHealthService";
 import { checkLibraryInvariants, faults, useStorageKit } from "../harness";
 import { disputeTransactions } from "../helpers/transactions";
 
@@ -52,6 +54,16 @@ describe("a supporting file's save", () => {
     expect(fs.existsSync(upload)).toBe(false);
     expect(await operations(model.print.id)).toEqual([]);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("saves a staged file kept read-only, as a copy of a read-only source is", async () => {
+    const { owner, model } = await newModel();
+    const upload = await staged();
+    fs.chmodSync(upload, 0o444);
+    await saveFileFromTemp(owner.id, model.print.id, upload, "kept.pdf", "application/pdf");
+    const row = await prisma.printFile.findFirstOrThrow({ where: { printId: model.print.id, filename: "kept.pdf" } });
+    expect(fs.existsSync(managedPrintFilePath(row))).toBe(true);
+    expect(await operations(model.print.id)).toEqual([]);
   });
 
   it("takes the file back when its commit rolls back, with no row", async () => {
@@ -228,6 +240,32 @@ describe("settling at start-up", () => {
     expect(await unsettledOperations()).toBe(before + 1);
     await reconcileAtBoot({ bootIds: ["crashed"] });
     expect(await unsettledOperations()).toBe(before);
+  });
+
+  it("reports an unsettled operation also where the disk can't say its space", async () => {
+    const { model } = await newModel();
+    await prisma.modelOperation.create({
+      data: {
+        id: `op-${kit.nonce()}`,
+        printId: model.print.id,
+        kind: "add-files",
+        status: "ABORTED",
+        bootId: "crashed",
+        entries: [{ t: "temp", path: path.join(STORAGE, `.gone-${kit.nonce()}.part`) }] as never,
+      },
+    });
+    const statfs = vi.spyOn(fsPromises, "statfs").mockRejectedValue(new Error("not supported here"));
+    try {
+      const { components } = await testHealth("storage");
+      expect(components.find((c) => c.component === "storage")?.result).toMatchObject({
+        status: "warning",
+        code: "unsettled_operations",
+        facts: { path: STORAGE },
+      });
+    } finally {
+      statfs.mockRestore();
+      await reconcileAtBoot({ bootIds: ["crashed"] });
+    }
   });
 
   it("drops the rows a save left at the placeholder path before files came first", async () => {

@@ -122,27 +122,28 @@ async function checkStorage(): Promise<Found> {
   } catch (err) {
     return found("error", "not_writable", { path: STORAGE }, message(err));
   }
+  let facts: Found["facts"] = { path: STORAGE };
   try {
     const stats = await fs.statfs(STORAGE);
     const free = stats.bavail * stats.bsize;
     const total = stats.blocks * stats.bsize;
-    const facts = { path: STORAGE, free_bytes: free, total_bytes: total };
+    facts = { path: STORAGE, free_bytes: free, total_bytes: total };
     if (free < LOW_DISK_BYTES || free < total * 0.05) return found("warning", "low_space", facts);
-    // What the journal couldn't settle, or left alone (docs/STORAGE_DEVELOPMENT.md, Journal 4 and 8).
-    let unsettled: number;
-    try {
-      unsettled = await unsettledOperations();
-    } catch (err) {
-      // What can't be read can't be called settled.
-      return found("warning", "unsettled_operations", facts, message(err));
-    }
-    if (unsettled) return found("warning", "unsettled_operations", { ...facts, count: unsettled });
-    const mismatched = mismatchedFiles();
-    if (mismatched) return found("warning", "mismatched_files", { ...facts, count: mismatched });
-    return found("ok", "ok", facts);
   } catch {
-    return found("ok", "ok", { path: STORAGE });
+    // A disk that can't say its space isn't a problem; the journal's checks still run.
   }
+  // What the journal couldn't settle, or left alone (docs/STORAGE_DEVELOPMENT.md, Journal 4 and 8).
+  let unsettled: number;
+  try {
+    unsettled = await unsettledOperations();
+  } catch (err) {
+    // What can't be read can't be called settled.
+    return found("warning", "unsettled_operations", facts, message(err));
+  }
+  if (unsettled) return found("warning", "unsettled_operations", { ...facts, count: unsettled });
+  const mismatched = mismatchedFiles();
+  if (mismatched) return found("warning", "mismatched_files", { ...facts, count: mismatched });
+  return found("ok", "ok", facts);
 }
 
 async function cgroupMemoryUsedBytes(): Promise<number | null> {
