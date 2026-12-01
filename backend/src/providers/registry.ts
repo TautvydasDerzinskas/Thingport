@@ -178,6 +178,7 @@ import { crealitycloudThreeMfRules } from "./crealitycloud/threeMfRules";
 import { nexprintThreeMfRules } from "./nexprint/threeMfRules";
 import { qidimakerThreeMfRules } from "./qidimaker/threeMfRules";
 import { voxelshareThreeMfRules } from "./voxelshare/threeMfRules";
+import { snapmakerThreeMfRules } from "./snapmaker/threeMfRules";
 import { snapmakerProfileFacts } from "./snapmaker/profileFacts";
 import { makeronlineProfileFacts } from "./makeronline/profileFacts";
 import { crealitycloudProfileFacts } from "./crealitycloud/profileFacts";
@@ -461,6 +462,8 @@ export const PROVIDERS = {
     ownedPrinters: snapmakerPrinters,
     details: snapmakerDetails,
     profileFacts: snapmakerProfileFacts,
+    publishThreeMf: snapmakerThreeMfRules,
+    publish: lazyPublisher(async () => (await import("./snapmaker/publish")).snapmakerPublisher),
   },
   makeronline: {
     starterCategories: makeronlineCategories,

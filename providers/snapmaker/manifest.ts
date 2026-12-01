@@ -59,6 +59,20 @@ export default {
     categoryIds: "number",
     trending: { kind: "featured", moreUrl: "https://space.snapmaker.com/", rank: 10 },
     adapted3mfs: ["bambu"],
+    // As its upload page (/creator/upload) asks, on its main site: up to 16 pictures beside the cover, the first of them,
+    // and a profile's title as long as its add-profile page takes.
+    publish: {
+      titleMax: 50,
+      content: "profiles",
+      profileTitleMax: 50,
+      profilePictures: 1,
+      tagsMax: 20,
+      descriptionRequired: true,
+      minPictures: 1,
+      maxPictures: 16,
+      sources: ["original", "remix"],
+      visibilities: ["draft", "private", "public"],
+    },
   },
   examples: {
     model: "https://space.snapmaker.com/en/model/12345-example-model",

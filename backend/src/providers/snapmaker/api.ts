@@ -106,6 +106,44 @@ async function fetchApi(
   return { code, data: isRecord(body) ? body.data : null };
 }
 
+/** A call's answer as it came: its HTTP status, its own code (null for one that isn't its JSON), its message and data. */
+export type SnapmakerAnswer = { status: number; code: number | null; message: string | null; data: unknown };
+
+/** A call on its main site's API as its upload page makes it, as the user (no one, for what's public), to publish
+ *  there: its answer as it came. Throws SnapmakerAuthError for a sign-in it turns down. */
+export async function snapmakerRequest(
+  method: "GET" | "POST" | "PUT" | "PATCH",
+  path: string,
+  body: Record<string, unknown> | null,
+  token: string | null,
+): Promise<SnapmakerAnswer> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+  let status: number;
+  let json: unknown = null;
+  try {
+    const res = await credentialRequest("snapmaker-api", `${apiBase(null)}${path}`, {
+      method,
+      headers: {
+        Accept: "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        // Which of its sites the call comes from, as its web pages say.
+        "x-custom-site": "Web-Space",
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: controller.signal,
+    });
+    status = res.status;
+    json = await res.json().catch(() => null);
+  } finally {
+    clearTimeout(timeout);
+  }
+  const code = isRecord(json) && typeof json.code === "number" ? json.code : null;
+  if (token && (status === 401 || code === CODE_UNAUTHORIZED)) throw new SnapmakerAuthError(null);
+  return { status, code, message: isRecord(json) ? str(json.msg) : null, data: isRecord(json) ? json.data : null };
+}
+
 /** Whether a site takes a token: the user's likes answer only to a signed-in user. */
 export async function checkSnapmakerToken(
   token: string,

@@ -17,6 +17,11 @@ const LICENSES: Record<string, string> = {
 // Its own two have no page anywhere: their words come with each model.
 const SITE_OWN = new Set(["8", "9"]);
 
+/** The licences its upload form offers, by Thingport licence id, in its order: each its id there (`licenseId`). */
+export const SNAPMAKER_PUBLISH_LICENSES: Readonly<Record<string, number>> = Object.fromEntries(
+  Object.entries(LICENSES).map(([id, licence]) => [licence, Number(id)]),
+);
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
