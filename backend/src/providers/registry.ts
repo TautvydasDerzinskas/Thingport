@@ -176,6 +176,7 @@ import { makerworldProfileFacts } from "./makerworld/profileFacts";
 import { makerworldThreeMfRules } from "./makerworld/threeMfRules";
 import { crealitycloudThreeMfRules } from "./crealitycloud/threeMfRules";
 import { nexprintThreeMfRules } from "./nexprint/threeMfRules";
+import { qidimakerThreeMfRules } from "./qidimaker/threeMfRules";
 import { snapmakerProfileFacts } from "./snapmaker/profileFacts";
 import { makeronlineProfileFacts } from "./makeronline/profileFacts";
 import { crealitycloudProfileFacts } from "./crealitycloud/profileFacts";
@@ -707,6 +708,8 @@ export const PROVIDERS = {
     // From the model's details alone, without its print profiles' list.
     license: readQidimakerLicense,
     profileFacts: qidimakerProfileFacts,
+    publishThreeMf: qidimakerThreeMfRules,
+    publish: lazyPublisher(async () => (await import("./qidimaker/publish")).qidimakerPublisher),
   },
   voxelshare: {
     starterCategories: voxelshareCategories,
