@@ -5,6 +5,7 @@ import { createApp } from "../../src/app";
 import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
 import {
+  abort,
   beginOp,
   commit,
   mismatchedFiles,
@@ -241,6 +242,7 @@ describe("a keyed operation", () => {
           reread: async (result) => (result as { at: string }).at,
         });
       });
+      expect(lost.unconsumed()).toEqual([]);
     } finally {
       lost.mockRestore();
     }
@@ -250,5 +252,48 @@ describe("a keyed operation", () => {
     expect(again).toEqual({ replay: { at } });
     fs.rmSync(at);
     await prisma.modelOperation.deleteMany({ where: { clientKey } });
+  });
+
+  it("keeps one whose clean-up failed past its 7 days, and lets it go once that's done", async () => {
+    const { model } = await newModel();
+    const at = path.join(STORAGE, path.dirname(model.plates[0].storagePath), "late.txt");
+    fs.writeFileSync(at, "to remove");
+    const id = `op-${kit.nonce()}`;
+    await prisma.modelOperation.create({
+      data: {
+        id,
+        printId: model.print.id,
+        kind: "remove",
+        status: "COMMITTED",
+        bootId: "crashed",
+        clientKey: `op:${kit.nonce()}`,
+        entries: [await removalOf(at)] as never,
+        settledAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
+      },
+    });
+    faults.at("remove:journal.remove", 1, "EIO");
+    await reconcileAtBoot({ bootIds: ["crashed"] });
+    expect(await prisma.modelOperation.count({ where: { id } })).toBe(1);
+    await reconcileAtBoot({ bootIds: ["crashed"] });
+    expect(fs.existsSync(at)).toBe(false);
+    expect(await prisma.modelOperation.count({ where: { id } })).toBe(0);
+  });
+});
+
+describe("taking a placement back", () => {
+  it("leaves a placed file that changed before its undo, and counts it", async () => {
+    const { model } = await newModel();
+    const at = path.join(STORAGE, path.dirname(model.plates[0].storagePath), "changed.bin");
+    const before = mismatchedFiles();
+    await withModel(model.print.id, "changing", async (lane) => {
+      const begun = await beginOp(lane, "add-files", { printId: model.print.id });
+      if (!("op" in begun)) throw new Error("no operation");
+      await place(begun.op, await staged(), [at]);
+      fs.writeFileSync(at, "written over since it was placed");
+      await abort(begun.op);
+    });
+    expect(fs.readFileSync(at, "utf8")).toBe("written over since it was placed");
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(at);
   });
 });

@@ -231,8 +231,9 @@ regression or a bug in what it does, is a finding as usual.
   together only the last is kept.
 - **A tool's plates.** A plate with a `sourcePath` reads a tool's file, under `storage/tools/<tool>/<version>/`
   (`toolsService.ts`): one file for every user's copy of the tool's model.
-- **Stops and crashes.** A stop lets turns under way finish within `SHUTDOWN_GRACE_MS` (`lifecycle.ts`). A crash, or a
-  turn the grace cut, is still not settled at start-up (PR 21).
+- **Stops and crashes.** A stop lets turns under way finish within `SHUTDOWN_GRACE_MS` (`lifecycle.ts`). What a crash,
+  or a turn the grace cut, left of a supporting file's save is settled at the next start (`reconcileAtBoot`); plates,
+  moves, removals and new models aren't journalled yet (PR 18, PR 20).
 
 ## How to write a storage test
 
