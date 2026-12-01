@@ -6765,6 +6765,7 @@
         "checkFailed": "Nepavyko patikrinti spausdinimo profilių",
         "checkAgain": "Tikrinti dar kartą",
         "siteFailed": "Nepavyko įkelti, ko reikia {{site}}. Bandykite dar kartą.",
+        "finding": "Tikrinama, ar pradėta…",
         "noSites": "Pažymėkite svetaines, kuriose paskelbti.",
         "noSharedLicense": "Nė vienos licencijos nesiūlo visos pažymėtos svetainės. Nužymėkite vieną arba paskelbkite joje atskirai.",
         "firstPictures": "{{site}} paima pirmąsias {{count}}.",

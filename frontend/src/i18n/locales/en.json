@@ -6388,6 +6388,7 @@
         "checkFailed": "Couldn't check its print profiles",
         "checkAgain": "Check again",
         "siteFailed": "Couldn't load what {{site}} needs. Please try again.",
+        "finding": "Checking whether it started…",
         "noSites": "Tick the sites to publish to.",
         "noSharedLicense": "No licence is offered by every site ticked. Untick one, or publish to it on its own.",
         "firstPictures": "{{site}} takes the first {{count}}.",

@@ -6625,6 +6625,7 @@
         "checkFailed": "No se pudieron comprobar los perfiles de impresión",
         "checkAgain": "Comprobar de nuevo",
         "siteFailed": "No se pudo cargar lo que necesita {{site}}. Inténtalo de nuevo.",
+        "finding": "Comprobando si ha empezado…",
         "noSites": "Marca los sitios donde publicar.",
         "noSharedLicense": "Ninguna licencia la ofrecen todos los sitios marcados. Desmarca uno o publica en él por separado.",
         "firstPictures": "{{site}} toma las primeras {{count}}.",

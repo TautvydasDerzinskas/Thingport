@@ -506,6 +506,33 @@ describe("publishing a model to Creality Cloud", () => {
     });
   });
 
+  it("names the printer of a Creality Print project that names only its printer's preset", async () => {
+    const own = await model();
+    // Creality Print's own project for the K1C, sent as it is, with no printer_model beside its preset's name.
+    const dir = await fs.mkdtemp(join(os.tmpdir(), "cc-preset-"));
+    try {
+      await fs.writeFile(join(dir, "bambu.3mf"), await profile3mf());
+      await fixThreeMf(join(dir, "bambu.3mf"), join(dir, "own.3mf"), crealitycloudThreeMfRules, { printer: K1C });
+      const zip = await JSZip.loadAsync(await fs.readFile(join(dir, "own.3mf")));
+      const settings = JSON.parse(await zip.file("Metadata/project_settings.config")!.async("string"));
+      expect(settings.printer_settings_id).toBe("Creality K1C 0.4 nozzle");
+      delete settings.printer_model;
+      zip.file("Metadata/project_settings.config", JSON.stringify(settings));
+      const bytes = await zip.generateAsync({ type: "nodebuffer" });
+      for (const plate of await prisma.plate.findMany({ where: { printId: own.id } })) {
+        await fs.writeFile(join(STORAGE, plate.storagePath), bytes);
+      }
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job).toMatchObject({ status: "done" });
+    expect(sentTo("/v3/model/modelGroupCreate")[0].body.model3mf).toMatchObject({
+      printerName: "K1C",
+      relationPrinters: ["K1C"],
+    });
+  });
+
   it("shows a copy converted from a PrusaSlicer project by its one picture, as plate 1's", async () => {
     const own = await model();
     // Creality Print's own project for the K1C with the one picture a converted PrusaSlicer project carries.

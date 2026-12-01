@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { PublishCheck, PublishForm, PublishInput } from "../../api/publish";
+import type { PublishCheck, PublishForm, PublishInput, PublishJob } from "../../api/publish";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import {
   checkId,
   checksByPlate,
   jobStep,
   licensesFor,
+  lostRunOf,
   missingByStep,
   openingStep,
   sharedLicenses,
@@ -247,5 +248,30 @@ describe("publishing to several sites at once", () => {
         { form: imported({ remix: [], reupload: ["CC-BY-4.0"] }), rules: printables },
       ]),
     ).toEqual(["reupload"]);
+  });
+});
+
+describe("a start whose answer was lost", () => {
+  const run = (id: string, provider: string, status: PublishJob["status"]): PublishJob => ({
+    id,
+    print_id: "p1",
+    provider,
+    status,
+    step: null,
+    visibility: "private",
+    error: null,
+    url: null,
+    created_at: "2026-12-01T10:00:00Z",
+    finished_at: null,
+  });
+
+  it("is the site's run going, or one new since the dialog opened however it ended; never an older one that ended", () => {
+    const seen = new Set(["old", "going"]);
+    expect(lostRunOf([run("old", "crealitycloud", "done")], "crealitycloud", seen)).toBeNull();
+    expect(lostRunOf([run("going", "crealitycloud", "running")], "crealitycloud", seen)?.id).toBe("going");
+    expect(
+      lostRunOf([run("new", "crealitycloud", "done"), run("old", "crealitycloud", "done")], "crealitycloud", seen)?.id,
+    ).toBe("new");
+    expect(lostRunOf([run("new", "nexprint", "done")], "crealitycloud", seen)).toBeNull();
   });
 });

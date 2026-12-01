@@ -12,6 +12,7 @@ import sharp from "sharp";
 import { firstValue } from "../../adapter/settings";
 import { STORAGE } from "../../config";
 import { prisma } from "../../db";
+import { printerTarget } from "../../printers/targets";
 import { previewImagePath } from "../../services/previewImageService";
 import { descriptionHtml } from "../../services/publish/description";
 import {
@@ -251,8 +252,11 @@ async function profileOf(
     // Read as having none: its own reading says what it lacks.
   }
   const setting = (key: string) => text(firstValue(settings[key]));
-  // "Creality K1C", as its page files it: the printer's name without the maker's.
-  const model = setting("printer_model").replace(/^Creality\s+/i, "");
+  // "Creality K1C", as its page files it: the printer's name without the maker's. A project naming only its printer's
+  // preset, which the check knows it by, has the model that printer's preset belongs to.
+  const known =
+    fixed.printer && printerTarget(crealitycloudThreeMfRules.slicer, fixed.printer.id, fixed.printer.nozzle);
+  const model = (setting("printer_model") || (known && known.recipe.model) || "").replace(/^Creality\s+/i, "");
   if (!model) throw new PublishFailure("needs-printer", plate.filename);
   const name = printers.get(model.toLowerCase()) ?? model;
 
