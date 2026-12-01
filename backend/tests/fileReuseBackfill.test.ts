@@ -34,6 +34,7 @@ import { setFileReuse } from "../src/services/settingsService";
 import { withStorageLock } from "../src/utils/storageLock";
 import { prisma } from "../src/db";
 import { delegate, managedPathOf, STORED } from "../src/services/storedContent";
+import { outsideLanes } from "../src/modelFiles/lane";
 
 // The backfill replaces files already stored by clones of identical ones, in place. What matters most is that it never
 // loses or changes a file: the checks below are each a way the swap must refuse or recover.
@@ -809,7 +810,8 @@ describe("what the original keeps through a swap", () => {
         // were it not made to wait for the swap.
         fs.rmSync(target.file);
         await prisma.printFile.delete({ where: { id: target.row.id } });
-        saving = upload(dir, target.print.userId, target.print.id, "dup.pdf", fresh);
+        // Started as another request would be, not from inside the swap's storage lock.
+        saving = outsideLanes(() => upload(dir, target.print.userId, target.print.id, "dup.pdf", fresh));
         await sleep(300);
       }
       return realRename(from, to);

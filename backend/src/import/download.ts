@@ -55,6 +55,7 @@ import {
 import { type NewPlateInput } from "../services/printCreation";
 
 import type { ImportRequestBody } from "../services/importService";
+import { assertNoLane } from "../modelFiles/lane";
 
 function parseCharset(contentType: string | null): string {
   if (!contentType) return "utf-8";
@@ -325,6 +326,7 @@ export async function downloadImportToTemp(
   url: string,
   body: ImportRequestBody,
 ): Promise<{ tempPath: string; filename: string; mime: string; meta: ImportedPageMetadata }> {
+  assertNoLane("A download");
   return saveImportResponseToTemp(await openImportResponse(url, body), body);
 }
 
@@ -375,6 +377,7 @@ function isDownloadBlocked(res: Response): boolean {
 /** Best-effort: null on failure so one bad file doesn't fail the whole import, except a block,
  * which is retried once and then reported so the caller can say why. */
 export async function downloadPlainFileToTemp(url: string, suggestedName: string): Promise<PlainDownloadResult> {
+  assertNoLane("A download");
   let tempFilePath: string | null = null;
   try {
     const headers = { "User-Agent": IMPORT_BROWSER_USER_AGENT, Accept: "*/*" };

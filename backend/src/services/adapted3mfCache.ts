@@ -6,6 +6,7 @@ import { ADAPTER_VERSION, planKey, type AdaptPlan, type PrinterRecipe } from "..
 import { prisma } from "../db";
 import { withStorageLock } from "../utils/storageLock";
 import { workerBootstrap } from "../utils/workerBootstrap";
+import { assertNoLane } from "../modelFiles/lane";
 import type { Adapt3mfWorkerInput, Adapt3mfWorkerResult } from "./adapt3mfWorker";
 import { assetPath, assetTarget, legacyAssetPath, plateAssetHome, slicerCopyFile, type AssetHome } from "./modelAssets";
 import { ensureAssetHome } from "./printService";
@@ -75,6 +76,7 @@ async function isFresh(file: string, srcMtimeMs: number): Promise<boolean> {
 
 function adaptInWorker(input: Adapt3mfWorkerInput): Promise<Adapt3mfWorkerResult> {
   return new Promise((resolve) => {
+    assertNoLane("Starting a 3MF adapt worker");
     const worker = new Worker(WORKER_BOOTSTRAP, {
       eval: true,
       workerData: input,

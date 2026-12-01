@@ -4,6 +4,7 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { MODEL_PREVIEW_MAX_MEMORY_MB, MODEL_PREVIEW_TIMEOUT_SECONDS } from "../config";
 import { workerBootstrap } from "../utils/workerBootstrap";
+import { assertNoLane, startDetached } from "../modelFiles/lane";
 import type { ModelPreviewWorkerInput, ModelPreviewWorkerResult } from "./modelPreviewWorker";
 
 const ERROR_RETRY_COOLDOWN_MS = 60 * 60 * 1000; // 1 hour
@@ -59,6 +60,7 @@ export function renderInWorker(
     const limitMb = memoryLimitMb(input);
     const maxGrowthBytes = limitMb * 1024 * 1024;
     const baselineRss = process.memoryUsage.rss();
+    assertNoLane("Starting a preview worker");
     const worker = new Worker(WORKER_BOOTSTRAP, {
       eval: true,
       workerData: input,
@@ -119,7 +121,8 @@ export function scheduleRender<T>(kind: "glb" | "image", job: () => Promise<T>):
         reject(error);
       }
     });
-    void drainRenders();
+    // With no turn's context, whoever queued first (Lane 3).
+    startDetached("render queue", drainRenders);
   });
 }
 

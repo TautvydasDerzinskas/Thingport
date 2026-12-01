@@ -11,6 +11,7 @@ import { prisma } from "../db";
 import { createLogger } from "../logger";
 import { isMissingError } from "../modelFiles/storageFs";
 import { withStorageLock } from "../utils/storageLock";
+import { assertLane, withModel, type Lane } from "../modelFiles/lane";
 import { buildImportSourceUrl } from "../sources/sourceUrls";
 import { licenseOut, providerName, storedLicense, type LicenseOut } from "./licenseService";
 import { managedPrintFilePath } from "./printFileService";
@@ -96,23 +97,16 @@ export function licenseFileText(print: LicensedPrint): string | null {
   return `${lines.join("\n").trimEnd()}\n`;
 }
 
-// One write at a time per model, so a fill and an edit landing together don't both create one.
-const writing = new Map<string, Promise<void>>();
-
-/** Writes, rewrites or removes the model's LICENSE.txt to match its licence and the admin setting. */
+/** Writes, rewrites or removes the model's LICENSE.txt to match its licence and the admin setting, in a turn of the
+ *  model's lane: a fill and an edit landing together don't both create one. */
 export function syncLicenseFile(printId: string): Promise<void> {
-  const next = (writing.get(printId) ?? Promise.resolve()).then(() => syncNow(printId));
-  const settled = next.catch(() => undefined);
-  writing.set(printId, settled);
-  void settled.then(() => {
-    if (writing.get(printId) === settled) writing.delete(printId);
-  });
-  return next;
+  return withModel(printId, "licence", (lane) => syncLicenseFileIn(lane, printId));
 }
 
-// Under the storage lock, rows read inside it: a storage move renames files and saves their new paths under it, so a
-// path read before it could be one the file has just left.
-function syncNow(printId: string): Promise<void> {
+/** syncLicenseFile, in a turn of the model's lane. Under the storage lock, rows read inside it: a storage move renames
+ *  files and saves their new paths under it, so a path read before it could be one the file has just left. */
+export function syncLicenseFileIn(lane: Lane, printId: string): Promise<void> {
+  assertLane(lane, printId);
   return withStorageLock(async () => {
     const print = await prisma.print.findUnique({
       where: { id: printId },

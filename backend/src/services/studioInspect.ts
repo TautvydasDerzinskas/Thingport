@@ -3,6 +3,7 @@ import type { StudioDocument } from "../studio/document.generated";
 import type { PrintCheckOptions } from "../studio/printCheck.generated";
 import type { TraceSettings } from "../studio/trace.generated";
 import { workerBootstrap } from "../utils/workerBootstrap";
+import { assertNoLane } from "../modelFiles/lane";
 import type { StudioView, StudioWorkerInput, StudioWorkerResult } from "./studioWorker";
 
 // Studio's work in a worker thread, so a heavy design or file can't hold up the API: measuring and picturing a design
@@ -21,6 +22,7 @@ let queue: Promise<unknown> = Promise.resolve();
 
 function inWorker(input: StudioWorkerInput, timeoutMs: number): Promise<StudioWorkerResult> {
   return new Promise((resolve) => {
+    assertNoLane("Starting a Studio inspect worker");
     const worker = new Worker(WORKER_BOOTSTRAP, {
       eval: true,
       workerData: input,

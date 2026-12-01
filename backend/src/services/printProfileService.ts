@@ -7,6 +7,7 @@ import type { Plate, Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { PROFILE_FILL_AFTER_IMPORT_MS } from "../config";
 import { createLogger } from "../logger";
+import { outsideLanes } from "../modelFiles/lane";
 import { isProviderId } from "../providers/index.generated";
 import type { ProviderBackend } from "../providers/registry";
 import { resolvePlateFilePath } from "./printCreation";
@@ -316,6 +317,11 @@ const settling = new Map<string, NodeJS.Timeout>();
 /** Fills a model's profiles in the background: once however often it's asked while it waits, and once more when asked
  *  while it runs. */
 export function startProfileFill(printId: string): void {
+  // The fill reads a site: queued with no turn's context, whoever asks (Lane 3).
+  outsideLanes(() => queueProfileFill(printId));
+}
+
+function queueProfileFill(printId: string): void {
   if (waiting.has(printId)) return;
   if (running.has(printId)) {
     again.add(printId);
@@ -344,10 +350,13 @@ export function profileFillRunning(printId: string): boolean {
 export function scheduleProfileFill(printId: string): void {
   if (PROFILE_FILL_AFTER_IMPORT_MS < 0) return;
   clearTimeout(settling.get(printId));
-  const timer = setTimeout(() => {
-    settling.delete(printId);
-    startProfileFill(printId);
-  }, PROFILE_FILL_AFTER_IMPORT_MS);
+  // Timed with no turn's context, whoever asks (Lane 3).
+  const timer = outsideLanes(() =>
+    setTimeout(() => {
+      settling.delete(printId);
+      startProfileFill(printId);
+    }, PROFILE_FILL_AFTER_IMPORT_MS),
+  );
   timer.unref?.();
   settling.set(printId, timer);
 }

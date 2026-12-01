@@ -7,6 +7,7 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { ADAPT_3MF_TIMEOUT_SECONDS, MODEL_PREVIEW_MAX_MEMORY_MB } from "../../config";
 import { workerBootstrap } from "../../utils/workerBootstrap";
+import { assertNoLane } from "../../modelFiles/lane";
 import type { ThreeMfCheckOptions, ThreeMfCheckResult, ThreeMfRules } from "./types";
 import type { ThreeMfCheckWorkerInput, ThreeMfCheckWorkerResult } from "./worker";
 
@@ -16,6 +17,7 @@ const WORKER_BOOTSTRAP = workerBootstrap(__dirname, "worker");
 
 function inWorker(input: ThreeMfCheckWorkerInput): Promise<ThreeMfCheckWorkerResult> {
   return new Promise((resolve) => {
+    assertNoLane("Starting a 3MF check worker");
     const worker = new Worker(WORKER_BOOTSTRAP, {
       eval: true,
       workerData: input,

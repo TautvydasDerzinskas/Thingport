@@ -2,25 +2,18 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
-import { setInterval as intervals, setTimeout as delay } from "node:timers/promises";
+import { setInterval as intervals } from "node:timers/promises";
 import { prisma } from "../db";
 import { removeModel } from "../modelFiles/removeModel";
 import { STORAGE, PARAMETRIC_SOURCE_EXTS } from "../config";
 import { withStorageLock } from "../utils/storageLock";
-import { createKeyedLock } from "../utils/concurrency";
+import { assertLane, withModel, type Lane } from "../modelFiles/lane";
 import { HttpError, guessMimeFromPath, mimeFromContentType } from "../utils/fileUtils";
 import { LEGACY } from "../files/kinds";
 import { nameKey, normalizeFileName, preservesFileExtension } from "../files/names";
 import { normalizeFolder } from "../utils/fileFolder";
 import { normalizeTags } from "../utils/tagNormalization";
-import {
-  fileState,
-  fileStateSync,
-  isMissingError,
-  lockQueued,
-  type FileState,
-  type StorageSite,
-} from "../modelFiles/storageFs";
+import { fileState, fileStateSync, isMissingError, type FileState, type StorageSite } from "../modelFiles/storageFs";
 import { inspectPreparedPrint } from "./preparedPrint";
 import {
   availableModelName,
@@ -49,10 +42,10 @@ import { Prisma } from "@prisma/client";
 import type { CategorySource, Plate, Print } from "@prisma/client";
 import { enqueueAiCategorization } from "./aiCategorizationService";
 import { enqueueAiDescription } from "./aiDescriptionService";
-import { saveFileFromTemp } from "./printFileService";
+import { saveFileFromTempIn } from "./printFileService";
 import { importingQuietly } from "../utils/quietImport";
 import { authorIdByName } from "./authorService";
-import { afterLicenseChange, scheduleLicenseFill } from "./licenseService";
+import { afterLicenseChangeIn, scheduleLicenseFill } from "./licenseService";
 
 const IMAGE_EXTS = LEGACY.photo;
 
@@ -162,7 +155,13 @@ async function resolveSize(input: NewPlateInput, effectivePath: string | null): 
   }
 }
 
-async function thumbnailAndSniff(plateId: string, filename: string, mime: string, effectivePath: string | null) {
+async function thumbnailAndSniff(
+  lane: Lane,
+  plateId: string,
+  filename: string,
+  mime: string,
+  effectivePath: string | null,
+) {
   if (!effectivePath || !fsSync.existsSync(effectivePath)) return;
   const ext = path.extname(filename).toLowerCase();
   if (mime.toLowerCase().startsWith("image/") && IMAGE_EXTS.has(ext)) {
@@ -170,12 +169,14 @@ async function thumbnailAndSniff(plateId: string, filename: string, mime: string
   } else if (ext === ".3mf") {
     await storePlateFormat(plateId, filename, effectivePath);
     await ensurePlateThumbnail(plateId, effectivePath);
-    // "on-demand" builds the preview on first view, "disabled" never. Not awaited: it can be slow.
-    if ((await getPreviewMode()) === "automatic") void generateModelPreviewGlb(plateId, effectivePath);
+    // "on-demand" builds the preview on first view, "disabled" never. After the turn: it can be slow.
+    if ((await getPreviewMode()) === "automatic") {
+      lane.afterCommit("preview", () => generateModelPreviewGlb(plateId, effectivePath));
+    }
   }
   // Queued behind the GLB, which the model page needs first.
   if (canRenderModelImage(filename) && (await getPreviewMode()) === "automatic") {
-    void generateCardRender(plateId, effectivePath, filename);
+    lane.afterCommit("card render", () => generateCardRender(plateId, effectivePath, filename));
   }
 }
 
@@ -265,15 +266,6 @@ class PlatePathTakenError extends HttpError {
   }
 }
 
-const renameQueue = createKeyedLock();
-
-/** Held while a rename commits names and moves their files, and by anything that reads those files meanwhile. */
-function withPlateRenameLock<T>(printId: string, fn: () => Promise<T>): Promise<T> {
-  const turn = renameQueue(printId, fn);
-  lockQueued("plate.rename", printId);
-  return turn;
-}
-
 /** Through negative positions first, so no step collides with another plate's on (printId, position). The caller holds
  *  lockPlateList. */
 async function renumberPlates(tx: Prisma.TransactionClient, ids: string[]): Promise<void> {
@@ -282,11 +274,13 @@ async function renumberPlates(tx: Prisma.TransactionClient, ids: string[]): Prom
 }
 
 async function createPlateAtPosition(
+  lane: Lane,
   print: Pick<Print, "id" | "name" | "creator" | "tags" | "categoryId" | "userId" | "authorId" | "sourceProvider">,
   input: NewPlateInput,
   position: number,
   claim?: PlateUploadClaim,
 ): Promise<CreatedPlate> {
+  assertLane(lane, print.id);
   const sanitized = normalizeFileName(input.filename);
   const folder = normalizeFolder(input.folder);
   const desiredFilename = await availablePlateFilename(print.id, sanitized, undefined, folder);
@@ -318,7 +312,7 @@ async function createPlateAtPosition(
       contentSha256,
       ...marker,
     };
-    record = await prisma.$transaction(async (tx) => {
+    record = await lane.tx(async (tx) => {
       await lockPlateList(tx, print.id);
       // The storage path was prepared outside the lock from this name and position: both must still be the model's
       // next before they're published.
@@ -342,10 +336,17 @@ async function createPlateAtPosition(
 
   // Keep the submitted file until the row commits, so an append collision can be retried under the same claim.
   if (input.tempFilePath) await fs.rm(input.tempFilePath, { force: true }).catch(() => undefined);
-  await thumbnailAndSniff(record.id, desiredFilename, mime, effectivePath);
+  // Best-effort once the row is in: a picture or format that can't be made is no reason to fail the save, which would
+  // leave the plate in the model behind a failed request (and a retry would add it twice).
+  await thumbnailAndSniff(lane, record.id, desiredFilename, mime, effectivePath).catch((error: unknown) =>
+    console.warn(`Couldn't make plate ${record.id}'s thumbnail or read its format; the plate is saved:`, error),
+  );
   // A print profile's facts are read once its import has settled. Loaded when used: the service reaches this file.
   if (record.sourceInstanceId) {
-    void import("./printProfileService").then(({ scheduleProfileFill }) => scheduleProfileFill(print.id));
+    lane.afterCommit("profile fill", async () => {
+      const { scheduleProfileFill } = await import("./printProfileService");
+      scheduleProfileFill(print.id);
+    });
   }
   return { record, effectivePath };
 }
@@ -358,6 +359,18 @@ async function createPlateAtPosition(
  * for. Line endings are put right by saveFileFromTemp, wherever a script comes from.
  */
 export async function keepGeneratorScripts(userId: string, printId: string, inputs: NewPlateInput[]): Promise<void> {
+  if (!inputs.length) return;
+  await withModel(printId, "keep-scripts", (lane) => keepGeneratorScriptsIn(lane, userId, printId, inputs));
+}
+
+/** keepGeneratorScripts, in a turn of the model's lane. */
+export async function keepGeneratorScriptsIn(
+  lane: Lane,
+  userId: string,
+  printId: string,
+  inputs: NewPlateInput[],
+): Promise<void> {
+  assertLane(lane, printId);
   if (!inputs.length) return;
   // A model's own script comes down again with every profile imported after the first (see importService's
   // addProfiles), and storing it each time would leave the model holding "model.scad", "model (1).scad" and on.
@@ -380,7 +393,7 @@ export async function keepGeneratorScripts(userId: string, printId: string, inpu
     if (stored.has(key)) continue;
     try {
       // Plain text, which no mime table knows .scad for, so it is given rather than guessed.
-      await saveFileFromTemp(userId, printId, input.tempFilePath, input.filename, "text/plain", {
+      await saveFileFromTempIn(lane, userId, printId, input.tempFilePath, input.filename, "text/plain", {
         folder: input.folder,
       });
       stored.add(key);
@@ -448,56 +461,76 @@ export async function createPrint(
       ...meta.licenseColumns,
     },
   });
+  // Its lane from here: nothing else knows it yet, and what follows is written in one turn of it.
+  try {
+    return await withModel(print.id, "create", (lane) =>
+      fillNewModel(lane, userId, print, meta, plateInputs2, sourceInputs, { describe, classify }),
+    );
+  } catch (err) {
+    // After the turn: the model's delete takes its own.
+    await discardPrint(print.id);
+    throw err;
+  }
+}
+
+/** createPrint's plates, files and facts, in the new model's turn. */
+async function fillNewModel(
+  lane: Lane,
+  userId: string,
+  print: Print,
+  meta: PrintMetaInput,
+  plateInputs: NewPlateInput[],
+  sourceInputs: NewPlateInput[],
+  { describe, classify }: { describe: boolean; classify: boolean },
+): Promise<{ print: Print; plates: Plate[] }> {
+  assertLane(lane, print.id);
   // Chosen now, though nothing is in it yet, so a null assetsPath only ever means a model from before (see
   // storageMoveService). Failing here isn't fatal: the first picture tries again.
   await ensureAssetHome(print.id).catch((err) => console.error("Couldn't choose a pictures folder", print.id, err));
 
-  try {
-    const plates: Plate[] = [];
-    let firstEffectivePath: string | null = null;
-    let firstFilename = "";
-    for (let i = 0; i < plateInputs2.length; i++) {
-      const { record, effectivePath } = await createPlateAtPosition(print, plateInputs2[i], i);
-      plates.push(record);
-      if (i === 0) {
-        firstEffectivePath = effectivePath;
-        firstFilename = record.filename;
-      }
+  const plates: Plate[] = [];
+  let firstEffectivePath: string | null = null;
+  let firstFilename = "";
+  for (let i = 0; i < plateInputs.length; i++) {
+    const { record, effectivePath } = await createPlateAtPosition(lane, print, plateInputs[i], i);
+    plates.push(record);
+    if (i === 0) {
+      firstEffectivePath = effectivePath;
+      firstFilename = record.filename;
     }
-
-    if (firstEffectivePath) {
-      const sniffed = await inspectPreparedPrint(firstEffectivePath, firstFilename);
-      if (sniffed) {
-        await prisma.print.update({
-          where: { id: print.id },
-          data: { preparedMetadata: sniffed as unknown as Prisma.InputJsonValue },
-        });
-      }
-    }
-
-    await keepGeneratorScripts(userId, print.id, sourceInputs);
-    // Once the files are in place, so LICENSE.txt lands in the folder they chose.
-    if (meta.licenseColumns?.licenseReadAt) await afterLicenseChange(print.id);
-    else if (print.sourceProvider) scheduleLicenseFill(print.id);
-    // What made it goes on last, once nothing above can discard it: achievements count models by it, and a badge
-    // given for one that never finished would stay.
-    const made = meta.createdWith
-      ? await prisma.print.update({
-          where: { id: print.id },
-          data: { createdWith: meta.createdWith.kind, createdWithRef: meta.createdWith.ref },
-        })
-      : print;
-
-    // Background classification is intentionally detached: importing a model must not wait for,
-    // or fail because of, a third-party AI provider.
-    const quiet = importingQuietly();
-    if (!print.categoryId && classify && !quiet) void enqueueAiCategorization(userId, print.id);
-    if (describe && !quiet) enqueueAiDescription(userId, print.id);
-    return { print: made, plates };
-  } catch (err) {
-    await discardPrint(print.id);
-    throw err;
   }
+
+  if (firstEffectivePath) {
+    const sniffed = await inspectPreparedPrint(firstEffectivePath, firstFilename);
+    if (sniffed) {
+      await prisma.print.update({
+        where: { id: print.id },
+        data: { preparedMetadata: sniffed as unknown as Prisma.InputJsonValue },
+      });
+    }
+  }
+
+  await keepGeneratorScriptsIn(lane, userId, print.id, sourceInputs);
+  // Once the files are in place, so LICENSE.txt lands in the folder they chose.
+  if (meta.licenseColumns?.licenseReadAt) await afterLicenseChangeIn(lane, print.id);
+  else if (print.sourceProvider) lane.afterCommit("licence fill", () => scheduleLicenseFill(print.id));
+  // What made it goes on last, once nothing above can discard it: achievements count models by it, and a badge
+  // given for one that never finished would stay.
+  const made = meta.createdWith
+    ? await prisma.print.update({
+        where: { id: print.id },
+        data: { createdWith: meta.createdWith.kind, createdWithRef: meta.createdWith.ref },
+      })
+    : print;
+
+  // Background classification is intentionally detached: importing a model must not wait for,
+  // or fail because of, a third-party AI provider.
+  const quiet = importingQuietly();
+  if (!print.categoryId && classify && !quiet) {
+    lane.afterCommit("AI categorization", () => enqueueAiCategorization(userId, print.id));
+  }
+  if (describe && !quiet) lane.afterCommit("AI description", () => enqueueAiDescription(userId, print.id));
+  return { print: made, plates };
 }
 
 /** Undoes a half-created print, so a failure doesn't leave a model with only some of its files. */
@@ -525,15 +558,21 @@ export async function addPlatesToPrint(
   printId: string,
   plateInputs: NewPlateInput[],
 ): Promise<Plate[]> {
+  // Whose it is is checked before the lane (Lane 5).
   const print = await prisma.print.findFirst({ where: { id: printId, userId } });
   if (!print) throw new Error("Print not found");
+  return withModel(print.id, "add-plates", (lane) => addPlatesIn(lane, print, plateInputs));
+}
 
+/** addPlatesToPrint, in a turn of the model's lane: each plate after the model's last, in order. */
+export async function addPlatesIn(lane: Lane, print: Print, plateInputs: NewPlateInput[]): Promise<Plate[]> {
+  assertLane(lane, print.id);
   const created: Plate[] = [];
   for (const input of plateInputs) {
     created.push(
       input.clientUploadId
-        ? await createPlateIdempotently(print, input, input.clientUploadId)
-        : await appendPlate(print, input),
+        ? await createPlateIdempotently(lane, print, input, input.clientUploadId)
+        : await appendPlate(lane, print, input),
     );
   }
   return created;
@@ -541,8 +580,11 @@ export async function addPlatesToPrint(
 
 const MAX_PLATE_APPEND_ATTEMPTS = 5;
 
+type PlateOwner = Parameters<typeof createPlateAtPosition>[1];
+
 async function appendPlate(
-  print: Parameters<typeof createPlateAtPosition>[0],
+  lane: Lane,
+  print: PlateOwner,
   input: NewPlateInput,
   claim?: PlateUploadClaim,
 ): Promise<Plate> {
@@ -551,7 +593,7 @@ async function appendPlate(
     const maxPosition = await prisma.plate.aggregate({ where: { printId: print.id }, _max: { position: true } });
     const position = (maxPosition._max.position ?? -1) + 1;
     try {
-      return (await createPlateAtPosition(print, input, position, claim)).record;
+      return (await createPlateAtPosition(lane, print, input, position, claim)).record;
     } catch (error) {
       // Each attempt chooses its name, position and path again.
       if (error instanceof PlateListChangedError || error instanceof PlatePathTakenError) continue;
@@ -563,8 +605,6 @@ async function appendPlate(
   throw new HttpError(409, "The plate name or position changed during upload; try again");
 }
 
-const UPLOAD_ATTEMPT_POLL_MS = 100;
-const UPLOAD_ATTEMPT_MAX_POLLS = 300;
 const UPLOAD_LEASE_SECONDS = 30;
 const UPLOAD_HEARTBEAT_MS = 5_000;
 
@@ -572,8 +612,8 @@ function uploadMarker(clientUploadId: string): string {
   return `thingport-upload-${clientUploadId}-`;
 }
 
-/** A plate an older server stored under this upload's marker with these bytes. The caller holds withPlateRenameLock,
- *  so a rename moving these files can't make one look missing. */
+/** A plate an older server stored under this upload's marker with these bytes. The caller holds the model's turn, so a
+ *  rename moving these files can't make one look missing. */
 async function findPlateForUpload(
   printId: string,
   clientUploadId: string,
@@ -672,7 +712,8 @@ async function completePlateUpload(db: Prisma.TransactionClient, claim: PlateUpl
 }
 
 async function createClaimedPlateUpload(
-  print: Parameters<typeof createPlateAtPosition>[0],
+  lane: Lane,
+  print: PlateOwner,
   input: NewPlateInput,
   claim: PlateUploadClaim,
   contentSha256: string,
@@ -680,15 +721,14 @@ async function createClaimedPlateUpload(
   const controller = new AbortController();
   const heartbeat = renewPlateUploadClaim(claim, controller.signal);
   try {
-    // Older servers could store the plate before recording that the attempt completed.
-    // Found and recorded under the rename lock, so a removal can't take the plate between the two.
-    const existing = await withPlateRenameLock(print.id, async () => {
-      const found = await findPlateForUpload(print.id, claim.clientUploadId, contentSha256);
-      if (found) await completePlateUpload(prisma, claim, found.id);
-      return found;
-    });
-    if (existing) return existing;
-    return await appendPlate(print, input, claim);
+    // Older servers could store the plate before recording that the attempt completed. Found and recorded in the
+    // model's turn, so a removal can't take the plate between the two.
+    const existing = await findPlateForUpload(print.id, claim.clientUploadId, contentSha256);
+    if (existing) {
+      await completePlateUpload(prisma, claim, existing.id);
+      return existing;
+    }
+    return await appendPlate(lane, print, input, claim);
   } catch (error) {
     try {
       await prisma.plateUploadAttempt.updateMany({
@@ -706,7 +746,8 @@ async function createClaimedPlateUpload(
 }
 
 async function createPlateIdempotently(
-  print: Parameters<typeof createPlateAtPosition>[0],
+  lane: Lane,
+  print: PlateOwner,
   input: NewPlateInput,
   clientUploadId: string,
 ): Promise<Plate> {
@@ -717,40 +758,44 @@ async function createPlateIdempotently(
   const where = { printId_clientUploadId: { printId: print.id, clientUploadId } };
   const claim = { ...where.printId_clientUploadId, claimToken: randomUUID() };
 
-  for (let poll = 0; poll < UPLOAD_ATTEMPT_MAX_POLLS; poll += 1) {
-    const attempt = await prisma.plateUploadAttempt.findUnique({ where });
-    // An upload ID names one file: other bytes under it are another file, which a replay would report as saved.
-    if (attempt && attempt.contentSha256 !== contentSha256) {
-      throw new HttpError(409, "This upload ID was already used for a different file");
-    }
-    if (attempt?.status === "complete") {
-      const completedPlate = attempt.plateId
-        ? await prisma.plate.findFirst({ where: { id: attempt.plateId, printId: print.id } })
-        : null;
-      if (!completedPlate) throw new HttpError(409, "The original plate upload is no longer available");
-      return completedPlate;
-    }
-
-    if (attempt && attempt.status !== "pending" && attempt.status !== "failed") {
-      throw new HttpError(409, "The plate upload attempt has an invalid status");
-    }
-
-    if (await claimPlateUpload(claim, contentSha256)) {
-      return createClaimedPlateUpload(print, input, claim, contentSha256);
-    }
-    await delay(UPLOAD_ATTEMPT_POLL_MS);
+  const attempt = await prisma.plateUploadAttempt.findUnique({ where });
+  // An upload ID names one file: other bytes under it are another file, which a replay would report as saved.
+  if (attempt && attempt.contentSha256 !== contentSha256) {
+    throw new HttpError(409, "This upload ID was already used for a different file");
+  }
+  if (attempt?.status === "complete") {
+    const completedPlate = attempt.plateId
+      ? await prisma.plate.findFirst({ where: { id: attempt.plateId, printId: print.id } })
+      : null;
+    if (!completedPlate) throw new HttpError(409, "The original plate upload is no longer available");
+    return completedPlate;
   }
 
+  if (attempt && attempt.status !== "pending" && attempt.status !== "failed") {
+    throw new HttpError(409, "The plate upload attempt has an invalid status");
+  }
+
+  if (await claimPlateUpload(claim, contentSha256)) {
+    return createClaimedPlateUpload(lane, print, input, claim, contentSha256);
+  }
+  // Not waited for in the turn: no other upload of this model can finish while it's held, so a live claim is one a
+  // stopped process left, and the client retries once its lease has run out.
   throw new HttpError(409, "The matching plate upload is still processing");
 }
 
 /** Removes one of the model's plates and its file. The only plate can't go: the model is deleted instead. */
 export async function removePlate(print: Pick<Print, "id" | "assetsPath">, plateId: string): Promise<void> {
-  // A rename moves its files after its names commit: held off until the file this row names is the one removed.
-  await withPlateRenameLock(print.id, () => removePlateUnlocked(print, plateId));
+  // A rename moves its files after its names commit, in its turn: so the file this row names is the one removed.
+  await withModel(print.id, "remove-plate", (lane) => removePlateIn(lane, print, plateId));
 }
 
-async function removePlateUnlocked(print: Pick<Print, "id" | "assetsPath">, plateId: string): Promise<void> {
+/** removePlate, in a turn of the model's lane. */
+export async function removePlateIn(
+  lane: Lane,
+  print: Pick<Print, "id" | "assetsPath">,
+  plateId: string,
+): Promise<void> {
+  assertLane(lane, print.id);
   // Only this model's plate: another's unsettled move is that model's to settle.
   if (!(await prisma.plate.count({ where: { id: plateId, printId: print.id } }))) {
     throw new HttpError(404, "Plate not found");
@@ -762,7 +807,7 @@ async function removePlateUnlocked(print: Pick<Print, "id" | "assetsPath">, plat
     // Its file may be where an earlier move left it, unrecorded: put right first, or the row stays to try again.
     await settleMoveLocked(`plate:${plateId}`);
     // The removal and the renumbering commit together, so a failure leaves the plates as they were.
-    const found = await prisma.$transaction(async (tx) => {
+    const found = await lane.tx(async (tx) => {
       await lockPlateList(tx, print.id);
       const plates = await tx.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
       const row = plates.find((p) => p.id === plateId);
@@ -786,18 +831,19 @@ async function removePlateUnlocked(print: Pick<Print, "id" | "assetsPath">, plat
 
 /** Puts the model's plates in this order; `plateIds` must be exactly its plates. */
 export async function reorderPlates(printId: string, plateIds: string[]): Promise<void> {
-  // Not while a rename moves files: their paths are rendered from the positions it read. The prepared print's facts
+  // In the model's turn: a rename's file paths are rendered from the positions it read, and the prepared print's facts
   // are read in the same turn, so a rename can't move the new first file while they're read.
   // Read after every reorder, not only one that changed the first plate: an earlier one's may have failed after its
   // order committed, and a retry or a later order can keep that first plate.
-  await withPlateRenameLock(printId, async () => {
-    await reorderPlatesUnlocked(printId, plateIds);
+  await withModel(printId, "reorder-plates", async (lane) => {
+    await reorderPlatesIn(lane, printId, plateIds);
     await refreshAutoPreparedMetadata(printId);
   });
 }
 
-async function reorderPlatesUnlocked(printId: string, plateIds: string[]): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+async function reorderPlatesIn(lane: Lane, printId: string, plateIds: string[]): Promise<void> {
+  assertLane(lane, printId);
+  await lane.tx(async (tx) => {
     await lockPlateList(tx, printId);
     const plates = await tx.plate.findMany({ where: { printId }, orderBy: { position: "asc" }, select: { id: true } });
     if (new Set(plateIds).size !== plateIds.length) throw new HttpError(400, "plate_ids lists a plate twice");
@@ -813,7 +859,8 @@ async function reorderPlatesUnlocked(printId: string, plateIds: string[]): Promi
 type PlateRename = { plate_id: string; filename: string };
 
 async function applyPlateRenames(print: Print, edits: PlateRename[]): Promise<Plate[]> {
-  return withPlateRenameLock(print.id, async () => {
+  // One turn from the names' commit through their files' moves: nothing reads or moves those files meanwhile.
+  return withModel(print.id, "rename-plates", async (lane) => {
     // A file an earlier move left unrecorded is put right before the look below reads its row: one that can't be
     // leaves every name as it was. Only the plates this rename may move: the renamed ones and those waiting aside.
     const edited = new Set(edits.map((edit) => edit.plate_id));
@@ -824,7 +871,7 @@ async function applyPlateRenames(print: Print, edits: PlateRename[]): Promise<Pl
     for (const plate of settling) {
       if (edited.has(plate.id) || isWaitingAside(plate, print.id)) await settleMove(`plate:${plate.id}`);
     }
-    const renamed = await prisma.$transaction(async (tx) => {
+    const renamed = await lane.tx(async (tx) => {
       await lockPlateList(tx, print.id);
       const plates = await tx.plate.findMany({ where: { printId: print.id } });
       const byId = new Map(plates.map((plate) => [plate.id, plate]));
