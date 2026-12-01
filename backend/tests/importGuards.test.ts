@@ -406,12 +406,15 @@ describe("switching the database", () => {
     it("while a model's files are being saved", async () => {
       const held = deferred();
       const turn = withModel("guards-model", "save-file", () => held.held);
-      const res = await postSwitch(fullName);
-      expect(res.status).toBe(422);
-      expect(res.body.detail).toMatch(/being saved/);
-      expect(getDatabaseInfo().database).toBe(homeName);
-      held.release();
-      await turn;
+      try {
+        const res = await postSwitch(fullName);
+        expect(res.status).toBe(422);
+        expect(res.body.detail).toMatch(/being saved/);
+        expect(getDatabaseInfo().database).toBe(homeName);
+      } finally {
+        held.release();
+        await turn;
+      }
       await expectGateOpen();
     });
 

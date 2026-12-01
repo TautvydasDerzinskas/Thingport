@@ -99,9 +99,10 @@ export async function withModels<T>(
   if (!ids.length) throw new Error(`The ${label} turn names no model`);
   const releases: (() => void)[] = [];
   const turn = new Turn(ids, label);
+  // Counted from here, while it still queues: a database switch must wait for a turn about to run as well.
+  openTurns += 1;
   try {
     for (const id of ids) releases.push(await take(id));
-    openTurns += 1;
     const watchdog = setTimeout(
       () => console.warn(`The ${label} turn of ${ids.join(", ")} has held its models for over 10 s`),
       TURN_WATCHDOG_MS,
@@ -111,9 +112,9 @@ export async function withModels<T>(
       return await context.run({ turn }, () => fn(turn));
     } finally {
       clearTimeout(watchdog);
-      openTurns -= 1;
     }
   } finally {
+    openTurns -= 1;
     turn.open = false;
     for (const release of releases.toReversed()) release();
     for (const { label: what, task } of turn.after) startDetached(`${label}: ${what}`, task);
@@ -165,7 +166,7 @@ export async function settleDetached(): Promise<void> {
   while (running.size) await Promise.all(running);
 }
 
-/** How many turns are open now: a database switch waits for none. */
+/** How many turns are running or queued now: a database switch waits for none. */
 export function openTurnCount(): number {
   return openTurns;
 }

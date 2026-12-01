@@ -1725,6 +1725,32 @@ describe("plate add/remove/reorder/rename", () => {
     expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
   });
 
+  it("answers 409 at once to an upload whose claim a stopped process left live, rather than wait in the turn", async () => {
+    const clientUploadId = randomUUID();
+    const bytes = Buffer.from("solid still claimed endsolid");
+    const contentSha256 = createHash("sha256").update(bytes).digest("hex");
+    await prisma.plateUploadAttempt.create({
+      data: {
+        printId,
+        clientUploadId,
+        contentSha256,
+        status: "pending",
+        claimToken: randomUUID(),
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const started = Date.now();
+    const res = await auth(request(app).post(`/api/print/${printId}/plates`)).attach(
+      "files",
+      bytes,
+      `thingport-upload-${clientUploadId}-claimed.stl`,
+    );
+    expect(res.status).toBe(409);
+    expect(res.body.detail).toBe("The matching plate upload is still processing");
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(await prisma.plate.count({ where: { printId, filename: { contains: clientUploadId } } })).toBe(0);
+  });
+
   it.each([true, false])("checks legacy marker bytes before reusing a plate (same bytes: %s)", async (sameBytes) => {
     const uploadId = randomUUID();
     const filename = `thingport-upload-${uploadId}-legacy.stl`;

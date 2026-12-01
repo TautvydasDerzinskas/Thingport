@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
-import { setInterval as intervals, setTimeout as delay } from "node:timers/promises";
+import { setInterval as intervals } from "node:timers/promises";
 import { prisma } from "../db";
 import { removeModel } from "../modelFiles/removeModel";
 import { STORAGE, PARAMETRIC_SOURCE_EXTS } from "../config";
@@ -601,8 +601,6 @@ async function appendPlate(
   throw new HttpError(409, "The plate name or position changed during upload; try again");
 }
 
-const UPLOAD_ATTEMPT_POLL_MS = 100;
-const UPLOAD_ATTEMPT_MAX_POLLS = 300;
 const UPLOAD_LEASE_SECONDS = 30;
 const UPLOAD_HEARTBEAT_MS = 5_000;
 
@@ -756,30 +754,28 @@ async function createPlateIdempotently(
   const where = { printId_clientUploadId: { printId: print.id, clientUploadId } };
   const claim = { ...where.printId_clientUploadId, claimToken: randomUUID() };
 
-  for (let poll = 0; poll < UPLOAD_ATTEMPT_MAX_POLLS; poll += 1) {
-    const attempt = await prisma.plateUploadAttempt.findUnique({ where });
-    // An upload ID names one file: other bytes under it are another file, which a replay would report as saved.
-    if (attempt && attempt.contentSha256 !== contentSha256) {
-      throw new HttpError(409, "This upload ID was already used for a different file");
-    }
-    if (attempt?.status === "complete") {
-      const completedPlate = attempt.plateId
-        ? await prisma.plate.findFirst({ where: { id: attempt.plateId, printId: print.id } })
-        : null;
-      if (!completedPlate) throw new HttpError(409, "The original plate upload is no longer available");
-      return completedPlate;
-    }
-
-    if (attempt && attempt.status !== "pending" && attempt.status !== "failed") {
-      throw new HttpError(409, "The plate upload attempt has an invalid status");
-    }
-
-    if (await claimPlateUpload(claim, contentSha256)) {
-      return createClaimedPlateUpload(lane, print, input, claim, contentSha256);
-    }
-    await delay(UPLOAD_ATTEMPT_POLL_MS);
+  const attempt = await prisma.plateUploadAttempt.findUnique({ where });
+  // An upload ID names one file: other bytes under it are another file, which a replay would report as saved.
+  if (attempt && attempt.contentSha256 !== contentSha256) {
+    throw new HttpError(409, "This upload ID was already used for a different file");
+  }
+  if (attempt?.status === "complete") {
+    const completedPlate = attempt.plateId
+      ? await prisma.plate.findFirst({ where: { id: attempt.plateId, printId: print.id } })
+      : null;
+    if (!completedPlate) throw new HttpError(409, "The original plate upload is no longer available");
+    return completedPlate;
   }
 
+  if (attempt && attempt.status !== "pending" && attempt.status !== "failed") {
+    throw new HttpError(409, "The plate upload attempt has an invalid status");
+  }
+
+  if (await claimPlateUpload(claim, contentSha256)) {
+    return createClaimedPlateUpload(lane, print, input, claim, contentSha256);
+  }
+  // Not waited for in the turn: no other upload of this model can finish while it's held, so a live claim is one a
+  // stopped process left, and the client retries once its lease has run out.
   throw new HttpError(409, "The matching plate upload is still processing");
 }
 

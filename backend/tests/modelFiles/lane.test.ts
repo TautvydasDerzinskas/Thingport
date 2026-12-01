@@ -148,13 +148,14 @@ describe("the model lane", () => {
     expect(seen).toBe(false);
   });
 
-  it("counts the turns open now", async () => {
+  it("counts the turns running and queued now", async () => {
     const held = gate();
     const turn = withModel("o1", "open", () => held.opened);
+    const queued = withModel("o1", "queued", async () => undefined);
     await drain();
-    expect(openTurnCount()).toBe(1);
+    expect(openTurnCount()).toBe(2);
     held.open();
-    await turn;
+    await Promise.all([turn, queued]);
     expect(openTurnCount()).toBe(0);
   });
 });
