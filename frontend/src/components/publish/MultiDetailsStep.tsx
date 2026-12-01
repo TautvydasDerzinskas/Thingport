@@ -52,7 +52,7 @@ function categoriesOf(form: PublishForm): Category[] {
 /** What the model is, for several sites at once: what they share entered once, then a row per site for its category,
  *  and the fields only some sites ask for, under that site's name. */
 export default function MultiDetailsStep({ sites, shared, licenses, onShared, onSite }: Props) {
-  const { t } = useTranslation("models");
+  const { t, i18n } = useTranslation("models");
   const titleLength = shared.title.trim().length;
   // The counts under the title, each site's limit: what the title field is described by.
   const titleCounts = useId();
@@ -65,6 +65,8 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
     .filter((s) => s.rules.tagsMax && tagCount(shared.tags) > s.rules.tagsMax)
     .toSorted((a, b) => a.rules.tagsMax! - b.rules.tagsMax!)[0];
   const longDescription = shared.description.length > DESCRIPTION_MAX;
+  // The sites that keep only tags they have already.
+  const listedTags = sites.filter((s) => s.rules.listedTagsOnly).map((s) => s.name);
   const allowed = sharedLicenses(sites);
   const sources = sharedSources(sites);
   const licenseName = (id: string) => licenses.find((l) => l.id === id)?.name ?? id;
@@ -113,6 +115,7 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
         multiline
         minRows={3}
         maxRows={8}
+        required={sites.some((s) => s.rules.descriptionRequired)}
         label={t("publish.details.description")}
         value={shared.description}
         onChange={(event) => onShared({ description: event.target.value })}
@@ -142,7 +145,11 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
                 ? `${longTag.rules.tagMax ? `${longTag.name}: ` : ""}${t("publish.missing.tagLong", { tagMax: tagMaxOf(longTag.rules) })}`
                 : fewerTags
                   ? `${fewerTags.name}: ${t("publish.missing.tagCount", { max: fewerTags.rules.tagsMax })}`
-                  : undefined
+                  : listedTags.length
+                    ? t("publish.details.listedTags", {
+                        site: new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(listedTags),
+                      })
+                    : undefined
             }
           />
         )}
