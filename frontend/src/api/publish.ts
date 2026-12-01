@@ -58,6 +58,8 @@ export type PublishForm = {
   /** The printer brand its print profiles are for (the catalogue's id: "bambulab", "creality"), whose printers one is
    *  picked from; null where it takes no profiles. */
   printer_brand: string | null;
+  /** Of the brand's printers, the only ones it takes, by catalogue id ("snapmaker-u1"); null where it takes them all. */
+  printer_ids: readonly string[] | null;
   /** The slicer its print profiles are for, by its id ("bambustudio", "crealityprintlink"); null without profiles. */
   printer_slicer: string | null;
   files: PublishModelFile[];

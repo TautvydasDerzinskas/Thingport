@@ -61,6 +61,13 @@ export const sentProfiles = (input: PublishInput) =>
 /** A check's request: what it found holds only for the printer it was asked about. */
 export const checkId = (plateId: string, printer: PublishPrinter | null) => JSON.stringify([plateId, printer]);
 
+/** The catalogue's printers a site's print profiles can be for: its brand's, and of those the ones it names, where it
+ *  names some (Snapmaker Space the U1 alone). */
+export const sitePrinters = <P extends { id: string; brand: string }>(
+  printers: P[],
+  form: Pick<PublishForm, "printer_brand" | "printer_ids">,
+) => printers.filter((p) => p.brand === form.printer_brand && (!form.printer_ids || form.printer_ids.includes(p.id)));
+
 /** The checks by plate, from those kept by request: each profile's for the printer it has now, none (still checking)
  *  until that one's back. */
 export const checksByPlate = (
