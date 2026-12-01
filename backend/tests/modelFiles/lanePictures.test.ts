@@ -7,6 +7,7 @@ import { createApp } from "../../src/app";
 import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
 import { settleDetached, withModel } from "../../src/modelFiles/lane";
+import { renamePlate } from "../../src/services/printCreation";
 import { plateThumbPath, saveThumbFromFile } from "../../src/services/printService";
 import { previewImagePath } from "../../src/services/previewImageService";
 import { storePlateFormat } from "../../src/services/threeMfFormat";
@@ -131,6 +132,19 @@ describe("moves and pictures, one change of a model at a time", () => {
     const { assetsPath } = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
     expect(assetsPath).not.toBeNull();
     expect(fs.existsSync(plateThumbPath(plate.id, assetsPath))).toBe(true);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("moves a renamed plate's file under the model's name as it is in the rename's turn", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Base.stl", "Top.stl"] });
+    // Read before the model's own rename, as a request does before it waits for the turn.
+    const stale = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
+    const name = `Since ${kit.nonce()}`;
+    expect((await renamed(owner, model.print.id, name)).status).toBe(200);
+    await renamePlate(stale, model.plates[0].id, "Bottom.stl");
+    const plates = await prisma.plate.findMany({ where: { printId: model.print.id } });
+    for (const plate of plates) expect(plate.storagePath).toContain(name);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 });

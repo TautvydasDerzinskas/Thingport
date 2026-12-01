@@ -926,7 +926,10 @@ async function applyPlateRenames(print: Print, edits: PlateRename[]): Promise<Pl
     // Commit logical names together. Each storage move can be retried, and a failed move keeps its source readable.
     // A repeated request still runs relocation in case the names committed before an earlier move failed.
     try {
-      await relocateRenamedPlates(lane, print, renamed);
+      // The model as it is now: the caller read it before the turn, and a rename of the model may have run first.
+      const current = await prisma.print.findUnique({ where: { id: print.id } });
+      if (!current) throw new HttpError(404, "Print not found", "print_not_found");
+      await relocateRenamedPlates(lane, current, renamed);
     } catch (error) {
       // The names are saved and some files may not have moved: coded, so the app can say so, and the same rename
       // again finishes the moves.
