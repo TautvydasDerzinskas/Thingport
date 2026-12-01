@@ -7,10 +7,11 @@ collections need nothing; your own collections and likes need your sign-in.
 
 | At a glance    |                                                                                                                                              |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sign-in        | None to import; your own sign-in for your collections and likes                                                                              |
+| Sign-in        | None to import; your own sign-in for your collections, likes and publishing                                                                  |
 | Thingport Grab | Recommended -- it sends your sign-in as you visit www.voxelshare.com or www.voxelshare.cn                                                    |
 | FlareSolverr   | Not used                                                                                                                                     |
 | Imports        | Models with their print profiles, with their category and licence; collections and your likes, [synced](../guides/synced-collections.md) too |
+| Publishing     | [Your models](../features/publishing.md) to www.voxelshare.com as drafts, private or public, their 3MFs as print profiles                    |
 
 ## How it works
 
@@ -58,9 +59,26 @@ there import and sync from it. It has uploads, a trending list and accounts of i
   other.
 - The dashboard's trending card shows its trending list to someone signed in there and not on the main site.
 
+## Publishing
+
+[Publish your models](../features/publishing.md) to www.voxelshare.com with the sign-in imports use. Each 3MF goes as a
+print profile, a Flash Studio project for one of Flashforge's printers: a Bambu Studio, OrcaSlicer or PrusaSlicer
+project is made one for the printer you pick, and VoxelShare reads it on upload, turning down one it can't read as such,
+or one that's already among your print profiles there. It takes a title of up to 50 characters, a description, which it
+needs, and original models and remixes, not reuploads. Its tags are its own, which its form picks from: a model's tag
+goes where VoxelShare has one of that name, in any case, and the rest are left out. The cover is cut 4:3 from the first
+picture and comes first among them, then up to 7 of the model's pictures. Each print profile shows the pictures picked
+for it, else its first plate's picture, and its description is its title followed by the model's, as VoxelShare asks
+for one.
+
+A draft holds only the first print profile picked: add the rest on VoxelShare as you finish it. Private and public
+models alike go through its review first; until it's out, the run's link opens it in VoxelShare's upload form. A model
+with more print profiles goes with all of them: VoxelShare takes them while it reviews the model, and reviews each on
+its own, which the run waits for as it does the model's, and reports if one is turned down.
+
 ## Setup: your sign-in
 
-Per-user (**Configuration → Providers → VoxelShare**), only for your own collections and likes. Opening
+Per-user (**Configuration → Providers → VoxelShare**), for your own collections and likes, and for publishing. Opening
 www.voxelshare.com signed in, with Grab allowed there, connects it, and it sends a new one whenever the site renews it.
 The sign-in is the site's `token` cookie, which lasts 31 days. By hand:
 
