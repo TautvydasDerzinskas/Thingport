@@ -394,7 +394,8 @@ own slicer on real files, not only `backend/tests/threeMfCheck.test.ts`.
 
 A site models can be published to says so in its manifest, `capabilities.publish` (`PublishRules`): what of the model
 goes (`content`: its 3MFs as print profiles, MakerWorld's, or its files as they are, in their folders, Printables'),
-how long a title, a summary and a print profile's title may be, how many pictures it takes, whose a model may be
+how long a title, a summary and a print profile's title may be, how many tags it takes and how long each may be
+(`tagsMax`, `tagMax`, where the site limits them), how many pictures it takes, whose a model may be
 (`sources`: `original`, `remix`, `reupload`), whether a remix says what it changed apart (`remixNote`), whether it asks
 about AI (`aiGenerated`), and how it may go (`visibilities`: a `draft` left on the site, `private`, `public`). The
 wizard checks a form against these before anything is sent, and the publish route again.

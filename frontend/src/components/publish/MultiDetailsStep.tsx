@@ -21,7 +21,7 @@ import {
   isWebLink,
   sharedLicenses,
   sharedSources,
-  TAG_MAX,
+  tagMaxOf,
   tagCount,
   type SharedAnswers,
 } from "./publishSteps";
@@ -56,7 +56,8 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
   const titleLength = shared.title.trim().length;
   // The counts under the title, each site's limit: what the title field is described by.
   const titleCounts = useId();
-  const longTag = shared.tags.some((tag) => tag.trim().length > TAG_MAX);
+  // The first site that takes shorter tags than are picked.
+  const longTag = sites.find((s) => shared.tags.some((tag) => tag.trim().length > tagMaxOf(s.rules)));
   // The first site that takes fewer tags than are picked.
   const fewerTags = sites.find((s) => s.rules.tagsMax && tagCount(shared.tags) > s.rules.tagsMax);
   const longDescription = shared.description.length > DESCRIPTION_MAX;
@@ -131,10 +132,10 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
             {...params}
             label={t("publish.details.tags")}
             placeholder={t("publish.details.tagsHint")}
-            error={longTag || Boolean(fewerTags)}
+            error={Boolean(longTag || fewerTags)}
             helperText={
               longTag
-                ? t("publish.missing.tagLong")
+                ? `${longTag.rules.tagMax ? `${longTag.name}: ` : ""}${t("publish.missing.tagLong", { tagMax: tagMaxOf(longTag.rules) })}`
                 : fewerTags
                   ? `${fewerTags.name}: ${t("publish.missing.tagCount", { max: fewerTags.rules.tagsMax })}`
                   : undefined

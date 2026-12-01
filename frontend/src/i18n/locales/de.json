@@ -6315,7 +6315,7 @@
       "missing": {
         "title": "Gib einen Titel ein",
         "titleLong": "Kürze den Titel",
-        "tagLong": "Kürze die Tags über 100 Zeichen",
+        "tagLong": "Kürze die Tags über {{tagMax}} Zeichen",
         "tagCount": "Höchstens {{max}} Tags",
         "descriptionLong": "Kürze die Beschreibung auf 100.000 Zeichen",
         "category": "Wähle eine Kategorie",

@@ -269,6 +269,8 @@ function checkedInput(body: unknown, prepared: PublishPrepared, rules: PublishRu
   if (prepared.problems.length) throw new HttpError(409, "This model can't be published yet", prepared.problems[0]);
   if (raw.title.length > rules.titleMax) refuse(`A title takes up to ${rules.titleMax} characters`, "TITLE_LONG");
   if (rules.tagsMax && new Set(raw.tags).size > rules.tagsMax) refuse(`Up to ${rules.tagsMax} tags`, "TAG_COUNT");
+  if (rules.tagMax && raw.tags.some((tag) => tag.length > rules.tagMax!))
+    refuse(`A tag takes up to ${rules.tagMax} characters`, "TAG_LONG");
   if (rules.summaryMax) {
     if (!raw.summary) refuse("Give it a summary", "SUMMARY");
     if (raw.summary.length > rules.summaryMax)

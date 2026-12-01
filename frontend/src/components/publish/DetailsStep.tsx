@@ -12,7 +12,7 @@ import type { LicenseOption } from "../../api/prints";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import Segmented from "../controls/Segmented";
 import HelpTip from "../HelpTip";
-import { DESCRIPTION_MAX, isWebLink, licensesFor, TAG_MAX, tagCount } from "./publishSteps";
+import { DESCRIPTION_MAX, isWebLink, licensesFor, tagCount, tagMaxOf } from "./publishSteps";
 
 type Props = {
   form: PublishForm;
@@ -51,7 +51,7 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
   // Counted as it's sent, trimmed; what's typed stays as it is, spaces between words and all.
   const titleLength = input.title.trim().length;
   const summaryLength = input.summary.trim().length;
-  const longTag = input.tags.some((tag) => tag.trim().length > TAG_MAX);
+  const longTag = input.tags.some((tag) => tag.trim().length > tagMaxOf(rules));
   const manyTags = Boolean(rules.tagsMax && tagCount(input.tags) > rules.tagsMax);
   const longDescription = input.description.length > DESCRIPTION_MAX;
 
@@ -139,7 +139,7 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
             error={longTag || manyTags}
             helperText={
               longTag
-                ? t("publish.missing.tagLong")
+                ? t("publish.missing.tagLong", { tagMax: tagMaxOf(rules) })
                 : manyTags
                   ? t("publish.missing.tagCount", { max: rules.tagsMax })
                   : undefined
