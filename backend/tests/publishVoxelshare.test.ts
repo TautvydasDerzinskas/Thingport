@@ -8,6 +8,8 @@ import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { voxelshareReviewTiming } from "../src/providers/voxelshare/publish";
 import { previewImagePath } from "../src/services/previewImageService";
+import { STORAGE } from "../src/config";
+import { join } from "node:path";
 import { setUserVoxelshareSession } from "../src/providers/voxelshare/session";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
 
@@ -86,6 +88,8 @@ let lose: "create" | "create-unsent" | "profile" | "profile-unsent" | null = nul
 let readAsProject: boolean | null = null;
 /** Whether its server finds each 3MF one of the user's profiles there already. */
 let alreadyOwn = false;
+/** A path whose next answer is an HTTP failure with a body that reads as done, and that does nothing. */
+let httpFailure: { path: string; status: number } | null = null;
 /** Whether its lists give ids as bare numbers, past what a JS number holds, rather than as text. */
 let numericIds = false;
 /** Whether a Stop comes as a file's upload address is asked for, or as the model is made. */
@@ -130,6 +134,17 @@ function mockSite() {
         ? Object.fromEntries(url.searchParams)
         : (JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
     calls.push({ path, method, body });
+    if (httpFailure?.path === path) {
+      const { status } = httpFailure;
+      httpFailure = null;
+      return new Response(
+        JSON.stringify({ code: 0, msg: "OK", data: { modelId: MODEL_ID, configId: PROFILE_ID, items: [] } }),
+        {
+          status,
+          headers: { "content-type": "application/json" },
+        },
+      );
+    }
     switch (path) {
       case "v3/model/category/recommend-list":
         return ok({ items: [{ id: 6, name: "Art", children: [{ id: 9, name: "Coins & Badges" }] }] });
@@ -396,6 +411,7 @@ describe("publishing a model to VoxelShare", () => {
     lose = null;
     readAsProject = null;
     numericIds = false;
+    httpFailure = null;
     stopOnUploadAddress = false;
     stopOnCreate = false;
     checker.around = null;
@@ -810,6 +826,30 @@ describe("publishing a model to VoxelShare", () => {
       expect(job).toMatchObject({ status: "failed", error: { code: "site-refused", message } });
       expect(created()).toEqual([]);
     }
+  });
+
+  it("takes no HTTP failure for a done answer, whatever its body says", async () => {
+    const own = await model();
+    httpFailure = { path: "v3/model/category/recommend-list", status: 503 };
+    expect((await form(own.id)).status).not.toBe(200);
+    httpFailure = { path: "v3/model/publish", status: 503 };
+    const id = (await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id;
+    // Tried again, as the site out of reach: no draft taken from the answer, no link.
+    const first = await finish(id);
+    expect(first.status).toBe("queued");
+    expect(first.url).toBeFalsy();
+    expect(models).toEqual([]);
+    expect(await finish(id)).toMatchObject({ status: "done", url: EDIT });
+    expect(models).toHaveLength(1);
+  });
+
+  it("stops at a print profile whose file is gone, read through the file door", async () => {
+    const own = await model();
+    const plate = await prisma.plate.findUniqueOrThrow({ where: { id: own.plates[0] } });
+    await fs.rm(join(STORAGE, plate.storagePath));
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id);
+    expect(job).toMatchObject({ status: "failed", error: { code: "profile-gone" } });
+    expect(created()).toEqual([]);
   });
 
   it("waits for a Flashforge printer to be picked", async () => {

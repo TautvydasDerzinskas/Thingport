@@ -10,11 +10,11 @@ import os from "node:os";
 import path from "node:path";
 import JSZip from "jszip";
 import sharp from "sharp";
-import { STORAGE } from "../../config";
 import { prisma } from "../../db";
 import { createLogger } from "../../logger";
 import { previewImagePath } from "../../services/previewImageService";
 import { descriptionHtml, paragraphHtml } from "../../services/publish/description";
+import { plateFileToPublish } from "../../services/publish/files";
 import {
   PublishFailure,
   type ProviderPublisher,
@@ -96,6 +96,8 @@ type Call = (
   params?: Record<string, unknown>,
 ) => Promise<VoxelshareAnswer>;
 
+const httpOk = (answer: VoxelshareAnswer) => answer.status >= 200 && answer.status < 300;
+
 /** Calls as the user. One asked again (a burst past its limit waited out) is asked only after `beforeRetry`, the run's
  *  save: a run stopped meanwhile sends it no more. */
 function caller(userId: string, token: string, beforeRetry: () => Promise<void>): Call {
@@ -112,8 +114,12 @@ function caller(userId: string, token: string, beforeRetry: () => Promise<void>)
       log.warn("a VoxelShare request failed", { path: apiPath, error: err });
       throw new PublishFailure("site-unreachable", null, true);
     }
+    // Its own failures come as a non-zero code; an HTTP failure is one whatever its body says.
+    if (!httpOk(answer) && answer.status >= 500) throw new PublishFailure("site-unreachable", null, true);
     if (answer.code === null) throw new PublishFailure("site-unreachable", null, true);
-    if (answer.code !== CODE_OK) throw new PublishFailure("site-refused", answer.message ?? `code ${answer.code}`);
+    if (!httpOk(answer) || answer.code !== CODE_OK) {
+      throw new PublishFailure("site-refused", answer.message ?? `HTTP ${answer.status}, code ${answer.code}`);
+    }
     return answer;
   };
 }
@@ -224,14 +230,14 @@ type Profile = {
 async function profileOf(
   call: Call,
   dir: string,
-  plate: { id: string; filename: string; storagePath: string },
+  plate: { id: string; filename: string; storagePath: string; sourcePath: string | null },
   printer: PublishInput["profiles"][number]["printer"],
   withPlate: boolean,
   checkpoint: () => Promise<void>,
 ): Promise<Profile> {
   // Read once, into a file of the run's own: what's checked is what's sent, whatever happens to the plate's file meanwhile.
   const src = path.join(dir, `${plate.id}.source.3mf`);
-  await fs.copyFile(path.join(STORAGE, plate.storagePath), src);
+  await fs.copyFile(plateFileToPublish(plate), src);
   const copy = path.join(dir, `${plate.id}.3mf`);
   const fixed = await fixThreeMf(src, copy, voxelshareThreeMfRules, { printer });
   // One that's no project whatever the copy changes, as the wizard holds back too: nothing of it goes.
@@ -311,7 +317,7 @@ async function categoryOptions(): Promise<PublishOptions["categories"]> {
     throw new PublishFailure("site-unreachable", null, true);
   }
   const tops = Array.isArray(answer.data) ? answer.data : isRecord(answer.data) ? answer.data.items : null;
-  if (answer.code !== CODE_OK || !Array.isArray(tops)) {
+  if (!httpOk(answer) || answer.code !== CODE_OK || !Array.isArray(tops)) {
     throw new PublishFailure("site-unreachable", answer.message, true);
   }
   const options: PublishOptions["categories"] = [];
@@ -427,7 +433,10 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   if (account) state.account = account;
   const print = await prisma.print.findUnique({
     where: { id: run.printId },
-    select: { assetsPath: true, plates: { select: { id: true, filename: true, storagePath: true } } },
+    select: {
+      assetsPath: true,
+      plates: { select: { id: true, filename: true, storagePath: true, sourcePath: true } },
+    },
   });
   if (!print) throw new PublishFailure("model-gone");
   const license = VOXELSHARE_PUBLISH_LICENSES[input.license];
