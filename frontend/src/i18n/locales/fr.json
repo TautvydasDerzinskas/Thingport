@@ -6549,7 +6549,7 @@
         "private": "Privé",
         "public": "Public",
         "draftHelp": "Reste sur {{site}} en brouillon avec le premier profil d'impression, pour que vous le terminiez là-bas.",
-        "privateHelp": "Publié pour vous seul : {{site}} le vérifie en quelques minutes. Rendez-le public là-bas quand vous voulez.",
+        "privateHelp": "Publié pour vous seul, une fois vérifié par {{site}}. Rendez-le public là-bas quand vous voulez.",
         "publicHelp": "{{site}} examine les modèles publics avant que d'autres les voient : c'est plus long, et il faut de vraies photos de chaque impression.",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} profil d'impression",

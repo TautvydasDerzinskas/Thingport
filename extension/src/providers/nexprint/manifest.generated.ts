@@ -41,6 +41,19 @@ export default {
     categoryIds: "number",
     trending: { kind: "recommended", moreUrl: "https://www.nexprint.com/", rank: 9 },
     adapted3mfs: ["bambu"],
+    // Its upload form's limits: an 80-character title and profile title, nine pictures, 20 tags.
+    publish: {
+      titleMax: 80,
+      tagsMax: 20,
+      content: "profiles",
+      profileTitleMax: 80,
+      minPictures: 1,
+      maxPictures: 9,
+      profilePictures: 1,
+      sources: ["original", "remix", "reupload"],
+      remixNote: true,
+      visibilities: ["draft", "private", "public"],
+    },
   },
   examples: {
     model: "https://www.nexprint.com/en/models/G1234567",

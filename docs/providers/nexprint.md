@@ -3,12 +3,13 @@
 Elegoo's open model platform, launched in 2025, with print profiles and Elegoo Slicer and OrcaSlicer built in. Its
 details and collections, private ones included, need nothing; its files go only to a signed-in user.
 
-| At a glance    |                                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------------------ |
-| Sign-in        | Your own NexPrint sign-in, per user; the site renews it as you use it                            |
-| Thingport Grab | **Recommended** -- sends the renewed sign-in as you visit                                        |
-| FlareSolverr   | Not used                                                                                         |
-| Imports        | Models with print profiles, collections (private too), [synced](../guides/synced-collections.md) |
+| At a glance    |                                                                                                     |
+| -------------- | --------------------------------------------------------------------------------------------------- |
+| Sign-in        | Your own NexPrint sign-in, per user; the site renews it as you use it                               |
+| Thingport Grab | **Recommended** -- sends the renewed sign-in as you visit                                           |
+| FlareSolverr   | Not used                                                                                            |
+| Imports        | Models with print profiles, collections (private too), [synced](../guides/synced-collections.md)    |
+| Publishing     | [Your models](../features/publishing.md) as drafts, private or public, their 3MFs as print profiles |
 
 ## What comes in
 
@@ -18,6 +19,15 @@ details and collections, private ones included, need nothing; its files go only 
 - Collections, private ones too. NexPrint lists no liked models anywhere, so there are no likes to import.
 - Its 3MFs are Elegoo Slicer projects; other slicers open them as [adapted 3MFs](../features/adapted-3mf.md), and Thingport
   Grab downloads them adapted on NexPrint itself, once you allow it there.
+
+## Publishing
+
+[Publish your models](../features/publishing.md) to it with the sign-in imports use. Each 3MF goes as a print profile,
+a project for one of Elegoo's printers in ElegooSlicer's layout: a Bambu Studio, OrcaSlicer or PrusaSlicer project is
+made one for the printer you pick. A draft holds only the first print profile picked: add the rest on NexPrint as you
+finish it. It takes up to 9 pictures, a title of up to 80 characters and 20 tags. Private and
+public models alike go through its review first, which can take a while: until then even you can't see the page, and
+the run's link opens its edit page.
 
 ## Setup
 

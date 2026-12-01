@@ -1,4 +1,4 @@
-# Publish to MakerWorld, Printables and Creality Cloud
+# Publish to MakerWorld, Printables, Creality Cloud and NexPrint
 
 Share a model from your library without leaving Thingport. Pick **Publish to…** in the model's **⋮** menu, on its page
 or its card, choose the site, and a short wizard sends its details, pictures and files.
@@ -7,19 +7,21 @@ or its card, choose the site, and a short wizard sends its details, pictures and
 
 - **Your sign-in to the site.** Thingport publishes as you. In **Configuration → Providers**, a site's tile has a small
   publish badge: coloured when publishing works, grey with a slash when it needs your sign-in. Its tooltip says how.
-  - **MakerWorld** and **Creality Cloud:** connect your account, as for imports.
+  - **MakerWorld**, **Creality Cloud** and **NexPrint:** connect your account, as for imports.
   - **Printables:** public imports need no sign-in, but publishing does, as do your private collections and likes. Open printables.com signed in, with Thingport Grab,
     and Grab sends it; or right-click Printables and paste it. A publish starts only with a fresh one. It lasts about
     two hours: a publish already going that finds it run out waits, and Grab renews it in your browser while it's
     open.
-- **Pictures:** MakerWorld takes 3 to 16, Printables 1 to 100, Creality Cloud 1 to 9. Real photos of prints suit them
-  best.
+- **Pictures:** MakerWorld takes 3 to 16, Printables 1 to 100, Creality Cloud and NexPrint 1 to 9. Real photos of
+  prints suit them best.
 - **Files the site takes:**
   - **MakerWorld** takes print profiles: a Bambu Studio 3MF for each, which it slices to check.
   - **Printables** takes the model's files as they are, in their folders: model files, G-codes, supporting files.
   - **Creality Cloud** takes print profiles too: a Creality Print 3MF for one of Creality's printers for each, which it
     slices on upload. A Bambu Studio, OrcaSlicer or PrusaSlicer project goes as Creality Print's own for the printer you
     pick: Creality Cloud reads only those well.
+  - **NexPrint** takes print profiles as well: an ElegooSlicer 3MF for one of Elegoo's printers for each. A Bambu
+    Studio, OrcaSlicer or PrusaSlicer project goes as one for the Elegoo printer you pick.
 
 ## The wizard
 
@@ -27,31 +29,32 @@ It has four steps, and opens on the last one when nothing is missing.
 
 1. **Details:** the title, the description, the site's category, tags and licence, and whose the model is:
    - **Original**, your own design;
-   - **Remix** of someone else's, naming the original's link (Printables asks what you changed in a field of its own;
-     on MakerWorld, say it in the description, or its moderators remove the remix);
-   - **Reupload** on Printables and Creality Cloud: someone else's model posted as it is, crediting its page.
+   - **Remix** of someone else's, naming the original's link (Printables and NexPrint ask what you changed in a field
+     of their own; on MakerWorld, say it in the description, or its moderators remove the remix);
+   - **Reupload** on Printables, Creality Cloud and NexPrint: someone else's model posted as it is, crediting its page.
 
    Printables also asks for a **summary** (up to 120 characters, started from your description) and whether the model
    was **made with AI**.
 
 2. **Pictures:** click the ones to send, in order. The first is the cover; the star makes another one the cover.
-3. **Print profiles** (MakerWorld, Creality Cloud): tick the 3MFs to publish and give each a title. Each is checked as
+3. **Print profiles** (MakerWorld, Creality Cloud, NexPrint): tick the 3MFs to publish and give each a title. Each is checked as
    the site would check it:
    - **Fixed in the copy:** Thingport changes the copy it uploads, such as naming the nozzle, merging objects that print
      into each other, or moving the wipe tower. The file in your library stays as it is.
-   - **Fix in Bambu Studio** (MakerWorld) or **Fix in Creality Print** (Creality Cloud): something only the site's
-     slicer can change. The site will likely turn it down until it's fixed.
+   - **Fix in Bambu Studio** (MakerWorld), **Fix in Creality Print** (Creality Cloud) or **Fix in ElegooSlicer**
+     (NexPrint): something only the site's slicer can change. The site will likely turn it down until it's fixed.
    - A 3MF for another brand's printer asks which of the site's printers to publish it for: Bambu Lab's on MakerWorld,
-     Creality's on Creality Cloud.
+     Creality's on Creality Cloud, Elegoo's on NexPrint.
 
    **Files** (Printables): tick the files to send, shown in their folders. One model file or print is needed.
 
 4. **Send:** choose how it goes:
-   - **Draft:** left on the site for you to finish there (on MakerWorld, with the first print profile).
-   - **Private** (MakerWorld, Creality Cloud): published for you only. MakerWorld checks it in a few minutes; make it
-     public there.
-   - **Public:** for everyone. MakerWorld and Creality Cloud review it first, which takes longer and wants real photos
-     of each print; Printables may hold it for approval.
+   - **Draft** (MakerWorld, Printables, NexPrint): left on the site for you to finish there, with the first print
+     profile where it takes print profiles.
+   - **Private** (MakerWorld, Creality Cloud, NexPrint): published for you only. MakerWorld checks it in a few minutes,
+     NexPrint reviews it first as it does a public model; make it public there.
+   - **Public:** for everyone. MakerWorld, Creality Cloud and NexPrint review it first, which takes longer and wants
+     real photos of each print; Printables may hold it for approval.
 
 ## Several sites at once
 
@@ -72,8 +75,8 @@ Once it's published, its page shows among the model's [links to its other pages]
 
 ## Models from other sites
 
-A model you imported from another site goes as a remix of its page there, or on Printables and Creality Cloud as a
-reupload, under what that page's licence allows: a reupload keeps it, a remix keeps it or takes one Printables allows a
-remix of it. Either way it goes only under a licence the site offers: Creality Cloud's are the CC 4.0 licences, CC0 and
-its own, so a model under CC BY 3.0, say, isn't offered as a reupload there. Where nothing fits, the model can't be
-published there. A model imported from a site can't be published back to it.
+A model you imported from another site goes as a remix of its page there, or on Printables, Creality Cloud and NexPrint
+as a reupload, under what that page's licence allows: a reupload keeps it, a remix keeps it or takes one Printables
+allows a remix of it. Either way it goes only under a licence the site offers: Creality Cloud's are the CC 4.0
+licences, CC0 and its own, so a model under CC BY 3.0, say, isn't offered as a reupload there. Where nothing fits, the
+model can't be published there. A model imported from a site can't be published back to it.
