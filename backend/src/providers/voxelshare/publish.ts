@@ -346,17 +346,19 @@ async function tagIdsOf(call: Call, tags: string[], checkpoint: () => Promise<vo
 // Pages of the user's own models or profiles looked through for one, at most: those made since sit before it.
 const PAGE_SIZE = 20;
 const PAGES_MAX = 25;
+/** A search that went through its pages without reaching the list's end: it can't say the thing isn't there. */
+const UNSURE = Symbol("unsure");
 
 /** The first of the user's own models or profiles in `status` ("draft", "auditing", "published", "failed") that
- *  `matches`, as its profile page lists them, a page at a time until it's found or the list ends; a run stopped
- *  meanwhile asks for no more. */
+ *  `matches`, as its profile page lists them, a page at a time until it's found or the list ends (null): UNSURE past
+ *  its pages. A run stopped meanwhile asks for no more. */
 async function ownListed(
   call: Call,
   kind: "model_list" | "print_configs",
   status: string,
   matches: (item: Record<string, unknown>) => boolean,
   checkpoint: () => Promise<void>,
-): Promise<Record<string, unknown> | null> {
+): Promise<Record<string, unknown> | null | typeof UNSURE> {
   for (let pageNumber = 1; pageNumber <= PAGES_MAX; pageNumber++) {
     await checkpoint();
     const items = itemsOf(
@@ -366,7 +368,17 @@ async function ownListed(
     if (found) return found;
     if (items.length < PAGE_SIZE) return null;
   }
-  return null;
+  return UNSURE;
+}
+
+/** What a search found, or null where it reached the list's end without it. One that couldn't tell ends the run,
+ *  rather than have it make or add again what may be there already. */
+function seen(result: Record<string, unknown> | null | typeof UNSURE, what: string): Record<string, unknown> | null {
+  if (result !== UNSURE) return result;
+  throw new PublishFailure(
+    "site-refused",
+    `Thingport couldn't look through all your ${what} on VoxelShare: see them there`,
+  );
 }
 
 /** Whether a picture's address is the file of its storage named `key`. */
@@ -384,9 +396,9 @@ async function reviewed(
   checkpoint: () => Promise<void>,
 ): Promise<boolean> {
   if ((await shown()) === STATUS_SHOWN) return true;
-  // Turned down, it's among those its profile page lists as failed, with why.
+  // Turned down, it's among those its profile page lists as failed, with why: one it can't find there is still in review.
   const failed = await ownListed(call, kind, "failed", matches, checkpoint);
-  if (failed) throw new PublishFailure("rejected", text(failed.rejectReason).trim() || null);
+  if (failed && failed !== UNSURE) throw new PublishFailure("rejected", text(failed.rejectReason).trim() || null);
   return false;
 }
 
@@ -495,11 +507,17 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     // this run's upload alone) is the one it made, taken rather than made again.
     if (state.creating) {
       const cover = state.cover.key;
-      const made = await ownListed(call, "model_list", "draft", (item) => isFile(item.mainImage, cover), stillGoing);
+      const made = seen(
+        await ownListed(call, "model_list", "draft", (item) => isFile(item.mainImage, cover), stillGoing),
+        "drafts",
+      );
       const id = siteId(made?.modelId);
       if (id) {
         state.modelId = id;
-        const first = await ownListed(call, "print_configs", "draft", (item) => isId(item.modelId, id), stillGoing);
+        const first = seen(
+          await ownListed(call, "print_configs", "draft", (item) => isId(item.modelId, id), stillGoing),
+          "draft print profiles",
+        );
         state.firstProfileId = siteId(first?.id) || undefined;
         await run.drafted(editUrl(id));
         await run.save({ state });
@@ -578,7 +596,10 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   if (!state.submitted) {
     // Its first profile's id, where the answer that made the draft didn't give it.
     if (!state.firstProfileId) {
-      const found = await ownListed(call, "print_configs", "draft", (item) => isId(item.modelId, modelId), stillGoing);
+      const found = seen(
+        await ownListed(call, "print_configs", "draft", (item) => isId(item.modelId, modelId), stillGoing),
+        "draft print profiles",
+      );
       state.firstProfileId = siteId(found?.id) || undefined;
     }
     if (!state.firstProfileId) throw new PublishFailure("site-refused", "VoxelShare lost the draft's print profile");
@@ -605,13 +626,16 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     // One asked for before, with no answer: the profile on the model with its 3MF is the one it added, taken rather
     // than added again.
     if (state.adding[profile.plateId]) {
+      let unsure = false;
       for (const status of ["auditing", "published", "failed"]) {
         const found = await ownListed(call, "print_configs", status, onModel, stillGoing);
-        if (siteId(found?.id)) {
+        if (found === UNSURE) unsure = true;
+        else if (siteId(found?.id)) {
           state.added[profile.plateId] = { id: siteId(found!.id) };
           break;
         }
       }
+      if (!state.added[profile.plateId]) seen(unsure ? UNSURE : null, "print profiles");
     }
     if (!state.added[profile.plateId]) {
       state.adding[profile.plateId] = true;

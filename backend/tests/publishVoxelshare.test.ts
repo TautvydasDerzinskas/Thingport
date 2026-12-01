@@ -664,6 +664,49 @@ describe("publishing a model to VoxelShare", () => {
     expect(sentTo("v3/model/self/creator/model_list").map((c) => c.body.pageNumber)).toEqual(["1", "2"]);
   });
 
+  it("never makes the draft, or adds the profile, again when its search can't reach the end of the user's lists", async () => {
+    const own = await model();
+    lose = "create";
+    const id = (await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id;
+    await finish(id);
+    // More drafts the user changed since than its pages go through: it can't tell whether its own is among the rest.
+    for (let i = 0; i < 500; i++) {
+      models.unshift({
+        modelId: String(68000000000000000n + BigInt(i)),
+        mainImage: { url: `https://webimage.voxelshare.com/voxelshare/model/images/20261201/newer-${i}.jpg` },
+        userOpStatus: 3,
+        status: 0,
+      });
+    }
+    expect(await finish(id)).toMatchObject({
+      status: "failed",
+      error: { code: "site-refused", message: expect.stringContaining("look through all your drafts") },
+    });
+    expect(created()).toHaveLength(1);
+
+    const other = await model();
+    models = [];
+    profiles = [];
+    calls.length = 0;
+    lose = "profile";
+    const again = (await start(other.id, await answers(other.id, { visibility: "private" }))).body.id;
+    await finish(again);
+    for (let i = 0; i < 500; i++) {
+      profiles.unshift({
+        id: String(68100000000000000n + BigInt(i)),
+        modelId: "68000000000000999",
+        md5: "0".repeat(32),
+        userOpStatus: 1,
+        status: 0,
+      });
+    }
+    expect(await finish(again)).toMatchObject({
+      status: "failed",
+      error: { code: "site-refused", message: expect.stringContaining("look through all your print profiles") },
+    });
+    expect(added()).toHaveLength(1);
+  });
+
   it("never takes a draft made elsewhere meanwhile for one whose request was lost unsent", async () => {
     const own = await model();
     lose = "create-unsent";
