@@ -24,7 +24,8 @@ details and collections, private ones included, need nothing; its files go only 
 
 [Publish your models](../features/publishing.md) to it with the sign-in imports use. Each 3MF goes as a print profile,
 a project for one of Elegoo's printers in ElegooSlicer's layout: a Bambu Studio, OrcaSlicer or PrusaSlicer project is
-made one for the printer you pick. It takes up to 9 pictures, a title of up to 80 characters and 20 tags. Private and
+made one for the printer you pick. A draft holds only the first print profile picked: add the rest on NexPrint as you
+finish it. It takes up to 9 pictures, a title of up to 80 characters and 20 tags. Private and
 public models alike go through its review first, which can take a while: until then even you can't see the page, and
 the run's link opens its edit page.
 
