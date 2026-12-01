@@ -8,6 +8,7 @@ import { prisma } from "../db";
 import { createLogger } from "../logger";
 import { isProviderId, MANIFESTS } from "../providers/index.generated";
 import { HttpError } from "../utils/fileUtils";
+import { outsideLanes, type Lane } from "../modelFiles/lane";
 import { isProviderEnabled } from "./providerSettingsService";
 import {
   LICENSE_ACTIONS,
@@ -233,6 +234,11 @@ const retryAfter = new Set<string>();
 
 /** Reads the model's licence in the background, once however often it's asked while it waits or runs. */
 export function startLicenseFill(printId: string): void {
+  // The fill reads a site: queued with no turn's context, whoever asks (Lane 3).
+  outsideLanes(() => queueLicenseFill(printId));
+}
+
+function queueLicenseFill(printId: string): void {
   if (waiting.has(printId) || running.has(printId)) return;
   waiting.add(printId);
   queue = queue
@@ -277,10 +283,13 @@ export function licenseFillRunning(printId: string): boolean {
 export function scheduleLicenseFill(printId: string): void {
   if (PROFILE_FILL_AFTER_IMPORT_MS < 0) return;
   clearTimeout(settling.get(printId));
-  const timer = setTimeout(() => {
-    settling.delete(printId);
-    startLicenseFill(printId);
-  }, PROFILE_FILL_AFTER_IMPORT_MS);
+  // Timed with no turn's context, whoever asks (Lane 3).
+  const timer = outsideLanes(() =>
+    setTimeout(() => {
+      settling.delete(printId);
+      startLicenseFill(printId);
+    }, PROFILE_FILL_AFTER_IMPORT_MS),
+  );
   timer.unref?.();
   settling.set(printId, timer);
 }
@@ -361,6 +370,14 @@ export async function setOwnerLicense(
 export async function afterLicenseChange(printId: string): Promise<void> {
   const { syncLicenseFile } = await import("./licenseFile");
   await syncLicenseFile(printId).catch((err) => log.warn("couldn't write LICENSE.txt", { print: printId, err }));
+}
+
+/** afterLicenseChange, in a turn of the model's lane. */
+export async function afterLicenseChangeIn(lane: Lane, printId: string): Promise<void> {
+  const { syncLicenseFileIn } = await import("./licenseFile");
+  await syncLicenseFileIn(lane, printId).catch((err) =>
+    log.warn("couldn't write LICENSE.txt", { print: printId, err }),
+  );
 }
 
 /** The provider's name for a sentence. */

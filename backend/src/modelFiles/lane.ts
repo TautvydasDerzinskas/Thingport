@@ -1,0 +1,187 @@
+// One writer per model: every change to a model's rows or files runs in a turn of that model's lane, first in, first
+// out, in this one backend process. Nothing else changes the model during a turn, so a writer reads, decides and writes
+// without checking again. The rules (Lane 1 to 7) are in docs/STORAGE_DEVELOPMENT.md.
+
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { Prisma } from "@prisma/client";
+import { prisma } from "../db";
+import { lockQueued } from "./storageFs";
+
+/** An open turn: the models it holds, and what a writer in it may do. */
+export interface Lane {
+  /** Sorted, each once. */
+  readonly printIds: readonly string[];
+  /** What the turn does ("add-plates", "rename"), for logs and the watchdog. */
+  readonly label: string;
+  /** False once the turn has ended: a writer handed a lane that outlived its turn throws. */
+  readonly open: boolean;
+  /** A database transaction of this turn. */
+  tx<T>(write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T>;
+  /** Runs `task` once the turn has ended, outside every lane, whether the turn succeeded or not: for work the turn
+   *  starts without waiting for it (renders, AI queues), which mustn't hold the model or inherit the turn. */
+  afterCommit(label: string, task: () => Promise<unknown> | void): void;
+}
+
+/** A lane call inside an open turn (Lane 2), or inside the storage lock (Lane 7). */
+export class LaneNestingError extends Error {}
+
+type Context = { turn?: Turn; storageLock?: true };
+const context = new AsyncLocalStorage<Context>();
+
+const TURN_WATCHDOG_MS = 10_000;
+
+class Turn implements Lane {
+  open = true;
+  readonly after: { label: string; task: () => Promise<unknown> | void }[] = [];
+
+  constructor(
+    readonly printIds: readonly string[],
+    readonly label: string,
+  ) {}
+
+  async tx<T>(write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    this.check();
+    return prisma.$transaction(write);
+  }
+
+  afterCommit(label: string, task: () => Promise<unknown> | void): void {
+    this.check();
+    this.after.push({ label, task });
+  }
+
+  check(): void {
+    if (!this.open) throw new Error(`The ${this.label} turn of ${this.printIds.join(", ")} has ended`);
+  }
+}
+
+// Each model's queue: the promise the next turn waits for.
+const tails = new Map<string, Promise<void>>();
+let openTurns = 0;
+
+/** Queues for `id` and resolves once every turn queued before has ended, with the call that ends this one. */
+async function take(id: string): Promise<() => void> {
+  const before = tails.get(id) ?? Promise.resolve();
+  let release!: () => void;
+  const ours = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = before.then(() => ours);
+  tails.set(id, tail);
+  lockQueued("lane", id);
+  await before;
+  return () => {
+    release();
+    if (tails.get(id) === tail) tails.delete(id);
+  };
+}
+
+function refuseNesting(what: string): void {
+  const here = context.getStore();
+  if (here?.storageLock)
+    throw new LaneNestingError(`${what}: a lane is taken before the storage lock, never inside it`);
+  const turn = here?.turn;
+  if (turn?.open) {
+    throw new LaneNestingError(
+      `${what} inside the ${turn.label} turn of ${turn.printIds.join(", ")}: hand that turn's lane to the writer instead`,
+    );
+  }
+}
+
+/** Runs `fn` in one turn holding every model in `printIds`, taken in sorted order so two turns never wait on each other
+ *  (Lane 1). Throws LaneNestingError inside another turn or the storage lock. A throw ends the turn (Lane 6). */
+export async function withModels<T>(
+  printIds: readonly string[],
+  label: string,
+  fn: (lane: Lane) => Promise<T>,
+): Promise<T> {
+  refuseNesting(`${label} on ${printIds.join(", ")}`);
+  const ids = [...new Set(printIds)].toSorted();
+  if (!ids.length) throw new Error(`The ${label} turn names no model`);
+  const releases: (() => void)[] = [];
+  const turn = new Turn(ids, label);
+  try {
+    for (const id of ids) releases.push(await take(id));
+    openTurns += 1;
+    const watchdog = setTimeout(
+      () => console.warn(`The ${label} turn of ${ids.join(", ")} has held its models for over 10 s`),
+      TURN_WATCHDOG_MS,
+    );
+    watchdog.unref();
+    try {
+      return await context.run({ turn }, () => fn(turn));
+    } finally {
+      clearTimeout(watchdog);
+      openTurns -= 1;
+    }
+  } finally {
+    turn.open = false;
+    for (const release of releases.toReversed()) release();
+    for (const { label: what, task } of turn.after) startDetached(`${label}: ${what}`, task);
+  }
+}
+
+/** Runs `fn` in one turn of the model's lane. See withModels. */
+export function withModel<T>(printId: string, label: string, fn: (lane: Lane) => Promise<T>): Promise<T> {
+  return withModels([printId], label, fn);
+}
+
+/** Every core writer calls it first: `lane` must be an open turn holding `printId`. */
+export function assertLane(lane: Lane, printId: string): void {
+  if (!lane.open) throw new Error(`The ${lane.label} turn has ended; ${printId} can't be changed in it`);
+  if (!lane.printIds.includes(printId)) {
+    throw new Error(`The ${lane.label} turn holds ${lane.printIds.join(", ")}, not ${printId}`);
+  }
+}
+
+/** For work that must never hold a model's turn: downloads, outgoing requests, worker starts (Lane 4). Throws under
+ *  tests and logs elsewhere: it guards how long a turn takes, not what it saves. */
+export function assertNoLane(what: string): void {
+  const turn = context.getStore()?.turn;
+  if (!turn?.open) return;
+  const message = `${what} inside the ${turn.label} turn of ${turn.printIds.join(", ")}: start it before or after`;
+  if (process.env.VITEST) throw new Error(message);
+  console.warn(message);
+}
+
+// Under tests, every detached task still running, so a test can wait for them (settleDetached).
+const running = new Set<Promise<unknown>>();
+
+/** Starts `task` outside every lane and turn (Lane 3): for loops, queues and timers that a turn reaches, which would
+ *  otherwise carry that turn's context into work that runs long after it. Its failure is logged. */
+export function startDetached(label: string, task: () => Promise<unknown> | void): void {
+  context.exit(() => {
+    const run = Promise.resolve()
+      .then(task)
+      .catch((err) => console.error(`${label} failed:`, err));
+    if (process.env.VITEST) {
+      running.add(run);
+      void run.finally(() => running.delete(run));
+    }
+  });
+}
+
+/** Under tests: resolves once every detached task started so far, and any they start, has ended. */
+export async function settleDetached(): Promise<void> {
+  while (running.size) await Promise.all(running);
+}
+
+/** How many turns are open now: a database switch waits for none. */
+export function openTurnCount(): number {
+  return openTurns;
+}
+
+/** Runs `fn` marked as holding the storage lock, so a lane call inside it throws (Lane 7). For utils/storageLock.ts. */
+export function markedStorageLock<T>(fn: () => Promise<T>): Promise<T> {
+  return context.run({ ...context.getStore(), storageLock: true }, fn);
+}
+
+/** Whether the code calling runs in an open turn. */
+export function inTurn(): boolean {
+  return context.getStore()?.turn?.open === true;
+}
+
+/** Runs `fn` now, outside every lane and turn, for a scheduler that must set its state at once: what it queues or
+ *  times from here (a fill, a queue's drain) starts with no turn's context (Lane 3). */
+export function outsideLanes<T>(fn: () => T): T {
+  return context.exit(fn);
+}
