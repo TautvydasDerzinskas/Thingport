@@ -119,7 +119,8 @@ export default function PublishDialog({
         if (!live) return;
         seenJobs.current = new Set(jobs.map((j) => j.id));
         const going = jobs.find((j) => j.provider === provider && isOpenJob(j));
-        if (going) setJob(going);
+        // A read sent before a Stop can answer after it: the run it shows as going doesn't undo the end shown since.
+        if (going) setJob((shown) => (shown?.id === going.id && !isOpenJob(shown) ? shown : going));
         else if (keptAtOpen.current) {
           // The run handed over ended before this looked: its links, as its last look would have given them. A look
           // that fails fails the read, which is tried again: it isn't let go until they're in.

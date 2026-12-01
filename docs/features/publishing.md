@@ -76,6 +76,7 @@ Once it's published, its page shows among the model's [links to its other pages]
 ## Models from other sites
 
 A model you imported from another site goes as a remix of its page there, or on Printables, Creality Cloud and NexPrint
-as a reupload, under what
-that page's licence allows: a reupload keeps it, a remix keeps it or takes one Printables allows a remix of it. Where
-the licence allows neither, the model can't be published. A model imported from a site can't be published back to it.
+as a reupload, under what that page's licence allows: a reupload keeps it, a remix keeps it or takes one Printables
+allows a remix of it. Either way it goes only under a licence the site offers: Creality Cloud's are the CC 4.0
+licences, CC0 and its own, so a model under CC BY 3.0, say, isn't offered as a reupload there. Where nothing fits, the
+model can't be published there. A model imported from a site can't be published back to it.
