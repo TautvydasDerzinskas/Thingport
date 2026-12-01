@@ -65,8 +65,14 @@ function write(file: string, contents: string | Uint8Array): string {
   return file;
 }
 
+// A run is instance-wide: it measures and compresses every 3D preview the whole suite has made by then, which takes
+// CI over 25 s. Waited for up to 110 s, inside the 120 s the tests running it are given.
+const CLEANUP_WAIT_MS = 110_000;
+vi.setConfig({ testTimeout: 120_000 });
+
 async function waitForCleanup(): Promise<void> {
-  for (let i = 0; i < 300 && currentStorageCleanup()?.running; i++) await new Promise((r) => setTimeout(r, 100));
+  const until = Date.now() + CLEANUP_WAIT_MS;
+  while (currentStorageCleanup()?.running && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
   expect(currentStorageCleanup()?.running).toBe(false);
 }
 
@@ -261,7 +267,7 @@ describe("Free up space", () => {
     await request(app).delete(`/api/print/${printId}`).set(auth());
     expect(fs.existsSync(files.current)).toBe(false);
     expect(fs.existsSync(folder())).toBe(false);
-  }, 60_000);
+  }, 120_000);
 
   it("asks how many photos to keep, runs one at a time, and is for admins", async () => {
     const missing = await request(app)
