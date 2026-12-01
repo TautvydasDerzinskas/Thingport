@@ -1,0 +1,352 @@
+// Files first, rows last, one row decides (docs/STORAGE_DEVELOPMENT.md, Journal 1 to 9). Each operation that places or
+// removes a model's files has one ModelOperation row. Before storage changes, the row lists every place the operation
+// may put a file and every file it will remove. Then the files are placed, and one transaction writes the operation's
+// rows and flips its status: that status, not a guess, says what a crash or a lost answer left behind.
+
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import type { Prisma } from "@prisma/client";
+import { prisma } from "../db";
+import { createLogger } from "../logger";
+import { HttpError } from "../utils/fileUtils";
+import { claim } from "./claim";
+import { assertLane, type Lane } from "./lane";
+import { BOOT_ID } from "./staging";
+import {
+  copyExclusive,
+  entryState,
+  fileState,
+  makeFolder,
+  removeFile,
+  renameEntry,
+  syncEntry,
+  type FileState,
+} from "./storageFs";
+
+const log = createLogger("journal");
+
+/** A file as it was staged or found: a rename keeps both, a remount changes neither (Journal 8). */
+export type Identity = { size: number; mtimeNs: string };
+
+/** What an operation may do to storage, written before it does it (Journal 2). */
+export type Entry =
+  /** A file placed at one of `candidates`, which is undone only where the file there is still `staged`. */
+  | { t: "place"; candidates: string[]; staged: Identity }
+  /** A file removed once the operation commits, only while it's still `identity` (Journal 5). */
+  | { t: "remove"; path: string; identity: Identity | null };
+
+export type Op = { readonly id: string; readonly printId: string };
+
+export type Outcome = "committed" | "aborted" | "unknown";
+
+/** A repeated request whose first is still under way in this process (Journal 6). */
+export class OperationBusyError extends HttpError {
+  constructor() {
+    super(409, "The same change is still being made; try again in a moment", "operation_in_progress");
+  }
+}
+
+/** An earlier change to the model whose outcome couldn't be read yet (Journal 4, Lane 8). */
+export class OperationUnsettledError extends HttpError {
+  constructor() {
+    super(503, "An earlier change to this model is still settling; try again in a moment", "still_settling");
+  }
+}
+
+// This process's operations under way, their entries, the ones of each model whose outcome couldn't be read, and how
+// many files were left alone because they weren't the ones journalled.
+const live = new Map<string, Entry[]>();
+const unknown = new Map<string, Set<string>>();
+let mismatched = 0;
+
+function identityOf(state: FileState): Identity | null {
+  return state.state === "file" ? { size: state.size, mtimeNs: state.mtimeNs } : null;
+}
+
+function isIdentity(state: FileState, identity: Identity | null): boolean {
+  return !!identity && state.state === "file" && state.size === identity.size && state.mtimeNs === identity.mtimeNs;
+}
+
+/** Starts an operation on the model in the caller's turn. A `clientKey` already used answers with what the first one
+ *  did (`replay`), or 409 while that one is still under way here; one that was aborted runs again. An earlier
+ *  operation of the model whose outcome went unread is settled first, and a 503 answers while it can't be (Lane 8). */
+export async function beginOp(
+  lane: Lane,
+  kind: string,
+  o: { printId: string; userId?: string | null; clientKey?: string },
+): Promise<{ op: Op } | { replay: Prisma.JsonValue | null }> {
+  assertLane(lane, o.printId);
+  await settleUnknown(o.printId);
+  if (o.clientKey) {
+    const prior = await prisma.modelOperation.findUnique({ where: { clientKey: o.clientKey } });
+    if (prior?.status === "RUNNING") {
+      if (live.has(prior.id)) throw new OperationBusyError();
+      const outcome = await settle(prior.id);
+      if (outcome === "unknown") throw new OperationUnsettledError();
+    }
+    const now = prior && (await prisma.modelOperation.findUnique({ where: { id: prior.id } }));
+    if (now?.status === "COMMITTED") return { replay: now.result };
+    if (now) await prisma.modelOperation.deleteMany({ where: { id: now.id, status: "ABORTED" } });
+  }
+  const id = randomUUID();
+  await prisma.modelOperation.create({
+    data: { id, printId: o.printId, userId: o.userId ?? null, kind, bootId: BOOT_ID, clientKey: o.clientKey ?? null },
+  });
+  live.set(id, []);
+  return { op: { id, printId: o.printId } };
+}
+
+/** Writes entries to the operation's row before storage changes (Journal 2). */
+export async function intend(op: Op, entries: Entry[]): Promise<void> {
+  const all = [...(live.get(op.id) ?? []), ...entries];
+  await prisma.modelOperation.update({
+    where: { id: op.id },
+    data: { entries: all as unknown as Prisma.InputJsonValue },
+  });
+  live.set(op.id, all);
+}
+
+/** Places the staged file at the first of `candidates` that's free, by a rename under the claim, journalled first; the
+ *  folder is synced after, so the placement survives a power cut (Journal 7). Across disks (EXDEV) it's copied to a
+ *  journalled name in the destination folder, synced, then renamed. A folder a prune removes meanwhile is made again,
+ *  up to three times (Staging 5). Throws 409 when every candidate is taken. */
+export async function place(op: Op, staged: string, candidates: readonly string[]): Promise<string> {
+  const identity = identityOf(await fileState(staged, "journal.place"));
+  if (!identity) throw new Error(`Nothing is staged at ${staged}`);
+  await syncEntry(staged);
+  await intend(op, [{ t: "place", candidates: [...candidates], staged: identity }]);
+  for (const to of candidates) {
+    for (let tries = 0; tries < 3; tries++) {
+      await makeFolder(path.dirname(to));
+      const outcome = await claim(async () => {
+        if ((await entryState(to, "journal.place")).state !== "missing") return "taken";
+        try {
+          await renameEntry(staged, to, "journal.place");
+          return "placed";
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException)?.code;
+          if (code === "EXDEV") return "other disk";
+          if (code === "ENOENT" && (await fileState(staged, "journal.place")).state === "file") return "folder gone";
+          throw err;
+        }
+      }, op.printId);
+      if (outcome === "taken") break;
+      if (outcome === "folder gone") continue;
+      if (outcome === "other disk") await placeAcross(op, staged, to);
+      await syncEntry(path.dirname(to));
+      return to;
+    }
+  }
+  throw new HttpError(409, "Another file was just saved at the same path; try again");
+}
+
+/** A copy at a journalled name beside `to`, synced, then renamed: no partial file sits at a final path. */
+async function placeAcross(op: Op, staged: string, to: string): Promise<void> {
+  log.info("placing a file across disks, by a copy", { op: op.id, to });
+  const temp = path.join(path.dirname(to), `.${path.basename(to)}.${op.id}.part`);
+  await copyExclusive(staged, temp);
+  await syncEntry(temp);
+  const copied = identityOf(await fileState(temp, "journal.place"));
+  if (!copied) throw new Error(`The copy at ${temp} is gone`);
+  await intend(op, [{ t: "place", candidates: [temp, to], staged: copied }]);
+  await claim(async () => {
+    if ((await entryState(to, "journal.place")).state !== "missing") {
+      throw new HttpError(409, "Another file was just saved at the same path; try again");
+    }
+    await renameEntry(temp, to, "journal.place");
+  }, op.printId);
+}
+
+/** The files the operation removes once it commits, as they are now. */
+export async function removalOf(abs: string): Promise<Entry> {
+  return { t: "remove", path: abs, identity: identityOf(await fileState(abs, "journal.remove")) };
+}
+
+/** Writes the operation's rows and flips its status in one transaction (Journal 3), then removes what it journalled
+ *  removing (Journal 5). A failure whose outcome went unread is settled, never guessed (Journal 4): committed after all,
+ *  the value is read back through `reread`; aborted, what it placed is taken back and the error thrown; unknown, a 503,
+ *  and the model's next turn settles it first (Lane 8). */
+export async function commit<T>(
+  op: Op,
+  write: (tx: Prisma.TransactionClient) => Promise<T>,
+  o: { result?: (value: T) => Prisma.InputJsonValue; reread: (result: Prisma.JsonValue | null) => Promise<T> },
+): Promise<T> {
+  let value: T;
+  try {
+    value = await prisma.$transaction(
+      async (tx) => {
+        const flipped = await tx.$executeRaw`
+          UPDATE "ModelOperation" SET "status" = 'COMMITTED', "settledAt" = now()
+          WHERE "id" = ${op.id} AND "status" = 'RUNNING'`;
+        if (flipped !== 1) throw new Error(`Operation ${op.id} was settled before it could commit`);
+        const written = await write(tx);
+        if (o.result) await tx.modelOperation.update({ where: { id: op.id }, data: { result: o.result(written) } });
+        return written;
+      },
+      { timeout: 30_000 },
+    );
+  } catch (err) {
+    const outcome = await settle(op.id);
+    if (outcome === "unknown") {
+      rememberUnknown(op);
+      throw new OperationUnsettledError();
+    }
+    if (outcome === "aborted") throw err;
+    const row = await prisma.modelOperation.findUnique({ where: { id: op.id } });
+    value = await o.reread(row?.result ?? null);
+  } finally {
+    live.delete(op.id);
+  }
+  await finishCommitted(op.id).catch((err: unknown) =>
+    log.warn("couldn't finish a committed operation's removals; the next start does", { op: op.id, err }),
+  );
+  return value;
+}
+
+/** Ends an operation that won't commit: what it placed is taken back. Never throws; an outcome it can't read is left
+ *  for the model's next turn (Lane 8). */
+export async function abort(op: Op): Promise<void> {
+  try {
+    if ((await settle(op.id)) === "unknown") rememberUnknown(op);
+  } catch (err) {
+    rememberUnknown(op);
+    log.warn("couldn't abort an operation", { op: op.id, err });
+  } finally {
+    live.delete(op.id);
+  }
+}
+
+/** Journal 4: flips a RUNNING operation to ABORTED, waiting up to 5 s for a commit in flight. One row changed: what it
+ *  placed is undone. None: its status says what to finish. A timeout: unknown. */
+export async function settle(opId: string): Promise<Outcome> {
+  let flipped: number;
+  try {
+    flipped = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
+      return tx.$executeRaw`
+        UPDATE "ModelOperation" SET "status" = 'ABORTED', "settledAt" = now()
+        WHERE "id" = ${opId} AND "status" = 'RUNNING'`;
+    });
+  } catch (err) {
+    log.warn("couldn't read an operation's outcome", { op: opId, err });
+    return "unknown";
+  }
+  const row = await prisma.modelOperation.findUnique({ where: { id: opId } }).catch(() => undefined);
+  if (!row) return "unknown";
+  // The outcome is known either way: a file that won't go yet stays journalled, and the next start takes it.
+  if (flipped === 1 || row.status === "ABORTED") {
+    await undo(opId, row.entries, row.clientKey).catch((err: unknown) =>
+      log.warn("couldn't take back what an aborted operation placed; the next start does", { op: opId, err }),
+    );
+    return "aborted";
+  }
+  await finishCommitted(opId).catch((err: unknown) =>
+    log.warn("couldn't finish a committed operation's removals; the next start does", { op: opId, err }),
+  );
+  return "committed";
+}
+
+/** Takes back what an aborted operation placed, where the file is still the one it staged. */
+async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string | null): Promise<void> {
+  for (const entry of entriesOf(entries)) {
+    if (entry.t !== "place") continue;
+    for (const candidate of entry.candidates) {
+      const there = await fileState(candidate, "journal.undo");
+      if (isIdentity(there, entry.staged)) await removeFile(candidate, "journal.undo");
+    }
+  }
+  // A keyed one stays, so a retry of its key runs again rather than replay an abort (Journal 6).
+  if (!clientKey) await prisma.modelOperation.deleteMany({ where: { id: opId } });
+}
+
+/** Removes the files a committed operation journalled removing, each only while it's still the file journalled; one
+ *  that isn't is left, and counted for System health. Then an unkeyed operation's row goes (Journal 9). */
+async function finishCommitted(opId: string): Promise<void> {
+  const row = await prisma.modelOperation.findUnique({ where: { id: opId } });
+  if (!row || row.status !== "COMMITTED") return;
+  for (const entry of entriesOf(row.entries)) {
+    if (entry.t !== "remove") continue;
+    const there = await fileState(entry.path, "journal.remove");
+    if (there.state === "missing") continue;
+    if (isIdentity(there, entry.identity)) await removeFile(entry.path, "journal.remove");
+    else {
+      mismatched += 1;
+      log.warn("left a file the operation was to remove: it isn't the one it journalled", {
+        op: opId,
+        file: entry.path,
+      });
+    }
+  }
+  if (!row.clientKey) await prisma.modelOperation.deleteMany({ where: { id: opId } });
+}
+
+function entriesOf(value: Prisma.JsonValue): Entry[] {
+  return Array.isArray(value) ? (value as unknown as Entry[]) : [];
+}
+
+function rememberUnknown(op: Op): void {
+  const ids = unknown.get(op.printId) ?? new Set<string>();
+  ids.add(op.id);
+  unknown.set(op.printId, ids);
+}
+
+/** Lane 8: the model's operations whose outcome went unread are settled before its next one starts. */
+async function settleUnknown(printId: string): Promise<void> {
+  const ids = unknown.get(printId);
+  if (!ids) return;
+  for (const id of ids) {
+    if ((await settle(id)) === "unknown") throw new OperationUnsettledError();
+    ids.delete(id);
+  }
+  unknown.delete(printId);
+}
+
+export type ReconcileReport = { committed: number; aborted: number; unknown: number; pendingRows: number };
+
+const KEPT_FOR_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** At start-up, before the server listens: other boots' RUNNING operations are settled (Journal 4), committed ones'
+ *  removals finished, develop's leftover "pending" rows deleted, and keyed operations settled over 7 days ago removed.
+ *  Each stands alone: one that fails waits for the next start and shows in System health. Tests pass their own boots. */
+export async function reconcileAtBoot(
+  o: { bootIds?: string[]; dropPending?: (printId: string) => Promise<number> } = {},
+): Promise<ReconcileReport> {
+  const report: ReconcileReport = { committed: 0, aborted: 0, unknown: 0, pendingRows: 0 };
+  const running = await prisma.modelOperation.findMany({
+    where: { status: "RUNNING", bootId: o.bootIds ? { in: o.bootIds } : { not: BOOT_ID } },
+    select: { id: true },
+  });
+  for (const { id } of running) report[await settle(id).catch((): Outcome => "unknown")] += 1;
+  const settled = await prisma.modelOperation.findMany({
+    where: {
+      status: { in: ["COMMITTED", "ABORTED"] },
+      clientKey: null,
+      ...(o.bootIds ? { bootId: { in: o.bootIds } } : {}),
+    },
+    select: { id: true },
+  });
+  for (const { id } of settled) await settle(id).catch(() => undefined);
+  if (o.dropPending) {
+    const pending = await prisma.printFile.findMany({
+      where: { storagePath: "pending" },
+      distinct: ["printId"],
+      select: { printId: true },
+    });
+    for (const { printId } of pending) report.pendingRows += await o.dropPending(printId).catch(() => 0);
+  }
+  await prisma.modelOperation.deleteMany({
+    where: { clientKey: { not: null }, settledAt: { lt: new Date(Date.now() - KEPT_FOR_MS) } },
+  });
+  return report;
+}
+
+/** For System health: operations of earlier boots still RUNNING, and this boot's whose outcome couldn't be read. */
+export async function unsettledOperations(): Promise<number> {
+  const earlier = await prisma.modelOperation.count({ where: { status: "RUNNING", bootId: { not: BOOT_ID } } });
+  return earlier + [...unknown.values()].reduce((sum, ids) => sum + ids.size, 0);
+}
+
+/** For System health: files left alone since this start because they weren't the ones an operation journalled. */
+export function mismatchedFiles(): number {
+  return mismatched;
+}

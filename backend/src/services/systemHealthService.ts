@@ -26,6 +26,7 @@ import {
 import { isProviderId, PROVIDER_IDS, type ProviderId } from "../providers/index.generated";
 import { PROVIDERS } from "../providers/registry";
 import { isProviderEnabled } from "./providerSettingsService";
+import { mismatchedFiles, unsettledOperations } from "../modelFiles/journal";
 
 // Administration's System Health: each component Thingport relies on, tested only when an admin asks. Results are
 // kept, with when each was taken, so the page shows the last ones without testing anything on its own.
@@ -126,9 +127,13 @@ async function checkStorage(): Promise<Found> {
     const free = stats.bavail * stats.bsize;
     const total = stats.blocks * stats.bsize;
     const facts = { path: STORAGE, free_bytes: free, total_bytes: total };
-    return free < LOW_DISK_BYTES || free < total * 0.05
-      ? found("warning", "low_space", facts)
-      : found("ok", "ok", facts);
+    if (free < LOW_DISK_BYTES || free < total * 0.05) return found("warning", "low_space", facts);
+    // What the journal couldn't settle, or left alone (docs/STORAGE_DEVELOPMENT.md, Journal 4 and 8).
+    const unsettled = await unsettledOperations().catch(() => 0);
+    if (unsettled) return found("warning", "unsettled_operations", { ...facts, count: unsettled });
+    const mismatched = mismatchedFiles();
+    if (mismatched) return found("warning", "mismatched_files", { ...facts, count: mismatched });
+    return found("ok", "ok", facts);
   } catch {
     return found("ok", "ok", { path: STORAGE });
   }

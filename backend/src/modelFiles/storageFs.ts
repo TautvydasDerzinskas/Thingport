@@ -32,6 +32,9 @@ export const STORAGE_SITES = [
   "delete.look",
   "delete.unlink",
   "rename.look",
+  "journal.place",
+  "journal.undo",
+  "journal.remove",
 ] as const;
 export type StorageSite = (typeof STORAGE_SITES)[number];
 
@@ -39,16 +42,23 @@ export type StorageSite = (typeof STORAGE_SITES)[number];
 export const LOCK_SITES = ["lane", "storage"] as const;
 export type LockSite = (typeof LOCK_SITES)[number];
 
-/** The checkpoints the door reaches: before each look, before each open, once a file is open, and before each removal;
- *  and where a caller has queued for a storage lock. */
+/** The checkpoints the door reaches: before each look, before each open, once a file is open, before each removal and
+ *  each rename; and where a caller has queued for a storage lock. */
 export type DoorCheckpoint =
   | `fileState:${StorageSite}`
   | `open:${StorageSite}`
   | `opened:${StorageSite}`
   | `remove:${StorageSite}`
+  | `rename:${StorageSite}`
   | `lock:${LockSite}`;
 export const DOOR_CHECKPOINTS: ReadonlySet<string> = new Set([
-  ...STORAGE_SITES.flatMap((site) => [`fileState:${site}`, `open:${site}`, `opened:${site}`, `remove:${site}`]),
+  ...STORAGE_SITES.flatMap((site) => [
+    `fileState:${site}`,
+    `open:${site}`,
+    `opened:${site}`,
+    `remove:${site}`,
+    `rename:${site}`,
+  ]),
   ...LOCK_SITES.map((site) => `lock:${site}`),
 ]);
 
@@ -137,4 +147,63 @@ export async function removeFile(abs: string, site: StorageSite): Promise<void> 
   } catch (err) {
     if (!isMissingError(err)) throw err;
   }
+}
+
+/** What is at `abs` itself, a final link not followed: a place is free only where nothing is (ENOENT). Anything else in
+ *  the way, a folder or a link included, isn't a file and holds the place. */
+export async function entryState(abs: string, site: StorageSite): Promise<FileState> {
+  try {
+    await checkpoint(`fileState:${site}`, { path: abs });
+    return stateOf(await fs.lstat(abs, { bigint: true }));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return { state: "missing" };
+    if ((err as NodeJS.ErrnoException)?.code === "ENOTDIR") return { state: "not-a-file" };
+    throw err;
+  }
+}
+
+/** Renames `from` to `to`, after the checkpoint `rename:<site>`: a test can stop an operation just before its file
+ *  moves. */
+export async function renameEntry(from: string, to: string, site: StorageSite): Promise<void> {
+  await checkpoint(`rename:${site}`, { path: to });
+  await fs.rename(from, to);
+}
+
+/** Flushes a file, or a folder so the renames in it survive a power cut. A folder some shares can't flush (EINVAL,
+ *  EISDIR, EPERM) is let be. */
+export async function syncEntry(abs: string): Promise<void> {
+  const handle = await fs.open(abs, fsSync.constants.O_RDONLY);
+  try {
+    await handle.sync();
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code !== "EINVAL" && code !== "EISDIR" && code !== "EPERM") throw err;
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
+/** A folder and the ones above it. */
+export async function makeFolder(abs: string): Promise<void> {
+  await fs.mkdir(abs, { recursive: true });
+}
+
+/** The names in a folder; none where it isn't there. */
+export async function listFolder(abs: string): Promise<string[]> {
+  try {
+    return await fs.readdir(abs);
+  } catch (err) {
+    if (isMissingError(err)) return [];
+    throw err;
+  }
+}
+
+/** A folder and all in it, as rm -rf does: for staging, which holds no model's file. */
+export async function removeTree(abs: string): Promise<void> {
+  await fs.rm(abs, { recursive: true, force: true });
+}
+
+/** A copy of `from` at `to`, never over a file there: a placement across disks (EXDEV). */
+export async function copyExclusive(from: string, to: string): Promise<void> {
+  await fs.copyFile(from, to, fsSync.constants.COPYFILE_EXCL);
 }

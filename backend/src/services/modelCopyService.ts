@@ -1,5 +1,4 @@
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { Prisma, type Plate, type Print, type PrintFile } from "@prisma/client";
 import { prisma } from "../db";
@@ -21,6 +20,7 @@ import { managedPrintFilePath, saveFileFromTemp } from "./printFileService";
 import { plateThumbExists, plateThumbPath, plateThumbReplaceable, saveThumbFromFile } from "./printService";
 import { addPreviewImage, preferImageOverRenders, previewImagePath } from "./previewImageService";
 import { libraryCopyOf, readablePrintWhere } from "./socialService";
+import { stagingDir } from "../modelFiles/staging";
 
 // Copying another user's model, from one of their public collections, into the user's own library: its files, pictures,
 // description, tags, source and print profiles, as a model of the user's that nothing of the original's later changes,
@@ -115,7 +115,7 @@ async function stageSource(sourceId: string): Promise<Staged> {
       "copy_files_missing",
     );
   }
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "thingport-copy-"));
+  const dir = await stagingDir("copy");
   const aside = async (from: string, name: string) => {
     const temp = path.join(dir, name);
     await fs.link(from, temp).catch(() => fs.copyFile(from, temp));

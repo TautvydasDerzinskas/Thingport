@@ -1,6 +1,5 @@
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { prisma } from "../db";
@@ -15,6 +14,7 @@ import { saveFileFromTemp } from "./printFileService";
 import { addPreviewImage, preferImageOverRenders } from "./previewImageService";
 import { createNotification } from "./notificationService";
 import { gltfReferencedFiles, isGltfName, packGltfFiles } from "./gltfPacker";
+import { bootStaging, stagingPath } from "../modelFiles/staging";
 
 export const CONSUME_MODES = ["separate", "folder"] as const;
 export type ConsumeMode = (typeof CONSUME_MODES)[number];
@@ -110,8 +110,14 @@ const foldersOf = (rel: string) => rel.split("/").slice(0, -1);
 const byName = (a: Item, b: Item) =>
   path.basename(a.rel).localeCompare(path.basename(b.rel), undefined, { numeric: true, sensitivity: "base" });
 
-function tempPath() {
-  return path.join(os.tmpdir(), `thingport-consume-${crypto.randomBytes(8).toString("hex")}`);
+/** Staged on the storage disk, so placing the file is a rename (Staging 1). */
+async function tempPath(): Promise<string> {
+  return stagingPath("consume");
+}
+
+/** The same, for a step that names its files at once: this boot's staging folder is made first. */
+function tempPathIn(staging: string): () => string {
+  return () => path.join(staging, `consume-${crypto.randomBytes(8).toString("hex")}`);
 }
 
 async function moveFile(from: string, to: string) {
@@ -153,7 +159,7 @@ async function expandZip(file: FoundFile): Promise<Item[]> {
       // All or nothing: the zip is deleted afterwards, so a skipped entry would be lost.
       const buffer = await readZipEntry(file.abs, entry.rawName, IMPORT_MAX_BYTES);
       if (!buffer) throw new Error(`Couldn't extract ${entry.name} (too large or unreadable)`);
-      const tmp = tempPath();
+      const tmp = await tempPath();
       await fs.writeFile(tmp, buffer);
       items.push({ rel: path.posix.join(prefix, entry.name), path: tmp, size: buffer.length });
     }
@@ -254,7 +260,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       const candidates = [gltf, ...loose];
       const { files: left, packed } = await packGltfFiles(
         candidates.map(packable),
-        tempPath,
+        tempPathIn(await bootStaging()),
         (_, glbPath, glbName) => ({
           name: glbName,
           path: glbPath,
@@ -366,7 +372,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         }
         // saveFileFromTemp moves what it's given, so hand it a copy.
         const filename = path.basename(item.rel);
-        const copy = tempPath();
+        const copy = await tempPath();
         await fs.copyFile(item.path, copy);
         try {
           await saveFileFromTemp(userId, printId, copy, filename, guessMimeFromPath(filename));

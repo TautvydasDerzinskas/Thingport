@@ -4,9 +4,7 @@ import { identifySourceModel } from "../sources/sourceUrls";
 import { PROFILE_PROVIDERS, PROVIDERS } from "../providers/registry";
 import type { PipelineKit, ResolvedModel, SourcedImport } from "../providers/types";
 import fsSync from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import crypto from "node:crypto";
 import { PARAMETRIC_SOURCE_EXTS, IMPORT_MAX_BYTES } from "../config";
 import { HttpError, guessMimeFromPath } from "../utils/fileUtils";
 import { LEGACY } from "../files/kinds";
@@ -77,6 +75,7 @@ import {
   saveImportResponseToTemp,
 } from "../import/download";
 import { attachImportedPreviewImages, fetchImageBytes } from "../import/pictures";
+import { stagingPath } from "../modelFiles/staging";
 
 export {
   downloadImportToTemp,
@@ -592,7 +591,7 @@ async function filesFromNestedZips(
     for (const entry of nested) {
       if (budget.archives <= 0 || budget.bytes <= 0) break;
       budget.archives -= 1;
-      const tempZipPath = path.join(os.tmpdir(), `thingport-zip-${crypto.randomBytes(8).toString("hex")}.zip`);
+      const tempZipPath = await stagingPath("zip", ".zip");
       try {
         const written = await extractZipEntryToFile(zipPath, entry.name, tempZipPath, budget.bytes);
         if (written === null) continue;
@@ -709,10 +708,7 @@ async function filesFromZip(
     const entries = (await placedZipEntries(zipPath)).filter(({ parts }) => exts.has(entryExtension(parts.at(-1)!)));
     for (const { entry, parts, folder } of entries) {
       const filename = normalizeFileName(parts.at(-1)!);
-      const tempFilePath = path.join(
-        os.tmpdir(),
-        `thingport-zip-${crypto.randomBytes(8).toString("hex")}${path.extname(filename)}`,
-      );
+      const tempFilePath = await stagingPath("zip", path.extname(filename));
       // Straight to the file: a model file is as big as an import is allowed to be, and holding it is pointless.
       if ((await extractZipEntryToFile(zipPath, entry.name, tempFilePath, IMPORT_MAX_BYTES)) === null) continue;
       inputs.push({ filename, mime: guessMimeFromPath(filename), tempFilePath, folder });

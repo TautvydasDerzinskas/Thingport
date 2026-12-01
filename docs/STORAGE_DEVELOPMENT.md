@@ -114,12 +114,41 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   moves them. Pinned by `lanePictures.test.ts`.
 - **A database switch waits for no turn.** `testAndSwitchDatabase` is refused while a turn is open. Pinned by
   `tests/importGuards.test.ts`.
+- **Journal 1: files first, rows last.** A supporting file, prepared print or script saved onto a model is in place
+  before the one transaction that writes its row (`saveFileFromTemp`, through `modelFiles/journal.ts`): no row is ever
+  at the `"pending"` placeholder, and none names a file that isn't there. Plates, moves, removals and new models come
+  in PR 18 and PR 20.
+- **Journal 2 and 3: written before, decided by one row.** Each such save has one `ModelOperation` row. It lists every
+  place the file may go before storage changes, and the commit flips it from RUNNING to COMMITTED in the transaction
+  that writes the rows, or rolls back.
+- **Journal 4: a lost answer is settled, never guessed.** A commit whose answer went unread flips the row to ABORTED
+  under a 5 s lock timeout: one row changed, the placement is taken back; none, the status says what to finish;
+  a timeout is unknown, answered 503, and the model's next turn settles it first (Lane 8).
+- **Journal 5 and 8: removals after the commit, by identity.** A replaced prepared print's file is removed after the
+  commit, only while it's still the file journalled (size and nanosecond mtime); one that isn't is left, logged and
+  counted in System health (`mismatched_files`). A placement that's taken back removes only its own file, the same way.
+- **Journal 6: a repeated key replays.** An operation's `clientKey` answers a repeat with what the first did once it
+  committed, 409 while it's still under way here, and runs again after an abort.
+- **Journal 7 and 9.** The staged file and the destination folder are synced before the commit; a settled operation
+  without a key is deleted once it's finished, a keyed one after 7 days.
+- **Settled at start-up.** Before the server listens, `reconcileAtBoot` settles other boots' RUNNING operations,
+  finishes committed ones' removals, deletes develop's leftover `"pending"` rows, and clears other boots' staging; what
+  it can't settle shows in System health (`unsettled_operations`).
+- **Staging 1, 2 and 4.** Uploads, imports, zip entries, consume, copies, partners' copies, MCP, OwlCAD and Studio
+  stage their files on the storage disk (`modelFiles/staging.ts`, `STORAGE/.staging/<boot>/`), so placing one is a
+  rename: across disks (EXDEV) it's copied to a journalled name beside its place, synced, then renamed. A boot's
+  folder goes at the next start. Nothing that lists models' files looks inside `.staging` or `.migrate`, and only
+  files not bound for storage use the system's temp folder.
+
+Journal 1 to 9 and Staging 1, 2 and 4 are pinned by `tests/modelFiles/journal.test.ts`, `staging.test.ts`, and the
+supporting-file and sharing cases in `tests/fileReuseKinds.test.ts`.
 
 Lane 4 (no network and no long file work in a turn) holds for pictures: they're decoded and encoded before their turn,
 which only writes, renames and records. The one exception is cover recovery (`resumeCoverWork`), which encodes the
-picture it picks inside its turn. Known exceptions elsewhere, until Phase 4 stages them first: a plate's or supporting
-file's turn still places its file (a link, or a copy across disks), hashes it for the shared-copy setting, and reads a
-3MF for its format, thumbnail and print facts; a copy's source turn links its files aside (a copy across disks); a
+picture it picks inside its turn. It holds for supporting files saved on their own (`saveFileFromTemp` stages before
+the turn); those saved inside another writer's turn (an add of several files, a new model's scripts) are staged in it.
+Known exceptions elsewhere, until PR 18 and PR 20 stage them first: a plate's turn still places its file (a link, or a
+copy across disks), hashes it for the shared-copy setting, and reads a 3MF for its format, thumbnail and print facts; a copy's source turn links its files aside (a copy across disks); a
 repair's turn places the downloaded files. `assertNoLane` already stops downloads (`import/download.ts`),
 requests to partners (`federationFetch`) and worker starts (previews, adapting, 3MF checks, Studio) in a turn: it throws
 under tests and logs elsewhere, and a turn held over 10 s is logged.
@@ -191,12 +220,9 @@ regression or a bug in what it does, is a finding as usual.
   build-plate previews are placed under the storage lock.
 - **Claim order.**
   - A plate's file is placed first, as a hard link or else a copy, and its row is created after (`printCreation.ts`).
-  - A `PrintFile`'s row is created first, at the placeholder `storagePath` `"pending"`, then given its final path, and
-    its file is placed after (`printFileService.ts`). The placeholder is the same for every model and the column is
-    unique, so two saves at once collide. A crash before the final path leaves a `"pending"` row that blocks later
-    saves; one after it, before the file is placed, leaves a row whose file is missing.
-- **Temporary files** go to `os.tmpdir()`: multer's uploads and about 16 other places. In Docker that's another
-  filesystem than storage, so placing a file there falls back to a full copy, inside the lock.
+  - A `PrintFile`'s file is placed first, through the journal, and its row is written after (Journal 1).
+- **Temporary files** bound for storage are staged on its disk (Staging 1); download zips for a browser and files
+  published out to a site use the system's temp folder.
 - **Repair** (`modelFilesReplace.ts`) replaces the model's plates. It looks at every file of the model first, in one
   storage-lock turn, so a disk error stops it with nothing removed. After the swap it drops only the rows whose files
   are gone, in a second turn where a row whose look fails stays and is logged. The prepared print stays when its file is

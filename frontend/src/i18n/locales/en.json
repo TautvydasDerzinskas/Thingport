@@ -1608,6 +1608,8 @@
             "problems": {
               "not_writable": "Thingport can't write to its storage folder. Check that the volume is mounted, isn't read-only, and that PUID/PGID match the folder's owner.",
               "low_space": "Storage is running low. New uploads and imports will fail once it's full: free up space or give the volume more.",
+              "unsettled_operations": "Some changes to models' files couldn't be settled after a restart. Thingport tries them again at the next start and leaves the files they touched as they are.",
+              "mismatched_files": "Some files a change to a model was to remove had been changed by something else meanwhile, so they were left where they are.",
               "timeout": "Checking the storage folder took too long. A network share may be slow or unavailable."
             }
           },

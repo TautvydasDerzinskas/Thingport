@@ -1,8 +1,6 @@
 import fs from "node:fs/promises";
 import { kindUnder } from "./categoryService";
-import os from "node:os";
 import path from "node:path";
-import crypto from "node:crypto";
 import { prisma } from "../db";
 import { HttpError, guessMimeFromPath } from "../utils/fileUtils";
 import { isJunk, normalizeFileName } from "../files/names";
@@ -13,6 +11,7 @@ import { attachImportedPreviewImages } from "./importService";
 import { localizeDescriptionImages } from "./descriptionImageService";
 import { createPrint, type PrintMetaInput } from "./printCreation";
 import type { Print, Plate, PreviewImage } from "@prisma/client";
+import { stagingPath } from "../modelFiles/staging";
 
 export type ZipEntrySummary = { path: string; size: number };
 
@@ -161,7 +160,7 @@ export async function extractZipEntriesToPrints(
       const buffer = await readZipEntry(zipPath, info.rawName, IMPORT_MAX_BYTES);
       if (!buffer) throw new Error("Extracted file exceeds size limit or could not be read");
 
-      tempPath = path.join(os.tmpdir(), `thingport-zip-${crypto.randomBytes(8).toString("hex")}`);
+      tempPath = await stagingPath("zip");
       await fs.writeFile(tempPath, buffer);
 
       // A resolved page title (e.g. MakerWorld's design name) is the same for every entry in

@@ -1685,6 +1685,8 @@
             "problems": {
               "not_writable": "Thingport negali rašyti į saugyklos aplanką. Patikrinkite, ar tomas prijungtas, ar jis ne tik skaitymui ir ar PUID/PGID atitinka aplanko savininką.",
               "low_space": "Saugykloje mažai vietos. Kai ji užsipildys, įkėlimai ir importai nepavyks: atlaisvinkite vietos arba padidinkite tomą.",
+              "unsettled_operations": "Kai kurių modelių failų pakeitimų po paleidimo iš naujo nepavyko užbaigti. Thingport bandys dar kartą kito paleidimo metu, o paliestus failus palieka kaip yra.",
+              "mismatched_files": "Kai kuriuos failus, kuriuos modelio pakeitimas turėjo pašalinti, tuo metu pakeitė kažkas kita, todėl jie palikti vietoje.",
               "timeout": "Saugyklos patikrinimas užtruko per ilgai. Tinklo diskas gali būti lėtas arba nepasiekiamas."
             }
           },

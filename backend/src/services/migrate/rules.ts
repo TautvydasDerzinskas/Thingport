@@ -25,6 +25,7 @@ export const MERGE_RULES = {
   PrintFile: { part: "people" },
   PrintSiteLink: { part: "people" },
   PublishJob: { never: "A run publishing a model belongs to the old instance, which holds its site sign-in." },
+  ModelOperation: { never: "Operations on files belong to the instance whose storage they changed." },
   Author: { part: "people" },
   AuthorLink: { part: "people" },
   Activity: { part: "people" },

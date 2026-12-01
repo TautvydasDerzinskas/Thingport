@@ -1,6 +1,5 @@
 import { licenseData } from "../services/licenseService";
 import fsp from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { Prisma, type RemoteModel } from "@prisma/client";
 import { IMPORT_MAX_BYTES, RENDERABLE_MODEL_EXTS } from "../config";
@@ -24,6 +23,7 @@ import { activeRemoteModel, fetchRemoteFile, filesOf, type RemoteFile, type Remo
 import type { RemoteModelDetails } from "./remoteIndex";
 import { signedGet } from "./signedFetch";
 import { withModel } from "../modelFiles/lane";
+import { stagingDir } from "../modelFiles/staging";
 
 /** A partner's model copied into a viewer's library: its files, pictures and description fetched through this instance,
  *  made into a model of the viewer's own, and marked with where it came from (`Print.remoteSource`), so it says so and
@@ -182,7 +182,7 @@ async function run(
 ): Promise<void> {
   let dir: string | null = null;
   try {
-    dir = await fsp.mkdtemp(path.join(os.tmpdir(), "thingport-remote-copy-"));
+    dir = await stagingDir("remote-copy");
     const fetched: Fetched[] = [];
     // What the partner says of their sizes isn't taken on trust: what came so far counts against the rest.
     let total = 0;
