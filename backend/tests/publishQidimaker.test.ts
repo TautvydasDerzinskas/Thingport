@@ -11,6 +11,20 @@ import { previewImagePath } from "../src/services/previewImageService";
 import { setUserQidimakerSession } from "../src/providers/qidimaker/session";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
 
+/** What the 3MF check does: the real one, unless a test puts something around it. */
+const checker = vi.hoisted(() => ({ around: null as null | (() => Promise<void>) }));
+vi.mock("../src/services/threeMfCheck", async (original) => {
+  const real = await original<typeof import("../src/services/threeMfCheck")>();
+  return {
+    ...real,
+    fixThreeMf: async (...args: Parameters<typeof real.fixThreeMf>) => {
+      const result = await real.fixThreeMf(...args);
+      await checker.around?.();
+      return result;
+    },
+  };
+});
+
 // Publishing to QIDI Maker against its recorded answers: what its upload pages (/upload/create, /upload/edit) call on
 // its API, and the Amazon S3 storage it signs addresses for. The real site is never called: docs/PROVIDER_DEVELOPMENT.md's
 // live check proves the calls.
@@ -35,7 +49,10 @@ const S3_HOST = "qdtm.s3.us-west-2.amazonaws.com";
 const calls: { path: string; method: string; body: Record<string, unknown> }[] = [];
 const puts: { host: string; key: string; type: string; disposition: string; guarded: boolean; bytes: Buffer }[] = [];
 /** The model's review as it's looked at after it's posted: each look takes the next, the last one staying. */
-let reviews: number[] = [];
+let reviews: (number | null)[] = [];
+/** Each further profile's review as it's looked at, the same way; and why one was turned down. */
+let profileReviews: number[] = [];
+let profileReason: string | null = null;
 let failureReason: string | null = null;
 /** Where its storage says to put files, and the CDN it names for them. */
 let storageHost = S3_HOST;
@@ -53,6 +70,8 @@ const stored = new Set<string>();
 /** Whether a Stop comes as a file's upload address is asked for, or as the model is made. */
 let stopOnUploadAddress = false;
 let stopOnCreate = false;
+/** Whether the post for review answers that its clock is out, as a Stop comes. */
+let staleOnPost = false;
 
 const typeOf = (name: string) =>
   name.endsWith(".3mf") ? "application/octet-stream" : name.endsWith(".png") ? "image/png" : "image/jpeg";
@@ -85,10 +104,20 @@ function mockSite() {
     calls.push({ path, method: String(init?.method ?? "GET"), body });
     const ok = (data: unknown) => json({ code: 200, message: "Success", data, timestamp: Date.now() });
     if (path.startsWith("sliceModelConfiguration/editNewModel/")) {
+      if (staleOnPost) {
+        staleOnPost = false;
+        const run = await prisma.publishJob.findFirstOrThrow({ where: { userId, status: "running" } });
+        await cancelPublishJob(userId, run.id);
+        return json({ code: 2012, message: "Request expired", data: null, timestamp: Date.now() });
+      }
       posted = true;
       const draft = made.find((m) => m.id === path.split("/").pop());
       if (draft) draft.status = 2;
       return ok(true);
+    }
+    if (path.startsWith("sliceModelConfiguration/detail/")) {
+      const status = profileReviews.length > 1 ? profileReviews.shift()! : (profileReviews[0] ?? 0);
+      return ok({ id: path.split("/").pop(), status, failureReason: status === -1 ? profileReason : null });
     }
     switch (path) {
       case "file/upload/cdns": {
@@ -152,7 +181,13 @@ function mockSite() {
       }
       case "sliceModel/getDraftDetailByModelId": {
         const draft = made.find((m) => m.id === body.id);
-        const status = !posted ? (draft?.status ?? 1) : reviews.length > 1 ? reviews.shift()! : (reviews[0] ?? 0);
+        const status = !posted
+          ? (draft?.status ?? 1)
+          : reviews.length > 1
+            ? reviews.shift()!
+            : reviews.length
+              ? reviews[0]
+              : 0;
         return ok({
           sliceModel: { id: body.id, status, failureReason: status === -1 ? failureReason : null },
           sliceConfiguration: status === 1 ? { id: PROFILE_ID } : {},
@@ -160,7 +195,10 @@ function mockSite() {
       }
       case "sliceModel/getModelPageByUserId": {
         const statuses = body.status as number[];
-        return ok({ records: made.filter((m) => statuses.includes(m.status)), total: made.length });
+        const listed = made.filter((m) => statuses.includes(m.status));
+        const size = Number(body.pageSize);
+        const from = (Number(body.pageNum) - 1) * size;
+        return ok({ records: listed.slice(from, from + size), total: listed.length });
       }
       case "sliceModelConfiguration/add":
         return ok(String(2127722529667739650n + BigInt(calls.length)));
@@ -295,6 +333,10 @@ describe("publishing a model to QIDI Maker", () => {
     posted = false;
     stopOnUploadAddress = false;
     stopOnCreate = false;
+    staleOnPost = false;
+    profileReviews = [];
+    profileReason = null;
+    checker.around = null;
     mockSite();
     await prisma.publishJob.updateMany({
       where: { userId, status: { in: ["queued", "running", "reviewing"] } },
@@ -413,6 +455,41 @@ describe("publishing a model to QIDI Maker", () => {
     expect(created()).toHaveLength(1);
   });
 
+  it("waits for each further profile's review, and says when one is turned down", async () => {
+    const own = await model();
+    profileReviews = [2, 0];
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    // The model is out and its page a link; its second profile is in review, which the run gives way to.
+    expect(await finish(id)).toMatchObject({ status: "reviewing", url: PAGE });
+    expect(sentTo("sliceModelConfiguration/add")).toHaveLength(1);
+    expect(await finish(id)).toMatchObject({ status: "done", url: PAGE });
+    expect(sentTo("sliceModelConfiguration/add")).toHaveLength(1);
+
+    const other = await model();
+    posted = false;
+    profileReviews = [-1];
+    profileReason = "The profile doesn't slice";
+    const turnedDown = await finish(
+      (await start(other.id, await answers(other.id, { visibility: "private" }))).body.id,
+    );
+    // Its page stays the run's link and one of the model's.
+    expect(turnedDown).toMatchObject({
+      status: "failed",
+      url: PAGE,
+      error: { code: "rejected", message: "The profile doesn't slice" },
+    });
+  });
+
+  it("takes no answer without a state for its review as one that let the model out", async () => {
+    const own = await model();
+    reviews = [null];
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    // Asked again later, its page no link of the model's, and no profile added to it.
+    expect(job.status).toBe("queued");
+    expect(await prisma.printSiteLink.count({ where: { printId: own.id } })).toBe(0);
+    expect(sentTo("sliceModelConfiguration/add")).toEqual([]);
+  });
+
   it("says when its review turns the model down, in the site's words", async () => {
     const own = await model();
     reviews = [-1];
@@ -448,6 +525,25 @@ describe("publishing a model to QIDI Maker", () => {
     await finish(id);
     expect(await finish(id)).toMatchObject({ status: "done", url: EDIT });
     expect(created()).toHaveLength(1);
+  });
+
+  it("finds the draft a lost answer made past the first page of the user's drafts", async () => {
+    const own = await model();
+    lose = "create";
+    const id = (await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id;
+    await finish(id);
+    // Drafts the user changed since sit before it.
+    for (let i = 0; i < 25; i++) {
+      made.unshift({
+        id: `21277225296341859${String(i).padStart(2, "0")}`,
+        modelName: `Other ${i}`,
+        status: 1,
+        modelPictureWeb: `https://maker-cdn.qidimaker.com/model/picture/other-${i}.jpg`,
+      });
+    }
+    expect(await finish(id)).toMatchObject({ status: "done", url: EDIT });
+    expect(created()).toHaveLength(1);
+    expect(sentTo("sliceModel/getModelPageByUserId").map((c) => c.body.pageNum)).toEqual([1, 2]);
   });
 
   it("never takes a draft of its title made elsewhere meanwhile for one whose request was lost unsent", async () => {
@@ -505,8 +601,10 @@ describe("publishing a model to QIDI Maker", () => {
     const own = await model();
     const many = await start(own.id, await answers(own.id, { tags: Array.from({ length: 51 }, (_, i) => `tag${i}`) }));
     expect([many.status, many.body.code]).toEqual([400, "TAG_COUNT"]);
-    const long = await start(own.id, await answers(own.id, { tags: ["x".repeat(31)] }));
-    expect([long.status, long.body.code]).toEqual([400, "TAG_LONG"]);
+    for (const length of [31, 101]) {
+      const long = await start(own.id, await answers(own.id, { tags: ["x".repeat(length)] }));
+      expect([long.status, long.body.code]).toEqual([400, "TAG_LONG"]);
+    }
     expect(calls.filter((c) => c.path.startsWith("file/"))).toEqual([]);
   });
 
@@ -528,6 +626,26 @@ describe("publishing a model to QIDI Maker", () => {
     const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
     expect(job).toMatchObject({ status: "cancelled", url: EDIT });
     expect(postedCalls()).toEqual([]);
+  });
+
+  it("asks nothing more once a Stop came as a 3MF's copy was made", async () => {
+    const own = await model();
+    checker.around = async () => {
+      checker.around = null;
+      const run = await prisma.publishJob.findFirstOrThrow({ where: { userId, status: "running" } });
+      await cancelPublishJob(userId, run.id);
+    };
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id);
+    expect(job.status).toBe("cancelled");
+    expect(sentTo("printer/3mf/model/validate")).toEqual([]);
+  });
+
+  it("doesn't post it for review again once a Stop came as its clock was turned down", async () => {
+    const own = await model();
+    staleOnPost = true;
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job.status).toBe("cancelled");
+    expect(postedCalls()).toHaveLength(1);
   });
 
   it("asks for no upload address once a Stop came as one was asked for", async () => {

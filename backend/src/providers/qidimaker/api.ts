@@ -152,10 +152,17 @@ async function post(path: string, body: unknown, token: string | null, method: M
 }
 
 /** One request, a burst past its limit waited out a few times, then a 429. */
-async function postWithinLimit(path: string, body: unknown, token: string | null, method?: Method): Promise<Answer> {
+async function postWithinLimit(
+  path: string,
+  body: unknown,
+  token: string | null,
+  method?: Method,
+  beforeRetry?: () => Promise<void>,
+): Promise<Answer> {
   let res = await post(path, body, token, method);
   for (let retry = 1; retry <= RATE_LIMIT_RETRIES && res.status === 429; retry++) {
     await sleep(RATE_LIMIT_WAIT_MS * retry);
+    await beforeRetry?.();
     res = await post(path, body, token, method);
   }
   if (res.status === 429) throw new HttpError(429, "QIDI Maker rate-limited this request. Wait a bit and try again.");
@@ -164,11 +171,18 @@ async function postWithinLimit(path: string, body: unknown, token: string | null
 
 /** One call's answer. A timestamp it turns down is sent again by its own clock, which every answer gives, and that
  *  request waits out a limit as the first does. */
-async function fetchApi(path: string, body: unknown, token: string | null, method?: Method): Promise<Answer> {
-  let res = await postWithinLimit(path, body, token, method);
+async function fetchApi(
+  path: string,
+  body: unknown,
+  token: string | null,
+  method?: Method,
+  beforeRetry?: () => Promise<void>,
+): Promise<Answer> {
+  let res = await postWithinLimit(path, body, token, method, beforeRetry);
   if (res.code === CODE_STALE && res.timestamp !== null) {
     clockOffsetMs = res.timestamp - Date.now();
-    res = await postWithinLimit(path, body, token, method);
+    await beforeRetry?.();
+    res = await postWithinLimit(path, body, token, method, beforeRetry);
   }
   if (token && res.code !== null && AUTH_CODES.has(res.code)) throw new QidimakerAuthError();
   return res;
@@ -176,9 +190,15 @@ async function fetchApi(path: string, body: unknown, token: string | null, metho
 
 /** One call to its API as its own pages make it (a POST, or the PUT and GET a few take), with the sign-in: `{ status,
  *  code, message, data }`, code 200 for done. A sign-in it turns down throws QidimakerAuthError; one it can't reach
- *  throws as fetch does; a burst past its limit is an HttpError 429. */
-export const qidimakerRequest = (method: Method, path: string, body: unknown, token: string | null) =>
-  fetchApi(path, body, token, method);
+ *  throws as fetch does; a burst past its limit is an HttpError 429. `beforeRetry` comes before it's sent again (a
+ *  burst waited out, a timestamp it turned down), and what it throws stops it. */
+export const qidimakerRequest = (
+  method: Method,
+  path: string,
+  body: unknown,
+  token: string | null,
+  beforeRetry?: () => Promise<void>,
+) => fetchApi(path, body, token, method, beforeRetry);
 
 function failure(what: string, res: Answer): Error {
   return new Error(`Couldn't read ${what} on QIDI Maker${res.message ? `: ${res.message}` : ` (code ${res.code})`}`);

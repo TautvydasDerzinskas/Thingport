@@ -51,7 +51,8 @@ pictures, a title of up to 50 characters and 50 tags of up to 30 characters each
 reuploads. The cover is cut from the first picture, 4:3 for the web and 3:4 for its app. A draft holds only the first
 print profile picked: add the rest on QIDI Maker as you finish it. Private and public models alike go through its
 review first; until it's out, the run's link opens its edit page. A model with more print profiles goes out with its
-first: Thingport adds the others once the review has let it out, and QIDI Maker reviews each on its own.
+first: Thingport adds the others once the review has let it out, and QIDI Maker reviews each on its own, which the run
+waits for as it does the model's, and reports if one is turned down.
 
 ## Setup: your sign-in
 

@@ -87,22 +87,36 @@ const entryNamed = (zip: JSZip, name: string) =>
 /** Its draft's edit page, where its publisher finishes it: the run's link until it's out. */
 const editUrl = (id: string) => `${manifest.site}/en/upload/edit?id=${id}`;
 
-/** One call, as the `data` of a done answer, or the failure it is. */
-async function api(userId: string, token: string, method: "GET" | "POST" | "PUT", apiPath: string, body?: unknown) {
-  let answer: Awaited<ReturnType<typeof qidimakerRequest>>;
-  try {
-    answer = await qidimakerRequest(method, apiPath, body ?? {}, token);
-  } catch (err) {
-    if (err instanceof QidimakerAuthError) {
-      await markQidimakerSessionRejected(userId, token);
-      throw new PublishFailure("not-signed-in");
+/** One call to its API, as the user: a done answer's `data`, or the failure it is. */
+type Call = (method: "GET" | "POST" | "PUT", apiPath: string, body?: unknown) => Promise<unknown>;
+
+/** Calls as the user. One asked again (a burst past its limit waited out, or a timestamp it turned down) is asked only
+ *  after `beforeRetry`, the run's save: a run stopped meanwhile sends it no more. */
+function caller(userId: string, token: string, beforeRetry: () => Promise<void>): Call {
+  return async (method, apiPath, body) => {
+    let answer: Awaited<ReturnType<typeof qidimakerRequest>>;
+    try {
+      answer = await qidimakerRequest(method, apiPath, body ?? {}, token, beforeRetry);
+    } catch (err) {
+      if (err instanceof QidimakerAuthError) {
+        await markQidimakerSessionRejected(userId, token);
+        throw new PublishFailure("not-signed-in");
+      }
+      throw new PublishFailure("site-unreachable", null, true);
     }
-    throw new PublishFailure("site-unreachable", null, true);
-  }
-  if (answer.code === null || answer.code === CODE_BUSY) throw new PublishFailure("site-unreachable", null, true);
-  if (answer.code !== CODE_OK) throw new PublishFailure("site-refused", answer.message ?? `code ${answer.code}`);
-  return answer.data;
+    if (answer.code === null || answer.code === CODE_BUSY) throw new PublishFailure("site-unreachable", null, true);
+    if (answer.code !== CODE_OK) throw new PublishFailure("site-refused", answer.message ?? `code ${answer.code}`);
+    return answer.data;
+  };
 }
+
+/** A state as its answers give it, a number or a number's text; null for none. */
+const statusOf = (value: unknown): number | null =>
+  typeof value === "number" && Number.isInteger(value)
+    ? value
+    : typeof value === "string" && /^-?\d+$/.test(value.trim())
+      ? Number(value)
+      : null;
 
 /** A file on its CDN, and its bytes' digest. */
 type SiteFile = { url: string; md5: string };
@@ -115,8 +129,7 @@ const dispositionName = (name: string) =>
  *  already (by its digest) isn't sent again. `checkpoint` (the run's save) comes before each call, so a run cancelled
  *  meanwhile sends no more. */
 async function upload(
-  userId: string,
-  token: string,
+  call: Call,
   bytes: Buffer,
   name: string,
   useType: string,
@@ -126,7 +139,7 @@ async function upload(
   const digest = md5(bytes);
   // Its page names each by the day and a random part, keeping the name's own extension.
   const fileName = `${new Date().toISOString().slice(0, 10)}_${randomBytes(7).toString("hex")}${path.extname(name).toLowerCase()}`;
-  const data = await api(userId, token, "POST", "file/upload/cdns", {
+  const data = await call("POST", "file/upload/cdns", {
     files: [{ useType, md5: digest, fileName, originalName: name, fileSize: bytes.length }],
   });
   const slot = isRecord(data) && Array.isArray(data.urls) && isRecord(data.urls[0]) ? data.urls[0] : null;
@@ -164,8 +177,7 @@ async function upload(
 
 /** A picture, in a format its pages show. */
 async function uploadPicture(
-  userId: string,
-  token: string,
+  call: Call,
   bytes: Buffer,
   name: string,
   useType: string,
@@ -177,7 +189,7 @@ async function uploadPicture(
   const format = meta?.format === "jpeg" ? "jpg" : meta?.format;
   if (!format || !PICTURE_FORMATS.has(format))
     throw new PublishFailure("upload-failed", "A picture isn't one QIDI Maker shows");
-  return upload(userId, token, bytes, `${name}.${format}`, useType, checkpoint);
+  return upload(call, bytes, `${name}.${format}`, useType, checkpoint);
 }
 
 /** The cover cut to `size`, as its page crops it, a JPEG (its cover crops take no WebP). */
@@ -221,8 +233,7 @@ type Profile = {
  *  with its plates' pictures, and what its page reads off it. `sent` holds the plates' pictures an earlier try put up,
  *  by plate number: one that's the same picture isn't put up again. `kept` keeps each new one as it goes. */
 async function profileOf(
-  userId: string,
-  token: string,
+  call: Call,
   dir: string,
   plate: { id: string; filename: string; storagePath: string },
   printer: PublishInput["profiles"][number]["printer"],
@@ -250,8 +261,10 @@ async function profileOf(
     // Read as having none: the check above has said what it lacks.
   }
   const setting = (key: string) => text(firstValue(settings[key]));
-  // Its printer, as its page asks the site for it: by the project's printer preset ("Q2 0.4 nozzle").
-  const known = await api(userId, token, "POST", "printer/3mf/model/validate", { id: setting("printer_settings_id") });
+  // Its printer, as its page asks the site for it: by the project's printer preset ("Q2 0.4 nozzle"). A run stopped
+  // while the copy was made asks nothing.
+  await checkpoint();
+  const known = await call("POST", "printer/3mf/model/validate", { id: setting("printer_settings_id") });
   const code = isRecord(known) ? text(known.modelName) : "";
   if (!code) throw new PublishFailure("needs-printer", plate.filename);
 
@@ -267,14 +280,14 @@ async function profileOf(
     const bytesOf = await zip.file(file)!.async("nodebuffer");
     let picture = sent[n]?.md5 === md5(bytesOf) ? sent[n] : null;
     if (!picture) {
-      picture = await uploadPicture(userId, token, bytesOf, `plate_${n}`, USE_PLATE, checkpoint);
+      picture = await uploadPicture(call, bytesOf, `plate_${n}`, USE_PLATE, checkpoint);
       await kept(n, picture);
     }
     plates.push(picture);
   }
   const bytes = await withQidiHeader(zip, read);
   const name = /\.3mf$/i.test(plate.filename) ? plate.filename : `${plate.filename}.3mf`;
-  const file = await upload(userId, token, bytes, name, USE_PROFILE, checkpoint);
+  const file = await upload(call, bytes, name, USE_PROFILE, checkpoint);
   return {
     file: { ...file, name, size: bytes.length },
     plates,
@@ -301,8 +314,8 @@ type State = {
   creating?: true;
   /** It's posted for review. */
   posted?: true;
-  /** Each further profile, by its plate, once it's on the model. */
-  added?: Record<string, string>;
+  /** Each further profile, by its plate, once it's on the model, and once its review has let it out. */
+  added?: Record<string, { id: string; approved?: true }>;
 };
 
 /** Its categories, as its upload page offers them: each top one, and those under it. */
@@ -332,34 +345,66 @@ async function categoryOptions(): Promise<PublishOptions["categories"]> {
 }
 
 /** The model as its edit page reads it: its own state, and its first profile's id while it's a draft. */
-async function draftOf(userId: string, token: string, id: string) {
-  const data = await api(userId, token, "POST", "sliceModel/getDraftDetailByModelId", { id });
+async function draftOf(call: Call, id: string) {
+  const data = await call("POST", "sliceModel/getDraftDetailByModelId", { id });
   const model = isRecord(data) && isRecord(data.sliceModel) ? data.sliceModel : {};
   const profile = isRecord(data) && isRecord(data.sliceConfiguration) ? data.sliceConfiguration : {};
-  return { status: Number(model.status), reason: text(model.failureReason) || null, profileId: siteId(profile.id) };
+  return { status: statusOf(model.status), reason: text(model.failureReason) || null, profileId: siteId(profile.id) };
 }
 
-/** The user's drafts, newest first, as its my-models page lists them. */
-async function ownDrafts(userId: string, token: string): Promise<Record<string, unknown>[]> {
-  const data = await api(userId, token, "POST", "sliceModel/getModelPageByUserId", {
-    pageNum: 1,
-    pageSize: 20,
-    status: [STATUS_DRAFT],
-    updateTime: "desc",
-  });
-  return (isRecord(data) && Array.isArray(data.records) ? data.records : []).filter(isRecord);
+// Pages of the user's drafts looked through for one, at most: drafts others made since sit before it.
+const DRAFT_PAGE_SIZE = 20;
+const DRAFT_PAGES_MAX = 25;
+
+/** The user's draft with this web cover, among their drafts as its my-models page lists them, newest first, a page at
+ *  a time until it's found or the list ends; a run stopped meanwhile asks for no more. */
+async function ownDraft(call: Call, cover: string, checkpoint: () => Promise<void>) {
+  for (let pageNum = 1; pageNum <= DRAFT_PAGES_MAX; pageNum++) {
+    await checkpoint();
+    const data = await call("POST", "sliceModel/getModelPageByUserId", {
+      pageNum,
+      pageSize: DRAFT_PAGE_SIZE,
+      status: [STATUS_DRAFT],
+      updateTime: "desc",
+    });
+    const drafts = (isRecord(data) && Array.isArray(data.records) ? data.records : []).filter(isRecord);
+    const found = drafts.find((draft) => text(draft.modelPictureWeb) === cover);
+    if (found) return found;
+    if (drafts.length < DRAFT_PAGE_SIZE) return null;
+  }
+  return null;
 }
 
-/** Waits for the model's review: true once it's out, false while it's still going after this run's share of waiting. */
-async function awaitReview(run: PublishRun, userId: string, token: string, id: string): Promise<boolean> {
+/** Where a review stands: true once it's let through, false while it goes on; one turned down, or a state it has no
+ *  word for, is the run's failure. An answer with no state says nothing yet, and is asked again later. */
+function reviewed(status: number | null, reason: string | null): boolean {
+  if (status === STATUS_OUT || status === STATUS_MACHINE_APPROVED) return true;
+  if (status === STATUS_TURNED_DOWN) throw new PublishFailure("rejected", reason);
+  if (status === null)
+    throw new PublishFailure("site-unreachable", "QIDI Maker didn't say where its review stands", true);
+  if (status !== STATUS_REVIEWING) throw new PublishFailure("site-refused", `Its review stands at ${status}`);
+  return false;
+}
+
+/** Waits on a review, the model's or a profile's: true once it's through, false while it's still going after this
+ *  run's share of waiting. */
+async function awaitReview(
+  run: PublishRun,
+  look: () => Promise<{ status: number | null; reason: string | null }>,
+): Promise<boolean> {
   const until = Date.now() + qidimakerReviewTiming.waitMs;
   for (;;) {
-    const { status, reason } = await draftOf(userId, token, id);
-    if (status === STATUS_OUT || status === STATUS_MACHINE_APPROVED) return true;
-    if (status === STATUS_TURNED_DOWN) throw new PublishFailure("rejected", reason);
-    if (status !== STATUS_REVIEWING) throw new PublishFailure("site-refused", `Its review stands at ${status}`);
+    const { status, reason } = await look();
+    if (reviewed(status, reason)) return true;
     if (Date.now() >= until || !(await run.wait(qidimakerReviewTiming.pollMs))) return false;
   }
+}
+
+/** A print profile as its profile page reads it: its own state, and why it was turned down. */
+async function profileReview(call: Call, id: string) {
+  const data = await call("GET", `sliceModelConfiguration/detail/${id}`);
+  const profile = isRecord(data) ? data : {};
+  return { status: statusOf(profile.status), reason: text(profile.failureReason) || null };
 }
 
 async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
@@ -377,6 +422,9 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   const resource = RESOURCE[input.source];
   if (!resource) throw new PublishFailure("site-refused", "QIDI Maker takes original models and remixes");
   const checkpoint = () => run.save({ step: "uploading" });
+  // The same, the step shown left as it is.
+  const stillGoing = () => run.save({ state });
+  const call = caller(run.userId, token, stillGoing);
   const visibility = input.visibility === "public" ? VISIBILITY.public : VISIBILITY.private;
 
   if (!state.modelId) {
@@ -386,27 +434,13 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     for (const id of pictureIds) {
       if (state.pictures[id]) continue;
       const bytes = await fs.readFile(previewImagePath(id, print.assetsPath));
-      state.pictures[id] = await uploadPicture(run.userId, token, bytes, id, USE_PICTURE, checkpoint);
+      state.pictures[id] = await uploadPicture(call, bytes, id, USE_PICTURE, checkpoint);
       await run.save({ state });
     }
     if (!state.covers) {
       const cover = await fs.readFile(previewImagePath(input.pictures[0], print.assetsPath));
-      const web = await upload(
-        run.userId,
-        token,
-        await coverCrop(cover, COVER_WEB),
-        "cover-web.jpg",
-        USE_PICTURE,
-        checkpoint,
-      );
-      const app = await upload(
-        run.userId,
-        token,
-        await coverCrop(cover, COVER_APP),
-        "cover-app.jpg",
-        USE_PICTURE,
-        checkpoint,
-      );
+      const web = await upload(call, await coverCrop(cover, COVER_WEB), "cover-web.jpg", USE_PICTURE, checkpoint);
+      const app = await upload(call, await coverCrop(cover, COVER_APP), "cover-app.jpg", USE_PICTURE, checkpoint);
       state.covers = { web, app };
       await run.save({ state });
     }
@@ -421,8 +455,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
           state.platePictures ??= {};
           const pictures = (state.platePictures[profile.plateId] ??= {});
           state.profiles[profile.plateId] = await profileOf(
-            run.userId,
-            token,
+            call,
             dir,
             plate,
             profile.printer,
@@ -444,11 +477,10 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     // A try that asked for the model but had no answer: the draft with this run's web cover (a file of its own, which no
     // other upload has) is the one it made, taken rather than made again.
     if (state.creating) {
-      await run.save({ state });
-      const made = (await ownDrafts(run.userId, token)).find((m) => text(m.modelPictureWeb) === state.covers!.web.url);
+      const made = await ownDraft(call, state.covers!.web.url, stillGoing);
       if (made && siteId(made.id)) {
         state.modelId = siteId(made.id);
-        state.firstProfileId = (await draftOf(run.userId, token, state.modelId)).profileId || undefined;
+        state.firstProfileId = (await draftOf(call, state.modelId)).profileId || undefined;
         await run.drafted(editUrl(state.modelId));
         await run.save({ state });
       }
@@ -518,7 +550,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   if (!state.modelId) {
     state.creating = true;
     await run.save({ state, step: "draft" });
-    const created = await api(run.userId, token, "POST", "sliceModelConfiguration/addNewModel", {
+    const created = await call("POST", "sliceModelConfiguration/addNewModel", {
       sliceConfiguration: { id: null, ...profileFields(first, STATUS_DRAFT) },
       sliceModel: { id: null, ...modelFields(STATUS_DRAFT) },
       sliceModelFolderUrls: [],
@@ -536,10 +568,10 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
 
   if (!state.posted) {
     // Its first profile's id, where the answer that made the draft didn't give it.
-    state.firstProfileId ??= (await draftOf(run.userId, token, state.modelId)).profileId || undefined;
+    state.firstProfileId ??= (await draftOf(call, state.modelId)).profileId || undefined;
     await run.save({ state, step: "reviewing" });
     // Posted as its edit page posts it, once a time: asking again sends the same.
-    await api(run.userId, token, "PUT", `sliceModelConfiguration/editNewModel/${state.modelId}`, {
+    await call("PUT", `sliceModelConfiguration/editNewModel/${state.modelId}`, {
       sliceModel: { id: state.modelId, ...modelFields(STATUS_REVIEWING) },
       sliceModelFolderUrls: [],
       sliceConfiguration: { id: state.firstProfileId ?? null, ...profileFields(first, STATUS_REVIEWING) },
@@ -549,26 +581,34 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   }
 
   // Private or public, it's checked first; its page is there once it's out.
-  if (!(await awaitReview(run, run.userId, token, state.modelId))) return "pending";
+  const modelId = state.modelId;
+  if (!(await awaitReview(run, () => draftOf(call, modelId)))) return "pending";
   const page = qidimakerModelUrl(state.modelId);
   await run.published(page);
 
-  // The rest of its profiles, each added to it now it's out, and reviewed on its own.
+  // The rest of its profiles, each added to it now it's out, and reviewed on its own, which the run waits for as it
+  // does the model's.
   state.added ??= {};
   for (const [i, profile] of rest.entries()) {
-    if (state.added[profile.plateId]) continue;
-    await run.save({ state, step: `profile ${i + 2} of ${input.profiles.length}` });
-    const added = await api(run.userId, token, "POST", "sliceModelConfiguration/add", {
-      id: null,
-      ...profileFields(profile, STATUS_REVIEWING),
-      modelId: state.modelId,
-    });
-    const id = siteId(isRecord(added) ? added.id : added);
-    if (!id) throw new PublishFailure("site-refused", "QIDI Maker added no print profile");
-    state.added[profile.plateId] = id;
-    await run.save({ state });
+    if (state.added[profile.plateId]?.approved) continue;
+    await run.save({ state, step: `profile ${i + 2} of ${input.profiles.length}`, status: "running" });
+    if (!state.added[profile.plateId]) {
+      const added = await call("POST", "sliceModelConfiguration/add", {
+        id: null,
+        ...profileFields(profile, STATUS_REVIEWING),
+        modelId,
+      });
+      const id = siteId(isRecord(added) ? added.id : added);
+      if (!id) throw new PublishFailure("site-refused", "QIDI Maker added no print profile");
+      state.added[profile.plateId] = { id };
+      await run.save({ state, status: "reviewing" });
+    }
+    const entry = state.added[profile.plateId];
+    if (!(await awaitReview(run, () => profileReview(call, entry.id)))) return "pending";
+    entry.approved = true;
+    await run.save({ state, status: "running" });
   }
-  return { url: page, externalId: state.modelId, draft: false };
+  return { url: page, externalId: modelId, draft: false };
 }
 
 export const qidimakerPublisher: ProviderPublisher = {
