@@ -15,6 +15,7 @@ import { getFileReuse } from "./settingsService";
 import { currentStorageCleanup } from "./storageCleanup";
 import { currentStorageMove } from "./storageMoveService";
 import { delegate, DROP, LEGACY_BUNDLES, managedPathOf, STORED, type StoredKind } from "./storedContent";
+import { withModel } from "../modelFiles/lane";
 
 // Bringing the files stored before file reuse was turned on (or before it covered their kind) in line with it, in the
 // background: first every stored file gets its hash recorded, then files with the same content are each replaced by a
@@ -320,7 +321,9 @@ async function hashOne(kind: StoredKind, row: any): Promise<true | string> {
     const contentSha256 = await sha256OfHandle(opened.handle);
     // A gallery image's size wasn't kept before; the lookup needs it.
     const data = kind === "previewImage" ? { contentSha256, size: opened.stat.size } : { contentSha256 };
-    await delegate(kind).updateMany({ where: { id: row.id, contentSha256: null }, data });
+    await inModelOf(kind, row.id, () =>
+      delegate(kind).updateMany({ where: { id: row.id, contentSha256: null }, data }),
+    );
     return true;
   } finally {
     await opened.handle.close();
@@ -387,11 +390,34 @@ function failed(state: FileReuseBackfillRun, member: Member, err: any, message: 
 
 /** Records the file's real hash in place of the one on record, which it no longer has; it no longer shares either. */
 async function rehash(member: Member, sha: string, actual: string): Promise<void> {
-  await delegate(member.kind).updateMany({
-    where: { id: member.id, contentSha256: sha },
-    data: { ...DROP, contentSha256: actual },
-  });
+  await inModelOf(member.kind, member.id, () =>
+    delegate(member.kind).updateMany({
+      where: { id: member.id, contentSha256: sha },
+      data: { ...DROP, contentSha256: actual },
+    }),
+  );
 }
+
+/** A write of a stored file's record, in a short turn of its model's lane (Lane 1): the file itself is swapped under
+ *  the storage lock, which every move of it holds too. Its model is read again in the turn, as a merge may have moved
+ *  the record to another meanwhile; then it's tried in that one's. Nothing when the row has gone. */
+async function inModelOf<T>(kind: StoredKind, id: string, write: () => Promise<T>): Promise<T | undefined> {
+  const rows = delegate(kind) as unknown as RowsOfAModel;
+  const modelOf = async () => (await rows.findUnique({ where: { id }, select: { printId: true } }))?.printId;
+  for (let tries = 0; tries < 3; tries++) {
+    const printId = await modelOf();
+    if (!printId) return undefined;
+    const done = await withModel(printId, "file-reuse", async () =>
+      (await modelOf()) === printId ? { value: await write() } : null,
+    );
+    if (done) return done.value;
+  }
+  return undefined;
+}
+
+type RowsOfAModel = {
+  findUnique(args: { where: { id: string }; select: { printId: true } }): Promise<{ printId: string } | null>;
+};
 
 /** The oldest member that's still what its hash says is the file the others are cloned from. Its handle stays open for
  *  the group: it's read through that, whatever the path holds by then. */
@@ -444,12 +470,12 @@ async function alreadyShared(member: Member): Promise<boolean> {
 }
 
 async function markShared(member: Member, sha: string, stat: Big): Promise<void> {
-  await delegate(member.kind)
-    .updateMany({
+  await inModelOf(member.kind, member.id, () =>
+    delegate(member.kind).updateMany({
       where: { id: member.id, contentSha256: sha },
       data: { reuseIno: stat.ino, reuseCtimeNs: stat.ctimeNs },
-    })
-    .catch((err) => log.warn("couldn't record a shared file", { ...member, error: err }));
+    }),
+  ).catch((err) => log.warn("couldn't record a shared file", { ...member, error: err }));
 }
 
 /** False when the run is to stop. */
@@ -550,6 +576,7 @@ async function swapOne(state: FileReuseBackfillRun, donor: Donor, member: Member
   let tmp: string | null = null;
   let cloneHandle: fs.FileHandle | null = null;
   let rowGone = false;
+  let cloned: Big | null = null;
   try {
     const before = target.stat;
     // One name for the file, on the donor's filesystem and its own file: a hard link elsewhere would keep the old bytes
@@ -640,6 +667,7 @@ async function swapOne(state: FileReuseBackfillRun, donor: Donor, member: Member
 
       // Settled with the original's bytes under their second name until here: only now is anything given up.
       const clone = await cloneHandle!.stat({ bigint: true });
+      cloned = clone;
       const after = await handle.stat({ bigint: true });
       const here = await fs.lstat(location.file, { bigint: true }).catch(() => null);
       const cloneHere = !!here && here.dev === clone.dev && here.ino === clone.ino;
@@ -670,10 +698,11 @@ async function swapOne(state: FileReuseBackfillRun, donor: Donor, member: Member
       }
       await fs.rm(backup, { force: true });
       await dropSetting(TEMP_KEY);
-      await markShared(member, sha, clone);
       return true;
     });
     if (outcome !== true) return outcome;
+    // Recorded in the model's turn, which is never taken inside the storage lock (Lane 7).
+    if (cloned) await markShared(member, sha, cloned);
     state.cloned += 1;
     state.reclaimedBytes += Number(snapshot.size);
     return true;

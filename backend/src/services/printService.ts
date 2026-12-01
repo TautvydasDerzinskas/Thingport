@@ -876,8 +876,9 @@ export async function saveThumbFromBytes(
   data: Buffer,
   keepExif = false,
   target?: ThumbTarget,
+  lane?: Lane,
 ): Promise<boolean> {
-  return saveThumbBuffer(plateId, data, keepExif, target);
+  return saveThumbBuffer(plateId, data, keepExif, target, lane);
 }
 
 const THUMBNAIL_ENTRY_PRIORITY: Record<string, number> = {

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
+import { writeGuard } from "./modelFiles/writeGuard";
 import { STORAGE, MODEL_PREVIEWS, ADAPTED_3MFS, TAG_MOSAICS, ICONS, COVERS, AVATARS } from "./config";
 
 // THUMBS, PREVIEWS, DESCRIPTION_IMAGES and BUNDLES are only read now, for models the storage move hasn't reached.
@@ -12,7 +13,13 @@ for (const old of ["sanitized-3mf", "normalized-3mf"]) {
   fs.rmSync(path.join(STORAGE, old), { recursive: true, force: true });
 }
 
-let client = new PrismaClient();
+// Every client gets the write guard, the one swapped in by databaseSettingsService too.
+function guarded(next: PrismaClient): PrismaClient {
+  next.$use(writeGuard);
+  return next;
+}
+
+let client = guarded(new PrismaClient());
 let activeDatabaseUrl = process.env.DATABASE_URL;
 
 // Forwards to whichever client is current, so databaseSettingsService.ts can swap it without
@@ -26,7 +33,7 @@ export const prisma = new Proxy({} as PrismaClient, {
 /** Only called after the new connection has been verified. */
 export function setActiveClient(next: PrismaClient, databaseUrl: string): void {
   const old = client;
-  client = next;
+  client = guarded(next);
   activeDatabaseUrl = databaseUrl;
   void old.$disconnect().catch(() => undefined);
 }

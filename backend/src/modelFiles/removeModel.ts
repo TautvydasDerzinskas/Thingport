@@ -16,6 +16,7 @@ import {
 } from "../services/printService";
 import { withStorageLock } from "../utils/storageLock";
 import { fileState, removeFile } from "./storageFs";
+import { withModel } from "./lane";
 
 // One way a model goes, for the owner's delete, an admin's, the discard of a model that couldn't be made, and an
 // account's: its rows in one transaction, then every file and picture they named. A tool's plate reads the tool's
@@ -74,9 +75,14 @@ async function removeRows(printId: string) {
   );
 }
 
-/** Removes the model and everything of it, or nothing when a look at one of its files fails first. Null when it was
- *  gone already. A file that can't be removed once the rows are gone is logged and left. */
-export async function removeModel(printId: string): Promise<RemovedModel | null> {
+/** Removes the model and everything of it, or nothing when a look at one of its files fails first, in a turn of its
+ *  lane: nothing adds to the model while it goes. Null when it was gone already. A file that can't be removed once the
+ *  rows are gone is logged and left. */
+export function removeModel(printId: string): Promise<RemovedModel | null> {
+  return withModel(printId, "delete", () => removeNow(printId));
+}
+
+async function removeNow(printId: string): Promise<RemovedModel | null> {
   const folders = new Set<string>();
   const attempt = async (what: string, step: () => Promise<unknown>) => {
     try {

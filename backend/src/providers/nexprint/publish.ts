@@ -10,7 +10,6 @@ import path from "node:path";
 import JSZip from "jszip";
 import sharp from "sharp";
 import { firstValue } from "../../adapter/settings";
-import { STORAGE } from "../../config";
 import { prisma } from "../../db";
 import { previewImagePath } from "../../services/previewImageService";
 import { descriptionHtml } from "../../services/publish/description";
@@ -30,6 +29,7 @@ import manifest from "./manifest.generated";
 import { getUserNexprintToken, markNexprintSessionRejected } from "./session";
 import { nexprintThreeMfRules } from "./threeMfRules";
 import { nexprintModelUrl } from "./urls.generated";
+import { plateFileToPublish } from "../../services/publish/files";
 
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
 /** How long a run waits on a model's review before it gives way to the runs behind it, and between looks. */
@@ -191,7 +191,7 @@ async function profileOf(
   userId: string,
   token: string,
   dir: string,
-  plate: { id: string; filename: string; storagePath: string },
+  plate: { id: string; filename: string; storagePath: string; sourcePath: string | null },
   printer: PublishInput["profiles"][number]["printer"],
   checkpoint: () => Promise<void>,
   sent: Record<number, SiteFile>,
@@ -199,7 +199,7 @@ async function profileOf(
 ): Promise<Profile> {
   // Read once, into a file of the run's own: what's checked is what's sent, whatever happens to the plate's file meanwhile.
   const src = path.join(dir, `${plate.id}.source.3mf`);
-  await fs.copyFile(path.join(STORAGE, plate.storagePath), src);
+  await fs.copyFile(plateFileToPublish(plate), src);
   const copy = path.join(dir, `${plate.id}.3mf`);
   const fixed = await fixThreeMf(src, copy, nexprintThreeMfRules, { printer });
   // One that's no project whatever the copy changes, as the wizard holds back too: nothing of it goes.
@@ -422,7 +422,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   const state = run.state as State;
   const print = await prisma.print.findUnique({
     where: { id: run.printId },
-    select: { assetsPath: true, plates: { select: { id: true, filename: true, storagePath: true } } },
+    select: { assetsPath: true, plates: { select: { id: true, filename: true, storagePath: true, sourcePath: true } } },
   });
   if (!print) throw new PublishFailure("model-gone");
   const licenseType = NEXPRINT_LICENSES.indexOf(input.license);

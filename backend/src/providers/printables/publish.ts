@@ -7,7 +7,7 @@
 import path from "node:path";
 import { openAsBlob } from "node:fs";
 import sharp from "sharp";
-import { IMPORT_BROWSER_USER_AGENT, STORAGE } from "../../config";
+import { IMPORT_BROWSER_USER_AGENT } from "../../config";
 import { prisma } from "../../db";
 import { PENDING_STORAGE_PATH } from "../../modelFiles/pending";
 import { previewImagePath } from "../../services/previewImageService";
@@ -27,6 +27,8 @@ import { PRINTABLES_LICENSE_IDS } from "./license";
 import manifest from "./manifest.generated";
 import { printablesAccessToken, printablesSignedIn, rejectPrintablesSession } from "./session";
 import { printablesModelUrl } from "./urls.generated";
+import { plateFileToPublish } from "../../services/publish/files";
+import { managedPrintFilePath } from "../../services/printFileService";
 
 const GRAPHQL = manifest.endpoints.graphql;
 const CALL_TIMEOUT_MS = 60_000;
@@ -292,7 +294,7 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
     where: { id: run.printId },
     select: {
       assetsPath: true,
-      plates: { select: { id: true, filename: true, folder: true, storagePath: true } },
+      plates: { select: { id: true, filename: true, folder: true, storagePath: true, sourcePath: true } },
       files: {
         where: { storagePath: { not: PENDING_STORAGE_PATH } },
         select: { id: true, filename: true, folder: true, storagePath: true },
@@ -333,20 +335,23 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
 
   // Each picture and file, kept as it goes up: a run cut short doesn't send it again.
   state.uploads ??= {};
-  const sources: { key: string; file: string; name: string; folder: string; image: boolean }[] = [
+  // Each file is found only when it goes up: one sent already may since have gone from here.
+  const sources: { key: string; file: () => string; name: string; folder: string; image: boolean }[] = [
     ...input.pictures.map((id, i) => ({
       key: `picture:${id}`,
-      file: previewImagePath(id, print.assetsPath),
+      file: () => previewImagePath(id, print.assetsPath),
       name: `picture-${i + 1}.jpg`,
       folder: "",
       image: true,
     })),
     ...input.files.map((f) => {
-      const row = f.kind === "plate" ? print.plates.find((p) => p.id === f.id) : print.files.find((p) => p.id === f.id);
+      const plate = f.kind === "plate" ? print.plates.find((p) => p.id === f.id) : undefined;
+      const row = plate ?? (f.kind === "plate" ? undefined : print.files.find((p) => p.id === f.id));
       if (!row) throw new PublishFailure("profile-gone");
       return {
         key: `${f.kind}:${f.id}`,
-        file: path.join(STORAGE, row.storagePath),
+        // A plate through the file door; a supporting file is read where its row says, as its download is.
+        file: () => (plate ? plateFileToPublish(plate) : managedPrintFilePath(row)),
         name: row.filename,
         folder: row.folder ?? "",
         image: false,
@@ -357,7 +362,7 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
     if (state.uploads[source.key]) continue;
     await run.save({ step: "uploading" });
     const fresh = await tokenOf(run.userId);
-    state.uploads[source.key] = await uploadFile(run, fresh, source.file, source.name, source.folder, source.image);
+    state.uploads[source.key] = await uploadFile(run, fresh, source.file(), source.name, source.folder, source.image);
     await run.save({ state });
   }
 

@@ -10,6 +10,12 @@ import { useStorageKit } from "../harness";
 // The lane taken out (a mutation, committed): each writer runs at once, with no turn. The scenarios the lane's own
 // tests pin (tests/api.test.ts, "plate add/remove/reorder/rename") must then go wrong, or those tests prove nothing.
 
+// The write guard goes too: it would stop these writes outside a turn before they could go wrong.
+vi.mock("../../src/modelFiles/writeGuard", () => ({
+  writeGuard: (params: unknown, next: (params: unknown) => Promise<unknown>) => next(params),
+  guardedWrite: () => null,
+}));
+
 vi.mock("../../src/modelFiles/lane", async (original) => {
   const lane = await original<typeof import("../../src/modelFiles/lane")>();
   const { prisma: db } = await import("../../src/db");
