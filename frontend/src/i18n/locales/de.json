@@ -6391,6 +6391,7 @@
         "checkFailed": "Die Druckprofile konnten nicht geprüft werden",
         "checkAgain": "Erneut prüfen",
         "siteFailed": "Was {{site}} braucht, konnte nicht geladen werden. Bitte versuche es erneut.",
+        "finding": "Wird geprüft, ob es gestartet ist…",
         "noSites": "Wähle die Seiten zum Veröffentlichen.",
         "noSharedLicense": "Keine Lizenz wird von allen gewählten Seiten angeboten. Wähle eine ab oder veröffentliche dort einzeln.",
         "firstPictures": "{{site}} nimmt die ersten {{count}}.",

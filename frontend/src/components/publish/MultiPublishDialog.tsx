@@ -36,6 +36,7 @@ import MultiDetailsStep, { type SiteForm } from "./MultiDetailsStep";
 import PicturesStep from "./PicturesStep";
 import ProfilesStep from "./ProfilesStep";
 import PublishProgress from "./PublishProgress";
+import { useLostStarts } from "./useLostStarts";
 import {
   checkId,
   checksByPlate,
@@ -113,6 +114,17 @@ export default function MultiPublishDialog({
     if (err instanceof UnauthorizedError) onUnauthorizedRef.current?.();
     else setFailed(true);
   }, []);
+  // Starts whose answer was lost: what each made, followed until it's known.
+  const { recover, lost, unread } = useLostStarts(print.id, seenJobs, {
+    onRun: (site, run) =>
+      setJobs((prev) => {
+        const shown = prev[site as ProviderId];
+        return shown && shown.id !== run.id ? prev : { ...prev, [site]: run };
+      }),
+    onRefused: (site, code) => setRefusals((prev) => ({ ...prev, [site]: code })),
+    onLinksChanged: (links) => onLinksChangedRef.current(links),
+    onUnauthorized: () => onUnauthorizedRef.current?.(),
+  });
 
   // Every site's form, and the runs already going: a site the model is on its way to already isn't offered again. Each
   // form loads on its own, so one that fails leaves only its site out; one needing a sign-in, or nothing loaded, fails.
@@ -246,7 +258,7 @@ export default function MultiPublishDialog({
       .find(Boolean);
     return first ? t(`models:publish.missing.${first}`, { site: s.name, max: s.rules.tagsMax }) : null;
   };
-  const ready = siteForms.filter((s) => !blockerOf(s) && !jobs[s.site]);
+  const ready = siteForms.filter((s) => !blockerOf(s) && !jobs[s.site] && !lost[s.site]);
 
   const changeSite = (site: ProviderId, changes: Partial<PublishInput>) =>
     setInputs((prev) => ({ ...prev, [site]: { ...prev[site]!, ...changes } }));
@@ -270,20 +282,9 @@ export default function MultiPublishDialog({
           onUnauthorizedRef.current?.();
           break;
         }
-        // The run may have started though its answer was lost: that one is followed, not sent again, however far it got
-        // (one that ended read whole, for the model's links). A run here before the dialog opened isn't it unless it's
-        // still going. Only with none is it a refusal.
-        const found = await publishApi
-          .jobs(print.id)
-          .then((runs) => runs.find((j) => j.provider === s.site && (isOpenJob(j) || !seenJobs.current.has(j.id))))
-          .catch(() => undefined);
-        const run = found && !isOpenJob(found) ? await publishApi.job(found.id).catch(() => found) : found;
-        if (run) {
-          setJobs((prev) => ({ ...prev, [s.site]: run }));
-          if (run.site_links) onLinksChangedRef.current(run.site_links);
-        } else {
-          setRefusals((prev) => ({ ...prev, [s.site]: err instanceof PublishError && err.code ? err.code : "failed" }));
-        }
+        // The run may have started though its answer was lost: that one is followed, not sent again, however far it got.
+        // Only a look at the runs that finds none makes it a refusal.
+        if ((await recover(s.site, err instanceof PublishError && err.code ? err.code : "failed")) === null) break;
       }
     }
     setStarting(false);
@@ -348,23 +349,36 @@ export default function MultiPublishDialog({
     }
   };
 
-  // Closed with runs going: they're followed on, so their pages still join the model's links. Not while runs are being
-  // started: one that starts after would be followed by no one.
+  // Closed with runs going: they're followed on, so their pages still join the model's links; so are starts not known
+  // yet, and runs that ended before they were read whole, as the site's own dialog looks for its run and reads it. Not
+  // while runs are being started: one that starts after would be followed by no one.
   const close = () => {
     if (starting) return;
-    const going = (Object.entries(jobs) as [ProviderId, PublishJob][]).filter(([, job]) => isOpenJob(job));
-    if (going.length) onHandOver(going.map(([site]) => site));
+    const going = (Object.entries(jobs) as [ProviderId, PublishJob][])
+      .filter(([, job]) => isOpenJob(job))
+      .map(([site]) => site);
+    const handed = [...new Set([...going, ...(Object.keys({ ...lost, ...unread }) as ProviderId[])])];
+    if (handed.length) onHandOver(handed);
     onClose();
   };
 
   const loaded = Boolean(shared && siteForms.length === ticked.length);
-  const sent = Object.keys(jobs).length > 0;
+  const finding = Object.keys(lost) as ProviderId[];
+  const sent = Object.keys(jobs).length > 0 || finding.length > 0;
   const refused = (Object.entries(refusals) as [ProviderId, string][]).map(([site, code]) => (
     <Alert key={site} severity="error">
       {MANIFESTS[site].name}:{" "}
       {t([`models:publish.refused.${code}`, "models:publish.refused.failed"], { site: MANIFESTS[site].name })}
     </Alert>
   ));
+  const siteHeading = (site: ProviderId) => (
+    <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+      <ProviderLogo id={site} size={18} />
+      <Typography variant="body2" fontWeight={600}>
+        {MANIFESTS[site].name}
+      </Typography>
+    </Stack>
+  );
   const index = STEPS.indexOf(step);
   const firstPicture = siteForms[0];
   const pictureRules = firstPicture && {
@@ -391,13 +405,20 @@ export default function MultiPublishDialog({
           <Stack spacing={2}>
             {(Object.entries(jobs) as [ProviderId, PublishJob][]).map(([site, job]) => (
               <Box key={site}>
-                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
-                  <ProviderLogo id={site} size={18} />
-                  <Typography variant="body2" fontWeight={600}>
-                    {MANIFESTS[site].name}
+                {siteHeading(site)}
+                <PublishProgress job={job} site={MANIFESTS[site].name} onCancel={() => void cancel(site)} />
+              </Box>
+            ))}
+            {/* Its start's answer lost, and its runs not looked at yet: neither refused nor sent again meanwhile. */}
+            {finding.map((site) => (
+              <Box key={site}>
+                {siteHeading(site)}
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ py: 1 }} aria-live="polite">
+                  <CircularProgress size={16} />
+                  <Typography variant="body2" color="text.secondary">
+                    {t("models:publish.multi.finding")}
                   </Typography>
                 </Stack>
-                <PublishProgress job={job} site={MANIFESTS[site].name} onCancel={() => void cancel(site)} />
               </Box>
             ))}
             {refused}

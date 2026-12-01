@@ -34,6 +34,7 @@ import DetailsStep from "./DetailsStep";
 import PicturesStep from "./PicturesStep";
 import ProfilesStep from "./ProfilesStep";
 import PublishProgress from "./PublishProgress";
+import { useLostStarts } from "./useLostStarts";
 import FilesStep from "./FilesStep";
 import { isOpenJob, missingByStep, openingStep, sentProfiles, stepsFor, type PublishStep } from "./publishSteps";
 import SendStep from "./SendStep";
@@ -144,6 +145,15 @@ export default function PublishDialog({
     };
   }, [print.id, provider, fail, reloads]);
 
+  // A start whose answer was lost: what it made, followed until it's known. Till then it's still being sent.
+  const { recover, lost, unread } = useLostStarts(print.id, seenJobs, {
+    onRun: (_, run) => setJob((shown) => (shown && shown.id !== run.id ? shown : run)),
+    onRefused: (_, code) => setRefusal(code),
+    onLinksChanged: (links) => onLinksChangedRef.current(links),
+    onUnauthorized: () => onUnauthorizedRef.current?.(),
+  });
+  const sending = starting || provider in lost;
+
   // A read that failed is tried again: while it's kept closed, after a while, less often each time, so a run handed to
   // it is still followed (it's let go only once its runs are read); once it's opened again, at once.
   const wasOpen = useRef(open);
@@ -160,7 +170,7 @@ export default function PublishDialog({
   // Each profile it sends is checked as the site would, again when its printer changes: a draft's first only. Only
   // print profiles are checked: a site that takes files reads them itself. Not while a run goes on: the wizard isn't
   // shown then, and one kept for its run's links needn't check anything.
-  const running = starting || isOpenJob(job);
+  const running = sending || isOpenJob(job);
   const toCheck = useMemo(
     () =>
       input && rules?.content === "profiles" && !running
@@ -234,11 +244,13 @@ export default function PublishDialog({
     };
   }, [job, pollFailures]);
 
-  // From the start's request on: a dialog closed while it's on its way is kept for the run it starts.
-  // Said once its runs are read: one opened to follow a run handed over (from several sites') isn't let go first.
+  // From the start's request on: a dialog closed while it's on its way is kept for the run it starts, and for the links
+  // of one that ended before it was read whole. Said once its runs are read: one opened to follow a run handed over
+  // (from several sites') isn't let go first.
+  const kept = running || provider in unread;
   useEffect(() => {
-    if (jobsRead || running) onRunning?.(running);
-  }, [running, jobsRead, onRunning]);
+    if (jobsRead || kept) onRunning?.(kept);
+  }, [kept, jobsRead, onRunning]);
 
   const publish = async () => {
     if (!input) return;
@@ -253,18 +265,8 @@ export default function PublishDialog({
         return;
       }
       // The run may have started though its answer was lost, or one was going already: that one is shown, not sent
-      // again, however far it got. A run here before the dialog opened isn't this one unless it's still going. Only
-      // with none is it a refusal.
-      const found = await publishApi
-        .jobs(print.id)
-        .then((jobs) => jobs.find((j) => j.provider === provider && (isOpenJob(j) || !seenJobs.current.has(j.id))))
-        .catch(() => undefined);
-      // One that ended is read whole, for the model's links it hands back.
-      const run = found && !isOpenJob(found) ? await publishApi.job(found.id).catch(() => found) : found;
-      if (run) {
-        setJob(run);
-        if (run.site_links) onLinksChangedRef.current(run.site_links);
-      } else setRefusal(err instanceof PublishError && err.code ? err.code : "failed");
+      // again, however far it got. Only a look at the runs that finds none makes it a refusal.
+      await recover(provider, err instanceof PublishError && err.code ? err.code : "failed");
     } finally {
       setStarting(false);
     }
@@ -403,9 +405,9 @@ export default function PublishDialog({
         {!job && loaded && !blocked && shown === "send" && (
           <Button
             variant="contained"
-            disabled={!ready || starting}
+            disabled={!ready || sending}
             onClick={() => void publish()}
-            startIcon={starting ? <CircularProgress size={14} /> : undefined}
+            startIcon={sending ? <CircularProgress size={14} /> : undefined}
           >
             {t(input?.visibility === "draft" ? "models:publish.sendDraft" : "models:publish.publish")}
           </Button>
