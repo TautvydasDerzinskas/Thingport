@@ -5,6 +5,7 @@ import type { LookupFunction } from "node:net";
 import { Agent } from "undici";
 import { classifyIp, originOf } from "./addresses";
 import { lineFor } from "./allowlist";
+import { assertNoLane } from "../modelFiles/lane";
 
 export class FederationFetchError extends Error {
   constructor(
@@ -103,6 +104,7 @@ export async function federationFetch(
   init: RequestInit,
   allowed: (origin: string) => boolean | Promise<boolean>,
 ): Promise<Response> {
+  assertNoLane("A request to another instance");
   const origin = originOf(url);
   if (!origin) throw new FederationFetchError("Not an http(s) address", "invalid");
   if (!(await allowed(origin))) throw new FederationFetchError(`Not a connected instance: ${origin}`, "not_allowed");

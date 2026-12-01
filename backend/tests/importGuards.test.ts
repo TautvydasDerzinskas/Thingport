@@ -51,6 +51,7 @@ import {
 } from "../src/services/importWorker";
 import { withSignInMethodsLock } from "../src/services/settingsService";
 import { HttpError } from "../src/utils/fileUtils";
+import { withModel } from "../src/modelFiles/lane";
 import { bodyReadTuning, readCapped, withIdleLimit } from "../src/utils/readCapped";
 
 const app = createApp();
@@ -400,6 +401,21 @@ describe("switching the database", () => {
       expect(res.body.detail).toMatch(IMPORTS_RUNNING);
       await expectGateOpen();
       await prisma.importJob.delete({ where: { id: row.id } });
+    });
+
+    it("while a model's files are being saved", async () => {
+      const held = deferred();
+      const turn = withModel("guards-model", "save-file", () => held.held);
+      try {
+        const res = await postSwitch(fullName);
+        expect(res.status).toBe(422);
+        expect(res.body.detail).toMatch(/being saved/);
+        expect(getDatabaseInfo().database).toBe(homeName);
+      } finally {
+        held.release();
+        await turn;
+      }
+      await expectGateOpen();
     });
 
     it("says what's wrong with the credentials first", async () => {

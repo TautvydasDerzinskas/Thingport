@@ -64,6 +64,37 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   moves or removes a file at its `storagePath`. Pinned by the tool cases in `tests/modelFiles/door.services.test.ts` and
   `removeModel.test.ts`.
 
+- **Lane 1: one writer per model.** A model's plates, supporting files, prepared print and `LICENSE.txt` change only in
+  a turn of that model's lane (`modelFiles/lane.ts`): `withModel` runs one turn per model at a time, first in, first
+  out, and `withModels` takes several models in sorted order, so two turns never wait on each other. Nothing else
+  changes those rows or files during a turn, so a writer reads, decides and writes without checking again. Each such
+  writer takes the `Lane` as its first argument and calls `assertLane` first; one that callers outside a turn use also
+  has a form that takes its own turn (`addPlatesToPrint` and `addPlatesIn`, `saveFileFromTemp` and
+  `saveFileFromTempIn`). Not yet under it: relocation and pictures (PR 11), the delete, merges, copies, the repair,
+  clean-up and Migrate (PR 13). Pinned by `tests/modelFiles/lane.test.ts`, `laneWriters.test.ts`, the plate cases in
+  `tests/api.test.ts`, and `laneMutation.test.ts`, where the same scenarios go wrong with the lane taken out.
+- **Lane 2: no nesting.** A lane call inside an open turn throws `LaneNestingError`, for the same model or another:
+  code in a turn hands its lane to the writers it calls. Pinned by `lane.test.ts`.
+- **Lane 3: work a turn starts runs outside it.** What a turn starts without waiting for it goes through
+  `lane.afterCommit` (after the turn, whether it succeeded or not) or `startDetached`, and the schedulers a turn reaches
+  start their work with `outsideLanes` or `startDetached`: the render queue, the profile and licence fills and their
+  timers, and the AI queues. Code that runs in turns (`printCreation.ts`, `printFileService.ts`, `licenseFile.ts`) has
+  no `void` call. Pinned by `lane.test.ts` and `laneArchitecture.test.ts`.
+- **Lane 5: whose it is, before the lane.** An entry point checks the model is the caller's before it queues for the
+  model's lane. **Lane 6:** a turn that throws frees its models.
+- **Lane 7: lanes first, then the storage lock.** A lane call inside `withStorageLock` throws `LaneNestingError`; a turn
+  may take the storage lock. Pinned by `lane.test.ts`.
+- **Who writes a model's file tables is listed.** Every module that writes `Plate`, `PrintFile`, `PreviewImage` or
+  `DescriptionImage` rows is in `tests/modelFiles/laneArchitecture.test.ts` with its reason; the list only shrinks.
+- **A database switch waits for no turn.** `testAndSwitchDatabase` is refused while a turn is open. Pinned by
+  `tests/importGuards.test.ts`.
+
+Known exceptions to Lane 4 (no network and no long file work in a turn), until Phase 4 stages them first: a plate's or
+supporting file's turn still places its file (a link, or a copy across disks), hashes it for the shared-copy setting,
+and reads a 3MF for its format, thumbnail and print facts. `assertNoLane` already stops downloads (`import/download.ts`),
+requests to partners (`federationFetch`) and worker starts (previews, adapting, 3MF checks, Studio) in a turn: it throws
+under tests and logs elsewhere, and a turn held over 10 s is logged.
+
 A rule goes here only in the pull request whose code follows it everywhere it applies, with the test that pins it.
 Reviewers, CodeRabbit included, judge a change's rule conformance against this list only: a rule that isn't here isn't
 in force yet, so code that doesn't follow it isn't a finding for that rule. Anything else wrong with the change, a
@@ -91,7 +122,8 @@ regression or a bug in what it does, is a finding as usual.
     folder changes (`printService.moveAllStored`), merges, deleting a model (`removeModel`, until its rows are gone
     and its files' removal has been tried), removing a plate (`printCreation.removePlate`, from settling its move
     through trying to remove its file), taking back a rolled-back first thumbnail (`previewImageService.settleThumb`),
-    the licence file, and GLB, slicer and build-plate previews.
+    the licence file, and GLB, slicer and build-plate previews. It's taken inside a model's turn, never the other way
+    round (Lane 7).
     A plate's or `PrintFile`'s move (`moveStored`) whose save failed with its outcome unread is settled under it
     (`printService.settleMove`). Settling never changes a row: it puts the file where the row says, so a row read before
     it stays right, and only the file's place on disk waits for it. A move, removal or rename reads the rows to know
@@ -114,16 +146,18 @@ regression or a bug in what it does, is a finding as usual.
   - Some call sites also do database work inside it, such as merge's transaction, a model's delete, a plate's removal
     and the licence sync. A caller queuing for it reaches the checkpoint `lock:storage`, with the key it gives (a
     model's delete and a plate's removal give the model's id).
-  - The per-model locks are `withPrintLock` (repair, `importService.ts`), `perModel` (copies, `modelCopyService.ts`)
-    and `withPlateRenameLock` (`printCreation.ts`). That last one is in-process and lasts beyond a transaction: a
-    rename holds it from its name commit through its file moves, and a plate's removal, a reorder and an upload's
-    older-server lookup take it, so none of them reads or moves a file while a rename moves it. A caller queuing for
-    it reaches the checkpoint `lock:plate.rename`.
+  - Besides the model's lane, the per-model locks are `withPrintLock` (repair, `importService.ts`, until PR 13) and
+    `perModel` (one copy per user and original, `modelCopyService.ts`). A rename holds its model's turn from its name
+    commit through its file moves, and a plate's removal, a reorder and an upload's older-server lookup each take a
+    turn, so none of them reads or moves a file while a rename moves it. A caller queuing for a turn reaches the
+    checkpoint `lock:lane`, with the model's id.
   - Two Postgres advisory locks last only to their transaction's commit: `lockPlateList` (`printCreation.ts`), taken
     by a plate's append, removal and reorder and by a rename's name commit, and `lockPreviewGallery`
     (`previewImageService.ts`) for the gallery's positions, cover recovery and the thumbnails written in a
-    transaction. Repair's swap (`replaceModelPlates`, `modelFilesReplace.ts`) replaces a model's plates without
-    `lockPlateList`, inside the model's `withPrintLock`, so nothing above holds off an append or a reorder meanwhile.
+    transaction. Inside a turn they're never contended; they stay for the writers not in the lane yet. Repair's swap
+    (`replaceModelPlates`, `modelFilesReplace.ts`) replaces a model's plates without `lockPlateList`, inside the
+    model's `withPrintLock`, with each plate call taking its own turn, so nothing above holds off an append or a reorder
+    between them until PR 13.
 - **Writers outside the lock.** Thumbnails, gallery photos, renders and description images are written into the
   pictures folder without the lock, while a folder move may be moving that folder.
 - **Claim order.**

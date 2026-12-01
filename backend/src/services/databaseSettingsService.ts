@@ -16,6 +16,7 @@ import {
   recoverAfterDatabaseSwitch,
 } from "./importWorker";
 import { withSignInMethodsLock } from "./settingsService";
+import { openTurnCount } from "../modelFiles/lane";
 
 const log = createLogger("import");
 const POLL_WAIT_MS = 2_000;
@@ -155,6 +156,11 @@ export async function testAndSwitchDatabase(actorId: string, creds: PostgresCred
       if (migrationBusy()) {
         await candidate.$disconnect().catch(() => undefined);
         throw new Error("A migration is under way. Let it finish, then try again.");
+      }
+      // A turn's next write would land in the new database, half its model's change in each.
+      if (openTurnCount() > 0) {
+        await candidate.$disconnect().catch(() => undefined);
+        throw new Error("Models' files are being saved. Try again in a moment.");
       }
       setActiveClient(candidate, url);
       active = creds;

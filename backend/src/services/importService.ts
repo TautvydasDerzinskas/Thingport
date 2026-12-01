@@ -47,7 +47,7 @@ import { enqueueAiDescription } from "./aiDescriptionService";
 import { importedLicenseData } from "./licenseService";
 import { upsertAuthorFromImport } from "./authorService";
 import {
-  addPlatesToPrint,
+  addPlatesIn,
   createPrint,
   isGeneratorScript,
   keepGeneratorScripts,
@@ -56,7 +56,9 @@ import {
   type NewPlateInput,
   type PrintMetaInput,
 } from "./printCreation";
-import { availablePlateFilename, relocatePrint, saveThumbFromBytes } from "./printService";
+import { availablePlateFilename, managedPlatePath, relocatePrint, saveThumbFromBytes } from "./printService";
+import { withModel } from "../modelFiles/lane";
+import { fileState, type FileState } from "../modelFiles/storageFs";
 import { removePreviewImage } from "./previewImageService";
 
 import { localizeDescriptionImages } from "./descriptionImageService";
@@ -221,14 +223,19 @@ function nameInputsApart(inputs: NewPlateInput[], titles: Record<string, string>
 
 async function renameProfilePlates(printId: string, renames: { plate: Plate; filename: string }[]): Promise<void> {
   if (!renames.length) return;
-  const print = await prisma.print.findUnique({ where: { id: printId } });
-  if (!print) return;
-  for (const { plate, filename } of renames) {
-    const next = await availablePlateFilename(printId, filename, plate.id, plate.folder);
-    await prisma.plate.update({ where: { id: plate.id }, data: { filename: next } });
-    await relocatePrint(print, [{ ...plate, filename: next }]);
-    if (plate.position === 0) await refreshAutoPreparedMetadata(printId);
-  }
+  await withModel(printId, "rename-profiles", async () => {
+    const print = await prisma.print.findUnique({ where: { id: printId } });
+    if (!print) return;
+    for (const { plate, filename } of renames) {
+      // As it is now: the plates were read before the turn.
+      const current = await prisma.plate.findFirst({ where: { id: plate.id, printId } });
+      if (!current) continue;
+      const next = await availablePlateFilename(printId, filename, current.id, current.folder);
+      await prisma.plate.update({ where: { id: current.id }, data: { filename: next } });
+      await relocatePrint(print, [{ ...current, filename: next }]);
+      if (current.position === 0) await refreshAutoPreparedMetadata(printId);
+    }
+  });
 }
 
 /** Puts each profile's own picture on its plate, in place of the 3MF's embedded thumbnail: designers often ship every
@@ -383,35 +390,36 @@ async function findExistingImportedPrint(
 
 export type ExistingImportedPrint = NonNullable<Awaited<ReturnType<typeof findExistingImportedPrint>>>;
 
-/** Size of the plate's file on disk now, or null when it can't be found. */
-async function plateFileSize(plate: Plate): Promise<number | null> {
-  const filePath = resolvePlateFilePath(plate);
-  if (!filePath) return null;
-  return fs.stat(filePath).then(
-    (stat) => stat.size,
-    () => null,
-  );
-}
-
 /** SHA-256 of the plate's file as it is on disk now, or null when the file is missing. Always read, never taken from
  *  the hash on record: the storage folder may be mounted and the file edited outside Thingport since it was hashed.
- *  The record is brought up to date when it differs, unless something else changed it meanwhile. */
+ *  The record is brought up to date, in the model's turn, when it differs, unless something else changed it
+ *  meanwhile. */
 export async function plateContentSha256(plate: Plate): Promise<string | null> {
+  const sha = await plateFileSha256(plate);
+  if (sha !== null) await withModel(plate.printId, "plate-hash", () => recordPlateSha256(plate, sha));
+  return sha;
+}
+
+/** The hash only, read outside any turn (Lane 4); nothing is written. */
+async function plateFileSha256(plate: Plate): Promise<string | null> {
   const filePath = resolvePlateFilePath(plate);
   if (!filePath) return null;
-  let sha: string;
   try {
-    sha = await sha256OfFile(filePath);
+    return await sha256OfFile(filePath);
   } catch (err: any) {
     if (err?.code === "ENOENT") return null;
     throw err;
   }
-  if (sha !== plate.contentSha256)
-    await prisma.plate.updateMany({
-      where: { id: plate.id, contentSha256: plate.contentSha256 },
-      data: { ...DROP, contentSha256: sha },
-    });
-  return sha;
+}
+
+/** In the model's turn: records `sha` as the plate's hash when it differs from the one `plate` was read with, and
+ *  no one has recorded another since. */
+async function recordPlateSha256(plate: Plate, sha: string): Promise<void> {
+  if (sha === plate.contentSha256) return;
+  await prisma.plate.updateMany({
+    where: { id: plate.id, contentSha256: plate.contentSha256 },
+    data: { ...DROP, contentSha256: sha },
+  });
 }
 
 /** Re-import of a MakerWorld design: each profile's 3MF has its own settings, so a new profile is
@@ -462,37 +470,69 @@ async function addProfilePlate(
 ): Promise<ExistingImportedPrint & { alreadyImported: boolean; profileAdded?: boolean }> {
   const alreadyImported = { ...existing, alreadyImported: true };
   const tempPath = file.tempFilePath!;
+  const printId = existing.print.id;
   try {
-    const untagged = existing.plates.filter((plate) => plate.sourceInstanceId == null);
-    if (untagged.length) {
-      const downloadedSha = await sha256OfFile(tempPath);
-      const downloadedSize = (await fs.stat(tempPath)).size;
-      for (const plate of untagged) {
-        // Cheap first: a file of another size can't match, so it isn't read (and hashed on record) for nothing.
-        if ((await plateFileSize(plate)) !== downloadedSize) continue;
-        if ((await plateContentSha256(plate)) !== downloadedSha) continue;
-        try {
-          await prisma.plate.update({ where: { id: plate.id }, data: { sourceInstanceId: instanceId } });
-          scheduleProfileFill(existing.print.id);
-        } catch (err) {
-          // Race guard: a concurrent import of this same profile won.
-          if (!isUniqueConstraintError(err)) throw err;
-        }
-        return { ...alreadyImported, plates: await platesOf(existing.print.id) };
+    // Hashed before the turn (Lane 4); in it, a match is taken only while its row and file are as they were then.
+    const { candidates, hashed } = await profileMatchCandidates(existing.plates, tempPath);
+    const outcome = await withModel(printId, "add-profile", async (lane) => {
+      // Hashes read before the turn are recorded only for files still as they were hashed.
+      for (const { plate, before, sha } of hashed) {
+        if (sameFile(await fileStateOf(plate), before)) await recordPlateSha256(plate, sha);
       }
-    }
-
-    try {
-      await addPlatesToPrint(existing.print.userId, existing.print.id, [{ ...file, sourceInstanceId: instanceId }]);
-    } catch (err) {
-      // Race guard: a concurrent import of this same profile won.
-      if (isUniqueConstraintError(err)) return alreadyImported;
-      throw err;
-    }
-    return { ...existing, plates: await platesOf(existing.print.id), alreadyImported: false, profileAdded: true };
+      const plates = await platesOf(printId);
+      // Another import of this profile landed first.
+      if (plates.some((plate) => plate.sourceInstanceId === instanceId)) return "there";
+      for (const { plate, before } of candidates) {
+        const now = plates.find((p) => p.id === plate.id);
+        if (!now || now.sourceInstanceId != null || now.storagePath !== plate.storagePath) continue;
+        if (!sameFile(await fileStateOf(now), before)) continue;
+        await prisma.plate.update({ where: { id: now.id }, data: { sourceInstanceId: instanceId } });
+        lane.afterCommit("profile fill", () => scheduleProfileFill(printId));
+        return "tagged";
+      }
+      await addPlatesIn(lane, existing.print, [{ ...file, sourceInstanceId: instanceId }]);
+      return "added";
+    });
+    if (outcome === "there") return alreadyImported;
+    if (outcome === "tagged") return { ...alreadyImported, plates: await platesOf(printId) };
+    return { ...existing, plates: await platesOf(printId), alreadyImported: false, profileAdded: true };
   } finally {
     if (fsSync.existsSync(tempPath)) await fs.rm(tempPath, { force: true }).catch(() => undefined);
   }
+}
+
+type Hashed = { plate: Plate; before: FileState; sha: string };
+
+/** The model's untagged plates whose files hold the downloaded bytes, each with its file as it was when hashed, and
+ *  every plate hashed on the way, for its turn to record. Writes nothing. */
+async function profileMatchCandidates(
+  plates: Plate[],
+  tempPath: string,
+): Promise<{ candidates: { plate: Plate; before: FileState }[]; hashed: Hashed[] }> {
+  const untagged = plates.filter((plate) => plate.sourceInstanceId == null);
+  if (!untagged.length) return { candidates: [], hashed: [] };
+  const downloadedSha = await sha256OfFile(tempPath);
+  const downloadedSize = (await fs.stat(tempPath)).size;
+  const candidates: { plate: Plate; before: FileState }[] = [];
+  const hashed: Hashed[] = [];
+  for (const plate of untagged) {
+    const before = await fileStateOf(plate);
+    // Cheap first: a file of another size can't match, so it isn't read (and hashed on record) for nothing.
+    if (before.state !== "file" || before.size !== downloadedSize) continue;
+    const sha = await plateFileSha256(plate);
+    if (sha === null) continue;
+    hashed.push({ plate, before, sha });
+    if (sha === downloadedSha) candidates.push({ plate, before });
+  }
+  return { candidates, hashed };
+}
+
+function fileStateOf(plate: Plate): Promise<FileState> {
+  return fileState(plate.sourcePath ?? managedPlatePath(plate), "plate.file");
+}
+
+function sameFile(now: FileState, before: FileState): boolean {
+  return now.state === "file" && before.state === "file" && now.size === before.size && now.mtimeNs === before.mtimeNs;
 }
 
 function platesOf(printId: string): Promise<Plate[]> {

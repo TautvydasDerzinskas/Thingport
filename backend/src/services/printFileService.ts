@@ -15,6 +15,7 @@ import { findStoredCopies } from "./storedContent";
 import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { fileState, type StorageSite } from "../modelFiles/storageFs";
+import { assertLane, withModel, type Lane } from "../modelFiles/lane";
 import type { Prisma, Print, PrintFile } from "@prisma/client";
 
 const log = createLogger("model-files");
@@ -91,10 +92,35 @@ export async function saveFileFromTemp(
   tempPath: string,
   originalFilename: string,
   contentType: string | null | undefined,
-  { role: givenRole, folder: givenFolder }: { role?: "SUPPORTING" | "PREPARED"; folder?: string | null } = {},
+  options: SaveFileOptions = {},
 ): Promise<Print> {
+  // Whose it is is checked before the lane (Lane 5), and again in the turn.
+  await ownPrint(userId, printId);
+  return withModel(printId, "save-file", (lane) =>
+    saveFileFromTempIn(lane, userId, printId, tempPath, originalFilename, contentType, options),
+  );
+}
+
+type SaveFileOptions = { role?: "SUPPORTING" | "PREPARED"; folder?: string | null };
+
+async function ownPrint(userId: string, printId: string): Promise<Print> {
   const print = await prisma.print.findFirst({ where: { id: printId, userId } });
   if (!print) throw new HttpError(404, "Print not found");
+  return print;
+}
+
+/** saveFileFromTemp, in a turn of the model's lane. */
+export async function saveFileFromTempIn(
+  lane: Lane,
+  userId: string,
+  printId: string,
+  tempPath: string,
+  originalFilename: string,
+  contentType: string | null | undefined,
+  { role: givenRole, folder: givenFolder }: SaveFileOptions = {},
+): Promise<Print> {
+  assertLane(lane, printId);
+  const print = await ownPrint(userId, printId);
 
   const safeName = normalizeFileName(originalFilename || "supporting-file");
   let role: "SUPPORTING" | "PREPARED" = givenRole ?? (isPreparedPrintFilename(safeName) ? "PREPARED" : "SUPPORTING");
@@ -148,7 +174,7 @@ export async function saveFileFromTemp(
 
     let oldPreparedPath: string | null = null;
     let oldPreparedId: string | null = null;
-    const updatedPrint = await prisma.$transaction(async (tx) => {
+    const updatedPrint = await lane.tx(async (tx) => {
       const currentPrint = await tx.print.findUnique({ where: { id: printId } });
       if (!currentPrint) throw new HttpError(404, "Print not found");
       await tx.printFile.update({
@@ -194,8 +220,13 @@ export async function saveFileFromTemp(
 }
 
 export async function deleteSupportingFile(userId: string, printId: string, fileId: string): Promise<Print> {
-  const print = await prisma.print.findFirst({ where: { id: printId, userId } });
-  if (!print) throw new HttpError(404, "Print not found");
+  await ownPrint(userId, printId);
+  return withModel(printId, "delete-file", (lane) => deleteSupportingFileIn(lane, printId, fileId));
+}
+
+/** deleteSupportingFile, in a turn of the model's lane, whose owner was checked before it. */
+export async function deleteSupportingFileIn(lane: Lane, printId: string, fileId: string): Promise<Print> {
+  assertLane(lane, printId);
   const record = await prisma.printFile.findUnique({ where: { id: fileId } });
   if (!record || record.printId !== printId || record.role !== "SUPPORTING") {
     throw new HttpError(404, "Supporting file not found");
@@ -238,6 +269,12 @@ export async function lookAtPrintFiles(printId: string): Promise<void> {
  *  answers still count: an error on one file says nothing about another, and a script whose file went must go, or its
  *  download is taken for one still there. */
 export function removeMissingPrintFiles(printId: string): Promise<void> {
+  return withModel(printId, "drop-missing-files", (lane) => removeMissingPrintFilesIn(lane, printId));
+}
+
+/** removeMissingPrintFiles, in a turn of the model's lane. */
+export function removeMissingPrintFilesIn(lane: Lane, printId: string): Promise<void> {
+  assertLane(lane, printId);
   // Rows read, looked at and dropped in one storage-lock turn: a move renames a file and then saves its new path under
   // the lock, so a path read outside it could be one the file has just left.
   return withStorageLock(async () => {
@@ -261,17 +298,25 @@ export function removeMissingPrintFiles(printId: string): Promise<void> {
 }
 
 export async function deletePreparedFile(userId: string, printId: string): Promise<Print> {
-  const print = await prisma.print.findFirst({ where: { id: printId, userId } });
+  if (!(await prisma.print.count({ where: { id: printId, userId } })))
+    throw new HttpError(404, "No prepared print file");
+  return withModel(printId, "delete-prepared", (lane) => deletePreparedFileIn(lane, printId));
+}
+
+/** deletePreparedFile, in a turn of the model's lane, whose owner was checked before it. */
+export async function deletePreparedFileIn(lane: Lane, printId: string): Promise<Print> {
+  assertLane(lane, printId);
+  const print = await prisma.print.findUnique({ where: { id: printId } });
   if (!print || !print.preparedFileId) throw new HttpError(404, "No prepared print file");
   const record = await prisma.printFile.findUnique({ where: { id: print.preparedFileId } });
   if (!record || record.printId !== printId || record.role !== "PREPARED") {
     throw new HttpError(404, "No prepared print file");
   }
   const filePath = managedPrintFilePath(record);
-  await prisma.$transaction([
-    prisma.print.update({ where: { id: printId }, data: { preparedFileId: null } }),
-    prisma.printFile.delete({ where: { id: record.id } }),
-  ]);
+  await lane.tx(async (tx) => {
+    await tx.print.update({ where: { id: printId }, data: { preparedFileId: null } });
+    await tx.printFile.delete({ where: { id: record.id } });
+  });
   await fs.rm(filePath, { force: true }).catch(() => undefined);
   await pruneEmptyStorageDirs(path.dirname(filePath));
   return prisma.print.findUniqueOrThrow({ where: { id: printId } });

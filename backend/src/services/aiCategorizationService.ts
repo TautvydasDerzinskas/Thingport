@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../db";
 import { HttpError } from "../utils/fileUtils";
 import { createLogger } from "../logger";
+import { outsideLanes } from "../modelFiles/lane";
 import { createLog } from "./auditLog";
 import { createNotification } from "./notificationService";
 import { setPrintCategory } from "./printCategoryService";
@@ -326,13 +327,17 @@ async function categorizeOne(
 
 /** Import creation deliberately never waits on a provider. */
 export function enqueueAiCategorization(userId: string, printId: string): void {
-  void getAiCategorizationSettings().then(
-    (settings) => {
-      if (!aiCategorizationEnabled(settings) || !settings.onImport) return;
-      // categorizePrint logs its own outcome and failure.
-      return categorizePrint(userId, printId, { source: "import" }).catch(() => undefined);
-    },
-    (error) => log.warn("could not read the AI settings for an imported model", { print: printId, error }),
+  // Asks a provider: with no turn's context, whoever asks (Lane 3).
+  outsideLanes(
+    () =>
+      void getAiCategorizationSettings().then(
+        (settings) => {
+          if (!aiCategorizationEnabled(settings) || !settings.onImport) return;
+          // categorizePrint logs its own outcome and failure.
+          return categorizePrint(userId, printId, { source: "import" }).catch(() => undefined);
+        },
+        (error) => log.warn("could not read the AI settings for an imported model", { print: printId, error }),
+      ),
   );
 }
 

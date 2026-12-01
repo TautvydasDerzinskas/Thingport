@@ -8,14 +8,15 @@ import { RENDERABLE_MODEL_EXTS } from "../config";
 import { HttpError, mimeFromContentType } from "../utils/fileUtils";
 import { normalizeFileName } from "../files/names";
 import {
-  addPlatesToPrint,
+  addPlatesIn,
   createPrint,
   discardPrint,
-  removePlate,
+  removePlateIn,
   type NewPlateInput,
   type PrintMetaInput,
 } from "./printCreation";
-import { deletePreparedFile, deleteSupportingFile, saveFileFromTemp } from "./printFileService";
+import { deletePreparedFileIn, deleteSupportingFileIn, saveFileFromTemp, saveFileFromTempIn } from "./printFileService";
+import { withModel, type Lane } from "../modelFiles/lane";
 import { isPreparedPrintFilename } from "./preparedPrint";
 import {
   addPreviewImage,
@@ -131,7 +132,17 @@ export async function addUploadedFiles(
   }
 }
 
-async function addFilesTo(
+/** In one turn of the model's lane, so a failure takes back what it added before anything else changes the model. */
+function addFilesTo(
+  userId: string,
+  print: Print,
+  files: (UploadedFile & { kind?: FileKind })[],
+): Promise<{ plates: number; files: number }> {
+  return withModel(print.id, "add-files", (lane) => addFilesIn(lane, userId, print, files));
+}
+
+async function addFilesIn(
+  lane: Lane,
   userId: string,
   print: Print,
   files: (UploadedFile & { kind?: FileKind })[],
@@ -148,7 +159,7 @@ async function addFilesTo(
     for (const f of files) {
       if (isPlate(f)) {
         const safeName = normalizeFileName(f.originalname);
-        const [plate] = await addPlatesToPrint(userId, printId, [
+        const [plate] = await addPlatesIn(lane, print, [
           {
             filename: safeName,
             mime: mimeFromContentType(f.mimetype, safeName),
@@ -159,15 +170,15 @@ async function addFilesTo(
         ]);
         plateIds.push(plate.id);
       } else {
-        await saveFileFromTemp(userId, printId, f.path, f.originalname, f.mimetype);
+        await saveFileFromTempIn(lane, userId, printId, f.path, f.originalname, f.mimetype);
       }
     }
   } catch (err) {
-    for (const plateId of plateIds) await removePlate(print, plateId).catch(() => undefined);
+    for (const plateId of plateIds) await removePlateIn(lane, print, plateId).catch(() => undefined);
     const added = await prisma.printFile.findMany({ where: { printId, id: { notIn: [...before] } } });
     for (const file of added) {
       const undo =
-        file.role === "PREPARED" ? deletePreparedFile(userId, printId) : deleteSupportingFile(userId, printId, file.id);
+        file.role === "PREPARED" ? deletePreparedFileIn(lane, printId) : deleteSupportingFileIn(lane, printId, file.id);
       await undo.catch(() => undefined);
     }
     throw err;
