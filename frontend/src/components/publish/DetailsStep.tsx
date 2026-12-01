@@ -178,6 +178,7 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
       {input.source !== "original" && (
         <TextField
           size="small"
+          required
           label={t("publish.details.originalUrl")}
           value={input.original_url ?? ""}
           onChange={(event) => onChange({ original_url: event.target.value })}

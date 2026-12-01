@@ -367,6 +367,9 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   const input = run.input;
   const state = run.state as State;
   const isPublic = input.visibility === "public";
+  // Its page as soon as it's there: a private model's there for its publisher at once, so it's the model's; a public
+  // one's the user's to see to there until its review is through, as a draft is.
+  const shown = (url: string) => (isPublic ? run.drafted(url) : run.published(url));
   const print = await prisma.print.findUnique({
     where: { id: run.printId },
     select: { assetsPath: true, plates: { select: { id: true, filename: true, storagePath: true } } },
@@ -476,11 +479,11 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     const id = text(isRecord(created.groupItem) ? created.groupItem.id : "");
     if (!/^[0-9a-f]{24}$/i.test(id)) throw new PublishFailure("site-refused", "Creality Cloud made no model");
     state.modelId = id;
+    // Its page kept first, as the run's link: a Stop that came while it was made ends the run at the save.
+    await shown(crealitycloudModelUrl(id));
     await run.save({ state });
-  }
+  } else await shown(crealitycloudModelUrl(state.modelId));
   const page = crealitycloudModelUrl(state.modelId);
-  // A private model is there for its publisher at once; a public one once its review is through.
-  if (!isPublic) await run.published(page);
 
   // The rest of its profiles, each added to it.
   state.added ??= {};

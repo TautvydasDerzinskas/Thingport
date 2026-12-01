@@ -36,11 +36,21 @@ export function useLostStarts(printId: string, handlers: Handlers) {
   const [unread, setUnread] = useState<Record<string, string>>({});
   // Counts the looks made, so the next is set after each, and those that failed in a row.
   const [looks, setLooks] = useState({ done: 0, failed: 0 });
+  // The newest look at each site: an older one that answers after it is let go, saying nothing.
+  const newest = useRef<Record<string, number>>({});
+  const beginLook = (site: string) => {
+    const n = (newest.current[site] ?? 0) + 1;
+    newest.current[site] = n;
+    return () => newest.current[site] !== n;
+  };
 
-  /** True once it's known, false where the look failed (it's looked at again), null signed out (nothing more is). */
+  /** True once it's known (or overtaken by a newer look), false where the look failed (it's looked at again), null
+   *  signed out (nothing more is). */
   const readEnded = useCallback(async (site: string, id: string): Promise<boolean | null> => {
+    const overtaken = beginLook(site);
     try {
       const run = await publishApi.job(id);
+      if (overtaken()) return true;
       handlersRef.current.onRun(site, run);
       if (run.site_links) handlersRef.current.onLinksChanged(run.site_links);
       setUnread((prev) => (prev[site] === id ? without(prev, site) : prev));
@@ -50,7 +60,7 @@ export function useLostStarts(printId: string, handlers: Handlers) {
         handlersRef.current.onUnauthorized?.();
         return null;
       }
-      return false;
+      return overtaken();
     }
   }, []);
 
@@ -58,6 +68,7 @@ export function useLostStarts(printId: string, handlers: Handlers) {
    *  it: only a run not among them is one it made, whatever's read of the runs meanwhile. */
   const recover = useCallback(
     async (site: string, code: string, before: ReadonlySet<string>): Promise<boolean | null> => {
+      const overtaken = beginLook(site);
       let found: PublishJob | null;
       try {
         found = lostRunOf(await publishApi.jobs(printId), site, before);
@@ -66,9 +77,11 @@ export function useLostStarts(printId: string, handlers: Handlers) {
           handlersRef.current.onUnauthorized?.();
           return null;
         }
+        if (overtaken()) return true;
         setLost((prev) => ({ ...prev, [site]: { code, before: [...before] } }));
         return false;
       }
+      if (overtaken()) return true;
       if (!found) {
         setLost((prev) => without(prev, site));
         handlersRef.current.onRefused(site, code);

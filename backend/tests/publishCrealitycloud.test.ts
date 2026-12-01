@@ -57,8 +57,9 @@ let lose: "create" | "profile" | "create-unsent" | "profile-unsent" | null = nul
 /** What it has made for the user, as its lists give them. */
 const made: { models: Record<string, unknown>[]; profiles: Record<string, unknown>[] } = { models: [], profiles: [] };
 const seconds = () => Math.floor(Date.now() / 1000);
-/** Whether a Stop comes as its storage is looked up. */
+/** Whether a Stop comes as its storage is looked up, or as the model is made. */
 let stopOnStorage = false;
+let stopOnCreate = false;
 /** How long its upload keys last, in seconds, and how many it has handed out. */
 let keyLife = 2400;
 let keysGiven = 0;
@@ -135,6 +136,11 @@ function mockSite() {
         if (lose === "create-unsent") {
           lose = null;
           throw new Error("socket hang up");
+        }
+        if (stopOnCreate) {
+          stopOnCreate = false;
+          const run = await prisma.publishJob.findFirstOrThrow({ where: { userId, status: "running" } });
+          await cancelPublishJob(userId, run.id);
         }
         const groupName = (body.groupItem as { groupName?: string }).groupName;
         made.models.unshift({ id: "6b0d82bd534ac027508d20f2", groupName, createTime: seconds() });
@@ -292,6 +298,7 @@ describe("publishing a model to Creality Cloud", () => {
     failSecondThreeMf = false;
     lose = null;
     stopOnStorage = false;
+    stopOnCreate = false;
     keyLife = 2400;
     keysGiven = 0;
     stopOnRenewal = false;
@@ -619,15 +626,20 @@ describe("publishing a model to Creality Cloud", () => {
     // plate's is still its own when it's read. The check reads the run's copy, named for its plate, or (as it did) the
     // plate's file itself.
     const other = await profile3mf();
+    let swapped = 0;
     checker.around = async (src) => {
       const plate = plates.find((p) => src.endsWith(`${p.id}.source.3mf`) || src === join(STORAGE, p.storagePath));
-      if (plate) await fs.writeFile(join(STORAGE, plate.storagePath), other);
+      if (!plate) return;
+      await fs.writeFile(join(STORAGE, plate.storagePath), other);
+      swapped++;
     };
     const job = await finish((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
     expect(job).toMatchObject({ status: "done" });
     const threeMfs = puts.filter((p) => p.key.startsWith("3mf/"));
     expect(threeMfs).toHaveLength(2);
     expect(threeMfs.every((p) => p.bytes.equals(ownBytes))).toBe(true);
+    // The swap ran for each plate: with no file swapped, both would be its own whatever the run read.
+    expect(swapped).toBe(plates.length);
   });
 
   it("waits for a printer to be picked for a 3MF made for none of Creality's", async () => {
@@ -669,6 +681,19 @@ describe("publishing a model to Creality Cloud", () => {
     expect(job.status).toBe("cancelled");
     expect(sentTo("/account/v2/getAliyunInfo")).toEqual([]);
     expect(puts).toEqual([]);
+  });
+
+  it("keeps the model's page as a stopped run's link when the Stop came as the model was made", async () => {
+    for (const visibility of ["private", "public"] as const) {
+      const own = await model();
+      stopOnCreate = true;
+      const job = await finish((await start(own.id, await answers(own.id, { visibility }))).body.id);
+      expect(job).toMatchObject({ status: "cancelled", url: PAGE });
+      expect(sentTo("/v3/model/upload3mf")).toEqual([]);
+      // Among the model's links once it's there for its publisher: a public one only once its review is through.
+      const links = await prisma.printSiteLink.findMany({ where: { printId: own.id } });
+      expect(links.map((l) => l.url)).toEqual(visibility === "private" ? [PAGE] : []);
+    }
   });
 
   it("sends no file to storage that isn't Aliyun's", async () => {
