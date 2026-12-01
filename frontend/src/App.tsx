@@ -91,6 +91,7 @@ import { resetHoverSlideshowEnabled } from "./hooks/useHoverSlideshowEnabled";
 import { resetCustomWidgets } from "./hooks/useCustomWidgets";
 import { resetTools } from "./hooks/useTools";
 import { resetToolsView } from "./hooks/useToolsView";
+import { resetBookmarks } from "./hooks/useBookmarks";
 import { resetUserPrinters } from "./hooks/useUserPrinters";
 import { DEFAULT_ACCENT, type ResolvedTheme, type ThemeSelection } from "./constants/settingsOptions";
 import { buildTheme } from "./theme";
@@ -614,6 +615,7 @@ export default function App() {
     resetUserPrinters();
     storeToken(tok);
     resetToolsView();
+    resetBookmarks();
     storeUser(loggedInUser);
     setToken(tok);
     setUser(loggedInUser);
@@ -645,6 +647,7 @@ export default function App() {
     resetTools();
     clearToken();
     resetToolsView();
+    resetBookmarks();
     setToken(null);
     setShowExpiredToast(true);
   }, []);
@@ -694,6 +697,7 @@ export default function App() {
         if ((stored?.id ?? null) !== userId.current) {
           resetUserPrinters();
           resetToolsView();
+          resetBookmarks();
           setSessionKey((key) => key + 1);
         }
         setToken(readToken());
@@ -735,6 +739,7 @@ export default function App() {
     resetUserPrinters();
     clearToken();
     resetToolsView();
+    resetBookmarks();
     clearUser();
     setToken(null);
     setUser(null);

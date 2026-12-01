@@ -514,11 +514,12 @@ model GrabImport {
 enum BookmarkType {
   TAG
   COLLECTION
+  TOOL
 }
 
-/// A tag or collection pinned to the sidebar. Both kinds share one `order` sequence.
+/// A tag, collection or tool pinned to the sidebar. All kinds share one `order` sequence.
 ///
-/// Exactly one of `tag` / `collectionId` is set, matching `type`. Postgres treats NULLs as
+/// Exactly one of `tag` / `collectionId` / `toolId` is set, matching `type`. Postgres treats NULLs as
 /// distinct, so each @@unique only dedupes its own type's rows.
 model Bookmark {
   id           String       @id @default(cuid())
@@ -528,11 +529,14 @@ model Bookmark {
   tag          String?
   collectionId String?
   collection   Collection?  @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  toolId       String?
+  tool         Tool?        @relation(fields: [toolId], references: [id], onDelete: Cascade)
   order        Int
   createdAt    DateTime     @default(now())
 
   @@unique([userId, type, tag])
   @@unique([userId, collectionId])
+  @@unique([userId, toolId])
   @@index([userId, order])
 }
 
@@ -916,6 +920,7 @@ model Tool {
   audiences    ToolAudience[]
   collections  Collection[]
   prints       Print[]
+  bookmarks    Bookmark[]
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
 

@@ -3782,6 +3782,11 @@
         "restore": "恢复原大小",
         "close": "关闭"
       },
+      "bookmark": {
+        "add": "为工具添加书签",
+        "remove": "移除书签",
+        "failed": "更新书签失败，请重试。"
+      },
       "about": {
         "version": "版本 {{version}}",
         "source": "来源",

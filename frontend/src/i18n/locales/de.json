@@ -3950,6 +3950,11 @@
         "restore": "Zurück zur Größe",
         "close": "Schließen"
       },
+      "bookmark": {
+        "add": "Tool als Lesezeichen speichern",
+        "remove": "Lesezeichen entfernen",
+        "failed": "Das Lesezeichen konnte nicht aktualisiert werden. Bitte versuche es erneut."
+      },
       "about": {
         "version": "Version {{version}}",
         "source": "Von",

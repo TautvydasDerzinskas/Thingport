@@ -349,6 +349,40 @@ describe("merging a working copy", () => {
     });
   });
 
+  it("brings a tool's bookmark with the tool, after the others, and none without it", async () => {
+    const pia = await person("pia", true);
+    await prisma.bookmark.create({ data: { userId: pia.hereId!, type: "TAG", tag: `here-${tag}`, order: 0 } });
+    const toolId = `tool4${tag}`;
+    await source.tool.create({
+      data: {
+        id: toolId,
+        source: "own",
+        scope: pia.sourceId,
+        slug: `pins-${tag}`,
+        userId: pia.sourceId,
+        manifest: { name: "Pins" },
+        script: "export default () => {}",
+        sha: "x",
+      },
+    });
+    await source.bookmark.createMany({
+      data: [
+        { userId: pia.sourceId, type: "TOOL", toolId, order: 0 },
+        { userId: pia.sourceId, type: "TAG", tag: `there-${tag}`, order: 1 },
+      ],
+    });
+    const pinned = async () =>
+      (await prisma.bookmark.findMany({ where: { userId: pia.hereId! }, orderBy: { order: "asc" } })).map(
+        (bookmark) => bookmark.tag ?? bookmark.toolId,
+      );
+
+    expect((await merge([pia.sourceId], noFiles().files, { collections: true })).failures).toEqual([]);
+    expect(await pinned()).toEqual([`here-${tag}`, `there-${tag}`]);
+
+    expect((await merge([pia.sourceId], noFiles().files, { collections: true, tools: true })).failures).toEqual([]);
+    expect(await pinned()).toEqual([`here-${tag}`, `there-${tag}`, toolId]);
+  });
+
   it("knows a copy, and what's shared about its original, by the model that original is here", async () => {
     const mo = await person("mo", true);
     const pat = await person("pat");

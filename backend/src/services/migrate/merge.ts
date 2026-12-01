@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { Prisma, type PrismaClient } from "@prisma/client";
+import { Prisma, type BookmarkType, type PrismaClient } from "@prisma/client";
 import { AVATARS, COVERS, ICONS, STORAGE, STUDIO_ASSETS } from "../../config";
 import { prisma } from "../../db";
 import { createLogger } from "../../logger";
@@ -769,18 +769,29 @@ export class Merge {
       }
       this.tick();
     }
-    // Sidebar bookmarks, after their own here.
+    // Tools' come with the tools.
+    await this.mergeBookmarks(sourceIds, ["TAG", "COLLECTION"]);
+  }
+
+  /** Their sidebar bookmarks of these kinds, after their own here: none of a collection or tool that didn't come. */
+  private async mergeBookmarks(sourceIds: string[], types: BookmarkType[]) {
     for (const sourceId of sourceIds) {
       const userId = this.users.get(sourceId)!;
-      const bookmarks = await this.source.bookmark.findMany({ where: { userId: sourceId }, orderBy: { order: "asc" } });
+      const bookmarks = await this.source.bookmark.findMany({
+        where: { userId: sourceId, type: { in: types } },
+        orderBy: { order: "asc" },
+      });
+      const kept = bookmarks.flatMap((bookmark) => {
+        const collectionId = bookmark.collectionId ? this.collections.get(bookmark.collectionId) : null;
+        const toolId = bookmark.toolId ? this.tools.get(bookmark.toolId) : null;
+        if ((bookmark.collectionId && !collectionId) || (bookmark.toolId && !toolId)) return [];
+        return [{ ...bookmark, userId, collectionId: collectionId ?? null, toolId: toolId ?? null }];
+      });
+      if (!kept.length) continue;
       const last = await prisma.bookmark.aggregate({ where: { userId }, _max: { order: true } });
       const offset = (last._max.order ?? -1) + 1;
-      const data = bookmarks.flatMap((bookmark) => {
-        const collectionId = bookmark.collectionId ? this.collections.get(bookmark.collectionId) : null;
-        if (bookmark.collectionId && !collectionId) return [];
-        return [{ ...bookmark, userId, collectionId: collectionId ?? null, order: bookmark.order + offset }];
-      });
-      if (data.length) await prisma.bookmark.createMany({ data, skipDuplicates: true });
+      const data = kept.map((bookmark) => ({ ...bookmark, order: bookmark.order + offset }));
+      await prisma.bookmark.createMany({ data, skipDuplicates: true });
     }
   }
 
@@ -1014,6 +1025,7 @@ export class Merge {
         this.fail("tool", tool.slug, err);
       }
     }
+    await this.mergeBookmarks(sourceIds, ["TOOL"]);
     const data = await this.source.toolData.findMany({ where: { userId: { in: sourceIds } } });
     const kept = data.flatMap((entry) => {
       const toolId = this.tools.get(entry.toolId);

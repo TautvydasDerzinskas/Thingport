@@ -205,6 +205,17 @@ export const toolsApi = {
     if (!res.ok) return failed(res, "Failed to delete the tool");
   },
 
+  /** Pins it to the sidebar's bookmarks; once, however often it's asked. */
+  bookmark: async (id: string): Promise<void> => {
+    const res = await fetch(`${apiBase()}/tools/${id}/bookmark`, { method: "POST", headers: authHeaders() });
+    if (!res.ok) return failed(res, "Failed to bookmark the tool");
+  },
+
+  unbookmark: async (id: string): Promise<void> => {
+    const res = await fetch(`${apiBase()}/tools/${id}/bookmark`, { method: "DELETE", headers: authHeaders() });
+    if (!res.ok) return failed(res, "Failed to remove the tool's bookmark");
+  },
+
   models: async (id: string): Promise<ToolModelCopy[]> => {
     const res = await fetch(`${apiBase()}/tools/${id}/models`, { headers: authHeaders() });
     if (!res.ok) return failed(res, "Failed to load the tool's models");

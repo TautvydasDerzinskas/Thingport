@@ -3947,6 +3947,11 @@
         "restore": "Back to its size",
         "close": "Close"
       },
+      "bookmark": {
+        "add": "Bookmark tool",
+        "remove": "Remove bookmark",
+        "failed": "Failed to update bookmark. Please try again."
+      },
       "about": {
         "version": "Version {{version}}",
         "source": "From",

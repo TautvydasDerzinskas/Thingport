@@ -4130,6 +4130,11 @@
         "restore": "Revenir à sa taille",
         "close": "Fermer"
       },
+      "bookmark": {
+        "add": "Ajouter l’outil aux favoris",
+        "remove": "Retirer des favoris",
+        "failed": "Impossible de mettre à jour le favori. Veuillez réessayer."
+      },
       "about": {
         "version": "Version {{version}}",
         "source": "Provenance",

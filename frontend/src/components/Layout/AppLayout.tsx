@@ -36,6 +36,9 @@ import { NotificationsProvider, useNotifications } from "./NotificationsContext"
 import { useSocialStatus } from "../../hooks/useSocialStatus";
 import type { ThemeSelection } from "../../constants/settingsOptions";
 import type { AuthUser } from "../../api/auth";
+import type { Tool } from "../../api/tools";
+
+const ToolWindow = React.lazy(() => import("../tools/ToolWindow"));
 
 type AppLayoutProps = {
   muiTheme: Theme;
@@ -210,6 +213,15 @@ function AppLayoutShell({
   const [navigation, setNavigation] = React.useState<string | null>(null);
   const navigationOpen = mobile && navigation === locationKey;
   const closeNavigation = () => setNavigation(null);
+  // A bookmarked tool, opened from the sidebar over the page it was opened on. Going elsewhere closes it, as it does
+  // the drawer: back and forward would otherwise bring it up again on that page.
+  const [openedTool, setOpenedTool] = React.useState<{ tool: Tool; at: string } | null>(null);
+  if (openedTool && openedTool.at !== locationKey) setOpenedTool(null);
+  const openTool = (tool: Tool) => {
+    closeNavigation();
+    setOpenedTool({ tool, at: locationKey });
+  };
+  const closeTool = React.useCallback(() => setOpenedTool(null), []);
   React.useEffect(() => {
     if (!mobile) setNavigation(null);
   }, [mobile]);
@@ -284,6 +296,7 @@ function AppLayoutShell({
                         closeNavigation();
                       }}
                       bookmarksVersion={bookmarksVersion}
+                      onOpenTool={openTool}
                     />
                     {isAdmin && pathname.startsWith("/admin") && <AdminSubnav mobile />}
                   </Drawer>
@@ -293,6 +306,7 @@ function AppLayoutShell({
                       isAdmin={isAdmin}
                       onSelectCategory={onSelectCategory}
                       bookmarksVersion={bookmarksVersion}
+                      onOpenTool={openTool}
                     />
                     {isAdmin && pathname.startsWith("/admin") && <AdminSubnav />}
                     {chatsOpen && <ChatsSubnav onUnauthorized={onUnauthorized} />}
@@ -337,6 +351,11 @@ function AppLayoutShell({
               <MissingFilesDialog />
               {/* Tells the user about a badge they've just earned, while achievements are on. */}
               <AchievementWatcher />
+              {openedTool && (
+                <React.Suspense fallback={null}>
+                  <ToolWindow tool={openedTool.tool} onClose={closeTool} onUnauthorized={onUnauthorized} />
+                </React.Suspense>
+              )}
             </ModelRepairProvider>
           </StorageMoveProvider>
         </AiRunProvider>

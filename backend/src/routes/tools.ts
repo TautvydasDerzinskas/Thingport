@@ -18,8 +18,10 @@ import {
   toolFetchSchema,
   fetchToolModelsFor,
   toolModelsOf,
+  usableTool,
   type ToolUser,
 } from "../services/toolsService";
+import { addToolBookmark, removeToolBookmark } from "../services/bookmarkService";
 import {
   audienceSchema,
   deleteSharedData,
@@ -89,6 +91,24 @@ router.delete(
   asyncHandler(async (req, res) => {
     await deleteOwnTool(req.userId!, String(req.params.id));
     res.status(204).end();
+  }),
+);
+
+// Pins it to the sidebar's bookmarks, beside tags and collections. Unpinning needs no access: it's the user's own row.
+router.post(
+  "/tools/:id/bookmark",
+  asyncHandler(async (req, res) => {
+    const tool = await usableTool(userOf(req), String(req.params.id));
+    await addToolBookmark(req.userId!, tool.id);
+    res.json({ ok: true });
+  }),
+);
+
+router.delete(
+  "/tools/:id/bookmark",
+  asyncHandler(async (req, res) => {
+    await removeToolBookmark(req.userId!, String(req.params.id));
+    res.json({ ok: true });
   }),
 );
 

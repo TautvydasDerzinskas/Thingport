@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
-import { useTheme, type Theme } from "@mui/material/styles";
+import { keyframes, useTheme, type Theme } from "@mui/material/styles";
 import { dividerBorderColor } from "../../../theme";
 import Box from "@mui/material/Box";
 import Link from "@mui/material/Link";
@@ -51,7 +51,11 @@ import { CSS } from "@dnd-kit/utilities";
 import Wordmark from "../../Wordmark";
 import BrandMark from "../../BrandMark";
 import { type BookmarkEntry, bookmarksApi } from "../../../api/bookmarks";
+import type { Tool } from "../../../api/tools";
+import { reloadBookmarks, showBookmarks, useBookmarks } from "../../../hooks/useBookmarks";
 import { useTools } from "../../../hooks/useTools";
+import ToolIcon from "../../tools/ToolIcon";
+import { toolOpenPath } from "../../tools/toolCommands";
 import { useStudioEnabled } from "../../../hooks/useStudioEnabled";
 import { useSocialStatus } from "../../../hooks/useSocialStatus";
 import { useChats } from "../../chats/ChatsContext";
@@ -113,13 +117,24 @@ type Props = {
   onSelectCategory: (id: string | null) => void;
   /** Bumped when a bookmark changes elsewhere, to refetch the list. */
   bookmarksVersion?: number;
+  /** Opens a bookmarked tool's window over the page; without it, the Tools page opens it. */
+  onOpenTool?: (tool: Tool) => void;
 };
 
 function bookmarkTarget(entry: BookmarkEntry): { href: string; label: string } {
-  return entry.type === "tag"
-    ? { href: `/models/tags/${encodeURIComponent(entry.tag)}`, label: entry.tag }
-    : { href: `/models/collections/${entry.collection_id}`, label: entry.name };
+  if (entry.type === "tag") return { href: `/models/tags/${encodeURIComponent(entry.tag)}`, label: entry.tag };
+  if (entry.type === "tool") return { href: toolOpenPath(entry.tool_id), label: entry.name };
+  return { href: `/models/collections/${entry.collection_id}`, label: entry.name };
 }
+
+/** A tool's own icon, so tools stand apart from the tags and collections around them. */
+function BookmarkEntryIcon({ entry }: { entry: BookmarkEntry }) {
+  if (entry.type !== "tool") return <BookmarkIcon fontSize="small" />;
+  return <ToolIcon iconUrl={entry.icon_url ?? undefined} size={20} />;
+}
+
+// Each row fades in, so a bookmark just added shows where it went.
+const rowAppear = keyframes`from { opacity: 0; } to { opacity: 1; }`;
 
 // A click that ends a drag (pointer or Space key) must not also navigate.
 const POST_DRAG_CLICK_GUARD_MS = 250;
@@ -127,11 +142,13 @@ const POST_DRAG_CLICK_GUARD_MS = 250;
 /** The whole row drags; a few pixels of travel tell a drag from a click. */
 function SortableBookmarkRow({
   id,
+  icon,
   label,
   selected,
   onNavigate,
 }: {
   id: string;
+  icon: React.ReactNode;
   label: string;
   selected: boolean;
   onNavigate: () => void;
@@ -152,12 +169,13 @@ function SortableBookmarkRow({
         touchAction: "none",
         // The DragOverlay shows the dragged row; this one stays as a faint placeholder.
         opacity: isDragging ? 0.4 : 1,
+        // Not held after it ends, so the placeholder's opacity still applies.
+        animation: `${rowAppear} 200ms ease-out backwards`,
+        "@media (prefers-reduced-motion: reduce)": { animation: "none" },
         ...navRowSx(selected),
       }}
     >
-      <ListItemIcon sx={{ minWidth: 30 }}>
-        <BookmarkIcon fontSize="small" />
-      </ListItemIcon>
+      <ListItemIcon sx={{ minWidth: 30 }}>{icon}</ListItemIcon>
       <ListItemText primary={label} primaryTypographyProps={{ variant: "body2", noWrap: true }} />
       <DragIndicatorIcon fontSize="small" sx={{ ml: "auto", flexShrink: 0, color: "text.disabled" }} />
     </ListItemButton>
@@ -165,7 +183,7 @@ function SortableBookmarkRow({
 }
 
 /** Mobile drawers keep full labels without changing the user's persisted desktop collapse preference. */
-export default function Sidebar({ mobile = false, isAdmin, onSelectCategory, bookmarksVersion }: Props) {
+export default function Sidebar({ mobile = false, isAdmin, onSelectCategory, bookmarksVersion, onOpenTool }: Props) {
   const { t } = useTranslation(["app", "common"]);
   const location = useLocation();
   const navigate = useNavigate();
@@ -174,7 +192,8 @@ export default function Sidebar({ mobile = false, isAdmin, onSelectCategory, boo
     if (typeof window === "undefined") return false;
     return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "true";
   });
-  const [bookmarks, setBookmarks] = useState<BookmarkEntry[]>([]);
+  // Loaded afresh on mount, as the phone's drawer mounts each time it opens, and when one changed elsewhere.
+  const bookmarks = useBookmarks(bookmarksVersion ?? 0);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const suppressClickRef = useRef(false);
   const endDrag = () => {
@@ -193,22 +212,6 @@ export default function Sidebar({ mobile = false, isAdmin, onSelectCategory, boo
     }),
   );
 
-  useEffect(() => {
-    let cancelled = false;
-    bookmarksApi
-      .list()
-      .then((entries) => {
-        if (!cancelled) setBookmarks(entries);
-      })
-      .catch(() => {
-        /* non-critical nav aid -- swallow and leave the list as-is */
-      });
-    return () => {
-      cancelled = true;
-    };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies
-  }, [bookmarksVersion]);
-
   // Optimistic reorder; a failed save refetches the server's order.
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
     endDrag();
@@ -217,20 +220,20 @@ export default function Sidebar({ mobile = false, isAdmin, onSelectCategory, boo
     const to = bookmarks.findIndex((b) => b.id === over.id);
     if (from === -1 || to === -1) return;
     const next = arrayMove(bookmarks, from, to);
-    setBookmarks(next);
-    bookmarksApi.reorder(next.map((b) => b.id)).catch(() => {
-      bookmarksApi
-        .list()
-        .then(setBookmarks)
-        .catch(() => {
-          /* leave the optimistic order as-is */
-        });
-    });
+    showBookmarks(next);
+    bookmarksApi.reorder(next.map((b) => b.id)).catch(() => void reloadBookmarks());
   };
 
-  const navigateUnlessDragged = (href: string) => {
+  /** A tool opens in its window over the page; the rest are pages to go to. */
+  const openBookmark = (entry: BookmarkEntry) => {
+    const tool = entry.type === "tool" ? tools?.tools.find((candidate) => candidate.id === entry.tool_id) : undefined;
+    if (tool && onOpenTool) onOpenTool(tool);
+    else navigate(bookmarkTarget(entry).href);
+  };
+
+  const openUnlessDragged = (entry: BookmarkEntry) => {
     if (draggingId || suppressClickRef.current) return;
-    navigate(href);
+    openBookmark(entry);
   };
 
   const draggingBookmark = draggingId ? bookmarks.find((b) => b.id === draggingId) : undefined;
@@ -541,7 +544,7 @@ export default function Sidebar({ mobile = false, isAdmin, onSelectCategory, boo
             </ListItemButton>
           )}
 
-          {/* Bookmarked tags + collections, interleaved in the user's own manual order -- only
+          {/* Bookmarked tags, collections and tools, interleaved in the user's own manual order -- only
               once any exist, so an empty section never shows just a bare divider with nothing
               under it. The "Bookmarks" label is a plain heading (nothing to click), so it's
               skipped entirely while collapsed rather than rendered as dead space -- unlike every
@@ -566,10 +569,10 @@ export default function Sidebar({ mobile = false, isAdmin, onSelectCategory, boo
                   return (
                     <CollapsedNavIcon
                       key={entry.id}
-                      icon={<BookmarkIcon fontSize="small" />}
+                      icon={<BookmarkEntryIcon entry={entry} />}
                       label={label}
                       selected={location.pathname === href}
-                      onClick={() => navigate(href)}
+                      onClick={() => openBookmark(entry)}
                     />
                   );
                 })
@@ -588,9 +591,10 @@ export default function Sidebar({ mobile = false, isAdmin, onSelectCategory, boo
                         <SortableBookmarkRow
                           key={entry.id}
                           id={entry.id}
+                          icon={<BookmarkEntryIcon entry={entry} />}
                           label={label}
                           selected={location.pathname === href}
-                          onNavigate={() => navigateUnlessDragged(href)}
+                          onNavigate={() => openUnlessDragged(entry)}
                         />
                       );
                     })}
@@ -601,7 +605,7 @@ export default function Sidebar({ mobile = false, isAdmin, onSelectCategory, boo
                         elevation={6}
                         sx={{ display: "flex", alignItems: "center", gap: 1, px: 1.5, py: 0.75, cursor: "grabbing" }}
                       >
-                        <BookmarkIcon fontSize="small" />
+                        <BookmarkEntryIcon entry={draggingBookmark} />
                         <Typography variant="body2" noWrap>
                           {bookmarkTarget(draggingBookmark).label}
                         </Typography>
