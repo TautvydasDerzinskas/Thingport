@@ -170,15 +170,26 @@ export async function renameEntry(from: string, to: string, site: StorageSite): 
   await fs.rename(from, to);
 }
 
-// Windows flushes a file only through a handle that may write. Elsewhere a read-only one does, so a file kept
-// read-only (a copy keeps its source's mode) is flushed without being opened for writing.
-const FILE_FLUSH_FLAGS = process.platform === "win32" ? fsSync.constants.O_RDWR : fsSync.constants.O_RDONLY;
+/** A file opened to be flushed. Windows flushes only through a handle that may write, so a file kept read-only there
+ *  (a copy keeps its source's attribute) is made writable first: it's the journal's own, staged or just placed.
+ *  Elsewhere a read-only handle flushes, and the file's mode is left as it is. */
+async function openToFlush(abs: string): Promise<FileHandle> {
+  if (process.platform !== "win32") return await fs.open(abs, fsSync.constants.O_RDONLY);
+  try {
+    return await fs.open(abs, fsSync.constants.O_RDWR);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code !== "EPERM" && code !== "EACCES") throw err;
+    await fs.chmod(abs, 0o666);
+    return await fs.open(abs, fsSync.constants.O_RDWR);
+  }
+}
 
 /** Flushes a file, or a folder so the renames in it survive a power cut. A folder some shares can't flush (EINVAL,
  *  EISDIR, EPERM) is let be; a file's failure throws. */
 export async function syncEntry(abs: string): Promise<void> {
   const folder = (await fs.stat(abs)).isDirectory();
-  const handle = await fs.open(abs, folder ? fsSync.constants.O_RDONLY : FILE_FLUSH_FLAGS);
+  const handle = folder ? await fs.open(abs, fsSync.constants.O_RDONLY) : await openToFlush(abs);
   try {
     await handle.sync();
   } catch (err) {

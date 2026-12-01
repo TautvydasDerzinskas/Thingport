@@ -18,6 +18,7 @@ import {
 } from "../../src/modelFiles/journal";
 import { withModel } from "../../src/modelFiles/lane";
 import { BOOT_ID, stagingPath } from "../../src/modelFiles/staging";
+import { syncEntry } from "../../src/modelFiles/storageFs";
 import { dropPendingRows, managedPrintFilePath, saveFileFromTemp } from "../../src/services/printFileService";
 import { testHealth } from "../../src/services/systemHealthService";
 import { checkLibraryInvariants, faults, useStorageKit } from "../harness";
@@ -64,6 +65,19 @@ describe("a supporting file's save", () => {
     const row = await prisma.printFile.findFirstOrThrow({ where: { printId: model.print.id, filename: "kept.pdf" } });
     expect(fs.existsSync(managedPrintFilePath(row))).toBe(true);
     expect(await operations(model.print.id)).toEqual([]);
+  });
+
+  it("flushes a read-only staged file on Windows through a handle that may write, made writable first", async () => {
+    const upload = await staged();
+    fs.chmodSync(upload, 0o444);
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "win32" });
+    try {
+      await syncEntry(upload);
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
+    expect(fs.statSync(upload).mode & 0o200).toBe(0o200);
   });
 
   it("takes the file back when its commit rolls back, with no row", async () => {
