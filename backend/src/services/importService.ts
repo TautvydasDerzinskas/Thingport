@@ -392,23 +392,34 @@ export type ExistingImportedPrint = NonNullable<Awaited<ReturnType<typeof findEx
 
 /** SHA-256 of the plate's file as it is on disk now, or null when the file is missing. Always read, never taken from
  *  the hash on record: the storage folder may be mounted and the file edited outside Thingport since it was hashed.
- *  The record is brought up to date when it differs, unless something else changed it meanwhile. */
+ *  The record is brought up to date, in the model's turn, when it differs, unless something else changed it
+ *  meanwhile. */
 export async function plateContentSha256(plate: Plate): Promise<string | null> {
+  const sha = await plateFileSha256(plate);
+  if (sha !== null) await withModel(plate.printId, "plate-hash", () => recordPlateSha256(plate, sha));
+  return sha;
+}
+
+/** The hash only, read outside any turn (Lane 4); nothing is written. */
+async function plateFileSha256(plate: Plate): Promise<string | null> {
   const filePath = resolvePlateFilePath(plate);
   if (!filePath) return null;
-  let sha: string;
   try {
-    sha = await sha256OfFile(filePath);
+    return await sha256OfFile(filePath);
   } catch (err: any) {
     if (err?.code === "ENOENT") return null;
     throw err;
   }
-  if (sha !== plate.contentSha256)
-    await prisma.plate.updateMany({
-      where: { id: plate.id, contentSha256: plate.contentSha256 },
-      data: { ...DROP, contentSha256: sha },
-    });
-  return sha;
+}
+
+/** In the model's turn: records `sha` as the plate's hash when it differs from the one `plate` was read with, and
+ *  no one has recorded another since. */
+async function recordPlateSha256(plate: Plate, sha: string): Promise<void> {
+  if (sha === plate.contentSha256) return;
+  await prisma.plate.updateMany({
+    where: { id: plate.id, contentSha256: plate.contentSha256 },
+    data: { ...DROP, contentSha256: sha },
+  });
 }
 
 /** Re-import of a MakerWorld design: each profile's 3MF has its own settings, so a new profile is
@@ -462,8 +473,12 @@ async function addProfilePlate(
   const printId = existing.print.id;
   try {
     // Hashed before the turn (Lane 4); in it, a match is taken only while its row and file are as they were then.
-    const candidates = await profileMatchCandidates(existing.plates, tempPath);
+    const { candidates, hashed } = await profileMatchCandidates(existing.plates, tempPath);
     const outcome = await withModel(printId, "add-profile", async (lane) => {
+      // Hashes read before the turn are recorded only for files still as they were hashed.
+      for (const { plate, before, sha } of hashed) {
+        if (sameFile(await fileStateOf(plate), before)) await recordPlateSha256(plate, sha);
+      }
       const plates = await platesOf(printId);
       // Another import of this profile landed first.
       if (plates.some((plate) => plate.sourceInstanceId === instanceId)) return "there";
@@ -486,24 +501,30 @@ async function addProfilePlate(
   }
 }
 
-/** The model's untagged plates whose files hold the downloaded bytes, each with its file as it was when hashed. */
+type Hashed = { plate: Plate; before: FileState; sha: string };
+
+/** The model's untagged plates whose files hold the downloaded bytes, each with its file as it was when hashed, and
+ *  every plate hashed on the way, for its turn to record. Writes nothing. */
 async function profileMatchCandidates(
   plates: Plate[],
   tempPath: string,
-): Promise<{ plate: Plate; before: FileState }[]> {
+): Promise<{ candidates: { plate: Plate; before: FileState }[]; hashed: Hashed[] }> {
   const untagged = plates.filter((plate) => plate.sourceInstanceId == null);
-  if (!untagged.length) return [];
+  if (!untagged.length) return { candidates: [], hashed: [] };
   const downloadedSha = await sha256OfFile(tempPath);
   const downloadedSize = (await fs.stat(tempPath)).size;
-  const found: { plate: Plate; before: FileState }[] = [];
+  const candidates: { plate: Plate; before: FileState }[] = [];
+  const hashed: Hashed[] = [];
   for (const plate of untagged) {
     const before = await fileStateOf(plate);
     // Cheap first: a file of another size can't match, so it isn't read (and hashed on record) for nothing.
     if (before.state !== "file" || before.size !== downloadedSize) continue;
-    if ((await plateContentSha256(plate)) !== downloadedSha) continue;
-    found.push({ plate, before });
+    const sha = await plateFileSha256(plate);
+    if (sha === null) continue;
+    hashed.push({ plate, before, sha });
+    if (sha === downloadedSha) candidates.push({ plate, before });
   }
-  return found;
+  return { candidates, hashed };
 }
 
 function fileStateOf(plate: Plate): Promise<FileState> {

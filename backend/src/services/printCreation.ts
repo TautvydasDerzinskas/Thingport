@@ -336,7 +336,11 @@ async function createPlateAtPosition(
 
   // Keep the submitted file until the row commits, so an append collision can be retried under the same claim.
   if (input.tempFilePath) await fs.rm(input.tempFilePath, { force: true }).catch(() => undefined);
-  await thumbnailAndSniff(lane, record.id, desiredFilename, mime, effectivePath);
+  // Best-effort once the row is in: a picture or format that can't be made is no reason to fail the save, which would
+  // leave the plate in the model behind a failed request (and a retry would add it twice).
+  await thumbnailAndSniff(lane, record.id, desiredFilename, mime, effectivePath).catch((error: unknown) =>
+    console.warn(`Couldn't make plate ${record.id}'s thumbnail or read its format; the plate is saved:`, error),
+  );
   // A print profile's facts are read once its import has settled. Loaded when used: the service reaches this file.
   if (record.sourceInstanceId) {
     lane.afterCommit("profile fill", async () => {
