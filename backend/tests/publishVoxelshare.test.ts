@@ -86,6 +86,8 @@ let lose: "create" | "create-unsent" | "profile" | "profile-unsent" | null = nul
 let readAsProject: boolean | null = null;
 /** Whether its server finds each 3MF one of the user's profiles there already. */
 let alreadyOwn = false;
+/** Whether its lists give ids as bare numbers, past what a JS number holds, rather than as text. */
+let numericIds = false;
 /** Whether a Stop comes as a file's upload address is asked for, or as the model is made. */
 let stopOnUploadAddress = false;
 let stopOnCreate = false;
@@ -251,7 +253,12 @@ function mockSite() {
         const items = listed
           .slice(from, from + size)
           .map((item) => ("reason" in item && item.reason ? { ...item, rejectReason: item.reason } : item));
-        return ok({ pageNumber: Number(body.pageNumber), pageSize: size, total: listed.length, items });
+        const text = JSON.stringify({
+          code: 0,
+          msg: "OK",
+          data: { pageNumber: Number(body.pageNumber), pageSize: size, total: listed.length, items },
+        });
+        return raw(numericIds ? text.replace(/"(modelId|id)":"(\d+)"/g, '"$1":$2') : text);
       }
       default:
         return raw(JSON.stringify({ code: 110003, msg: "Not Found", data: null }));
@@ -388,6 +395,7 @@ describe("publishing a model to VoxelShare", () => {
     failNextThreeMf = false;
     lose = null;
     readAsProject = null;
+    numericIds = false;
     stopOnUploadAddress = false;
     stopOnCreate = false;
     checker.around = null;
@@ -673,6 +681,49 @@ describe("publishing a model to VoxelShare", () => {
     expect(created()).toHaveLength(2);
     // Submitted as the draft it made, with that draft's profile.
     expect(submitted()[0].body).toMatchObject({ id: MODEL_ID, printConfig: { configId: PROFILE_ID } });
+  });
+
+  it("finds its draft, its profiles and a turned-down one in lists that give their ids as bare numbers", async () => {
+    numericIds = true;
+    const own = await model();
+    lose = "create";
+    reviews = [1];
+    profileReviews = [0];
+    profileReason = "The profile doesn't slice";
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    await finish(id);
+    const job = await finish(id);
+    // The draft its lost answer made, and that draft's profile, found by their ids past what a JS number holds.
+    expect(created()).toHaveLength(1);
+    expect(submitted()[0].body).toMatchObject({ id: MODEL_ID, printConfig: { configId: PROFILE_ID } });
+    // The further profile turned down, found among the failed ones, with why.
+    expect(job).toMatchObject({ status: "failed", error: { code: "rejected", message: "The profile doesn't slice" } });
+
+    // A profile's lost answer: the one it added is found on the model the same way.
+    const other = await model();
+    models = [];
+    profiles = [];
+    calls.length = 0;
+    profileReviews = [1];
+    profileReason = null;
+    lose = "profile";
+    const again = (await start(other.id, await answers(other.id, { visibility: "private" }))).body.id;
+    await finish(again);
+    expect(await finish(again)).toMatchObject({ status: "done", url: PAGE });
+    expect(added()).toHaveLength(1);
+  });
+
+  it("keeps a failed request's cause in the log as it tries again", async () => {
+    const warnings: string[] = [];
+    vi.spyOn(console, "warn").mockImplementation((line: unknown) => void warnings.push(String(line)));
+    const own = await model();
+    lose = "create-unsent";
+    const id = (await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id;
+    expect(await finish(id)).toMatchObject({ status: "queued" });
+    vi.mocked(console.warn).mockRestore();
+    expect(
+      warnings.some((line) => line.includes("a VoxelShare request failed") && line.includes("socket hang up")),
+    ).toBe(true);
   });
 
   it("takes the profile a request with a lost answer added, rather than adding another", async () => {

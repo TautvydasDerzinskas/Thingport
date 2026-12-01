@@ -86,8 +86,17 @@ export class VoxelshareAuthError extends Error {
   }
 }
 
-/** An answer, and the text it came as: the ids it gives as numbers can be past what a JS number holds. */
-type Answer = { status: number; code: number | null; message: string | null; data: unknown; text: string };
+type Answer = { status: number; code: number | null; message: string | null; data: unknown };
+
+/** An answer's JSON with each whole number past what a JS number holds kept as its text: it gives some ids as bare
+ *  numbers (a print profile's just added, say), which reading them as numbers would round. */
+function parseAnswer(text: string): unknown {
+  return JSON.parse(text, (_key, value: unknown, context?: { source?: string }) =>
+    typeof value === "number" && Number.isInteger(value) && !Number.isSafeInteger(value) && context?.source
+      ? context.source
+      : value,
+  );
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -143,7 +152,7 @@ async function call(
     const text = await res.text().catch(() => "");
     let json: unknown = null;
     try {
-      json = JSON.parse(text);
+      json = parseAnswer(text);
     } catch {
       // Not JSON: an answer with no code, which callers read as the site's own trouble.
     }
@@ -153,7 +162,6 @@ async function call(
       code: typeof record?.code === "number" ? record.code : null,
       message: str(record?.msg),
       data: record?.data,
-      text,
     };
   } finally {
     clearTimeout(timeout);

@@ -12,6 +12,7 @@ import JSZip from "jszip";
 import sharp from "sharp";
 import { STORAGE } from "../../config";
 import { prisma } from "../../db";
+import { createLogger } from "../../logger";
 import { previewImagePath } from "../../services/previewImageService";
 import { descriptionHtml, paragraphHtml } from "../../services/publish/description";
 import {
@@ -31,6 +32,7 @@ import { getUserVoxelshareToken, markVoxelshareSessionRejected, voxelshareTokenA
 import { voxelshareThreeMfRules } from "./threeMfRules";
 import { voxelshareModelUrl } from "./urls.generated";
 
+const log = createLogger("publish");
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
 /** How long a run waits on a review before it gives way to the runs behind it, and between looks. */
 export const voxelshareReviewTiming = { waitMs: 5 * 60_000, pollMs: 30_000 };
@@ -63,17 +65,18 @@ const STORAGE_HOST = /^[a-z0-9-]+\.voxelshare\.com$/;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 const text = (value: unknown) => (typeof value === "string" ? value : typeof value === "number" ? String(value) : "");
-/** One of its ids, up to 20 digits, as text: a number past what a JS number holds isn't one. */
+/** One of its ids, up to 20 digits, as text: as the client reads its answers, a number past what a JS number holds
+ *  comes as its text. */
 const siteId = (value: unknown) =>
   typeof value === "string" && /^\d{1,20}$/.test(value)
     ? value
     : typeof value === "number" && Number.isSafeInteger(value)
       ? String(value)
       : "";
-/** An id an answer gives under `key`, from the text it came as: it gives some as numbers past what a JS number holds,
- *  which reading the JSON would round. */
-const idIn = (answer: VoxelshareAnswer, key: string) =>
-  new RegExp(`"${key}"\\s*:\\s*"?(\\d{1,20})\\b`).exec(answer.text)?.[1] ?? "";
+/** Whether an id an answer gives, as text or as a number, is `id`. */
+const isId = (value: unknown, id: string) => Boolean(id) && siteId(value) === id;
+/** An id an answer's data gives under `key`. */
+const idIn = (answer: VoxelshareAnswer, key: string) => siteId(isRecord(answer.data) ? answer.data[key] : null);
 const itemsOf = (answer: VoxelshareAnswer) =>
   (isRecord(answer.data) && Array.isArray(answer.data.items) ? answer.data.items : []).filter(isRecord);
 /** A 3MF's entry by its name in any case, as the 3MF check reads them. */
@@ -105,6 +108,8 @@ function caller(userId: string, token: string, beforeRetry: () => Promise<void>)
         await markVoxelshareSessionRejected(userId, token);
         throw new PublishFailure("not-signed-in");
       }
+      // Tried again as the site out of reach, its cause kept in the log: the run logs only what isn't a PublishFailure.
+      log.warn("a VoxelShare request failed", { path: apiPath, error: err });
       throw new PublishFailure("site-unreachable", null, true);
     }
     if (answer.code === null) throw new PublishFailure("site-unreachable", null, true);
@@ -494,7 +499,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       const id = siteId(made?.modelId);
       if (id) {
         state.modelId = id;
-        const first = await ownListed(call, "print_configs", "draft", (item) => item.modelId === id, stillGoing);
+        const first = await ownListed(call, "print_configs", "draft", (item) => isId(item.modelId, id), stillGoing);
         state.firstProfileId = siteId(first?.id) || undefined;
         await run.drafted(editUrl(id));
         await run.save({ state });
@@ -573,7 +578,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   if (!state.submitted) {
     // Its first profile's id, where the answer that made the draft didn't give it.
     if (!state.firstProfileId) {
-      const found = await ownListed(call, "print_configs", "draft", (item) => item.modelId === modelId, stillGoing);
+      const found = await ownListed(call, "print_configs", "draft", (item) => isId(item.modelId, modelId), stillGoing);
       state.firstProfileId = siteId(found?.id) || undefined;
     }
     if (!state.firstProfileId) throw new PublishFailure("site-refused", "VoxelShare lost the draft's print profile");
@@ -596,7 +601,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     if (state.added[profile.plateId]) continue;
     await run.save({ state, step: `profile ${i + 2} of ${input.profiles.length}` });
     const md5 = state.profiles![profile.plateId].md5;
-    const onModel = (item: Record<string, unknown>) => item.modelId === modelId && item.md5 === md5;
+    const onModel = (item: Record<string, unknown>) => isId(item.modelId, modelId) && item.md5 === md5;
     // One asked for before, with no answer: the profile on the model with its 3MF is the one it added, taken rather
     // than added again.
     if (state.adding[profile.plateId]) {
@@ -628,7 +633,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       call,
       async () => statusOf(await call("GET", "v3/model/detail/info", { modelId })),
       "model_list",
-      (item) => item.modelId === modelId,
+      (item) => isId(item.modelId, modelId),
       stillGoing,
     );
   if (!(await awaitReview(run, modelOut))) return "pending";
@@ -645,7 +650,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
         call,
         async () => statusOf(await call("GET", "v3/model/detail/print_config_detail", { id: entry.id })),
         "print_configs",
-        (item) => siteId(item.id) === entry.id,
+        (item) => isId(item.id, entry.id),
         stillGoing,
       );
     if (!(await awaitReview(run, profileOut))) return "pending";
