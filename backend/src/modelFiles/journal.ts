@@ -155,7 +155,8 @@ export async function place(op: Op, staged: string, candidates: readonly string[
 /** A copy at a journalled name beside `to`, synced, then renamed: no partial file sits at a final path. */
 async function placeAcross(op: Op, staged: string, to: string): Promise<Identity> {
   log.info("placing a file across disks, by a copy", { op: op.id, to });
-  const temp = path.join(path.dirname(to), `.${path.basename(to)}.${op.id}.part`);
+  // Named by the operation alone: a long name with its id added could pass the disk's limit on one name.
+  const temp = path.join(path.dirname(to), `.thingport-${op.id}.part`);
   // Journalled before the copy starts, so a crash mid-copy leaves nothing the journal can't find.
   await intend(op, [{ t: "temp", path: temp }]);
   await copyExclusive(staged, temp);
@@ -397,7 +398,14 @@ export async function reconcileAtBoot(
 
 /** For System health: operations of earlier boots still RUNNING, and this boot's whose outcome couldn't be read. */
 export async function unsettledOperations(): Promise<number> {
-  const earlier = await prisma.modelOperation.count({ where: { status: "RUNNING", bootId: { not: BOOT_ID } } });
+  // An earlier boot's, still RUNNING, or settled with files left to take back or remove (its entries kept): this
+  // boot's settled ones between their commit and their clean-up are only passing through.
+  const earlier = await prisma.modelOperation.count({
+    where: {
+      bootId: { not: BOOT_ID },
+      OR: [{ status: "RUNNING" }, { status: { in: ["COMMITTED", "ABORTED"] }, NOT: { entries: { equals: [] } } }],
+    },
+  });
   return earlier + [...unknown.values()].reduce((sum, ids) => sum + ids.size, 0);
 }
 

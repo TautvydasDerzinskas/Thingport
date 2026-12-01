@@ -1671,7 +1671,7 @@
               "not_writable": "Thingport ne peut pas écrire dans son dossier de stockage. Vérifiez que le volume est monté, qu’il n’est pas en lecture seule et que PUID/PGID correspondent au propriétaire du dossier.",
               "low_space": "L’espace de stockage est presque épuisé. Les nouveaux téléversements et importations échoueront une fois qu’il sera plein : libérez de l’espace ou agrandissez le volume.",
               "unsettled_operations": "Certaines modifications de fichiers de modèles n’ont pas pu être menées à terme après un redémarrage. Thingport les reprend au prochain démarrage et laisse les fichiers concernés tels quels.",
-              "mismatched_files": "Certains fichiers qu’une modification d’un modèle devait supprimer avaient été modifiés entre-temps par autre chose : ils ont donc été laissés en place.",
+              "mismatched_files": "Certains fichiers qu’une modification d’un modèle devait supprimer, ou retirer après un échec, avaient été modifiés entre-temps par autre chose : ils ont donc été laissés en place.",
               "timeout": "La vérification du dossier de stockage a pris trop de temps. Un partage réseau est peut-être lent ou indisponible."
             }
           },

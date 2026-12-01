@@ -170,15 +170,16 @@ export async function renameEntry(from: string, to: string, site: StorageSite): 
   await fs.rename(from, to);
 }
 
-/** Flushes a file, or a folder so the renames in it survive a power cut. A folder some shares can't flush (EINVAL,
- *  EISDIR, EPERM) is let be. */
+/** Flushes a file, through a handle that may write, as some systems need to flush one; or a folder, so the renames in
+ *  it survive a power cut. A folder some shares can't flush (EINVAL, EISDIR, EPERM) is let be; a file's failure throws. */
 export async function syncEntry(abs: string): Promise<void> {
-  const handle = await fs.open(abs, fsSync.constants.O_RDONLY);
+  const folder = (await fs.stat(abs)).isDirectory();
+  const handle = await fs.open(abs, folder ? fsSync.constants.O_RDONLY : fsSync.constants.O_RDWR);
   try {
     await handle.sync();
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code;
-    if (code !== "EINVAL" && code !== "EISDIR" && code !== "EPERM") throw err;
+    if (!folder || (code !== "EINVAL" && code !== "EISDIR" && code !== "EPERM")) throw err;
   } finally {
     await handle.close().catch(() => undefined);
   }

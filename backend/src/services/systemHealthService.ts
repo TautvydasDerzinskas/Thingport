@@ -129,7 +129,13 @@ async function checkStorage(): Promise<Found> {
     const facts = { path: STORAGE, free_bytes: free, total_bytes: total };
     if (free < LOW_DISK_BYTES || free < total * 0.05) return found("warning", "low_space", facts);
     // What the journal couldn't settle, or left alone (docs/STORAGE_DEVELOPMENT.md, Journal 4 and 8).
-    const unsettled = await unsettledOperations().catch(() => 0);
+    let unsettled: number;
+    try {
+      unsettled = await unsettledOperations();
+    } catch (err) {
+      // What can't be read can't be called settled.
+      return found("warning", "unsettled_operations", facts, message(err));
+    }
     if (unsettled) return found("warning", "unsettled_operations", { ...facts, count: unsettled });
     const mismatched = mismatchedFiles();
     if (mismatched) return found("warning", "mismatched_files", { ...facts, count: mismatched });

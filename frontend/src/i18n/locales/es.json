@@ -1671,7 +1671,7 @@
               "not_writable": "Thingport no puede escribir en su carpeta de almacenamiento. Comprueba que el volumen esté montado, que no sea de solo lectura y que PUID/PGID coincidan con el propietario de la carpeta.",
               "low_space": "Queda poco espacio de almacenamiento. Las nuevas subidas e importaciones fallarán cuando se llene: libera espacio o amplía el volumen.",
               "unsettled_operations": "Algunos cambios en archivos de modelos no se pudieron cerrar tras un reinicio. Thingport lo vuelve a intentar en el próximo arranque y deja como están los archivos afectados.",
-              "mismatched_files": "Algunos archivos que un cambio en un modelo debía quitar habían sido modificados por otra cosa entretanto, así que se dejaron donde están.",
+              "mismatched_files": "Algunos archivos que un cambio en un modelo debía quitar, o deshacer tras fallar, habían sido modificados por otra cosa entretanto, así que se dejaron donde están.",
               "timeout": "La comprobación de la carpeta de almacenamiento ha tardado demasiado. Puede que un recurso compartido de red vaya lento o no esté disponible."
             }
           },

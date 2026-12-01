@@ -342,7 +342,11 @@ export async function saveImportResponseToTemp(
   const filename = buildImportFilename(finalUrl, response.headers, body.filename ?? meta.filename);
   const mime = mimeFromContentType(response.headers.get("content-type"), filename);
   const suffix = path.extname(filename) || "";
-  const tempPath = await stagingPath("import", suffix);
+  // A staging folder that can't be made lets the response go, rather than hold its connection.
+  const tempPath = await stagingPath("import", suffix).catch(async (err: unknown) => {
+    await response.body?.cancel().catch(() => undefined);
+    throw err;
+  });
   try {
     await streamToFileCapped(response, tempPath, IMPORT_MAX_BYTES);
   } catch (err) {
@@ -395,7 +399,10 @@ export async function downloadPlainFileToTemp(url: string, suggestedName: string
       return null;
     }
     const filename = normalizeFileName(suggestedName);
-    tempFilePath = await stagingPath("thingiverse", path.extname(filename));
+    tempFilePath = await stagingPath("thingiverse", path.extname(filename)).catch(async (err: unknown) => {
+      await res.body?.cancel().catch(() => undefined);
+      throw err;
+    });
     await streamToFileCapped(res, tempFilePath, IMPORT_MAX_BYTES);
     return { input: { filename, mime: guessMimeFromPath(filename), tempFilePath } };
   } catch {

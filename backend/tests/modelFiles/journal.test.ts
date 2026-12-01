@@ -12,6 +12,7 @@ import {
   place,
   reconcileAtBoot,
   removalOf,
+  unsettledOperations,
   type Op,
 } from "../../src/modelFiles/journal";
 import { withModel } from "../../src/modelFiles/lane";
@@ -208,6 +209,25 @@ describe("settling at start-up", () => {
     expect(fs.readFileSync(at, "utf8")).toBe("changed since, by something else");
     expect(mismatchedFiles()).toBe(before + 1);
     fs.rmSync(at);
+  });
+
+  it("counts an earlier boot's operation whose clean-up hasn't finished as unsettled", async () => {
+    const { model } = await newModel();
+    const before = await unsettledOperations();
+    const id = `op-${kit.nonce()}`;
+    await prisma.modelOperation.create({
+      data: {
+        id,
+        printId: model.print.id,
+        kind: "add-files",
+        status: "ABORTED",
+        bootId: "crashed",
+        entries: [{ t: "temp", path: path.join(STORAGE, `.gone-${kit.nonce()}.part`) }] as never,
+      },
+    });
+    expect(await unsettledOperations()).toBe(before + 1);
+    await reconcileAtBoot({ bootIds: ["crashed"] });
+    expect(await unsettledOperations()).toBe(before);
   });
 
   it("drops the rows a save left at the placeholder path before files came first", async () => {

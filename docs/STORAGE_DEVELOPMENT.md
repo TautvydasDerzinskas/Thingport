@@ -148,7 +148,7 @@ which only writes, renames and records. The one exception is cover recovery (`re
 picture it picks inside its turn. It holds for supporting files saved on their own (`saveFileFromTemp` stages before
 the turn); those saved inside another writer's turn (an add of several files, a new model's scripts) are staged in it.
 Known exceptions elsewhere, until PR 18 and PR 20 stage them first: a plate's turn still places its file (a link, or a
-copy across disks), hashes it for the shared-copy setting, and reads a 3MF for its format, thumbnail and print facts; a copy's source turn links its files aside (a copy across disks); a
+copy across disks), hashes it for the shared-copy setting, and reads a 3MF for its format, thumbnail and print facts; a copy's source turn sets its files aside by clone, or by copy where the disk can't clone; a
 repair's turn places the downloaded files. `assertNoLane` already stops downloads (`import/download.ts`),
 requests to partners (`federationFetch`) and worker starts (previews, adapting, 3MF checks, Studio) in a turn: it throws
 under tests and logs elsewhere, and a turn held over 10 s is logged.
