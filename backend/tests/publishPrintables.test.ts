@@ -439,7 +439,14 @@ describe("publishing a model to Printables", () => {
       .set(auth())
       .send({ token: jwt(Math.floor(Date.now() / 1000) + 7200) });
     expect(sent.status).toBe(200);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Woken after the answer, in the background: waited for, not a set time, which a busy test run can outlast.
+    await vi.waitFor(
+      async () => {
+        const run = await prisma.publishJob.findUniqueOrThrow({ where: { id } });
+        expect(run.nextRunAt === null || run.status !== "reviewing").toBe(true);
+      },
+      { timeout: 5000, interval: 20 },
+    );
     expect(await finish(id)).toMatchObject({ status: "done" });
     publishTiming.recheckMs = 0;
     expect((await request(app).get("/api/providers/printables/connection/publish").set(auth())).body).toMatchObject({
