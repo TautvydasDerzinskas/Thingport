@@ -25,6 +25,7 @@ const TMPDIR_LEFT: Record<string, string> = {
   "providers/crealitycloud/publish.ts": "files published out to a site",
   "providers/nexprint/publish.ts": "files published out to a site",
   "providers/qidimaker/publish.ts": "files published out to a site",
+  "providers/voxelshare/publish.ts": "files published out to a site",
 };
 
 describe("staging", () => {
