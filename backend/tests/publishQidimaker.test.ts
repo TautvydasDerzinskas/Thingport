@@ -60,13 +60,17 @@ let cdnHost = "maker-cdn.qidimaker.com";
 /** Whether its storage fails the next 3MF once (a 503). */
 let failNextThreeMf = false;
 /** A request whose answer is lost though the site did it, or one lost before it got there. */
-let lose: "create" | "create-unsent" | null = null;
+let lose: "create" | "create-unsent" | "profile" | "profile-unsent" | null = null;
+/** Each model's print profiles as its page lists them, by their 3MFs' addresses. */
+let profilesOnModel: { id: string; modelConfigurationUrl: string }[] = [];
+/** Whether its storage keeps one file for the same bytes, as the real one does, answering it as there. */
+let dedupe = false;
 /** The user's models, as its my-models page lists them. */
 let made: { id: string; modelName: string; status: number; modelPictureWeb: string }[] = [];
 /** A model's state once it's posted, before any review look. */
 let posted = false;
-/** File digests its storage has already, which it answers as there. */
-const stored = new Set<string>();
+/** Files its storage has already, by their digests, with their addresses: it answers one as there, at that address. */
+const stored = new Map<string, string>();
 /** Whether a Stop comes as a file's upload address is asked for, or as the model is made. */
 let stopOnUploadAddress = false;
 let stopOnCreate = false;
@@ -96,6 +100,10 @@ function mockSite() {
         guarded: Boolean((init as { dispatcher?: unknown } | undefined)?.dispatcher),
         bytes: Buffer.from(init?.body as Uint8Array),
       });
+      if (dedupe) {
+        const cdn = key.startsWith("model/modelConfiguration/") ? "public-cdn.qidimaker.com" : cdnHost;
+        stored.set(md5(Buffer.from(init?.body as Uint8Array)), `https://${cdn}${url.pathname}`);
+      }
       return new Response(null, { status: 200 });
     }
     if (url.hostname !== "www.qidimaker.com") return new Response("not here", { status: 404 });
@@ -130,11 +138,8 @@ function mockSite() {
         const name = String(file.fileName);
         const folder = String(file.useType);
         const cdn = folder === "model/modelConfiguration" ? "public-cdn.qidimaker.com" : cdnHost;
-        if (stored.has(String(file.md5))) {
-          return ok({
-            urls: [{ url: `https://${cdn}/${folder}/old/${name}`, exist: true, cdnPrefix: `https://${cdn}` }],
-          });
-        }
+        const there = stored.get(String(file.md5));
+        if (there) return ok({ urls: [{ url: there, exist: true, cdnPrefix: `https://${cdn}` }] });
         return ok({
           urls: [
             {
@@ -173,6 +178,10 @@ function mockSite() {
           status: 1,
           modelPictureWeb: String(sent.modelPictureWeb),
         });
+        profilesOnModel.push({
+          id: PROFILE_ID,
+          modelConfigurationUrl: String((body.sliceConfiguration as Record<string, unknown>).modelConfigurationUrl),
+        });
         if (lose === "create") {
           lose = null;
           throw new Error("socket hang up");
@@ -200,8 +209,21 @@ function mockSite() {
         const from = (Number(body.pageNum) - 1) * size;
         return ok({ records: listed.slice(from, from + size), total: listed.length });
       }
-      case "sliceModelConfiguration/add":
-        return ok(String(2127722529667739650n + BigInt(calls.length)));
+      case "sliceModelConfiguration/add": {
+        if (lose === "profile-unsent") {
+          lose = null;
+          throw new Error("socket hang up");
+        }
+        const id = String(2127722529667739650n + BigInt(calls.length));
+        profilesOnModel.push({ id, modelConfigurationUrl: String(body.modelConfigurationUrl) });
+        if (lose === "profile") {
+          lose = null;
+          throw new Error("socket hang up");
+        }
+        return ok(id);
+      }
+      case "sliceModelConfiguration/getListByModelId":
+        return ok([{ userId: "1", sliceModelConfigurationVOS: profilesOnModel }]);
       default:
         return json({ code: 404, message: "Not Found", data: null });
     }
@@ -323,6 +345,8 @@ describe("publishing a model to QIDI Maker", () => {
     calls.length = 0;
     puts.length = 0;
     stored.clear();
+    profilesOnModel = [];
+    dedupe = false;
     reviews = [];
     failureReason = null;
     storageHost = S3_HOST;
@@ -546,6 +570,40 @@ describe("publishing a model to QIDI Maker", () => {
     expect(sentTo("sliceModel/getModelPageByUserId").map((c) => c.body.pageNum)).toEqual([1, 2]);
   });
 
+  it("never takes an earlier run's draft of the same picture for the one a lost request made", async () => {
+    // Its storage keeps one file for the same bytes: the same picture's crops are one file unless each run's is its own.
+    dedupe = true;
+    const own = await model();
+    expect((await finish((await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id)).status).toBe(
+      "done",
+    );
+    lose = "create-unsent";
+    const id = (await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id;
+    await finish(id);
+    expect(await finish(id)).toMatchObject({ status: "done" });
+    // The first run's, its own, and this run's lost one, then its own again.
+    expect(created()).toHaveLength(3);
+    const [first, , again] = created().map((c) => (c.body.sliceModel as { modelPictureWeb: string }).modelPictureWeb);
+    expect(again).not.toBe(first);
+  });
+
+  it("takes the profile a request with a lost answer added, rather than adding another", async () => {
+    for (const lost of ["profile", "profile-unsent"] as const) {
+      const own = await model();
+      calls.length = 0;
+      made = [];
+      posted = false;
+      profilesOnModel = [];
+      lose = lost;
+      const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+      await finish(id);
+      expect(await finish(id)).toMatchObject({ status: "done", url: PAGE });
+      // A lost answer's profile is taken; one whose request never got there is asked for again.
+      expect(sentTo("sliceModelConfiguration/add")).toHaveLength(lost === "profile" ? 1 : 2);
+      expect(profilesOnModel).toHaveLength(2);
+    }
+  });
+
   it("never takes a draft of its title made elsewhere meanwhile for one whose request was lost unsent", async () => {
     const own = await model();
     lose = "create-unsent";
@@ -578,7 +636,7 @@ describe("publishing a model to QIDI Maker", () => {
     const own = await model();
     const print = await prisma.print.findUniqueOrThrow({ where: { id: own.id }, include: { previewImages: true } });
     const picture = await fs.readFile(previewImagePath(print.previewImages[0].id, print.assetsPath));
-    stored.add(md5(picture));
+    stored.set(md5(picture), "https://maker-cdn.qidimaker.com/model/picture/old/photo.jpg");
     expect((await finish((await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id)).status).toBe(
       "done",
     );

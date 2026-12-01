@@ -192,9 +192,16 @@ async function uploadPicture(
   return upload(call, bytes, `${name}.${format}`, useType, checkpoint);
 }
 
-/** The cover cut to `size`, as its page crops it, a JPEG (its cover crops take no WebP). */
-const coverCrop = (bytes: Buffer, size: { width: number; height: number }) =>
-  sharp(bytes).rotate().resize(size.width, size.height, { fit: "cover" }).jpeg({ quality: 90 }).toBuffer();
+/** The cover cut to `size`, as its page crops it, a JPEG (its cover crops take no WebP), tagged with the run: its
+ *  storage keeps one file for the same bytes, and the web crop's address is what finds the draft this run made, so it's
+ *  a file of the run's own, never another run's of the same picture. */
+const coverCrop = (bytes: Buffer, size: { width: number; height: number }, runId: string) =>
+  sharp(bytes)
+    .rotate()
+    .resize(size.width, size.height, { fit: "cover" })
+    .withExif({ IFD0: { ImageDescription: `Thingport publish ${runId}` } })
+    .jpeg({ quality: 90 })
+    .toBuffer();
 
 /** The 3MF with QIDI Studio's own word in its slice_info, which its page asks of every profile: the 3MF check's copy
  *  (another project made one for a QIDI printer) carries the tag of the QIDI Studio it's written for, not this. */
@@ -316,6 +323,9 @@ type State = {
   posted?: true;
   /** Each further profile, by its plate, once it's on the model, and once its review has let it out. */
   added?: Record<string, { id: string; approved?: true }>;
+  /** Each further profile asked for, by its plate, with the model's profiles there were then (null where they couldn't
+   *  be read): an answer that never came may still have added it, found by its 3MF before it's asked for again. */
+  adding?: Record<string, { before: string[] | null }>;
 };
 
 /** Its categories, as its upload page offers them: each top one, and those under it. */
@@ -400,6 +410,27 @@ async function awaitReview(
   }
 }
 
+/** The model's print profiles, its owner's in review among them, as its page lists them: their ids and 3MFs' addresses.
+ *  Null where it won't list them (a model it shows nobody yet). */
+async function profilesOn(call: Call, modelId: string): Promise<{ id: string; url: string }[] | null> {
+  let data: unknown;
+  try {
+    data = await call("POST", "sliceModelConfiguration/getListByModelId", { id: modelId });
+  } catch (err) {
+    if (err instanceof PublishFailure && err.code === "site-refused") return null;
+    throw err;
+  }
+  return (Array.isArray(data) ? data : [])
+    .filter(isRecord)
+    .flatMap((group) =>
+      (Array.isArray(group.sliceModelConfigurationVOS) ? group.sliceModelConfigurationVOS : [])
+        .filter(isRecord)
+        .flatMap((profile) =>
+          siteId(profile.id) ? [{ id: siteId(profile.id), url: text(profile.modelConfigurationUrl) }] : [],
+        ),
+    );
+}
+
 /** A print profile as its profile page reads it: its own state, and why it was turned down. */
 async function profileReview(call: Call, id: string) {
   const data = await call("GET", `sliceModelConfiguration/detail/${id}`);
@@ -439,8 +470,20 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     }
     if (!state.covers) {
       const cover = await fs.readFile(previewImagePath(input.pictures[0], print.assetsPath));
-      const web = await upload(call, await coverCrop(cover, COVER_WEB), "cover-web.jpg", USE_PICTURE, checkpoint);
-      const app = await upload(call, await coverCrop(cover, COVER_APP), "cover-app.jpg", USE_PICTURE, checkpoint);
+      const web = await upload(
+        call,
+        await coverCrop(cover, COVER_WEB, run.jobId),
+        "cover-web.jpg",
+        USE_PICTURE,
+        checkpoint,
+      );
+      const app = await upload(
+        call,
+        await coverCrop(cover, COVER_APP, run.jobId),
+        "cover-app.jpg",
+        USE_PICTURE,
+        checkpoint,
+      );
       state.covers = { web, app };
       await run.save({ state });
     }
@@ -592,7 +635,22 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   for (const [i, profile] of rest.entries()) {
     if (state.added[profile.plateId]?.approved) continue;
     await run.save({ state, step: `profile ${i + 2} of ${input.profiles.length}`, status: "running" });
+    // One asked for before, with no answer: a profile with its 3MF that wasn't there then is the one it added, taken
+    // rather than added again.
+    const asked = state.adding?.[profile.plateId];
+    if (!state.added[profile.plateId] && asked?.before) {
+      const before = new Set(asked.before);
+      const url = state.profiles![profile.plateId].file.url;
+      const found = (await profilesOn(call, modelId))?.find((p) => p.url === url && !before.has(p.id));
+      if (found) {
+        state.added[profile.plateId] = { id: found.id };
+        await run.save({ state, status: "reviewing" });
+      }
+    }
     if (!state.added[profile.plateId]) {
+      const there = await profilesOn(call, modelId);
+      state.adding = { ...state.adding, [profile.plateId]: { before: there && there.map((p) => p.id) } };
+      await run.save({ state });
       const added = await call("POST", "sliceModelConfiguration/add", {
         id: null,
         ...profileFields(profile, STATUS_REVIEWING),
