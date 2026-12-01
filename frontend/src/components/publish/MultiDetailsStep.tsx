@@ -56,10 +56,14 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
   const titleLength = shared.title.trim().length;
   // The counts under the title, each site's limit: what the title field is described by.
   const titleCounts = useId();
-  // The first site that takes shorter tags than are picked.
-  const longTag = sites.find((s) => shared.tags.some((tag) => tag.trim().length > tagMaxOf(s.rules)));
-  // The first site that takes fewer tags than are picked.
-  const fewerTags = sites.find((s) => s.rules.tagsMax && tagCount(shared.tags) > s.rules.tagsMax);
+  // Of the sites a picked tag is too long for, the one taking the shortest: shortened to its limit, it fits them all.
+  const longTag = sites
+    .filter((s) => shared.tags.some((tag) => tag.trim().length > tagMaxOf(s.rules)))
+    .toSorted((a, b) => tagMaxOf(a.rules) - tagMaxOf(b.rules))[0];
+  // Of the sites taking fewer tags than are picked, the one taking fewest.
+  const fewerTags = sites
+    .filter((s) => s.rules.tagsMax && tagCount(shared.tags) > s.rules.tagsMax)
+    .toSorted((a, b) => a.rules.tagsMax! - b.rules.tagsMax!)[0];
   const longDescription = shared.description.length > DESCRIPTION_MAX;
   const allowed = sharedLicenses(sites);
   const sources = sharedSources(sites);
