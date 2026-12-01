@@ -32,3 +32,10 @@ rm -rf consume fake-provider-gates && mkdir consume fake-provider-gates
 "${compose[@]}" up --build --detach --wait
 
 BASE_URL="http://localhost:${REGRESSION_PORT}" npx playwright test "$@"
+
+# The write guard logs a model write made outside its model's turn (backend/src/modelFiles/writeGuard.ts): a line of it
+# fails the run, though every journey passed.
+if "${compose[@]}" logs --no-color backend 2>&1 | grep "outside a turn of its model's lane"; then
+  echo "The backend wrote a model's files outside its turn (above)." >&2
+  exit 1
+fi

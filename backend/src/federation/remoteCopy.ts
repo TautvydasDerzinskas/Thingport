@@ -23,6 +23,7 @@ import { normalizeFileName } from "../files/names";
 import { activeRemoteModel, fetchRemoteFile, filesOf, type RemoteFile, type RemoteModelRow } from "./remoteFiles";
 import type { RemoteModelDetails } from "./remoteIndex";
 import { signedGet } from "./signedFetch";
+import { withModel } from "../modelFiles/lane";
 
 /** A partner's model copied into a viewer's library: its files, pictures and description fetched through this instance,
  *  made into a model of the viewer's own, and marked with where it came from (`Print.remoteSource`), so it says so and
@@ -373,7 +374,12 @@ async function copyPlateThumbs(model: RemoteModelRow, plates: Fetched[], made: {
     const picture = await fetchPicture(model, file.thumb).catch(() => null);
     if (!picture || !(await saveThumbFromBytes(plate.id, picture))) continue;
     // Still a render, which a picture added later takes the place of.
-    if (file.thumbGenerated) await prisma.plate.update({ where: { id: plate.id }, data: { thumbGenerated: true } });
+    if (file.thumbGenerated) {
+      const { printId } = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id }, select: { printId: true } });
+      await withModel(printId, "copy-thumbnail", () =>
+        prisma.plate.update({ where: { id: plate.id }, data: { thumbGenerated: true } }),
+      );
+    }
   }
 }
 

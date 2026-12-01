@@ -8,6 +8,7 @@ import { compressPreviewGlb, currentPreviewGlbs, isPreviewCompressed } from "./m
 import { createNotification } from "./notificationService";
 import { setPhotosPerModel, type PhotoKeep } from "./settingsService";
 import { photosByModel, takeInventory } from "./storageInventory";
+import { withModel } from "../modelFiles/lane";
 
 // Administration → Storage → Free up space: the clean-ups an admin picks, one after another in the background, with
 // each one's progress for the dialog to follow. Every step is one file, so stopping part-way (a restart) leaves the
@@ -141,31 +142,37 @@ async function trimPhotos(task: CleanupTask, keep: PhotoKeep): Promise<void> {
     .filter(({ planned }) => planned > 0);
   task.total = byModel.reduce((sum, { planned }) => sum + planned, 0);
   for (const { printId, planned } of byModel) {
-    // Read before any row goes, so a failed read leaves the model's photos as they are.
-    const print = await prisma.print.findUnique({ where: { id: printId }, select: { assetsPath: true } });
-    const extra = await prisma.$transaction(async (tx) => {
-      // Locked first and read in a second statement: one `ORDER BY … FOR UPDATE` sorts before it waits for a
-      // reorder's locks, and so would hand back the order from before it, the new cover among the extra.
-      await tx.$queryRaw`SELECT "id" FROM "PreviewImage" WHERE "printId" = ${printId} FOR UPDATE`;
-      const images = await tx.previewImage.findMany({ where: { printId }, orderBy: { position: "asc" } });
-      const going = beyond(images);
-      if (going.length) await tx.previewImage.deleteMany({ where: { id: { in: going.map(({ id }) => id) } } });
-      return going;
-    });
-    task.total += extra.length - planned;
-    for (const image of extra) {
-      const freed = await removeAssetFiles(print?.assetsPath, galleryImageFile(image.id));
-      if (freed === null) {
-        task.failed += 1;
-        await restorePhoto(image).catch((error: unknown) => {
-          log.error("couldn't give back the row of a photo whose file stayed", { printId, id: image.id, error });
-        });
-      } else {
-        // Its card-sized copy, if it was ever first; one left behind is only a few kilobytes.
-        task.freed += freed + ((await removeAssetFiles(print?.assetsPath, galleryThumbFile(image.id))) ?? 0);
-      }
-      task.done += 1;
+    // One model at a time, each in a turn of its lane.
+    await withModel(printId, "trim-photos", () => trimModel(task, keep, printId, planned));
+  }
+}
+
+async function trimModel(task: CleanupTask, keep: PhotoKeep, printId: string, planned: number): Promise<void> {
+  const beyond = <T extends Photo>(images: T[]) => images.slice(keep).filter((image) => !image.generated);
+  // Read before any row goes, so a failed read leaves the model's photos as they are.
+  const print = await prisma.print.findUnique({ where: { id: printId }, select: { assetsPath: true } });
+  const extra = await prisma.$transaction(async (tx) => {
+    // Locked first and read in a second statement: one `ORDER BY … FOR UPDATE` sorts before it waits for a
+    // reorder's locks, and so would hand back the order from before it, the new cover among the extra.
+    await tx.$queryRaw`SELECT "id" FROM "PreviewImage" WHERE "printId" = ${printId} FOR UPDATE`;
+    const images = await tx.previewImage.findMany({ where: { printId }, orderBy: { position: "asc" } });
+    const going = beyond(images);
+    if (going.length) await tx.previewImage.deleteMany({ where: { id: { in: going.map(({ id }) => id) } } });
+    return going;
+  });
+  task.total += extra.length - planned;
+  for (const image of extra) {
+    const freed = await removeAssetFiles(print?.assetsPath, galleryImageFile(image.id));
+    if (freed === null) {
+      task.failed += 1;
+      await restorePhoto(image).catch((error: unknown) => {
+        log.error("couldn't give back the row of a photo whose file stayed", { printId, id: image.id, error });
+      });
+    } else {
+      // Its card-sized copy, if it was ever first; one left behind is only a few kilobytes.
+      task.freed += freed + ((await removeAssetFiles(print?.assetsPath, galleryThumbFile(image.id))) ?? 0);
     }
+    task.done += 1;
   }
 }
 

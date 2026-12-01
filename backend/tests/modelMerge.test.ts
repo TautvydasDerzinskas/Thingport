@@ -95,7 +95,7 @@ import { createApp } from "../src/app";
 import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { assetTarget, galleryImageFile, plateRenderFile, plateThumbFile } from "../src/services/modelAssets";
-import { addPreviewImage, reorderPreviewImages } from "../src/services/previewImageService";
+import { addPreviewImage } from "../src/services/previewImageService";
 import {
   ensureAssetHome,
   relocatePrint,
@@ -229,6 +229,16 @@ const parkedAtLockOn = (table: string) =>
   );
 
 /** Until `count` calls after `since` have asked for the storage lock a test holds, so each has done what comes before it. */
+/** A change of a gallery's order made to its rows: the hooks run in the merge's turn, which a reorder would wait for. */
+async function setOrder(ids: string[]) {
+  await prisma.$transaction(async (tx) => {
+    for (const [index, id] of ids.entries()) {
+      await tx.previewImage.update({ where: { id }, data: { position: -(index + 1) } });
+    }
+    for (const [index, id] of ids.entries()) await tx.previewImage.update({ where: { id }, data: { position: index } });
+  });
+}
+
 const queuedAtLock = (since: number, count: number) =>
   vi.waitFor(() => expect(stage.lockCalls).toBeGreaterThanOrEqual(since + count), { timeout: 4000, interval: 20 });
 
@@ -552,7 +562,11 @@ describe("merging models", () => {
 
   it.each([
     ["a file on a merged model", (other: Model) => addLatePlate(other.id)],
-    ["a picture on a merged model", (other: Model) => addPreviewImage(other.id, ONE_PIXEL_PNG)],
+    // As a row: the hook runs in the merge's turn, which a picture's own save would wait for.
+    [
+      "a picture on a merged model",
+      (other: Model) => prisma.previewImage.create({ data: { printId: other.id, position: 1000 } }),
+    ],
     [
       "a description image on a merged model",
       (other: Model) => prisma.descriptionImage.create({ data: { printId: other.id, mime: "image/png", size: 1 } }),
@@ -634,7 +648,7 @@ describe("merging models", () => {
     const other = await makeModel();
     stage.afterRead = async () => {
       stage.afterRead = null;
-      await reorderPreviewImages(kept.id, [second!.id, first!.id, gone!.id]);
+      await setOrder([second!.id, first!.id, gone!.id]);
       await prisma.previewImage.delete({ where: { id: gone!.id } });
     };
 
@@ -673,7 +687,7 @@ describe("merging models", () => {
     const red = await addPreviewImage(other.id, await solid({ r: 255, g: 0, b: 0 }));
     stage.afterRead = async () => {
       stage.afterRead = null;
-      await reorderPreviewImages(other.id, [red!.id, green!.id]);
+      await setOrder([red!.id, green!.id]);
     };
 
     expect((await merge(kept.id, [other.id])).status).toBe(200);

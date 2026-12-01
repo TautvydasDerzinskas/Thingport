@@ -134,4 +134,61 @@ describe("a model's files, one change at a time", () => {
       await setPreviewMode(mode);
     }
   });
+
+  it("holds a model's delete until an upload placing a file into it is saved, then removes that file too", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner);
+    const placing = kit.pauseAt("fileState:path.taken");
+    const upload = kit.start(() =>
+      request(app)
+        .post(`/api/print/${model.print.id}/plates`)
+        .set(owner.auth)
+        .attach("files", kit.distinctBytes(), "Late.stl"),
+    );
+    await placing.reachedBy(upload);
+    const queued = kit.pauseAt("lock:lane", 1, { path: model.print.id });
+    const removal = kit.start(() => request(app).delete(`/api/print/${model.print.id}`).set(owner.auth));
+    await queued.reachedBy(removal);
+    queued.release();
+    expect(await prisma.print.count({ where: { id: model.print.id } })).toBe(1);
+    placing.release();
+
+    expect((await upload).status).toBe(200);
+    expect((await removal).status).toBe(200);
+    expect(await prisma.print.count({ where: { id: model.print.id } })).toBe(0);
+    expect(await prisma.plate.count({ where: { printId: model.print.id } })).toBe(0);
+    await settleDetached();
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("holds a merge until a rename of one of its models has moved its files", async () => {
+    const owner = await kit.user();
+    const kept = await kit.model(owner);
+    const other = await kit.model(owner, { plates: ["Left.stl", "Right.stl"] });
+    const moving = kit.pauseAt("fileState:move.source");
+    const rename = kit.start(() =>
+      request(app)
+        .post(`/api/print/${other.print.id}/plate/${other.plates[0].id}/rename`)
+        .set(owner.auth)
+        .send({ filename: "Moved.stl" }),
+    );
+    await moving.reachedBy(rename);
+    const queued = kit.pauseAt("lock:lane", 1, { path: other.print.id });
+    const merge = kit.start(() =>
+      request(app)
+        .post("/api/prints/merge")
+        .set(owner.auth)
+        .send({ primary_id: kept.print.id, ids: [other.print.id] }),
+    );
+    await queued.reachedBy(merge);
+    queued.release();
+    expect(await prisma.print.count({ where: { id: other.print.id } })).toBe(1);
+    moving.release();
+
+    expect((await rename).status).toBe(200);
+    expect((await merge).status).toBe(200);
+    const plates = await prisma.plate.findMany({ where: { printId: kept.print.id } });
+    expect(plates.map((plate) => plate.filename).toSorted()).toEqual(["Moved.stl", "Part.stl", "Right.stl"]);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
 });

@@ -1419,7 +1419,8 @@ describe("plate add/remove/reorder/rename", () => {
           throw new Error("The rename ended before its move read its row");
         }),
       ]);
-      const queued = pauseAt("lock:storage", 1, { path: modelId });
+      // The delete queues for the model's turn, which the rename holds through its move.
+      const queued = pauseAt("lock:lane", 1, { path: modelId });
       const removal = track(Promise.resolve(auth(request(app).delete(`/api/print/${modelId}`))));
       await queued.reachedBy(removal);
       queued.release();

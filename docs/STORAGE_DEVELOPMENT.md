@@ -74,8 +74,11 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   `saveFileFromTempIn`; `inTurnOf` joins the caller's turn when it's handed one). Moving a model's files after a change
   to what its paths are built from (`relocatePrint`) is a turn too, for every trigger, and reads the model and plates
   again in it, so the files follow the change saved last. Picture writers take short turns: one per picture added, per
-  gallery transaction, per thumbnail. Not yet under it: the delete, merges, copies, the repair, clean-up and Migrate
-  (PR 13). A card render is placed in a short turn too; 3D, slicer and build-plate previews, which have no rows, are
+  gallery transaction, per thumbnail. The one delete is a turn of its model; a merge is one turn holding every model it
+  takes (`withModels`), its long transaction off the storage lock; a copy sets the source's files aside in the source's
+  turn and builds the copy from them outside it; a repair looks and swaps in one turn and fetches the pictures after;
+  clean-up takes one model per turn; the file reuse backfill records each file in a short turn, after its swap's storage
+  lock; Migrate's merge inserts models nothing knows yet in `bulkImport`. A card render is placed in a short turn too; 3D, slicer and build-plate previews, which have no rows, are
   placed under the storage lock, reading their folder in it, as moves of the folder are. Pinned by `tests/modelFiles/lane.test.ts`, `laneWriters.test.ts`, the plate cases in
   `tests/api.test.ts`, `lanePictures.test.ts`, and `laneMutation.test.ts`, where the same scenarios go wrong with the
   lane taken out.
@@ -91,6 +94,16 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   model's lane. **Lane 6:** a turn that throws frees its models.
 - **Lane 7: lanes first, then the storage lock.** A lane call inside `withStorageLock` throws `LaneNestingError`; a turn
   may take the storage lock. Pinned by `lane.test.ts`.
+- **The write guard.** A write the app makes (a request, detached work, boot work) to `Plate`, `PrintFile`,
+  `PreviewImage` or `DescriptionImage`, or to a model's paths or rows through `Print`, outside a turn or `bulkImport`
+  throws under tests and is logged elsewhere (`modelFiles/writeGuard.ts`, a Prisma middleware on every client). It
+  watches the rows, not what caused them; a test seeding rows itself isn't checked. `regression/run.sh` fails on a
+  guard line in the backend's log. Pinned by `tests/modelFiles/writeGuard.test.ts` and the whole suite under it.
+- **A stop lets turns and requests under way finish.** On `SIGTERM` or `SIGINT` the server stops taking requests, a
+  partner's long poll is answered at once, turns asked for after are refused with a 503 (`closeLanes`), and turns and
+  requests under way get `SHUTDOWN_GRACE_MS` (8000 by default, under Docker's 10 s; an invalid value falls back to it)
+  to finish before the connections are cut. Migrate's `bulkImport` and detached work aren't waited for: a stop cuts
+  them, and the next start settles what they left (PR 21). Pinned by `tests/lifecycle.test.ts`.
 - **Who writes a model's file tables is listed.** Every module that writes `Plate`, `PrintFile`, `PreviewImage` or
   `DescriptionImage` rows is in `tests/modelFiles/laneArchitecture.test.ts` with its reason; the list only shrinks.
 - **What's read from a file is kept only for that file (Fs 3).** A 3MF's format is read before any turn and kept only
@@ -106,7 +119,8 @@ Lane 4 (no network and no long file work in a turn) holds for pictures: they're 
 which only writes, renames and records. The one exception is cover recovery (`resumeCoverWork`), which encodes the
 picture it picks inside its turn. Known exceptions elsewhere, until Phase 4 stages them first: a plate's or supporting
 file's turn still places its file (a link, or a copy across disks), hashes it for the shared-copy setting, and reads a
-3MF for its format, thumbnail and print facts. `assertNoLane` already stops downloads (`import/download.ts`),
+3MF for its format, thumbnail and print facts; a copy's source turn links its files aside (a copy across disks); a
+repair's turn places the downloaded files. `assertNoLane` already stops downloads (`import/download.ts`),
 requests to partners (`federationFetch`) and worker starts (previews, adapting, 3MF checks, Studio) in a turn: it throws
 under tests and logs elsewhere, and a turn held over 10 s is logged.
 
@@ -161,18 +175,17 @@ regression or a bug in what it does, is a finding as usual.
   - Some call sites also do database work inside it, such as merge's transaction, a model's delete, a plate's removal
     and the licence sync. A caller queuing for it reaches the checkpoint `lock:storage`, with the key it gives (a
     model's delete and a plate's removal give the model's id).
-  - Besides the model's lane, the per-model locks are `withPrintLock` (repair, `importService.ts`, until PR 13) and
-    `perModel` (one copy per user and original, `modelCopyService.ts`). A rename holds its model's turn from its name
+  - Besides the model's lane, the one per-model lock is `perModel` (one copy per user and original,
+    `modelCopyService.ts`). A rename holds its model's turn from its name
     commit through its file moves, and a plate's removal, a reorder and an upload's older-server lookup each take a
     turn, so none of them reads or moves a file while a rename moves it. A caller queuing for a turn reaches the
     checkpoint `lock:lane`, with the model's id.
   - Two Postgres advisory locks last only to their transaction's commit: `lockPlateList` (`printCreation.ts`), taken
     by a plate's append, removal and reorder and by a rename's name commit, and `lockPreviewGallery`
     (`previewImageService.ts`) for the gallery's positions, cover recovery and the thumbnails written in a
-    transaction. Inside a turn they're never contended; they stay for the writers not in the lane yet. Repair's swap
-    (`replaceModelPlates`, `modelFilesReplace.ts`) replaces a model's plates without `lockPlateList`, inside the
-    model's `withPrintLock`, with each plate call taking its own turn, so nothing above holds off an append or a reorder
-    between them until PR 13.
+    transaction. Every writer of those rows is in a turn now, so they're never contended; they stay as a second line
+    until the journal (PR 19). Repair's swap (`replaceModelPlates`, `modelFilesReplace.ts`) replaces a model's plates in the repair's
+    turn, so no append or reorder runs between its steps.
 - **Pictures and the lock.** Thumbnails, gallery photos and description images are written in turns of their model's
   lane, as a folder move is, so neither runs during the other; so is a card render's placement. 3D, slicer and
   build-plate previews are placed under the storage lock.
@@ -192,8 +205,8 @@ regression or a bug in what it does, is a finding as usual.
   together only the last is kept.
 - **A tool's plates.** A plate with a `sourcePath` reads a tool's file, under `storage/tools/<tool>/<version>/`
   (`toolsService.ts`): one file for every user's copy of the tool's model.
-- **Stops and crashes.** The backend has no `SIGTERM` handler, and node runs as PID 1, so a container stop ends in
-  `SIGKILL`. Nothing at start-up settles work that a stop cut short.
+- **Stops and crashes.** A stop lets turns under way finish within `SHUTDOWN_GRACE_MS` (`lifecycle.ts`). A crash, or a
+  turn the grace cut, is still not settled at start-up (PR 21).
 
 ## How to write a storage test
 
@@ -261,6 +274,6 @@ Mention `@coderabbitai` only to ask it something.
 
 ### Declined, don't raise
 
-| Finding class | Why it's declined | The test that pins it |
-| ------------- | ----------------- | --------------------- |
-| _None yet._   |                   |                       |
+| Finding class                                                 | Why it's declined                                                                                                                                                   | The test that pins it                                                                                         |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| The write guard should check the turn holds the written model | Each core writer calls `assertLane` with the model it writes, which is where a wrong turn fails; resolving every guarded write's model would cost a query per write | `tests/modelFiles/lane.test.ts`, "refuses a writer handed a lane that has ended, or that holds another model" |

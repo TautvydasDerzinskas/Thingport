@@ -3,18 +3,19 @@ import { createLogger } from "../logger";
 import { fileState } from "../modelFiles/storageFs";
 import { HttpError } from "../utils/fileUtils";
 import { withStorageLock } from "../utils/storageLock";
-import { afterLicenseChange } from "./licenseService";
+import { afterLicenseChangeIn } from "./licenseService";
+import { assertLane, type Lane } from "../modelFiles/lane";
 import { modelFilesMissing } from "./missingFilesService";
 import { assetTarget, galleryImageFile, legacyAssetPath, type AssetFile, type AssetHome } from "./modelAssets";
 import {
-  addPlatesToPrint,
+  addPlatesIn,
   deletePlateFiles,
   isGeneratorScript,
-  keepGeneratorScripts,
+  keepGeneratorScriptsIn,
   refreshAutoPreparedMetadata,
   type NewPlateInput,
 } from "./printCreation";
-import { lookAtPrintFiles, removeMissingPrintFiles } from "./printFileService";
+import { lookAtPrintFiles, removeMissingPrintFilesIn } from "./printFileService";
 import { removePlatePictures } from "./printService";
 import { Prisma, type Plate } from "@prisma/client";
 
@@ -33,10 +34,11 @@ export type ReplacedPlates = {
   galleryWhole: boolean;
 };
 
-/** Whether the model still needs its files: none of its plates' files is there. Looked at in one storage-lock turn
- *  with every other file of the model, so a move can't carry one away under the look, and a disk that can't answer
- *  for any of them throws here, before the repair has removed anything. */
-export function modelStillBroken(userId: string, printId: string): Promise<boolean> {
+/** Whether the model still needs its files: none of its plates' files is there. Looked at in the repair's turn with
+ *  every other file of the model, so a move can't carry one away under the look, and a disk that can't answer for any
+ *  of them throws here, before the repair has removed anything. */
+export function modelStillBroken(lane: Lane, userId: string, printId: string): Promise<boolean> {
+  assertLane(lane, printId);
   return withStorageLock(async () => {
     const recorded = await prisma.plate.findMany({
       where: { printId, print: { userId } },
@@ -54,10 +56,12 @@ export function modelStillBroken(userId: string, printId: string): Promise<boole
  *  had -- and a replacement that fails halfway puts the plate rows back, since a model with no plates at all is one
  *  the scan passes over and could never offer a repair again. */
 export async function replaceModelPlates(
+  lane: Lane,
   userId: string,
   printId: string,
   inputs: NewPlateInput[],
 ): Promise<ReplacedPlates> {
+  assertLane(lane, printId);
   const print = await prisma.print.findFirst({
     where: { id: printId, userId },
     include: { plates: { orderBy: { position: "asc" } }, previewImages: { select: { id: true } } },
@@ -74,7 +78,7 @@ export async function replaceModelPlates(
 
   let plates: Plate[];
   try {
-    plates = await addPlatesToPrint(userId, printId, plateInputs);
+    plates = await addPlatesIn(lane, print, plateInputs);
   } catch (error) {
     // The rows go back pointing at the files that are gone, so the model is left exactly as broken as it was found
     // -- and found again by the next scan.
@@ -95,14 +99,14 @@ export async function replaceModelPlates(
   // stays -- the owner's own among them, which no source can give back -- and a new plate whose name one of them holds
   // landed beside it rather than over it (printService's freePlatePath reads them too). Best-effort: the plates are in,
   // so the scan won't offer this model again, and the steps after it must still run.
-  await removeMissingPrintFiles(printId).catch((error: unknown) =>
+  await removeMissingPrintFilesIn(lane, printId).catch((error: unknown) =>
     log.error("couldn't sweep a repaired model's missing files", { print: printId, error }),
   );
   // After the sweep, so a script whose file went comes back, and one still there isn't stored twice.
-  await keepGeneratorScripts(userId, printId, scripts);
+  await keepGeneratorScriptsIn(lane, userId, printId, scripts);
   await refreshAutoPreparedMetadata(printId);
   // LICENSE.txt is written again when it went too.
-  await afterLicenseChange(printId);
+  await afterLicenseChangeIn(lane, printId);
 
   // The pictures folder as it is now, read and looked at in one storage-lock turn: a folder move renames the pictures
   // and saves the new folder under the lock, so one read before the swap may have been left since.
