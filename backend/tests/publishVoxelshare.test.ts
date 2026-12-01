@@ -848,7 +848,8 @@ describe("publishing a model to VoxelShare", () => {
   it("goes on with what it hadn't sent when a try is cut short part way", async () => {
     const own = await model();
     failNextThreeMf = true;
-    const id = (await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id;
+    reviews = [1];
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
     await finish(id);
     expect(await finish(id)).toMatchObject({ status: "done" });
     // The picture, the cover and each profile's plate picture went once; the 3MF that failed went again.
@@ -893,6 +894,16 @@ describe("publishing a model to VoxelShare", () => {
     const job = await finish((await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id);
     expect(job).toMatchObject({ status: "failed", error: { code: "profile-gone" } });
     expect(created()).toEqual([]);
+  });
+
+  it("prepares only the first print profile for a draft, which holds only that one", async () => {
+    const own = await model();
+    // The wizard lets a draft go whatever its other profiles lack: here, a printer.
+    const body = await answers(own.id, { visibility: "draft" });
+    body.profiles[1] = { ...body.profiles[1], printer: null };
+    expect(await finish((await start(own.id, body)).body.id)).toMatchObject({ status: "done", url: EDIT });
+    expect(puts.filter((p) => p.key.endsWith(".3mf"))).toHaveLength(1);
+    expect(sentTo("v3/model/3mf_extract")).toHaveLength(1);
   });
 
   it("waits for a Flashforge printer to be picked", async () => {

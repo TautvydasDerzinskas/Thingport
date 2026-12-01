@@ -695,7 +695,7 @@ describe("publishing a model to QIDI Maker", () => {
   it("goes on with what it hadn't sent when a try is cut short part way", async () => {
     const own = await model();
     failNextThreeMf = true;
-    const id = (await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id;
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
     await finish(id);
     expect(await finish(id)).toMatchObject({ status: "done" });
     // The picture, its two cover crops and each plate's picture went once; the 3MF that failed went again.
@@ -716,6 +716,16 @@ describe("publishing a model to QIDI Maker", () => {
     expect((created()[0].body.sliceModel as { modelPictures: { modelPictureUrl: string }[] }).modelPictures).toEqual([
       expect.objectContaining({ modelPictureUrl: expect.stringContaining("/old/") }),
     ]);
+  });
+
+  it("prepares only the first print profile for a draft, which holds only that one", async () => {
+    const own = await model();
+    // The wizard lets a draft go whatever its other profiles lack: here, a printer.
+    const body = await answers(own.id, { visibility: "draft" });
+    body.profiles[1] = { ...body.profiles[1], printer: null };
+    expect(await finish((await start(own.id, body)).body.id)).toMatchObject({ status: "done", url: EDIT });
+    expect(puts.filter((p) => p.key.endsWith(".3mf"))).toHaveLength(1);
+    expect(sentTo("printer/3mf/model/validate")).toHaveLength(1);
   });
 
   it("waits for a printer QIDI Maker knows to be picked", async () => {

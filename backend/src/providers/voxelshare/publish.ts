@@ -426,6 +426,8 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   if (!token) throw new PublishFailure("not-signed-in");
   const input = run.input;
   const state = run.state as State;
+  // A draft holds only the first print profile: the rest aren't prepared or sent for one.
+  const sending = input.visibility === "draft" ? input.profiles.slice(0, 1) : input.profiles;
   // What it kept is that account's: a try after another one's sign-in goes no further with it. By account, not
   // sign-in: a renewed one goes on.
   const account = voxelshareTokenAccount(token);
@@ -483,17 +485,17 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       await run.save({ state });
     }
     state.profilePictures ??= {};
-    for (const id of new Set(input.profiles.flatMap((p) => p.pictures.slice(0, PROFILE_PICTURES_MAX)))) {
+    for (const id of new Set(sending.flatMap((p) => p.pictures.slice(0, PROFILE_PICTURES_MAX)))) {
       if (state.profilePictures[id]) continue;
       const bytes = await fs.readFile(previewImagePath(id, print.assetsPath));
       state.profilePictures[id] = await uploadPicture(call, bytes, "print_config/image", 0, checkpoint);
       await run.save({ state });
     }
     state.profiles ??= {};
-    if (input.profiles.some((p) => !state.profiles![p.plateId])) {
+    if (sending.some((p) => !state.profiles![p.plateId])) {
       const dir = await fs.mkdtemp(path.join(os.tmpdir(), "thingport-publish-"));
       try {
-        for (const profile of input.profiles) {
+        for (const profile of sending) {
           if (state.profiles[profile.plateId]) continue;
           const plate = print.plates.find((p) => p.id === profile.plateId);
           if (!plate) throw new PublishFailure("profile-gone");
@@ -558,7 +560,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       userOpStatus: op,
     };
   };
-  const [first, ...rest] = input.profiles;
+  const [first, ...rest] = sending;
   /** The model as its page sends it: its cover crop the first of its pictures, as its form puts it. */
   const modelFields = () => ({
     modelName: input.title,

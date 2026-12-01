@@ -458,6 +458,8 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   if (!token) throw new PublishFailure("not-signed-in");
   const input = run.input;
   const state = run.state as State;
+  // A draft holds only the first print profile: the rest aren't prepared or sent for one.
+  const sending = input.visibility === "draft" ? input.profiles.slice(0, 1) : input.profiles;
   const print = await prisma.print.findUnique({
     where: { id: run.printId },
     select: {
@@ -478,7 +480,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
 
   if (!state.modelId) {
     // Every picture and profile it hasn't sent yet: a run cut short part way goes on with the rest.
-    const pictureIds = [...new Set([...input.pictures, ...input.profiles.flatMap((p) => p.pictures)])];
+    const pictureIds = [...new Set([...input.pictures, ...sending.flatMap((p) => p.pictures)])];
     state.pictures ??= {};
     for (const id of pictureIds) {
       if (state.pictures[id]) continue;
@@ -506,10 +508,10 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       await run.save({ state });
     }
     state.profiles ??= {};
-    if (input.profiles.some((p) => !state.profiles![p.plateId])) {
+    if (sending.some((p) => !state.profiles![p.plateId])) {
       const dir = await fs.mkdtemp(path.join(os.tmpdir(), "thingport-publish-"));
       try {
-        for (const profile of input.profiles) {
+        for (const profile of sending) {
           if (state.profiles[profile.plateId]) continue;
           const plate = print.plates.find((p) => p.id === profile.plateId);
           if (!plate) throw new PublishFailure("profile-gone");
@@ -580,7 +582,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       exportPrinter: sent.printer,
     };
   };
-  const [first, ...rest] = input.profiles;
+  const [first, ...rest] = sending;
   /** The model as its pages send it, in the state given. */
   const modelFields = (status: number) => ({
     uploadType: UPLOAD_STUDIO,
