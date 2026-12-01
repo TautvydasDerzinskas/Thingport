@@ -22,6 +22,7 @@ describe("which writes the guard watches", () => {
     [{ model: "Print", action: "updateMany", args: { data: { preparedFileId: null } } }, "Print.updateMany"],
     [{ model: "Print", action: "create", args: { data: { plates: { create: [] } } } }, "Print.create"],
     [{ model: "Print", action: "upsert", args: { create: {}, update: { files: {} } } }, "Print.upsert"],
+    [{ model: "Print", action: "update", args: { data: { preparedFile: { disconnect: true } } } }, "Print.update"],
     [{ model: "Print", action: "delete", args: {} }, "Print.delete"],
     [{ model: "Print", action: "update", args: { data: { name: "x" } } }, null],
     [{ model: "Plate", action: "findMany", args: {} }, null],

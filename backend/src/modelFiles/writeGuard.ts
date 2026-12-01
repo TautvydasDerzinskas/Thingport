@@ -7,7 +7,15 @@ import { inApp, inBulkImport, inTurn } from "./context";
 const FILE_TABLES = new Set(["Plate", "PrintFile", "PreviewImage", "DescriptionImage"]);
 const WRITES = new Set(["create", "createMany", "update", "updateMany", "upsert", "delete", "deleteMany"]);
 // A model's own paths, and the rows a write of it can carry along.
-const PRINT_PATHS = ["assetsPath", "preparedFileId", "plates", "files", "previewImages", "descriptionImages"];
+const PRINT_PATHS = [
+  "assetsPath",
+  "preparedFileId",
+  "preparedFile",
+  "plates",
+  "files",
+  "previewImages",
+  "descriptionImages",
+];
 
 function writesPaths(data: unknown): boolean {
   if (!data || typeof data !== "object") return false;

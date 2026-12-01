@@ -199,7 +199,10 @@ async function copyStaged(userId: string, source: Source, staged: Staged): Promi
 
   // The pictures only make it look like the original; one that fails leaves a model that's still whole.
   const didNot = (step: string) => (error: unknown) => log.warn(`couldn't ${step}`, { print: print.id, error });
-  await copyPictures(print.id, source).catch(didNot("copy its pictures"));
+  // By the plates as they were set aside, the order the copy's own were made in.
+  await copyPictures(print.id, { ...source, plates: staged.plates.map(({ plate }) => plate) }).catch(
+    didNot("copy its pictures"),
+  );
   await copyDescriptionImages(print.id, source).catch(didNot("copy its description's images"));
 
   void createLog({

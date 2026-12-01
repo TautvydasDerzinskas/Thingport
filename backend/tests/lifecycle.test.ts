@@ -44,7 +44,10 @@ describe("shutting down", () => {
   it("closes the server, waits for the turns, then cuts what's left and lets the database go", async () => {
     const order: string[] = [];
     const server = {
-      close: vi.fn<() => number>(() => order.push("close")),
+      close: vi.fn<(ended: () => void) => void>((ended) => {
+        order.push("close");
+        ended();
+      }),
       closeIdleConnections: vi.fn<() => number>(() => order.push("idle")),
       closeAllConnections: vi.fn<() => number>(() => order.push("all")),
     };
@@ -64,6 +67,40 @@ describe("shutting down", () => {
       await turn;
       await stopping;
       expect(order).toEqual(["close", "idle", "turn", "all", "db"]);
+    } finally {
+      disconnect.mockRestore();
+    }
+  });
+
+  it("gives a request under way outside any turn the grace, and cuts it once that's up", async () => {
+    const disconnect = vi.spyOn(PrismaClient.prototype, "$disconnect").mockResolvedValue();
+    try {
+      let cut = false;
+      let end = () => {};
+      const server = {
+        close: vi.fn<(ended: () => void) => void>((ended) => {
+          end = ended;
+        }),
+        closeIdleConnections: vi.fn<() => void>(),
+        closeAllConnections: vi.fn<() => void>(() => {
+          cut = true;
+        }),
+      };
+      // The request ends within the grace: nothing is cut before it does.
+      const stopping = shutDown(server as never, 5_000);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(cut).toBe(false);
+      end();
+      await stopping;
+      expect(cut).toBe(true);
+
+      // One that doesn't is cut once the grace is up.
+      reopenLanesForTest();
+      cut = false;
+      const started = Date.now();
+      await shutDown({ ...server, close: vi.fn<(ended: () => void) => void>() } as never, 50);
+      expect(cut).toBe(true);
+      expect(Date.now() - started).toBeGreaterThanOrEqual(40);
     } finally {
       disconnect.mockRestore();
     }

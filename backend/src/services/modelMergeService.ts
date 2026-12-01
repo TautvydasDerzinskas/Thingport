@@ -23,7 +23,7 @@ import {
   removeAssetHome,
   saveThumbFromBytes,
 } from "./printService";
-import { assertLane, withModels, type Lane } from "../modelFiles/lane";
+import { assertLane, withModel, withModels, type Lane } from "../modelFiles/lane";
 
 // Merging models into one, for a model whose parts each arrived as a model of their own. Only the user's own uploads:
 // an imported model is tied to its source, which knows nothing of the others' files.
@@ -79,8 +79,11 @@ function mergedNotes(primary: Described, others: Described[]): string | null {
  *  thumbnail: as with a picture added to a model that had only our render (preferImageOverRenders). */
 async function leadWithAdoptedCover(primary: Pick<Print, "id">, home: string, plate?: Plate, cover?: PreviewImage) {
   if (!plate || !cover || cover.generated || cover.printId === primary.id) return;
-  if (!(await plateThumbReplaceable(plate.id))) return;
-  await saveThumbFromBytes(plate.id, await fs.readFile(assetPath(home, galleryImageFile(cover.id))));
+  const picture = await fs.readFile(assetPath(home, galleryImageFile(cover.id)));
+  // Decided in the turn that writes it: a thumbnail its owner saves meanwhile stays.
+  await withModel(primary.id, "merge-cover", async (lane) => {
+    if (await plateThumbReplaceable(plate.id)) await saveThumbFromBytes(plate.id, picture, false, undefined, lane);
+  });
 }
 
 /** Copies the pictures to where they're going around `save`, removing the copies if it fails. `Print.assetsPath` is the

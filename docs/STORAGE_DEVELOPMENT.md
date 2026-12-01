@@ -272,6 +272,6 @@ Mention `@coderabbitai` only to ask it something.
 
 ### Declined, don't raise
 
-| Finding class | Why it's declined | The test that pins it |
-| ------------- | ----------------- | --------------------- |
-| _None yet._   |                   |                       |
+| Finding class                                                 | Why it's declined                                                                                                                                                   | The test that pins it                                                                                         |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| The write guard should check the turn holds the written model | Each core writer calls `assertLane` with the model it writes, which is where a wrong turn fails; resolving every guarded write's model would cost a query per write | `tests/modelFiles/lane.test.ts`, "refuses a writer handed a lane that has ended, or that holds another model" |

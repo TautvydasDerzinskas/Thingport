@@ -335,10 +335,11 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
 
   // Each picture and file, kept as it goes up: a run cut short doesn't send it again.
   state.uploads ??= {};
-  const sources: { key: string; file: string; name: string; folder: string; image: boolean }[] = [
+  // Each file is found only when it goes up: one sent already may since have gone from here.
+  const sources: { key: string; file: () => string; name: string; folder: string; image: boolean }[] = [
     ...input.pictures.map((id, i) => ({
       key: `picture:${id}`,
-      file: previewImagePath(id, print.assetsPath),
+      file: () => previewImagePath(id, print.assetsPath),
       name: `picture-${i + 1}.jpg`,
       folder: "",
       image: true,
@@ -350,7 +351,7 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
       return {
         key: `${f.kind}:${f.id}`,
         // A plate through the file door; a supporting file is read where its row says, as its download is.
-        file: plate ? plateFileToPublish(plate) : managedPrintFilePath(row),
+        file: () => (plate ? plateFileToPublish(plate) : managedPrintFilePath(row)),
         name: row.filename,
         folder: row.folder ?? "",
         image: false,
@@ -361,7 +362,7 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
     if (state.uploads[source.key]) continue;
     await run.save({ step: "uploading" });
     const fresh = await tokenOf(run.userId);
-    state.uploads[source.key] = await uploadFile(run, fresh, source.file, source.name, source.folder, source.image);
+    state.uploads[source.key] = await uploadFile(run, fresh, source.file(), source.name, source.folder, source.image);
     await run.save({ state });
   }
 

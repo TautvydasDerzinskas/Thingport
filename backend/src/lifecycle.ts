@@ -13,11 +13,15 @@ export async function shutDown(
   server: Pick<Server, "close" | "closeIdleConnections" | "closeAllConnections">,
   graceMs = SHUTDOWN_GRACE_MS,
 ): Promise<void> {
-  server.close();
+  const started = Date.now();
+  // Resolves once every connection has ended: requests under way, an upload or a download, get the grace too.
+  const ended = new Promise<void>((resolve) => server.close(() => resolve()));
   // Keep-alive connections waiting for their next request go now; ones with a request under way finish it.
   server.closeIdleConnections();
   const { drained, cut } = await closeLanes(graceMs);
   if (!drained) console.warn(`Stopped before the turns of ${cut.join(", ")} finished; the next start settles them`);
+  const left = Math.max(0, graceMs - (Date.now() - started));
+  await Promise.race([ended, new Promise<void>((resolve) => setTimeout(resolve, left).unref())]);
   server.closeAllConnections();
   await prisma.$disconnect().catch(() => undefined);
 }
