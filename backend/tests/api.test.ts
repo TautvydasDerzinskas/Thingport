@@ -273,7 +273,7 @@ describe("plate add/remove/reorder/rename", () => {
     expect(renamed.filename).toBe("renamed.stl");
   });
 
-  it("numbers an upload when a rename took its filename during file placement", async () => {
+  it("holds a rename to an upload's filename until the upload, placing its file, is saved", async () => {
     const originalBytes = Buffer.from("original plate bytes");
     const submittedBytes = Buffer.from("new plate bytes");
     const uploadId = randomUUID();
@@ -292,22 +292,30 @@ describe("plate add/remove/reorder/rename", () => {
         auth(request(app).post(`/api/print/${modelId}/plates`)).attach("files", submittedBytes, filename),
       ),
     );
+    let rename: Promise<request.Response> | undefined;
     try {
       await placement.reachedBy(append);
-      await auth(request(app).post(`/api/print/${modelId}/plate/${originalId}/rename`))
-        .send({ filename })
-        .expect(200);
+      const queued = pauseAt("lock:lane");
+      rename = track(
+        Promise.resolve(auth(request(app).post(`/api/print/${modelId}/plate/${originalId}/rename`)).send({ filename })),
+      );
+      // Queued behind the upload's turn: nothing of it ran yet.
+      await queued.reachedBy(rename);
+      queued.release();
+      expect((await prisma.plate.findUniqueOrThrow({ where: { id: originalId } })).filename).toBe("old.gcode.3mf");
     } finally {
       placement.release();
     }
 
     const res = await append;
     expect(res.status).toBe(200);
+    expect((await rename!).status).toBe(200);
     const [appendedId] = res.body.added_plate_ids;
     const plates = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
+    // The upload took the name first; the rename after it is numbered apart.
     expect(plates.map((plate) => [plate.id, plate.filename])).toEqual([
-      [originalId, filename],
-      [appendedId, `thingport-upload-${uploadId}-new (2).gcode.3mf`],
+      [originalId, `thingport-upload-${uploadId}-new (2).gcode.3mf`],
+      [appendedId, filename],
     ]);
     expect(
       plates.map((plate) => {
@@ -426,7 +434,7 @@ describe("plate add/remove/reorder/rename", () => {
       ),
     );
     await move.reachedBy(rename);
-    const queued = pauseAt("lock:plate.rename");
+    const queued = pauseAt("lock:lane");
     const removal = track(Promise.resolve(auth(request(app).delete(`/api/print/${modelId}/plates/${moving.id}`))));
     try {
       // Queued behind the rename, whose names are committed and whose file is still moving: nothing of it ran yet.
@@ -534,7 +542,7 @@ describe("plate add/remove/reorder/rename", () => {
     expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
   });
 
-  it("numbers the second of two uploads of a name that both found the same path free", async () => {
+  it("saves two uploads of one name to a model one after the other, numbering the second", async () => {
     const uploaded = await auth(request(app).post("/api/upload")).attach(
       "files",
       Buffer.from("solid base endsolid"),
@@ -543,7 +551,6 @@ describe("plate add/remove/reorder/rename", () => {
     const modelId: string = uploaded.body.prints[0].id;
     await trackPrint(modelId);
     const firstLook = pauseAt("fileState:path.taken");
-    const secondLook = pauseAt("fileState:path.taken", 2);
     const post = (bytes: string) =>
       track(
         Promise.resolve(
@@ -551,19 +558,23 @@ describe("plate add/remove/reorder/rename", () => {
         ),
       );
     const first = post("solid first bracket endsolid");
-    const second = post("solid second bracket endsolid");
+    let second: Promise<request.Response> | undefined;
     try {
       await firstLook.reachedBy(first);
-      await secondLook.reachedBy(second);
+      // The second waits for the first's turn, so the two never look for a free path at once.
+      const queued = pauseAt("lock:lane");
+      second = post("solid second bracket endsolid");
+      await queued.reachedBy(second);
+      queued.release();
+      expect(await prisma.plate.count({ where: { printId: modelId } })).toBe(1);
     } finally {
       firstLook.release();
-      secondLook.release();
     }
 
     expect((await first).status).toBe(200);
-    expect((await second).status).toBe(200);
+    expect((await second!).status).toBe(200);
     const plates = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
-    expect(plates.map((plate) => plate.filename).toSorted()).toEqual(["base.stl", "bracket (2).stl", "bracket.stl"]);
+    expect(plates.map((plate) => plate.filename)).toEqual(["base.stl", "bracket.stl", "bracket (2).stl"]);
     expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
   });
 
@@ -650,7 +661,7 @@ describe("plate add/remove/reorder/rename", () => {
       ),
     );
     await move.reachedBy(rename);
-    const queued = pauseAt("lock:plate.rename");
+    const queued = pauseAt("lock:lane");
     const reorder = track(
       Promise.resolve(
         auth(request(app).post(`/api/print/${modelId}/plates/reorder`)).send({ plate_ids: [b.id, a.id] }),
@@ -808,7 +819,7 @@ describe("plate add/remove/reorder/rename", () => {
     expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
   });
 
-  it("goes on when a test's fault lands where a caller queues for the rename lock", async () => {
+  it("goes on when a test's fault lands where a caller queues for a model's lane", async () => {
     const uploaded = await auth(request(app).post("/api/upload")).attach(
       "files",
       Buffer.from("solid q endsolid"),
@@ -818,7 +829,7 @@ describe("plate add/remove/reorder/rename", () => {
     await trackPrint(modelId);
     const [plate] = await prisma.plate.findMany({ where: { printId: modelId } });
 
-    faults.at("lock:plate.rename", 1, "EIO");
+    faults.at("lock:lane", 1, "EIO");
     const res = await auth(request(app).post(`/api/print/${modelId}/plate/${plate.id}/rename`)).send({
       filename: "queued.stl",
     });
@@ -1502,7 +1513,7 @@ describe("plate add/remove/reorder/rename", () => {
     }
   });
 
-  it("appends after a plate removed while the new file was being placed", async () => {
+  it("holds a plate's removal until an append placing its file is saved, then renumbers", async () => {
     const uploaded = await auth(request(app).post("/api/upload"))
       .field("mode", "multiplate")
       .attach("files", Buffer.from("solid keep endsolid"), "keep.stl")
@@ -1521,14 +1532,20 @@ describe("plate add/remove/reorder/rename", () => {
         ),
       ),
     );
+    let removal: Promise<request.Response> | undefined;
     try {
       await placement.reachedBy(append);
-      await auth(request(app).delete(`/api/print/${modelId}/plates/${gone.id}`)).expect(200);
+      const queued = pauseAt("lock:lane");
+      removal = track(Promise.resolve(auth(request(app).delete(`/api/print/${modelId}/plates/${gone.id}`))));
+      await queued.reachedBy(removal);
+      queued.release();
+      expect(await prisma.plate.findUnique({ where: { id: gone.id } })).not.toBeNull();
     } finally {
       placement.release();
     }
 
     expect((await append).status).toBe(200);
+    expect((await removal!).status).toBe(200);
     const plates = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
     expect(plates.map((plate) => [plate.filename, plate.position])).toEqual([
       ["keep.stl", 0],
@@ -1614,7 +1631,7 @@ describe("plate add/remove/reorder/rename", () => {
     expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
   });
 
-  it("retries a concurrent append position conflict with the same upload claim and bytes", async () => {
+  it("puts a second upload after one still placing its file, each under its own claim", async () => {
     const firstId = randomUUID();
     const secondId = randomUUID();
     const firstBytes = Buffer.from("solid first concurrent endsolid");
@@ -1628,25 +1645,28 @@ describe("plate add/remove/reorder/rename", () => {
     const first = track(upload(firstId, firstBytes));
     try {
       await firstPlacement.reachedBy(first);
-      const second = await upload(secondId, Buffer.from("solid second concurrent endsolid"));
-      expect(second.status).toBe(200);
-      const secondPlateId: string = second.body.added_plate_ids[0];
+      const queued = pauseAt("lock:lane");
+      const waiting = track(upload(secondId, Buffer.from("solid second concurrent endsolid")));
+      await queued.reachedBy(waiting);
+      queued.release();
 
       firstPlacement.release();
       const resumed = await first;
       expect(resumed.status).toBe(200);
       const resumedPlateId: string = resumed.body.added_plate_ids[0];
+      const second = await waiting;
+      expect(second.status).toBe(200);
+      const secondPlateId: string = second.body.added_plate_ids[0];
       const completed = await prisma.plateUploadAttempt.findUniqueOrThrow({
         where: { printId_clientUploadId: { printId, clientUploadId: firstId } },
       });
       expect(completed).toMatchObject({ status: "complete", plateId: resumedPlateId });
       const saved = await prisma.plate.findUniqueOrThrow({ where: { id: resumedPlateId } });
-      const ahead = await prisma.plate.findUniqueOrThrow({ where: { id: secondPlateId } });
-      expect(saved.position).toBe(ahead.position + 1);
+      const behind = await prisma.plate.findUniqueOrThrow({ where: { id: secondPlateId } });
+      expect(behind.position).toBe(saved.position + 1);
       const file = resolvePlateFilePath(saved);
-      if (!file) throw new Error("Expected a stored plate after the position retry");
+      if (!file) throw new Error("Expected a stored plate");
       expect(fs.readFileSync(file)).toEqual(firstBytes);
-      // The attempt that lost the position took its file back.
       expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
     } finally {
       firstPlacement.release();
@@ -1728,7 +1748,7 @@ describe("plate add/remove/reorder/rename", () => {
     expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
   });
 
-  it("rolls back a plate when its worker resumes after losing its lease", async () => {
+  it("answers a replay of an upload still placing its file with that upload's plate, once it's saved", async () => {
     const clientUploadId = randomUUID();
     const filename = `thingport-upload-${clientUploadId}-suspended.stl`;
     const where = { printId_clientUploadId: { printId, clientUploadId } };
@@ -1739,37 +1759,30 @@ describe("plate add/remove/reorder/rename", () => {
         filename,
       );
     const firstPlacement = pauseAt("fileState:path.taken");
-    const replacementPlacement = pauseAt("fileState:path.taken", 2);
     const first = track(upload());
     try {
       await firstPlacement.reachedBy(first);
+      // However long the first takes, its lease run out: the replay waits for its turn rather than take its claim.
       await prisma.plateUploadAttempt.update({ where, data: { leaseExpiresAt: new Date(0) } });
-      const replacement = track(upload());
-      await replacementPlacement.reachedBy(replacement);
-      const claim = await prisma.plateUploadAttempt.findUniqueOrThrow({ where });
+      const queued = pauseAt("lock:lane");
+      const replay = track(upload());
+      await queued.reachedBy(replay);
+      queued.release();
 
       firstPlacement.release();
-      const lost = await first;
-      expect(lost.status).toBe(409);
-      expect(lost.body.detail).toBe("The plate upload claim was lost; try again");
-      expect(await prisma.plate.count({ where: { printId, filename } })).toBe(0);
-      expect(await prisma.plateUploadAttempt.findUnique({ where })).toMatchObject({
-        status: "pending",
-        claimToken: claim.claimToken,
-      });
-
-      replacementPlacement.release();
-      const saved = await replacement;
+      const saved = await first;
       expect(saved.status).toBe(200);
+      const again = await replay;
+      expect(again.status).toBe(200);
+      expect(again.body.added_plate_ids).toEqual(saved.body.added_plate_ids);
+      expect(await prisma.plate.count({ where: { printId, filename } })).toBe(1);
       expect(await prisma.plateUploadAttempt.findUnique({ where })).toMatchObject({
         status: "complete",
         plateId: saved.body.added_plate_ids[0],
       });
-      // The worker that lost its lease took its file back; the replacement's is its plate's.
       expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
     } finally {
       firstPlacement.release();
-      replacementPlacement.release();
     }
   });
 

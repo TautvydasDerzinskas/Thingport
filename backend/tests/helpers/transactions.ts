@@ -9,7 +9,13 @@ function openerOf(stack: string): string | undefined {
   const frame = stack
     .split("\n")
     .slice(1)
-    .find((line) => !line.includes("/tests/helpers/transactions.ts") && !line.includes("node_modules"));
+    .find(
+      (line) =>
+        !line.includes("/tests/helpers/transactions.ts") &&
+        !line.includes("node_modules") &&
+        // A lane's transaction is opened for the writer that asks for it.
+        !line.includes("/src/modelFiles/lane.ts"),
+    );
   return frame ? /^\s*at (?:async )?(\S+) \(/.exec(frame)?.[1].split(".").pop() : undefined;
 }
 
