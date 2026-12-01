@@ -1,0 +1,296 @@
+import React from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
+import { keyframes } from "@emotion/react";
+import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import CircularProgress from "@mui/material/CircularProgress";
+import Dialog from "@mui/material/Dialog";
+import DialogContent from "@mui/material/DialogContent";
+import DialogTitle from "@mui/material/DialogTitle";
+import IconButton from "@mui/material/IconButton";
+import InputAdornment from "@mui/material/InputAdornment";
+import ListItemButton from "@mui/material/ListItemButton";
+import Stack from "@mui/material/Stack";
+import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
+import Typography from "@mui/material/Typography";
+import CheckIcon from "@mui/icons-material/Check";
+import CloseIcon from "@mui/icons-material/Close";
+import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
+import SearchIcon from "@mui/icons-material/Search";
+import TravelExploreIcon from "@mui/icons-material/TravelExplore";
+import { chatsApi, type PartnerRoom } from "../../api/chats";
+import { UnauthorizedError } from "../../api/client";
+import Segmented from "../controls/Segmented";
+import HelpTip from "../HelpTip";
+import InstanceAvatar from "../InstanceAvatar";
+import { ListRowSkeletons } from "../ListSkeleton";
+import { useToast } from "../ToastProvider";
+import { RoomMark } from "./ChatAvatar";
+import { useChats } from "./ChatsContext";
+
+const appear = keyframes`
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+`;
+
+const ALL = "all";
+
+/** Public rooms on partner instances, by instance, to join: joining opens the room, which its host keeps. */
+export default function PartnerRoomsDialog({
+  onClose,
+  onUnauthorized,
+}: {
+  onClose: () => void;
+  onUnauthorized?: () => void;
+}) {
+  const { t } = useTranslation(["app", "common"]);
+  const navigate = useNavigate();
+  const showToast = useToast();
+  const { putChat } = useChats();
+  const [rooms, setRooms] = React.useState<PartnerRoom[] | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  const [query, setQuery] = React.useState("");
+  const [instance, setInstance] = React.useState(ALL);
+  const [joining, setJoining] = React.useState<string | null>(null);
+
+  const load = React.useCallback(() => {
+    setFailed(false);
+    chatsApi.partnerRooms().then(setRooms, (err) => {
+      if (err instanceof UnauthorizedError) onUnauthorized?.();
+      else setFailed(true);
+    });
+  }, [onUnauthorized]);
+  React.useEffect(load, [load]);
+
+  const openChat = (chatId: string) => {
+    onClose();
+    navigate(`/chats/${chatId}`);
+  };
+  const join = async (room: PartnerRoom) => {
+    if (joining) return;
+    setJoining(room.id);
+    try {
+      const chat = await chatsApi.joinPartnerRoom(room.id);
+      putChat(chat);
+      openChat(chat.id);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) onUnauthorized?.();
+      else showToast({ message: err instanceof Error ? err.message : t("chats.actionFailed"), severity: "error" });
+      setJoining(null);
+    }
+  };
+
+  const instances = [...new Map((rooms ?? []).map((room) => [room.instance.origin, room.instance])).values()];
+  const term = query.trim().toLocaleLowerCase();
+  const shown = (rooms ?? []).filter(
+    (room) =>
+      (instance === ALL || room.instance.origin === instance) &&
+      (!term || `${room.name} ${room.description ?? ""}`.toLocaleLowerCase().includes(term)),
+  );
+  const groups = instances
+    .map((item) => ({ instance: item, rooms: shown.filter((room) => room.instance.origin === item.origin) }))
+    .filter((group) => group.rooms.length > 0);
+
+  let body: React.ReactNode;
+  if (failed) {
+    body = (
+      <Alert
+        severity="error"
+        action={
+          <Button color="inherit" size="small" onClick={load}>
+            {t("common:retry")}
+          </Button>
+        }
+      >
+        {t("chats.partnerRoomsFailed")}
+      </Alert>
+    );
+  } else if (rooms === null) {
+    body = (
+      <Box sx={{ pt: 1 }}>
+        <ListRowSkeletons count={4} leadSize={36} twoLines />
+      </Box>
+    );
+  } else if (!rooms.length) {
+    body = (
+      <Stack alignItems="center" spacing={1} sx={{ py: 4, textAlign: "center" }}>
+        <TravelExploreIcon sx={{ fontSize: 36, color: "text.disabled" }} />
+        <Typography variant="body2" color="text.secondary">
+          {t("chats.noPartnerRooms")}
+        </Typography>
+      </Stack>
+    );
+  } else if (!groups.length) {
+    body = (
+      <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: "center" }}>
+        {t("chats.noRoomsFound")}
+      </Typography>
+    );
+  } else {
+    body = groups.map((group) => (
+      <Box key={group.instance.origin} component="section" aria-label={group.instance.name}>
+        <Stack direction="row" alignItems="center" spacing={0.75} sx={{ px: 1, pt: 1.5, pb: 0.5 }}>
+          <InstanceAvatar origin={group.instance.origin} name={group.instance.name} size={16} />
+          <Typography variant="overline" color="text.secondary" noWrap sx={{ lineHeight: 1.5, fontWeight: 700 }}>
+            {group.instance.name}
+          </Typography>
+        </Stack>
+        {group.rooms.map((room) => (
+          <PartnerRoomRow
+            key={room.id}
+            room={room}
+            joining={joining === room.id}
+            disabled={joining !== null}
+            onJoin={() => void join(room)}
+            onOpen={() => room.chat_id && openChat(room.chat_id)}
+          />
+        ))}
+      </Box>
+    ));
+  }
+
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="partner-rooms-title">
+      <DialogTitle
+        id="partner-rooms-title"
+        sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, pr: 1.5 }}
+      >
+        <Stack direction="row" alignItems="center" spacing={0.5} sx={{ minWidth: 0 }}>
+          <span>{t("chats.partnerRooms")}</span>
+          <HelpTip text={t("chats.partnerRoomsHelp")} />
+        </Stack>
+        <Tooltip title={t("common:close")}>
+          <IconButton size="small" onClick={onClose} aria-label={t("common:close")}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      </DialogTitle>
+      <DialogContent sx={{ pt: 0 }}>
+        {rooms && rooms.length > 0 && (
+          <Stack spacing={1.25} sx={{ pt: 0.5, pb: 0.5 }}>
+            <TextField
+              size="small"
+              fullWidth
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={t("chats.searchRooms")}
+              inputProps={{ "aria-label": t("chats.searchRooms") }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon fontSize="small" />
+                  </InputAdornment>
+                ),
+              }}
+            />
+            {instances.length > 1 && (
+              <Segmented
+                label={t("chats.filterByInstance")}
+                value={instance}
+                onChange={setInstance}
+                options={[
+                  { value: ALL, label: t("chats.allInstances") },
+                  ...instances.map((item) => ({
+                    value: item.origin,
+                    label: item.name,
+                    startIcon: <InstanceAvatar origin={item.origin} name={item.name} size={14} />,
+                  })),
+                ]}
+              />
+            )}
+          </Stack>
+        )}
+        <Box sx={{ minHeight: 160, pb: 1 }}>{body}</Box>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PartnerRoomRow({
+  room,
+  joining,
+  disabled,
+  onJoin,
+  onOpen,
+}: {
+  room: PartnerRoom;
+  joining: boolean;
+  disabled: boolean;
+  onJoin: () => void;
+  onOpen: () => void;
+}) {
+  const { t } = useTranslation("app");
+  const joined = Boolean(room.chat_id);
+  const content = (
+    <>
+      <RoomMark seed={room.id} isPublic host={room.instance} size={36} />
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography variant="body2" noWrap fontWeight={500}>
+          {room.name}
+        </Typography>
+        {room.description && (
+          <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+            {room.description}
+          </Typography>
+        )}
+      </Box>
+      <Tooltip title={t("chats.memberCount", { count: room.member_count })}>
+        <Stack
+          direction="row"
+          alignItems="center"
+          spacing={0.5}
+          aria-label={t("chats.memberCount", { count: room.member_count })}
+          sx={{ color: "text.secondary", flexShrink: 0 }}
+        >
+          <GroupOutlinedIcon sx={{ fontSize: 16 }} />
+          <Typography variant="caption">{room.member_count}</Typography>
+        </Stack>
+      </Tooltip>
+    </>
+  );
+  const rowSx = {
+    display: "flex",
+    alignItems: "center",
+    gap: 1.25,
+    px: 1,
+    py: 0.75,
+    borderRadius: 1,
+    animation: `${appear} 180ms ease-out`,
+    "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+  };
+  if (joined) {
+    return (
+      <ListItemButton onClick={onOpen} aria-label={t("chats.openRoom", { name: room.name })} sx={rowSx}>
+        {content}
+        <Stack
+          direction="row"
+          alignItems="center"
+          spacing={0.5}
+          sx={{ color: "text.secondary", flexShrink: 0, minWidth: 72, justifyContent: "flex-end" }}
+        >
+          <CheckIcon sx={{ fontSize: 16 }} />
+          <Typography variant="caption">{t("chats.joined")}</Typography>
+        </Stack>
+      </ListItemButton>
+    );
+  }
+  return (
+    <Box sx={rowSx}>
+      {content}
+      <Button
+        size="small"
+        variant="outlined"
+        onClick={onJoin}
+        disabled={disabled}
+        aria-label={t("chats.joinRoom", { name: room.name })}
+        startIcon={joining ? <CircularProgress size={12} color="inherit" /> : undefined}
+        sx={{ flexShrink: 0, minWidth: 72 }}
+      >
+        {t("chats.join")}
+      </Button>
+    </Box>
+  );
+}

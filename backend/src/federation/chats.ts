@@ -1,5 +1,6 @@
 import type { Chat, ChatAttachment, ChatMessage, Peer, Prisma, RemotePerson } from "@prisma/client";
 import crypto from "node:crypto";
+import { z } from "zod";
 import { prisma } from "../db";
 import { getPublicUrl, getSocialSettings } from "../services/settingsService";
 import { HttpError } from "../utils/fileUtils";
@@ -15,10 +16,15 @@ import { isFederationLive } from "./settings";
  *  `attributedTo`. A partner believes that only of people on that partner's own origin, except in a room hosted on it:
  *  a room is kept by the instance that hosts it, which passes on (`Announce`) what its members elsewhere say. A partner
  *  with members keeps a copy of the room (`Chat.remoteApId`), told its name and members on each change (`Update` of
- *  its `Group`); their people's messages go to the host. Direct messages: each side keeps its own chat of the two.
+ *  its `Group`); their people's messages go to the host. A public room is listed to every partner (its Group addressed
+ *  to Public), whose people join it by asking its host (`Add` of the person), which sends who's in it and what was
+ *  said lately (`Add` of each Note), or refuses (`Reject`). Direct messages: each side keeps its own chat of the two.
  *  Storing what arrives, and notifying, is chatService's; this file is the wire. */
 
 const AS = "https://www.w3.org/ns/activitystreams";
+const PUBLIC = `${AS}#Public`;
+/** A room's Group addressed to Public (in either form a partner may send it) is listed to every partner. */
+export const isPublicAddress = (url: string) => url === PUBLIC || url === "as:Public" || url === "Public";
 
 export type PersonCard = { id: string; name: string; handle: string | null; instance: string; origin: string };
 export type IncomingPerson = { id: string; name: string | null; preferredUsername: string | null; icon: string | null };
@@ -29,6 +35,8 @@ export type IncomingNote = {
   context: string | null;
   text: string;
   attachments: { href: string; name: string }[];
+  /** When it was written, as its instance says. */
+  published?: Date | null;
 };
 export type IncomingGroup = {
   id: string;
@@ -37,6 +45,8 @@ export type IncomingGroup = {
   /** When its host changed it; null from one that doesn't say. */
   updated: Date | null;
   members: IncomingPerson[];
+  /** Public there: listed to every partner, for their people to join. */
+  public?: boolean;
 };
 
 /** Thrown to answer a partner with an error, so its delivery tries the activity again later instead of it being lost:
@@ -222,6 +232,10 @@ const reachable = (peer: Peer | null | undefined): peer is Peer =>
 const REACHABLE = { in: ["ACTIVE", "PAUSED"] as ("ACTIVE" | "PAUSED")[] };
 // A room's update, kept well inside what a partner's inbox takes (256 KiB), however long its members' names.
 const GROUP_BUDGET = 200 * 1024;
+// What was said lately in a room, sent to a partner whose person just came into it: a page, as someone here sees.
+const HISTORY_MESSAGES = 50;
+// Public rooms a partner lists, at most.
+export const MAX_LISTED_ROOMS = 200;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Sending
@@ -294,8 +308,15 @@ function membersWithin(members: GroupMember[]): GroupMember[] {
 
 /** A room hosted here, as its partners with members are told it: its name, description and everyone in it, stamped with
  *  when, so a partner never applies an older one over a newer. `formerPeerIds` are told too, so those whose people are no
- *  longer in it drop their copy. */
-export async function roomChanged(chatId: string, formerPeerIds: string[] = [], tx?: Db): Promise<void> {
+ *  longer in it drop their copy. A public room is told to every partner, which lists it; `listedBefore` (it was public
+ *  until this change) tells every partner too, so they stop listing it. Who's in a private room is only for partners
+ *  with people in it. */
+export async function roomChanged(
+  chatId: string,
+  formerPeerIds: string[] = [],
+  tx?: Db,
+  listedBefore = false,
+): Promise<void> {
   const db = tx ?? prisma;
   const runtime = await here();
   const chat = await chatWithRemote(chatId, db);
@@ -324,19 +345,21 @@ export async function roomChanged(chatId: string, formerPeerIds: string[] = [], 
     name: chat.name ?? "Room",
     summary: chat.description ?? undefined,
     updated: new Date().toISOString(),
+    ...(chat.isPublic ? { to: [PUBLIC] } : {}),
     attachment: members,
   };
   const peers = new Map(peersIn(chat).map((peer) => [peer.id, peer]));
-  if (formerPeerIds.length) {
-    for (const peer of await db.peer.findMany({ where: { id: { in: formerPeerIds }, status: REACHABLE } })) {
-      peers.set(peer.id, peer);
-    }
+  const everyone = chat.isPublic || listedBefore;
+  if (formerPeerIds.length || everyone) {
+    const where = everyone ? { status: REACHABLE } : { id: { in: formerPeerIds }, status: REACHABLE };
+    for (const peer of await db.peer.findMany({ where })) peers.set(peer.id, peer);
   }
   for (const peer of peers.values()) {
     const theirs = chat.remoteMembers
       .filter(({ person }) => person.peerId === peer.id)
       .map(({ person }) => person.apId);
-    await send(runtime, peer, group.id, { type: "Update", to: theirs.length ? theirs : [group.id], object: group }, tx);
+    const object = theirs.length || chat.isPublic ? group : { ...group, attachment: [] };
+    await send(runtime, peer, group.id, { type: "Update", to: theirs.length ? theirs : [group.id], object }, tx);
   }
 }
 
@@ -348,6 +371,49 @@ export async function roomDeleted(chatId: string, peerIds: string[], tx?: Db): P
     const room = roomUrl(runtime, chatId);
     await send(runtime, peer, room, { type: "Delete", object: room }, tx);
   }
+}
+
+/** Someone here asked to join a public room hosted elsewhere: its host is asked to add them, with their name and
+ *  picture, as a message names them. */
+export async function roomJoined(chat: Chat, userId: string, tx?: Db): Promise<void> {
+  const runtime = await here(tx);
+  if (!chat.hostPeerId || !chat.remoteApId) return;
+  const host = await (tx ?? prisma).peer.findUnique({ where: { id: chat.hostPeerId } });
+  if (!reachable(host)) return;
+  const person = await localPerson(runtime, userId, tx);
+  await send(runtime, host, chat.remoteApId, { type: "Add", object: person, target: chat.remoteApId }, tx);
+}
+
+/** What was said lately in a room hosted here, for `peer`, whose person just came into it: each message added to its
+ *  copy, oldest first, after the update that put them in it. */
+export async function historyTo(chatId: string, peer: Peer, tx?: Db): Promise<void> {
+  const db = tx ?? prisma;
+  const runtime = await live();
+  if (!runtime || !reachable(peer)) return;
+  const messages = await db.chatMessage.findMany({
+    where: { chatId, deletedAt: null },
+    include: { attachments: true },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: HISTORY_MESSAGES,
+  });
+  const room = roomUrl(runtime, chatId);
+  for (const message of messages.toReversed()) {
+    const note = await noteOf(runtime, message, room, [room], db);
+    await send(runtime, peer, room, { type: "Add", to: [room], object: note, target: room }, tx);
+  }
+}
+
+/** A partner's person can't join a room hosted here (it's not public now, or full): their instance takes them out of
+ *  its copy. */
+export async function joinRefused(peer: Peer, personId: string, room: string): Promise<void> {
+  const runtime = await here();
+  const asked = { type: "Add", actor: peer.actorUrl ?? undefined, object: personId, target: room };
+  await send(runtime, peer, room, { type: "Reject", object: asked });
+}
+
+/** A room asked about that isn't hosted here (any more): that partner drops what it keeps of it. */
+export async function roomGoneFor(peer: Peer, room: string): Promise<void> {
+  await send(await here(), peer, room, { type: "Delete", object: room });
 }
 
 /** Someone here left a room hosted elsewhere: its host takes them out. */
@@ -518,6 +584,7 @@ export async function roomFrom(
   const peer = await senderPeer(actorId);
   const runtime = await getRuntime();
   if (!peer || originOf(group.id) !== peer.origin) return null;
+  await listingFrom(peer, group);
   const locals = new Set(group.members.flatMap((member) => localUserId(runtime, member.id) ?? []));
   const users = await prisma.user.findMany({ where: { id: { in: [...locals] } }, select: { id: true } });
   const existing = await prisma.chat.findUnique({ where: { remoteApId: group.id }, include: { members: true } });
@@ -528,7 +595,9 @@ export async function roomFrom(
     ? { id: existing.id, OR: [{ hostUpdatedAt: null }, { hostUpdatedAt: { lt: updated } }] }
     : null;
   const memberIds = users.map((user) => user.id);
-  if (!memberIds.length) {
+  // Who asked to join it and hasn't been answered yet: an update sent before their host had their asking leaves them in.
+  const asking = existing?.members.filter((member) => member.joinAskedAt).map((member) => member.userId) ?? [];
+  if (!memberIds.length && !asking.length) {
     if (!existing || !newer) return null;
     const { count } = await prisma.chat.deleteMany({ where: newer });
     return count ? { chatId: existing.id, removed: existing.members.map((member) => member.userId), peer } : null;
@@ -558,13 +627,68 @@ export async function roomFrom(
     }
   }
   const before = existing?.members.map((member) => member.userId) ?? [];
-  const removed = before.filter((id) => !memberIds.includes(id));
+  const removed = before.filter((id) => !memberIds.includes(id) && !asking.includes(id));
   await prisma.chatMember.deleteMany({ where: { chatId, userId: { in: removed } } });
   await prisma.chatMember.createMany({
     data: memberIds.map((userId) => ({ chatId, userId })),
     skipDuplicates: true,
   });
+  // Named in it: their asking is answered.
+  await prisma.chatMember.updateMany({
+    where: { chatId, userId: { in: memberIds }, joinAskedAt: { not: null } },
+    data: { joinAskedAt: null },
+  });
   return { chatId, removed, peer };
+}
+
+/** A room a partner hosts, as it lists it now: public, for this instance's people to join, or no longer. Only what's
+ *  newer than what's kept. */
+async function listingFrom(peer: Peer, group: IncomingGroup, memberCount = group.members.length): Promise<void> {
+  const updated = group.updated ?? new Date();
+  const older = { apId: group.id, peerId: peer.id, hostUpdatedAt: { lt: updated } };
+  if (!group.public) {
+    await prisma.remoteRoom.deleteMany({ where: older });
+    return;
+  }
+  const data = {
+    name: (group.name ?? "Room").slice(0, 80),
+    description: group.summary?.slice(0, 300) || null,
+    memberCount,
+    hostUpdatedAt: updated,
+  };
+  const { count } = await prisma.remoteRoom.updateMany({ where: older, data });
+  if (count) return;
+  await prisma.remoteRoom.createMany({ data: [{ peerId: peer.id, apId: group.id, ...data }], skipDuplicates: true });
+}
+
+const listedRoomSchema = z.object({
+  id: z.string().max(500),
+  type: z.literal("Group"),
+  name: z.string().nullish(),
+  summary: z.string().nullish(),
+  "thingport:memberCount": z.number().int().min(0).nullish(),
+});
+const listedRoomsSchema = z.object({ updated: z.string().nullish(), orderedItems: z.array(z.unknown()).max(1000) });
+
+/** The public rooms `peer` lists, read with what it shares (remoteIndex.ts): what it no longer lists goes, unless an
+ *  update newer than this read came meanwhile. */
+export async function readListedRooms(peer: Peer, read: (url: string) => Promise<unknown>): Promise<void> {
+  const body = listedRoomsSchema.parse(await read(`${peer.origin}${AP_PREFIX}/rooms`));
+  const asOf = body.updated ? new Date(body.updated) : new Date();
+  if (Number.isNaN(asOf.getTime())) return;
+  const listed = body.orderedItems
+    .flatMap((item) => {
+      const room = listedRoomSchema.safeParse(item);
+      return room.success && originOf(room.data.id) === peer.origin ? [room.data] : [];
+    })
+    .slice(0, MAX_LISTED_ROOMS);
+  await prisma.remoteRoom.deleteMany({
+    where: { peerId: peer.id, apId: { notIn: listed.map((room) => room.id) }, hostUpdatedAt: { lt: asOf } },
+  });
+  for (const room of listed) {
+    const group = { id: room.id, name: room.name ?? null, summary: room.summary ?? null, updated: asOf, members: [] };
+    await listingFrom(peer, { ...group, public: true }, room["thingport:memberCount"] ?? 0);
+  }
 }
 
 /** What a partner deleted: the copy of a room it hosts, or a message, if it was its to delete -- its own person's, or
@@ -579,6 +703,7 @@ export async function deletionFrom(
 > {
   const peer = await senderPeer(actorId);
   if (!peer) return null;
+  await prisma.remoteRoom.deleteMany({ where: { apId: objectId, peerId: peer.id } });
   const room = await prisma.chat.findUnique({ where: { remoteApId: objectId }, include: { members: true } });
   if (room) {
     if (room.hostPeerId !== peer.id) return null;
@@ -621,4 +746,42 @@ export async function leavingFrom(actorId: URL, personId: string, targetId: stri
     where: { chatId: roomId, person: { apId: personId, peerId: peer.id } },
   });
   return count ? roomId : null;
+}
+
+/** Someone on a partner asking to join a room hosted here: the partner, if it's theirs to ask for, and the room, null
+ *  when it isn't hosted here (any more). chatService adds them, or refuses. */
+export async function joiningFrom(
+  actorId: URL,
+  person: IncomingPerson,
+  targetId: string,
+): Promise<{ peer: Peer; chatId: string | null } | null> {
+  const peer = await senderPeer(actorId);
+  const runtime = await getRuntime();
+  if (!peer || originOf(person.id) !== peer.origin || originOf(targetId) !== runtime.origin) return null;
+  const roomId = localRoomId(runtime, targetId);
+  const room = roomId
+    ? await prisma.chat.findFirst({ where: { id: roomId, kind: "ROOM", hostPeerId: null }, select: { id: true } })
+    : null;
+  return { peer, chatId: room?.id ?? null };
+}
+
+/** A partner refusing someone here who asked to join a room it hosts: they're taken out of the copy, if still waiting;
+ *  with nobody here left in it, the copy goes. */
+export async function joinRefusedFrom(
+  actorId: URL,
+  personId: string,
+  targetId: string,
+): Promise<{ chatId: string; userId: string } | null> {
+  const peer = await senderPeer(actorId);
+  const runtime = await getRuntime();
+  const userId = localUserId(runtime, personId);
+  if (!peer || !userId) return null;
+  const copy = await prisma.chat.findUnique({ where: { remoteApId: targetId } });
+  if (!copy || copy.hostPeerId !== peer.id) return null;
+  const { count } = await prisma.chatMember.deleteMany({
+    where: { chatId: copy.id, userId, joinAskedAt: { not: null } },
+  });
+  if (!count) return null;
+  await prisma.chat.deleteMany({ where: { id: copy.id, members: { none: {} } } });
+  return { chatId: copy.id, userId };
 }

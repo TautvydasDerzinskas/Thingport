@@ -9,16 +9,20 @@ import { prisma } from "../src/db";
 import { invalidateAllowlist } from "../src/federation/allowlist";
 import {
   deletionFrom,
+  joiningFrom,
+  joinRefusedFrom,
   leavingFrom,
   placeNote,
+  readListedRooms,
   RetryLater,
   roomChanged,
   roomFrom,
   type IncomingNote,
 } from "../src/federation/chats";
+import { publicRooms } from "../src/federation/publish";
 import { resetRuntime } from "../src/federation/runtime";
 import { clearFederationSettingsCache, updateFederationSettings } from "../src/federation/settings";
-import { messageArrived, messageDeletedThere } from "../src/services/chatService";
+import { joinAskedThere, messageArrived, messageDeletedThere } from "../src/services/chatService";
 import { getSocialSettings, setSocialSettings } from "../src/services/settingsService";
 
 const app = createApp();
@@ -501,3 +505,186 @@ function tmpFile(name: string, contents: string): string {
   fs.writeFileSync(file, contents);
   return file;
 }
+
+describe("public rooms on partners", () => {
+  const PUBLIC = "https://www.w3.org/ns/activitystreams#Public";
+  const updatesOf = async (origin: string, room: string) =>
+    (await deliveries(origin)).filter((item) => item.type === "Update" && item.object.id === room);
+
+  it("lists a public room hosted here to every partner, without who's in it once it's private", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Benchy club", is_public: true });
+    expect(created.status).toBe(200);
+    const room = `${ORIGIN}/api/ap/rooms/${created.body.id}`;
+    for (const origin of [PARTNER, OTHER]) {
+      const [listed] = await updatesOf(origin, room);
+      expect(listed.object.to).toEqual([PUBLIC]);
+    }
+    // Read with the directory, too, for a partner that missed it.
+    const collection = (await publicRooms()) as { orderedItems: Record<string, unknown>[] };
+    expect(collection.orderedItems).toContainEqual(
+      expect.objectContaining({ id: room, name: "Benchy club", "thingport:memberCount": 1 }),
+    );
+
+    // Made private: every partner told, so they stop listing it, and not who's in it.
+    expect(
+      (await request(app).patch(`/api/chats/rooms/${created.body.id}`).set(auth(admin)).send({ is_public: false }))
+        .status,
+    ).toBe(200);
+    const last = (await updatesOf(OTHER, room)).at(-1)!;
+    expect(last.object.to).toBeUndefined();
+    expect(last.object.attachment).toEqual([]);
+    expect(
+      ((await publicRooms()) as { orderedItems: { id: string }[] }).orderedItems.map((item) => item.id),
+    ).not.toContain(room);
+    await request(app).delete(`/api/chats/rooms/${created.body.id}`).set(auth(admin));
+  });
+
+  it("adds a partner's person who asks to join, sending who's in it and what was said lately; refuses once private", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Print talk", is_public: true });
+    const roomId = created.body.id;
+    const room = `${ORIGIN}/api/ap/rooms/${roomId}`;
+    for (const body of ["First", "Second"]) {
+      expect((await request(app).post(`/api/chats/${roomId}/messages`).set(auth(admin)).send({ body })).status).toBe(
+        200,
+      );
+    }
+    const before = (await deliveries(PARTNER)).length;
+    const ruta = person(PARTNER, "Ruta");
+    // Only for a partner's own people.
+    expect(await joiningFrom(actorOf(OTHER), ruta, room)).toBeNull();
+    const joining = await joiningFrom(actorOf(PARTNER), ruta, room);
+    expect(joining).toMatchObject({ chatId: roomId });
+    await joinAskedThere({ ...joining!, person: ruta, room });
+    expect(await prisma.chatRemoteMember.count({ where: { chatId: roomId, personId: rutaId } })).toBe(1);
+    const sent = (await deliveries(PARTNER)).slice(before);
+    const update = sent.findIndex(
+      (item) =>
+        item.type === "Update" &&
+        item.object.id === room &&
+        (item.object.attachment as { id: string }[]).some((member) => member.id === ruta.id),
+    );
+    expect(update).toBeGreaterThanOrEqual(0);
+    // Its history after the update that put her in, oldest first.
+    const history = sent.filter((item) => item.type === "Add");
+    expect(history.map((item) => item.object.content)).toEqual(["<p>First</p>", "<p>Second</p>"]);
+    expect(history.every((item) => item.target === room && item.object.context === room)).toBe(true);
+    expect(sent.indexOf(history[0])).toBeGreaterThan(update);
+
+    // Private now: Tomas is refused, and his instance told so.
+    await request(app).patch(`/api/chats/rooms/${roomId}`).set(auth(admin)).send({ is_public: false });
+    const tomas = person(OTHER, "Tomas");
+    await joinAskedThere({ ...(await joiningFrom(actorOf(OTHER), tomas, room))!, person: tomas, room });
+    expect(await prisma.chatRemoteMember.count({ where: { chatId: roomId, personId: tomasId } })).toBe(0);
+    const refused = (await deliveries(OTHER)).find(
+      (item) => item.type === "Reject" && item.object.object === tomas.id && item.object.target === room,
+    );
+    expect(refused?.object.type).toBe("Add");
+
+    // A room that isn't here: gone for the partner asking.
+    const gone = `${ORIGIN}/api/ap/rooms/nope${Date.now()}`;
+    await joinAskedThere({ ...(await joiningFrom(actorOf(OTHER), tomas, gone))!, person: tomas, room: gone });
+    expect((await deliveries(OTHER)).some((item) => item.type === "Delete" && (item.object as unknown) === gone)).toBe(
+      true,
+    );
+    await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
+  });
+
+  it("lists a partner's public room, joins it through its host, and keeps the joiner until it answers", async () => {
+    const group = {
+      id: `${PARTNER}/api/ap/rooms/p${Date.now()}`,
+      name: "Resin corner",
+      summary: "Wash and cure",
+      updated: new Date(Date.now() - 60_000),
+      members: [person(PARTNER, "Ruta")],
+      public: true,
+    };
+    // Nobody here in it: listed, not copied.
+    expect(await roomFrom(actorOf(PARTNER), group)).toBeNull();
+    expect(await prisma.chat.count({ where: { remoteApId: group.id } })).toBe(0);
+    const listing = await request(app).get("/api/chats/partner-rooms").set(auth(local));
+    const listed = listing.body.rooms.find((room: { name: string }) => room.name === "Resin corner");
+    expect(listed).toMatchObject({
+      description: "Wash and cure",
+      member_count: 1,
+      instance: { name: "Makerspace", origin: PARTNER },
+      chat_id: null,
+    });
+
+    // Joining: in it at once, and its host asked.
+    const joined = await request(app).post(`/api/chats/partner-rooms/${listed.id}/join`).set(auth(local));
+    expect(joined.status).toBe(200);
+    expect(joined.body).toMatchObject({ joined: true, is_public: true, hosted_by: { origin: PARTNER } });
+    const asked = (await deliveries(PARTNER)).find((item) => item.type === "Add" && item.target === group.id);
+    expect(asked?.object.id).toBe(localActor());
+    const chatId = joined.body.id;
+
+    // An update its host sent before it had the asking leaves them in; the one naming them answers it.
+    await roomFrom(actorOf(PARTNER), { ...group, updated: new Date(Date.now() - 30_000) });
+    expect(await prisma.chatMember.count({ where: { chatId, userId: local.id } })).toBe(1);
+    const linas = { id: localActor(), name: "Linas", preferredUsername: null, icon: null };
+    await roomFrom(actorOf(PARTNER), {
+      ...group,
+      updated: new Date(Date.now() - 20_000),
+      members: [...group.members, linas],
+    });
+    const member = await prisma.chatMember.findUniqueOrThrow({
+      where: { chatId_userId: { chatId, userId: local.id } },
+    });
+    expect(member.joinAskedAt).toBeNull();
+
+    // What was said before: at the time it was said, and not unread.
+    const saidAt = new Date(Date.now() - 3_600_000);
+    const earlier = note({ to: [group.id], context: group.id, text: "Old news", published: saidAt });
+    const placed = await placeNote(actorOf(PARTNER), earlier, true);
+    await messageArrived({ ...placed!, peerId: placed!.peer.id, hostedHere: false, earlier: true });
+    const kept = await prisma.chatMessage.findUniqueOrThrow({ where: { apId: earlier.id } });
+    expect(kept.createdAt.getTime()).toBe(saidAt.getTime());
+    const list = await request(app).get("/api/chats").set(auth(local));
+    expect(list.body.chats.find((chat: { id: string }) => chat.id === chatId)).toMatchObject({ unread: 0 });
+
+    // Someone else here asks, and is refused: out of it, the copy stays for who's in it.
+    expect((await request(app).post(`/api/chats/partner-rooms/${listed.id}/join`).set(auth(admin))).status).toBe(200);
+    const adminActor = `${ORIGIN}/api/ap/actors/${admin.id}`;
+    expect(await joinRefusedFrom(actorOf(PARTNER), adminActor, group.id)).toEqual({ chatId, userId: admin.id });
+    expect(await prisma.chatMember.count({ where: { chatId, userId: admin.id } })).toBe(0);
+    expect(await prisma.chat.count({ where: { id: chatId } })).toBe(1);
+    // Only someone still waiting.
+    expect(await joinRefusedFrom(actorOf(PARTNER), localActor(), group.id)).toBeNull();
+
+    // No longer public there: no longer listed.
+    await roomFrom(actorOf(PARTNER), {
+      ...group,
+      public: false,
+      updated: new Date(),
+      members: [...group.members, linas],
+    });
+    expect(await prisma.remoteRoom.count({ where: { apId: group.id } })).toBe(0);
+  });
+
+  it("reads the rooms a partner lists, keeping only its own and dropping what it no longer lists", async () => {
+    const peer = await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } });
+    const stale = `${PARTNER}/api/ap/rooms/stale${Date.now()}`;
+    await prisma.remoteRoom.create({
+      data: { peerId: partnerId, apId: stale, name: "Stale", hostUpdatedAt: new Date(Date.now() - 60_000) },
+    });
+    const listedId = `${PARTNER}/api/ap/rooms/l${Date.now()}`;
+    await readListedRooms(peer, async () => ({
+      updated: new Date().toISOString(),
+      orderedItems: [
+        { id: listedId, type: "Group", name: "Filament deals", "thingport:memberCount": 7 },
+        { id: `${OTHER}/api/ap/rooms/x`, type: "Group", name: "Not theirs" },
+      ],
+    }));
+    expect(await prisma.remoteRoom.findUnique({ where: { apId: listedId } })).toMatchObject({
+      name: "Filament deals",
+      memberCount: 7,
+    });
+    expect(await prisma.remoteRoom.count({ where: { apId: { in: [stale, `${OTHER}/api/ap/rooms/x`] } } })).toBe(0);
+  });
+});

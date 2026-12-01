@@ -16,7 +16,7 @@ import { PROFILE_PROVIDER_VERSION, storedProfile } from "../services/printProfil
 import { plateStillNames, plateThumbPath } from "../services/printService";
 import { coverOut, coverPath } from "../services/publicProfileService";
 import { achievementsOf } from "../services/achievementService";
-import { getAchievementSettings } from "../services/settingsService";
+import { getAchievementSettings, getSocialSettings } from "../services/settingsService";
 import { sharedAtOf, sharedModelCounts, sharedModelsWhere, sharers } from "../services/socialService";
 import { FOLDER_MAX, folderLevels, folderPath } from "../utils/fileFolder";
 import { HttpError } from "../utils/fileUtils";
@@ -142,6 +142,42 @@ export async function directory(page = 0): Promise<unknown> {
     totalItems: shared.length,
     next: (page + 1) * DIRECTORY_PAGE < shared.length ? `${base}?page=${page + 1}` : undefined,
     orderedItems: await people(runtime, shared.slice(page * DIRECTORY_PAGE, (page + 1) * DIRECTORY_PAGE)),
+  };
+}
+
+/** The public rooms hosted here, for partners' people to join (federation/chats.ts): none while chats are off. */
+export async function publicRooms(): Promise<unknown> {
+  const runtime = await getRuntime();
+  const { enabled, chats } = await getSocialSettings();
+  const { MAX_LISTED_ROOMS, roomUrl } = await import("./chats");
+  const rooms =
+    enabled && chats
+      ? await prisma.chat.findMany({
+          where: { kind: "ROOM", isPublic: true, hostPeerId: null },
+          select: {
+            id: true,
+            name: true,
+            description: true,
+            _count: { select: { members: true, remoteMembers: true } },
+          },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          take: MAX_LISTED_ROOMS,
+        })
+      : [];
+  return {
+    "@context": CONTEXT,
+    id: `${runtime.origin}${AP_PREFIX}/rooms`,
+    type: "OrderedCollection",
+    // As of when it was read, in the host's time as its rooms' updates are: a partner keeps whichever is newer.
+    updated: new Date().toISOString(),
+    totalItems: rooms.length,
+    orderedItems: rooms.map((room) => ({
+      id: roomUrl(runtime, room.id),
+      type: "Group",
+      name: room.name ?? "Room",
+      summary: room.description ?? undefined,
+      "thingport:memberCount": room._count.members + room._count.remoteMembers,
+    })),
   };
 }
 

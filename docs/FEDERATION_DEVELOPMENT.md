@@ -101,7 +101,8 @@ looks: Explore stays fast, and shows a partner's things while it's away.
   (links, then bio) so a page fits the 1 MB a fetch takes (each also at its own id, `/actors/<id>`);
   `/actors/<id>/models`, their shared models, each page going on `?after=` its last one and ending before 900 KB;
   `/actors/<id>/collections?page=N`, their public collections, 12 a page, each with its first 200 models by id and the
-  rest at `/collections/<id>/models?offset=N`, 1,000 a page. Text, files and pictures go only as far as a partner keeps
+  rest at `/collections/<id>/models?offset=N`, 1,000 a page; `/rooms`, the public rooms hosted here (at most 200), each a
+  `Group` with `thingport:memberCount`, read with the directory. Text, files and pictures go only as far as a partner keeps
   them (20,000 characters of a model's description, 100 files), so every page fits; `/media/<kind>/<id>`, avatars,
   uploaded covers, models' pictures and their descriptions' images; `/files/plate|file/<id>/<name>`, a shared model's
   files, the `url` of each `Document` in its `attachment`. People are `Person`s; a model is a `thingport:Model`, a
@@ -187,7 +188,19 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   (`Chat.remoteApId`, `hostPeerId`, `hostMembers`) with its own people as members, and drops it when none are left.
   Messages there go to the host as `Create(Note)` with the room as `context`; the host keeps them and passes them on to
   its other partners as `Announce`, which they accept from the room's host whoever wrote. Leaving a room hosted
-  elsewhere sends `Remove` of the person from the Group.
+  elsewhere sends `Remove` of the person from the Group. A partner whose people come into a room is sent its latest 50
+  messages, oldest first, as `Add` of each Note to the Group, after the update that put them in: kept at the time they
+  were said, never unread or notified.
+- **Public rooms** are listed to every partner: the Group's `Update` goes to all of them, addressed to Public, and a
+  partner with nobody in it keeps it as a `RemoteRoom` (name, description, member count), not as a copy; who's in a
+  private room only reaches partners with people in it. Made private or deleted, every partner is told and drops it.
+  A partner connected later, or one that missed an update, reads `/rooms` with the directory, and the newer of the two
+  wins. Its people join from **Rooms on partners**: they're in the copy at once (made then if nobody there is in it)
+  with `ChatMember.joinAskedAt` set, and the host is sent `Add` of the person to the Group. The host adds them and
+  answers with the room's update and its history, or refuses with `Reject` of that `Add` (no longer public, or full),
+  or `Delete` of a room that's gone. Until the host's answer names them, an update that doesn't leave them in; a
+  `Reject` takes them out. A copy of a public room shows as public while its host lists it, but its readers are only
+  its members: nobody here reads it without joining, as its messages come only once someone here is in it.
 - **Deleting** sends `Delete` of the Note to wherever it's kept; a partner may delete its own people's messages, and a
   room's host any in that room, which it passes on.
 - **Models** in a message go as `Link`s to their ids; only ones the sender shares on Explore may be sent, so the other

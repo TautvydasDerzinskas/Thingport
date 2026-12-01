@@ -73,6 +73,7 @@ export const MERGE_RULES = {
   RemoteCollection: { never: PARTNERS },
   RemoteCollectionViewer: { never: PARTNERS },
   RemoteGone: { never: PARTNERS },
+  RemoteRoom: { never: PARTNERS },
   FederationDelivery: { never: PARTNERS },
   FederationKv: { never: PARTNERS },
   MigrationRun: { never: "This instance's own record of migrations." },

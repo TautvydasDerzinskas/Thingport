@@ -164,8 +164,9 @@ copied to your library.
   every file has arrived, no file may be bigger than an upload here, and all of them together no bigger than one.
 - **Chats reach partners' people**, with chats on at both instances. They're in **New message** with their instance,
   and a partner's profile has **Message**. An admin can put partners' people in a private room: the room stays on
-  this instance, and their instance keeps a copy that gets its messages and sends theirs back. A room a partner hosts
-  shows with **Hosted on** and its admin manages it. Only models you share on Explore can be sent elsewhere. Messages
+  this instance, and their instance keeps a copy that gets its messages and sends theirs back. Public rooms are listed
+  to every partner: their people find them under **Rooms on partners** in Chats and join on their own, seeing the
+  room's latest 50 messages. A room a partner hosts shows with **Hosted on** and its admin manages it. Only models you share on Explore can be sent elsewhere. Messages
   are kept on both instances, and stay when a partner disconnects. While it's paused, you can't write to its people
   directly or in the rooms it hosts. While connected instances are off here, you can't write to partners' people,
   but you can still delete your messages and join or leave rooms, and an admin can change or delete them: partners

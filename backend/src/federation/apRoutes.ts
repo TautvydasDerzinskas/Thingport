@@ -11,6 +11,7 @@ import {
   collectionModelsPage,
   collectionsPage,
   directory,
+  publicRooms,
   modelsPage,
   parseModelsCursor,
   person,
@@ -140,6 +141,13 @@ router.get(
     const page = Number(req.query.page ?? 0);
     if (Number.isInteger(page) && page >= 0 && page < 1000) activityJson(res, await directory(page));
     else res.status(404).json({ error: "Not found" });
+  }),
+);
+router.get(
+  "/rooms",
+  partnerOnly,
+  asyncHandler(async (_req, res) => {
+    activityJson(res, await publicRooms());
   }),
 );
 router.get(

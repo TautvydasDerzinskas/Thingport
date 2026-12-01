@@ -1,9 +1,12 @@
 import type { InboxListenerSetters } from "@fedify/fedify";
 import type * as Vocab from "@fedify/vocab";
-import { chatGoneFor, messageArrived, messageDeletedThere } from "../services/chatService";
+import { chatGoneFor, joinAskedThere, messageArrived, messageDeletedThere } from "../services/chatService";
 import { textOfHtml } from "../utils/htmlEntities";
 import {
   deletionFrom,
+  isPublicAddress,
+  joiningFrom,
+  joinRefusedFrom,
   leavingFrom,
   placeNote,
   roomChanged,
@@ -26,8 +29,16 @@ export function registerInbox(listeners: InboxListenerSetters<void>, vocab: type
     .on(vocab.Accept, async (_ctx, accept) => {
       if (accept.actorId) await onAcceptReceived(accept.actorId, accept.objectId?.href ?? null);
     })
-    .on(vocab.Reject, async (_ctx, reject) => {
-      if (reject.actorId) await onRejectReceived(reject.actorId, reject.objectId?.href ?? null);
+    .on(vocab.Reject, async (ctx, reject) => {
+      if (!reject.actorId) return;
+      // Someone here asked to join a room it hosts, refused: see chats.ts. Otherwise our Follow, by its id.
+      const asked = await reject.getObject(embedded(ctx)).catch(() => null);
+      if (asked instanceof vocab.Add && asked.objectId && asked.targetId) {
+        const refused = await joinRefusedFrom(reject.actorId, asked.objectId.href, asked.targetId.href);
+        if (refused) await chatGoneFor(refused.chatId, [refused.userId]);
+        return;
+      }
+      await onRejectReceived(reject.actorId, reject.objectId?.href ?? null);
     })
     .on(vocab.Undo, async (ctx, undo) => {
       if (!undo.actorId) return;
@@ -74,6 +85,7 @@ export function registerInbox(listeners: InboxListenerSetters<void>, vocab: type
         summary: object.summary?.toString() ?? null,
         updated: object.updated ? new Date(object.updated.epochMilliseconds) : null,
         members: [],
+        public: object.toIds.some((url) => isPublicAddress(url.href)),
       };
       for await (const item of object.getAttachments(embedded(ctx))) {
         if (item instanceof vocab.Person && item.id) group.members.push(await personIn(vocab, ctx.contextLoader, item));
@@ -93,6 +105,24 @@ export function registerInbox(listeners: InboxListenerSetters<void>, vocab: type
       if (gone?.kind === "room") await chatGoneFor(gone.chatId, gone.members);
       if (gone?.kind === "message") {
         await messageDeletedThere(gone.chatId, gone.messageId, { hostedHere: gone.hostedHere, peerId: gone.peer.id });
+      }
+    })
+    .on(vocab.Add, async (ctx, add) => {
+      if (!add.actorId || !add.targetId) return;
+      const object = await add.getObject(embedded(ctx)).catch(() => null);
+      // Someone on a partner asking to join a public room hosted here.
+      if (object instanceof vocab.Person && object.id) {
+        const person = await personIn(vocab, ctx.contextLoader, object);
+        const joining = await joiningFrom(add.actorId, person, add.targetId.href);
+        if (joining) await joinAskedThere({ ...joining, person, room: add.targetId.href });
+        return;
+      }
+      // What was said in a room a partner hosts before someone here came into it.
+      const note = await noteIn(vocab, ctx.contextLoader, object);
+      if (!note || note.context !== add.targetId.href) return;
+      const placed = await placeNote(add.actorId, note, true);
+      if (placed && !placed.hostedHere) {
+        await messageArrived({ ...placed, peerId: placed.peer.id, hostedHere: false, earlier: true });
       }
     })
     .on(vocab.Remove, async (_ctx, remove) => {
@@ -151,6 +181,7 @@ async function noteIn(vocab: typeof Vocab, contextLoader: unknown, object: unkno
     context: object.contextIds[0]?.href ?? null,
     text,
     attachments,
+    published: object.published ? new Date(object.published.epochMilliseconds) : null,
   };
 }
 

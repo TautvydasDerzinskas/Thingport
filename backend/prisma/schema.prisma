@@ -1303,6 +1303,23 @@ model Chat {
 }
 
 /// Someone on a partner instance in a chat hosted here.
+/// A public room on a partner, as its host lists it: what this instance's people can join (federation/chats.ts).
+/// Joining makes a copy of it (`Chat.remoteApId`), which goes once nobody here is in it; this stays while it's listed.
+model RemoteRoom {
+  id            String   @id @default(cuid())
+  peerId        String
+  peer          Peer     @relation(fields: [peerId], references: [id], onDelete: Cascade)
+  /// Its Group's id at its host.
+  apId          String   @unique
+  name          String
+  description   String?
+  memberCount   Int      @default(0)
+  /// When its host said this: an older listing, come late, is ignored.
+  hostUpdatedAt DateTime
+
+  @@index([peerId])
+}
+
 model ChatRemoteMember {
   chatId   String
   chat     Chat         @relation(fields: [chatId], references: [id], onDelete: Cascade)
@@ -1315,20 +1332,22 @@ model ChatRemoteMember {
 }
 
 model ChatMember {
-  chatId     String
-  chat       Chat      @relation(fields: [chatId], references: [id], onDelete: Cascade)
-  userId     String
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chatId      String
+  chat        Chat      @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Pinned to the top of the list.
-  favorite   Boolean   @default(false)
+  favorite    Boolean   @default(false)
   /// Counted, but never notified, and left out of the sidebar's badge.
-  muted      Boolean   @default(false)
+  muted       Boolean   @default(false)
   /// Messages after this are unread: what was said before someone joined isn't news to them.
-  lastReadAt DateTime  @default(now())
+  lastReadAt  DateTime  @default(now())
   /// When the chat was last open in front of them, kept current while it is: a new message finding it so doesn't
   /// notify them.
-  viewedAt   DateTime?
-  joinedAt   DateTime  @default(now())
+  viewedAt    DateTime?
+  joinedAt    DateTime  @default(now())
+  /// A room hosted elsewhere they asked to join, not answered yet: kept in it until its host says (federation/chats.ts).
+  joinAskedAt DateTime?
 
   @@id([chatId, userId])
   @@index([userId])
@@ -1436,6 +1455,7 @@ model Peer {
   collections   RemoteCollection[]
   withdrawn     RemoteGone[]
   rooms         Chat[]
+  listedRooms   RemoteRoom[]
 
   @@index([status])
 }

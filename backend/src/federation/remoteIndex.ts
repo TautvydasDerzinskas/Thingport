@@ -89,6 +89,7 @@ export async function forgetPeerContent(peerId: string): Promise<void> {
   });
   const copies = await prisma.chat.findMany({ where: { hostPeerId: peerId }, select: { id: true } });
   await prisma.chat.deleteMany({ where: { hostPeerId: peerId } });
+  await prisma.remoteRoom.deleteMany({ where: { peerId } });
   for (const copy of copies) {
     await prisma.notification.deleteMany({ where: { type: "chat", group: { path: ["chatId"], equals: copy.id } } });
   }
@@ -491,6 +492,11 @@ async function sync(peerId: string): Promise<void> {
     } finally {
       if (storing.get(peer.id) === written) storing.delete(peer.id);
     }
+    // And the public rooms it lists, for people here to join. One that can't say (an older Thingport) lists none.
+    const { readListedRooms } = await import("./chats");
+    await readListedRooms(peer, read).catch((err: unknown) => {
+      console.warn(`[federation] Couldn't read the rooms ${peer.origin} lists:`, (err as Error).message);
+    });
   } catch (err) {
     const message = (err as Error).message || "Couldn't read what it shares";
     console.warn(`[federation] Couldn't read what ${peer.origin} shares:`, message);
