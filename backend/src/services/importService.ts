@@ -56,7 +56,7 @@ import {
   type NewPlateInput,
   type PrintMetaInput,
 } from "./printCreation";
-import { availablePlateFilename, managedPlatePath, relocatePrint, saveThumbFromBytes } from "./printService";
+import { availablePlateFilename, managedPlatePath, relocatePrintIn, saveThumbFromBytes } from "./printService";
 import { withModel } from "../modelFiles/lane";
 import { fileState, type FileState } from "../modelFiles/storageFs";
 import { removePreviewImage } from "./previewImageService";
@@ -223,7 +223,7 @@ function nameInputsApart(inputs: NewPlateInput[], titles: Record<string, string>
 
 async function renameProfilePlates(printId: string, renames: { plate: Plate; filename: string }[]): Promise<void> {
   if (!renames.length) return;
-  await withModel(printId, "rename-profiles", async () => {
+  await withModel(printId, "rename-profiles", async (lane) => {
     const print = await prisma.print.findUnique({ where: { id: printId } });
     if (!print) return;
     for (const { plate, filename } of renames) {
@@ -232,7 +232,7 @@ async function renameProfilePlates(printId: string, renames: { plate: Plate; fil
       if (!current) continue;
       const next = await availablePlateFilename(printId, filename, current.id, current.folder);
       await prisma.plate.update({ where: { id: current.id }, data: { filename: next } });
-      await relocatePrint(print, [{ ...current, filename: next }]);
+      await relocatePrintIn(lane, print, [{ ...current, filename: next }]);
       if (current.position === 0) await refreshAutoPreparedMetadata(printId);
     }
   });

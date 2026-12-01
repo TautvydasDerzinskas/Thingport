@@ -7,7 +7,7 @@ import { normalizeFileName, numberedName } from "../files/names";
 import { STORAGE } from "../config";
 import { prisma } from "../db";
 import { listZipEntries, readZipEntry } from "../utils/zipReader";
-import { writePhotoJpeg } from "./imageProcessing";
+import { photoJpeg } from "./imageProcessing";
 import {
   adoptLegacyAsset,
   ASSET_SUBFOLDERS,
@@ -43,6 +43,7 @@ import {
 } from "../modelFiles/template";
 import { printTemplateValues } from "../modelFiles/templateValues";
 import { fileState } from "../modelFiles/storageFs";
+import { assertLane, inTurnOf, withModel, type Lane } from "../modelFiles/lane";
 
 export {
   DEFAULT_STORAGE_TEMPLATE,
@@ -128,7 +129,15 @@ export async function renderPrintFileStoragePath(
 
 /** The model's pictures folder, chosen now if it has none yet: a model from before gets one the first time a
  *  picture of it is saved, and its older pictures follow when the storage move reaches it. */
-export async function ensureAssetHome(printId: string): Promise<string> {
+export async function ensureAssetHome(printId: string, lane?: Lane): Promise<string> {
+  const print = await prisma.print.findUnique({ where: { id: printId } });
+  if (!print) throw new HttpError(404, "Print not found");
+  if (print.assetsPath) return print.assetsPath;
+  // Chosen in the caller's turn of the model, or a short one of its own: it's one of the model's paths.
+  return inTurnOf(lane, printId, "pictures-folder", () => chooseAssetHome(printId));
+}
+
+async function chooseAssetHome(printId: string): Promise<string> {
   const print = await prisma.print.findUnique({ where: { id: printId } });
   if (!print) throw new HttpError(404, "Print not found");
   if (print.assetsPath) return print.assetsPath;
@@ -570,9 +579,11 @@ async function relocatePlates(
 /** Moves only these plates' files, as a rename does: their names are all it changed, so nothing else of the model
  *  moves, and nothing else has to be looked at before the names are recorded. */
 export async function relocateRenamedPlates(
+  lane: Lane,
   print: PrintLike & { assetsPath?: string | null },
   plates: Plate[],
 ): Promise<number> {
+  assertLane(lane, print.id);
   const safeTemplate = validateStorageTemplate(await getStorageTemplate());
   const printValues = await printTemplateValues(print, safeTemplate);
   const target = (plate: Plate) =>
@@ -606,13 +617,33 @@ export async function relocateRenamedPlates(
 
 /**
  * Moves everything of a print -- plates, supporting and prepared files, pictures -- after a change to anything its
- * storage path is built from. Returns how many files moved.
+ * storage path is built from, in a turn of the model's lane. The model and these plates are read again in the turn, so
+ * a change saved meanwhile is what's laid out. Returns how many files moved.
  */
 export async function relocatePrint(
   print: PrintLike & { assetsPath?: string | null },
   plates: Plate[],
   template?: string | null,
 ): Promise<number> {
+  return withModel(print.id, "relocate", async (lane) => {
+    const now = await prisma.print.findUnique({ where: { id: print.id } });
+    if (!now) return 0;
+    const ids = plates.map((plate) => plate.id);
+    const current = await prisma.plate.findMany({ where: { id: { in: ids }, printId: print.id } });
+    const byId = new Map(current.map((plate) => [plate.id, plate]));
+    const fresh = ids.flatMap((id) => byId.get(id) ?? []);
+    return relocatePrintIn(lane, now, fresh, template);
+  });
+}
+
+/** relocatePrint, in a turn of the model's lane, with the model and plates as the caller read them in it. */
+export async function relocatePrintIn(
+  lane: Lane,
+  print: PrintLike & { assetsPath?: string | null },
+  plates: Plate[],
+  template?: string | null,
+): Promise<number> {
+  assertLane(lane, print.id);
   const safeTemplate = validateStorageTemplate(template ?? (await getStorageTemplate()));
   const printValues = await printTemplateValues(print, safeTemplate);
   let moved = await relocatePlates(print, plates, safeTemplate, printValues);
@@ -761,7 +792,18 @@ export async function setStorageTemplate(value: string): Promise<void> {
 
 // -- Thumbnails -------------------------------------------------------------
 
-type ThumbTarget = { home: string; db: Prisma.TransactionClient; placed?: (dest: string) => void };
+type ThumbTarget = {
+  home: string;
+  db: Prisma.TransactionClient;
+  placed?: (dest: string) => void;
+  /** The bytes are a thumbnail JPEG already (encodeThumb), made before the caller's turn. */
+  encoded?: boolean;
+};
+
+/** A picture as a plate's thumbnail JPEG. Made before any turn (Lane 4); throws when it isn't a picture. */
+export function encodeThumb(input: Buffer, keepExif = false): Promise<Buffer> {
+  return photoJpeg(input, 512, 88, keepExif);
+}
 
 /** The plate's model's pictures folder as the transaction sees it now, else the one the caller read. */
 async function currentThumbHome(target: ThumbTarget, plateId: string): Promise<string> {
@@ -772,12 +814,29 @@ async function currentThumbHome(target: ThumbTarget, plateId: string): Promise<s
   return plate?.print.assetsPath ?? target.home;
 }
 
+/** Writes the encoded thumbnail. With `target`, in the gallery transaction the caller holds in its turn; else in the
+ *  caller's turn of the plate's model (`lane`), or a short one of its own, so it can't land in a folder the model has
+ *  just left. False when it couldn't be written, or the plate is gone. */
 async function saveThumbBuffer(
   plateId: string,
   input: Buffer,
   keepExif = false,
   target?: ThumbTarget,
+  lane?: Lane,
 ): Promise<boolean> {
+  let jpeg: Buffer;
+  try {
+    jpeg = target?.encoded ? input : await encodeThumb(input, keepExif);
+  } catch {
+    return false;
+  }
+  if (target) return writeThumb(plateId, jpeg, target);
+  const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } });
+  if (!plate) return false;
+  return inTurnOf(lane, plate.printId, "plate-thumbnail", () => writeThumb(plateId, jpeg));
+}
+
+async function writeThumb(plateId: string, jpeg: Buffer, target?: ThumbTarget): Promise<boolean> {
   let tmp: string | null = null;
   let placed = false;
   try {
@@ -787,7 +846,7 @@ async function saveThumbBuffer(
     const dest = assetTarget(home, file);
     tmp = `${dest}.${process.pid}.${Date.now()}.tmp`;
     await fs.mkdir(path.dirname(dest), { recursive: true });
-    await writePhotoJpeg(input, tmp, 512, 88, keepExif);
+    await fs.writeFile(tmp, jpeg);
     await fs.rename(tmp, dest);
     placed = true;
     target?.placed?.(dest);
@@ -805,13 +864,10 @@ async function saveThumbBuffer(
   }
 }
 
-export async function saveThumbFromFile(plateId: string, srcPath: string): Promise<boolean> {
-  try {
-    const buf = await fs.readFile(srcPath);
-    return await saveThumbBuffer(plateId, buf);
-  } catch {
-    return false;
-  }
+/** The picture at `srcPath` as the plate's thumbnail; `lane` is the caller's turn of the plate's model, if it holds one. */
+export async function saveThumbFromFile(plateId: string, srcPath: string, lane?: Lane): Promise<boolean> {
+  const buf = await fs.readFile(srcPath).catch(() => null);
+  return buf ? saveThumbBuffer(plateId, buf, false, undefined, lane) : false;
 }
 
 export async function saveThumbFromBytes(
@@ -829,9 +885,14 @@ const THUMBNAIL_ENTRY_PRIORITY: Record<string, number> = {
   "thumbnail.png": 2,
 };
 
-/** Extracts an embedded thumbnail image from a .3mf archive's zip payload, if present. */
-export async function extract3mfThumbnail(plateId: string, srcPath: string): Promise<boolean> {
+// A 3MF names its thumbnails; past the first few, more entries are a crafted file's, not a slicer's.
+const THUMBNAIL_CANDIDATES = 8;
+
+/** Extracts an embedded thumbnail image from a .3mf archive's zip payload, if present. Read and encoded before the
+ *  write's turn; `lane` is the caller's turn of the plate's model, if it holds one. */
+export async function extract3mfThumbnail(plateId: string, srcPath: string, lane?: Lane): Promise<boolean> {
   if (!srcPath.toLowerCase().endsWith(".3mf")) return false;
+  let jpeg: Buffer | null = null;
   try {
     const entries = await listZipEntries(srcPath);
     const imageNames = entries
@@ -842,20 +903,25 @@ export async function extract3mfThumbnail(plateId: string, srcPath: string): Pro
         const pa = THUMBNAIL_ENTRY_PRIORITY[a.name.toLowerCase().replace(/^\//, "")] ?? 10;
         const pb = THUMBNAIL_ENTRY_PRIORITY[b.name.toLowerCase().replace(/^\//, "")] ?? 10;
         return pa - pb || a.name.length - b.name.length;
-      });
+      })
+      .slice(0, THUMBNAIL_CANDIDATES);
     for (const entry of imageNames) {
       const buf = await readZipEntry(srcPath, entry.name, 16 * 1024 * 1024);
-      if (buf && (await saveThumbBuffer(plateId, buf))) return true;
+      jpeg = buf && (await encodeThumb(buf).catch(() => null));
+      if (jpeg) break;
     }
   } catch {
     return false;
   }
-  return false;
+  if (!jpeg) return false;
+  const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } });
+  if (!plate) return false;
+  return inTurnOf(lane, plate.printId, "plate-thumbnail", () => writeThumb(plateId, jpeg));
 }
 
-export async function ensurePlateThumbnail(plateId: string, srcPath: string): Promise<boolean> {
+export async function ensurePlateThumbnail(plateId: string, srcPath: string, lane?: Lane): Promise<boolean> {
   if (plateThumbExists(plateId, await plateAssetHome(plateId))) return true;
-  return extract3mfThumbnail(plateId, srcPath);
+  return extract3mfThumbnail(plateId, srcPath, lane);
 }
 
 /** `home` is the plate's model's Print.assetsPath. */

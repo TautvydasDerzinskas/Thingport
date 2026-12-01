@@ -186,3 +186,16 @@ export function inTurn(): boolean {
 export function outsideLanes<T>(fn: () => T): T {
   return context.exit(fn);
 }
+
+/** Runs `fn` in the caller's turn when it hands one over, which must hold `printId`, else in a short turn of its own:
+ *  for a writer called both from turns and from code that holds none. */
+export function inTurnOf<T>(
+  lane: Lane | undefined,
+  printId: string,
+  label: string,
+  fn: (lane: Lane) => Promise<T>,
+): Promise<T> {
+  if (!lane) return withModel(printId, label, fn);
+  assertLane(lane, printId);
+  return fn(lane);
+}

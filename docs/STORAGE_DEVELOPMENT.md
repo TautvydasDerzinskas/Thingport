@@ -64,34 +64,49 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   moves or removes a file at its `storagePath`. Pinned by the tool cases in `tests/modelFiles/door.services.test.ts` and
   `removeModel.test.ts`.
 
-- **Lane 1: one writer per model.** A model's plates, supporting files, prepared print and `LICENSE.txt` change only in
-  a turn of that model's lane (`modelFiles/lane.ts`): `withModel` runs one turn per model at a time, first in, first
+- **Lane 1: one writer per model.** A model's plates, supporting files, prepared print, `LICENSE.txt`, pictures
+  (gallery, plate thumbnails, description pictures, the pictures folder's path) and what's read from its files (a 3MF's
+  format, the quality check, a plate's recorded hash) change only in a turn of that model's lane (`modelFiles/lane.ts`): `withModel` runs one turn per model at a time, first in, first
   out, and `withModels` takes several models in sorted order, so two turns never wait on each other. Nothing else
   changes those rows or files during a turn, so a writer reads, decides and writes without checking again. Each such
   writer takes the `Lane` as its first argument and calls `assertLane` first; one that callers outside a turn use also
   has a form that takes its own turn (`addPlatesToPrint` and `addPlatesIn`, `saveFileFromTemp` and
-  `saveFileFromTempIn`). Not yet under it: relocation and pictures (PR 11), the delete, merges, copies, the repair,
-  clean-up and Migrate (PR 13). Pinned by `tests/modelFiles/lane.test.ts`, `laneWriters.test.ts`, the plate cases in
-  `tests/api.test.ts`, and `laneMutation.test.ts`, where the same scenarios go wrong with the lane taken out.
+  `saveFileFromTempIn`; `inTurnOf` joins the caller's turn when it's handed one). Moving a model's files after a change
+  to what its paths are built from (`relocatePrint`) is a turn too, for every trigger, and reads the model and plates
+  again in it, so the files follow the change saved last. Picture writers take short turns: one per picture added, per
+  gallery transaction, per thumbnail. Not yet under it: the delete, merges, copies, the repair, clean-up and Migrate
+  (PR 13). A card render is placed in a short turn too; 3D, slicer and build-plate previews, which have no rows, are
+  placed under the storage lock, reading their folder in it, as moves of the folder are. Pinned by `tests/modelFiles/lane.test.ts`, `laneWriters.test.ts`, the plate cases in
+  `tests/api.test.ts`, `lanePictures.test.ts`, and `laneMutation.test.ts`, where the same scenarios go wrong with the
+  lane taken out.
 - **Lane 2: no nesting.** A lane call inside an open turn throws `LaneNestingError`, for the same model or another:
   code in a turn hands its lane to the writers it calls. Pinned by `lane.test.ts`.
 - **Lane 3: work a turn starts runs outside it.** What a turn starts without waiting for it goes through
   `lane.afterCommit` (after the turn, whether it succeeded or not) or `startDetached`, and the schedulers a turn reaches
   start their work with `outsideLanes` or `startDetached`: the render queue, the profile and licence fills and their
   timers, and the AI queues. Code that runs in turns (`printCreation.ts`, `printFileService.ts`, `licenseFile.ts`) has
-  no `void` call. Pinned by `lane.test.ts` and `laneArchitecture.test.ts`.
+  no `void` call, and every module's timers are counted, so a new one is a reviewed change. Pinned by `lane.test.ts` and
+  `laneArchitecture.test.ts`.
 - **Lane 5: whose it is, before the lane.** An entry point checks the model is the caller's before it queues for the
   model's lane. **Lane 6:** a turn that throws frees its models.
 - **Lane 7: lanes first, then the storage lock.** A lane call inside `withStorageLock` throws `LaneNestingError`; a turn
   may take the storage lock. Pinned by `lane.test.ts`.
 - **Who writes a model's file tables is listed.** Every module that writes `Plate`, `PrintFile`, `PreviewImage` or
   `DescriptionImage` rows is in `tests/modelFiles/laneArchitecture.test.ts` with its reason; the list only shrinks.
+- **What's read from a file is kept only for that file (Fs 3).** A 3MF's format is read before any turn and kept only
+  while the file is still the one read (size and modified time); a page asking for it doesn't wait on the model, as its
+  keep is queued. A profile match's hashes are recorded the same way. Pinned by `lanePictures.test.ts` and the profile
+  cases in `tests/imports.test.ts`.
+- **An edit that saved answers success.** The files' move after an edit is logged when it fails; saving the edit again
+  moves them. Pinned by `lanePictures.test.ts`.
 - **A database switch waits for no turn.** `testAndSwitchDatabase` is refused while a turn is open. Pinned by
   `tests/importGuards.test.ts`.
 
-Known exceptions to Lane 4 (no network and no long file work in a turn), until Phase 4 stages them first: a plate's or
-supporting file's turn still places its file (a link, or a copy across disks), hashes it for the shared-copy setting,
-and reads a 3MF for its format, thumbnail and print facts. `assertNoLane` already stops downloads (`import/download.ts`),
+Lane 4 (no network and no long file work in a turn) holds for pictures: they're decoded and encoded before their turn,
+which only writes, renames and records. The one exception is cover recovery (`resumeCoverWork`), which encodes the
+picture it picks inside its turn. Known exceptions elsewhere, until Phase 4 stages them first: a plate's or supporting
+file's turn still places its file (a link, or a copy across disks), hashes it for the shared-copy setting, and reads a
+3MF for its format, thumbnail and print facts. `assertNoLane` already stops downloads (`import/download.ts`),
 requests to partners (`federationFetch`) and worker starts (previews, adapting, 3MF checks, Studio) in a turn: it throws
 under tests and logs elsewhere, and a turn held over 10 s is logged.
 
@@ -158,8 +173,9 @@ regression or a bug in what it does, is a finding as usual.
     (`replaceModelPlates`, `modelFilesReplace.ts`) replaces a model's plates without `lockPlateList`, inside the
     model's `withPrintLock`, with each plate call taking its own turn, so nothing above holds off an append or a reorder
     between them until PR 13.
-- **Writers outside the lock.** Thumbnails, gallery photos, renders and description images are written into the
-  pictures folder without the lock, while a folder move may be moving that folder.
+- **Pictures and the lock.** Thumbnails, gallery photos and description images are written in turns of their model's
+  lane, as a folder move is, so neither runs during the other; so is a card render's placement. 3D, slicer and
+  build-plate previews are placed under the storage lock.
 - **Claim order.**
   - A plate's file is placed first, as a hard link or else a copy, and its row is created after (`printCreation.ts`).
   - A `PrintFile`'s row is created first, at the placeholder `storagePath` `"pending"`, then given its final path, and
