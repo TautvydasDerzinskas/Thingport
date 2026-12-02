@@ -101,8 +101,9 @@ describe("system health", () => {
     expect(report.full_checked_at).not.toBeNull();
     for (const { component, result } of report.components)
       expect({ component, tested: Boolean(result) }).toEqual({ component, tested: true });
-    // The whole result, so a warning shows its code and facts (low space, or another test file's operation in flight).
-    expect(resultOf(report, "storage")).toMatchObject({ status: "ok" });
+    // A warning names its code and facts (low space, or another test file's operation in flight), which a diff hides.
+    const storage = resultOf(report, "storage")!;
+    if (storage.status !== "ok") throw new Error(`Storage is ${storage.status}: ${JSON.stringify(storage)}`);
     expect(resultOf(report, "memory")!.facts).toHaveProperty("available_bytes");
     // Kept: opening the page again shows the same results, without testing anything.
     const again = (await request(app).get("/api/admin/health").set(as(admin))).body as Report;
