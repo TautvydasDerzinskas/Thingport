@@ -952,6 +952,18 @@ describe("publishing a model to Snapmaker Space", () => {
     expect((profile.partitions as { pics: string[] }[])[0].pics).toEqual([]);
   });
 
+  it("leaves out a plate's picture that isn't one, empty or not an image, and publishes the rest", async () => {
+    const own = await model([
+      await profile3mf("#123456", {}, { picture: Buffer.alloc(0) }),
+      await profile3mf("#654321", {}, { picture: Buffer.from("not a picture") }),
+    ]);
+    reviews = [30];
+    const res = await start(own.id, await answers(own.id, { visibility: "private" }));
+    expect((await settle(res.body.id)).status).toBe("done");
+    expect(sentTo("/model/upload").some((c) => (c.body.fileNames as string[])[0].startsWith("plate_"))).toBe(false);
+    expect(savedProfiles().map((p) => (p.partitions as { pics: string[] }[])[0].pics)).toEqual([[], []]);
+  });
+
   it("sends no file to storage, and names no picture by a host, that isn't its own", async () => {
     const own = await model();
     for (const change of [() => (storageHost = "files.example.com"), () => (cdn = "https://cdn.example.com")]) {

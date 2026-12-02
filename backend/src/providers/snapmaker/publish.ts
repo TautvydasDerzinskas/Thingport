@@ -172,22 +172,33 @@ async function upload(
   return { key, url: `${prefix}/${key}` };
 }
 
-/** A picture, in a format its pages take (a JPEG where it's another), shown from its CDN. */
+/** A picture, in a format its pages take (a JPEG where it's another), shown from its CDN: none for one that doesn't
+ *  read as a picture, as only the caller knows whether that's worth failing for. */
 async function uploadPicture(
   call: Call,
   bytes: Buffer,
   name: string,
   checkpoint: () => Promise<void>,
-): Promise<string> {
-  const meta = await sharp(bytes)
-    .metadata()
-    .catch(() => null);
-  if (!meta?.format) throw new PublishFailure("upload-failed", "A picture isn't one Snapmaker Space shows");
-  const kept = PICTURE_TYPES[meta.format];
-  const sent = kept ? bytes : await sharp(bytes).rotate().jpeg({ quality: 90 }).toBuffer();
-  const ext = kept ? (meta.format === "jpeg" ? "jpg" : meta.format) : "jpg";
-  return (await upload(call, sent, `${name}.${ext}`, PICTURE, kept ?? "image/jpeg", checkpoint)).url;
+): Promise<string | null> {
+  let picture: { sent: Buffer; ext: string; type: string };
+  try {
+    const { format } = await sharp(bytes).metadata();
+    if (!format) return null;
+    const kept = PICTURE_TYPES[format];
+    picture = kept
+      ? { sent: bytes, ext: format === "jpeg" ? "jpg" : format, type: kept }
+      : { sent: await sharp(bytes).rotate().jpeg({ quality: 90 }).toBuffer(), ext: "jpg", type: "image/jpeg" };
+  } catch {
+    // sharp turns down an empty buffer as it's given one, before reading it.
+    return null;
+  }
+  return (await upload(call, picture.sent, `${name}.${picture.ext}`, PICTURE, picture.type, checkpoint)).url;
 }
+
+/** A picture the user picked that doesn't read as one fails the run: it isn't left out unsaid. */
+const notShown = (): never => {
+  throw new PublishFailure("upload-failed", "A picture isn't one Snapmaker Space shows");
+};
 
 type Blocked = { vendor: string; nameKeywords: string[]; vendorKeywords: string[] };
 
@@ -298,7 +309,7 @@ async function profileOf(
   for (const each of platesOf(
     (await entry("Metadata/model_settings.config", SETTINGS_LIMIT))?.toString("utf8") ?? "",
   )) {
-    // One past its cap, or unreadable, goes without its picture.
+    // One past its cap, unreadable, or that doesn't read as a picture goes without one.
     const read = each.picture ? await entry(each.picture, PLATE_PICTURE_LIMIT).catch(() => null) : null;
     const picture = read ? await uploadPicture(call, read, `plate_${each.id}`, checkpoint) : null;
     plates.push({ id: each.id, name: each.name, picture });
@@ -474,14 +485,14 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     for (const [i, id] of input.pictures.entries()) {
       if (state.pictures[id]) continue;
       const bytes = await fs.readFile(previewImagePath(id, print.assetsPath));
-      state.pictures[id] = await uploadPicture(call, bytes, `picture-${i + 1}`, checkpoint);
+      state.pictures[id] = (await uploadPicture(call, bytes, `picture-${i + 1}`, checkpoint)) ?? notShown();
       await run.save({ state });
     }
     state.profilePictures ??= {};
     for (const id of new Set(sending.flatMap((p) => p.pictures))) {
       if (state.profilePictures[id]) continue;
       const bytes = await fs.readFile(previewImagePath(id, print.assetsPath));
-      state.profilePictures[id] = await uploadPicture(call, bytes, "profile-picture", checkpoint);
+      state.profilePictures[id] = (await uploadPicture(call, bytes, "profile-picture", checkpoint)) ?? notShown();
       await run.save({ state });
     }
     state.profiles ??= {};
