@@ -2,7 +2,6 @@ import { prisma } from "../db";
 import { createLogger } from "../logger";
 import { fileState } from "../modelFiles/storageFs";
 import { HttpError } from "../utils/fileUtils";
-import { withStorageLock } from "../utils/storageLock";
 import { afterLicenseChangeIn } from "./licenseService";
 import { assertLane, type Lane } from "../modelFiles/lane";
 import { modelFilesMissing } from "./missingFilesService";
@@ -37,18 +36,16 @@ export type ReplacedPlates = {
 /** Whether the model still needs its files: none of its plates' files is there. Looked at in the repair's turn with
  *  every other file of the model, so a move can't carry one away under the look, and a disk that can't answer for any
  *  of them throws here, before the repair has removed anything. */
-export function modelStillBroken(lane: Lane, userId: string, printId: string): Promise<boolean> {
+export async function modelStillBroken(lane: Lane, userId: string, printId: string): Promise<boolean> {
   assertLane(lane, printId);
-  return withStorageLock(async () => {
-    const recorded = await prisma.plate.findMany({
-      where: { printId, print: { userId } },
-      select: { storagePath: true, sourcePath: true },
-    });
-    // A model with no plates at all has nothing to take away, so it is always worth the files.
-    if (recorded.length > 0 && !(await modelFilesMissing(recorded))) return false;
-    await lookAtPrintFiles(printId);
-    return true;
+  const recorded = await prisma.plate.findMany({
+    where: { printId, print: { userId } },
+    select: { storagePath: true, sourcePath: true },
   });
+  // A model with no plates at all has nothing to take away, so it is always worth the files.
+  if (recorded.length > 0 && !(await modelFilesMissing(recorded))) return false;
+  await lookAtPrintFiles(printId);
+  return true;
 }
 
 /** Replaces every plate of the model with `inputs`, and drops the rows of its other files that are gone too. Throws
@@ -108,12 +105,9 @@ export async function replaceModelPlates(
   // LICENSE.txt is written again when it went too.
   await afterLicenseChangeIn(lane, printId);
 
-  // The pictures folder as it is now, read and looked at in one storage-lock turn: a folder move renames the pictures
-  // and saves the new folder under the lock, so one read before the swap may have been left since.
-  const whole = await withStorageLock(async () => {
-    const now = await prisma.print.findUnique({ where: { id: printId }, select: { assetsPath: true } });
-    return galleryWhole(printId, now?.assetsPath ?? null, print.previewImages);
-  });
+  // The pictures folder as it is now, in the model's turn, which a move of its folder takes too.
+  const now = await prisma.print.findUnique({ where: { id: printId }, select: { assetsPath: true } });
+  const whole = await galleryWhole(printId, now?.assetsPath ?? null, print.previewImages);
   return { plates, galleryWhole: whole };
 }
 

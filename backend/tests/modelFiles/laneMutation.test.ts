@@ -74,7 +74,7 @@ describe("with the lane taken out", () => {
 
   it("reorders a model's plates while a rename is still moving a file whose path it read", async () => {
     const { owner, model, a, b } = await twoPlates();
-    const move = kit.pauseAt("fileState:move.source");
+    const move = kit.pauseAt("fileState:journal.move");
     const rename = kit.start(() =>
       request(app)
         .post(`/api/print/${model.print.id}/plate/${a.id}/rename`)

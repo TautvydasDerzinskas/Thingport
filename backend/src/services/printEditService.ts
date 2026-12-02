@@ -66,8 +66,7 @@ export function assertNotToolModel(print: Pick<Print, "toolId" | "title" | "name
  *  rather than answered as the edit's failure; the same edit again moves them, as every edit lays the files out anew. */
 async function relocate(print: Print): Promise<void> {
   try {
-    const plates = await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
-    await relocatePrint(print, plates);
+    await relocatePrint(print);
   } catch (error) {
     console.error(`Couldn't move model ${print.id}'s files where its edit puts them; saving it again retries:`, error);
   }

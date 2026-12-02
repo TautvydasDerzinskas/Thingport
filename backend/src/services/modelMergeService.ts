@@ -6,7 +6,6 @@ import { STORAGE } from "../config";
 import { prisma } from "../db";
 import { createLogger } from "../logger";
 import { HttpError } from "../utils/fileUtils";
-import { withStorageLock } from "../utils/storageLock";
 import { normalizeTags } from "../utils/tagNormalization";
 import { FORGOTTEN_AI_DESCRIPTION } from "./aiDescriptionService";
 import { pruneDescriptionImages } from "./descriptionImageService";
@@ -97,17 +96,15 @@ async function withPicturesCopied<T>(
   notSaved: () => Promise<boolean>,
   save: () => Promise<T>,
 ): Promise<T> {
-  // In the merge's turn, which holds every model, so nothing moves these between the listing and the commit. Only the
-  // copies are under the storage lock, as the file reuse backfill's swaps are; the long transaction isn't.
+  // In the merge's turn, which holds every model, so nothing moves these between the listing and the commit. Each copy
+  // goes to a path named by a picture's new row, which no other writer places at.
   const made: string[] = [];
   try {
-    await withStorageLock(async () => {
-      for (const [from, to] of copies) {
-        await fs.mkdir(path.dirname(to), { recursive: true });
-        await fs.copyFile(from, to);
-        made.push(to);
-      }
-    });
+    for (const [from, to] of copies) {
+      await fs.mkdir(path.dirname(to), { recursive: true });
+      await fs.copyFile(from, to);
+      made.push(to);
+    }
     return await save();
   } catch (err) {
     if (await notSaved().catch(() => false)) {
@@ -149,7 +146,7 @@ export async function mergeModels(
   if (kept) {
     // Before the move below takes the pictures it reads.
     await leadWithAdoptedCover(primary, home, kept.plates[0], cover).catch(didNot("take on its new cover"));
-    await relocatePrint(kept, kept.plates).catch(didNot("move its files where the storage structure puts them"));
+    await relocatePrint(kept).catch(didNot("move its files where the storage structure puts them"));
   }
   // The merged models' LICENSE.txt files came along with their other files: only the kept model's licence stays.
   await afterLicenseChange(primary.id);

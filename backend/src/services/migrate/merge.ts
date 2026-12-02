@@ -1237,7 +1237,7 @@ export async function fileRunModels(
   let unfiled = 0;
   for (const print of prints) {
     try {
-      await relocatePrint(print, print.plates);
+      await relocatePrint(print);
       filed += 1;
     } catch (err) {
       unfiled += 1;

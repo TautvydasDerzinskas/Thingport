@@ -284,25 +284,29 @@ describe("recoverable preview uploads", () => {
     } finally {
       disputed.mockRestore();
     }
-    // A move of the model's pictures has taken the leftover to its new folder, and is held at saving that folder.
+    // A move of the model's pictures has taken the leftover to its new folder, and is held at its commit, which saves
+    // that folder.
     const model = await prisma.print.findUniqueOrThrow({ where: { id: print.id }, include: { plates: true } });
-    const update = prisma.print.update;
+    const transaction = PrismaClient.prototype.$transaction;
     let saving = () => {};
     const atSave = new Promise<void>((resolve) => (saving = resolve));
     let go = () => {};
     const gate = new Promise<void>((resolve) => (go = resolve));
-    const holding = vi.spyOn(prisma.print, "update").mockImplementation((async (args: {
-      data: { assetsPath?: unknown };
-    }) => {
-      if (typeof args.data.assetsPath === "string") {
+    let held = false;
+    const holding = vi.spyOn(PrismaClient.prototype, "$transaction").mockImplementation(function (
+      this: PrismaClient,
+      ...args: unknown[]
+    ) {
+      if (!held && /at (?:async )?(?:\S+\.)?commit \(/.test(new Error().stack ?? "")) {
+        held = true;
         saving();
-        await gate;
+        return gate.then(() => Reflect.apply(transaction, this, args));
       }
-      return Reflect.apply(update, prisma.print, [args]);
-    }) as never);
+      return Reflect.apply(transaction, this, args);
+    } as never);
     // The save queues for the model's turn, which the move holds until its folder is saved.
     const queued = pauseAt("lock:lane", 1, { path: print.id });
-    const moving = track(relocatePrint(model, model.plates, "{creator}/{model}/{filename}"));
+    const moving = track(relocatePrint(model, "{creator}/{model}/{filename}"));
     let saved: Promise<string> | undefined;
     try {
       await Promise.race([

@@ -38,13 +38,13 @@ vi.mock("../src/db", async (original) => {
     }),
   };
 });
-vi.mock("../src/utils/storageLock", async (original) => {
-  const actual = await original<typeof import("../src/utils/storageLock")>();
+vi.mock("../src/modelFiles/claim", async (original) => {
+  const actual = await original<typeof import("../src/modelFiles/claim")>();
   return {
     ...actual,
-    withStorageLock: <T>(fn: () => Promise<T>) => {
+    claim: <T>(fn: () => Promise<T>, key?: string) => {
       stage.lockCalls += 1;
-      return actual.withStorageLock(fn);
+      return actual.claim(fn, key);
     },
   };
 });
@@ -102,7 +102,7 @@ import {
   renderPlateStoragePath,
   saveThumbFromBytes,
 } from "../src/services/printService";
-import { withStorageLock } from "../src/utils/storageLock";
+import { claim } from "../src/modelFiles/claim";
 import { pauseAt } from "./harness/lifecycle";
 
 const app = createApp();
@@ -733,24 +733,16 @@ describe("merging models", () => {
   it("takes along a picture that arrived while its pictures were waiting to move", async () => {
     const category = await makeCategory("category");
     const model = await makeModel({ files: [] });
-    let release = () => {};
-    const released = new Promise<void>((resolve) => (release = resolve));
-    // As a merge copying into this folder holds it.
-    const holding = withStorageLock(() => released);
-    const since = stage.lockCalls;
+    // The move holds the model's turn while it picks its pictures' new folder; the picture waits for that turn.
+    const picking = pauseAt("fileState:path.taken", 1);
     const assigning = assign([model.id], category.id).then((res) => res);
-    const image = await queuedAtLock(since, 1)
-      .then(async () => {
-        // The picture waits for the model's turn, which the move holds while it waits for the lock.
-        const queued = pauseAt("lock:lane", 1, { path: model.id });
-        const adding = addPreviewImage(model.id, ONE_PIXEL_PNG);
-        await queued.reachedBy(adding);
-        queued.release();
-        release();
-        return adding;
-      })
-      .finally(release);
-    await holding;
+    await picking.reachedBy(assigning);
+    const queued = pauseAt("lock:lane", 1, { path: model.id });
+    const adding = addPreviewImage(model.id, ONE_PIXEL_PNG);
+    await queued.reachedBy(adding);
+    queued.release();
+    picking.release();
+    const image = await adding;
 
     expect((await assigning).status).toBe(200);
     const { assetsPath } = await prisma.print.findUniqueOrThrow({ where: { id: model.id } });
@@ -771,17 +763,17 @@ describe("merging models", () => {
     const read = await prisma.print.findUniqueOrThrow({ where: { id: model.id }, include: { plates: true } });
     let release = () => {};
     const released = new Promise<void>((resolve) => (release = resolve));
-    const holding = withStorageLock(() => released);
+    const holding = claim(() => released);
     const since = stage.lockCalls;
     // The first move, of the first change, holds the model's turn while it waits for the lock; the second change is
     // saved meanwhile, and its move waits for that turn.
     await prisma.print.update({ where: { id: model.id }, data: { categoryId: first.id } });
-    const moves = [relocatePrint(read, read.plates)];
+    const moves = [relocatePrint(read)];
     try {
       await queuedAtLock(since, 1);
       await prisma.print.update({ where: { id: model.id }, data: { categoryId: second.id } });
       const queued = pauseAt("lock:lane", 1, { path: model.id });
-      moves.push(relocatePrint(read, read.plates));
+      moves.push(relocatePrint(read));
       await queued.reachedBy(moves[1]);
       queued.release();
     } finally {
@@ -808,14 +800,14 @@ describe("merging models", () => {
     ];
     let release = () => {};
     const released = new Promise<void>((resolve) => (release = resolve));
-    const holding = withStorageLock(() => released);
+    const holding = claim(() => released);
     // The change is saved first: a move lays the model out as it's saved.
     await prisma.print.updateMany({
       where: { id: { in: models.map((model) => model.id) } },
       data: { categoryId: category.id },
     });
     const since = stage.lockCalls;
-    const move = (model: Model) => relocatePrint(model, model.plates);
+    const move = (model: Model) => relocatePrint(model);
     const moves = models.map(move);
 
     // Each has picked its place, and found it free, by the time it asks for the lock.

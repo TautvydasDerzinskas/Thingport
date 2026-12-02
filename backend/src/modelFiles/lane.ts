@@ -23,7 +23,7 @@ export interface Lane {
   afterCommit(label: string, task: () => Promise<unknown> | void): void;
 }
 
-/** A lane call inside an open turn (Lane 2), or inside the storage lock (Lane 7). */
+/** A lane call inside an open turn (Lane 2), or inside the claim (Lane 7). */
 export class LaneNestingError extends Error {}
 
 /** A turn asked for once the process is stopping: answered as 503, to be tried again once it's back. */
@@ -85,8 +85,7 @@ async function take(id: string): Promise<() => void> {
 
 function refuseNesting(what: string): void {
   const here = context.getStore();
-  if (here?.storageLock)
-    throw new LaneNestingError(`${what}: a lane is taken before the storage lock, never inside it`);
+  if (here?.claim) throw new LaneNestingError(`${what}: a lane is taken before the claim, never inside it`);
   const turn = here?.turn;
   if (turn?.open) {
     throw new LaneNestingError(
@@ -96,7 +95,7 @@ function refuseNesting(what: string): void {
 }
 
 /** Runs `fn` in one turn holding every model in `printIds`, taken in sorted order so two turns never wait on each other
- *  (Lane 1). Throws LaneNestingError inside another turn or the storage lock. A throw ends the turn (Lane 6). */
+ *  (Lane 1). Throws LaneNestingError inside another turn or the claim. A throw ends the turn (Lane 6). */
 export async function withModels<T>(
   printIds: readonly string[],
   label: string,
@@ -184,9 +183,16 @@ export function openTurnCount(): number {
   return openTurns;
 }
 
-/** Runs `fn` marked as holding the storage lock, so a lane call inside it throws (Lane 7). For utils/storageLock.ts. */
-export function markedStorageLock<T>(fn: () => Promise<T>): Promise<T> {
-  return context.run({ ...context.getStore(), storageLock: true }, fn);
+/** Runs `fn` in a short turn of the plate's model, for work done outside any turn that puts a file in the model's
+ *  folder (a 3D preview, a slicer copy): no move of the model's files runs while it picks the folder and places there.
+ *  Null when the plate is gone. */
+export async function withPlateModel<T>(
+  plateId: string,
+  label: string,
+  fn: (lane: Lane) => Promise<T>,
+): Promise<T | null> {
+  const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } });
+  return plate ? withModel(plate.printId, label, fn) : null;
 }
 
 export { inTurn };

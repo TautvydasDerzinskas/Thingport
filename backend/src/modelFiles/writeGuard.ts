@@ -1,8 +1,9 @@
 // The runtime guard (Lane 1): a write to a model's file tables made by the app outside a turn of the model's lane, or
-// Migrate's bulk import, throws under tests and is logged elsewhere. It watches the rows, not what caused them.
+// Migrate's bulk import, throws under tests and is logged elsewhere. It watches the rows, not what caused them. A query
+// of any kind inside the claim does the same (Staging 3).
 
 import type { Prisma } from "@prisma/client";
-import { inApp, inBulkImport, inTurn } from "./context";
+import { inApp, inBulkImport, inTurn, laneContext } from "./context";
 
 const FILE_TABLES = new Set(["Plate", "PrintFile", "PreviewImage", "DescriptionImage"]);
 const WRITES = new Set(["create", "createMany", "update", "updateMany", "upsert", "delete", "deleteMany"]);
@@ -34,6 +35,12 @@ export function guardedWrite(params: Pick<Prisma.MiddlewareParams, "model" | "ac
 }
 
 export const writeGuard: Prisma.Middleware = async (params, next) => {
+  // The claim is a leaf (Staging 3): a query inside it holds every placement and move behind the database.
+  if (laneContext.getStore()?.claim) {
+    const message = `${params.model ?? "A query"}.${params.action} inside the claim, which holds file calls only`;
+    if (process.env.VITEST) throw new Error(message);
+    console.warn(`${message}:`, new Error().stack);
+  }
   const what = guardedWrite(params);
   if (what && inApp() && !inTurn() && !inBulkImport()) {
     // regression/run.sh fails the run on this text in the backend's log: change both together.

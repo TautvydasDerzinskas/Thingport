@@ -195,7 +195,7 @@ export async function linkPrintToSource(userId: string, printId: string, rawUrl:
   // The link stands from here on, so nothing below fails it: "Fetch missing details" can bring back what didn't come.
   const didNot = (step: string) => (error: unknown) => log.warn(`couldn't ${step}`, { print: print.id, error });
   const updated = await prisma.print.findUniqueOrThrow({ where: { id: print.id } });
-  await relocatePrint(updated, print.plates).catch(didNot("move its files where its new details put them"));
+  await relocatePrint(updated).catch(didNot("move its files where its new details put them"));
   if (description && description !== print.notes) {
     await forgetAiDescription(print.id).catch(didNot("forget its AI description"));
     await pruneDescriptionImages(print.id).catch(didNot("remove its old description's images"));

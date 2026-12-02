@@ -11,7 +11,6 @@ import { checkpoint, checkpointSync } from "./checkpoints";
 /** Every call site, by name. */
 export const STORAGE_SITES = [
   "plate.file",
-  "plate.placed",
   "serve.plate",
   "serve.supporting",
   "serve.prepared",
@@ -21,30 +20,27 @@ export const STORAGE_SITES = [
   "partner.file",
   "copy.source",
   "path.taken",
-  "move.source",
-  "move.target",
-  "move.settle",
   "browser.location",
   "scan.plate",
   "repair.look",
   "repair.sweep",
   "repair.gallery",
   "migrate.export",
-  "delete.look",
-  "delete.unlink",
   "rename.look",
   "journal.place",
   "journal.undo",
   "journal.remove",
+  "journal.move",
+  "journal.target",
 ] as const;
 export type StorageSite = (typeof STORAGE_SITES)[number];
 
 /** Locks that serialise storage work, each with a checkpoint a caller reaches as it queues for the lock. */
-export const LOCK_SITES = ["lane", "storage"] as const;
+export const LOCK_SITES = ["lane", "claim"] as const;
 export type LockSite = (typeof LOCK_SITES)[number];
 
 /** The checkpoints the door reaches: before each look, before each open, once a file is open, before each removal and
- *  each rename; and where a caller has queued for a storage lock. */
+ *  each rename; and where a caller has queued for a lane or the claim. */
 export type DoorCheckpoint =
   | `fileState:${StorageSite}`
   | `open:${StorageSite}`
@@ -63,7 +59,7 @@ export const DOOR_CHECKPOINTS: ReadonlySet<string> = new Set([
   ...LOCK_SITES.map((site) => `lock:${site}`),
 ]);
 
-/** Reached once a caller has queued for a storage lock, so a test can see it waits its turn. Never holds the caller
+/** Reached once a caller has queued for a lane or the claim, so a test can see it waits its turn. Never holds the caller
  *  up: a pause here only marks that it was reached. */
 export function lockQueued(site: LockSite, key: string): void {
   // A test's fault here, thrown at once or later, has nothing to stop: the caller is queued either way.
@@ -159,6 +155,24 @@ export async function entryState(abs: string, site: StorageSite): Promise<FileSt
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return { state: "missing" };
     if ((err as NodeJS.ErrnoException)?.code === "ENOTDIR") return { state: "not-a-file" };
+    throw err;
+  }
+}
+
+/** Whether a file is still the one journalled (Journal 8): size and nanosecond mtime, which a rename keeps and a
+ *  remount changes neither of. */
+export function sameIdentity(state: FileState, identity: { size: number; mtimeNs: string } | null): boolean {
+  return !!identity && state.state === "file" && state.size === identity.size && state.mtimeNs === identity.mtimeNs;
+}
+
+/** Whether two paths name one file: a folder that folds case finds a case-only rename's target already there. */
+export async function sameEntry(a: string, b: string, site: StorageSite): Promise<boolean> {
+  await checkpoint(`fileState:${site}`, { path: b });
+  try {
+    const [x, y] = await Promise.all([fs.lstat(a, { bigint: true }), fs.lstat(b, { bigint: true })]);
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch (err) {
+    if (isMissingError(err)) return false;
     throw err;
   }
 }

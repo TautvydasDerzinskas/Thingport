@@ -31,7 +31,7 @@ import {
 import { currentStorageCleanup } from "../src/services/storageCleanup";
 import { startStorageMove } from "../src/services/storageMoveService";
 import { setFileReuse } from "../src/services/settingsService";
-import { withStorageLock } from "../src/utils/storageLock";
+import { withModel } from "../src/modelFiles/lane";
 import { prisma } from "../src/db";
 import { delegate, managedPathOf, STORED } from "../src/services/storedContent";
 import { outsideLanes } from "../src/modelFiles/lane";
@@ -387,7 +387,7 @@ describe("changes made while a file is being replaced", () => {
           include: { plates: true },
         });
         // A template that puts the file elsewhere.
-        moved = (await relocatePrint(print, print.plates, "{creator}/{model}/{filename}")) > 0;
+        moved = (await relocatePrint(print, "{creator}/{model}/{filename}")) > 0;
       }),
     });
     const ino = fs.statSync(target.file).ino;
@@ -416,7 +416,7 @@ describe("changes made while a file is being replaced", () => {
     expect(leftoverTemps()).toEqual([]);
   });
 
-  it("waits for the storage lock before swapping, as a move of files holds it", async () => {
+  it("waits for the file's model before swapping, as a move of its files holds it", async () => {
     const { files } = await stored();
     const target = files[1];
     let release!: () => void;
@@ -424,7 +424,7 @@ describe("changes made while a file is being replaced", () => {
     mockClones({
       // Taken after the clone is made and before the swap asks for it, as a move of this model's files would have.
       afterClone: onlyFor(target.file, () => {
-        held = withStorageLock(() => new Promise<void>((resolve) => (release = resolve)));
+        held = withModel(target.print.id, "move", () => new Promise<void>((resolve) => (release = resolve)));
       }),
     });
     const before = fs.statSync(target.file).ino;
@@ -1112,16 +1112,18 @@ describe("the admin routes", () => {
       await until(() => !move?.running);
     }
 
-    // The other way: saving a storage structure while the backfill runs.
-    let release!: () => void;
-    const held = withStorageLock(() => new Promise<void>((resolve) => (release = resolve)));
+    // The other way: saving a storage structure while the backfill runs, held at a swap whose file's model is busy.
+    const { files } = await stored();
+    let release: (() => void) | undefined;
+    const held = withModel(files[1].print.id, "busy", () => new Promise<void>((resolve) => (release = resolve)));
+    await until(() => release !== undefined);
     await setFileReuse("reflink");
     const running = startFileReuseBackfill(null);
     expect(running).not.toBeNull();
     res = await request(app).post("/api/settings/storage").set(admin()).send({ template: template.body.template });
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("file_reuse_running");
-    release();
+    release!();
     await held;
     await until(() => !running?.running);
   });

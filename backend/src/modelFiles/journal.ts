@@ -20,6 +20,8 @@ import {
   pruneEmptyFolders,
   removeFile,
   renameEntry,
+  sameEntry,
+  sameIdentity,
   syncEntry,
   type FileState,
 } from "./storageFs";
@@ -39,7 +41,10 @@ export type Entry =
   /** A copy across disks under way, at a name carrying the operation's id: undone whatever it holds. */
   | { t: "temp"; path: string }
   /** Where a placement went: undone only while the file there is still `staged`, and reported when it isn't. */
-  | { t: "placed"; path: string; staged: Identity };
+  | { t: "placed"; path: string; staged: Identity }
+  /** A file moved from `from` to `to` by a rename, put back only while it's still `identity` and `from` is free. `via`
+   *  is a case-only rename's name between the two, in a folder that folds case. */
+  | { t: "move"; from: string; to: string; identity: Identity; via?: string };
 
 export type Op = { readonly id: string; readonly printId: string };
 
@@ -67,10 +72,6 @@ let mismatched = 0;
 
 function identityOf(state: FileState): Identity | null {
   return state.state === "file" ? { size: state.size, mtimeNs: state.mtimeNs } : null;
-}
-
-function isIdentity(state: FileState, identity: Identity | null): boolean {
-  return !!identity && state.state === "file" && state.size === identity.size && state.mtimeNs === identity.mtimeNs;
 }
 
 /** Starts an operation on the model in the caller's turn. A `clientKey` already used answers with what the first one
@@ -173,6 +174,53 @@ async function placeAcross(op: Op, staged: string, to: string): Promise<Identity
   return copied;
 }
 
+/** Moves a model's file from `from` to `to` by a rename under the claim, journalled first; both folders are synced after
+ *  (Journal 7). A file that isn't there is "missing" and nothing is journalled: the caller reports it and keeps its
+ *  row. A case-only rename in a folder that folds case goes through a journalled name. Across disks (EXDEV) the file is
+ *  copied beside its place, and the original removed once the operation commits (Journal 5). A folder a prune removes
+ *  meanwhile is made again (Staging 5). Throws 409 when `to` holds another file. */
+export async function move(op: Op, from: string, to: string): Promise<"moved" | "missing"> {
+  const identity = identityOf(await fileState(from, "journal.move"));
+  if (!identity) return "missing";
+  const caseOnly = from !== to && from.toLowerCase() === to.toLowerCase();
+  const steps = live.get(op.id)?.length ?? 0;
+  const via = caseOnly ? path.join(path.dirname(to), `.thingport-${op.id}-${steps}.move`) : undefined;
+  await intend(op, [{ t: "move", from, to, identity, ...(via ? { via } : {}) }]);
+  for (let tries = 0; tries < 3; tries++) {
+    await makeFolder(path.dirname(to));
+    const outcome = await claim(async () => {
+      if ((await entryState(to, "journal.target")).state !== "missing") {
+        if (!via || !(await sameEntry(from, to, "journal.target"))) return "taken";
+        await renameEntry(from, via, "journal.move");
+        await renameEntry(via, to, "journal.move");
+        return "moved";
+      }
+      try {
+        await renameEntry(from, to, "journal.move");
+        return "moved";
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code === "EXDEV") return "other disk";
+        if (code === "ENOENT" && (await fileState(from, "journal.move")).state === "file") return "folder gone";
+        throw err;
+      }
+    }, op.printId);
+    if (outcome === "taken") throw new HttpError(409, `Storage path already exists: ${path.relative(STORAGE, to)}`);
+    if (outcome === "folder gone") continue;
+    if (outcome === "other disk") {
+      const copied = await placeAcross(op, from, to);
+      await intend(op, [
+        { t: "placed", path: to, staged: copied },
+        { t: "remove", path: from, identity },
+      ]);
+    }
+    await syncChain(path.dirname(to));
+    await syncEntry(path.dirname(from));
+    return "moved";
+  }
+  throw new Error(`The folder ${path.dirname(to)} kept going away`);
+}
+
 /** Syncs `dir` and every folder above it up to STORAGE, so a power cut keeps the file and the folders on its way: one
  *  of them may have been made by another model's placement that hasn't synced it yet (Journal 7). */
 async function syncChain(dir: string): Promise<void> {
@@ -185,6 +233,30 @@ async function syncChain(dir: string): Promise<void> {
 /** The files the operation removes once it commits, as they are now. */
 export async function removalOf(abs: string): Promise<Entry> {
   return { t: "remove", path: abs, identity: identityOf(await fileState(abs, "journal.remove")) };
+}
+
+/** Removes rows and their files in one operation of the caller's turn: the files journalled first, each looked at, so a
+ *  disk that can't answer stops it before anything goes; the rows written by `write` in the commit; the files after it,
+ *  each while it's still the one journalled (Journal 5). A `write` that throws leaves everything as it was. */
+export async function removeWithRows(
+  lane: Lane,
+  printId: string,
+  kind: string,
+  files: readonly string[],
+  write: (tx: Prisma.TransactionClient) => Promise<unknown>,
+): Promise<void> {
+  const begun = await beginOp(lane, kind, { printId });
+  if ("replay" in begun) throw new Error("A removal has no key to replay");
+  const { op } = begun;
+  try {
+    const removals: Entry[] = [];
+    for (const file of files) removals.push(await removalOf(file));
+    await intend(op, removals);
+  } catch (err) {
+    await abort(op);
+    throw err;
+  }
+  await commit(op, write, { reread: async () => undefined });
 }
 
 /** Writes the operation's rows and flips its status in one transaction (Journal 3), then removes what it journalled
@@ -276,10 +348,15 @@ export async function settle(opId: string): Promise<Outcome> {
 async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string | null): Promise<void> {
   const all = entriesOf(entries);
   const placed = new Set(all.flatMap((entry) => (entry.t === "placed" ? [entry.path] : [])));
-  for (const entry of all) {
+  // Last first: a move put back frees the place an earlier step of the operation may have come from.
+  for (const entry of all.toReversed()) {
+    if (entry.t === "move") {
+      await moveBack(opId, entry);
+      continue;
+    }
     if (entry.t === "placed") {
       const there = await fileState(entry.path, "journal.undo");
-      if (isIdentity(there, entry.staged)) await removeFile(entry.path, "journal.undo");
+      if (sameIdentity(there, entry.staged)) await removeFile(entry.path, "journal.undo");
       else if (there.state !== "missing") reportMismatch(opId, entry.path, "place");
       await pruneEmptyFolders(path.dirname(entry.path), STORAGE);
       continue;
@@ -290,13 +367,47 @@ async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string |
     const temps = entry.t === "temp" ? [entry.path] : [];
     for (const candidate of [...candidates, ...temps]) {
       const there = await fileState(candidate, "journal.undo");
-      if (entry.t === "temp" ? there.state === "file" : entry.t === "place" && isIdentity(there, entry.staged)) {
+      if (entry.t === "temp" ? there.state === "file" : entry.t === "place" && sameIdentity(there, entry.staged)) {
         await removeFile(candidate, "journal.undo");
       }
       await pruneEmptyFolders(path.dirname(candidate), STORAGE);
     }
   }
   await cleanedUp(opId, clientKey);
+}
+
+/** Puts a moved file back where it came from: only the file the move journalled, only into a free place. One already
+ *  there was never moved (or was copied across disks, whose copy the "placed" entry takes back). */
+async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Promise<void> {
+  if (sameIdentity(await fileState(entry.from, "journal.undo"), entry.identity)) {
+    // Never moved: only the folder made for it goes, while it's empty.
+    await pruneEmptyFolders(path.dirname(entry.to), STORAGE);
+    return;
+  }
+  for (const at of [entry.to, ...(entry.via ? [entry.via] : [])]) {
+    if (!sameIdentity(await fileState(at, "journal.undo"), entry.identity)) continue;
+    await makeFolder(path.dirname(entry.from));
+    const back = await claim(async () => {
+      if ((await entryState(entry.from, "journal.undo")).state !== "missing") {
+        if (!(await sameEntry(at, entry.from, "journal.undo"))) return false;
+        // A case-only rename in a folder that folds case: back through a name of its own.
+        const aside = `${at}.back`;
+        await renameEntry(at, aside, "journal.undo");
+        await renameEntry(aside, entry.from, "journal.undo");
+        return true;
+      }
+      await renameEntry(at, entry.from, "journal.undo");
+      return true;
+    }, opId);
+    if (!back) {
+      reportMismatch(opId, at, "move");
+      return;
+    }
+    await syncChain(path.dirname(entry.from));
+    await pruneEmptyFolders(path.dirname(at), STORAGE);
+    return;
+  }
+  reportMismatch(opId, entry.to, "move");
 }
 
 /** An operation whose files are all settled: an unkeyed one's row goes (Journal 9); a keyed one's stays, for replays,
@@ -306,14 +417,15 @@ async function cleanedUp(opId: string, clientKey: string | null): Promise<void> 
   else await prisma.modelOperation.deleteMany({ where: { id: opId } });
 }
 
-function reportMismatch(opId: string, file: string, what: "place" | "remove"): void {
+const MISMATCH: Record<"place" | "remove" | "move", string> = {
+  place: "left a file the operation placed and was to take back: it's been changed since",
+  remove: "left a file the operation was to remove: it isn't the one it journalled",
+  move: "couldn't put back a file the operation moved: it's been changed since, or its old place is taken",
+};
+
+function reportMismatch(opId: string, file: string, what: "place" | "remove" | "move"): void {
   mismatched += 1;
-  log.warn(
-    what === "place"
-      ? "left a file the operation placed and was to take back: it's been changed since"
-      : "left a file the operation was to remove: it isn't the one it journalled",
-    { op: opId, file },
-  );
+  log.warn(MISMATCH[what], { op: opId, file });
 }
 
 /** Removes the files a committed operation journalled removing, each only while it's still the file journalled; one
@@ -322,11 +434,15 @@ async function finishCommitted(opId: string): Promise<void> {
   const row = await prisma.modelOperation.findUnique({ where: { id: opId } });
   if (!row || row.status !== "COMMITTED") return;
   for (const entry of entriesOf(row.entries)) {
+    // The folders a committed move left, while they're empty.
+    if (entry.t === "move") await pruneEmptyFolders(path.dirname(entry.from), STORAGE);
     if (entry.t !== "remove") continue;
     const there = await fileState(entry.path, "journal.remove");
-    if (there.state === "missing") continue;
-    if (isIdentity(there, entry.identity)) await removeFile(entry.path, "journal.remove");
-    else reportMismatch(opId, entry.path, "remove");
+    if (there.state !== "missing") {
+      if (sameIdentity(there, entry.identity)) await removeFile(entry.path, "journal.remove");
+      else reportMismatch(opId, entry.path, "remove");
+    }
+    await pruneEmptyFolders(path.dirname(entry.path), STORAGE);
   }
   await cleanedUp(opId, row.clientKey);
 }

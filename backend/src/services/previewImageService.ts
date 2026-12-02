@@ -5,7 +5,6 @@ import path from "node:path";
 import { prisma } from "../db";
 import { HttpError } from "../utils/fileUtils";
 import { isMissingError } from "../modelFiles/storageFs";
-import { withStorageLock } from "../utils/storageLock";
 import { generateModelImage } from "./modelPreviewCache";
 import { photoJpeg, renderThumbShade } from "./imageProcessing";
 import {
@@ -273,35 +272,34 @@ async function settleThumb(tx: Prisma.TransactionClient, plateId: string): Promi
   const unsettled = unsettledThumbs.get(plateId);
   if (unsettled?.failedAt === undefined) return;
   const { failedAt } = unsettled;
-  // Under the storage lock, which a move of the model's pictures holds from its listing through saving their folder:
-  // the folder read here is where the file is until it's removed. Nothing holding that lock waits for the gallery's.
-  await withStorageLock(async () => {
-    const plate = await tx.plate.findFirst({
-      where: { id: plateId },
-      select: { thumbGenerated: true, print: { select: { assetsPath: true } } },
-    });
-    if (plate && !plate.thumbGenerated) {
-      const look = async (file: string) => {
-        try {
-          return await fs.stat(file);
-        } catch (error) {
-          if (!isMissingError(error)) throw error;
-          return null;
-        }
-      };
-      // Where it was written, or where a move of the model's pictures has taken it since, which keeps its modified
-      // time.
-      let file = unsettled.file;
-      let written = await look(file);
-      const home = plate.print.assetsPath;
-      if (!written && home) {
-        file = assetTarget(home, plateThumbFile(plateId));
-        written = await look(file);
+  // In the model's turn, which a move of its pictures takes too: the folder read here is where the file is until it's
+  // removed.
+
+  const plate = await tx.plate.findFirst({
+    where: { id: plateId },
+    select: { thumbGenerated: true, print: { select: { assetsPath: true } } },
+  });
+  if (plate && !plate.thumbGenerated) {
+    const look = async (file: string) => {
+      try {
+        return await fs.stat(file);
+      } catch (error) {
+        if (!isMissingError(error)) throw error;
+        return null;
       }
-      if (written?.isFile() && written.mtimeMs <= failedAt) await fs.rm(file, { force: true });
+    };
+    // Where it was written, or where a move of the model's pictures has taken it since, which keeps its modified
+    // time.
+    let file = unsettled.file;
+    let written = await look(file);
+    const home = plate.print.assetsPath;
+    if (!written && home) {
+      file = assetTarget(home, plateThumbFile(plateId));
+      written = await look(file);
     }
-    unsettledThumbs.delete(plateId);
-  }, plateId);
+    if (written?.isFile() && written.mtimeMs <= failedAt) await fs.rm(file, { force: true });
+  }
+  unsettledThumbs.delete(plateId);
 }
 
 /** Generated thumbnails and recovered covers must read and update the same thumbnail under the gallery lock. */

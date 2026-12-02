@@ -32,7 +32,7 @@ describe("moves and pictures, one change of a model at a time", () => {
   it("holds a picture until a move of its model's files is done, then stores it in the folder the model moved to", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { gallery: 1 });
-    const moving = kit.pauseAt("fileState:move.source");
+    const moving = kit.pauseAt("fileState:journal.move");
     const rename = kit.start(() => renamed(owner, model.print.id, `Moved ${kit.nonce()}`));
     await moving.reachedBy(rename);
     const queued = kit.pauseAt("lock:lane");
@@ -62,7 +62,7 @@ describe("moves and pictures, one change of a model at a time", () => {
     const model = await kit.model(owner, { supporting: ["notes.txt"] });
     const first = `First ${kit.nonce()}`;
     const last = `Last ${kit.nonce()}`;
-    const moving = kit.pauseAt("fileState:move.source");
+    const moving = kit.pauseAt("fileState:journal.move");
     const one = kit.start(() => renamed(owner, model.print.id, first));
     await moving.reachedBy(one);
     // Saved while the first rename's move holds the model; its own move waits for that turn.
@@ -84,7 +84,7 @@ describe("moves and pictures, one change of a model at a time", () => {
     const owner = await kit.user();
     const model = await kit.model(owner);
     const name = `Renamed ${kit.nonce()}`;
-    faults.at("fileState:move.source", 1, "EIO");
+    faults.at("fileState:journal.move", 1, "EIO");
     const res = await renamed(owner, model.print.id, name);
     expect(res.status).toBe(200);
     const stuck = await prisma.plate.findFirstOrThrow({ where: { printId: model.print.id } });

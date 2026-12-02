@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 /** What a turn says of itself to code running in it. */
 export type TurnState = { readonly open: boolean; readonly printIds: readonly string[]; readonly label: string };
 
-export type LaneContext = { turn?: TurnState; storageLock?: true; bulkImport?: true };
+export type LaneContext = { turn?: TurnState; claim?: true; bulkImport?: true };
 
 export const laneContext = new AsyncLocalStorage<LaneContext>();
 
