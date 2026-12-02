@@ -393,13 +393,14 @@ async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string |
     const temps = entry.t === "temp" ? [entry.path] : [];
     for (const candidate of [...candidates, ...temps]) {
       const there = await fileState(candidate, "journal.undo");
-      const own =
-        entry.t === "temp"
-          ? there.state === "file"
-          : entry.t === "place" &&
-            sameIdentity(there, entry.staged) &&
-            (entry.staged.ino === undefined || (there.state === "file" && there.ino === entry.staged.ino));
-      if (own) await removeFile(candidate, "journal.undo");
+      if (entry.t === "temp") {
+        if (there.state === "file") await removeFile(candidate, "journal.undo");
+      } else if (entry.t === "place" && sameIdentity(there, entry.staged)) {
+        // One journalled before inodes were recorded can't tell its file from another that looks the same: it's left,
+        // and counted.
+        if (entry.staged.ino === undefined) reportMismatch(opId, candidate, "place");
+        else if (there.state === "file" && there.ino === entry.staged.ino) await removeFile(candidate, "journal.undo");
+      }
       await pruneEmptyFolders(path.dirname(candidate), STORAGE);
     }
   }

@@ -401,4 +401,28 @@ describe("taking a placement back", () => {
     expect(mismatchedFiles()).toBe(before + 1);
     fs.rmSync(at);
   });
+
+  it("leaves a file at an unrecorded placement journalled before inodes were, and counts it", async () => {
+    const { model } = await newModel();
+    const at = path.join(STORAGE, path.dirname(model.plates[0].storagePath), `older-${kit.nonce()}.bin`);
+    fs.writeFileSync(at, "looks like what was staged");
+    const stat = fs.statSync(at, { bigint: true });
+    await prisma.modelOperation.create({
+      data: {
+        id: `op-${kit.nonce()}`,
+        printId: model.print.id,
+        kind: "add-files",
+        status: "RUNNING",
+        bootId: "crashed",
+        entries: [
+          { t: "place", candidates: [at], staged: { size: Number(stat.size), mtimeNs: String(stat.mtimeNs) } },
+        ] as never,
+      },
+    });
+    const before = mismatchedFiles();
+    expect(await reconcileAtBoot({ bootIds: ["crashed"] })).toMatchObject({ aborted: 1, unknown: 0 });
+    expect(fs.readFileSync(at, "utf8")).toBe("looks like what was staged");
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(at);
+  });
 });
