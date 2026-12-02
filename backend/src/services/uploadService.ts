@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import type { Prisma, Print } from "@prisma/client";
 import { prisma } from "../db";
@@ -27,6 +26,7 @@ import {
 import { recordActivity } from "./activityService";
 import { createLog } from "./auditLog";
 import { isGltfName, packGltfFiles } from "./gltfPacker";
+import { bootStaging } from "../modelFiles/staging";
 
 // A model made from the user's own files, as + Add > Upload makes it. Shared by POST /upload and the MCP
 // upload_model tool, so both build the same model and leave the same trail.
@@ -52,9 +52,11 @@ function isRenderable(file: UploadedFile): boolean {
 async function withGltfPacked<T extends UploadedFile>(files: T[]): Promise<{ files: T[]; glbs: string[] }> {
   if (!files.some((f) => isGltfName(f.originalname))) return { files, glbs: [] };
   const named = files.map((file) => ({ name: file.originalname, path: file.path, file }));
+  // Staged on the storage disk, as the uploads they're packed from are (Staging 1).
+  const staging = await bootStaging();
   const { files: left } = await packGltfFiles(
     named,
-    () => path.join(os.tmpdir(), `thingport-glb-${crypto.randomBytes(8).toString("hex")}.glb`),
+    () => path.join(staging, `glb-${crypto.randomBytes(8).toString("hex")}.glb`),
     (gltf, glbPath, glbName) => ({
       name: glbName,
       path: glbPath,

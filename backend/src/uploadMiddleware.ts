@@ -1,11 +1,17 @@
-import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import multer from "multer";
 import { IMPORT_MAX_BYTES } from "./config";
+import { bootStaging } from "./modelFiles/staging";
 
 const diskStorage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, os.tmpdir()),
+  // On the storage disk, so a model's file is placed by a rename, not copied in full (Staging 1).
+  destination: (_req, _file, cb) => {
+    bootStaging().then(
+      (dir) => cb(null, dir),
+      (err: Error) => cb(err, ""),
+    );
+  },
   filename: (_req, file, cb) => {
     const ext = path.extname(file.originalname || "");
     cb(null, `thingport-upload-${crypto.randomBytes(8).toString("hex")}${ext}`);
