@@ -92,7 +92,13 @@ export function switchToolBookmark(toolId: string, on: boolean): Promise<void> {
     if (forAccount !== account) return;
     try {
       const entries = await (on ? toolsApi.bookmark(toolId) : toolsApi.unbookmark(toolId));
-      if (forAccount === account) showBookmarks(withToolFrom(entries, toolId));
+      if (forAccount === account) {
+        // Showing it drops a load still on its way, such as the one a failed drag starts to put the saved order
+        // back, so that one is made again, now after this switch is saved.
+        const loading = inFlight !== null;
+        showBookmarks(withToolFrom(entries, toolId));
+        if (loading) void reloadBookmarks();
+      }
     } finally {
       if (forAccount === account) {
         const { [toolId]: _done, ...rest } = switching;

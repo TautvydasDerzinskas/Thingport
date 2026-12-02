@@ -115,6 +115,29 @@ describe("the shared bookmarks", () => {
     expect(mounted.value).toEqual([tag, tool, other]);
   });
 
+  it("loads the saved order again when a switch comes back while a failed drag's reload is on its way", async () => {
+    calls.list.mockResolvedValueOnce([tag, tool]);
+    const store = await import("./useBookmarks");
+    store.useBookmarks();
+    await settled();
+    const other: BookmarkEntry = { id: "b3", type: "tool", tool_id: "t2", name: "Slicer", icon_url: null };
+    let answer!: (entries: BookmarkEntry[]) => void;
+    calls.bookmark.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const switched = store.switchToolBookmark("t2", true);
+    await settled();
+    // A drag the server refused: the sidebar loads the saved order back.
+    store.showBookmarks([tool, tag]);
+    const recovery = held();
+    void store.reloadBookmarks();
+    calls.list.mockResolvedValueOnce([tag, tool, other]);
+    answer([tag, tool, other]);
+    await switched;
+    recovery([tag, tool]);
+    await settled();
+    expect(calls.list).toHaveBeenCalledTimes(3);
+    expect(mounted.value).toEqual([tag, tool, other]);
+  });
+
   it("doesn't send a switch still waiting when its account signs out", async () => {
     calls.list.mockResolvedValue([tag]);
     const store = await import("./useBookmarks");
