@@ -304,6 +304,8 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   const saved = await savedSources(`consume:${userId}:`);
   const resumed = new Map<string, Item[]>();
   const fresh: Item[] = [];
+  // Saved already, but kept until the scenes below are packed: a changed scene may still need an unchanged buffer.
+  const alreadyIn: Item[] = [];
   for (const item of importable) {
     const pictureOf = saved.get(`picture:${item.source}`);
     const modelOf = saved.get(item.source);
@@ -321,7 +323,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     } else if (pictureOf) {
       resumed.set(pictureOf, [...(resumed.get(pictureOf) ?? []), item]);
     } else {
-      await fs.rm(item.path, { force: true });
+      alreadyIn.push(item);
     }
   }
   importable = fresh;
@@ -329,7 +331,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   // A .gltf goes in as one .glb holding it and the files it points at, so its textures don't become models of their
   // own and a texture folder isn't split from the scene that uses it.
   // Taken before any is packed, so scenes sharing a .bin or a texture each get it.
-  const loose = importable.filter((item) => !isGltfName(item.rel));
+  const loose = [...importable, ...alreadyIn].filter((item) => !isGltfName(item.rel));
   const packable = (item: Item) => ({ name: item.rel, path: item.path, item });
   const unpacked: Item[] = [];
   for (const gltf of importable.filter((item) => isGltfName(item.rel))) {
@@ -371,6 +373,10 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     } else {
       await setAside(item, false);
     }
+  }
+  // The saved files no scene used go now; one a scene used goes with that scene's sources once it's in.
+  for (const item of alreadyIn) {
+    if (!packedSources.has(item) && !unpacked.includes(item)) await fs.rm(item.path, { force: true });
   }
 
   const categoryCache = new Map<string, string>();

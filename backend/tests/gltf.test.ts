@@ -450,6 +450,34 @@ describe("uploading and consuming a .gltf", () => {
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
+  it("packs a scene changed after a stopped run with the buffer that run saved, unchanged since", async () => {
+    const dir = fs.mkdtempSync(path.join(tmp, "consume-"));
+    const when = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const put = (rel: string, data: Buffer) => {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), data);
+      fs.utimesSync(path.join(dir, rel), when, when);
+    };
+    const { json, gltf, bin } = cubeGltf();
+    put("Bench/scene.gltf", gltf);
+    put("Bench/scene.bin", bin);
+    put("Bench/textures/base.png", await png());
+    await setConsumeSettings({ userId, mode: "folder" });
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    // As a stop before the run removed its buffer leaves it, and the scene changed since: packed again, whole.
+    put("Bench/scene.bin", bin);
+    put("Bench/textures/base.png", await png());
+    put("Bench/scene.gltf", Buffer.from(JSON.stringify({ ...json, asset: { version: "2.0", generator: "edited" } })));
+
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    const benches = await prisma.print.findMany({
+      where: { userId, name: { startsWith: "Bench" } },
+      include: { plates: true },
+    });
+    expect(benches.flatMap((bench) => bench.plates.map((plate) => plate.filename))).toEqual(["scene.glb", "scene.glb"]);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("doesn't make the textures models of their own in one-model-per-file mode", async () => {
     const dir = fs.mkdtempSync(path.join(tmp, "consume-"));
     const { gltf, bin } = cubeGltf();

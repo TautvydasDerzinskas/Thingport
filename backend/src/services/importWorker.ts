@@ -430,15 +430,19 @@ export async function recoverImportJobs(before?: Date): Promise<void> {
       // job, which the run that resumes it reports. Once: a recovery tried again finds the link done.
       const collectionId = parseQueuedLinkOptions(running.find((item) => item.id === itemId)?.payload).collection_id;
       if (printId && collectionId) await fileIntoCollection(userId, collectionId, printId);
+      // Named only while it's in the library. The job's updatedAt stays as it was, so a recovery tried again with the
+      // same cutoff still finds the job to put back in line.
+      const there = printId ? (await prisma.print.count({ where: { id: printId } })) > 0 : false;
       await prisma.$transaction(async (tx) => {
         const { count } = await tx.importJobItem.updateMany({
           where: { id: itemId, status: "RUNNING" },
           data: { status: "DONE", errorMessage: null },
         });
         if (!count) return;
+        const { updatedAt } = await tx.importJob.findUniqueOrThrow({ where: { id }, select: { updatedAt: true } });
         await tx.importJob.update({
           where: { id },
-          data: { imported: { increment: 1 }, ...(printId ? { resultPrintId: printId } : {}) },
+          data: { imported: { increment: 1 }, ...(there ? { resultPrintId: printId } : {}), updatedAt },
         });
       });
     }
