@@ -83,27 +83,62 @@ export function snapmakerListName(list: SnapmakerList, region: SnapmakerRegion =
   return `${site} ${list === "likes" ? "likes" : "bookmarks"}`;
 }
 
+/** A call to one of its APIs, given up on after the import timeout: its HTTP status, and its JSON (null for a body that
+ *  isn't). */
+async function timedJson(
+  destination: "snapmaker-api" | "snapmaker-id",
+  url: string,
+  init: RequestInit,
+): Promise<{ status: number; body: unknown }> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+  try {
+    const res = await credentialRequest(destination, url, { ...init, signal: controller.signal });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function fetchApi(
   path: string,
   token: string | null,
   region: SnapmakerRegion = null,
 ): Promise<{ code: number | null; data: unknown }> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
-  let body: unknown;
-  try {
-    const res = await credentialRequest("snapmaker-api", `${apiBase(region)}${path}`, {
-      headers: { Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      signal: controller.signal,
-    });
-    body = await res.json().catch(() => null);
-    if (res.status === 401) throw new SnapmakerAuthError(region);
-  } finally {
-    clearTimeout(timeout);
-  }
+  const { status, body } = await timedJson("snapmaker-api", `${apiBase(region)}${path}`, {
+    headers: { Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+  if (status === 401) throw new SnapmakerAuthError(region);
   const code = isRecord(body) && typeof body.code === "number" ? body.code : null;
   if (code === CODE_UNAUTHORIZED) throw new SnapmakerAuthError(region);
   return { code, data: isRecord(body) ? body.data : null };
+}
+
+/** A call's answer as it came: its HTTP status, its own code (null for one that isn't its JSON), its message and data. */
+export type SnapmakerAnswer = { status: number; code: number | null; message: string | null; data: unknown };
+
+/** A call on its main site's API as its upload page makes it, as the user (no one, for what's public), to publish
+ *  there: its answer as it came. Throws SnapmakerAuthError for a sign-in it turns down. */
+export async function snapmakerRequest(
+  method: "GET" | "POST" | "PUT" | "PATCH",
+  path: string,
+  body: Record<string, unknown> | null,
+  token: string | null,
+): Promise<SnapmakerAnswer> {
+  const { status, body: json } = await timedJson("snapmaker-api", `${apiBase(null)}${path}`, {
+    method,
+    headers: {
+      Accept: "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      // Which of its sites the call comes from, as its web pages say.
+      "x-custom-site": "Web-Space",
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const code = isRecord(json) && typeof json.code === "number" ? json.code : null;
+  if (token && (status === 401 || code === CODE_UNAUTHORIZED)) throw new SnapmakerAuthError(null);
+  return { status, code, message: isRecord(json) ? str(json.msg) : null, data: isRecord(json) ? json.data : null };
 }
 
 /** Whether a site takes a token: the user's likes answer only to a signed-in user. */
@@ -143,21 +178,12 @@ export async function fetchSnapmakerDeviceModels(
   token: string,
   region: SnapmakerRegion = null,
 ): Promise<string[][] | null> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
-  let body: unknown;
-  try {
-    const res = await credentialRequest("snapmaker-id", `${accountApi(region)}/user/device/list`, {
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ pageIndex: 1, pageRows: DEVICE_PAGE }),
-      signal: controller.signal,
-    });
-    body = await res.json().catch(() => null);
-    if (res.status === 401) throw new SnapmakerAuthError(region);
-  } finally {
-    clearTimeout(timeout);
-  }
+  const { status, body } = await timedJson("snapmaker-id", `${accountApi(region)}/user/device/list`, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ pageIndex: 1, pageRows: DEVICE_PAGE }),
+  });
+  if (status === 401) throw new SnapmakerAuthError(region);
   const code = isRecord(body) && typeof body.code === "number" ? body.code : null;
   if (code === CODE_UNAUTHORIZED) throw new SnapmakerAuthError(region);
   return code === CODE_OK && isRecord(body) ? snapmakerDeviceModels(body.data) : null;

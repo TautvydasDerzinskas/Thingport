@@ -1,4 +1,4 @@
-# Publish to MakerWorld, Printables, Creality Cloud, NexPrint, QIDI Maker and VoxelShare
+# Publish to MakerWorld, Printables, Creality Cloud, NexPrint, QIDI Maker, VoxelShare and Snapmaker Space
 
 Share a model from your library without leaving Thingport. Pick **Publish to…** in the model's **⋮** menu, on its page
 or its card, choose the site, and a short wizard sends its details, pictures and files.
@@ -7,14 +7,15 @@ or its card, choose the site, and a short wizard sends its details, pictures and
 
 - **Your sign-in to the site.** Thingport publishes as you. In **Configuration → Providers**, a site's tile has a small
   publish badge: coloured when publishing works, grey with a slash when it needs your sign-in. Its tooltip says how.
-  - **MakerWorld**, **Creality Cloud**, **NexPrint**, **QIDI Maker** and **VoxelShare:** connect your account, as for
-    imports. VoxelShare's is its main site's, www.voxelshare.com.
+  - **MakerWorld**, **Creality Cloud**, **NexPrint**, **QIDI Maker**, **VoxelShare** and **Snapmaker Space:** connect
+    your account, as for imports. VoxelShare's is its main site's, www.voxelshare.com, and Snapmaker Space's
+    space.snapmaker.com's, which lasts a day: keep it renewed with Thingport Grab.
   - **Printables:** public imports need no sign-in, but publishing does, as do your private collections and likes. Open printables.com signed in, with Thingport Grab,
     and Grab sends it; or right-click Printables and paste it. A publish starts only with a fresh one. It lasts about
     two hours: a publish already going that finds it run out waits, and Grab renews it in your browser while it's
     open.
 - **Pictures:** MakerWorld takes 3 to 16, Printables 1 to 100, Creality Cloud and NexPrint 1 to 9, QIDI Maker 1 to 10,
-  VoxelShare 1 to 7.
+  VoxelShare 1 to 7, Snapmaker Space 1 to 16.
   Real photos of prints suit them best.
 - **Files the site takes:**
   - **MakerWorld** takes print profiles: a Bambu Studio 3MF for each, which it slices to check.
@@ -28,6 +29,9 @@ or its card, choose the site, and a short wizard sends its details, pictures and
     OrcaSlicer or PrusaSlicer project goes as QIDI Studio's own for the QIDI printer you pick.
   - **VoxelShare** takes print profiles: a Flash Studio 3MF for one of Flashforge's printers for each, which it reads on
     upload. A Bambu Studio, OrcaSlicer or PrusaSlicer project goes as one for the Flashforge printer you pick.
+  - **Snapmaker Space** takes print profiles for the Snapmaker U1 only: a Snapmaker Orca 3MF for it for each. A Bambu
+    Studio, OrcaSlicer or PrusaSlicer project goes as one for the U1, and one whose presets name another printer brand
+    is turned down, as Snapmaker Space does.
 
 ## The wizard
 
@@ -40,31 +44,32 @@ It has four steps, and opens on the last one when nothing is missing.
    - **Reupload** on Printables, Creality Cloud and NexPrint: someone else's model posted as it is, crediting its page.
 
    Printables also asks for a **summary** (up to 120 characters, started from your description) and whether the model
-   was **made with AI**. VoxelShare needs a **description**, and keeps only the **tags** it has already: the others are
-   left out.
+   was **made with AI**. VoxelShare and Snapmaker Space need a **description**. VoxelShare keeps only the **tags** it has
+   already: the others are left out. Snapmaker Space takes up to 20 tags, leaving out one shorter than two characters.
 
 2. **Pictures:** click the ones to send, in order. The first is the cover; the star makes another one the cover.
-3. **Print profiles** (MakerWorld, Creality Cloud, NexPrint, QIDI Maker, VoxelShare): tick the 3MFs to publish and give
-   each a title.
+3. **Print profiles** (MakerWorld, Creality Cloud, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space): tick the 3MFs to
+   publish and give each a title.
    Each is checked as the site would check it:
    - **Fixed in the copy:** Thingport changes the copy it uploads, such as naming the nozzle, merging objects that print
      into each other, or moving the wipe tower. The file in your library stays as it is.
    - **Fix in Bambu Studio** (MakerWorld), **Fix in Creality Print** (Creality Cloud), **Fix in ElegooSlicer**
-     (NexPrint), **Fix in QIDI Studio** (QIDI Maker) or **Fix in Flash Studio** (VoxelShare): something only the site's
-     slicer can change. The site will likely turn it down until it's fixed.
-   - A 3MF for another brand's printer asks which of the site's printers to publish it for: Bambu Lab's on MakerWorld,
-     Creality's on Creality Cloud, Elegoo's on NexPrint, QIDI's on QIDI Maker, Flashforge's on VoxelShare.
+     (NexPrint), **Fix in QIDI Studio** (QIDI Maker), **Fix in Flash Studio** (VoxelShare) or **Fix in Snapmaker Orca**
+     (Snapmaker Space): something only the site's slicer can change. The site will likely turn it down until it's fixed.
+   - A 3MF for another printer than the site's asks which of the site's printers to publish it for: Bambu Lab's on
+     MakerWorld, Creality's on Creality Cloud, Elegoo's on NexPrint, QIDI's on QIDI Maker, Flashforge's on VoxelShare,
+     the Snapmaker U1 on Snapmaker Space.
 
    **Files** (Printables): tick the files to send, shown in their folders. One model file or print is needed.
 
 4. **Send:** choose how it goes:
-   - **Draft** (MakerWorld, Printables, NexPrint, QIDI Maker, VoxelShare): left on the site for you to finish there,
-     with the first print profile where it takes print profiles.
-   - **Private** (MakerWorld, Creality Cloud, NexPrint, QIDI Maker, VoxelShare): published for you only. MakerWorld
-     checks it in a few minutes; NexPrint, QIDI Maker and VoxelShare review it first as they do a public model; make it
-     public there.
-   - **Public:** for everyone. MakerWorld, Creality Cloud, NexPrint, QIDI Maker and VoxelShare review it first, which
-     takes longer and wants real photos of each print; Printables may hold it for approval.
+   - **Draft** (MakerWorld, Printables, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space): left on the site for you to
+     finish there, with the first print profile where it takes print profiles.
+   - **Private** (MakerWorld, Creality Cloud, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space): published for you
+     only. MakerWorld checks it in a few minutes; NexPrint, QIDI Maker, VoxelShare and Snapmaker Space review it first
+     as they do a public model; make it public there.
+   - **Public:** for everyone. MakerWorld, Creality Cloud, NexPrint, QIDI Maker, VoxelShare and Snapmaker Space review
+     it first, which takes longer and wants real photos of each print; Printables may hold it for approval.
 
 ## Several sites at once
 
@@ -79,7 +84,8 @@ others still need, and starts a run on each ready one; each then goes on as a si
 You can close the wizard: publishing goes on, and you get a notification when it's done or if the site turns it down,
 with its reason. Thingport waits for each review, also across a restart. On MakerWorld and QIDI Maker, a model with
 several print profiles goes in turns: the others are added once the site has let the model out, and each is reviewed on
-its own. VoxelShare takes them all as the model goes for review, and reviews each on its own too.
+its own. VoxelShare takes them all as the model goes for review, and reviews each on its own too; Snapmaker Space gets
+them all with the model, and reviews them with it.
 
 Once it's published, its page shows among the model's [links to its other pages](importing.md#links-to-the-models-other-pages).
 **Stop** halts the run; what was already sent stays on the site, to finish or delete there.

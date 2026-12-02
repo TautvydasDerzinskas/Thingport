@@ -11,6 +11,9 @@ export type ThreeMfRules = {
   slicer: string;
   /** The printer catalogue's brand whose printers its print profiles are for. */
   brand: string;
+  /** Of the brand's printers, the only ones it takes print profiles for, by catalogue id (Snapmaker Space takes the
+   *  U1's alone); every one of them where absent. A file for another waits for one of these to be picked. */
+  printers?: readonly string[];
   /** For a slicer that asks for a printer when it opens another app's project (Creality Print), the Application its
    *  own projects carry: the copy is then made for the printer picked, under this tag, as the site reads only its
    *  slicer's own projects well. Opening a file in that slicer is left as it is. */
@@ -29,7 +32,8 @@ export type ThreeMfProblem =
   | "other-slicer"
   /** The slicer's own layout written by another app (OrcaSlicer), whose settings the slicer doesn't load. */
   | "other-app"
-  /** Made for a printer not of the brand, or one the catalogue doesn't know. */
+  /** Made for a printer the site takes no profiles for (not of the brand, or not one it names), or one the catalogue
+   *  doesn't know. */
   | "other-printer"
   /** On the user's own printer preset, not the slicer's for that printer. */
   | "custom-printer"

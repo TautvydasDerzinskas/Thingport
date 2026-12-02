@@ -12,6 +12,7 @@ import {
   sharedLicenses,
   sharedSources,
   siteInput,
+  sitePrinters,
   stepsFor,
 } from "./publishSteps";
 
@@ -62,6 +63,7 @@ const form = (changes: Partial<PublishForm> = {}): PublishForm => ({
   options: { categories: [], licenses: ["CC-BY-4.0", "CC-BY-SA-4.0"] },
   profiles: [],
   printer_brand: "bambulab",
+  printer_ids: null,
   printer_slicer: "bambustudio",
   files: [
     { id: "p1", kind: "plate", filename: "coin.stl", folder: null, role: "MODEL" },
@@ -202,6 +204,18 @@ describe("the publish wizard's steps", () => {
     expect(missingByStep(form(), two("private"), makerworld, { p1: ready, p2: sliced }).profiles).toEqual([
       "cantPublish",
     ]);
+  });
+
+  it("offers a site's brand's printers, only those it names where it names some", () => {
+    const catalogue = [
+      { id: "snapmaker-u1", brand: "snapmaker" },
+      { id: "snapmaker-j1", brand: "snapmaker" },
+      { id: "bambulab-p1s", brand: "bambulab" },
+    ];
+    const ids = (changes: Partial<PublishForm>) => sitePrinters(catalogue, form(changes)).map((p) => p.id);
+    expect(ids({ printer_brand: "snapmaker" })).toEqual(["snapmaker-u1", "snapmaker-j1"]);
+    expect(ids({ printer_brand: "snapmaker", printer_ids: ["snapmaker-u1"] })).toEqual(["snapmaker-u1"]);
+    expect(ids({ printer_brand: null })).toEqual([]);
   });
 
   it("names a run's step, a further profile's with its numbers", () => {

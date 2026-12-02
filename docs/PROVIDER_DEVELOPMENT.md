@@ -362,21 +362,23 @@ a LICENSE.txt can go beside its files (`services/licenseService.ts`, `licenseFil
 
 A site that takes 3MFs as print profiles (MakerWorld) says what it needs of one in `publishThreeMf` on its `PROVIDERS`
 entry (`ThreeMfRules`, `services/threeMfCheck/types.ts`): the slicer it opens uploads in, the brand its profiles are
-for, and the checks that find what it would turn down; `project` and `sliced` run whether it lists them or not. The
-slicer has to read Bambu Studio's layout (`reads: "bambu"`), the only one the check reads and writes; a PrusaSlicer
-project is still checked, converted to that layout. `checkThreeMf` runs the checks on a file, and `fixThreeMf` writes
-the copy to upload in its place to a path no file has yet. Use that path only where `written` is true: a file that needs
-nothing, or something only the slicer can fix, gets no copy. The file itself never changes. Each issue's `fix` is what a
-copy would change, or none where only the slicer can make it: it doesn't mean a copy was written (one still waiting for
-a printer, `needsPrinter`, gets none). One about a plate names it (`plate`, else null for the whole file), and one about
-objects names them (`objects`).
+for (and `printers`, where it takes only some of the brand's: Snapmaker Space the U1), and the checks that find what it
+would turn down; `project` and `sliced` run whether it lists them or not. The slicer has to read Bambu Studio's layout
+(`reads: "bambu"`), the only one the check reads and writes; a PrusaSlicer project is still checked, converted to that
+layout. `checkThreeMf` runs the checks on a file, and `fixThreeMf` writes the copy to upload in its place to a path no
+file has yet. Use that path only where `written` is true: a file that needs nothing, or something only the slicer can
+fix, gets no copy. The file itself never changes. Each issue's `fix` is what a copy would change, or none where only the
+slicer can make it: it doesn't mean a copy was written (one still waiting for a printer, `needsPrinter`, gets none). One
+about a plate names it (`plate`, else null for the whole file), and one about objects names them (`objects`).
 
-- `project`: a project of the site's slicer for one of the brand's printers. The 3MF adapter makes it one where it isn't:
-  a PrusaSlicer project converted, an OrcaSlicer one retagged, another printer's moved onto Bambu's preset. A file for
-  none of the brand's printers waits for one to be picked (`needsPrinter`).
+- `project`: a project of the site's slicer for one of the printers it takes (the brand's, or those `printers` names).
+  The 3MF adapter makes it one where it isn't: a PrusaSlicer project converted, an OrcaSlicer one retagged, another
+  printer's moved onto Bambu's preset. A file for none of them, such as a Snapmaker J1 project on Snapmaker Space,
+  waits for one of them to be picked (`needsPrinter`).
 - `nozzle`: names its nozzle (`printer_variant`, `nozzle_diameter`). Bambu Studio's command line crashes without it.
 - `overlapping-objects`: objects whose solids print into each other, made one object with a part each. Bambu Studio
-  prints each object from the bed up, so an inlay sitting in its pocket as an object of its own counts.
+  and the Orca slicers print each object from the bed up, so an inlay sitting in its pocket as an object of its own
+  counts.
 - `wipe-tower`: the tower of a plate the slicer prints one on (more than one filament, supports' included, or smooth
   timelapse) on the bed and off its objects, sized as the project's settings size it.
   One Thingport places is sized larger where that fits, as MakerWorld's check builds a bigger tower, else as the
@@ -388,7 +390,10 @@ slicer; a site whose servers read only that slicer's own projects names its Appl
 `Creality_Print V7.3.0.6149 Release`), and the copy is then made for the printer picked, under that tag.
 
 Anything else the slicer refuses (a layer too thin to print) still reaches the site. Prove a new check with the site's
-own slicer on real files, not only `backend/tests/threeMfCheck.test.ts`.
+own slicer on real files, not only `backend/tests/threeMfCheck.test.ts`. MakerWorld and Snapmaker Space run all three
+of `overlapping-objects`, `wipe-tower` and `off-bed`, each proven with its slicer's command line (Bambu Studio's,
+Snapmaker Orca's): both turned down a coin whose inlays were objects of their own. Snapmaker Space's publisher sends
+nothing of a profile with an issue only the slicer can fix, as no U1 copy is made of it then.
 
 ### Publishing
 

@@ -31,6 +31,7 @@ const form: PublishForm = {
   options: { categories: [], licenses: ["CC-BY-4.0"] },
   profiles: [],
   printer_brand: null,
+  printer_ids: null,
   printer_slicer: null,
   files: [],
   pictures: [],

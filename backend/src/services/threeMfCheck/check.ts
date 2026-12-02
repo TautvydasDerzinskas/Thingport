@@ -61,16 +61,20 @@ const nozzleOf = (value: unknown) => {
   return Number.isFinite(n) && n > 0 ? String(n) : null;
 };
 
-/** The printer the project names, where it's one of the brand's: by its printer preset (`system`, the slicer's own),
+/** Whether the site takes print profiles for a printer: one of its brand's, and of those it names where it names some. */
+const takes = (rules: ThreeMfRules, printer: { id: string; brand: string }) =>
+  printer.brand === rules.brand && (!rules.printers || rules.printers.includes(printer.id));
+
+/** The printer the project names, where it's one the site takes: by its printer preset (`system`, the slicer's own),
  *  else by its printer model, on the user's own preset. */
-function filePrinter(settings: Settings, brand: string): { printer: ThreeMfPrinter; system: boolean } | null {
+function filePrinter(settings: Settings, rules: ThreeMfRules): { printer: ThreeMfPrinter; system: boolean } | null {
   // The nozzle its settings name, the variant where they name no diameter, and the common one where neither does.
   const nozzle = nozzleOf(settings.nozzle_diameter) ?? nozzleOf(settings.printer_variant);
   const preset = printerForName(String(firstValue(settings.printer_settings_id) ?? ""));
-  if (preset?.printer.brand === brand)
+  if (preset && takes(rules, preset.printer))
     return { printer: { id: preset.printer.id, nozzle: preset.nozzle ?? nozzle ?? "0.4" }, system: true };
   const model = printerForName(String(firstValue(settings.printer_model) ?? ""));
-  if (model?.printer.brand === brand)
+  if (model && takes(rules, model.printer))
     return { printer: { id: model.printer.id, nozzle: nozzle ?? "0.4" }, system: false };
   return null;
 }
@@ -207,12 +211,13 @@ export async function runThreeMfCheck(
     return done(null);
   }
 
-  // The printer: the one asked for, else the file's where it's one of the brand's.
+  // The printer: the one asked for, else the file's where it's one the site takes.
   const own =
     format.kind === "bambu"
-      ? filePrinter(projectSettings(await textOf(source, "Metadata/project_settings.config")), rules.brand)
+      ? filePrinter(projectSettings(await textOf(source, "Metadata/project_settings.config")), rules)
       : null;
-  const asked = options.printer && printerSummary(options.printer.id)?.brand === rules.brand ? options.printer : null;
+  const summary = options.printer ? printerSummary(options.printer.id) : null;
+  const asked = summary && takes(rules, summary) ? options.printer : null;
   const chosen = asked ?? own?.printer ?? null;
   const target = chosen ? printerTarget(rules.slicer, chosen.id, chosen.nozzle) : null;
   if (!chosen || !target) {
