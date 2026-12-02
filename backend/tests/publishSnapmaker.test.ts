@@ -86,6 +86,13 @@ let blocked: { vendor: string; nameKeywords: string[]; vendorKeywords: string[] 
 /** Whether a Stop comes as a file's upload address is asked for, or as the model is made. */
 let stopOnUploadAddress = false;
 let stopOnCreate = false;
+/** Whether the lists of the user's models and print profiles are out of reach (an HTTP 503), or answer without a list. */
+let listsDown = false;
+let listsUnreadable = false;
+/** Whether the next save makes the model but answers without its id. */
+let saveWithoutId = false;
+/** Its list of brands' last failed answer, to see it was let go. */
+let blocklistFailure: Response | null = null;
 
 const stored = new Map<string, Buffer>();
 let storageCount = 0;
@@ -123,7 +130,9 @@ function mockSite() {
       return new Response(null, { status: 200 });
     }
     if (url.href === `${CDN}/config/blacklist.json`) {
-      return blocked ? json({ version: 2, entries: blocked }) : new Response("gone", { status: 404 });
+      if (blocked) return json({ version: 2, entries: blocked });
+      blocklistFailure = new Response("gone", { status: 404 });
+      return blocklistFailure;
     }
     if (url.hostname !== "api-models.snapmaker.com") return new Response("not here", { status: 404 });
     const path = url.pathname.replace(/^\/api/, "");
@@ -204,6 +213,10 @@ function mockSite() {
           lose = null;
           throw new Error("socket hang up");
         }
+        if (saveWithoutId) {
+          saveWithoutId = false;
+          return ok({ status });
+        }
         return ok({ id: MODEL_ID, status, insertedProfiles: noProfileIds ? [] : inserted });
       }
       case "/model/edit-detail": {
@@ -226,6 +239,8 @@ function mockSite() {
       }
       case "/model/my":
       case "/model/my/print-profiles": {
+        if (listsDown) return json({ code: 500, msg: "busy", data: null }, 503);
+        if (listsUnreadable) return ok({ total: 0 });
         const list: (Model | Profile)[] = path === "/model/my" ? models : profiles;
         const size = Number(body.pageSize);
         const from = (Number(body.page) - 1) * size;
@@ -405,6 +420,10 @@ describe("publishing a model to Snapmaker Space", () => {
     blocked = [{ vendor: "Bambu Lab", nameKeywords: ["@BBL", "Bambu"], vendorKeywords: ["Bambu"] }];
     stopOnUploadAddress = false;
     stopOnCreate = false;
+    listsDown = false;
+    listsUnreadable = false;
+    saveWithoutId = false;
+    blocklistFailure = null;
     checker.around = null;
     mockSite();
     await prisma.publishJob.updateMany({
@@ -559,6 +578,15 @@ describe("publishing a model to Snapmaker Space", () => {
     ]);
   });
 
+  it("says its review turned the model down though it can't read why", async () => {
+    const own = await model();
+    reviews = [20, 40];
+    listsDown = true;
+    const res = await start(own.id, await answers(own.id, { visibility: "public" }));
+    const job = await settle(res.body.id);
+    expect([job.status, job.error?.code, job.error?.message ?? null]).toEqual(["failed", "rejected", null]);
+  });
+
   it("says when its review turns a print profile down", async () => {
     const own = await model();
     reviews = [30];
@@ -638,6 +666,54 @@ describe("publishing a model to Snapmaker Space", () => {
     expect(sentTo("/model/my/print-profiles").length).toBeGreaterThan(0);
   });
 
+  it("takes the model a lost draft's request made without looking for its print profiles, which a draft needs none of", async () => {
+    const own = await model();
+    lose = "create";
+    const res = await start(own.id, await answers(own.id, { visibility: "draft" }));
+    const job = await settle(res.body.id);
+    expect([job.status, job.url]).toEqual(["done", EDIT]);
+    expect(saves()).toHaveLength(1);
+    expect(sentTo("/model/my/print-profiles")).toEqual([]);
+  });
+
+  it("takes the model it finds by its cover at once, however long the user's list of models", async () => {
+    const own = await model();
+    models = Array.from({ length: 600 }, (_, i) => ({
+      id: String(1000 + i),
+      cover_url: `${CDN}/snapmaker/model/${i}.png`,
+      status: 30,
+      review_note: null,
+    }));
+    lose = "create";
+    reviews = [30];
+    const res = await start(own.id, await answers(own.id, { visibility: "public" }));
+    const job = await settle(res.body.id);
+    expect([job.status, job.url]).toEqual(["done", PAGE]);
+    expect(saves()).toHaveLength(1);
+    expect(sentTo("/model/my")).toHaveLength(1);
+  });
+
+  it("looks for the model a save answered without its id made, rather than failing or making another", async () => {
+    const own = await model();
+    saveWithoutId = true;
+    reviews = [30];
+    const res = await start(own.id, await answers(own.id, { visibility: "public" }));
+    const job = await settle(res.body.id);
+    expect([job.status, job.url]).toEqual(["done", PAGE]);
+    expect(saves()).toHaveLength(1);
+  });
+
+  it("never makes the model again when a page of the user's models can't be read", async () => {
+    const own = await model();
+    lose = "create";
+    listsUnreadable = true;
+    const res = await start(own.id, await answers(own.id, { visibility: "public" }));
+    const job = await settle(res.body.id);
+    expect([job.status, job.error?.code]).toEqual(["failed", "site-refused"]);
+    expect(job.error.message).toMatch(/look through all your models/);
+    expect(saves()).toHaveLength(1);
+  });
+
   it("finds its profiles where the answer that made the model didn't name them", async () => {
     const own = await model();
     noProfileIds = true;
@@ -690,10 +766,15 @@ describe("publishing a model to Snapmaker Space", () => {
     const res = await start(own.id, await answers(own.id, { visibility: "draft" }));
     const job = await settle(res.body.id);
     expect(job.status).toBe("done");
-    // The picture went once; the 3MF its storage failed went again.
-    expect(
-      sentTo("/model/upload").filter((c) => (c.body.fileNames as string[])[0].startsWith("picture-")),
-    ).toHaveLength(1);
+    // The picture went once; the 3MF its storage failed went again, and with it only its plate's small picture, which
+    // goes before it.
+    const asked = (prefix: string) =>
+      sentTo("/model/upload").filter((c) => (c.body.fileNames as string[])[0].startsWith(prefix));
+    expect(asked("picture-")).toHaveLength(1);
+    expect([
+      asked("plate_").length,
+      sentTo("/model/upload", "POST").filter((c) => c.body.useType === "snapmaker/model-file").length,
+    ]).toEqual([2, 2]);
     expect(threeMfs()).toHaveLength(1);
     expect(saves()).toHaveLength(1);
   });
@@ -773,6 +854,8 @@ describe("publishing a model to Snapmaker Space", () => {
     ]);
     const res = await start(own.id, await answers(own.id, { visibility: "draft" }));
     expect((await settle(res.body.id)).status).toBe("done");
+    // Its failed answer let go unread.
+    expect(blocklistFailure?.bodyUsed).toBe(true);
   });
 
   it("sends no file to storage, and names no picture by a host, that isn't its own", async () => {

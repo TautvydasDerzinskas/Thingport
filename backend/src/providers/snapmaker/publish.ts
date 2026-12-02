@@ -191,6 +191,8 @@ type Blocked = { vendor: string; nameKeywords: string[]; vendorKeywords: string[
 async function blocklist(): Promise<Blocked[]> {
   try {
     const res = await fetchPublic(BLOCKLIST, { redirect: "error", signal: AbortSignal.timeout(BLOCKLIST_TIMEOUT_MS) });
+    // A failed answer's body let go unread, as one left holds on to its connection.
+    if (!res.ok) await res.body?.cancel().catch(() => undefined);
     const body: unknown = res.ok ? await res.json() : null;
     const entries = isRecord(body) && Array.isArray(body.entries) ? body.entries.filter(isRecord) : [];
     return entries.map((entry) => ({
@@ -285,7 +287,7 @@ async function profileOf(
   }
   const base = plate.filename.replace(/\.3mf$/i, "").replace(/[\\/:*?"<>|]/g, "_");
   const fileName = `${base.slice(0, FILE_NAME_MAX - 4)}.3mf`;
-  const file = await upload(call, bytes, fileName, MODEL_FILE, "application/octet-stream", checkpoint);
+  // Its plates' pictures first, its 3MF last: one cut short is tried again whole, and so sends again only what's small.
   const plates: Profile["plates"] = [];
   for (const each of platesOf((await entryNamed(zip, "Metadata/model_settings.config")?.async("string")) ?? "")) {
     const entry = each.picture ? entryNamed(zip, each.picture) : null;
@@ -294,6 +296,7 @@ async function profileOf(
       : null;
     plates.push({ id: each.id, name: each.name, picture });
   }
+  const file = await upload(call, bytes, fileName, MODEL_FILE, "application/octet-stream", checkpoint);
   return {
     key: file.key,
     url: file.url,
@@ -357,24 +360,28 @@ const PAGES_MAX = 20;
 const UNSURE = Symbol("unsure");
 
 /** The user's own models (`my`) or print profiles (`my/print-profiles`) that `match`, as its creator page lists them,
- *  newest first, a page at a time until the list ends: UNSURE past its pages. A run stopped meanwhile asks for no
- *  more. */
+ *  newest first, a page at a time until the list ends or what's found is all that's wanted (`done`): UNSURE past its
+ *  pages, or for a page it can't read. A run stopped meanwhile asks for no more. */
 async function ownListed(
   call: Call,
   kind: "my" | "my/print-profiles",
   matches: (item: Record<string, unknown>) => boolean,
+  done: (found: Record<string, unknown>[]) => boolean,
   checkpoint: () => Promise<void>,
 ): Promise<Record<string, unknown>[] | typeof UNSURE> {
   const found: Record<string, unknown>[] = [];
   for (let page = 1; page <= PAGES_MAX; page++) {
     await checkpoint();
     const answer = await call("GET", `/model/${kind}?page=${page}&pageSize=${PAGE_SIZE}`);
-    const items = (isRecord(answer.data) && Array.isArray(answer.data.list) ? answer.data.list : []).filter(isRecord);
+    if (!isRecord(answer.data) || !Array.isArray(answer.data.list)) return UNSURE;
+    const items = answer.data.list.filter(isRecord);
     found.push(...items.filter(matches));
-    if (items.length < PAGE_SIZE) return found;
+    if (done(found) || items.length < PAGE_SIZE) return found;
   }
   return UNSURE;
 }
+
+const any = (found: Record<string, unknown>[]) => found.length > 0;
 
 /** What a search found. One that couldn't tell ends the run, rather than have it make again what may be there. */
 function seen(result: Record<string, unknown>[] | typeof UNSURE, what: string): Record<string, unknown>[] {
@@ -475,17 +482,16 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
 
     // A try that asked for the model but had no answer: the model with this run's cover (a file its storage named for
     // this run's upload alone) is the one it made, taken rather than made again.
+    // Its profiles' ids are looked up after, as for an answer that didn't give them; a draft needs none.
     if (state.creating) {
       const cover = state.pictures[input.pictures[0]];
-      const [made] = seen(await ownListed(call, "my", (item) => text(item.cover_url) === cover, stillGoing), "models");
+      const [made] = seen(
+        await ownListed(call, "my", (item) => text(item.cover_url) === cover, any, stillGoing),
+        "models",
+      );
       const id = siteId(made?.id);
       if (id) {
-        const listed = seen(
-          await ownListed(call, "my/print-profiles", (item) => siteId(item.model_id) === id, stillGoing),
-          "print profiles",
-        );
         state.modelId = id;
-        state.profileIds = profileIdsOf(state.profiles, listed);
         await run.save({ state });
       }
     }
@@ -547,7 +553,8 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     });
     const data = isRecord(made.data) ? made.data : {};
     const id = siteId(data.id);
-    if (!id) throw new PublishFailure("site-refused", "Snapmaker Space made no model");
+    // An answer without the model's id is as good as lost: tried again, the model is looked for before it's made again.
+    if (!id) throw new PublishFailure("site-refused", "Snapmaker Space made no model", true);
     state.modelId = id;
     state.profileIds = profileIdsOf(
       state.profiles!,
@@ -562,8 +569,12 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   const modelId = state.modelId;
   // Each profile's id, where the answer that made the model didn't give it: those the site lists for the model.
   if (sending.some((p) => !state.profileIds?.[p.plateId])) {
+    const allOf = (found: Record<string, unknown>[]) => {
+      const ids = profileIdsOf(state.profiles!, found);
+      return sending.every((p) => ids[p.plateId]);
+    };
     const listed = seen(
-      await ownListed(call, "my/print-profiles", (item) => siteId(item.model_id) === modelId, stillGoing),
+      await ownListed(call, "my/print-profiles", (item) => siteId(item.model_id) === modelId, allOf, stillGoing),
       "print profiles",
     );
     state.profileIds = { ...profileIdsOf(state.profiles!, listed), ...state.profileIds };
@@ -586,13 +597,19 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       },
     };
   };
-  /** Why its review turned the model down, or a profile (`profileId`), as its creator page says. */
+  /** Why its review turned the model down, or a profile (`profileId`), as its creator page says: none where it can't
+   *  be read, as the review's end is known either way. A Stop still ends the run. */
   const reason = async (profileId?: string) => {
-    const found = profileId
-      ? await ownListed(call, "my/print-profiles", (item) => siteId(item.id) === profileId, stillGoing)
-      : await ownListed(call, "my", (item) => siteId(item.id) === modelId, stillGoing);
-    const item = found === UNSURE ? null : found[0];
-    return text(item?.review_note).trim() || text(item?.offline_note).trim() || null;
+    try {
+      const found = profileId
+        ? await ownListed(call, "my/print-profiles", (item) => siteId(item.id) === profileId, any, stillGoing)
+        : await ownListed(call, "my", (item) => siteId(item.id) === modelId, any, stillGoing);
+      const item = found === UNSURE ? null : found[0];
+      return text(item?.review_note).trim() || text(item?.offline_note).trim() || null;
+    } catch (err) {
+      if (err instanceof PublishFailure) return null;
+      throw err;
+    }
   };
 
   // Private or public, it's reviewed first; its page is there once it's out, and each profile once its own is.

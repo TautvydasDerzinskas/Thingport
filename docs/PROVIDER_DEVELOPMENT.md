@@ -371,9 +371,10 @@ fix, gets no copy. The file itself never changes. Each issue's `fix` is what a c
 slicer can make it: it doesn't mean a copy was written (one still waiting for a printer, `needsPrinter`, gets none). One
 about a plate names it (`plate`, else null for the whole file), and one about objects names them (`objects`).
 
-- `project`: a project of the site's slicer for one of the brand's printers. The 3MF adapter makes it one where it isn't:
-  a PrusaSlicer project converted, an OrcaSlicer one retagged, another printer's moved onto Bambu's preset. A file for
-  none of the brand's printers waits for one to be picked (`needsPrinter`).
+- `project`: a project of the site's slicer for one of the printers it takes (the brand's, or those `printers` names).
+  The 3MF adapter makes it one where it isn't: a PrusaSlicer project converted, an OrcaSlicer one retagged, another
+  printer's moved onto Bambu's preset. A file for none of them, such as a Snapmaker J1 project on Snapmaker Space,
+  waits for one of them to be picked (`needsPrinter`).
 - `nozzle`: names its nozzle (`printer_variant`, `nozzle_diameter`). Bambu Studio's command line crashes without it.
 - `overlapping-objects`: objects whose solids print into each other, made one object with a part each. Bambu Studio
   prints each object from the bed up, so an inlay sitting in its pocket as an object of its own counts.
