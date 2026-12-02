@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../../src/app";
 import { STORAGE } from "../../src/config";
@@ -8,11 +8,18 @@ import { prisma } from "../../src/db";
 import { reconcileAtBoot } from "../../src/modelFiles/journal";
 import { removeModel } from "../../src/modelFiles/removeModel";
 import { createPrint, type NewModelFile, type NewPlateInput } from "../../src/services/printCreation";
+import { copyPrintToLibrary } from "../../src/services/modelCopyService";
 import { checkLibraryInvariants, faults, pauseAt, useStorageKit } from "../harness";
 import { disputeTransactions } from "../helpers/transactions";
 
 // A new model is stored whole or not at all (Journal 1): one operation places its files and one commit writes its row,
 // plates and files, so no model is listed before its files are in and a crash or an error leaves none half made.
+
+// Every model readable to a copier, as one in a public collection is: copies here are about files, not sharing.
+vi.mock("../../src/services/socialService", async (original) => ({
+  ...(await original<typeof import("../../src/services/socialService")>()),
+  readablePrintWhere: async () => ({}),
+}));
 
 const app = createApp();
 const kit = useStorageKit(app);
@@ -182,6 +189,34 @@ describe("a new model", () => {
     const [plate] = await prisma.plate.findMany({ where: { printId: print.id } });
     expect(plate.storagePath.split(/[\\/]/)).toContain(print.name);
     expect(fs.existsSync(at(plate.storagePath))).toBe(true);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("copies a model whole, its files keeping their roles, or leaves no copy when its commit rolls back", async () => {
+    const owner = await kit.user();
+    const copier = await kit.user();
+    const model = await kit.model(owner, { supporting: ["notes.txt"], prepared: "ready.gcode" });
+    const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    try {
+      await expect(copyPrintToLibrary(copier.id, model.print.id)).rejects.toThrow("rolled back");
+    } finally {
+      failed.mockRestore();
+    }
+    expect(await prisma.print.count({ where: { userId: copier.id } })).toBe(0);
+
+    // Its files go in with its plates: none is listed while the last of them is placed.
+    const placing = pauseAt("rename:journal.place", 3);
+    const copying = kit.start(() => copyPrintToLibrary(copier.id, model.print.id));
+    await placing.reachedBy(copying);
+    expect(await prisma.print.count({ where: { userId: copier.id } })).toBe(0);
+    placing.release();
+    const { print } = await copying;
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id }, orderBy: { filename: "asc" } });
+    expect(kept.filter((file) => file.role !== "LICENSE").map((file) => [file.filename, file.role])).toEqual([
+      ["notes.txt", "SUPPORTING"],
+      ["ready.gcode", "PREPARED"],
+    ]);
+    expect(print.preparedFileId).toBe(kept.find((file) => file.role === "PREPARED")!.id);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 

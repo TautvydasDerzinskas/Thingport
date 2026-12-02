@@ -121,8 +121,8 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   No row is ever at the `"pending"` placeholder, and none is written for a file that isn't in place (one removed
   outside Thingport later keeps its row, see the moves below). A new model is one operation (`createPrint`): its
   files are placed by `placeAll`, which journals every placement in one write before the first rename, and its row,
-  plates and files are written in the commit, so no model is listed before its files are in. Copies and Migrate's
-  library importer still add files after the create until PR 20.1.
+  plates and files are written in the commit, so no model is listed before its files are in. A copy, a partner's copy and Migrate's library importer save their supporting files and prepared print in that
+  create too.
 - **Journal 2 and 3: written before, decided by one row.** Each operation (an addition, a move of the model's files, a
   removal) has one `ModelOperation` row. Each entry is written before the storage change it describes: a placement's
   candidates, each move as it's planned (before its rename, after the moves planned before it), every removal. The
@@ -175,7 +175,7 @@ picture it picks inside its turn. It holds for plates and supporting files added
 check of a shared copy are made after it. Those added inside
 another writer's turn (an upload into a model, an import's profile plates, a repair) are staged in it. A new model's
 files are staged, shared and read before its turn too. Known exceptions elsewhere: a copy's source turn sets its files
-aside by clone, or by copy where the disk can't clone (PR 20.1); a repair's turn places the downloaded files. `assertNoLane` already stops downloads (`import/download.ts`),
+aside by clone, or by copy where the disk can't clone; a repair's turn places the downloaded files. `assertNoLane` already stops downloads (`import/download.ts`),
 requests to partners (`federationFetch`) and worker starts (previews, adapting, 3MF checks, Studio) in a turn: it throws
 under tests and logs elsewhere, and a turn held over 10 s is logged.
 
