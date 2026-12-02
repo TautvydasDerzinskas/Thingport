@@ -383,6 +383,11 @@ objects names them (`objects`).
   project sizes it, and kept as far from what's printed as it can be, up to 10 mm.
 - `off-bed` and `sliced`: left to the slicer.
 
+Every site that takes print profiles lists `overlapping-objects`, as every slicer behind them prints each object from the
+bed up (`backend/tests/publish.test.ts` pins it). A publisher that converts files sends nothing of a profile with an
+issue only the slicer can fix, and the run names it: no copy is made then, not even the one for the site's printer, so
+the file would go as another printer's.
+
 A slicer that asks for a printer when it opens another app's project (Creality Print) keeps doing so for Open in
 slicer; a site whose servers read only that slicer's own projects names its Application in `ownTag` (Creality Cloud's
 `Creality_Print V7.3.0.6149 Release`), and the copy is then made for the printer picked, under that tag.

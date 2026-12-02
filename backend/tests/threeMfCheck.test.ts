@@ -6,6 +6,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { paintStates } from "../src/adapter/paint";
 import { readBambuPackage } from "../src/adapter/readers/bambuProject";
 import { makerworldThreeMfRules as RULES } from "../src/providers/makerworld/threeMfRules";
+import { crealitycloudThreeMfRules } from "../src/providers/crealitycloud/threeMfRules";
+import { nexprintThreeMfRules } from "../src/providers/nexprint/threeMfRules";
+import { qidimakerThreeMfRules } from "../src/providers/qidimaker/threeMfRules";
+import { voxelshareThreeMfRules } from "../src/providers/voxelshare/threeMfRules";
 import { checkThreeMf, fixThreeMf } from "../src/services/threeMfCheck";
 import { runThreeMfCheck } from "../src/services/threeMfCheck/check";
 import { solidsOverlap } from "../src/services/threeMfCheck/overlap";
@@ -494,6 +498,34 @@ describe("3MF check for publishing", () => {
     expect(instancesOf(plates[1])).toEqual(["2:0"]);
     expect((await fixed(copy!)).issues).toEqual([]);
   });
+
+  it.each([
+    ["Creality Cloud", crealitycloudThreeMfRules, "creality-k1c"],
+    ["NexPrint", nexprintThreeMfRules, "elegoo-centauricarbon"],
+    ["QIDI Maker", qidimakerThreeMfRules, "qidi-q1pro"],
+    ["VoxelShare", voxelshareThreeMfRules, "flashforge-adventurer5m"],
+  ] as const)(
+    "merges a logo printed as an object of its own into the coin for %s, on its printer",
+    async (_, rules, id) => {
+      const printer = { printer: { id, nozzle: "0.4" } };
+      const bytes = await bambuProject({
+        objects: [coin(), logo()],
+        items: [
+          { object: 0, at: [120, 120] },
+          { object: 1, at: [120, 120] },
+        ],
+      });
+      const run = await runThreeMfCheck(bytes, rules, printer);
+      expect(run.result.issues.map((issue) => [issue.check, issue.fix])).toEqual([
+        ["project", "retarget"],
+        ["overlapping-objects", "merge-objects"],
+      ]);
+      const copy = await run.zip!.generateAsync({ type: "uint8array" });
+      const model = await (await JSZip.loadAsync(copy)).file("3D/3dmodel.model")!.async("string");
+      expect(model.match(/<item /g)).toHaveLength(1);
+      expect((await runThreeMfCheck(copy, rules, printer)).result.issues).toEqual([]);
+    },
+  );
 
   it("names Bambu Studio as the app of an OrcaSlicer project", async () => {
     const bytes = await bambuProject({

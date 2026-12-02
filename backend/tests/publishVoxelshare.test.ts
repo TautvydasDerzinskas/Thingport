@@ -12,6 +12,7 @@ import { STORAGE } from "../src/config";
 import { join } from "node:path";
 import { setUserVoxelshareSession } from "../src/providers/voxelshare/session";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
+import { withInlay } from "./helpers/inlay";
 
 /** What the 3MF check does: the real one, unless a test puts something around it. */
 const checker = vi.hoisted(() => ({ around: null as null | (() => Promise<void>) }));
@@ -635,6 +636,22 @@ describe("publishing a model to VoxelShare", () => {
     expect(created()[0].body.sourceInfo).toEqual({ url: original });
     const reupload = await start(own.id, await answers(own.id, { source: "reupload", original_url: original }));
     expect(reupload.status).toBe(400);
+  });
+
+  it("merges a logo printed as an object of its own into the coin, as Flash Studio prints each object from the bed up", async () => {
+    const own = await model([await withInlay(await profile3mf()), await profile3mf()]);
+    await finish((await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id);
+    const sent = puts.find((p) => p.key.endsWith(".3mf"))!;
+    const root = await (await JSZip.loadAsync(sent.bytes)).file("3D/3dmodel.model")!.async("string");
+    expect(root.match(/<item /g)).toHaveLength(1);
+  });
+
+  it("sends nothing of a profile with what only Flash Studio can fix: a logo that merged would stand past the printer", async () => {
+    const own = await model([await withInlay(await profile3mf(), { lift: 400 }), await profile3mf()]);
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id);
+    expect([job.status, job.error?.code]).toEqual(["failed", "site-refused"]);
+    expect(job.error?.message).toMatch(/in Flash Studio first \(overlapping-objects\)$/);
+    expect(puts.filter((p) => p.key.endsWith(".3mf"))).toEqual([]);
   });
 
   it("won't take a model without a description, as the site won't publish one", async () => {

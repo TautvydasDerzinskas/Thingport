@@ -9,6 +9,8 @@ import { createApp } from "../src/app";
 import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { reviewTiming } from "../src/providers/makerworld/publish";
+import { PROVIDER_IDS } from "../src/providers/index.generated";
+import { PROVIDERS } from "../src/providers/registry";
 import { cancelPublishJob, kickPublishRunner, publishTiming, resumePublishJobs } from "../src/services/publish";
 
 // Publishing to MakerWorld against its recorded answers (what its upload pages call on api.bambulab.com). The real
@@ -865,5 +867,15 @@ describe("publishing a model to MakerWorld", () => {
     const cancelled = await request(app).post(`/api/publish-jobs/${id}/cancel`).set(auth());
     expect(cancelled.body.status).toBe("cancelled");
     expect((await start(own.id, await answers(own.id))).status).toBe(202);
+  });
+});
+
+describe("what every site taking print profiles needs of a 3MF", () => {
+  it("merges objects that print into each other, as every site's slicer prints each object from the bed up", () => {
+    const sites = PROVIDER_IDS.filter((id) => PROVIDERS[id].publishThreeMf);
+    expect(sites.length).toBeGreaterThanOrEqual(5);
+    for (const id of sites) {
+      expect([id, PROVIDERS[id].publishThreeMf!.checks]).toEqual([id, expect.arrayContaining(["overlapping-objects"])]);
+    }
   });
 });
