@@ -75,6 +75,8 @@ let uploadWithoutUrl = false;
 /** A path whose next answer is an HTTP failure with a body that reads as done, and that does nothing. */
 let httpFailure: { path: string; status: number } | null = null;
 let listsUnreadable = false;
+/** What the model's list of print profiles answers once a profile's been added to it, where it isn't its list. */
+let profilesAfterAdd: unknown = null;
 /** Whether a Stop comes as a file is uploaded, or as the model is made. */
 let stopOnUpload = false;
 let stopOnCreate = false;
@@ -239,6 +241,9 @@ function mockSite() {
         return ok({ id: made.id, title: made.title, parse_type: 1 });
       }
       case "/mold/print-profiles":
+        if (profilesAfterAdd !== null && calls.some((c) => c.path === "/print-profile/create")) {
+          return ok(profilesAfterAdd);
+        }
         return ok(
           profiles.filter((p) => p.mold_id === Number(body.mold_id)).map((p) => ({ id: p.id, title: p.title })),
         );
@@ -453,6 +458,7 @@ describe("publishing a model to MakerOnline", () => {
     uploadWithoutUrl = false;
     httpFailure = null;
     listsUnreadable = false;
+    profilesAfterAdd = null;
     stopOnUpload = false;
     stopOnCreate = false;
     mockSite();
@@ -782,6 +788,20 @@ describe("publishing a model to MakerOnline", () => {
     expect([job.status, job.url]).toEqual(["done", PAGE]);
     expect(added()).toHaveLength(1);
     expect(profiles.filter((p) => p.mold_id === MODEL_ID)).toHaveLength(2);
+  });
+
+  it.each([
+    ["answers without a list", { total: 0 }],
+    ["has a row it can't read", [null]],
+  ])("never adds a profile again when the model's list of them %s", async (_, answer) => {
+    const own = await model();
+    lose = "profile";
+    profilesAfterAdd = answer;
+    const res = await start(own.id, await answers(own.id, { visibility: "private" }));
+    const job = await settle(res.body.id);
+    expect([job.status, job.error?.code]).toEqual(["failed", "site-refused"]);
+    expect(job.error.message).toMatch(/read the model's print profiles/);
+    expect(added()).toHaveLength(1);
   });
 
   it("adds a profile lost unsent again, though one there before has its title", async () => {

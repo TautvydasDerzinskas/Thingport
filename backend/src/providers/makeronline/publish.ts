@@ -350,6 +350,11 @@ async function ownListed(
 
 const unsure = () =>
   new PublishFailure("site-refused", "Thingport couldn't look through all your models on MakerOnline: see them there");
+const unsureProfiles = () =>
+  new PublishFailure(
+    "site-refused",
+    "Thingport couldn't read the model's print profiles on MakerOnline: see them there",
+  );
 
 /** A picture of its own by the name its API stored it under, whichever copy an address is of: its lists name the
  *  cover by its smaller one (`…_thumbnail.jpg`). */
@@ -582,10 +587,13 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   state.added ??= {};
   for (const [i, profile] of rest.entries()) {
     if (state.added[profile.plateId]) continue;
+    // A list it can't read, or a row of it, may hold the profile looked for or one there before: nothing more is added
+    // on it.
     const listed = async () => {
       await stillGoing();
       const answer = await call("GET", `/mold/print-profiles?mold_id=${modelId}`);
-      return (Array.isArray(answer.data) ? answer.data : []).filter(isRecord);
+      if (!Array.isArray(answer.data) || !answer.data.every(isRecord)) throw unsureProfiles();
+      return answer.data.filter(isRecord);
     };
     // One asked for before, with no answer: a profile of its title that wasn't there then is the one it added, taken
     // rather than added again.
