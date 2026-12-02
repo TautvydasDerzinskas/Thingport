@@ -24,6 +24,7 @@ import TravelExploreIcon from "@mui/icons-material/TravelExplore";
 import { chatsApi, type Chat, type ChatPerson, type PartnerRoom } from "../../api/chats";
 import { UnauthorizedError } from "../../api/client";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
+import { useSocialStatus } from "../../hooks/useSocialStatus";
 import { ListRowSkeletons } from "../ListSkeleton";
 import { useToast } from "../ToastProvider";
 import ChatAvatar, { PersonAvatar } from "./ChatAvatar";
@@ -212,8 +213,16 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
       },
     );
   }, [onUnauthorized]);
+  const federation = useSocialStatus()?.federation === true;
   // Read again now and then, and on coming back to the tab: a partner's first room shows up while Chats stays open.
+  // Not while connected instances are off, when there are none: what was read goes, and one on its way doesn't count.
   React.useEffect(() => {
+    if (!federation) {
+      partnerRoomsRead.current += 1;
+      setPartnerRooms([]);
+      setPartnerRoomsFailed(false);
+      return;
+    }
     loadPartnerRooms();
     const onReturn = () => {
       if (document.visibilityState === "visible") loadPartnerRooms();
@@ -224,7 +233,7 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onReturn);
     };
-  }, [loadPartnerRooms]);
+  }, [federation, loadPartnerRooms]);
 
   // People to write to, for a search: those not already in the user's direct messages.
   React.useEffect(() => {

@@ -234,9 +234,10 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   paused (`partner_unavailable`). A room's update carries the host's `updated` time, and a copy applies only a newer
   one, so a late retry can't put back someone taken out. What can't be handled yet is answered with an error
   (`RetryLater`), which Fedify turns into a 500 and the sender retries: anything while chats are off here, a room's
-  message before the room. A `Delete` for a message not here yet leaves a tombstone (in `FederationKv`, a week), and the
-  message is dropped when it comes. A room's update fits a partner's inbox: no pictures, names cut as far as needed, at
-  most 1000 members (500 in a room with partners' people in it).
+  message before the room, a partner's person asking to join while that partner is paused. A `Delete` for a message not
+  here yet leaves a tombstone (in `FederationKv`, a week), and the message is dropped when it comes. A room's update
+  fits a partner's inbox: no pictures, names cut as far as needed, at most 1000 members (500 in a room with partners'
+  people in it).
 - Disconnecting or blocking a partner keeps chats with its people (each message keeps the sender as it came,
   `remoteSenderCard`) and drops the copies of its rooms; once it's connected again and its people are read, they're
   back in those direct chats.

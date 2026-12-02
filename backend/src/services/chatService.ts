@@ -950,9 +950,10 @@ export async function joinAskedThere(asked: {
     outcome = await prisma.$transaction(
       async (tx): Promise<typeof outcome> => {
         // Still connected, and kept so until this is saved: a block waits for it, then takes its people out of rooms
-        // here (remoteIndex.ts). One blocked meanwhile is sent nothing.
+        // here (remoteIndex.ts). One blocked meanwhile is sent nothing; one paused asks again once it's resumed.
         const [partner] = await tx.$queryRaw<{ status: string }[]>`
           SELECT status FROM "Peer" WHERE id = ${peer.id} FOR SHARE`;
+        if (partner?.status === "PAUSED") throw new wire.RetryLater("That partner is paused here");
         if (partner?.status !== "ACTIVE") return "away";
         if (!chatId) return "gone";
         // Under the room's lock, as an admin changing it takes it: one made private or deleted before is refused.

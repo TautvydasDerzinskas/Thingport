@@ -451,8 +451,14 @@ type Shared = {
 async function sync(peerId: string): Promise<void> {
   const peer = await prisma.peer.findUnique({ where: { id: peerId } });
   if (!peer || peer.status !== "ACTIVE" || !(await isFederationLive())) return;
+  // Kept once made; one that couldn't be made is tried again by the next read, the rooms' after a failed directory.
   let runtime: ReturnType<typeof getRuntime> | undefined;
-  const read = async (url: string) => (await (await (runtime ??= getRuntime())).signedLoader(url)).document;
+  const runtimeNow = () =>
+    (runtime ??= getRuntime().catch((err: unknown) => {
+      runtime = undefined;
+      throw err;
+    }));
+  const read = async (url: string) => (await (await runtimeNow()).signedLoader(url)).document;
   try {
     const own = (url: string | undefined): url is string => Boolean(url) && originOf(url!) === peer.origin;
 

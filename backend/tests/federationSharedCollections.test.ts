@@ -42,6 +42,19 @@ vi.mock("../src/federation/fetch", async (original) => ({
   ...(await original<typeof import("../src/federation/fetch")>()),
   federationFetch: (url: string, init?: RequestInit) => fetch(url.replace(PARTNER, partner.base), init),
 }));
+// Made as asked for, but failing the next `fails` times first: as while the Public URL can't be read for a moment.
+const { runtimeMaking } = vi.hoisted(() => ({ runtimeMaking: { fails: 0 } }));
+vi.mock("../src/federation/runtime", async (original) => {
+  const actual = await original<typeof import("../src/federation/runtime")>();
+  return {
+    ...actual,
+    getRuntime: () => {
+      if (runtimeMaking.fails <= 0) return actual.getRuntime();
+      runtimeMaking.fails -= 1;
+      return Promise.reject(new Error("Not now"));
+    },
+  };
+});
 
 const app = createApp();
 const ORIGIN = "http://192.0.2.80:8000";
@@ -1418,6 +1431,21 @@ describe("a partner's person sharing a collection with people here", () => {
       });
     } finally {
       directory.fails = false;
+      listedRooms.length = 0;
+      await prisma.remoteRoom.deleteMany({ where: { apId: room } });
+      await prisma.peer.update({ where: { id: partnerId }, data: { syncError: null } });
+    }
+  });
+
+  it("reads the rooms the partner lists when what reads them couldn't be made for its directory", async () => {
+    const room = `${PARTNER}/api/ap/rooms/rt-${stamp}`;
+    listedRooms.push({ id: room, type: "Group", name: "Nozzle talk" });
+    runtimeMaking.fails = 1;
+    try {
+      await syncPeer(partnerId);
+      expect(await prisma.remoteRoom.findUnique({ where: { apId: room } })).toMatchObject({ listed: true });
+    } finally {
+      runtimeMaking.fails = 0;
       listedRooms.length = 0;
       await prisma.remoteRoom.deleteMany({ where: { apId: room } });
       await prisma.peer.update({ where: { id: partnerId }, data: { syncError: null } });
