@@ -10,7 +10,9 @@ import { deleteAllPrintsForUser } from "../../src/services/adminService";
 import { discardPrintOrThrow } from "../../src/services/printCreation";
 import { deletePrint } from "../../src/services/printEditService";
 import { deleteUser } from "../../src/services/userAdminService";
-import { withStorageLock } from "../../src/utils/storageLock";
+import { reconcileAtBoot } from "../../src/modelFiles/journal";
+import { BOOT_ID } from "../../src/modelFiles/staging";
+import { relocatePrint } from "../../src/services/printService";
 import { checkLibraryInvariants, faults, pauseAt, useStorageKit, type KitModel, type KitUser } from "../harness";
 
 // The one delete (src/modelFiles/removeModel.ts): every way a model goes leaves nothing of it, a tool's file stays, a
@@ -81,40 +83,11 @@ describe("removing a model", () => {
   it("removes nothing when a look at one of its files fails first", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, WHOLE);
-    faults.at("fileState:delete.look", 2, "EIO");
+    faults.at("fileState:journal.remove", 2, "EIO");
 
     await expect(removeModel(model.print.id)).rejects.toMatchObject({ code: "EIO" });
 
     expect(await prisma.printFile.count({ where: { printId: model.print.id } })).toBe(model.files.length);
-    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
-  });
-
-  it("looks again under the lock at a file added since its first look, removing nothing when that look fails", async () => {
-    const owner = await kit.user();
-    const model = await kit.model(owner);
-    const gate = pauseAt("fileState:delete.look");
-    const removing = kit.start(() => removeModel(model.print.id));
-    await gate.reachedBy(removing);
-    // A file's row comes while the delete is between its first look and the model's lock: its file was placed before
-    // the delete took the storage lock, which an upload holds only while it places the file.
-    const storagePath = path.join(path.dirname(model.plates[0].storagePath), `notes-${kit.nonce()}.txt`);
-    fs.writeFileSync(at(storagePath), "notes");
-    await prisma.printFile.create({
-      data: {
-        printId: model.print.id,
-        role: "SUPPORTING",
-        filename: "notes.txt",
-        mime: "text/plain",
-        storagePath,
-        size: 5,
-      },
-    });
-    faults.at("fileState:delete.look", 1, "EIO", { path: at(storagePath) });
-    gate.release();
-
-    await expect(removing).rejects.toMatchObject({ code: "EIO" });
-    expect(await prisma.print.count({ where: { id: model.print.id } })).toBe(1);
-    expect(await prisma.printFile.count({ where: { printId: model.print.id } })).toBe(model.files.length + 1);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
@@ -139,41 +112,53 @@ describe("removing a model", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
-  it("goes on past a file it can't remove once the rows are gone, leaving only that one", async () => {
+  it("leaves a file it can't remove once the rows are gone for the next start, which removes it", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, WHOLE);
     const stuck = at(model.files[0].storagePath);
-    faults.at("remove:delete.unlink", 1, "EIO", { path: stuck });
+    faults.at("remove:journal.remove", 1, "EIO", { path: stuck });
 
     expect(await removeModel(model.print.id)).toMatchObject({ userId: owner.id });
 
     expect(await prisma.print.count({ where: { id: model.print.id } })).toBe(0);
-    expect(await checkLibraryInvariants(kit.scope())).toEqual([
-      expect.objectContaining({ rule: "unowned", path: stuck }),
-    ]);
-    fs.rmSync(stuck);
+    expect(fs.existsSync(stuck)).toBe(true);
+    await reconcileAtBoot({ bootIds: [BOOT_ID] });
+    expect(fs.existsSync(stuck)).toBe(false);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
-  it("removes its files before a move queued behind it starts", async () => {
+  it("removes its files before a move of the model queued behind it starts, which finds the model gone", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner);
     const file = at(model.plates[0].storagePath);
-    const unlink = pauseAt("remove:delete.unlink", 1, { path: file });
+    const unlink = pauseAt("remove:journal.remove", 1, { path: file });
     const removing = kit.start(() => removeModel(model.print.id));
     await unlink.reachedBy(removing);
-    // Queued now, as a move holding a row read before would be: it runs once the files are gone, not between.
-    const next = withStorageLock(async () => fs.existsSync(file));
+    // Queued now, as a move after a change to the model would be: it waits for the delete's turn.
+    const queued = pauseAt("lock:lane", 1, { path: model.print.id });
+    const next = relocatePrint(model.print);
+    await queued.reachedBy(next);
+    queued.release();
+    // Still waiting while the delete's unlink is parked: a move that skipped the lane would find the model gone at once.
+    let settled = false;
+    next.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(settled).toBe(false);
     unlink.release();
 
     expect(await removing).toMatchObject({ userId: owner.id });
-    expect(await next).toBe(false);
+    expect(await next).toBe(0);
+    expect(fs.existsSync(file)).toBe(false);
     await expectGone(model);
   });
 
   it("goes on with an admin's delete when models went meanwhile", async () => {
     const owner = await kit.user();
     const models = [await kit.model(owner), await kit.model(owner)];
-    const gate = pauseAt("fileState:delete.look");
+    const gate = pauseAt("fileState:journal.remove");
     const all = kit.start(() => deleteAllPrintsForUser(owner.id));
     await gate.reachedBy(all);
     // Queued behind the delete looking at the first: that one is gone by its turn, and the other goes this way before

@@ -6,14 +6,16 @@ import { setInterval as intervals } from "node:timers/promises";
 import { prisma } from "../db";
 import { removeModel } from "../modelFiles/removeModel";
 import { STORAGE, PARAMETRIC_SOURCE_EXTS } from "../config";
-import { withStorageLock } from "../utils/storageLock";
-import { assertLane, withModel, type Lane } from "../modelFiles/lane";
+import { assertLane, startDetached, withModel, type Lane } from "../modelFiles/lane";
+import { abort, beginOp, commit, place, removeWithRows } from "../modelFiles/journal";
+import { stagingPath } from "../modelFiles/staging";
+import { createLogger } from "../logger";
 import { HttpError, guessMimeFromPath, mimeFromContentType } from "../utils/fileUtils";
 import { LEGACY } from "../files/kinds";
 import { nameKey, normalizeFileName, preservesFileExtension } from "../files/names";
 import { normalizeFolder } from "../utils/fileFolder";
 import { normalizeTags } from "../utils/tagNormalization";
-import { fileState, fileStateSync, isMissingError, type FileState, type StorageSite } from "../modelFiles/storageFs";
+import { fileState, fileStateSync, isMissingError, type StorageSite } from "../modelFiles/storageFs";
 import { inspectPreparedPrint } from "./preparedPrint";
 import {
   availableModelName,
@@ -28,15 +30,14 @@ import {
   removePlatePictures,
   renderPlateStoragePath,
   saveThumbFromFile,
-  settleMove,
-  settleMoveLocked,
+  storagePathFree,
 } from "./printService";
 import { generateModelPreviewGlb, canRenderModelImage } from "./modelPreviewCache";
 import { generateCardRender } from "./previewImageService";
 import { deleteAdapted3mfs } from "./adapted3mfCache";
 import { storePlateFormat } from "./threeMfFormat";
 import { getPreviewMode } from "./settingsService";
-import { reuseMarker, sha256OfRegularFile, shareStoredCopy, type ReuseMarker } from "./fileReuse";
+import { reuseMarker, sha256OfRegularFile, shareStoredCopy } from "./fileReuse";
 import { findStoredCopies } from "./storedContent";
 import { Prisma } from "@prisma/client";
 import type { CategorySource, Plate, Print } from "@prisma/client";
@@ -48,6 +49,7 @@ import { authorIdByName } from "./authorService";
 import { afterLicenseChangeIn, scheduleLicenseFill } from "./licenseService";
 
 const IMAGE_EXTS = LEGACY.photo;
+const log = createLogger("plates");
 
 export type NewPlateInput = {
   /** Untrusted; will be sanitized. */
@@ -99,49 +101,57 @@ export type PrintMetaInput = {
   licenseColumns?: Partial<Pick<Prisma.PrintUncheckedCreateInput, "license" | "licenseAllows" | "licenseReadAt">>;
 };
 
-/** Never over another file: a link fails on one that's there, where a rename would replace it. Only the placing is
- *  under the storage lock (the file reuse backfill's swap renames over a path it has just checked, and mustn't land
- *  after a file saved at a path its row just freed); removing the temp file is not. */
-async function placeFile(input: NewPlateInput, destAbsPath: string): Promise<string | null> {
-  // Nothing is placed for a tool's plate, which reads the tool's file: no folder is made for it either.
-  if (input.tempFilePath || input.copyFromPath) await fs.mkdir(path.dirname(destAbsPath), { recursive: true });
+/** A plate's file staged for placing, on the storage disk: the upload itself, or a copy of the file a copy or a tool
+ *  hands over (never moved from where it is), shared with a stored copy where the admin setting allows, by a clone made
+ *  in staging (Staging 6), which is tried before any copy. A tool's plate, which reads the tool's file, has none.
+ *  `submittedSha256` is what was sent hashed before the turn, for an upload ID (Lane 4). */
+export type StagedPlate = {
+  file: string | null;
+  contentSha256: string | null;
+  shared: boolean;
+  submittedSha256: string | null;
+  dispose(): Promise<void>;
+};
+
+/** Stages a plate's file: before its model's turn for an addition of its own (Lane 4), in the turn for one made inside
+ *  another writer's. Its staging names are its own, so what's at them goes when it's disposed of. */
+export async function stagePlate(input: NewPlateInput): Promise<StagedPlate> {
+  const made: string[] = [];
+  const dispose = async () => {
+    for (const file of made) await fs.rm(file, { force: true }).catch(() => undefined);
+    // The upload goes either way: placed, it was renamed; shared, the clone took its place.
+    if (input.tempFilePath) await fs.rm(input.tempFilePath, { force: true }).catch(() => undefined);
+  };
+  const submitted = input.tempFilePath ?? input.copyFromPath ?? input.sourcePath;
+  const digest = async (known: string | null) =>
+    known ?? (input.clientUploadId && submitted ? await sha256OfRegularFile(submitted) : null);
   try {
-    if (input.tempFilePath) {
-      const tempFilePath = input.tempFilePath;
-      await withStorageLock(async () => {
-        try {
-          await fs.link(tempFilePath, destAbsPath);
-        } catch (err: any) {
-          if (err?.code === "EEXIST") throw err;
-          // Another disk, or one without hard links.
-          await fs.copyFile(tempFilePath, destAbsPath, fsSync.constants.COPYFILE_EXCL);
-        }
-      });
-      return destAbsPath;
+    if (!input.tempFilePath && !input.copyFromPath) {
+      return { file: null, contentSha256: null, shared: false, submittedSha256: await digest(null), dispose };
     }
-    if (input.copyFromPath) {
-      const copyFromPath = input.copyFromPath;
-      await withStorageLock(() => fs.copyFile(copyFromPath, destAbsPath, fsSync.constants.COPYFILE_EXCL));
-      return destAbsPath;
+    // Shared first, from the file as it is: a copy is only made when nothing stored can be cloned.
+    const from = (input.tempFilePath ?? input.copyFromPath)!;
+    const clone = await stagingPath("shared");
+    made.push(clone);
+    let contentSha256: string | null = null;
+    let shared = false;
+    try {
+      ({ contentSha256, shared } = await shareStoredCopy(from, clone, findStoredCopies));
+    } catch (err) {
+      // Sharing only saves space: stored as usual, with no hash recorded.
+      log.warn("couldn't share a stored copy of a plate", { error: err });
     }
-  } catch (err: any) {
-    if (err?.code === "EEXIST") throw new PlatePathTakenError();
+    const submittedSha256 = await digest(contentSha256);
+    if (shared) return { file: clone, contentSha256, shared, submittedSha256, dispose };
+    if (input.tempFilePath) return { file: input.tempFilePath, contentSha256, shared, submittedSha256, dispose };
+    const copy = await stagingPath("plate");
+    made.push(copy);
+    await fs.copyFile(input.copyFromPath!, copy, fsSync.constants.COPYFILE_EXCL);
+    return { file: copy, contentSha256, shared, submittedSha256, dispose };
+  } catch (err) {
+    await dispose();
     throw err;
   }
-  return input.sourcePath ?? null;
-}
-
-/** Stores the file, sharing a stored copy of it when the admin setting allows. Returns where it is and, when it was
- *  hashed for that, its SHA-256 -- recorded either way so a later identical file finds it. */
-async function placePlateFile(
-  input: NewPlateInput,
-  destAbsPath: string,
-): Promise<{ effectivePath: string | null; contentSha256: string | null; marker: ReuseMarker }> {
-  const fromPath = input.tempFilePath ?? input.copyFromPath;
-  if (!fromPath) return { effectivePath: await placeFile(input, destAbsPath), contentSha256: null, marker: {} };
-  const { contentSha256, shared } = await shareStoredCopy(fromPath, destAbsPath, findStoredCopies);
-  if (!shared) return { effectivePath: await placeFile(input, destAbsPath), contentSha256, marker: {} };
-  return { effectivePath: destAbsPath, contentSha256, marker: await reuseMarker(destAbsPath, true, contentSha256) };
 }
 
 async function resolveSize(input: NewPlateInput, effectivePath: string | null): Promise<number> {
@@ -155,8 +165,10 @@ async function resolveSize(input: NewPlateInput, effectivePath: string | null): 
   }
 }
 
+/** A plate's thumbnail, format and previews from its file. With the caller's turn, made in it; without, read outside any
+ *  turn, each written in a short turn of its own, and the previews started detached. */
 async function thumbnailAndSniff(
-  lane: Lane,
+  lane: Lane | undefined,
   plateId: string,
   filename: string,
   mime: string,
@@ -170,14 +182,18 @@ async function thumbnailAndSniff(
     await storePlateFormat(plateId, filename, effectivePath, lane);
     await ensurePlateThumbnail(plateId, effectivePath, lane);
     // "on-demand" builds the preview on first view, "disabled" never. After the turn: it can be slow.
-    if ((await getPreviewMode()) === "automatic") {
-      lane.afterCommit("preview", () => generateModelPreviewGlb(plateId, effectivePath));
-    }
+    if ((await getPreviewMode()) === "automatic")
+      later(lane, "preview", () => generateModelPreviewGlb(plateId, effectivePath));
   }
   // Queued behind the GLB, which the model page needs first.
   if (canRenderModelImage(filename) && (await getPreviewMode()) === "automatic") {
-    lane.afterCommit("card render", () => generateCardRender(plateId, effectivePath, filename));
+    later(lane, "card render", () => generateCardRender(plateId, effectivePath, filename));
   }
+}
+
+function later(lane: Lane | undefined, label: string, task: () => Promise<unknown>): void {
+  if (lane) lane.afterCommit(label, task);
+  else startDetached(label, task);
 }
 
 /** The plate's file, or null when no file is there. A plate with a sourcePath (a tool's) is read there only: the file
@@ -223,46 +239,11 @@ function lockPlateList(tx: Prisma.TransactionClient, printId: string) {
   return tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('plate-names'), hashtext(${printId}))`;
 }
 
-/** Whether a committed plate of the model names this storage path, read under lockPlateList so a transaction whose
- *  commit was in doubt has ended. True when the read fails: the file is kept rather than taken from a plate. */
-async function plateMayName(printId: string, storagePath: string): Promise<boolean> {
-  try {
-    return await prisma.$transaction(async (tx) => {
-      await lockPlateList(tx, printId);
-      return (await tx.plate.count({ where: { printId, storagePath } })) > 0;
-    });
-  } catch {
-    return true;
-  }
-}
-
-/** Removes a file a plate's creation placed when its transaction failed. One that reached its commit may have committed
- *  all the same, and its plate been moved on since, with another file put at the path: so under the storage lock, which
- *  every move holds, the file goes only once a locked read finds no plate naming the path and it's still the one
- *  `placed` describes. */
-async function takeBackPlacedPlate(
-  printId: string,
-  storagePath: string,
-  file: string,
-  placed: FileState | undefined | "rolled back",
-): Promise<void> {
-  await withStorageLock(async () => {
-    if (placed !== "rolled back") {
-      if (placed?.state !== "file" || (await plateMayName(printId, storagePath))) return;
-      const there = await fileState(file, "plate.placed");
-      if (there.state !== "file" || there.size !== placed.size || there.mtimeNs !== placed.mtimeNs) return;
-    }
-    await fs.rm(file, { force: true });
-  }).catch((error) => console.warn(`Couldn't take back the file a failed plate save placed at ${file}:`, error));
-}
-
-/** The name or position a plate was prepared with stopped being the model's next while its file was placed. */
-class PlateListChangedError extends Error {}
-
-/** Another save placed a file at the path this one chose, after both found it free. That file stays. */
-class PlatePathTakenError extends HttpError {
+/** The name or position a plate was prepared with stopped being the model's next: only a writer outside the model's
+ *  lane could do that, which the write guard stops. */
+class PlateListChangedError extends HttpError {
   constructor() {
-    super(409, "Another file was just saved at the same path; try again");
+    super(409, "The plate name or position changed during upload; try again");
   }
 }
 
@@ -273,49 +254,41 @@ async function renumberPlates(tx: Prisma.TransactionClient, ids: string[]): Prom
   await Promise.all(ids.map((id, idx) => tx.plate.update({ where: { id }, data: { position: idx } })));
 }
 
+/** Places the plate's staged file and commits its row with the operation (Journal 1, 3): a failure takes the file back
+ *  (Journal 4). `staged` is handed over by an addition that staged before its turn; else the file is staged here. With
+ *  `sniff: "after"` the caller makes the thumbnail and reads the format once its turn has ended (Lane 4). */
 async function createPlateAtPosition(
   lane: Lane,
   print: Pick<Print, "id" | "name" | "creator" | "tags" | "categoryId" | "userId" | "authorId" | "sourceProvider">,
   input: NewPlateInput,
   position: number,
-  claim?: PlateUploadClaim,
+  o: { claim?: PlateUploadClaim; staged?: StagedPlate; sniff?: "in-turn" | "after" } = {},
 ): Promise<CreatedPlate> {
   assertLane(lane, print.id);
-  const sanitized = normalizeFileName(input.filename);
-  const folder = normalizeFolder(input.folder);
-  const desiredFilename = await availablePlateFilename(print.id, sanitized, undefined, folder);
-  const storagePath = await renderPlateStoragePath(print, desiredFilename, position, folder);
-  const destAbsPath = path.join(STORAGE, storagePath);
-  const { effectivePath, contentSha256, marker } = await placePlateFile(input, destAbsPath);
-  const size = await resolveSize(input, effectivePath);
-  const mime = input.mime || guessMimeFromPath(desiredFilename) || "application/octet-stream";
-
-  let record: Plate;
-  // What this attempt placed, by size and modified time, and whether its transaction reached its commit, whose outcome
-  // a failure then leaves unread.
-  const own = effectivePath && !input.sourcePath ? effectivePath : null;
-  let placedAs: FileState | undefined;
-  let reachedCommit = false;
+  const staged = o.staged ?? (await stagePlate(input));
   try {
-    if (own) placedAs = await fileState(own, "plate.placed");
+    const sanitized = normalizeFileName(input.filename);
+    const folder = normalizeFolder(input.folder);
+    const desiredFilename = await availablePlateFilename(print.id, sanitized, undefined, folder);
+    const storagePath = await renderPlateStoragePath(print, desiredFilename, position, folder);
+    const mime = input.mime || guessMimeFromPath(desiredFilename) || "application/octet-stream";
     const data: Prisma.PlateUncheckedCreateInput = {
       printId: print.id,
       position,
       filename: desiredFilename,
       folder,
       mime,
-      size,
+      size: 0,
       storagePath,
       sourcePath: input.sourcePath ?? null,
       sourceInstanceId: input.sourceInstanceId ?? null,
       profile: input.profile == null ? undefined : (input.profile as Prisma.InputJsonValue),
-      contentSha256,
-      ...marker,
+      contentSha256: staged.contentSha256,
     };
-    record = await lane.tx(async (tx) => {
+    const write = async (tx: Prisma.TransactionClient) => {
       await lockPlateList(tx, print.id);
-      // The storage path was prepared outside the lock from this name and position: both must still be the model's
-      // next before they're published.
+      // Prepared from this name and position: both are still the model's next in its turn, unless a writer went round
+      // the lane.
       const last = await tx.plate.aggregate({ where: { printId: print.id }, _max: { position: true } });
       if (
         (last._max.position ?? -1) + 1 !== position ||
@@ -323,32 +296,97 @@ async function createPlateAtPosition(
       ) {
         throw new PlateListChangedError();
       }
+      // Plates and other files keep their places in tables of their own: one taken since it was chosen is a clash too.
+      if (
+        (await tx.printFile.count({ where: { storagePath: data.storagePath } })) ||
+        (await tx.print.count({ where: { assetsPath: data.storagePath } }))
+      ) {
+        throw new HttpError(409, "Another file was just saved at the same path; try again");
+      }
       const plate = await tx.plate.create({ data });
-      if (claim) await completePlateUpload(tx, claim, plate.id);
-      reachedCommit = true;
+      if (o.claim) await completePlateUpload(tx, o.claim, plate.id);
       return plate;
-    });
-  } catch (err) {
-    // e.g. a concurrent import of the same profile won; don't orphan the placed file.
-    if (own) await takeBackPlacedPlate(print.id, storagePath, own, reachedCommit ? placedAs : "rolled back");
-    throw err;
-  }
+    };
 
-  // Keep the submitted file until the row commits, so an append collision can be retried under the same claim.
-  if (input.tempFilePath) await fs.rm(input.tempFilePath, { force: true }).catch(() => undefined);
-  // Best-effort once the row is in: a picture or format that can't be made is no reason to fail the save, which would
-  // leave the plate in the model behind a failed request (and a retry would add it twice).
-  await thumbnailAndSniff(lane, record.id, desiredFilename, mime, effectivePath).catch((error: unknown) =>
-    console.warn(`Couldn't make plate ${record.id}'s thumbnail or read its format; the plate is saved:`, error),
-  );
-  // A print profile's facts are read once its import has settled. Loaded when used: the service reaches this file.
-  if (record.sourceInstanceId) {
-    lane.afterCommit("profile fill", async () => {
-      const { scheduleProfileFill } = await import("./printProfileService");
-      scheduleProfileFill(print.id);
-    });
+    let record: Plate;
+    let effectivePath: string | null;
+    if (!staged.file) {
+      // A tool's plate: its file is the tool's, and its path under storage is only reserved. Nothing to journal.
+      effectivePath = input.sourcePath ?? null;
+      data.size = await resolveSize(input, effectivePath);
+      record = await lane.tx(write);
+    } else {
+      data.size = input.size ?? (await fs.stat(staged.file)).size;
+      const begun = await beginOp(lane, "add-plates", { printId: print.id, userId: print.userId });
+      if ("replay" in begun) throw new Error("A plate's save has no key to replay");
+      const { op } = begun;
+      // Beside it, in a folder named after the model, when another model's save takes the place first: only while no
+      // row or file has that place either.
+      const fallback = path.join(path.dirname(storagePath), print.id, path.basename(storagePath));
+      const candidates = [
+        storagePath,
+        ...(path.basename(path.dirname(storagePath)) === print.id || !(await storagePathFree(fallback))
+          ? []
+          : [fallback]),
+      ];
+      let placed: string;
+      try {
+        placed = await place(
+          op,
+          staged.file,
+          candidates.map((candidate) => path.join(STORAGE, candidate)),
+        );
+      } catch (err) {
+        await abort(op);
+        throw err;
+      }
+      data.storagePath = path.relative(STORAGE, placed);
+      // Read through the whole file: on a plate added on its own, after the turn instead (Lane 4).
+      if (o.sniff !== "after") Object.assign(data, await reuseMarker(placed, staged.shared, staged.contentSha256));
+      effectivePath = placed;
+      record = await commit(op, write, {
+        result: (plate) => ({ plateId: plate.id }),
+        reread: async () => {
+          const plate = await prisma.plate.findFirst({ where: { printId: print.id, storagePath: data.storagePath } });
+          if (!plate) throw new Error("The saved plate's row is gone");
+          return plate;
+        },
+      });
+    }
+
+    // Best-effort once the row is in: a picture or format that can't be made is no reason to fail the save, which
+    // would leave the plate in the model behind a failed request (and a retry would add it twice).
+    if (o.sniff !== "after") await sniffPlate(lane, record, effectivePath);
+    // A print profile's facts are read once its import has settled. Loaded when used: the service reaches this file.
+    if (record.sourceInstanceId) {
+      lane.afterCommit("profile fill", async () => {
+        const { scheduleProfileFill } = await import("./printProfileService");
+        scheduleProfileFill(print.id);
+      });
+    }
+    return { record, effectivePath };
+  } finally {
+    if (!o.staged) await staged.dispose();
   }
-  return { record, effectivePath };
+}
+
+/** The plate's thumbnail and format, in the caller's turn or, without one, outside any. Never throws. "current" reads
+ *  where its file is now, for a caller whose turn has ended: a move may have taken it since it was placed. */
+async function sniffPlate(
+  lane: Lane | undefined,
+  plate: Plate,
+  effectivePath: string | null | "current",
+): Promise<void> {
+  try {
+    let file = effectivePath;
+    if (file === "current") {
+      const now = await prisma.plate.findUnique({ where: { id: plate.id } });
+      file = now ? resolvePlateFilePath(now) : null;
+    }
+    await thumbnailAndSniff(lane, plate.id, plate.filename, plate.mime, file);
+  } catch (error) {
+    console.warn(`Couldn't make plate ${plate.id}'s thumbnail or read its format; the plate is saved:`, error);
+  }
 }
 
 /**
@@ -563,48 +601,92 @@ export async function addPlatesToPrint(
   // Whose it is is checked before the lane (Lane 5).
   const print = await prisma.print.findFirst({ where: { id: printId, userId } });
   if (!print) throw new Error("Print not found");
-  return withModel(print.id, "add-plates", (lane) => addPlatesIn(lane, print, plateInputs));
+  // Staged before the turn, and their thumbnails and formats made after it: the turn only places and records (Lane 4).
+  // Each plate that committed gets them, also when a later one failed: the request then answers that failure.
+  const staged: StagedPlate[] = [];
+  const created: CreatedPlate[] = [];
+  try {
+    for (const input of plateInputs) staged.push(await stagePlate(input));
+    let failed: { error: unknown } | null = null;
+    await withModel(print.id, "add-plates", async (lane) => {
+      // Read again in the turn: a rename that moved the model's files meanwhile names its folder now.
+      const now = await prisma.print.findUnique({ where: { id: print.id } });
+      if (!now) throw new Error("Print not found");
+      await addPlatesEach(lane, now, plateInputs, { staged, sniff: "after" }, created);
+    }).catch((error: unknown) => (failed = { error }));
+    // A replay's plate was made before, and placed nothing now.
+    for (const [at, { record, effectivePath }] of created.entries()) {
+      if (!effectivePath) continue;
+      await sniffPlate(undefined, record, "current");
+      await markSharedPlate(record, staged[at]);
+    }
+    if (failed) throw (failed as { error: unknown }).error;
+    return created.map(({ record }) => record);
+  } finally {
+    for (const one of staged) await one.dispose();
+  }
 }
 
-/** addPlatesToPrint, in a turn of the model's lane: each plate after the model's last, in order. */
+/** A shared plate added on its own is checked against its hash after the turn, and the check recorded in a short one of
+ *  its own while the row still names that file. Best-effort: the marker only spares a later check. */
+async function markSharedPlate(plate: Plate, staged: StagedPlate | undefined): Promise<void> {
+  if (!staged?.shared || !staged.contentSha256) return;
+  try {
+    const now = await prisma.plate.findUnique({ where: { id: plate.id } });
+    if (!now) return;
+    const file = resolvePlateFilePath(now);
+    if (!file) return;
+    const marker = await reuseMarker(file, true, staged.contentSha256);
+    if (!Object.keys(marker).length) return;
+    await withModel(now.printId, "reuse-marker", (lane) =>
+      lane.tx((tx) => tx.plate.updateMany({ where: { id: now.id, storagePath: now.storagePath }, data: marker })),
+    );
+  } catch (error) {
+    log.warn("couldn't record that a plate shares a stored copy", { plate: plate.id, error });
+  }
+}
+
+/** addPlatesToPrint, in a turn of the model's lane: each plate after the model's last, in order. A writer adding plates
+ *  in its own turn stages them here, and gets their thumbnails and formats made in it. */
 export async function addPlatesIn(lane: Lane, print: Print, plateInputs: NewPlateInput[]): Promise<Plate[]> {
+  const created: CreatedPlate[] = [];
+  await addPlatesEach(lane, print, plateInputs, {}, created);
+  return created.map(({ record }) => record);
+}
+
+/** Each plate in order, each pushed to `created` once it has committed, so a caller still has those when a later one
+ *  fails. */
+async function addPlatesEach(
+  lane: Lane,
+  print: Print,
+  plateInputs: NewPlateInput[],
+  o: { staged?: StagedPlate[]; sniff?: "after" },
+  created: CreatedPlate[],
+): Promise<void> {
   assertLane(lane, print.id);
-  const created: Plate[] = [];
-  for (const input of plateInputs) {
+  for (const [at, input] of plateInputs.entries()) {
+    const opts = { staged: o.staged?.[at], sniff: o.sniff };
     created.push(
       input.clientUploadId
-        ? await createPlateIdempotently(lane, print, input, input.clientUploadId)
-        : await appendPlate(lane, print, input),
+        ? await createPlateIdempotently(lane, print, input, input.clientUploadId, opts)
+        : await appendPlate(lane, print, input, opts),
     );
   }
-  return created;
 }
 
-const MAX_PLATE_APPEND_ATTEMPTS = 5;
-
 type PlateOwner = Parameters<typeof createPlateAtPosition>[1];
+type PlateOptions = { claim?: PlateUploadClaim; staged?: StagedPlate; sniff?: "in-turn" | "after" };
 
+/** After the model's last plate. In the model's turn the position can't change before the commit. */
 async function appendPlate(
   lane: Lane,
   print: PlateOwner,
   input: NewPlateInput,
-  claim?: PlateUploadClaim,
-): Promise<Plate> {
-  for (let attempt = 0; attempt < MAX_PLATE_APPEND_ATTEMPTS; attempt++) {
-    // A replay may have waited for a request that appended other files as well as the one it was waiting for.
-    const maxPosition = await prisma.plate.aggregate({ where: { printId: print.id }, _max: { position: true } });
-    const position = (maxPosition._max.position ?? -1) + 1;
-    try {
-      return (await createPlateAtPosition(lane, print, input, position, claim)).record;
-    } catch (error) {
-      // Each attempt chooses its name, position and path again.
-      if (error instanceof PlateListChangedError || error instanceof PlatePathTakenError) continue;
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
-      const target = error.meta?.target;
-      if (!Array.isArray(target) || !target.includes("printId") || !target.includes("position")) throw error;
-    }
-  }
-  throw new HttpError(409, "The plate name or position changed during upload; try again");
+  o: PlateOptions,
+): Promise<CreatedPlate> {
+  // A replay may have waited for a request that appended other files as well as the one it was waiting for.
+  const maxPosition = await prisma.plate.aggregate({ where: { printId: print.id }, _max: { position: true } });
+  return createPlateAtPosition(lane, print, input, (maxPosition._max.position ?? -1) + 1, o);
 }
 
 const UPLOAD_LEASE_SECONDS = 30;
@@ -719,18 +801,20 @@ async function createClaimedPlateUpload(
   input: NewPlateInput,
   claim: PlateUploadClaim,
   contentSha256: string,
-): Promise<Plate> {
+  o: PlateOptions,
+): Promise<CreatedPlate> {
   const controller = new AbortController();
   const heartbeat = renewPlateUploadClaim(claim, controller.signal);
   try {
     // Older servers could store the plate before recording that the attempt completed. Found and recorded in the
     // model's turn, so a removal can't take the plate between the two.
     const existing = await findPlateForUpload(print.id, claim.clientUploadId, contentSha256);
+    // Already made, so nothing to make of it again (no path to sniff).
     if (existing) {
       await completePlateUpload(prisma, claim, existing.id);
-      return existing;
+      return { record: existing, effectivePath: null };
     }
-    return await appendPlate(lane, print, input, claim);
+    return await appendPlate(lane, print, input, { ...o, claim });
   } catch (error) {
     try {
       await prisma.plateUploadAttempt.updateMany({
@@ -752,11 +836,13 @@ async function createPlateIdempotently(
   print: PlateOwner,
   input: NewPlateInput,
   clientUploadId: string,
-): Promise<Plate> {
+  o: PlateOptions,
+): Promise<CreatedPlate> {
   const submitted = input.tempFilePath ?? input.copyFromPath ?? input.sourcePath;
   if (!submitted) throw new HttpError(400, "An upload ID needs the uploaded file");
-  // Read from what was sent, never from the stored plate, which may have been edited since or be moving.
-  const contentSha256 = await sha256OfRegularFile(submitted);
+  // Read from what was sent, never from the stored plate, which may have been edited since or be moving; before the
+  // turn when it was staged there (Lane 4).
+  const contentSha256 = o.staged?.submittedSha256 ?? (await sha256OfRegularFile(submitted));
   const where = { printId_clientUploadId: { printId: print.id, clientUploadId } };
   const claim = { ...where.printId_clientUploadId, claimToken: randomUUID() };
 
@@ -770,7 +856,7 @@ async function createPlateIdempotently(
       ? await prisma.plate.findFirst({ where: { id: attempt.plateId, printId: print.id } })
       : null;
     if (!completedPlate) throw new HttpError(409, "The original plate upload is no longer available");
-    return completedPlate;
+    return { record: completedPlate, effectivePath: null };
   }
 
   if (attempt && attempt.status !== "pending" && attempt.status !== "failed") {
@@ -778,7 +864,7 @@ async function createPlateIdempotently(
   }
 
   if (await claimPlateUpload(claim, contentSha256)) {
-    return createClaimedPlateUpload(lane, print, input, claim, contentSha256);
+    return createClaimedPlateUpload(lane, print, input, claim, contentSha256, o);
   }
   // Not waited for in the turn: no other upload of this model can finish while it's held, so a live claim is one a
   // stopped process left, and the client retries once its lease has run out.
@@ -798,37 +884,28 @@ export async function removePlateIn(
   plateId: string,
 ): Promise<void> {
   assertLane(lane, print.id);
-  // Only this model's plate: another's unsettled move is that model's to settle.
-  if (!(await prisma.plate.count({ where: { id: plateId, printId: print.id } }))) {
-    throw new HttpError(404, "Plate not found");
-  }
-  // Under the storage lock from the settling to the file's removal: a move of the model's files under way finishes
-  // first, and one queued behind holding the row read before finds the file gone, rather than move it away from the
-  // removal and back once its own save fails.
-  const target = await withStorageLock(async () => {
-    // Its file may be where an earlier move left it, unrecorded: put right first, or the row stays to try again.
-    await settleMoveLocked(`plate:${plateId}`);
-    // The removal and the renumbering commit together, so a failure leaves the plates as they were.
-    const found = await lane.tx(async (tx) => {
-      await lockPlateList(tx, print.id);
-      const plates = await tx.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
-      const row = plates.find((p) => p.id === plateId);
-      if (!row) throw new HttpError(404, "Plate not found");
-      if (plates.length <= 1) {
-        throw new HttpError(409, "Cannot remove the only plate of a print; delete the print instead.");
-      }
-      await tx.plate.delete({ where: { id: row.id } });
-      await renumberPlates(
-        tx,
-        plates.filter((p) => p.id !== row.id).map((p) => p.id),
-      );
-      return row;
-    });
-    await deletePlateFiles(found);
-    return found;
-  }, print.id);
-  await removePlatePictures(target.id, print.assetsPath);
-  if (target.position === 0) await refreshAutoPreparedMetadata(print.id);
+  const row = await prisma.plate.findFirst({ where: { id: plateId, printId: print.id } });
+  if (!row) throw new HttpError(404, "Plate not found");
+  // Its file goes once the rows commit (Journal 5): a failure leaves the plates as they were. A tool's plate reads the
+  // tool's file, which stays.
+  await removeWithRows(lane, print.id, "remove-plate", row.sourcePath ? [] : [managedPlatePath(row)], async (tx) => {
+    await lockPlateList(tx, print.id);
+    const plates = await tx.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
+    if (!plates.some((p) => p.id === plateId)) throw new HttpError(404, "Plate not found");
+    if (plates.length <= 1) {
+      throw new HttpError(409, "Cannot remove the only plate of a print; delete the print instead.");
+    }
+    await tx.plate.delete({ where: { id: plateId } });
+    await renumberPlates(
+      tx,
+      plates.filter((p) => p.id !== plateId).map((p) => p.id),
+    );
+  });
+  await deleteAdapted3mfs(row.id).catch((error: unknown) =>
+    log.warn("couldn't remove a removed plate's adapted copies", { plate: row.id, error }),
+  );
+  await removePlatePictures(row.id, print.assetsPath);
+  if (row.position === 0) await refreshAutoPreparedMetadata(print.id);
 }
 
 /** Puts the model's plates in this order; `plateIds` must be exactly its plates. */
@@ -863,16 +940,6 @@ type PlateRename = { plate_id: string; filename: string };
 async function applyPlateRenames(print: Print, edits: PlateRename[]): Promise<Plate[]> {
   // One turn from the names' commit through their files' moves: nothing reads or moves those files meanwhile.
   return withModel(print.id, "rename-plates", async (lane) => {
-    // A file an earlier move left unrecorded is put right before the look below reads its row: one that can't be
-    // leaves every name as it was. Only the plates this rename may move: the renamed ones and those waiting aside.
-    const edited = new Set(edits.map((edit) => edit.plate_id));
-    const settling = await prisma.plate.findMany({
-      where: { printId: print.id },
-      select: { id: true, storagePath: true },
-    });
-    for (const plate of settling) {
-      if (edited.has(plate.id) || isWaitingAside(plate, print.id)) await settleMove(`plate:${plate.id}`);
-    }
     const renamed = await lane.tx(async (tx) => {
       await lockPlateList(tx, print.id);
       const plates = await tx.plate.findMany({ where: { printId: print.id } });

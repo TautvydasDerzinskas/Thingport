@@ -4,7 +4,8 @@ import { Worker } from "node:worker_threads";
 import { ADAPT_3MF_TIMEOUT_SECONDS, ADAPTED_3MFS, MODEL_PREVIEW_MAX_MEMORY_MB } from "../config";
 import { ADAPTER_VERSION, planKey, type AdaptPlan, type PrinterRecipe } from "../adapter";
 import { prisma } from "../db";
-import { withStorageLock } from "../utils/storageLock";
+import { claim } from "../modelFiles/claim";
+import { withPlateModel, type Lane } from "../modelFiles/lane";
 import { workerBootstrap } from "../utils/workerBootstrap";
 import { assertNoLane } from "../modelFiles/lane";
 import type { Adapt3mfWorkerInput, Adapt3mfWorkerResult } from "./adapt3mfWorker";
@@ -34,10 +35,10 @@ async function copyHome(plateId: string): Promise<AssetHome> {
 
 /** Where a new copy goes: the model's folder, chosen once it's made as the model may have moved meanwhile, or the
  *  shared one for a plate that can't be looked up. */
-async function newCopyHome(plateId: string): Promise<string | null> {
+async function newCopyHome(plateId: string, lane: Lane): Promise<string | null> {
   try {
     const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } });
-    return plate ? await ensureAssetHome(plate.printId) : null;
+    return plate ? await ensureAssetHome(plate.printId, lane) : null;
   } catch {
     return null;
   }
@@ -137,15 +138,18 @@ async function buildAdapted(
     // Made from a file that has changed since (or gone): not a copy of what's there now, nor a reason to give up on it.
     if (job.cancelled || before === null || (await sourceStamp(srcPath)) !== before) return null;
     if (result.status === "ok") {
-      // Under the lock a move of files takes, so the model can't move between choosing its folder and the rename.
-      const { home, dest } = await withStorageLock(async () => {
-        const chosen = await newCopyHome(plateId);
+      // In a short turn of the model, so it can't move between choosing its folder and the rename. A plate with no
+      // row has no folder of its own: its copy goes in the shared one, as before.
+      const into = async (chosen: string | null) => {
         const file = slicerCopyFile(`${copyName(plateId, plan)}.3mf`);
         const target = chosen ? assetTarget(chosen, file) : legacyAssetPath(file);
         await fs.mkdir(path.dirname(target), { recursive: true });
-        await fs.rename(tmp, target);
+        await claim(() => fs.rename(tmp, target), plateId);
         return { home: chosen, dest: target };
-      });
+      };
+      const { home, dest } =
+        (await withPlateModel(plateId, "slicer-copy", async (lane) => into(await newCopyHome(plateId, lane)))) ??
+        (await into(null));
       if (!(await keep(job, dest))) return null;
       try {
         await fs.rm(errorPath(plateId, plan), { force: true });

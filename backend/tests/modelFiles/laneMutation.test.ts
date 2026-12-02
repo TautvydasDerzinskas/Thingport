@@ -50,8 +50,9 @@ describe("with the lane taken out", () => {
     const plate = path.join(kit.tempStorage(), `extra-${kit.nonce()}.stl`);
     fs.writeFileSync(notes, "notes");
     fs.writeFileSync(plate, "solid extra endsolid");
-    // The second look for a free path is the supporting file's, after the plate's row is in.
-    const fileLook = kit.pauseAt("fileState:path.taken", 2);
+    // The third look for a free path is the supporting file's, after the plate's row is in (the plate's place and its
+    // fallback are the first two).
+    const fileLook = kit.pauseAt("fileState:path.taken", 3);
     const add = kit.start(() =>
       addUploadedFiles(owner.id, model.print.id, [
         { path: plate, originalname: "Extra.stl", mimetype: "model/stl", size: 20 } as never,
@@ -74,7 +75,7 @@ describe("with the lane taken out", () => {
 
   it("reorders a model's plates while a rename is still moving a file whose path it read", async () => {
     const { owner, model, a, b } = await twoPlates();
-    const move = kit.pauseAt("fileState:move.source");
+    const move = kit.pauseAt("fileState:journal.move");
     const rename = kit.start(() =>
       request(app)
         .post(`/api/print/${model.print.id}/plate/${a.id}/rename`)

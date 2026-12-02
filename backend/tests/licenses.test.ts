@@ -23,6 +23,10 @@ import {
 } from "../src/services/licenseCatalog";
 import { licenseData, licenseOut, licensePending, startLicenseFill } from "../src/services/licenseService";
 import { syncLicenseFile } from "../src/services/licenseFile";
+import { reconcileAtBoot } from "../src/modelFiles/journal";
+import { BOOT_ID } from "../src/modelFiles/staging";
+import { disputeTransactions } from "./helpers/transactions";
+import { faults } from "./harness";
 import { upsertAuthorFromImport } from "../src/services/authorService";
 import { buildZipEntries } from "../src/services/downloadZip";
 import { setProviderEnabled } from "../src/services/providerSettingsService";
@@ -663,41 +667,35 @@ describe("LICENSE.txt", () => {
     expect(row.contentSha256).toBeNull();
   });
 
-  it("keeps the row of a file it couldn't remove, for the next sync", async () => {
+  it("removes the row of a file it couldn't remove, and leaves the file for the next start", async () => {
     const printId = await upload(`Stuck ${stamp}`);
     await request(app).post(`/api/print/${printId}/meta`).set(auth()).send({ license: "MIT" });
     await prisma.print.update({ where: { id: printId }, data: { license: Prisma.DbNull, licenseAllows: [] } });
-    const fsp = (await import("node:fs/promises")).default;
-    const realRm = fsp.rm.bind(fsp);
-    // Only LICENSE.txt's removal fails, whatever else runs meanwhile.
-    const rm = vi
-      .spyOn(fsp, "rm")
-      .mockImplementation((target, options) =>
-        String(target).endsWith("LICENSE.txt")
-          ? Promise.reject(Object.assign(new Error("busy"), { code: "EBUSY" }))
-          : realRm(target, options),
-      );
-    try {
-      await expect(syncLicenseFile(printId)).rejects.toThrow("busy");
-    } finally {
-      rm.mockRestore();
-    }
-    expect(await licenseFiles(printId)).toHaveLength(1);
+    const [row] = await licenseFiles(printId);
+    // Only this LICENSE.txt's removal fails, at the door, whatever else runs meanwhile; the test fails if it's never
+    // reached.
+    faults.at("remove:journal.remove", 1, "EBUSY", { path: path.join(STORAGE, row.storagePath) });
+    // The row goes with the removal's commit; the file waits, journalled (Journal 5).
     await syncLicenseFile(printId);
     expect(await licenseFiles(printId)).toHaveLength(0);
+    expect(fs.existsSync(path.join(STORAGE, row.storagePath))).toBe(true);
+    await reconcileAtBoot({ bootIds: [BOOT_ID] });
+    expect(fs.existsSync(path.join(STORAGE, row.storagePath))).toBe(false);
   });
 
-  it("says when its row couldn't be removed, and removes it on the next sync", async () => {
+  it("says when its row couldn't be removed, keeps the file, and removes both on the next sync", async () => {
     const printId = await upload(`Row stuck ${stamp}`);
     await request(app).post(`/api/print/${printId}/meta`).set(auth()).send({ license: "MIT" });
     await prisma.print.update({ where: { id: printId }, data: { license: Prisma.DbNull, licenseAllows: [] } });
-    const remove = vi.spyOn(prisma.printFile, "deleteMany").mockRejectedValueOnce(new Error("database gone"));
+    const [row] = await licenseFiles(printId);
+    const remove = disputeTransactions({ caller: "commit", outcome: "fails" });
     try {
-      await expect(syncLicenseFile(printId)).rejects.toThrow("database gone");
+      await expect(syncLicenseFile(printId)).rejects.toThrow("The database went away");
     } finally {
       remove.mockRestore();
     }
     expect(await licenseFiles(printId)).toHaveLength(1);
+    expect(fs.existsSync(path.join(STORAGE, row.storagePath))).toBe(true);
     await syncLicenseFile(printId);
     expect(await licenseFiles(printId)).toHaveLength(0);
   });

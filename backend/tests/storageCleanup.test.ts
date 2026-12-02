@@ -18,7 +18,7 @@ import { currentStorageCleanup, startStorageCleanup } from "../src/services/stor
 import { currentStorageMove } from "../src/services/storageMoveService";
 import { takeInventory } from "../src/services/storageInventory";
 import { getPhotosPerModel, setPhotosPerModel } from "../src/services/settingsService";
-import { withStorageLock } from "../src/utils/storageLock";
+import { withModel } from "../src/modelFiles/lane";
 import { writeZip } from "../src/utils/zipWriter";
 
 const app = createApp();
@@ -309,7 +309,7 @@ describe("Free up space", () => {
     const realFindMany = prisma.print.findMany.bind(prisma.print);
     const findMany = vi.spyOn(prisma.print, "findMany").mockImplementation(((args: any) => {
       if (args?.where?.assetsPath) return freeGate.then(() => realFindMany(args));
-      if (args?.include?.plates && args?.orderBy?.id === "asc") listed = true;
+      if (args?.select?.id && !args?.where && args?.orderBy?.id === "asc") listed = true;
       return realFindMany(args);
     }) as any);
     const until = async (done: () => boolean) => {
@@ -532,9 +532,9 @@ describe("A new 3D preview", () => {
     const before = assetTarget(home, plateGlbFile(plateId));
     const packed = () =>
       fs.readdirSync(MODEL_PREVIEWS).some((name) => name.startsWith(`${plateId}.`) && name.endsWith(".packed.tmp"));
-    // Held as a move of the model's files holds it.
+    // The model's turn held, as a move of its files holds it.
     let release!: () => void;
-    const held = withStorageLock(() => new Promise<void>((resolve) => (release = resolve)));
+    const held = withModel(printId, "move", () => new Promise<void>((resolve) => (release = resolve)));
     const drawing = generateModelPreviewGlb(plateId, fixture);
     const moved = `${home}-moved`;
     try {

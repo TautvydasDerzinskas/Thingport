@@ -23,7 +23,7 @@ export interface Lane {
   afterCommit(label: string, task: () => Promise<unknown> | void): void;
 }
 
-/** A lane call inside an open turn (Lane 2), or inside the storage lock (Lane 7). */
+/** A lane call inside an open turn (Lane 2), or inside the claim (Lane 7). */
 export class LaneNestingError extends Error {}
 
 /** A turn asked for once the process is stopping: answered as 503, to be tried again once it's back. */
@@ -85,8 +85,7 @@ async function take(id: string): Promise<() => void> {
 
 function refuseNesting(what: string): void {
   const here = context.getStore();
-  if (here?.storageLock)
-    throw new LaneNestingError(`${what}: a lane is taken before the storage lock, never inside it`);
+  if (here?.claim) throw new LaneNestingError(`${what}: a lane is taken before the claim, never inside it`);
   const turn = here?.turn;
   if (turn?.open) {
     throw new LaneNestingError(
@@ -95,8 +94,17 @@ function refuseNesting(what: string): void {
   }
 }
 
+// Registered by the journal, which this module can't import: what a model's earlier operations left unsettled.
+let settleFirst: ((printIds: readonly string[]) => Promise<void>) | null = null;
+
+/** For the journal: what a model's earlier operations left unsettled is settled at the start of its next turn, before
+ *  the turn's writer reads a row (Lane 8). A settlement that can't finish fails the turn. */
+export function settleBeforeTurns(settle: (printIds: readonly string[]) => Promise<void>): void {
+  settleFirst = settle;
+}
+
 /** Runs `fn` in one turn holding every model in `printIds`, taken in sorted order so two turns never wait on each other
- *  (Lane 1). Throws LaneNestingError inside another turn or the storage lock. A throw ends the turn (Lane 6). */
+ *  (Lane 1). Throws LaneNestingError inside another turn or the claim. A throw ends the turn (Lane 6). */
 export async function withModels<T>(
   printIds: readonly string[],
   label: string,
@@ -120,7 +128,10 @@ export async function withModels<T>(
     try {
       // Awaited inside the turn's context: a Prisma query handed back unawaited runs only when awaited, and must run
       // in the turn.
-      return await context.run({ turn }, async () => await fn(turn));
+      return await context.run({ turn }, async () => {
+        if (settleFirst) await settleFirst(ids);
+        return await fn(turn);
+      });
     } finally {
       clearTimeout(watchdog);
     }
@@ -184,9 +195,34 @@ export function openTurnCount(): number {
   return openTurns;
 }
 
-/** Runs `fn` marked as holding the storage lock, so a lane call inside it throws (Lane 7). For utils/storageLock.ts. */
-export function markedStorageLock<T>(fn: () => Promise<T>): Promise<T> {
-  return context.run({ ...context.getStore(), storageLock: true }, fn);
+/** Runs `fn` in a short turn of the plate's model, for work done outside any turn that puts a file in the model's
+ *  folder (a 3D preview, a slicer copy): no move of the model's files runs while it picks the folder and places there.
+ *  The plate is looked up again in the turn, which a delete or a merge of it takes too: null when it's gone, and a
+ *  merge's new model is followed. One that moved to another model on every look throws RowKeptMovingError: still
+ *  there, so it isn't treated as gone, and the work is for a later try. */
+export async function withPlateModel<T>(
+  plateId: string,
+  label: string,
+  fn: (lane: Lane) => Promise<T>,
+): Promise<T | null> {
+  const modelOf = async () =>
+    (await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } }))?.printId;
+  for (let tries = 0; tries < 3; tries++) {
+    const printId = await modelOf();
+    if (!printId) return null;
+    const done = await withModel(printId, label, async (lane) =>
+      (await modelOf()) === printId ? { value: await fn(lane) } : null,
+    );
+    if (done) return done.value;
+  }
+  throw new RowKeptMovingError();
+}
+
+/** A row that moved to another model each time it was looked up in that model's turn. */
+export class RowKeptMovingError extends Error {
+  constructor() {
+    super("It moved to another model while this was being done; try again");
+  }
 }
 
 export { inTurn };

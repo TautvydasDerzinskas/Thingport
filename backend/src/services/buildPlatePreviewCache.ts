@@ -3,8 +3,8 @@ import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
 import { MODEL_PREVIEWS } from "../config";
-import { prisma } from "../db";
-import { withStorageLock } from "../utils/storageLock";
+import { claim } from "../modelFiles/claim";
+import { withPlateModel } from "../modelFiles/lane";
 import { buildPlateGlbName, PREVIEW_FORMAT_VERSION } from "./modelAssets";
 import {
   isSmaller,
@@ -115,10 +115,10 @@ export function buildPlatePreview(
         return;
       }
       const ready = (await packInWorker(tmp, packed)) && (await isSmaller(packed, tmp)) ? packed : tmp;
-      await withStorageLock(async () => {
+      // Its plate row checked in the model's turn, before the claim: a plate gone meanwhile needs no preview.
+      await withPlateModel(plateId, "build-plate-preview", async () => {
         if ((await buildPlateVersion(srcPath, simplify)) !== version) return;
-        if (!(await prisma.plate.findUnique({ where: { id: plateId }, select: { id: true } }))) return;
-        await fs.rename(ready, file);
+        await claim(() => fs.rename(ready, file), plateId);
       });
     } catch (err) {
       console.error(`Build plate preview failed for ${plateId}, plate ${buildPlate}:`, err);

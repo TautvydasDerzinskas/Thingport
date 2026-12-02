@@ -3,7 +3,6 @@ import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
 import { HttpError } from "../utils/fileUtils";
-import { withStorageLock } from "../utils/storageLock";
 import { getFileReuse } from "./settingsService";
 
 // Saves a new file as a copy-on-write clone of a stored file with the same content, so the same model imported by
@@ -201,9 +200,8 @@ async function cloneFrom(
       return "stop";
     }
     try {
-      // Placed under the storage lock, so the file reuse backfill's swap (which renames over a path it has just
-      // checked) never lands after a file saved at a path its row just freed.
-      await withStorageLock(() => cloneFromHandle(handle, destAbsPath));
+      // Into staging or a picture's path named by its new row: no other writer places there, so no claim.
+      await cloneFromHandle(handle, destAbsPath);
     } catch (err: any) {
       if (err?.code === "EEXIST") throw conflict();
       // ENOENT may as well be the destination's side -- its folder pruned just now -- so the stored copy is only
@@ -285,12 +283,12 @@ export async function copyStoredFile(
     let how: "cloned" | "copied" = "cloned";
     try {
       if ((await getFileReuse()) !== "reflink") throw new Error("sharing is off");
-      await withStorageLock(() => cloneFromHandle(handle, destAbsPath));
+      await cloneFromHandle(handle, destAbsPath);
     } catch (err: any) {
       if (err?.code === "EEXIST") throw conflict();
       how = "copied";
       try {
-        await withStorageLock(() => fs.copyFile(handlePath(handle), destAbsPath, fsSync.constants.COPYFILE_EXCL));
+        await fs.copyFile(handlePath(handle), destAbsPath, fsSync.constants.COPYFILE_EXCL);
       } catch (copyErr: any) {
         if (copyErr?.code === "EEXIST") throw conflict();
         return null;

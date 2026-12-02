@@ -166,13 +166,14 @@ describe("a supporting file's save", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
-  it("leaves a file it couldn't take back for the next start, which takes it", async () => {
+  it("answers 503 for a file it couldn't take back, which the next start takes", async () => {
     const { owner, model } = await newModel();
     const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
     faults.at("remove:journal.undo", 1, "EIO");
     try {
-      await expect(saveFileFromTemp(owner.id, model.print.id, await staged(), "stuck.pdf", null)).rejects.toThrow(
-        "rolled back",
+      // Unsettled until the file is taken back: the model's next turn, or the next start, tries again (Lane 8).
+      await expect(saveFileFromTemp(owner.id, model.print.id, await staged(), "stuck.pdf", null)).rejects.toMatchObject(
+        { status: 503, code: "still_settling" },
       );
     } finally {
       failed.mockRestore();
@@ -262,6 +263,30 @@ describe("settling at start-up", () => {
     expect(await unsettledOperations()).toBe(before + 1);
     await reconcileAtBoot({ bootIds: ["crashed"] });
     expect(await unsettledOperations()).toBe(before);
+  });
+
+  it("counts an earlier boot's operation whose undo fails again once, though its next turn retries it too", async () => {
+    const { model } = await newModel();
+    const before = await unsettledOperations();
+    const temp = path.join(STORAGE, `.stuck-${kit.nonce()}.part`);
+    fs.writeFileSync(temp, "left by a crash");
+    await prisma.modelOperation.create({
+      data: {
+        id: `op-${kit.nonce()}`,
+        printId: model.print.id,
+        kind: "add-files",
+        status: "ABORTED",
+        bootId: "crashed",
+        entries: [{ t: "temp", path: temp }] as never,
+      },
+    });
+    faults.at("remove:journal.undo", 1, "EIO");
+    await reconcileAtBoot({ bootIds: ["crashed"] });
+    expect(await unsettledOperations()).toBe(before + 1);
+    // Lane 8: the model's next turn takes it back.
+    await withModel(model.print.id, "next", async () => undefined);
+    expect(await unsettledOperations()).toBe(before);
+    expect(fs.existsSync(temp)).toBe(false);
   });
 
   it("reports an unsettled operation also where the disk can't say its space", async () => {
@@ -373,6 +398,30 @@ describe("taking a placement back", () => {
       await abort(begun.op);
     });
     expect(fs.readFileSync(at, "utf8")).toBe("written over since it was placed");
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(at);
+  });
+
+  it("leaves a file at an unrecorded placement journalled before inodes were, and counts it", async () => {
+    const { model } = await newModel();
+    const at = path.join(STORAGE, path.dirname(model.plates[0].storagePath), `older-${kit.nonce()}.bin`);
+    fs.writeFileSync(at, "looks like what was staged");
+    const stat = fs.statSync(at, { bigint: true });
+    await prisma.modelOperation.create({
+      data: {
+        id: `op-${kit.nonce()}`,
+        printId: model.print.id,
+        kind: "add-files",
+        status: "RUNNING",
+        bootId: "crashed",
+        entries: [
+          { t: "place", candidates: [at], staged: { size: Number(stat.size), mtimeNs: String(stat.mtimeNs) } },
+        ] as never,
+      },
+    });
+    const before = mismatchedFiles();
+    expect(await reconcileAtBoot({ bootIds: ["crashed"] })).toMatchObject({ aborted: 1, unknown: 0 });
+    expect(fs.readFileSync(at, "utf8")).toBe("looks like what was staged");
     expect(mismatchedFiles()).toBe(before + 1);
     fs.rmSync(at);
   });

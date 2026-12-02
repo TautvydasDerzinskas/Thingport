@@ -284,41 +284,22 @@ describe("recoverable preview uploads", () => {
     } finally {
       disputed.mockRestore();
     }
-    // A move of the model's pictures has taken the leftover to its new folder, and is held at saving that folder.
-    const model = await prisma.print.findUniqueOrThrow({ where: { id: print.id }, include: { plates: true } });
-    const update = prisma.print.update;
-    let saving = () => {};
-    const atSave = new Promise<void>((resolve) => (saving = resolve));
-    let go = () => {};
-    const gate = new Promise<void>((resolve) => (go = resolve));
-    const holding = vi.spyOn(prisma.print, "update").mockImplementation((async (args: {
-      data: { assetsPath?: unknown };
-    }) => {
-      if (typeof args.data.assetsPath === "string") {
-        saving();
-        await gate;
-      }
-      return Reflect.apply(update, prisma.print, [args]);
-    }) as never);
-    // The save queues for the model's turn, which the move holds until its folder is saved.
+    // A move of the model's pictures has taken the leftover to its new folder, and is held before its commit, which
+    // saves that folder. The next render's save queues for the model's turn, which the move holds.
+    const model = await prisma.print.findUniqueOrThrow({ where: { id: print.id } });
+    const committing = pauseAt("commit:journal", 1, { path: print.id });
     const queued = pauseAt("lock:lane", 1, { path: print.id });
-    const moving = track(relocatePrint(model, model.plates, "{creator}/{model}/{filename}"));
+    const moving = track(relocatePrint(model, "{creator}/{model}/{filename}"));
     let saved: Promise<string> | undefined;
     try {
-      await Promise.race([
-        atSave,
-        moving.then(() => {
-          throw new Error("The move ended before saving the folder");
-        }),
-      ]);
+      await committing.reachedBy(moving);
       expect(fsSync.existsSync(thumb)).toBe(false);
       // The next render's save waits for the move before it looks where the leftover is.
       saved = track(saveGeneratedPlateThumbnail(print.id, plate.id, await png(200)));
       await queued.reachedBy(saved);
     } finally {
       queued.release();
-      go();
-      holding.mockRestore();
+      committing.release();
     }
 
     await moving;

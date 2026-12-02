@@ -199,3 +199,9 @@ The storage folder is the `thingport_storage` volume, mounted at `/app/storage` 
 Two hidden folders in it are Thingport's own: `.staging`, where uploads, imports and copies wait to be put in place
 (placed by a rename on the same disk, never copied), and `.migrate`, for migrations. A backup can skip both: what's in
 `.staging` when Thingport stops is cleared at its next start.
+
+Adding, moving and removing a model's files is all or nothing. When Thingport stops or crashes part-way through, its
+next start finishes what was saved and undoes what wasn't: a move of a model's files is put back where its records
+say, and a file it can't safely put back is left where it is and counted in [System Health](../guides/system-health.md).
+One exception for now: a repair removes the records of a model's missing plates before it saves the downloaded files,
+so a crash in between leaves that model with no plates listed.

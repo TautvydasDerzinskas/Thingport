@@ -165,7 +165,7 @@ describe("a model's files, one change at a time", () => {
     const owner = await kit.user();
     const kept = await kit.model(owner);
     const other = await kit.model(owner, { plates: ["Left.stl", "Right.stl"] });
-    const moving = kit.pauseAt("fileState:move.source");
+    const moving = kit.pauseAt("fileState:journal.move");
     const rename = kit.start(() =>
       request(app)
         .post(`/api/print/${other.print.id}/plate/${other.plates[0].id}/rename`)

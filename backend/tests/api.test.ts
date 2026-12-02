@@ -12,8 +12,7 @@ import { BUNDLES, STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { listZipEntries } from "../src/utils/zipReader";
 import { resolvePlateFilePath } from "../src/services/printCreation";
-import { printFilePathFree, relocatePrint } from "../src/services/printService";
-import { withStorageLock } from "../src/utils/storageLock";
+import { relocatePrint } from "../src/services/printService";
 import { checkLibraryInvariants } from "./harness";
 import { faults, pauseAt, track } from "./harness/lifecycle";
 import { disputeTransactions } from "./helpers/transactions";
@@ -427,7 +426,7 @@ describe("plate add/remove/reorder/rename", () => {
     await trackPrint(modelId);
     const [moving] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
 
-    const move = pauseAt("fileState:move.source");
+    const move = pauseAt("fileState:journal.move");
     const rename = track(
       Promise.resolve(
         auth(request(app).post(`/api/print/${modelId}/plate/${moving.id}/rename`)).send({ filename: "moved-a.stl" }),
@@ -460,41 +459,15 @@ describe("plate add/remove/reorder/rename", () => {
     await trackPrint(modelId);
     const print = await prisma.print.findUniqueOrThrow({ where: { id: modelId }, include: { plates: true } });
     const a = print.plates.find((plate) => plate.position === 0)!;
-    const update = prisma.plate.update;
-    let saving = () => {};
-    const atSave = new Promise<void>((resolve) => (saving = resolve));
-    let go = () => {};
-    const gate = new Promise<void>((resolve) => (go = resolve));
-    // The move of the plate's file is held at its save, with the file already where it goes.
-    const holding = vi.spyOn(prisma.plate, "update").mockImplementation((async (args: {
-      where: { id?: unknown };
-      data: { storagePath?: unknown };
-    }) => {
-      if (args.where.id === a.id && typeof args.data.storagePath === "string") {
-        saving();
-        await gate;
-      }
-      return Reflect.apply(update, prisma.plate, [args]);
-    }) as never);
-    // The removal queues for the model's turn, which the move holds until its save.
+    // The move is held at its first rename, in the model's turn; the removal queues for that turn.
+    const renaming = pauseAt("rename:journal.move", 1);
     const queued = pauseAt("lock:lane", 1, { path: modelId });
-    const moving = track(relocatePrint(print, print.plates, "{creator}/{model}/{filename}"));
-    let removal: Promise<request.Response> | undefined;
-    try {
-      await Promise.race([
-        atSave,
-        moving.then(() => {
-          throw new Error("The move ended before its save");
-        }),
-      ]);
-      removal = track(Promise.resolve(auth(request(app).delete(`/api/print/${modelId}/plates/${a.id}`))));
-      // Queued behind the move, rather than taking the row while its file is away from where the row says.
-      await queued.reachedBy(removal);
-    } finally {
-      queued.release();
-      go();
-      holding.mockRestore();
-    }
+    const moving = track(relocatePrint(print, "{creator}/{model}/{filename}"));
+    await renaming.reachedBy(moving);
+    const removal = track(Promise.resolve(auth(request(app).delete(`/api/print/${modelId}/plates/${a.id}`))));
+    await queued.reachedBy(removal);
+    queued.release();
+    renaming.release();
 
     await moving;
     expect((await removal).status).toBe(200);
@@ -509,37 +482,22 @@ describe("plate add/remove/reorder/rename", () => {
       .attach("files", Buffer.from("solid gone b endsolid"), "gone-b.stl");
     const modelId: string = uploaded.body.prints[0].id;
     await trackPrint(modelId);
-    const [a] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
+    const print = await prisma.print.findUniqueOrThrow({ where: { id: modelId }, include: { plates: true } });
+    const a = print.plates.find((plate) => plate.position === 0)!;
     const file = resolvePlateFilePath(a) ?? "";
-    const rm = fsPromises.rm;
-    let removing = () => {};
-    const atRemove = new Promise<void>((resolve) => (removing = resolve));
-    let go = () => {};
-    const gate = new Promise<void>((resolve) => (go = resolve));
-    const holding = vi.spyOn(fsPromises, "rm").mockImplementation(async (target, options) => {
-      if (path.resolve(String(target)) === path.resolve(file)) {
-        removing();
-        await gate;
-      }
-      return rm(target, options);
-    });
-    try {
-      const removal = track(Promise.resolve(auth(request(app).delete(`/api/print/${modelId}/plates/${a.id}`))));
-      await Promise.race([
-        atRemove,
-        removal.then(() => {
-          throw new Error("The removal ended before removing the file");
-        }),
-      ]);
-      // Queued now, as a move holding the row it read before would be: it runs once the file is gone, not between.
-      const next = withStorageLock(async () => fs.existsSync(file));
-      go();
-      expect((await removal).status).toBe(200);
-      expect(await next).toBe(false);
-    } finally {
-      go();
-      holding.mockRestore();
-    }
+    // The removal is held at its file's, after its rows commit; a move after a change to the model queues for its turn.
+    const unlink = pauseAt("remove:journal.remove", 1, { path: file });
+    const removal = track(Promise.resolve(auth(request(app).delete(`/api/print/${modelId}/plates/${a.id}`))));
+    await unlink.reachedBy(removal);
+    const queued = pauseAt("lock:lane", 1, { path: modelId });
+    const next = track(relocatePrint(print, "{creator}/{model}/{filename}"));
+    const seen = next.then(() => fs.existsSync(file));
+    await queued.reachedBy(next);
+    queued.release();
+    unlink.release();
+
+    expect((await removal).status).toBe(200);
+    expect(await seen).toBe(false);
     expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
   });
 
@@ -655,7 +613,7 @@ describe("plate add/remove/reorder/rename", () => {
     await trackPrint(modelId);
     const [a, b] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
 
-    const move = pauseAt("fileState:move.source");
+    const move = pauseAt("fileState:journal.move");
     const rename = track(
       Promise.resolve(
         auth(request(app).post(`/api/print/${modelId}/plate/${a.id}/rename`)).send({ filename: "order-c.stl" }),
@@ -720,7 +678,7 @@ describe("plate add/remove/reorder/rename", () => {
     expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
   });
 
-  it("finishes a swap a failed request left halfway when its files are then renamed one at a time", async () => {
+  it("puts a swap's files back when one of them can't move, and the same swap again finishes it", async () => {
     const uploaded = await auth(request(app).post("/api/upload"))
       .field("mode", "multiplate")
       .attach("files", Buffer.from("solid half a endsolid"), "half-a.stl")
@@ -730,6 +688,13 @@ describe("plate add/remove/reorder/rename", () => {
     const [a, b] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
     const aPath = resolvePlateFilePath(a);
     const bPath = resolvePlateFilePath(b);
+    const swap = () =>
+      auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
+        renames: [
+          { plate_id: a.id, filename: "half-b.stl" },
+          { plate_id: b.id, filename: "half-a.stl" },
+        ],
+      });
     const rename = fsPromises.rename;
     let refused = false;
     const failMove = vi.spyOn(fsPromises, "rename").mockImplementation(async (from, to) => {
@@ -740,31 +705,18 @@ describe("plate add/remove/reorder/rename", () => {
       return rename(from, to);
     });
     try {
-      const swap = await auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
-        renames: [
-          { plate_id: a.id, filename: "half-b.stl" },
-          { plate_id: b.id, filename: "half-a.stl" },
-        ],
-      });
-      expect(swap.status).toBe(500);
+      expect((await swap()).status).toBe(500);
     } finally {
       failMove.mockRestore();
     }
-    // Halfway: the first file moved aside to wait for the second's place, and the second never left it.
+    // One operation for the pass: the file moved aside came back, and each row still names where its file is.
     expect(refused).toBe(true);
-    expect([fs.existsSync(aPath ?? ""), fs.existsSync(bPath ?? "")]).toEqual([false, true]);
-    const aside = await prisma.plate.findUniqueOrThrow({ where: { id: a.id } });
-    expect(path.dirname(aside.storagePath).split(path.sep).slice(-2)).toEqual([modelId, a.id]);
-    expect(fs.readFileSync(resolvePlateFilePath(aside) ?? "", "utf8")).toBe("solid half a endsolid");
+    expect([fs.existsSync(aPath ?? ""), fs.existsSync(bPath ?? "")]).toEqual([true, true]);
+    expect((await prisma.plate.findUniqueOrThrow({ where: { id: a.id } })).storagePath).toBe(a.storagePath);
+    expect(fs.existsSync(path.join(path.dirname(aPath ?? ""), modelId))).toBe(false);
 
-    // The names are saved, so the editor's next save finds no swap and renames each file on its own.
-    for (const [plate, filename] of [
-      [a, "half-b.stl"],
-      [b, "half-a.stl"],
-    ] as const) {
-      const res = await auth(request(app).post(`/api/print/${modelId}/plate/${plate.id}/rename`)).send({ filename });
-      expect(res.status).toBe(200);
-    }
+    // The names are saved, and the same swap again moves the files.
+    expect((await swap()).status).toBe(200);
     const stored = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
     expect(stored.map((plate) => [plate.filename, path.basename(plate.storagePath)])).toEqual([
       ["half-b.stl", "half-b.stl"],
@@ -909,162 +861,6 @@ describe("plate add/remove/reorder/rename", () => {
     expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
   });
 
-  it("keeps a swap's files where its rows say when a saved path's answer is lost", async () => {
-    const uploaded = await auth(request(app).post("/api/upload"))
-      .field("mode", "multiplate")
-      .attach("files", Buffer.from("solid lost a endsolid"), "lost-a.stl")
-      .attach("files", Buffer.from("solid lost b endsolid"), "lost-b.stl");
-    const modelId: string = uploaded.body.prints[0].id;
-    await trackPrint(modelId);
-    const [a, b] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
-    const swap = () =>
-      auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
-        renames: [
-          { plate_id: a.id, filename: "lost-b.stl" },
-          { plate_id: b.id, filename: "lost-a.stl" },
-        ],
-      });
-    const update = prisma.plate.update;
-    let lostOnce = false;
-    // The path saved for the plate waiting aside commits, and its answer is lost.
-    const lost = vi.spyOn(prisma.plate, "update").mockImplementation((async (args: {
-      data: { storagePath?: unknown };
-    }) => {
-      const row = await Reflect.apply(update, prisma.plate, [args]);
-      if (!lostOnce && typeof args.data.storagePath === "string" && args.data.storagePath.includes(a.id)) {
-        lostOnce = true;
-        throw new Error("Connection lost after COMMIT");
-      }
-      return row;
-    }) as never);
-    // Each plate where the other was: not in a folder of its own, waiting aside.
-    const swapped = async () => {
-      for (const [id, filename, storagePath, bytes] of [
-        [a.id, "lost-b.stl", b.storagePath, "solid lost a endsolid"],
-        [b.id, "lost-a.stl", a.storagePath, "solid lost b endsolid"],
-      ] as const) {
-        const plate = await prisma.plate.findUniqueOrThrow({ where: { id } });
-        expect([plate.filename, plate.storagePath]).toEqual([filename, storagePath]);
-        expect(fs.readFileSync(resolvePlateFilePath(plate) ?? "", "utf8")).toBe(bytes);
-      }
-      expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
-    };
-    try {
-      // The lost answer's path is read back as saved, and the swap goes on to finish in the same request.
-      expect((await swap()).status).toBe(200);
-    } finally {
-      lost.mockRestore();
-    }
-    expect(lostOnce).toBe(true);
-    await swapped();
-
-    // Sent again, the finished swap stays as it is.
-    expect((await swap()).status).toBe(200);
-    await swapped();
-  });
-
-  it("moves a file back before its next move when a saved path's outcome couldn't be read", async () => {
-    const uploaded = await auth(request(app).post("/api/upload"))
-      .field("mode", "multiplate")
-      .attach("files", Buffer.from("solid unread a endsolid"), "unread-a.stl")
-      .attach("files", Buffer.from("solid unread b endsolid"), "unread-b.stl");
-    const modelId: string = uploaded.body.prints[0].id;
-    await trackPrint(modelId);
-    const [a] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
-    const rename = () =>
-      auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
-        renames: [{ plate_id: a.id, filename: "unread-c.stl" }],
-      });
-    const update = prisma.plate.update;
-    const findUnique = prisma.plate.findUnique;
-    let failed = false;
-    let readFailed = false;
-    // The file is renamed, the path saved for it doesn't commit, and the read that would tell fails too.
-    const saving = vi.spyOn(prisma.plate, "update").mockImplementation((async (args: {
-      data: { storagePath?: unknown };
-    }) => {
-      if (!failed && typeof args.data.storagePath === "string" && args.data.storagePath.includes("unread-c")) {
-        failed = true;
-        throw new Error("The database went away");
-      }
-      return Reflect.apply(update, prisma.plate, [args]);
-    }) as never);
-    const reading = vi.spyOn(prisma.plate, "findUnique").mockImplementation((async (args: unknown) => {
-      if (failed && !readFailed) {
-        readFailed = true;
-        throw new Error("The database went away");
-      }
-      return Reflect.apply(findUnique, prisma.plate, [args]);
-    }) as never);
-    try {
-      expect((await rename()).status).not.toBe(200);
-    } finally {
-      saving.mockRestore();
-      reading.mockRestore();
-    }
-    expect(readFailed).toBe(true);
-
-    // The same rename again finds the file where it went, not a place of its own beside it.
-    expect((await rename()).status).toBe(200);
-    const plate = await prisma.plate.findUniqueOrThrow({ where: { id: a.id } });
-    expect(plate.storagePath).not.toContain(modelId);
-    expect(path.basename(plate.storagePath)).toBe("unread-c.stl");
-    expect(fs.readFileSync(resolvePlateFilePath(plate) ?? "", "utf8")).toBe("solid unread a endsolid");
-    expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
-  });
-
-  it("brings a file back before its next move when its save failed and putting it back failed too", async () => {
-    const uploaded = await auth(request(app).post("/api/upload"))
-      .field("mode", "multiplate")
-      .attach("files", Buffer.from("solid stuck a endsolid"), "stuck-a.stl")
-      .attach("files", Buffer.from("solid stuck b endsolid"), "stuck-b.stl");
-    const modelId: string = uploaded.body.prints[0].id;
-    await trackPrint(modelId);
-    const [a] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
-    const source = resolvePlateFilePath(a) ?? "";
-    const rename = () =>
-      auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
-        renames: [{ plate_id: a.id, filename: "stuck-c.stl" }],
-      });
-    const update = prisma.plate.update;
-    const renameFile = fsPromises.rename;
-    let refused = false;
-    let stuck = false;
-    // The path saved for the moved file is refused, so the row still names its old place, and the file won't go back.
-    const saving = vi.spyOn(prisma.plate, "update").mockImplementation((async (args: {
-      data: { storagePath?: unknown };
-    }) => {
-      if (!refused && typeof args.data.storagePath === "string" && args.data.storagePath.includes("stuck-c")) {
-        refused = true;
-        throw new Error("The database refused the new path");
-      }
-      return Reflect.apply(update, prisma.plate, [args]);
-    }) as never);
-    const putting = vi.spyOn(fsPromises, "rename").mockImplementation(async (from, to) => {
-      if (refused && !stuck && path.resolve(String(to)) === path.resolve(source)) {
-        stuck = true;
-        throw Object.assign(new Error("EIO: i/o error, rename"), { code: "EIO" });
-      }
-      return renameFile(from, to);
-    });
-    try {
-      expect((await rename()).status).toBe(500);
-    } finally {
-      saving.mockRestore();
-      putting.mockRestore();
-    }
-    expect(stuck).toBe(true);
-    expect(fs.existsSync(source)).toBe(false);
-
-    // The same rename again brings it back before choosing where it goes, so it lands at its name in the model's
-    // folder, not at a fallback beside itself.
-    expect((await rename()).status).toBe(200);
-    const plate = await prisma.plate.findUniqueOrThrow({ where: { id: a.id } });
-    expect(plate.storagePath).toBe(path.join(path.dirname(a.storagePath), "stuck-c.stl"));
-    expect(fs.readFileSync(resolvePlateFilePath(plate) ?? "", "utf8")).toBe("solid stuck a endsolid");
-    expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
-  });
-
   it("reads the print facts again when a later reorder keeps the first plate whose facts failed", async () => {
     const uploaded = await auth(request(app).post("/api/upload"))
       .field("mode", "multiplate")
@@ -1108,409 +904,6 @@ describe("plate add/remove/reorder/rename", () => {
     expect((await reorder([gcode.id, more.id, stl.id])).status).toBe(200);
     const print = await prisma.print.findUniqueOrThrow({ where: { id: modelId } });
     expect(print.preparedMetadata).toMatchObject({ printer: "Bambu Lab X1 Carbon" });
-  });
-
-  it("settles a move whose outcome went unread while another move of its file waited, before that one saves", async () => {
-    const uploaded = await auth(request(app).post("/api/upload"))
-      .field("mode", "multiplate")
-      .attach("files", Buffer.from("solid race a endsolid"), "race-a.stl")
-      .attach("files", Buffer.from("solid race b endsolid"), "race-b.stl");
-    const modelId: string = uploaded.body.prints[0].id;
-    await trackPrint(modelId);
-    const [a] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
-    const update = prisma.plate.update;
-    const findUnique = prisma.plate.findUnique;
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    let saving = () => {};
-    const atSave = new Promise<void>((resolve) => (saving = resolve));
-    let holding = false;
-    let failRead = false;
-    // The rename moves its file, and the save of its path waits, then fails with the read that would tell.
-    const saves = vi.spyOn(prisma.plate, "update").mockImplementation((async (args: {
-      data: { storagePath?: unknown };
-    }) => {
-      if (!holding && typeof args.data.storagePath === "string" && args.data.storagePath.includes("race-c")) {
-        holding = true;
-        saving();
-        await held;
-        failRead = true;
-        throw new Error("The database went away");
-      }
-      return Reflect.apply(update, prisma.plate, [args]);
-    }) as never);
-    const reads = vi.spyOn(prisma.plate, "findUnique").mockImplementation((async (args: {
-      where: { storagePath?: string };
-    }) => {
-      if (failRead) {
-        failRead = false;
-        throw new Error("The database went away");
-      }
-      return Reflect.apply(findUnique, prisma.plate, [args]);
-    }) as never);
-    const endedFirst = (what: string) => (res: { status: number }) => {
-      throw new Error(`The ${what} ended first, with ${res.status}`);
-    };
-    try {
-      const rename = track(
-        Promise.resolve(
-          auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
-            renames: [{ plate_id: a.id, filename: "race-c.stl" }],
-          }),
-        ),
-      );
-      await Promise.race([atSave, rename.then(endedFirst("rename"))]);
-      // The model's name moves its files too: its move queues for the model's turn, which the rename holds.
-      const queued = pauseAt("lock:lane", 1, { path: modelId });
-      const named = track(
-        Promise.resolve(auth(request(app).post(`/api/print/${modelId}/meta`)).send({ name: "race renamed" })),
-      );
-      await queued.reachedBy(named);
-      queued.release();
-      release();
-      expect((await rename).status).not.toBe(200);
-      expect((await named).status).toBe(200);
-    } finally {
-      release();
-      saves.mockRestore();
-      reads.mockRestore();
-    }
-
-    const plate = await prisma.plate.findUniqueOrThrow({ where: { id: a.id } });
-    expect(path.basename(plate.storagePath)).toBe("race-c.stl");
-    expect(fs.readFileSync(resolvePlateFilePath(plate) ?? "", "utf8")).toBe("solid race a endsolid");
-    expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
-  });
-
-  it("stops settling an unread move when its look fails, and settles it on the next try", async () => {
-    const uploaded = await auth(request(app).post("/api/upload"))
-      .field("mode", "multiplate")
-      .attach("files", Buffer.from("solid settle a endsolid"), "settle-a.stl")
-      .attach("files", Buffer.from("solid settle b endsolid"), "settle-b.stl");
-    const modelId: string = uploaded.body.prints[0].id;
-    await trackPrint(modelId);
-    const [a] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
-    const original = path.join(STORAGE, a.storagePath);
-    const movedTo = path.join(path.dirname(original), "settle-c.stl");
-    const rename = () =>
-      auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
-        renames: [{ plate_id: a.id, filename: "settle-c.stl" }],
-      });
-    const update = prisma.plate.update;
-    const findUnique = prisma.plate.findUnique;
-    let failed = false;
-    let readFailed = false;
-    const saving = vi.spyOn(prisma.plate, "update").mockImplementation((async (args: {
-      data: { storagePath?: unknown };
-    }) => {
-      if (!failed && typeof args.data.storagePath === "string" && args.data.storagePath.includes("settle-c")) {
-        failed = true;
-        throw new Error("The database went away");
-      }
-      return Reflect.apply(update, prisma.plate, [args]);
-    }) as never);
-    const reading = vi.spyOn(prisma.plate, "findUnique").mockImplementation((async (args: unknown) => {
-      if (failed && !readFailed) {
-        readFailed = true;
-        throw new Error("The database went away");
-      }
-      return Reflect.apply(findUnique, prisma.plate, [args]);
-    }) as never);
-    try {
-      expect((await rename()).status).not.toBe(200);
-    } finally {
-      saving.mockRestore();
-      reading.mockRestore();
-    }
-    expect(readFailed).toBe(true);
-    expect([fs.existsSync(original), fs.existsSync(movedTo)]).toEqual([false, true]);
-
-    // A rename to another name whose settling look fails: no name is recorded, nothing is renamed, and the bytes stay
-    // where the move left them.
-    const renameTo = (filename: string) =>
-      auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
-        renames: [{ plate_id: a.id, filename }],
-      });
-    faults.at("fileState:move.settle", 1, "EIO");
-    expect((await renameTo("settle-d.stl")).status).not.toBe(200);
-    expect([fs.existsSync(original), fs.existsSync(movedTo)]).toEqual([false, true]);
-    expect(await prisma.plate.findUniqueOrThrow({ where: { id: a.id } })).toMatchObject({
-      filename: "settle-c.stl",
-      storagePath: a.storagePath,
-    });
-
-    expect((await renameTo("settle-d.stl")).status).toBe(200);
-    const plate = await prisma.plate.findUniqueOrThrow({ where: { id: a.id } });
-    expect([plate.filename, path.basename(plate.storagePath)]).toEqual(["settle-d.stl", "settle-d.stl"]);
-    expect(fs.readFileSync(resolvePlateFilePath(plate) ?? "", "utf8")).toBe("solid settle a endsolid");
-    expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
-  });
-
-  /** Renames the plate with the save of its new path failing, and the read that would tell failing too: its file
-   *  waits where the move left it, with the row still naming the old place. */
-  async function leaveUnreadMove(modelId: string, plateId: string, filename: string) {
-    const update = prisma.plate.update;
-    const findUnique = prisma.plate.findUnique;
-    let failed = false;
-    let readFailed = false;
-    const saving = vi.spyOn(prisma.plate, "update").mockImplementation((async (args: {
-      data: { storagePath?: unknown };
-    }) => {
-      if (!failed && typeof args.data.storagePath === "string" && args.data.storagePath.endsWith(filename)) {
-        failed = true;
-        throw new Error("The database went away");
-      }
-      return Reflect.apply(update, prisma.plate, [args]);
-    }) as never);
-    const reading = vi.spyOn(prisma.plate, "findUnique").mockImplementation((async (args: unknown) => {
-      if (failed && !readFailed) {
-        readFailed = true;
-        throw new Error("The database went away");
-      }
-      return Reflect.apply(findUnique, prisma.plate, [args]);
-    }) as never);
-    try {
-      const res = await auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
-        renames: [{ plate_id: plateId, filename }],
-      });
-      expect(res.status).not.toBe(200);
-    } finally {
-      saving.mockRestore();
-      reading.mockRestore();
-    }
-    expect(readFailed).toBe(true);
-  }
-
-  async function twoPlateModel(prefix: string) {
-    const uploaded = await auth(request(app).post("/api/upload"))
-      .field("mode", "multiplate")
-      .attach("files", Buffer.from(`solid ${prefix} a endsolid`), `${prefix}-a.stl`)
-      .attach("files", Buffer.from(`solid ${prefix} b endsolid`), `${prefix}-b.stl`);
-    const modelId: string = uploaded.body.prints[0].id;
-    await trackPrint(modelId);
-    const [a, b] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
-    return { modelId, a, b, original: path.join(STORAGE, a.storagePath) };
-  }
-
-  it("puts back a file an unread move left before removing its plate", async () => {
-    const { modelId, a, original } = await twoPlateModel("gone");
-    const movedTo = path.join(path.dirname(original), "gone-c.stl");
-    await leaveUnreadMove(modelId, a.id, "gone-c.stl");
-    expect([fs.existsSync(original), fs.existsSync(movedTo)]).toEqual([false, true]);
-
-    expect((await auth(request(app).delete(`/api/print/${modelId}/plates/${a.id}`))).status).toBe(200);
-    expect([fs.existsSync(original), fs.existsSync(movedTo)]).toEqual([false, false]);
-    expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
-  });
-
-  it("puts back a file an unread move left before deleting its model", async () => {
-    const { modelId, a, original } = await twoPlateModel("wiped");
-    const movedTo = path.join(path.dirname(original), "wiped-c.stl");
-    await leaveUnreadMove(modelId, a.id, "wiped-c.stl");
-    expect([fs.existsSync(original), fs.existsSync(movedTo)]).toEqual([false, true]);
-
-    expect((await auth(request(app).delete(`/api/print/${modelId}`))).status).toBe(200);
-    expect([fs.existsSync(original), fs.existsSync(movedTo)]).toEqual([false, false]);
-    expect(await printFilePathFree(path.relative(STORAGE, movedTo), "another-file")).toBe(true);
-  });
-
-  it("leaves another model's unread move to that model when asked to remove its plate", async () => {
-    const { modelId, a, original } = await twoPlateModel("theirs");
-    const movedTo = path.join(path.dirname(original), "theirs-c.stl");
-    await leaveUnreadMove(modelId, a.id, "theirs-c.stl");
-    const other = await twoPlateModel("mine");
-
-    expect((await auth(request(app).delete(`/api/print/${other.modelId}/plates/${a.id}`))).status).toBe(404);
-    expect([fs.existsSync(original), fs.existsSync(movedTo)]).toEqual([false, true]);
-    // Its own model settles it.
-    expect((await auth(request(app).delete(`/api/print/${modelId}/plates/${a.id}`))).status).toBe(200);
-    expect(fs.existsSync(movedTo)).toBe(false);
-  });
-
-  it("keeps another file put at the path a plate's file went before its disputed commit was taken back", async () => {
-    const { modelId, original } = await twoPlateModel("placed");
-    const placedAt = path.join(path.dirname(original), "placed-x.stl");
-    const rolledBack = disputeTransactions({ caller: "createPlateAtPosition", outcome: "rolled back" });
-    const look = pauseAt("fileState:plate.placed", 2);
-    let replaced = false;
-    try {
-      const upload = track(
-        Promise.resolve(
-          auth(request(app).post(`/api/print/${modelId}/plates`)).attach(
-            "files",
-            Buffer.from("solid placed endsolid"),
-            "placed-x.stl",
-          ),
-        ),
-      );
-      try {
-        await look.reachedBy(upload);
-        // Meanwhile the path went to another file.
-        fs.rmSync(placedAt);
-        fs.writeFileSync(placedAt, "solid another file endsolid");
-        replaced = true;
-      } finally {
-        look.release();
-      }
-      expect((await upload).status).toBe(500);
-      expect(rolledBack.unconsumed()).toEqual([]);
-      expect(fs.readFileSync(placedAt, "utf8")).toBe("solid another file endsolid");
-    } finally {
-      rolledBack.mockRestore();
-      if (replaced) fs.rmSync(placedAt, { force: true });
-    }
-  });
-
-  it("takes back a plate's file when the look at what it placed fails", async () => {
-    const { modelId, original } = await twoPlateModel("unseen");
-    const placedAt = path.join(path.dirname(original), "unseen-x.stl");
-    faults.at("fileState:plate.placed", 1, "EIO");
-    const res = await auth(request(app).post(`/api/print/${modelId}/plates`)).attach(
-      "files",
-      Buffer.from("solid unseen endsolid"),
-      "unseen-x.stl",
-    );
-    expect(res.status).not.toBe(200);
-    expect(fs.existsSync(placedAt)).toBe(false);
-    expect(await prisma.plate.count({ where: { printId: modelId } })).toBe(2);
-  });
-
-  it("waits for a move under way before deleting its model, and settles what that move left", async () => {
-    const { modelId, a, original } = await twoPlateModel("racing");
-    const movedTo = path.join(path.dirname(original), "racing-c.stl");
-    const update = prisma.plate.update;
-    const findUnique = prisma.plate.findUnique;
-    let failed = false;
-    let readFailed = false;
-    let reading = () => {};
-    const atRead = new Promise<void>((resolve) => (reading = resolve));
-    let open = () => {};
-    const gate = new Promise<void>((resolve) => (open = resolve));
-    const saving = vi.spyOn(prisma.plate, "update").mockImplementation((async (args: {
-      data: { storagePath?: unknown };
-    }) => {
-      if (!failed && typeof args.data.storagePath === "string" && args.data.storagePath.endsWith("racing-c.stl")) {
-        failed = true;
-        throw new Error("The database went away");
-      }
-      return Reflect.apply(update, prisma.plate, [args]);
-    }) as never);
-    // The read that would tell where the file is waits, then fails: the move's outcome isn't recorded until then.
-    const read = vi.spyOn(prisma.plate, "findUnique").mockImplementation((async (args: unknown) => {
-      if (failed && !readFailed) {
-        readFailed = true;
-        reading();
-        await gate;
-        throw new Error("The database went away");
-      }
-      return Reflect.apply(findUnique, prisma.plate, [args]);
-    }) as never);
-    try {
-      const rename = track(
-        Promise.resolve(
-          auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
-            renames: [{ plate_id: a.id, filename: "racing-c.stl" }],
-          }),
-        ),
-      );
-      await Promise.race([
-        atRead,
-        rename.then(() => {
-          throw new Error("The rename ended before its move read its row");
-        }),
-      ]);
-      // The delete queues for the model's turn, which the rename holds through its move.
-      const queued = pauseAt("lock:lane", 1, { path: modelId });
-      const removal = track(Promise.resolve(auth(request(app).delete(`/api/print/${modelId}`))));
-      await queued.reachedBy(removal);
-      queued.release();
-      open();
-      expect((await rename).status).not.toBe(200);
-      expect((await removal).status).toBe(200);
-    } finally {
-      open();
-      saving.mockRestore();
-      read.mockRestore();
-    }
-    expect([fs.existsSync(original), fs.existsSync(movedTo)]).toEqual([false, false]);
-  });
-
-  it("tells the file an unread move put in its place by the look before its rename", async () => {
-    const { modelId, a, original } = await twoPlateModel("known");
-    const movedTo = path.join(path.dirname(original), "known-c.stl");
-    // A look after the failed save would fail: what the move put there is known from the look before it.
-    faults.at("fileState:move.settle", 1, "EIO");
-    await leaveUnreadMove(modelId, a.id, "known-c.stl");
-    fs.rmSync(movedTo);
-    fs.writeFileSync(movedTo, "solid someone else's endsolid");
-    try {
-      // The settlement's own look fails first and it stops; the next leaves the other file where it is.
-      const remove = () => auth(request(app).delete(`/api/print/${modelId}/plates/${a.id}`));
-      expect((await remove()).status).not.toBe(200);
-      expect((await remove()).status).toBe(200);
-      expect(fs.readFileSync(movedTo, "utf8")).toBe("solid someone else's endsolid");
-      expect(fs.existsSync(original)).toBe(false);
-    } finally {
-      fs.rmSync(movedTo, { force: true });
-    }
-  });
-
-  it("keeps an unread move waiting while something else holds the place its file came from", async () => {
-    const { modelId, a, b, original } = await twoPlateModel("held");
-    const movedTo = path.join(path.dirname(original), "held-c.stl");
-    await leaveUnreadMove(modelId, a.id, "held-c.stl");
-    const rename = () =>
-      auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
-        renames: [{ plate_id: a.id, filename: "held-c.stl" }],
-      });
-    fs.mkdirSync(original);
-    try {
-      expect((await rename()).status).toBe(409);
-      expect(fs.readFileSync(movedTo, "utf8")).toBe("solid held a endsolid");
-      expect((await prisma.plate.findUniqueOrThrow({ where: { id: a.id } })).storagePath).toBe(a.storagePath);
-      // Renaming the other plate, which this rename doesn't move, isn't held up by it.
-      const other = await auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
-        renames: [{ plate_id: b.id, filename: "held-d.stl" }],
-      });
-      expect(other.status).toBe(200);
-    } finally {
-      fs.rmSync(original, { recursive: true, force: true });
-    }
-
-    // With the old place free again, the same rename finishes.
-    expect((await rename()).status).toBe(200);
-    const plate = await prisma.plate.findUniqueOrThrow({ where: { id: a.id } });
-    expect(path.basename(plate.storagePath)).toBe("held-c.stl");
-    expect(plate.storagePath).not.toContain(modelId);
-    expect(fs.readFileSync(resolvePlateFilePath(plate) ?? "", "utf8")).toBe("solid held a endsolid");
-    expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
-  });
-
-  it("gives no other file the place an unread move went until it's settled", async () => {
-    const { modelId, a, original } = await twoPlateModel("claimed");
-    const movedTo = path.join(path.dirname(original), "claimed-c.stl");
-    await leaveUnreadMove(modelId, a.id, "claimed-c.stl");
-    // Even with its bytes gone from there, the place stays the unsettled move's.
-    fs.rmSync(movedTo);
-    expect(await printFilePathFree(path.relative(STORAGE, movedTo), "another-file")).toBe(false);
-    expect((await auth(request(app).delete(`/api/print/${modelId}/plates/${a.id}`))).status).toBe(200);
-    expect(await printFilePathFree(path.relative(STORAGE, movedTo), "another-file")).toBe(true);
-  });
-
-  it("brings back only the file an unread move put in its place, not another one there now", async () => {
-    const { modelId, a, original } = await twoPlateModel("swapped");
-    const movedTo = path.join(path.dirname(original), "swapped-c.stl");
-    await leaveUnreadMove(modelId, a.id, "swapped-c.stl");
-    // What the move put there went, and another file is there now.
-    fs.rmSync(movedTo);
-    fs.writeFileSync(movedTo, "solid someone else's endsolid");
-    try {
-      expect((await auth(request(app).delete(`/api/print/${modelId}/plates/${a.id}`))).status).toBe(200);
-      expect(fs.readFileSync(movedTo, "utf8")).toBe("solid someone else's endsolid");
-      expect(fs.existsSync(original)).toBe(false);
-    } finally {
-      fs.rmSync(movedTo, { force: true });
-    }
   });
 
   it("holds a plate's removal until an append placing its file is saved, then renumbers", async () => {
@@ -1812,7 +1205,7 @@ describe("plate add/remove/reorder/rename", () => {
     }
   });
 
-  it("keeps a plate's file when its commit was reported failed but went through", async () => {
+  it("answers with a plate whose commit went through though its answer was lost, and replays it", async () => {
     const clientUploadId = randomUUID();
     const filename = `thingport-upload-${clientUploadId}-committed.stl`;
     const upload = () =>
@@ -1821,16 +1214,20 @@ describe("plate add/remove/reorder/rename", () => {
         Buffer.from("solid committed endsolid"),
         filename,
       );
-    // The plate's transaction commits and its acknowledgement is lost, as when the connection drops at COMMIT.
-    const lost = disputeTransactions({ caller: "createPlateAtPosition", outcome: "commit unanswered" });
+    // The plate's commit goes through and its acknowledgement is lost, as when the connection drops at COMMIT: the
+    // operation's status says it committed, so the save answers as saved (Journal 4).
+    const lost = disputeTransactions({ caller: "commit", outcome: "commit unanswered" });
+    let first: request.Response;
     try {
-      expect((await upload()).status).toBe(500);
+      first = await upload();
       expect(lost.unconsumed()).toEqual([]);
     } finally {
       lost.mockRestore();
     }
 
     const plate = await prisma.plate.findFirstOrThrow({ where: { printId, filename } });
+    expect(first.status).toBe(200);
+    expect(first.body.added_plate_ids).toEqual([plate.id]);
     expect(resolvePlateFilePath(plate)).not.toBeNull();
     const replay = await upload();
     expect(replay.status).toBe(200);

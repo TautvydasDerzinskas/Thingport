@@ -129,7 +129,7 @@ describe("supporting files", () => {
     const third = await createPrint(secondUserId, { title: `Later ${nonce()}` }, "Later", [
       { filename: "later.stl", tempFilePath: tempFile(dir, bytes) },
     ]);
-    expect(clones.some((c) => c.to === managedPlatePath(third.plates[0]))).toBe(true);
+    expect(into(clones, managedPlatePath(third.plates[0]))).toHaveLength(1);
     expect(third.plates[0].contentSha256).toBe(sha(bytes));
   });
 

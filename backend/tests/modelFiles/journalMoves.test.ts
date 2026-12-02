@@ -1,0 +1,512 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { createApp } from "../../src/app";
+import { STORAGE } from "../../src/config";
+import { prisma } from "../../src/db";
+import {
+  abort,
+  beginOp,
+  mismatchedFiles,
+  move,
+  reconcileAtBoot,
+  unsettledOperations,
+} from "../../src/modelFiles/journal";
+import { withModel } from "../../src/modelFiles/lane";
+import { stagingPath } from "../../src/modelFiles/staging";
+import { addPlatesToPrint, removePlate, renamePlate } from "../../src/services/printCreation";
+import { plateAssetHome } from "../../src/services/modelAssets";
+import { plateThumbExists, relocatePrint, reorganizeManagedPrints } from "../../src/services/printService";
+import sharp from "sharp";
+import { checkLibraryInvariants, faults, pauseAt, useStorageKit, type KitModel } from "../harness";
+import { disputeTransactions } from "../helpers/transactions";
+
+// Plates, moves and removals on the journal (src/modelFiles/journal.ts): a model's files move or go in one operation
+// whose status decides what a failed commit, a lost answer or a crash left, and a plate's row appears only once its
+// file is in place.
+
+const app = createApp();
+const kit = useStorageKit(app);
+
+// Every file of a model into a folder named after it: what saving a new structure moves.
+const BY_ID = "{category-or-folder}/{model}/{id}/{filename}";
+
+const at = (relative: string) => path.join(STORAGE, relative);
+const operations = (printId: string) => prisma.modelOperation.findMany({ where: { printId } });
+const rows = (printId: string) =>
+  prisma.print.findUniqueOrThrow({
+    where: { id: printId },
+    include: { plates: { orderBy: { position: "asc" } }, files: { orderBy: { storagePath: "asc" } } },
+  });
+
+async function twoPlatesAndNotes(): Promise<KitModel> {
+  const owner = await kit.user();
+  return kit.model(owner, { plates: ["Left.stl", "Right.stl"], supporting: ["notes.txt"] });
+}
+
+/** Lays the model out by BY_ID, as saving that structure does. */
+async function relocate(model: KitModel): Promise<number> {
+  return relocatePrint(model.print, BY_ID);
+}
+
+const inodes = (files: string[]) => files.map((file) => fs.statSync(file).ino);
+
+describe("a move of a model's files", () => {
+  it("renames every file and records every place in one commit, leaving no operation", async () => {
+    const model = await twoPlatesAndNotes();
+    const before = [...model.plates.map((p) => at(p.storagePath)), ...model.files.map((f) => at(f.storagePath))];
+    const ino = inodes(before);
+
+    expect(await relocate(model)).toBe(3);
+
+    const after = await rows(model.print.id);
+    const now = [...after.plates.map((p) => at(p.storagePath)), ...after.files.map((f) => at(f.storagePath))];
+    expect(now.every((file) => path.basename(path.dirname(file)) === model.print.id)).toBe(true);
+    expect(inodes(now)).toEqual(ino);
+    expect(before.some((file) => fs.existsSync(file))).toBe(false);
+    expect(await operations(model.print.id)).toEqual([]);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("puts every file back when the commit rolls back, with no row changed", async () => {
+    const model = await twoPlatesAndNotes();
+    const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    try {
+      await expect(relocate(model)).rejects.toThrow("rolled back");
+    } finally {
+      failed.mockRestore();
+    }
+    const after = await rows(model.print.id);
+    expect(after.plates.map((p) => p.storagePath)).toEqual(model.plates.map((p) => p.storagePath));
+    expect(after.plates.every((p) => fs.existsSync(at(p.storagePath)))).toBe(true);
+    expect(fs.existsSync(path.join(path.dirname(at(model.plates[0].storagePath)), model.print.id))).toBe(false);
+    expect(await operations(model.print.id)).toEqual([]);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("keeps the files where the rows say when the commit went through but its answer was lost", async () => {
+    const model = await twoPlatesAndNotes();
+    const lost = disputeTransactions({ caller: "commit", outcome: "commit unanswered" });
+    try {
+      await relocate(model);
+    } finally {
+      lost.mockRestore();
+    }
+    const after = await rows(model.print.id);
+    expect(after.plates.every((p) => path.basename(path.dirname(p.storagePath)) === model.print.id)).toBe(true);
+    expect(after.plates.every((p) => fs.existsSync(at(p.storagePath)))).toBe(true);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("answers 503 when the outcome can't be read, and the model's next operation settles it first", async () => {
+    const model = await twoPlatesAndNotes();
+    const before = await unsettledOperations();
+    const unread = disputeTransactions(
+      { caller: "commit", outcome: "commit unanswered" },
+      { caller: "settle", outcome: "fails" },
+    );
+    try {
+      await expect(relocate(model)).rejects.toMatchObject({ status: 503, code: "still_settling" });
+    } finally {
+      unread.mockRestore();
+    }
+    expect(await unsettledOperations()).toBe(before + 1);
+    // Lane 8: the next operation of the model settles it before it starts.
+    await withModel(model.print.id, "next", async (lane) => {
+      const begun = await beginOp(lane, "test", { printId: model.print.id });
+      if ("op" in begun) await abort(begun.op);
+    });
+    expect(await unsettledOperations()).toBe(before);
+    const after = await rows(model.print.id);
+    expect(after.plates.every((p) => fs.existsSync(at(p.storagePath)))).toBe(true);
+    expect(await operations(model.print.id)).toEqual([]);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("takes back a crashed move at the next start", async () => {
+    const model = await twoPlatesAndNotes();
+    const from = at(model.plates[0].storagePath);
+    const to = path.join(path.dirname(from), model.print.id, "Left.stl");
+    await withModel(model.print.id, "crashing", async (lane) => {
+      const begun = await beginOp(lane, "relocate", { printId: model.print.id });
+      if (!("op" in begun)) throw new Error("no operation");
+      expect(await move(begun.op, from, to)).toBe("moved");
+      await prisma.modelOperation.update({ where: { id: begun.op.id }, data: { bootId: "crashed" } });
+    });
+    expect([fs.existsSync(from), fs.existsSync(to)]).toEqual([false, true]);
+
+    expect(await reconcileAtBoot({ bootIds: ["crashed"] })).toMatchObject({ aborted: 1, unknown: 0 });
+    expect([fs.existsSync(from), fs.existsSync(to)]).toEqual([true, false]);
+    expect(fs.existsSync(path.dirname(to))).toBe(false);
+    expect(await operations(model.print.id)).toEqual([]);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("keeps the row of a file that isn't there, rather than record a place the file never went to", async () => {
+    const model = await twoPlatesAndNotes();
+    const bytes = fs.readFileSync(at(model.plates[0].storagePath));
+    fs.rmSync(at(model.plates[0].storagePath));
+
+    expect(await relocate(model)).toBe(2);
+
+    const after = await rows(model.print.id);
+    const gone = after.plates.find((p) => p.id === model.plates[0].id)!;
+    expect(gone.storagePath).toBe(model.plates[0].storagePath);
+    const moved = after.plates.find((p) => p.id === model.plates[1].id)!;
+    expect(path.basename(path.dirname(moved.storagePath))).toBe(model.print.id);
+    // Put back for the checks that follow, which look at every model of this file.
+    fs.writeFileSync(at(gone.storagePath), bytes);
+  });
+
+  it("leaves a moved file that changed before its undo where it is, and counts it", async () => {
+    const model = await twoPlatesAndNotes();
+    const notes = fs.readFileSync(at(model.files[0].storagePath));
+    const before = mismatchedFiles();
+    const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    // Held at the undo's first look, by which time every file has moved: one is written to meanwhile.
+    const undoing = pauseAt("fileState:journal.undo", 1);
+    const moving = kit.start(() => relocate(model));
+    try {
+      await undoing.reachedBy(moving);
+      const moved = path.join(path.dirname(at(model.files[0].storagePath)), model.print.id, "notes.txt");
+      fs.writeFileSync(moved, "written to since it moved");
+      undoing.release();
+      await expect(moving).rejects.toThrow("rolled back");
+      expect(fs.readFileSync(moved, "utf8")).toBe("written to since it moved");
+      expect(mismatchedFiles()).toBe(before + 1);
+      fs.rmSync(path.dirname(moved), { recursive: true });
+      fs.writeFileSync(at(model.files[0].storagePath), notes);
+    } finally {
+      failed.mockRestore();
+    }
+  });
+
+  it("copies a file across disks beside its place, and removes the original once the move commits", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Far.stl"] });
+    const from = at(model.plates[0].storagePath);
+    const ino = fs.statSync(from).ino;
+    faults.at("rename:journal.move", 1, "EXDEV");
+
+    expect(await relocate(model)).toBe(1);
+
+    const [plate] = (await rows(model.print.id)).plates;
+    expect(fs.existsSync(from)).toBe(false);
+    expect(fs.statSync(at(plate.storagePath)).ino).not.toBe(ino);
+    expect(fs.readdirSync(path.dirname(at(plate.storagePath))).some((name) => name.endsWith(".part"))).toBe(false);
+    expect(await operations(model.print.id)).toEqual([]);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("renames a file whose name only changes case in place (through a journalled name where the disk folds case)", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["part.stl", "other.stl"] });
+    const ino = fs.statSync(at(model.plates[0].storagePath)).ino;
+    const print = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
+
+    expect(await renamePlate(print, model.plates[0].id, "Part.stl")).toBe("Part.stl");
+
+    const plate = await prisma.plate.findUniqueOrThrow({ where: { id: model.plates[0].id } });
+    expect(path.basename(plate.storagePath)).toBe("Part.stl");
+    expect(path.dirname(plate.storagePath)).toBe(path.dirname(model.plates[0].storagePath));
+    expect(fs.readdirSync(path.dirname(at(plate.storagePath)))).toContain("Part.stl");
+    expect(fs.statSync(at(plate.storagePath)).ino).toBe(ino);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("treats a second hard link at the new spelling as a file of its own, where the disk tells case apart", async (ctx) => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Bracket.stl", "other.stl"] });
+    const from = at(model.plates[0].storagePath);
+    const link = path.join(path.dirname(from), "bracket.stl");
+    if (fs.existsSync(link)) ctx.skip();
+    fs.linkSync(from, link);
+    const print = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
+    try {
+      await renamePlate(print, model.plates[0].id, "bracket.stl");
+      const plate = await prisma.plate.findUniqueOrThrow({ where: { id: model.plates[0].id } });
+      // The fallback beside it, as for any taken place: the link is left where it is.
+      expect(path.basename(path.dirname(plate.storagePath))).toBe(model.print.id);
+      expect(fs.readdirSync(path.dirname(from))).toEqual(expect.arrayContaining(["bracket.stl"]));
+      expect(fs.statSync(link).ino).toBe(fs.statSync(at(plate.storagePath)).ino);
+    } finally {
+      fs.rmSync(link, { force: true });
+    }
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("puts a case-only rename back in its old spelling when its commit rolls back", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["part.stl", "other.stl"] });
+    const print = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
+    const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    try {
+      await expect(renamePlate(print, model.plates[0].id, "Part.stl")).rejects.toThrow("rolled back");
+    } finally {
+      failed.mockRestore();
+    }
+    const plate = await prisma.plate.findUniqueOrThrow({ where: { id: model.plates[0].id } });
+    expect(plate.storagePath).toBe(model.plates[0].storagePath);
+    const names = fs.readdirSync(path.dirname(at(plate.storagePath)));
+    expect(names).toContain("part.stl");
+    expect(names).not.toContain("Part.stl");
+    // The name is saved, so the same rename again moves the file.
+    await renamePlate(print, model.plates[0].id, "Part.stl");
+    expect(fs.readdirSync(path.dirname(at(plate.storagePath)))).toContain("Part.stl");
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("settles an undo that failed at the start of the model's next turn, before the turn reads a row", async () => {
+    const model = await twoPlatesAndNotes();
+    const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    faults.at("rename:journal.undo", 1, "EIO");
+    try {
+      await expect(relocate(model)).rejects.toMatchObject({ status: 503, code: "still_settling" });
+    } finally {
+      failed.mockRestore();
+    }
+    const where = await withModel(model.print.id, "next", async () => {
+      const now = await rows(model.print.id);
+      return [...now.plates, ...now.files].map((row) => fs.existsSync(at(row.storagePath)));
+    });
+    expect(where).toEqual([true, true, true]);
+    expect(await operations(model.print.id)).toEqual([]);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("stops a move whose destination turns up taken, putting back what moved", async () => {
+    const model = await twoPlatesAndNotes();
+    const target = path.join(path.dirname(at(model.plates[1].storagePath)), model.print.id, "Right.stl");
+    // Each file is moved as it's planned, Left first: Right's place is taken after it was found free.
+    const gate = pauseAt("fileState:journal.target", 2);
+    const moving = kit.start(() => reorganizeManagedPrints(BY_ID, model.print.userId));
+    await gate.reachedBy(moving);
+    fs.writeFileSync(target, "another file");
+    gate.release();
+    try {
+      expect(await moving).toEqual({ moved: 0, skipped: 1 });
+      const after = await rows(model.print.id);
+      expect(after.plates.map((p) => p.storagePath)).toEqual(model.plates.map((p) => p.storagePath));
+      expect(after.plates.every((p) => fs.existsSync(at(p.storagePath)))).toBe(true);
+      expect(fs.readFileSync(target, "utf8")).toBe("another file");
+    } finally {
+      fs.rmSync(path.dirname(target), { recursive: true, force: true });
+    }
+  });
+
+  it("takes a plate to a place another of the model's files left in the same move, by a second pass", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["new-a.stl", "a.stl"] });
+    const folder = path.dirname(at(model.plates[0].storagePath));
+
+    await relocatePrint(model.print, "{category-or-folder}/{model}/new-{filename}");
+
+    const after = await rows(model.print.id);
+    expect(after.plates.map((p) => path.relative(folder, at(p.storagePath)))).toEqual(["new-new-a.stl", "new-a.stl"]);
+    expect(after.plates.every((p) => fs.existsSync(at(p.storagePath)))).toBe(true);
+    expect(await operations(model.print.id)).toEqual([]);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("lays out a model saving a plate meanwhile once the save's turn is done", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["First.stl"] });
+    const upload = await stagingPath("test");
+    fs.writeFileSync(upload, kit.distinctBytes());
+    // The save holds the model's turn at its file's rename; the new structure's move queues for that turn.
+    const placing = pauseAt("rename:journal.place", 1);
+    const saving = kit.start(() =>
+      addPlatesToPrint(owner.id, model.print.id, [{ filename: "Second.stl", tempFilePath: upload }]),
+    );
+    await placing.reachedBy(saving);
+    const queued = pauseAt("lock:lane", 1, { path: model.print.id });
+    const moving = kit.start(() => reorganizeManagedPrints(BY_ID, owner.id));
+    await queued.reachedBy(moving);
+    queued.release();
+    placing.release();
+
+    await saving;
+    expect(await moving).toMatchObject({ skipped: 0 });
+    const after = await rows(model.print.id);
+    expect(after.plates).toHaveLength(2);
+    expect(after.plates.every((p) => path.basename(path.dirname(p.storagePath)) === model.print.id)).toBe(true);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+});
+
+describe("a plate's removal", () => {
+  it("removes the file only once the row's removal commits, and keeps both when it rolls back", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Keep.stl", "Go.stl"] });
+    const [, going] = model.plates;
+    const print = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
+    const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    try {
+      await expect(removePlate(print, going.id)).rejects.toThrow("rolled back");
+    } finally {
+      failed.mockRestore();
+    }
+    expect(await prisma.plate.count({ where: { id: going.id } })).toBe(1);
+    expect(fs.existsSync(at(going.storagePath))).toBe(true);
+
+    await removePlate(print, going.id);
+    expect(await prisma.plate.count({ where: { id: going.id } })).toBe(0);
+    expect(fs.existsSync(at(going.storagePath))).toBe(false);
+    expect(await operations(model.print.id)).toEqual([]);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("leaves a removed plate's file that changed before its removal, and counts it", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Keep.stl", "Changed.stl"] });
+    const [, going] = model.plates;
+    const print = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
+    const before = mismatchedFiles();
+    // The second look is the removal's, after the commit: the file is written to just before.
+    const removing = pauseAt("fileState:journal.remove", 2, { path: at(going.storagePath) });
+    const removal = kit.start(() => removePlate(print, going.id));
+    await removing.reachedBy(removal);
+    fs.writeFileSync(at(going.storagePath), "written to meanwhile, and longer than before");
+    removing.release();
+    await removal;
+
+    expect(fs.readFileSync(at(going.storagePath), "utf8")).toBe("written to meanwhile, and longer than before");
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(at(going.storagePath));
+  });
+});
+
+describe("a plate's save", () => {
+  it("places the staged upload by a rename, and leaves no operation", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["First.stl"] });
+    const upload = await stagingPath("test");
+    fs.writeFileSync(upload, kit.distinctBytes());
+    const { ino } = fs.statSync(upload);
+
+    const [plate] = await addPlatesToPrint(owner.id, model.print.id, [
+      { filename: "Second.stl", tempFilePath: upload },
+    ]);
+
+    expect(fs.statSync(at(plate.storagePath)).ino).toBe(ino);
+    expect(fs.existsSync(upload)).toBe(false);
+    expect(await operations(model.print.id)).toEqual([]);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("takes the file back when its commit rolls back, with no row", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["First.stl"] });
+    const upload = await stagingPath("test");
+    fs.writeFileSync(upload, kit.distinctBytes());
+    const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    try {
+      await expect(
+        addPlatesToPrint(owner.id, model.print.id, [{ filename: "Second.stl", tempFilePath: upload }]),
+      ).rejects.toThrow("rolled back");
+    } finally {
+      failed.mockRestore();
+    }
+    expect(await prisma.plate.count({ where: { printId: model.print.id } })).toBe(1);
+    expect(fs.readdirSync(path.dirname(at(model.plates[0].storagePath)))).not.toContain("Second.stl");
+    expect(await operations(model.print.id)).toEqual([]);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("places a plate beside its place when another model's file takes it first", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["First.stl"] });
+    const upload = await stagingPath("test");
+    fs.writeFileSync(upload, kit.distinctBytes());
+    const place = path.join(path.dirname(at(model.plates[0].storagePath)), "Second.stl");
+    // Found free when its path was chosen; taken by the time the claim looks.
+    const look = pauseAt("fileState:journal.place", 1, { path: place });
+    const saving = kit.start(() =>
+      addPlatesToPrint(owner.id, model.print.id, [{ filename: "Second.stl", tempFilePath: upload }]),
+    );
+    await look.reachedBy(saving);
+    fs.writeFileSync(place, "another model's file");
+    look.release();
+    try {
+      const [plate] = await saving;
+      expect(path.basename(path.dirname(plate.storagePath))).toBe(model.print.id);
+      expect(fs.existsSync(at(plate.storagePath))).toBe(true);
+      expect(fs.readFileSync(place, "utf8")).toBe("another model's file");
+    } finally {
+      fs.rmSync(place, { force: true });
+    }
+  });
+
+  it("takes back only where it placed a plate, leaving the same file at a place it passed over", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["First.stl"] });
+    const upload = await stagingPath("test");
+    fs.writeFileSync(upload, kit.distinctBytes());
+    const place = path.join(path.dirname(at(model.plates[0].storagePath)), "Second.stl");
+    const look = pauseAt("fileState:journal.place", 1, { path: place });
+    const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    const saving = kit.start(() =>
+      addPlatesToPrint(owner.id, model.print.id, [{ filename: "Second.stl", tempFilePath: upload }]),
+    );
+    try {
+      await look.reachedBy(saving);
+      // A second name for the upload: its size, mtime and inode all match the file the save placed.
+      fs.linkSync(upload, place);
+      look.release();
+      await expect(saving).rejects.toThrow("rolled back");
+    } finally {
+      failed.mockRestore();
+    }
+    try {
+      expect(fs.existsSync(place)).toBe(true);
+      expect(fs.existsSync(path.join(path.dirname(place), model.print.id, "Second.stl"))).toBe(false);
+    } finally {
+      fs.rmSync(place, { force: true });
+    }
+    expect(await operations(model.print.id)).toEqual([]);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("makes the thumbnail of a plate that committed before a later one failed", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["First.stl"] });
+    const picture = await stagingPath("test");
+    fs.writeFileSync(
+      picture,
+      await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 200, g: 0, b: 0 } } })
+        .png()
+        .toBuffer(),
+    );
+    const shape = await stagingPath("test");
+    fs.writeFileSync(shape, kit.distinctBytes());
+    faults.at("rename:journal.place", 2, "EIO");
+
+    await expect(
+      addPlatesToPrint(owner.id, model.print.id, [
+        { filename: "Look.png", tempFilePath: picture, mime: "image/png" },
+        { filename: "Shape.stl", tempFilePath: shape },
+      ]),
+    ).rejects.toMatchObject({ code: "EIO" });
+
+    const saved = await prisma.plate.findFirstOrThrow({ where: { printId: model.print.id, filename: "Look.png" } });
+    expect(plateThumbExists(saved.id, await plateAssetHome(saved.id))).toBe(true);
+    expect(await prisma.plate.count({ where: { printId: model.print.id } })).toBe(2);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("keeps the file a copy hands over where it is, and stores its own", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["First.stl"] });
+    const source = path.join(kit.tempStorage(), `source-${kit.nonce()}.stl`);
+    fs.writeFileSync(source, kit.distinctBytes());
+
+    const [plate] = await addPlatesToPrint(owner.id, model.print.id, [
+      { filename: "Copied.stl", copyFromPath: source },
+    ]);
+
+    expect(fs.existsSync(source)).toBe(true);
+    expect(fs.statSync(at(plate.storagePath)).ino).not.toBe(fs.statSync(source).ino);
+    expect(fs.readFileSync(at(plate.storagePath))).toEqual(fs.readFileSync(source));
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+});

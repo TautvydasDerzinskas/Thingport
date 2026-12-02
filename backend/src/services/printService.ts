@@ -1,5 +1,4 @@
 import fs from "node:fs/promises";
-import { withStorageLock } from "../utils/storageLock";
 import fsSync from "node:fs";
 import path from "node:path";
 import { HttpError } from "../utils/fileUtils";
@@ -42,7 +41,9 @@ import {
   PATH_SEGMENT_MAX,
 } from "../modelFiles/template";
 import { printTemplateValues } from "../modelFiles/templateValues";
-import { fileState } from "../modelFiles/storageFs";
+import { fileState, sameEntry } from "../modelFiles/storageFs";
+import { abort, beginOp, commit, move, type Op } from "../modelFiles/journal";
+import { createLogger } from "../logger";
 import { assertLane, inTurnOf, withModel, type Lane } from "../modelFiles/lane";
 
 export {
@@ -72,8 +73,9 @@ export async function renderPlateStoragePath(
   );
 }
 
-/** What already holds a path, so it counts as free for that one: it's where it is. */
-type PathOwner = { plateId?: string; printFileId?: string; assetsOf?: string };
+/** What already holds a path, so it counts as free for that one: it's where it is. `at` is where its file is now, which
+ *  a folder that folds case also finds at a case-only rename's target. */
+type PathOwner = { plateId?: string; printFileId?: string; assetsOf?: string; at?: string };
 
 async function pathTaken(relative: string, owner: PathOwner = {}): Promise<boolean> {
   const plate = await prisma.plate.findUnique({ where: { storagePath: relative }, select: { id: true } });
@@ -82,11 +84,16 @@ async function pathTaken(relative: string, owner: PathOwner = {}): Promise<boole
   if (file) return file.id !== owner.printFileId;
   const assets = await prisma.print.findUnique({ where: { assetsPath: relative }, select: { id: true } });
   if (assets) return assets.id !== owner.assetsOf;
-  if (movedThereUnsettled(path.join(STORAGE, relative), [`plate:${owner.plateId}`, `file:${owner.printFileId}`])) {
-    return true;
-  }
-  // Anything there is in the way, a folder too. A look that fails throws: nothing is saved over a file it couldn't see.
-  return (await fileState(path.join(STORAGE, relative), "path.taken")).state !== "missing";
+  // Anything there is in the way, a folder too, unless it's the owner's own file. A look that fails throws: nothing is
+  // saved over a file it couldn't see.
+  const abs = path.join(STORAGE, relative);
+  if ((await fileState(abs, "path.taken")).state === "missing") return false;
+  return !(owner.at && (await sameEntry(owner.at, abs, "path.taken")));
+}
+
+/** Whether a new file could go at `relative`: no row, file or folder has it. */
+export async function storagePathFree(relative: string): Promise<boolean> {
+  return !(await pathTaken(relative));
 }
 
 /** Whether the file `printFileId` could move to `relative`: no other file, row or folder has it. */
@@ -106,10 +113,10 @@ async function freePlatePath(relative: string, printId: string, owner: PathOwner
 
 /** A supporting or prepared file's place: beside the plates, numbered like "Notes (2).pdf" when one of the model's
  *  files already has its name. */
-async function freePrintFilePath(relative: string, printFileId?: string): Promise<string> {
+async function freePrintFilePath(relative: string, printFileId?: string, at?: string): Promise<string> {
   const name = normalizeFileName(path.basename(relative));
   let candidate = relative;
-  for (let suffix = 2; await pathTaken(candidate, { printFileId }); suffix++) {
+  for (let suffix = 2; await pathTaken(candidate, { printFileId, at }); suffix++) {
     if (suffix > 1000) throw new HttpError(409, `Storage path already exists: ${relative}`);
     candidate = path.join(path.dirname(relative), numberedName(name, suffix, PATH_SEGMENT_MAX));
   }
@@ -270,160 +277,77 @@ export async function pruneEmptyStorageDirs(start: string): Promise<void> {
   }
 }
 
-type Committed = () => Promise<boolean | undefined>;
+const log = createLogger("relocate");
 
-/** A file by size and modified time, which a rename keeps. */
-type FileIdentity = { size: number; mtimeNs: string };
+/** One journal operation for a pass of moves (Journal 1 to 5): each file is moved as it's planned, so the next plan
+ *  finds its place taken on disk, and every row's new place is written in one commit with the operation. A failure
+ *  puts every file back. The operation is begun at the first move, so a pass with nothing to move writes nothing. */
+class Relocation {
+  moved = 0;
+  private op: Op | null = null;
+  private readonly writes: ((tx: Prisma.TransactionClient) => Promise<unknown>)[] = [];
+  constructor(
+    private readonly lane: Lane,
+    private readonly printId: string,
+  ) {}
 
-/** Moves whose save failed with its outcome unread, by the record moved (`key`): the file is at `to`, and the record
- *  names `from` or `to`. `placed` is the file the move put there, as the look before its rename found it. In-process,
- *  as every move is. */
-const unsettledMoves = new Map<string, { from: string; to: string; committed: Committed; placed: FileIdentity }>();
-
-/** Whether a record other than `own` has an unsettled move to `abs`: its file may come back there, or be there unseen,
- *  so the place is no other record's until that move settles. */
-function movedThereUnsettled(abs: string, own: string[]): boolean {
-  for (const [key, move] of unsettledMoves) {
-    if (!own.includes(key) && path.resolve(move.to) === path.resolve(abs)) return true;
+  private async begun(): Promise<Op> {
+    if (this.op) return this.op;
+    const begun = await beginOp(this.lane, "relocate", { printId: this.printId });
+    if ("replay" in begun) throw new Error("A move has no key to replay");
+    this.op = begun.op;
+    return this.op;
   }
-  return false;
-}
 
-/** Settles the record's earlier move whose outcome went unread, before a place is picked for its next one, so the
- *  place that move went is free again unless the record names it. Every move settles under the lock as it lists too
- *  (moveStored): one whose unread outcome was recorded after this look is settled there. */
-export async function settleMove(key: string): Promise<void> {
-  if (unsettledMoves.has(key)) await withStorageLock(() => settleMoveLocked(key));
-}
-
-/** Under the storage lock: the file the move put there goes back if the record still names the old place. A look or a
- *  record that can't be read throws, and so does an old place something else holds now, with the move left to
- *  settle. */
-export async function settleMoveLocked(key: string): Promise<void> {
-  const unsettled = unsettledMoves.get(key);
-  if (!unsettled) return;
-  const outcome = await unsettled.committed();
-  if (outcome === true) {
-    await pruneEmptyStorageDirs(path.dirname(unsettled.from));
-  } else if (outcome === undefined) {
-    console.warn(`${key} names neither place its unsettled move had: ${unsettled.to} is left where it is`);
-  } else {
-    // Only the file the move put there goes back: one that's gone leaves nothing to bring back, and another file
-    // holding that place now stays.
-    const there = await fileState(unsettled.to, "move.settle");
-    const { placed } = unsettled;
-    const another = there.state === "file" && (there.size !== placed.size || there.mtimeNs !== placed.mtimeNs);
-    if (another) console.warn(`${key}'s unsettled move left nothing to bring back: ${unsettled.to} holds another file`);
-    else if (there.state === "file") {
-      if ((await fileState(unsettled.from, "move.settle")).state !== "missing") {
-        throw new HttpError(409, `Storage path already exists: ${path.relative(STORAGE, unsettled.from)}`);
-      }
-      await fs.mkdir(path.dirname(unsettled.from), { recursive: true });
-      await fs.rename(unsettled.to, unsettled.from);
-      await pruneEmptyStorageDirs(path.dirname(unsettled.to));
+  /** Moves the file at `from` to `to`, and writes its row with `write` at the commit. A file that isn't there keeps its
+   *  row, and is reported. */
+  async move(from: string, to: string, write: (tx: Prisma.TransactionClient) => Promise<unknown>): Promise<void> {
+    if ((await move(await this.begun(), from, to)) === "missing") {
+      log.warn("a file to move isn't there; its record keeps the old place", { from, to });
+      return;
     }
+    this.writes.push(write);
+    this.moved += 1;
   }
-  unsettledMoves.delete(key);
+
+  /** A row change with no file to move, written at the commit. */
+  record(write: (tx: Prisma.TransactionClient) => Promise<unknown>): void {
+    this.writes.push(write);
+  }
+
+  async commit(): Promise<void> {
+    if (!this.writes.length && !this.op) return;
+    const op = await this.begun();
+    await commit(
+      op,
+      async (tx) => {
+        for (const write of this.writes) await write(tx);
+      },
+      { reread: async () => undefined },
+    );
+  }
+
+  async abort(): Promise<void> {
+    if (this.op) await abort(this.op);
+  }
 }
 
-/** Moves one file of a model; `save` records the new place, and the file goes back if that fails. `stored` is where its
- *  record finds it now, read under the lock. `key` names the record, for settleMove. */
-async function moveStored(
-  key: string,
-  stored: () => Promise<string>,
-  newPath: string,
-  save: () => Promise<unknown>,
-): Promise<boolean> {
-  let listedFrom: string | undefined;
-  const listMove = async (): Promise<[string, string][]> => {
-    // A move of this record whose outcome went unread while this one waited for the lock: else its record would be
-    // saved here with the file still where that move left it.
-    await settleMoveLocked(key);
-    const oldPath = await stored();
-    listedFrom = oldPath;
-    // The place was free when it was picked, so only another move can have filled it since: renaming now would destroy
-    // that file, or take the place an unsettled one may bring its file back to. Asked again, this one sees the place is
-    // taken and goes elsewhere. Free is nothing there; a look that fails throws before anything is renamed.
-    const taken = async () =>
-      movedThereUnsettled(newPath, [key]) || (await fileState(newPath, "move.target")).state !== "missing";
-    if (oldPath !== newPath && (await taken())) {
-      throw new HttpError(409, `Storage path already exists: ${path.relative(STORAGE, newPath)}`);
-    }
-    return [[oldPath, newPath]];
-  };
-  // After a failed save, where the record says the file is: the new place, the old one, or neither it can tell.
-  const committed = async () => {
-    const now = path.resolve(await stored());
-    if (now === path.resolve(newPath)) return true;
-    return listedFrom !== undefined && now === path.resolve(listedFrom) ? false : undefined;
-  };
-  const unread = (from: string, to: string, placed: FileIdentity) => {
-    unsettledMoves.set(key, { from, to, committed, placed });
-  };
-  return (await moveAllStored(listMove, save, committed, unread)) > 0;
-}
-
-/** Moves files that one record finds, as moveStored; returns how many were there to move. They're listed under the
- *  lock, so a list can't miss what a merge holding it is adding, nor where a move ahead of it left them: the record
- *  saved afterwards would then point at a place they never reached. */
-async function moveAllStored(
-  listMoves: () => Promise<[string, string][]>,
-  save: () => Promise<unknown>,
-  committed?: Committed,
-  unread?: (from: string, to: string, placed: FileIdentity) => void,
-): Promise<number> {
-  // Under the storage lock, so the file reuse backfill never swaps one of these files for a clone in the middle of it.
-  return withStorageLock(async () => {
-    // Every one looked at before any is renamed: a look that fails stops them all, rather than leave that file behind
-    // while its record is saved where it never went. Only a file moves, never a folder in its place.
-    const present: [string, string][] = [];
-    // What each one is before its rename, which the file keeps: a move whose outcome goes unread knows it by this.
-    const identities = new Map<string, FileIdentity>();
-    for (const move of await listMoves()) {
-      const source = await fileState(move[0], "move.source");
-      if (source.state !== "file") continue;
-      present.push(move);
-      identities.set(move[0], { size: source.size, mtimeNs: source.mtimeNs });
-    }
-    const done: [string, string][] = [];
-    try {
-      for (const [oldPath, newPath] of present) {
-        await fs.mkdir(path.dirname(newPath), { recursive: true });
-        await fs.rename(oldPath, newPath);
-        done.push([oldPath, newPath]);
-      }
-      await save();
-    } catch (err) {
-      // A save that failed may still have committed. Then the files stay where the record now says; and when the
-      // record can't be read, they stay too, until settleMove reads it.
-      const outcome = done.length && committed ? await committed().catch(() => undefined) : false;
-      if (outcome === true) {
-        for (const [oldPath] of present) await pruneEmptyStorageDirs(path.dirname(oldPath));
-        return present.length;
-      }
-      if (outcome === undefined) {
-        for (const [oldPath, newPath] of done) unread?.(oldPath, newPath, identities.get(oldPath)!);
-        throw err;
-      }
-      // Put them back, so the stored path still finds them. One that won't go back, and those after it, are left as
-      // moves whose record names the old place: the next move of that record brings its file back first.
-      const back = done.toReversed();
-      for (const [at, [oldPath, newPath]] of back.entries()) {
-        try {
-          await fs.mkdir(path.dirname(oldPath), { recursive: true });
-          await fs.rename(newPath, oldPath);
-        } catch (stuck) {
-          console.warn(`Couldn't put ${newPath} back at ${oldPath} after a failed save:`, stuck);
-          for (const [from, to] of back.slice(at)) unread?.(from, to, identities.get(from)!);
-          throw err;
-        }
-        await pruneEmptyStorageDirs(path.dirname(newPath));
-      }
-      throw err;
-    }
-    for (const [oldPath] of present) await pruneEmptyStorageDirs(path.dirname(oldPath));
-    return present.length;
-  });
+/** Runs one pass of moves in the model's turn, committed together or put back together. */
+async function relocating<T>(
+  lane: Lane,
+  printId: string,
+  fn: (moves: Relocation) => Promise<T>,
+): Promise<{ value: T; moved: number }> {
+  const moves = new Relocation(lane, printId);
+  let value: T;
+  try {
+    value = await fn(moves);
+  } catch (err) {
+    await moves.abort();
+    throw err;
+  }
+  await moves.commit();
+  return { value, moved: moves.moved };
 }
 
 const samePath = (relative: string, other: string) => path.resolve(STORAGE, relative) === path.resolve(STORAGE, other);
@@ -431,29 +355,23 @@ const samePath = (relative: string, other: string) => path.resolve(STORAGE, rela
 /** The model's supporting and prepared files, beside its plates. Those saved before that are under bundles/ and
  *  come over here too. */
 async function relocatePrintFiles(
+  moves: Relocation,
   print: PrintLike,
   template: string,
   printValues: PrintTemplateValues,
-): Promise<number> {
+): Promise<void> {
   const files = await prisma.printFile.findMany({ where: { printId: print.id }, orderBy: { id: "asc" } });
-  let moved = 0;
   for (const file of files) {
-    await settleMove(`file:${file.id}`);
+    const at = path.join(STORAGE, file.storagePath);
     const rendered = renderFilePath(print, template, printValues, file.filename, null, file.folder);
-    const newRelative = samePath(file.storagePath, rendered) ? rendered : await freePrintFilePath(rendered, file.id);
-    if (samePath(file.storagePath, newRelative)) continue;
-    const didMove = await moveStored(
-      `file:${file.id}`,
-      async () => {
-        const { storagePath } = (await prisma.printFile.findUnique({ where: { id: file.id } })) ?? file;
-        return path.join(STORAGE, storagePath);
-      },
-      path.join(STORAGE, newRelative),
-      () => prisma.printFile.update({ where: { id: file.id }, data: { storagePath: newRelative } }),
+    const newRelative = samePath(file.storagePath, rendered)
+      ? rendered
+      : await freePrintFilePath(rendered, file.id, at);
+    if (file.storagePath === newRelative) continue;
+    await moves.move(at, path.join(STORAGE, newRelative), (tx) =>
+      tx.printFile.update({ where: { id: file.id }, data: { storagePath: newRelative } }),
     );
-    if (didMove) moved += 1;
   }
-  return moved;
 }
 
 /** Every picture the model has: its gallery images and their card-sized copies, its description images, and each
@@ -486,42 +404,26 @@ export async function assetOwnerIds(printId: string): Promise<string[]> {
   return [...plates, ...images, ...descriptions].map((row) => row.id);
 }
 
-/** The model's pictures moved to where the template now puts its folder, with any still in the old shared folders
- *  brought in. Only its own files go: another model's can be in there too. */
+/** The model's pictures moved to where the template now puts its folder. Only its own files go: another model's can be
+ *  in there too. Returns the folder, where the caller brings in any still in the old shared folders once this commits. */
 async function relocateAssets(
+  moves: Relocation,
   print: PrintLike & { assetsPath: string | null },
   template: string,
   printValues: PrintTemplateValues,
-  plateIds: string[],
-): Promise<number> {
+): Promise<string> {
   const rendered = renderAssetsPath(print, template, printValues);
   const current = print.assetsPath;
   const home =
     current && samePath(current, rendered) ? rendered : await freePlatePath(rendered, print.id, { assetsOf: print.id });
-  let moved = 0;
-  if (!current) {
-    // Saved before anything moves, so a picture moved below is found even if the move stops part-way.
-    await prisma.print.update({ where: { id: print.id }, data: { assetsPath: home } });
-  } else if (!samePath(current, home)) {
-    moved += await moveAllStored(
-      async () => {
-        const now = await prisma.print.findUnique({ where: { id: print.id }, select: { assetsPath: true } });
-        const from = now?.assetsPath ?? current;
-        return (await ownedAssetFiles(from, await assetOwnerIds(print.id))).map((file): [string, string] => [
-          path.join(STORAGE, from, file),
-          path.join(STORAGE, home, file),
-        ]);
-      },
-      () => prisma.print.update({ where: { id: print.id }, data: { assetsPath: home } }),
-    );
-  } else if (current !== home) {
-    await prisma.print.update({ where: { id: print.id }, data: { assetsPath: home } });
+  if (current && !samePath(current, home)) {
+    for (const file of await ownedAssetFiles(current, await assetOwnerIds(print.id))) {
+      // The folder's row is written once, whatever moved: a picture that isn't there has nothing to keep.
+      await moves.move(path.join(STORAGE, current, file), path.join(STORAGE, home, file), async () => undefined);
+    }
   }
-  print.assetsPath = home;
-  for (const file of await modelAssetFiles(print.id, plateIds)) {
-    if (await adoptLegacyAsset(home, file)) moved += 1;
-  }
-  return moved;
+  if (current !== home) moves.record((tx) => tx.print.update({ where: { id: print.id }, data: { assetsPath: home } }));
+  return home;
 }
 
 /** Moves these plates' files to where their names and the template now put them. */
@@ -533,18 +435,18 @@ export function isWaitingAside(plate: Pick<Plate, "id" | "storagePath">, printId
 }
 
 async function relocatePlates(
+  moves: Relocation,
   print: PrintLike & { assetsPath?: string | null },
   plates: Plate[],
   safeTemplate: string,
   printValues: Awaited<ReturnType<typeof printTemplateValues>>,
   leaving?: ReadonlySet<string>,
-): Promise<number> {
-  let moved = 0;
+): Promise<void> {
   for (const plate of plates) {
     // A tool's plate reads the tool's file, which isn't the model's to move.
     if (plate.sourcePath) continue;
-    await settleMove(`plate:${plate.id}`);
     const oldPath = managedPlatePath(plate);
+    const owner = { plateId: plate.id, at: oldPath };
     const rendered = renderFilePath(print, safeTemplate, printValues, plate.filename, plate.position, plate.folder);
     // Where it already is counts as free, so a plate moved aside by freePlatePath stays put. A target another plate of
     // the same rename is about to leave is waited for at a path of this plate's own, not the fallback, which an
@@ -555,29 +457,20 @@ async function relocatePlates(
         : leaving?.has(path.resolve(STORAGE, rendered))
           ? path.join(path.dirname(rendered), print.id, plate.id, path.basename(rendered))
           : // One waiting aside keeps waiting there while its target is still taken.
-            isWaitingAside(plate, print.id) && (await pathTaken(rendered, { plateId: plate.id }))
+            isWaitingAside(plate, print.id) && (await pathTaken(rendered, owner))
             ? plate.storagePath
-            : await freePlatePath(rendered, print.id, { plateId: plate.id });
+            : await freePlatePath(rendered, print.id, owner);
     const newPath = path.join(STORAGE, newRelative);
-    if (path.resolve(oldPath) === path.resolve(newPath)) {
-      if (plate.storagePath !== newRelative) {
-        await prisma.plate.update({ where: { id: plate.id }, data: { storagePath: newRelative } });
-      }
-      continue;
-    }
-    const didMove = await moveStored(
-      `plate:${plate.id}`,
-      async () => managedPlatePath((await prisma.plate.findUnique({ where: { id: plate.id } })) ?? plate),
-      newPath,
-      () => prisma.plate.update({ where: { id: plate.id }, data: { storagePath: newRelative } }),
-    );
-    if (didMove) moved += 1;
+    const write = (tx: Prisma.TransactionClient) =>
+      tx.plate.update({ where: { id: plate.id }, data: { storagePath: newRelative } });
+    if (plate.storagePath === newRelative) continue;
+    if (path.resolve(oldPath) === path.resolve(newPath)) moves.record(write);
+    else await moves.move(oldPath, newPath, write);
   }
-  return moved;
 }
 
 /** Moves only these plates' files, as a rename does: their names are all it changed, so nothing else of the model
- *  moves, and nothing else has to be looked at before the names are recorded. */
+ *  moves, and nothing else has to be looked at before the names are recorded. Each pass is one operation. */
 export async function relocateRenamedPlates(
   lane: Lane,
   print: PrintLike & { assetsPath?: string | null },
@@ -597,46 +490,38 @@ export async function relocateRenamedPlates(
       .filter((plate) => !plate.sourcePath && path.resolve(managedPlatePath(plate)) !== target(plate))
       .map((plate) => path.resolve(managedPlatePath(plate))),
   );
-  let moved = await relocatePlates(print, plates, safeTemplate, printValues, leaving);
+  const pass = async (these: Plate[], away?: ReadonlySet<string>) =>
+    (await relocating(lane, print.id, (moves) => relocatePlates(moves, print, these, safeTemplate, printValues, away)))
+      .moved;
+  let moved = await pass(plates, leaving);
   // Once they've all moved, a second pass puts each plate that waited where its name says. A target an unrelated file
   // holds keeps the move aside, at the fallback.
   const ids = plates.map((plate) => plate.id);
-  const settled = await prisma.plate.findMany({ where: { id: { in: ids } } });
-  moved += await relocatePlates(print, settled, safeTemplate, printValues);
+  moved += await pass(await prisma.plate.findMany({ where: { id: { in: ids } } }));
   // A swap a failed request left halfway has a plate still waiting aside, whose way this rename of its partner may have
   // freed. The rename looked at its file before recording any name, and a move of it that fails fails the rename.
   const others = await prisma.plate.findMany({ where: { printId: print.id, id: { notIn: ids } } });
-  moved += await relocatePlates(
-    print,
-    others.filter((other) => isWaitingAside(other, print.id)),
-    safeTemplate,
-    printValues,
-  );
+  moved += await pass(others.filter((other) => isWaitingAside(other, print.id)));
   return moved;
 }
 
 /**
  * Moves everything of a print -- plates, supporting and prepared files, pictures -- after a change to anything its
- * storage path is built from, in a turn of the model's lane. The model and these plates are read again in the turn, so
- * a change saved meanwhile is what's laid out. Returns how many files moved.
+ * storage path is built from, in a turn of the model's lane. The model and its plates are read in the turn, so a change
+ * or a plate saved meanwhile is laid out too. Returns how many files moved.
  */
-export async function relocatePrint(
-  print: PrintLike & { assetsPath?: string | null },
-  plates: Plate[],
-  template?: string | null,
-): Promise<number> {
+export async function relocatePrint(print: Pick<PrintLike, "id">, template?: string | null): Promise<number> {
   return withModel(print.id, "relocate", async (lane) => {
     const now = await prisma.print.findUnique({ where: { id: print.id } });
     if (!now) return 0;
-    const ids = plates.map((plate) => plate.id);
-    const current = await prisma.plate.findMany({ where: { id: { in: ids }, printId: print.id } });
-    const byId = new Map(current.map((plate) => [plate.id, plate]));
-    const fresh = ids.flatMap((id) => byId.get(id) ?? []);
-    return relocatePrintIn(lane, now, fresh, template);
+    const plates = await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
+    return relocatePrintIn(lane, now, plates, template);
   });
 }
 
-/** relocatePrint, in a turn of the model's lane, with the model and plates as the caller read them in it. */
+/** relocatePrint, in a turn of the model's lane, with the model and plates as the caller read them in it: one
+ *  operation, so the model's files all move or none do. A plate whose place another of the model's files was leaving in
+ *  that operation went to the fallback beside it; a second one, after the commit, takes it there now that it's free. */
 export async function relocatePrintIn(
   lane: Lane,
   print: PrintLike & { assetsPath?: string | null },
@@ -646,23 +531,35 @@ export async function relocatePrintIn(
   assertLane(lane, print.id);
   const safeTemplate = validateStorageTemplate(template ?? (await getStorageTemplate()));
   const printValues = await printTemplateValues(print, safeTemplate);
-  let moved = await relocatePlates(print, plates, safeTemplate, printValues);
-  moved += await relocatePrintFiles(print, safeTemplate, printValues);
-  // A caller that only had some of the plates still moves every plate's pictures.
-  const [current, allPlates] = await Promise.all([
+  const current =
     print.assetsPath === undefined
-      ? prisma.print.findUnique({ where: { id: print.id }, select: { assetsPath: true } })
-      : { assetsPath: print.assetsPath },
-    prisma.plate.findMany({ where: { printId: print.id }, select: { id: true } }),
-  ]);
-  if (!current) return moved;
-  moved += await relocateAssets(
-    { ...print, assetsPath: current.assetsPath },
-    safeTemplate,
-    printValues,
-    allPlates.map((plate) => plate.id),
+      ? await prisma.print.findUnique({ where: { id: print.id }, select: { assetsPath: true } })
+      : { assetsPath: print.assetsPath };
+  const { value: home, moved } = await relocating(lane, print.id, async (moves) => {
+    await relocatePlates(moves, print, plates, safeTemplate, printValues);
+    await relocatePrintFiles(moves, print, safeTemplate, printValues);
+    if (!current) return null;
+    return relocateAssets(moves, { ...print, assetsPath: current.assetsPath }, safeTemplate, printValues);
+  });
+  const fellBack = (await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } })).filter(
+    (plate) => !plate.sourcePath && path.basename(path.dirname(plate.storagePath)) === print.id,
   );
-  return moved;
+  const settled = fellBack.length
+    ? (await relocating(lane, print.id, (moves) => relocatePlates(moves, print, fellBack, safeTemplate, printValues)))
+        .moved
+    : 0;
+  if (home === null) return moved + settled;
+  // Pictures still in the old shared folders come into the model's, once its folder is recorded. A caller that only
+  // had some of the plates still brings every plate's.
+  let adopted = 0;
+  const allPlates = await prisma.plate.findMany({ where: { printId: print.id }, select: { id: true } });
+  for (const file of await modelAssetFiles(
+    print.id,
+    allPlates.map((plate) => plate.id),
+  )) {
+    if (await adoptLegacyAsset(home, file)) adopted += 1;
+  }
+  return moved + settled + adopted;
 }
 
 /** Moves the given prints' files after a change that only matters when the storage template
@@ -677,10 +574,10 @@ export async function relocatePrintsForToken(
   if (!printIds.length) return;
   const template = validateStorageTemplate(await getStorageTemplate());
   if (!templateUses(template, token)) return;
-  const prints = await prisma.print.findMany({ where: { id: { in: printIds } }, include: { plates: true } });
+  const prints = await prisma.print.findMany({ where: { id: { in: printIds } }, select: { id: true } });
   for (const print of prints) {
     try {
-      await relocatePrint(print, print.plates, template);
+      await relocatePrint(print, template);
     } catch (err) {
       console.error(`Couldn't move the files of print ${print.id} after a {${token}} change`, err);
     }
@@ -701,12 +598,12 @@ export async function reorganizeManagedPrints(
   let skipped = 0;
   const prints = await prisma.print.findMany({
     where: userId ? { userId } : undefined,
-    include: { plates: true },
+    select: { id: true },
     orderBy: { id: "asc" },
   });
   for (const [index, print] of prints.entries()) {
     try {
-      moved += await relocatePrint(print, print.plates, template);
+      moved += await relocatePrint(print, template);
     } catch (err) {
       console.error(`Couldn't move the files of print ${print.id}`, err);
       skipped += 1;

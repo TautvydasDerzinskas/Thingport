@@ -6,7 +6,6 @@ import { Prisma } from "@prisma/client";
 import { STORAGE } from "../config";
 import { prisma } from "../db";
 import { createLogger } from "../logger";
-import { withStorageLock } from "../utils/storageLock";
 import { formatBytes } from "../utils/formatBytes";
 import { cloneFromHandle, MIN_SHARE_BYTES, openRegularFile, sha256OfFile, sha256OfHandle } from "./fileReuse";
 import { createNotification } from "./notificationService";
@@ -15,7 +14,7 @@ import { getFileReuse } from "./settingsService";
 import { currentStorageCleanup } from "./storageCleanup";
 import { currentStorageMove } from "./storageMoveService";
 import { delegate, DROP, LEGACY_BUNDLES, managedPathOf, STORED, type StoredKind } from "./storedContent";
-import { withModel } from "../modelFiles/lane";
+import { RowKeptMovingError, withModel } from "../modelFiles/lane";
 
 // Bringing the files stored before file reuse was turned on (or before it covered their kind) in line with it, in the
 // background: first every stored file gets its hash recorded, then files with the same content are each replaced by a
@@ -125,7 +124,7 @@ export async function resumeFileReuseBackfill(): Promise<void> {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Read fresh each time: the check inside the storage lock, right before a file is replaced, is the one that matters.
+// Read fresh each time: the check in the swap's turn, right before a file is replaced, is the one that matters.
 const enabled = async () => (await getFileReuse()) === "reflink";
 
 /** Written down before the work it describes, so a restart can read it back. */
@@ -398,9 +397,9 @@ async function rehash(member: Member, sha: string, actual: string): Promise<void
   );
 }
 
-/** A write of a stored file's record, in a short turn of its model's lane (Lane 1): the file itself is swapped under
- *  the storage lock, which every move of it holds too. Its model is read again in the turn, as a merge may have moved
- *  the record to another meanwhile; then it's tried in that one's. Nothing when the row has gone. */
+/** Work on a stored file or its record, in a short turn of its model's lane (Lane 1), which every move and delete of it
+ *  takes too. Its model is read again in the turn, as a merge may have moved the record to another meanwhile; then it's
+ *  tried in that one's. Nothing when the row has gone; RowKeptMovingError when it moved on every look. */
 async function inModelOf<T>(kind: StoredKind, id: string, write: () => Promise<T>): Promise<T | undefined> {
   const rows = delegate(kind) as unknown as RowsOfAModel;
   const modelOf = async () => (await rows.findUnique({ where: { id }, select: { printId: true } }))?.printId;
@@ -412,7 +411,7 @@ async function inModelOf<T>(kind: StoredKind, id: string, write: () => Promise<T
     );
     if (done) return done.value;
   }
-  return undefined;
+  throw new RowKeptMovingError();
 }
 
 type RowsOfAModel = {
@@ -563,7 +562,8 @@ const sameContent = (a: Big, b: Big) =>
  * rename is done and the original found unchanged is that name removed. If something wrote to the original in between
  * -- through a handle it already had open, which nothing here can see -- that name is renamed back over the clone: a
  * rename needs no space, so a full disk can't lose the bytes, and every step is journalled, so neither can a crash (see
- * settleBackup). The checks and the rename run under the storage lock, so a move of files can't come between them.
+ * settleBackup). The checks and the rename run in a short turn of the file's model, so a move or a delete of it can't
+ * come between them; a placement never goes to a path a file holds, and the clone's and backup's names are new.
  */
 async function swapOne(state: FileReuseBackfillRun, donor: Donor, member: Member, sha: string): Promise<true | string> {
   const row = await locate(member.kind, member.id);
@@ -619,7 +619,7 @@ async function swapOne(state: FileReuseBackfillRun, donor: Donor, member: Member
     }
     await cloneHandle.utimes(Number(snapshot.atimeNs) / 1e9, Number(snapshot.mtimeNs) / 1e9);
 
-    const outcome = await withStorageLock(async (): Promise<true | string> => {
+    const swapped = await inModelOf(member.kind, member.id, async (): Promise<true | string> => {
       if (!(await enabled())) return "the switch was turned off";
       const now = await locate(member.kind, member.id);
       if (!now) {
@@ -700,8 +700,10 @@ async function swapOne(state: FileReuseBackfillRun, donor: Donor, member: Member
       await dropSetting(TEMP_KEY);
       return true;
     });
+    if (swapped === undefined) rowGone = true;
+    const outcome = swapped ?? "its row was deleted";
     if (outcome !== true) return outcome;
-    // Recorded in the model's turn, which is never taken inside the storage lock (Lane 7).
+    // Recorded in a turn of its own, after the swap's.
     if (cloned) await markShared(member, sha, cloned);
     state.cloned += 1;
     state.reclaimedBytes += Number(snapshot.size);
@@ -717,7 +719,8 @@ async function swapOne(state: FileReuseBackfillRun, donor: Donor, member: Member
 
 // --- Start-up checks ---
 
-/** The files a crashed run may have left: the journalled clone and backup, and a probe folder. */
+/** The files a crashed run may have left: the journalled clone and backup, and a probe folder. Throws when the backup
+ *  can't be settled, which stops the run. */
 async function removeLeftovers(): Promise<void> {
   const names = await fs.readdir(STORAGE).catch(() => [] as string[]);
   for (const name of names.filter((n) => n.startsWith(".reflink-probe-"))) {
@@ -732,11 +735,20 @@ async function removeLeftovers(): Promise<void> {
   // The original first: nothing else is removed while its bytes aren't settled.
   if (entry.backup) {
     try {
-      await withStorageLock(() => settleBackup(entry));
+      // In its model's turn, so nothing moves the file meanwhile; a row that's gone has no turn to take, and no
+      // other writer has its path.
+      const settled =
+        entry.kind && entry.id
+          ? await inModelOf(entry.kind, entry.id, async () => {
+              await settleBackup(entry);
+              return true;
+            })
+          : undefined;
+      if (!settled) await settleBackup(entry);
     } catch (err) {
-      // Left journalled for the next start; nothing was removed.
+      // Left journalled for the next start, and nothing more is swapped: another swap's entry would take its place.
       log.error("couldn't settle a file the last run was replacing; its original is kept", { entry, error: err });
-      return;
+      throw err;
     }
   }
   await removeLeftoverTemp(entry.path).catch((err) => log.warn("couldn't remove a leftover temp file", { error: err }));

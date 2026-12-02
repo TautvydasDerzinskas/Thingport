@@ -11,7 +11,7 @@ import { afterLicenseChange } from "../src/services/licenseService";
 import { scanMissingFiles } from "../src/services/missingFilesService";
 import { currentModelRepairRun, modelRepairRunSettled } from "../src/services/modelRepairService";
 import { removeMissingPrintFiles } from "../src/services/printFileService";
-import { withStorageLock } from "../src/utils/storageLock";
+import { withModel } from "../src/modelFiles/lane";
 import { checkLibraryInvariants, faults, useStorageKit, type KitUser } from "./harness";
 import { contentOf } from "./intake/files";
 import { installFetch } from "./providers/support";
@@ -217,7 +217,7 @@ describe("a repair keeps what it didn't lose", () => {
     }
   });
 
-  it("looks at all of the model's files in one turn of the storage lock, so a move waits for the whole look", async () => {
+  it("looks at all of the model's files in its turn, so a move waits for the whole look", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { supporting: ["guide.pdf", "notes.txt"] });
     lose(model.plates[0]);
@@ -226,7 +226,7 @@ describe("a repair keeps what it didn't lose", () => {
     await look.reachedBy(repair);
 
     // Asked for while the look is at the first file: a move's turn comes once the look has seen both.
-    const move = kit.start(() => withStorageLock(async () => kit.hits("fileState:repair.look")));
+    const move = kit.start(() => withModel(model.print.id, "move", async () => kit.hits("fileState:repair.look")));
     look.release();
 
     expect(await move).toBe(2);
@@ -243,9 +243,9 @@ describe("a repair keeps what it didn't lose", () => {
     await look.reachedBy(sweep);
 
     // The sweep has read the rows and is about to look at the note when a move starts, as a rename of the model makes
-    // one under the storage lock: the file goes first, its row after. The sweep's turn of the lock holds it back.
+    // one in its turn: the file goes first, its row after. The sweep's turn holds it back.
     const move = kit.start(() =>
-      withStorageLock(async () => {
+      withModel(model.print.id, "move", async () => {
         fs.renameSync(at(note.storagePath), at(movedTo));
         await prisma.printFile.update({ where: { id: note.id }, data: { storagePath: movedTo } });
       }),

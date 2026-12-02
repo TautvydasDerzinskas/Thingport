@@ -13,7 +13,8 @@ import {
   type Lane,
 } from "../../src/modelFiles/lane";
 import { scheduleRender } from "../../src/services/modelPreviewJobs";
-import { withStorageLock } from "../../src/utils/storageLock";
+import { claim, ClaimNestingError } from "../../src/modelFiles/claim";
+import { prisma } from "../../src/db";
 
 // The model lane (src/modelFiles/lane.ts): one turn per model, first in first out, no nesting, and work a turn starts
 // without waiting for it runs after it, outside every lane.
@@ -80,11 +81,20 @@ describe("the model lane", () => {
     });
   });
 
-  it("refuses a lane inside the storage lock: lanes come first", async () => {
-    await withStorageLock(async () => {
+  it("refuses a database query or another claim inside the claim: it holds file calls only", async () => {
+    await claim(async () => {
+      await expect(prisma.print.count()).rejects.toThrow("inside the claim, which holds file calls only");
+      await expect(claim(async () => undefined)).rejects.toThrow(ClaimNestingError);
+    });
+    // And none of it outlives the claim.
+    await expect(prisma.print.count()).resolves.toEqual(expect.any(Number));
+  });
+
+  it("refuses a lane inside the claim: lanes come first", async () => {
+    await claim(async () => {
       await expect(withModel("s1", "inside", async () => undefined)).rejects.toThrow(LaneNestingError);
     });
-    await withModel("s1", "outside", () => withStorageLock(async () => undefined));
+    await withModel("s1", "outside", () => claim(async () => undefined));
   });
 
   it("frees the model when a turn throws", async () => {

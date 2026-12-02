@@ -3,7 +3,6 @@ import path from "node:path";
 import { createLogger } from "../logger";
 import { prisma } from "../db";
 import { STORAGE, IMPORT_MAX_BYTES } from "../config";
-import { withStorageLock } from "../utils/storageLock";
 import { HttpError, mimeFromContentType } from "../utils/fileUtils";
 import { normalizeFileName } from "../files/names";
 import { normalizeFolder } from "../utils/fileFolder";
@@ -15,7 +14,7 @@ import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { fileState, type StorageSite } from "../modelFiles/storageFs";
 import { assertLane, withModel, type Lane } from "../modelFiles/lane";
-import { abort, beginOp, commit, intend, place, removalOf } from "../modelFiles/journal";
+import { abort, beginOp, commit, intend, place, removalOf, removeWithRows } from "../modelFiles/journal";
 import { stagingPath } from "../modelFiles/staging";
 import type { Prisma, Print, PrintFile } from "@prisma/client";
 
@@ -251,10 +250,10 @@ export async function deleteSupportingFileIn(lane: Lane, printId: string, fileId
   if (!record || record.printId !== printId || record.role !== "SUPPORTING") {
     throw new HttpError(404, "Supporting file not found");
   }
-  const filePath = managedPrintFilePath(record);
-  await prisma.printFile.delete({ where: { id: fileId } });
-  await fs.rm(filePath, { force: true }).catch(() => undefined);
-  await pruneEmptyStorageDirs(path.dirname(filePath));
+  // The file goes once the row's removal commits (Journal 5).
+  await removeWithRows(lane, printId, "delete-file", [managedPrintFilePath(record)], (tx) =>
+    tx.printFile.delete({ where: { id: fileId } }),
+  );
   return prisma.print.findUniqueOrThrow({ where: { id: printId } });
 }
 
@@ -293,28 +292,26 @@ export function removeMissingPrintFiles(printId: string): Promise<void> {
 }
 
 /** removeMissingPrintFiles, in a turn of the model's lane. */
-export function removeMissingPrintFilesIn(lane: Lane, printId: string): Promise<void> {
+export async function removeMissingPrintFilesIn(lane: Lane, printId: string): Promise<void> {
   assertLane(lane, printId);
-  // Rows read, looked at and dropped in one storage-lock turn: a move renames a file and then saves its new path under
-  // the lock, so a path read outside it could be one the file has just left.
-  return withStorageLock(async () => {
-    const rows = await prisma.printFile.findMany({ where: { printId }, orderBy: { id: "asc" } });
-    const gone: PrintFile[] = [];
-    for (const row of rows) {
-      if (row.storagePath === PENDING_STORAGE_PATH) continue;
-      try {
-        if (!(await printFileThere(row, "repair.sweep"))) gone.push(row);
-      } catch (error) {
-        log.warn("couldn't look at a repaired model's file, so its row stays", { print: printId, file: row.id, error });
-      }
+  // Rows read, looked at and dropped in the model's turn: its moves take the turn too, so no path read here is one a
+  // file has just left.
+  const rows = await prisma.printFile.findMany({ where: { printId }, orderBy: { id: "asc" } });
+  const gone: PrintFile[] = [];
+  for (const row of rows) {
+    if (row.storagePath === PENDING_STORAGE_PATH) continue;
+    try {
+      if (!(await printFileThere(row, "repair.sweep"))) gone.push(row);
+    } catch (error) {
+      log.warn("couldn't look at a repaired model's file, so its row stays", { print: printId, file: row.id, error });
     }
-    if (!gone.length) return;
-    await prisma.printFile.deleteMany({ where: { id: { in: gone.map((row) => row.id) } } });
-    for (const row of gone) {
-      const where = printFilePathOrNull(row);
-      if (where) await pruneEmptyStorageDirs(path.dirname(where));
-    }
-  });
+  }
+  if (!gone.length) return;
+  await prisma.printFile.deleteMany({ where: { id: { in: gone.map((row) => row.id) } } });
+  for (const row of gone) {
+    const where = printFilePathOrNull(row);
+    if (where) await pruneEmptyStorageDirs(path.dirname(where));
+  }
 }
 
 export async function deletePreparedFile(userId: string, printId: string): Promise<Print> {
@@ -332,13 +329,10 @@ export async function deletePreparedFileIn(lane: Lane, printId: string): Promise
   if (!record || record.printId !== printId || record.role !== "PREPARED") {
     throw new HttpError(404, "No prepared print file");
   }
-  const filePath = managedPrintFilePath(record);
-  await lane.tx(async (tx) => {
+  await removeWithRows(lane, printId, "delete-prepared", [managedPrintFilePath(record)], async (tx) => {
     await tx.print.update({ where: { id: printId }, data: { preparedFileId: null } });
     await tx.printFile.delete({ where: { id: record.id } });
   });
-  await fs.rm(filePath, { force: true }).catch(() => undefined);
-  await pruneEmptyStorageDirs(path.dirname(filePath));
   return prisma.print.findUniqueOrThrow({ where: { id: printId } });
 }
 

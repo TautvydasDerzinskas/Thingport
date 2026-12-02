@@ -72,14 +72,16 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   writer takes the `Lane` as its first argument and calls `assertLane` first; one that callers outside a turn use also
   has a form that takes its own turn (`addPlatesToPrint` and `addPlatesIn`, `saveFileFromTemp` and
   `saveFileFromTempIn`; `inTurnOf` joins the caller's turn when it's handed one). Moving a model's files after a change
-  to what its paths are built from (`relocatePrint`) is a turn too, for every trigger, and reads the model and plates
-  again in it, so the files follow the change saved last. Picture writers take short turns: one per picture added, per
+  to what its paths are built from (`relocatePrint`) is a turn too, for every trigger, and reads the model and all its
+  plates in it, so the files follow the change saved last and a plate saved meanwhile moves too. Picture writers take short turns: one per picture added, per
   gallery transaction, per thumbnail. The one delete is a turn of its model; a merge is one turn holding every model it
-  takes (`withModels`), its long transaction off the storage lock; a copy sets the source's files aside in the source's
+  takes (`withModels`), its long transaction outside the claim; a copy sets the source's files aside in the source's
   turn and builds the copy from them outside it; a repair looks and swaps in one turn and fetches the pictures after;
-  clean-up takes one model per turn; the file reuse backfill records each file in a short turn, after its swap's storage
-  lock; Migrate's merge inserts models nothing knows yet in `bulkImport`. A card render is placed in a short turn too; 3D, slicer and build-plate previews, which have no rows, are
-  placed under the storage lock, reading their folder in it, as moves of the folder are. Pinned by `tests/modelFiles/lane.test.ts`, `laneWriters.test.ts`, the plate cases in
+  clean-up takes one model per turn; the file reuse backfill swaps each file in a short turn of its model and records
+  it in another; Migrate's merge inserts models nothing knows yet in `bulkImport`. A card render is placed in a short
+  turn too; 3D, slicer and build-plate previews, which have no rows, are placed in a short turn of their model
+  (`withPlateModel`), which picks their folder, and renamed under the claim; one whose plate moved to another model on
+  every look is given up for a later try, never put in the shared folder. Pinned by `tests/modelFiles/lane.test.ts`, `laneWriters.test.ts`, the plate cases in
   `tests/api.test.ts`, `lanePictures.test.ts`, and `laneMutation.test.ts`, where the same scenarios go wrong with the
   lane taken out.
 - **Lane 2: no nesting.** A lane call inside an open turn throws `LaneNestingError`, for the same model or another:
@@ -92,8 +94,8 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   `laneArchitecture.test.ts`.
 - **Lane 5: whose it is, before the lane.** An entry point checks the model is the caller's before it queues for the
   model's lane. **Lane 6:** a turn that throws frees its models.
-- **Lane 7: lanes first, then the storage lock.** A lane call inside `withStorageLock` throws `LaneNestingError`; a turn
-  may take the storage lock. Pinned by `lane.test.ts`.
+- **Lane 7: lanes first, then the claim.** A lane call inside `claim` throws `LaneNestingError`; a turn may take the
+  claim. Pinned by `lane.test.ts`.
 - **The write guard.** A write the app makes (a request, detached work, boot work) to `Plate`, `PrintFile`,
   `PreviewImage` or `DescriptionImage`, or to a model's paths or rows through `Print`, outside a turn or `bulkImport`
   throws under tests and is logged elsewhere (`modelFiles/writeGuard.ts`, a Prisma middleware on every client). It
@@ -114,42 +116,64 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   moves them. Pinned by `lanePictures.test.ts`.
 - **A database switch waits for no turn.** `testAndSwitchDatabase` is refused while a turn is open. Pinned by
   `tests/importGuards.test.ts`.
-- **Journal 1: files first, rows last.** A supporting file, prepared print or script saved onto a model is in place
-  before the one transaction that writes its row (`saveFileFromTemp`, through `modelFiles/journal.ts`): no row is ever
-  at the `"pending"` placeholder, and none names a file that isn't there. Plates, moves, removals and new models come
-  in PR 18 and PR 20.
-- **Journal 2 and 3: written before, decided by one row.** Each such save has one `ModelOperation` row. It lists every
-  place the file may go before storage changes, and the commit flips it from RUNNING to COMMITTED in the transaction
-  that writes the rows, or rolls back.
+- **Journal 1: files first, rows last.** A model's files are in place before the one transaction that writes their
+  rows (`modelFiles/journal.ts`): a plate added to a model, a supporting file, prepared print, script or `LICENSE.txt`.
+  No row is ever at the `"pending"` placeholder, and none is written for a file that isn't in place (one removed
+  outside Thingport later keeps its row, see the moves below). New models come in PR 20.
+- **Journal 2 and 3: written before, decided by one row.** Each operation (an addition, a move of the model's files, a
+  removal) has one `ModelOperation` row. Each entry is written before the storage change it describes: a placement's
+  candidates, each move as it's planned (before its rename, after the moves planned before it), every removal. The
+  commit flips the row from RUNNING to COMMITTED in the transaction that writes the rows, or rolls back.
 - **Journal 4: a lost answer is settled, never guessed.** A commit whose answer went unread flips the row to ABORTED
-  under a 5 s lock timeout: one row changed, the placement is taken back; none, the status says what to finish;
-  a timeout is unknown, answered 503, and the model's next turn settles it first (Lane 8).
-- **Journal 5 and 8: removals after the commit, by identity.** A replaced prepared print's file is removed after the
-  commit, only while it's still the file journalled (size and nanosecond mtime); one that isn't is left, logged and
-  counted in System health (`mismatched_files`). A placement that's taken back removes only its own file, the same way.
+  under a 5 s lock timeout: one row changed, what it placed is taken back and what it moved put back; none, the status
+  says what to finish; a timeout is unknown, answered 503. An unknown outcome, or an undo that failed, is settled at the
+  start of the model's next turn, before its writer reads a row (Lane 8; a settlement that can't finish answers 503).
+- **Journal 5 and 8: removals after the commit, by identity.** What an operation removes (a removed plate, supporting
+  file, prepared print or licence file, a deleted model's files, a replaced prepared print, the original of a move
+  across disks) goes after the commit, only while it's still the file journalled (size and nanosecond mtime); one that
+  isn't is left, logged and counted in System health (`mismatched_files`). A placement taken back removes only its own
+  file: at the place its "placed" entry records, or, where a crash left none, at a candidate holding the file staged
+  with its inode (one journalled before inodes were recorded leaves such a file, and counts it). A move is put back only while the file is the one moved and its old place is free, the same way.
+- **Moves through the journal.** A move of a model's files after a change (`relocatePrint`), each pass of a plate
+  rename and the licence file's return to its name are one operation each: every file is renamed under the claim as
+  it's planned, so the next plan finds its place taken, every row's new place is written in the commit, and a failure
+  puts every file back. A file that isn't there keeps its row and is logged, never recorded somewhere it didn't go. A
+  plate whose place another file of the same move was leaving goes to the fallback beside it, and a second operation,
+  after the commit, takes it there. A case-only rename in a folder that folds case goes through a journalled name (a
+  second hard link at the new spelling, on a disk that tells case apart, is a file of its own, so the place is taken);
+  across disks (EXDEV) the file is copied beside its place and the original removed after the commit.
 - **Journal 6: a repeated key replays.** An operation's `clientKey` answers a repeat with what the first did once it
   committed, 409 while it's still under way here, and runs again after an abort.
-- **Journal 7 and 9.** The staged file and the destination folder are synced before the commit; a settled operation
+- **Journal 7 and 9.** The staged file, the destination folder and a move's source folder are synced before the commit; a settled operation
   without a key is deleted once it's finished, a keyed one after 7 days.
-- **Settled at start-up.** Before the server listens, `reconcileAtBoot` settles other boots' RUNNING operations,
-  finishes committed ones' removals, deletes develop's leftover `"pending"` rows, and clears other boots' staging; what
+- **Settled at start-up.** Before the server listens, `reconcileAtBoot` settles other boots' RUNNING operations (what
+  they placed taken back, what they moved put back), finishes committed ones' removals, deletes develop's leftover `"pending"` rows, and clears other boots' staging; what
   it can't settle shows in System health (`unsettled_operations`).
 - **Staging 1, 2 and 4.** Uploads, imports, zip entries, consume, copies, partners' copies, MCP, OwlCAD and Studio
   stage their files on the storage disk (`modelFiles/staging.ts`, `STORAGE/.staging/<boot>/`), so placing one is a
   rename: across disks (EXDEV) it's copied to a journalled name beside its place, synced, then renamed. A boot's
   folder goes at the next start. Nothing that lists models' files looks inside `.staging` or `.migrate`, and only
   files not bound for storage use the system's temp folder.
+- **Staging 3: the claim is a leaf.** `claim` (`modelFiles/claim.ts`) holds file calls only: a database query inside
+  it throws under tests and is logged elsewhere (the write guard); a claim or a lane taken inside it always throws.
+  Placements, moves and moves back take it; nothing copies under it. `utils/storageLock.ts` is gone.
+- **Staging 5 and 6.** A placement or move whose folder a prune removed makes it again, up to three times, and folders
+  are pruned by `rmdir` only. Sharing a stored copy (Identical files set to share) clones it into staging, for plates
+  and supporting files, so placing is the rename.
 
-Journal 1 to 9 and Staging 1, 2 and 4 are pinned by `tests/modelFiles/journal.test.ts`, `staging.test.ts`, and the
-supporting-file and sharing cases in `tests/fileReuseKinds.test.ts`.
+Journal 1 to 9 and Staging 1 to 6 are pinned by `tests/modelFiles/journal.test.ts`, `journalMoves.test.ts` (moves,
+removals, plates), `journalMutation.test.ts` (the identity check taken out), `staging.test.ts`, `removeModel.test.ts`,
+the door's move cases, and the sharing cases in `tests/fileReuseKinds.test.ts`; the claim by `lane.test.ts`.
 
 Lane 4 (no network and no long file work in a turn) holds for pictures: they're decoded and encoded before their turn,
 which only writes, renames and records. The one exception is cover recovery (`resumeCoverWork`), which encodes the
-picture it picks inside its turn. It holds for supporting files saved on their own (`saveFileFromTemp` stages before
-the turn); those saved inside another writer's turn (an add of several files, a new model's scripts) are staged in it.
-Known exceptions elsewhere, until PR 18 and PR 20 stage them first: a plate's turn still places its file (a link, or a
-copy across disks), hashes it for the shared-copy setting, and reads a 3MF for its format, thumbnail and print facts; a copy's source turn sets its files aside by clone, or by copy where the disk can't clone; a
-repair's turn places the downloaded files. `assertNoLane` already stops downloads (`import/download.ts`),
+picture it picks inside its turn. It holds for plates and supporting files added on their own: `addPlatesToPrint` and
+`saveFileFromTemp` stage before the turn (an upload ID's file hashed there too), and a plate's thumbnail, format and
+check of a shared copy are made after it. Those added inside
+another writer's turn (an upload into a model, an import's profile plates, a repair, a new model's plates and scripts)
+are staged in it. Known exceptions elsewhere, until PR 20 stages them first: a new model's turn stages, shares and
+reads each 3MF of its plates; a copy's source turn sets its files aside by clone, or by copy where the disk can't
+clone; a repair's turn places the downloaded files. `assertNoLane` already stops downloads (`import/download.ts`),
 requests to partners (`federationFetch`) and worker starts (previews, adapting, 3MF checks, Studio) in a turn: it throws
 under tests and logs elsewhere, and a turn held over 10 s is logged.
 
@@ -174,57 +198,30 @@ regression or a bug in what it does, is a finding as usual.
 - **One process.** One backend process writes storage. Its worker threads (previews, adapting, Studio) never touch the
   database. Migrate's `pg_restore` writes only its staging database, and its `pg_dump` (the export another instance
   pulls) only reads the live one. In-process coordination is therefore enough.
-- **The storage lock.** `utils/storageLock.ts` is one process-wide promise chain, and it isn't reentrant: code holding
-  it must not take it again.
-  - It guards checks followed by renames, at 23 call sites in 13 files: placing files, moving a model's files when its
-    folder changes (`printService.moveAllStored`), merges, deleting a model (`removeModel`, until its rows are gone
-    and its files' removal has been tried), removing a plate (`printCreation.removePlate`, from settling its move
-    through trying to remove its file), taking back a rolled-back first thumbnail (`previewImageService.settleThumb`),
-    the licence file, and GLB, slicer and build-plate previews. It's taken inside a model's turn, never the other way
-    round (Lane 7).
-    A plate's or `PrintFile`'s move (`moveStored`) whose save failed with its outcome unread is settled under it
-    (`printService.settleMove`). Settling never changes a row: it puts the file where the row says, so a row read before
-    it stays right, and only the file's place on disk waits for it. A move, removal or rename reads the rows to know
-    which records it acts on, then settles those before it looks at or moves their files, and reads them again for the
-    change it makes. A model's delete and a plate's removal do the same, under the lock from that first read through
-    their commit and their attempts to remove the files their rows named: a move queued behind one, holding a row it
-    read before, then finds each file that was removed gone, rather than moving it away and back once its own save
-    fails. A file whose removal fails is logged and left where it is, and a move queued behind can still find it. Each
-    move settles again as it lists its file under the lock, which catches one recorded while that move waited. The file
-    goes back while its row still names the old place, only while it's still the one the move put there (by the size and
-    modified time its look before the rename found), and waits (409) while something else holds the old place; a row
-    that names neither place logs a warning and leaves the file where it is. A move whose save failed and whose file
-    won't go back is recorded the same way, so the record's next move brings it back first. Until then no other record
-    is given the place it went, when a place is picked or as a move lists. A picture folder's move (`relocateAssets`)
-    records nothing to settle: when saving `assetsPath` fails, the pictures are put back, and one that won't go back is
-    logged and stays where it went.
-  - A plate's file placed by a creation whose transaction failed is taken back under it
-    (`printCreation.takeBackPlacedPlate`): outright when the transaction never reached its commit, else only once a
-    locked read finds no plate naming its path and it's still the file placed, by size and modified time.
-  - Some call sites also do database work inside it, such as merge's transaction, a model's delete, a plate's removal
-    and the licence sync. A caller queuing for it reaches the checkpoint `lock:storage`, with the key it gives (a
-    model's delete and a plate's removal give the model's id).
+- **The claim.** `modelFiles/claim.ts` is one process-wide promise chain for checks followed by renames: a placement's
+  look and rename, a move's and a move back's, a 3D, slicer or build-plate preview's rename, and a packed preview's swap. It holds
+  file calls only (Staging 3). A caller queuing for it reaches the checkpoint `lock:claim`, with the key it gives (an
+  operation's model).
   - Besides the model's lane, the one per-model lock is `perModel` (one copy per user and original,
-    `modelCopyService.ts`). A rename holds its model's turn from its name
-    commit through its file moves, and a plate's removal, a reorder and an upload's older-server lookup each take a
-    turn, so none of them reads or moves a file while a rename moves it. A caller queuing for a turn reaches the
-    checkpoint `lock:lane`, with the model's id.
+    `modelCopyService.ts`). A rename holds its model's turn from its name commit through its file moves, and a plate's
+    removal, a reorder and an upload's older-server lookup each take a turn, so none of them reads or moves a file
+    while a rename moves it. A caller queuing for a turn reaches the checkpoint `lock:lane`, with the model's id.
   - Two Postgres advisory locks last only to their transaction's commit: `lockPlateList` (`printCreation.ts`), taken
     by a plate's append, removal and reorder and by a rename's name commit, and `lockPreviewGallery`
     (`previewImageService.ts`) for the gallery's positions, cover recovery and the thumbnails written in a
-    transaction. Every writer of those rows is in a turn now, so they're never contended; they stay as a second line
-    until the journal (PR 19). Repair's swap (`replaceModelPlates`, `modelFilesReplace.ts`) replaces a model's plates in the repair's
-    turn, so no append or reorder runs between its steps.
-- **Pictures and the lock.** Thumbnails, gallery photos and description images are written in turns of their model's
+    transaction. Every writer of those rows is in a turn, so they're never contended; they stay as a second line.
+    Repair's swap (`replaceModelPlates`, `modelFilesReplace.ts`) replaces a model's plates in the repair's turn, so no
+    append or reorder runs between its steps.
+- **Pictures and the claim.** Thumbnails, gallery photos and description images are written in turns of their model's
   lane, as a folder move is, so neither runs during the other; so is a card render's placement. 3D, slicer and
-  build-plate previews are placed under the storage lock.
+  build-plate previews are placed in a short turn of their model and renamed under the claim.
 - **Claim order.**
-  - A plate's file is placed first, as a hard link or else a copy, and its row is created after (`printCreation.ts`).
-  - A `PrintFile`'s file is placed first, through the journal, and its row is written after (Journal 1).
+  - A plate's or a `PrintFile`'s file is placed first, through the journal, and its row is written after (Journal 1).
+  - A removed row's file goes after the row's removal commits (Journal 5).
 - **Temporary files** bound for storage are staged on its disk (Staging 1); download zips for a browser and files
   published out to a site use the system's temp folder.
 - **Repair** (`modelFilesReplace.ts`) replaces the model's plates. It looks at every file of the model first, in one
-  storage-lock turn, so a disk error stops it with nothing removed. After the swap it drops only the rows whose files
+  turn, so a disk error stops it with nothing removed. After the swap it drops only the rows whose files
   are gone, in a second turn where a row whose look fails stays and is logged. The prepared print stays when its file is
   there, and `LICENSE.txt` is written again.
 - **Prepared print.** Saving a `PREPARED` file replaces the model's prepared print, so of two sliced files saved
@@ -232,8 +229,8 @@ regression or a bug in what it does, is a finding as usual.
 - **A tool's plates.** A plate with a `sourcePath` reads a tool's file, under `storage/tools/<tool>/<version>/`
   (`toolsService.ts`): one file for every user's copy of the tool's model.
 - **Stops and crashes.** A stop lets turns under way finish within `SHUTDOWN_GRACE_MS` (`lifecycle.ts`). What a crash,
-  or a turn the grace cut, left of a supporting file's save is settled at the next start (`reconcileAtBoot`); plates,
-  moves, removals and new models aren't journalled yet (PR 18, PR 20).
+  or a turn the grace cut, left of an addition, a move or a removal is settled at the next start (`reconcileAtBoot`): a
+  move that didn't commit is put back, one that did keeps its files; new models aren't journalled yet (PR 20).
 
 ## How to write a storage test
 
@@ -247,8 +244,7 @@ The harness is in `backend/tests/harness/`; `harness.test.ts` and `kit.test.ts` 
 4. Check the scenario happened (`reached`, `hits`), then the end state with `checkLibraryInvariants(kit.scope())`. A
    fault, pause or `reached` never met fails the test when it ends.
 5. Previews stay off in storage suites (the kit turns them off), as nothing yet waits for them.
-6. Don't park inside `withStorageLock` and then wait on anything that takes it: `path.taken` runs inside it during
-   licence syncs and moves, and so do the repair's look and sweep.
+6. Don't park inside the claim and then wait on anything that takes it: every placement, move and move back does.
 7. Rows written by hand aren't for the invariants.
 
 ## The cases table

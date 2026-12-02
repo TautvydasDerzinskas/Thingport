@@ -32,7 +32,7 @@ const log = createLogger("model-copy");
 
 // One copy of a model at a time for each user, so a second request for it waits for the first to finish and finds a
 // whole copy, rather than the first's row while its files are still coming (or one about to be discarded). Copies of
-// other models don't wait on it. In-process, as the storage lock is; across processes, the database's one copy per user
+// other models don't wait on it. In-process, as the lanes are; across processes, the database's one copy per user
 // and original keeps it to one.
 const perModel = createKeyedLock();
 
