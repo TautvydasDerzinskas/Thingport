@@ -72,11 +72,19 @@ describe("a supporting file's save", () => {
     fs.chmodSync(upload, 0o444);
     const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
     Object.defineProperty(process, "platform", { value: "win32" });
+    // Refused as Windows refuses a read-only file, whoever runs the tests (root may open it anyway).
+    const open = vi
+      .spyOn(fsPromises, "open")
+      .mockRejectedValueOnce(Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" }));
+    let flags: unknown[];
     try {
       await syncEntry(upload);
+      flags = open.mock.calls.map(([, flag]) => flag);
     } finally {
+      open.mockRestore();
       Object.defineProperty(process, "platform", platform);
     }
+    expect(flags).toEqual([fs.constants.O_RDWR, fs.constants.O_RDWR]);
     expect(fs.statSync(upload).mode & 0o200).toBe(0o200);
   });
 
