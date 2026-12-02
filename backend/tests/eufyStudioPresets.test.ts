@@ -10,7 +10,7 @@ import {
   prusaListItem,
 } from "../src/printers/eufyStudioPresets";
 // The generator's own parts, which the committed presets are made with.
-import { catalogueProblems, defaultPrintFor, mendedColour } from "../../scripts/printers/eufystudio3d.mjs";
+import { catalogueProblems, defaultPrintFor, mendedColour, savedValue } from "../../scripts/printers/eufystudio3d.mjs";
 
 // Pure: no database. eufyMake Studio 3D's presets, and the configuration a project of it carries for them.
 
@@ -58,6 +58,18 @@ describe("eufyMake Studio presets", () => {
       "no settings for AnkerMake M5 0.2 mm Nozzle",
     ]);
 
+    const m5c04 = committed.printers.findIndex((p: { preset: string }) => p.preset === "AnkerMake M5C 0.4 mm Nozzle");
+    const printers = committed.printers.map((p: object, i: number) =>
+      i === m5c04 ? { ...p, defaultPrint: "Gone" } : p,
+    );
+    expect(catalogueProblems({ ...committed, printers })).toEqual([
+      "no default print Gone for AnkerMake M5C 0.4 mm Nozzle",
+    ]);
+
+    // A bare list's items are between its semicolons, as PrusaSlicer reads them; a quoted one is kept as it is.
+    expect(savedValue("gcode_substitutions", "M104;M109;r;note")).toBe("M104;M109;r;note");
+    expect(savedValue("gcode_substitutions", "a b; c")).toBe('"a b";c');
+    expect(savedValue("gcode_substitutions", '"a;b";c')).toBe('"a;b";c');
     expect(mendedColour("#0DODOD")).toBe("#0D0D0D");
     expect(mendedColour("#0d0d0dFF")).toBe("#0d0d0dFF");
     expect(mendedColour("#BOOK12")).toBe("#BOOK12");
@@ -125,6 +137,9 @@ describe("eufyMake Studio presets", () => {
       filament: "AnkerMake PLA+ Silk (Silk Gold)",
     });
     expect(pick({ type: "PLA-CF" }).print).toBe("Normal - M5C 0.4mm - PLA-CF");
+    expect(pick({ type: "", name: "Generic PLA-CF" }).print).toBe("Normal - M5C 0.4mm - PLA-CF");
+    // A name saying PLA-CF doesn't make another material one.
+    expect(pick({ type: "PETG", name: "PETG for PLA-CF parts" }).print).toBe("Normal - M5C 0.4mm - PETG");
     // White, not the clear one of the same colour.
     expect(pick({ type: "PETG", colour: "#FFFFFF" })).toMatchObject({
       print: "Normal - M5C 0.4mm - PETG",

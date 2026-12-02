@@ -52,7 +52,8 @@ async function formatOf(zip: JSZip): Promise<ThreeMfFormat> {
 /** A PrusaSlicer project's settings (Metadata/Slic3r_PE.config, a `; key = value` line each). */
 function prusaSettings(text: string | null): Settings {
   const out: Settings = {};
-  for (const m of (text ?? "").matchAll(/^;\s*(\w+)\s*=\s*(.*?)\s*$/gm)) out[m[1]] = m[2];
+  // Spaces and tabs only around the key: a line break matched there would take the next line for an empty value.
+  for (const m of (text ?? "").matchAll(/^;[ \t]*(\w+)[ \t]*=(.*)$/gm)) out[m[1]] = m[2].trim();
   return out;
 }
 

@@ -2592,6 +2592,18 @@ describe("3MF check for publishing", () => {
       const zip = await JSZip.loadAsync(native);
       const config = await zip.file("Metadata/Slic3r_PE.config")!.async("string");
       expect(config).toContain("\n; nozzle_diameter = 0.4\n");
+      // A setting left empty doesn't take the line after it for its value.
+      zip.file(
+        "Metadata/Slic3r_PE.config",
+        config.replace("\n; printer_settings_id = ", "\n; printer_label =\n; printer_settings_id = "),
+      );
+      expect(await copyFor(await zip.generateAsync({ type: "uint8array" }))).toEqual({
+        printer: M5C,
+        needsPrinter: false,
+        issues: [],
+        plates: [1],
+        copy: null,
+      });
       zip.file(
         "Metadata/Slic3r_PE.config",
         config.replace("\n; nozzle_diameter = 0.4\n", "\n; nozzle_diameter = 0.6\n"),

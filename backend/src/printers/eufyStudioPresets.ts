@@ -77,7 +77,9 @@ export function eufyApp(): { app: string; version: string | null } {
 function families(type: string, name: string): string[] {
   const material = type.trim().toUpperCase();
   const words = `${type} ${name}`.toLowerCase();
-  if (/pla[\s-]*cf/.test(words)) return ["F_PLA__CF"];
+  // Its name says PLA-CF only for a PLA, or a type naming no material: "PETG for PLA-CF parts" is a PETG.
+  const otherMaterial = /^(PA|PET|PCTG|ABS|ASA|TPU|TPE)/.test(material);
+  if (/PLA[\s-]*CF/.test(material) || (!otherMaterial && /pla[\s-]*cf/.test(words))) return ["F_PLA__CF"];
   if (material.startsWith("PA")) return ["F_PA__CF"];
   if (/^(PETG|PCTG|PET)\b/.test(material) || material.startsWith("PETG")) return ["PETG"];
   if (/^(ABS|ASA)/.test(material)) return ["ABS"];

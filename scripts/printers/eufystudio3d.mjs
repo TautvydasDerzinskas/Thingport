@@ -125,9 +125,14 @@ function listItem(text) {
 export function savedValue(key, raw) {
   const value = raw.trim();
   if (TEXT_LISTS.has(key)) {
-    // A list the preset already quotes is written back as it is, a bare one is a single item, and nothing is none.
+    // A list the preset already quotes is written back as it is, a bare one's items are between its semicolons, as
+    // PrusaSlicer reads them, and nothing is none.
     if (!value) return "";
-    return value.startsWith('"') ? value : listItem(value.replace(/\\n/g, "\n"));
+    if (value.startsWith('"')) return value;
+    return value
+      .split(";")
+      .map((item) => listItem(item.replace(/^[ \t]+/, "").replace(/\\n/g, "\n")))
+      .join(";");
   }
   if (TEXT.has(key) || key.endsWith("_gcode") || key.endsWith("notes")) return unquote(value);
   const items = value.split(",");
@@ -399,6 +404,8 @@ export function catalogueProblems(built) {
       const printer = built.printers.find((p) => p.model === model && Number(p.nozzle) === Number(nozzle));
       if (!printer) problems.push(`no ${model} ${nozzle} mm printer with prints`);
       else if (!(printer.preset in built.configs.printer.presets)) problems.push(`no settings for ${printer.preset}`);
+      else if (printer.defaultPrint !== null && !printer.prints.some((print) => print.name === printer.defaultPrint))
+        problems.push(`no default print ${printer.defaultPrint} for ${printer.preset}`);
     }
   for (const printer of built.printers)
     for (const print of printer.prints) {
