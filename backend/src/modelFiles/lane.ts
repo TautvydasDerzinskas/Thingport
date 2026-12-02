@@ -2,7 +2,7 @@
 // out, in this one backend process. Nothing else changes the model during a turn, so a writer reads, decides and writes
 // without checking again. The rules (Lane 1 to 7) are in docs/STORAGE_DEVELOPMENT.md.
 
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { laneContext as context, inTurn, runAsApp } from "./context";
 import { lockQueued } from "./storageFs";
@@ -38,6 +38,12 @@ let closed = false;
 
 const TURN_WATCHDOG_MS = 10_000;
 
+/** Raises the models' revision in the transaction that changes them (Print.revision): in raw SQL, so updatedAt, which
+ *  partners read as "updated", stays. */
+export function raiseRevision(tx: Prisma.TransactionClient, printIds: readonly string[]): Promise<number> {
+  return tx.$executeRaw`UPDATE "Print" SET "revision" = "revision" + 1 WHERE "id" IN (${Prisma.join([...printIds])})`;
+}
+
 class Turn implements Lane {
   open = true;
   readonly after: { label: string; task: () => Promise<unknown> | void }[] = [];
@@ -49,7 +55,11 @@ class Turn implements Lane {
 
   async tx<T>(write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     this.check();
-    return prisma.$transaction(write);
+    return prisma.$transaction(async (tx) => {
+      const written = await write(tx);
+      await raiseRevision(tx, this.printIds);
+      return written;
+    });
   }
 
   afterCommit(label: string, task: () => Promise<unknown> | void): void {

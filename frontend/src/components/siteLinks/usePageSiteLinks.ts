@@ -1,5 +1,6 @@
-import { useCallback, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useState } from "react";
 import type { Print, SiteLink } from "../../api/prints";
+import type { ModelSnapshot } from "../../pages/ModelDetailPage/modelSnapshot";
 
 /** The model without the links removed on its page: an answer built before a removal went through can't bring one
  *  back. */
@@ -32,17 +33,18 @@ export function pageSiteLinks() {
   const read = (print: Print) => withoutRemovedLinks(print, removed);
   const elsewhere = (shown: Print | null, answer: Print) => shown !== null && shown.id !== answer.id;
   const sourceOf = (print: Print) => ({ source_provider: print.source_provider, source_url: print.source_url });
+  /** The source's link's answer: its source and its links, past those removed here. */
+  const withSource = (shown: Print | null, answer: Print) => {
+    if (elsewhere(shown, answer)) return shown;
+    // The page it took for the source leaves the links for good: a publish run's list from before can't bring it back.
+    const kept = new Set((answer.site_links ?? []).map((page) => page.id));
+    for (const page of shown?.site_links ?? []) {
+      if (page.provider === answer.source_provider && !kept.has(page.id)) removed.add(page.id);
+    }
+    return read(answer);
+  };
   return {
-    /** The source's link's answer: its source and its links, past those removed here. */
-    withSource: (shown: Print | null, answer: Print) => {
-      if (elsewhere(shown, answer)) return shown;
-      // The page it took for the source leaves the links for good: a publish run's list from before can't bring it back.
-      const kept = new Set((answer.site_links ?? []).map((page) => page.id));
-      for (const page of shown?.site_links ?? []) {
-        if (page.provider === answer.source_provider && !kept.has(page.id)) removed.add(page.id);
-      }
-      return read(answer);
-    },
+    withSource,
     /** An addition's answer: its links, past those removed here, and the source shown. */
     withLinks: (shown: Print | null, answer: Print) => {
       if (elsewhere(shown, answer)) return shown;
@@ -56,6 +58,25 @@ export function pageSiteLinks() {
       return shown.site_links
         ? { ...answer, ...source, site_links: shown.site_links, site_link_providers: shown.site_link_providers }
         : { ...read(answer), ...source };
+    },
+    /** An addition's answer older than the model shown: its links only, past those removed here. */
+    linksFromOlder: (shown: Print | null, answer: Print) => {
+      if (!shown || elsewhere(shown, answer)) return shown;
+      const links = read(answer);
+      return { ...shown, site_links: links.site_links, site_link_providers: links.site_link_providers };
+    },
+    /** The source's link's answer older than the model shown: its source and its links only. */
+    sourceFromOlder: (shown: Print | null, answer: Print) => {
+      if (!shown || elsewhere(shown, answer)) return shown;
+      const taken = withSource(shown, answer);
+      return (
+        taken && {
+          ...shown,
+          ...sourceOf(answer),
+          site_links: taken.site_links,
+          site_link_providers: taken.site_link_providers,
+        }
+      );
     },
     /** A publish run's links as it ended, joined to those shown (withLinksAdded), past those removed here. */
     withAddedLinks: (shown: Print | null, printId: string, added: SiteLink[]) => {
@@ -73,26 +94,27 @@ export function pageSiteLinks() {
   };
 }
 
-/** The model page's updates, as pageSiteLinks takes them. */
-export function usePageSiteLinks(setPrint: Dispatch<SetStateAction<Print | null>>) {
+/** The model page's updates, as pageSiteLinks takes them, through the page's snapshot (modelSnapshot): an answer older
+ *  than the model shown gives only its links, or its source, when it's the one that changed them. */
+export function usePageSiteLinks(snapshot: ModelSnapshot) {
   const [links] = useState(pageSiteLinks);
   /** Any answer that doesn't change the links. */
-  const update = useCallback((answer: Print) => setPrint((shown) => links.other(shown, answer)), [links, setPrint]);
+  const update = useCallback((answer: Print) => snapshot.answer(answer, links.other), [links, snapshot]);
   /** An addition's answer. */
   const updateLinks = useCallback(
-    (answer: Print) => setPrint((shown) => links.withLinks(shown, answer)),
-    [links, setPrint],
+    (answer: Print) => snapshot.answer(answer, links.withLinks, links.linksFromOlder),
+    [links, snapshot],
   );
   /** The source's link's answer. */
   const updateSource = useCallback(
-    (answer: Print) => setPrint((shown) => links.withSource(shown, answer)),
-    [links, setPrint],
+    (answer: Print) => snapshot.answer(answer, links.withSource, links.sourceFromOlder),
+    [links, snapshot],
   );
   /** A publish run's links as it ended. */
   const addLinks = useCallback(
-    (printId: string, added: SiteLink[]) => setPrint((shown) => links.withAddedLinks(shown, printId, added)),
-    [links, setPrint],
+    (printId: string, added: SiteLink[]) => snapshot.edit((shown) => links.withAddedLinks(shown, printId, added)),
+    [links, snapshot],
   );
-  const remove = useCallback((linkId: string) => setPrint(links.remove(linkId)), [links, setPrint]);
+  const remove = useCallback((linkId: string) => snapshot.edit(links.remove(linkId)), [links, snapshot]);
   return { update, updateLinks, updateSource, addLinks, remove };
 }

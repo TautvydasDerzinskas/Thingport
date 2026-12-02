@@ -84,6 +84,25 @@ describe("a model's links on its page", () => {
     expect(links.remove("b")(null)).toBeNull();
   });
 
+  it("takes only the links, or the source and links, from an answer older than the model shown", () => {
+    const links = pageSiteLinks();
+    const shown = model(["a"], { name: "Renamed", revision: 5 });
+    const added = links.linksFromOlder(shown, model(["a", "b"], { name: "Old", revision: 4 }));
+    expect(added).toMatchObject({ name: "Renamed", revision: 5 });
+    expect(ids(added)).toEqual(["a", "b"]);
+    const linked = links.sourceFromOlder(
+      shown,
+      model([], {
+        name: "Old",
+        revision: 4,
+        source_provider: "printables",
+        source_url: "https://www.printables.com/model/a",
+      }),
+    );
+    expect(linked).toMatchObject({ name: "Renamed", source_url: "https://www.printables.com/model/a" });
+    expect(ids(linked)).toEqual([]);
+  });
+
   it("drops an answer for the model before", () => {
     const links = pageSiteLinks();
     const shown = model(["a"], { id: "next" });

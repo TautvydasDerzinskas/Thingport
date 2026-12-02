@@ -218,6 +218,8 @@ export class UploadReceiptLookupError extends Error {
 
 export type Print = {
   id: string;
+  /** Rises with every change to the model: the model page shows an answer only when it isn't older (modelSnapshot). */
+  revision?: number;
   /** Set on a model a tool brought: it can be opened, downloaded and printed, not edited or deleted. */
   tool_id?: string | null;
   name: string;
