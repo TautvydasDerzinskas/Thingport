@@ -14,6 +14,9 @@ const PURGE_EVERY_MS = 60 * 60 * 1000;
 // How often partners' indexes are looked at; each is read again every 15 minutes (remoteIndex.ts).
 const SYNC_CHECK_MS = 60 * 1000;
 
+// When the last was queued: each after it, though in the same millisecond, so those with one orderKey go as queued.
+let lastQueuedAt = 0;
+
 /** Queues an activity for one instance. `origin` is the only place it may go, which also lets a goodbye reach an
  *  instance that's no longer a partner. Those with one `orderKey` go in the order they were queued. Inside a caller's
  *  transaction (`tx`), the caller kicks the worker once it's committed. */
@@ -27,8 +30,10 @@ export async function enqueueActivity(
   },
   tx?: Prisma.TransactionClient,
 ): Promise<void> {
+  lastQueuedAt = Math.max(Date.now(), lastQueuedAt + 1);
   await (tx ?? prisma).federationDelivery.create({
     data: {
+      createdAt: new Date(lastQueuedAt),
       origin: params.origin,
       inboxUrl: params.inboxUrl,
       peerId: params.peerId ?? null,

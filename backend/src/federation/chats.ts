@@ -601,7 +601,8 @@ export async function roomFrom(
 ): Promise<{ chatId: string; removed: string[]; peer: Peer } | null> {
   const peer = await senderPeer(actorId);
   const runtime = await getRuntime();
-  if (!peer || originOf(group.id) !== peer.origin) return null;
+  // Only a room's address on its own host: anything else would be kept as a listing.
+  if (!peer || !isRoomOf(peer, group.id)) return null;
   await keepListings(peer, (tx) => listingFrom(tx, peer, group));
   const locals = new Set(group.members.flatMap((member) => localUserId(runtime, member.id) ?? []));
   const users = await prisma.user.findMany({ where: { id: { in: [...locals] } }, select: { id: true } });
@@ -885,10 +886,15 @@ export async function joinRefusedFrom(
   if (!peer || !userId) return null;
   const copy = await prisma.chat.findUnique({ where: { remoteApId: targetId } });
   if (!copy || copy.hostPeerId !== peer.id) return null;
-  const { count } = await prisma.chatMember.deleteMany({
-    where: { chatId: copy.id, userId, joinAskedAt: { not: null } },
+  return prisma.$transaction(async (tx) => {
+    // Under the copy's lock, as a join here holds it: someone who came in meanwhile is seen, and keeps it.
+    const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${copy.id} FOR UPDATE`;
+    if (!held.length) return null;
+    const { count } = await tx.chatMember.deleteMany({
+      where: { chatId: copy.id, userId, joinAskedAt: { not: null } },
+    });
+    if (!count) return null;
+    await tx.chat.deleteMany({ where: { id: copy.id, members: { none: {} } } });
+    return { chatId: copy.id, userId };
   });
-  if (!count) return null;
-  await prisma.chat.deleteMany({ where: { id: copy.id, members: { none: {} } } });
-  return { chatId: copy.id, userId };
 }

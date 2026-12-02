@@ -632,6 +632,35 @@ describe("connected instances, on", () => {
     }
   });
 
+  it("dates each activity queued after the one before, though queued in the same millisecond", async () => {
+    const peer = await prisma.peer.create({ data: { origin: "http://203.0.113.25", status: "ACTIVE" } });
+    try {
+      await prisma.$transaction(async (tx) => {
+        for (let n = 0; n < 20; n++) {
+          await enqueueActivity(
+            {
+              origin: peer.origin,
+              inboxUrl: `${peer.origin}/api/ap/inbox`,
+              peerId: peer.id,
+              activity: { type: "Announce", n },
+              orderKey: `${peer.origin}/api/ap/rooms/r1`,
+            },
+            tx,
+          );
+        }
+      });
+      const rows = await prisma.federationDelivery.findMany({
+        where: { peerId: peer.id },
+        orderBy: { createdAt: "asc" },
+      });
+      expect(rows.map((row) => (row.activity as { n: number }).n)).toEqual([...Array(20).keys()]);
+      expect(new Set(rows.map((row) => row.createdAt.getTime())).size).toBe(20);
+    } finally {
+      await prisma.federationDelivery.deleteMany({ where: { peerId: peer.id } });
+      await prisma.peer.delete({ where: { id: peer.id } });
+    }
+  });
+
   it("sends a chat's activities to a partner in the order they were queued", async () => {
     const peer = await prisma.peer.create({ data: { origin: "http://203.0.113.24", status: "ACTIVE" } });
     const row = { origin: peer.origin, inboxUrl: `${peer.origin}/api/ap/inbox`, peerId: peer.id, actor: "instance" };

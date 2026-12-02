@@ -763,7 +763,8 @@ describe("public rooms on partners", () => {
 
   /** Holds `change` uncommitted until `done`. `held`: once it's made, or what stopped it before; `waitedOn`: once
    *  `count` sessions wait on what it holds, so the race a test set up has reached it whatever the machine's pace;
-   *  `done`: let go and ended, throwing what stopped it. */
+   *  `done`: let go and ended, answering what stopped it (null for nothing) without throwing, so cleanup after it runs
+   *  whatever happened. */
   const holdOpen = (change: (tx: Prisma.TransactionClient) => Promise<unknown>) => {
     let made!: () => void;
     let release!: () => void;
@@ -787,10 +788,9 @@ describe("public rooms on partners", () => {
     return {
       held: Promise.race([making, ended.then((err) => Promise.reject(err ?? new Error("Ended before it was held")))]),
       waitedOn: (count = 1) => blockedBy(holder, count),
-      done: async () => {
+      done: () => {
         release();
-        const err = await ended;
-        if (err) throw err;
+        return ended;
       },
     };
   };
@@ -836,7 +836,7 @@ describe("public rooms on partners", () => {
         .set(auth(local));
       expect(during.body.messages.map((message: { body: string }) => message.body)).not.toContain("Slow news");
       const releasedAt = Date.now();
-      await lock.done();
+      expect(await lock.done()).toBeNull();
       expect(await saving).toBeNull();
       // Stamped once saved, not when it came: the poll after any that ran meanwhile has it.
       const kept = await prisma.chatMessage.findUniqueOrThrow({ where: { apId: earlier.id } });
@@ -887,6 +887,7 @@ describe("public rooms on partners", () => {
       );
       // Saved once the update waits on it.
       await joining.waitedOn();
+      expect(await joining.done()).toBeNull();
     } finally {
       await joining.done();
     }
@@ -897,6 +898,59 @@ describe("public rooms on partners", () => {
       admin.id,
     ]);
     await prisma.chat.delete({ where: { id: chatId } });
+  });
+
+  it("keeps a partner's room someone here came into while another's join there was being refused", async () => {
+    const group = {
+      id: `${PARTNER}/api/ap/rooms/rf${Date.now()}`,
+      name: "Refused meanwhile",
+      summary: null,
+      updated: new Date(),
+      members: [person(PARTNER, "Ruta")],
+      public: true,
+    };
+    await roomFrom(actorOf(PARTNER), group);
+    const listing = await prisma.remoteRoom.findUniqueOrThrow({ where: { apId: group.id } });
+    // The admin asks first: the copy made, them waiting in it.
+    expect((await request(app).post(`/api/chats/partner-rooms/${listing.id}/join`).set(auth(admin))).status).toBe(200);
+    const chatId = (await prisma.chat.findUniqueOrThrow({ where: { remoteApId: group.id } })).id;
+    // Someone else here coming in, as a join holds the copy, not saved yet when the admin's refusal comes.
+    const joining = holdOpen(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR SHARE`;
+      await tx.chatMember.create({ data: { chatId, userId: local.id, joinAskedAt: new Date() } });
+    });
+    let refusing: Promise<unknown> = Promise.resolve(null);
+    try {
+      await joining.held;
+      refusing = joinRefusedFrom(actorOf(PARTNER), `${ORIGIN}/api/ap/actors/${admin.id}`, group.id).then(
+        (refused) => refused,
+        (err: unknown) => err,
+      );
+      await joining.waitedOn();
+      expect(await joining.done()).toBeNull();
+      // The admin out, the copy kept for who came in.
+      expect(await refusing).toEqual({ chatId, userId: admin.id });
+      expect((await prisma.chatMember.findMany({ where: { chatId } })).map((member) => member.userId)).toEqual([
+        local.id,
+      ]);
+    } finally {
+      await joining.done();
+      await refusing;
+      await prisma.chat.deleteMany({ where: { id: chatId } });
+      await prisma.remoteRoom.deleteMany({ where: { apId: group.id } });
+    }
+  });
+
+  it("keeps nothing of an update for anything on a partner that isn't a room's address", async () => {
+    const group = { name: "Not a room", summary: null, updated: new Date(), members: [], public: true };
+    for (const id of [
+      `${PARTNER}/api/ap/collections/n${Date.now()}`,
+      `${PARTNER}/api/ap/rooms/n${Date.now()}/more`,
+      `${PARTNER}/api/ap/rooms/${"n".repeat(500)}`,
+    ]) {
+      expect(await roomFrom(actorOf(PARTNER), { ...group, id })).toBeNull();
+      expect(await prisma.remoteRoom.count({ where: { apId: id } })).toBe(0);
+    }
   });
 
   it("joins a partner's room by its copy here, for someone not in it, while it's listed", async () => {
@@ -948,6 +1002,7 @@ describe("public rooms on partners", () => {
         .set(auth(local))
         .then((res) => res.status);
       await unlisting.waitedOn();
+      expect(await unlisting.done()).toBeNull();
     } finally {
       await unlisting.done();
     }
@@ -1007,6 +1062,7 @@ describe("public rooms on partners", () => {
         .send({ is_public: false })
         .then((res) => res.status);
       await publishing.waitedOn();
+      expect(await publishing.done()).toBeNull();
     } finally {
       await publishing.done();
     }
@@ -1042,6 +1098,7 @@ describe("public rooms on partners", () => {
       await roomFrom(actorOf(PARTNER), { id, name: "Opening soon", summary: null, members: [], public: true, updated });
       await readListedRooms(peer, async () => ({ updated: listing.updated, totalItems: 0, orderedItems: [] }));
       expect(await prisma.remoteRoom.findUnique({ where: { apId: id } })).toMatchObject({ listed: true });
+      expect(await publishing.done()).toBeNull();
     } finally {
       await publishing.done();
       await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
@@ -1067,6 +1124,7 @@ describe("public rooms on partners", () => {
         (err: unknown) => err,
       );
       await making.waitedOn();
+      expect(await making.done()).toBeNull();
     } finally {
       await making.done();
     }
@@ -1094,7 +1152,7 @@ describe("public rooms on partners", () => {
         (err: unknown) => err,
       );
       await block.waitedOn();
-      await block.done();
+      expect(await block.done()).toBeNull();
       expect(await asking).toBeNull();
       expect(await prisma.chatRemoteMember.count({ where: { chatId: roomId, personId: tomasId } })).toBe(0);
     } finally {
@@ -1280,7 +1338,7 @@ describe("public rooms on partners", () => {
         .set(auth(local))
         .then((res) => res.status);
       await block.waitedOn();
-      await block.done();
+      expect(await block.done()).toBeNull();
       expect(await answered).toBe(404);
       expect(await prisma.chat.count({ where: { remoteApId: group.id } })).toBe(0);
     } finally {
