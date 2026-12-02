@@ -307,7 +307,11 @@ export async function removeMissingPrintFilesIn(lane: Lane, printId: string): Pr
     }
   }
   if (!gone.length) return;
-  await prisma.printFile.deleteMany({ where: { id: { in: gone.map((row) => row.id) } } });
+  // With the model's revision, which no turn's commit raises here.
+  await prisma.$transaction([
+    prisma.printFile.deleteMany({ where: { id: { in: gone.map((row) => row.id) } } }),
+    prisma.print.updateMany({ where: { id: printId }, data: { revision: { increment: 1 } } }),
+  ]);
   for (const row of gone) {
     const where = printFilePathOrNull(row);
     if (where) await pruneEmptyStorageDirs(path.dirname(where));

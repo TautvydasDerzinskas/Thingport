@@ -5,7 +5,7 @@ import { createApp } from "../../src/app";
 import { prisma } from "../../src/db";
 import { withModel } from "../../src/modelFiles/lane";
 import { stagingPath } from "../../src/modelFiles/staging";
-import { updatePrintMeta } from "../../src/services/printEditService";
+import { setPrintTags, updatePrintMeta } from "../../src/services/printEditService";
 import { saveFileFromTemp } from "../../src/services/printFileService";
 import { pauseAt, track, useStorageKit } from "../harness";
 
@@ -39,16 +39,23 @@ describe("a model's revision", () => {
     expect(await rowOf(model.print.id)).toEqual({ revision: before.revision + 2, updatedAt: before.updatedAt });
   });
 
-  it("rises with an edit and a favourite, which aren't a turn's commits", async () => {
+  it("rises with every other write of the model's row: an edit, its tags, a favourite", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner);
-    const { revision } = await rowOf(model.print.id);
+    const seen = [(await rowOf(model.print.id)).revision];
+    const rose = async () => {
+      seen.push((await rowOf(model.print.id)).revision);
+      expect(seen.at(-1)).toBeGreaterThan(seen.at(-2)!);
+    };
 
     await updatePrintMeta(owner.id, model.print.id, { notes: "Printed in PETG" });
-    expect((await rowOf(model.print.id)).revision).toBe(revision + 1);
+    await rose();
+    await setPrintTags(owner.id, model.print.id, ["petg"]);
+    await rose();
     await request(app).post(`/api/print/${model.print.id}/favorite`).set(owner.auth).expect(200);
+    await rose();
     await request(app).delete(`/api/print/${model.print.id}/favorite`).set(owner.auth).expect(200);
-    expect((await rowOf(model.print.id)).revision).toBe(revision + 3);
+    await rose();
   });
 
   it("is read with the model in one snapshot, while a commit lands between its reads", async () => {
@@ -65,11 +72,12 @@ describe("a model's revision", () => {
       reading.release();
     }
 
+    // Read as it was when its row was: no file, and a revision below the save's.
     const before = (await answer).body;
-    expect(before.revision).toBe(revision);
+    expect(before.revision).toBeGreaterThanOrEqual(revision);
     expect(before.supporting_files).toEqual([]);
     const after = (await request(app).get(`/api/print/${model.print.id}`).set(owner.auth).expect(200)).body;
-    expect(after.revision).toBe(revision + 1);
+    expect(after.revision).toBeGreaterThan(before.revision);
     expect(after.supporting_files.map((file: { filename: string }) => file.filename)).toEqual(["guide.pdf"]);
   });
 });

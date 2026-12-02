@@ -122,8 +122,7 @@ export async function updatePrintMeta(userId: string, printId: string, meta: Pri
   if (meta.notes !== undefined) data.notes = meta.notes;
   if (meta.creator !== undefined) data.creator = meta.creator.trim() || null;
 
-  // An edit isn't a turn's commit, and raises the revision itself: an answer read before it can't put the old back.
-  const updated = await prisma.print.update({ where: { id: print.id }, data: { ...data, revision: { increment: 1 } } });
+  const updated = await prisma.print.update({ where: { id: print.id }, data });
   await relocate(updated);
   if (meta.license !== undefined) await setOwnerLicense(print, meta.license);
   // LICENSE.txt names the model and its creator.

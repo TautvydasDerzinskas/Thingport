@@ -50,7 +50,8 @@ export async function loadFullPrint(
         : null;
       return { print, plates, files, preparedFile, previewImages };
     },
-    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    // Waits for a connection as long as a plain read would, rather than failing an action's answer after its commit.
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 10_000 },
   );
 }
 

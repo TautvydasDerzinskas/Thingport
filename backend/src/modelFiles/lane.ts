@@ -55,11 +55,16 @@ class Turn implements Lane {
 
   async tx<T>(write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     this.check();
-    return prisma.$transaction(async (tx) => {
-      const written = await write(tx);
-      await raiseRevision(tx, this.printIds);
-      return written;
-    });
+    // As long as a journal's commit may take: the rise waits for the model's row, which a long write of many models
+    // (a tag renamed across a library) can hold for a while.
+    return prisma.$transaction(
+      async (tx) => {
+        const written = await write(tx);
+        await raiseRevision(tx, this.printIds);
+        return written;
+      },
+      { timeout: 30_000 },
+    );
   }
 
   afterCommit(label: string, task: () => Promise<unknown> | void): void {

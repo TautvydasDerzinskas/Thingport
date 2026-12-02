@@ -383,8 +383,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const result = await prisma.print.updateMany({
       where: { id: req.params.id, userId: req.userId },
-      // A star changes the model as the page shows it: raised, so an answer read before can't take it back.
-      data: { favoritedAt: new Date(), revision: { increment: 1 } },
+      data: { favoritedAt: new Date() },
     });
     if (result.count === 0) throw new HttpError(404, "Print not found");
     res.json(await printOutById(req.userId!, req.params.id));
@@ -396,7 +395,7 @@ router.delete(
   asyncHandler(async (req, res) => {
     const result = await prisma.print.updateMany({
       where: { id: req.params.id, userId: req.userId },
-      data: { favoritedAt: null, revision: { increment: 1 } },
+      data: { favoritedAt: null },
     });
     if (result.count === 0) throw new HttpError(404, "Print not found");
     res.json(await printOutById(req.userId!, req.params.id));
@@ -822,7 +821,7 @@ router.post(
         userId: req.userId,
         favoritedAt: body.favorite ? null : { not: null },
       },
-      data: { favoritedAt: body.favorite ? new Date() : null, revision: { increment: 1 } },
+      data: { favoritedAt: body.favorite ? new Date() : null },
     });
     const prints = await printOutsByIds(req.userId!, body.print_ids);
     res.json({ prints: body.print_ids.flatMap((id) => prints.get(id) ?? []) });
