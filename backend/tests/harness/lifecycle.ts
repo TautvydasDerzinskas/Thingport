@@ -44,7 +44,9 @@ function errnoError(code: ErrnoCode, name: string, path: string | undefined): No
       ? "open"
       : name.startsWith("remove:")
         ? "unlink"
-        : "fstat";
+        : name.startsWith("rename:")
+          ? "rename"
+          : "fstat";
   const err = new Error(`${code}: put there by the test, ${syscall} '${path ?? ""}'`) as NodeJS.ErrnoException;
   err.code = code;
   err.errno = -os.constants.errno[code];

@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../db";
@@ -20,6 +19,7 @@ import { inspectStudioDesign } from "./studioInspect";
 import { exportStudioDesign, studioExportFilename } from "./studioExport";
 import { getStudioDesign, studioAssetDir, studioPicturePath, type StudioDesignOut } from "./studioService";
 import { addUploadedFiles, addUploadedPreviewImages, createUploadedModel, type UploadedFile } from "./uploadService";
+import { stagingDir } from "../modelFiles/staging";
 
 // Each included profile becomes a separate 3MF in the library. A save is a snapshot of the design.
 // What a picture of the design is drawn in when the server makes one, as for studio_view_design.
@@ -113,7 +113,7 @@ export async function saveStudioDesignToLibrary(userId: string, designId: string
   const pictureProfileId = resolvedPicturePlate && profileOfPlate(document, resolvedPicturePlate);
   const name = (input.name ?? design.name).trim() || design.name;
   const creator = document.profiles || profile ? await creatorName(userId) : null;
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "thingport-studio-"));
+  const dir = await stagingDir("studio");
   try {
     const files: UploadedFile[] = [];
     for (const [index, group] of profiles.entries()) {

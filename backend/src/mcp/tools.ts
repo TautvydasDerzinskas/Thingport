@@ -2,7 +2,6 @@ import { LICENSE_ACTIONS, PICKABLE_LICENSE_IDS, type LicenseAction } from "../se
 import { assertLicenseChoice, setOwnerLicense } from "../services/licenseService";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { z } from "zod";
@@ -73,6 +72,7 @@ import { normalizeTags } from "../utils/tagNormalization";
 import BUILTIN_ICONS from "./builtinIcons.json";
 import { WithImages, type McpToolContext, type McpToolDefinition } from "./toolTypes";
 import { STUDIO_MCP_TOOLS } from "./studioTools";
+import { stagingDir } from "../modelFiles/staging";
 
 // The tools /api/mcp offers. Each runs as the token's user, through the same services as the REST
 // API, so it sees exactly that user's library. Outputs are trimmed to what an assistant can use:
@@ -659,7 +659,7 @@ async function withTempFiles<F extends DecodedFile, T>(
   files: F[],
   use: (uploaded: (Omit<F, "buffer" | "name"> & UploadedFile)[]) => Promise<T>,
 ): Promise<T> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "thingport-mcp-upload-"));
+  const dir = await stagingDir("mcp-upload");
   try {
     const uploaded = [];
     for (const { buffer, name, ...rest } of files) {
