@@ -136,7 +136,8 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
 - **Journal 5 and 8: removals after the commit, by identity.** What an operation removes (a removed plate, supporting
   file, prepared print or licence file, a deleted model's files, a replaced prepared print, the original of a move
   across disks) goes after the commit, only while it's still the file journalled (size and nanosecond mtime); one that
-  isn't is left, logged and counted in System health (`mismatched_files`). A placement taken back removes only its own
+  isn't is left, logged and counted in System health (`mismatched_files`); one where nothing was when it was journalled
+  (a repair's missing plates, whose places the new ones take) removes nothing and counts nothing. A placement taken back removes only its own
   file: at the place its "placed" entry records, or, where a crash left none, at a candidate holding the file staged
   with its inode (one journalled before inodes were recorded leaves such a file, and counts it). A move is put back only while the file is the one moved and its old place is free, the same way.
 - **Moves through the journal.** A move of a model's files after a change (`relocatePrint`), each pass of a plate
@@ -238,7 +239,12 @@ regression or a bug in what it does, is a finding as usual.
   move that didn't commit is put back, one that did keeps its files, and a new model cut off before its commit leaves
   nothing. A create with a key (an import job's link `item:<id>`, a zip job's `job:<id>:<n>`, a consumed model's
   sources) answers a repeat with the model the first made, so a run cut off after the commit doesn't save it twice;
-  a link cut off after its model was saved is marked done at the next start.
+  a link cut off after its model was saved is marked done at the next start. The start settles them in up to five
+  tries before it serves.
+- **The consume folder** removes a file it imported only while it's still the one it read (path, size and mtime), so
+  one written over it meanwhile stays for the next run. A create that answers with an error is looked up by its key:
+  saved, its files go as if it had answered; not settled yet, they stay for the next run; only one never saved sets them
+  aside in Not imported.
 
 ## How to write a storage test
 

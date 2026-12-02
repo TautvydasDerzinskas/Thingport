@@ -139,6 +139,45 @@ async function currentSource(item: Item): Promise<string | null> {
   }
   return fileSource({ abs: item.path, rel: item.rel, size: stat.size, mtimeMs: stat.mtimeMs });
 }
+/** Removes a consumed file once what it held is in. One of this run's own (a zip's entry, a packed scene) goes at once;
+ *  a file in the consume folder only while it's still the one that was read, so one written over it meanwhile stays
+ *  for the next run. A look that fails leaves it too. */
+async function removeSource(item: Item): Promise<void> {
+  if (item.source && !item.source.includes("!")) {
+    let stat: fsSync.Stats;
+    try {
+      stat = await fs.stat(item.path);
+    } catch (err) {
+      if (!isMissingError(err)) console.warn("Consume folder: left", item.rel, "for the next run:", err);
+      return;
+    }
+    if (
+      !item.source.startsWith(`${sourceOf({ abs: item.path, rel: item.rel, size: stat.size, mtimeMs: stat.mtimeMs })}:`)
+    ) {
+      console.warn("Consume folder: left", item.rel, "for the next run: it changed while it was imported");
+      return;
+    }
+  }
+  await fs.rm(item.path, { force: true });
+}
+
+/** What became of a create that answered with an error, by its key: saved (its operation committed and the model is
+ *  there), not settled yet, or not saved. A look that fails counts as not settled, so nothing is set aside on its word. */
+async function createOutcome(key: string): Promise<{ saved: string } | "unsettled" | "none"> {
+  try {
+    const op = await prisma.modelOperation.findUnique({
+      where: { clientKey: key },
+      select: { status: true, printId: true },
+    });
+    if (op?.status === "RUNNING") return "unsettled";
+    if (op?.status !== "COMMITTED" || !op.printId) return "none";
+    const there = await prisma.print.findUnique({ where: { id: op.printId }, select: { id: true } });
+    return there ? { saved: there.id } : "none";
+  } catch {
+    return "unsettled";
+  }
+}
+
 const digest = (bytes: Buffer) => crypto.createHash("sha256").update(bytes).digest("hex");
 
 export type ConsumeSummary = { models: number; files: number; failed: string[]; printIds: string[] };
@@ -242,7 +281,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       const stillUsed = new Set([...packedFrom.values()].flat());
       for (const source of sources) {
         if (copiedAside.has(source)) {
-          if (!stillUsed.has(source)) await fs.rm(source.path, { force: true });
+          if (!stillUsed.has(source)) await removeSource(source);
         } else if (stillUsed.has(source)) {
           copiedAside.add(source);
           await setAside(source, true);
@@ -376,7 +415,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   }
   // The saved files no scene used go now; one a scene used goes with that scene's sources once it's in.
   for (const item of alreadyIn) {
-    if (!packedSources.has(item) && !unpacked.includes(item)) await fs.rm(item.path, { force: true });
+    if (!packedSources.has(item) && !unpacked.includes(item)) await removeSource(item);
   }
 
   const categoryCache = new Map<string, string>();
@@ -406,6 +445,12 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   const importEach = async (item: Item) => {
     if (!UPLOADABLE_EXTS.has(extOf(item.rel))) return notImported(item);
     const copies: string[] = [];
+    const key = modelKey(userId, [item]);
+    const counted = (printId: string) => {
+      summary.models += 1;
+      summary.files += 1;
+      summary.printIds.push(printId);
+    };
     try {
       const filename = normalizeFileName(path.basename(item.rel));
       const { print } = await createPrint(
@@ -416,15 +461,22 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         },
         path.parse(filename).name,
         [{ filename, mime: guessMimeFromPath(filename), tempFilePath: await checkedCopy(item, copies) }],
-        { clientKey: modelKey(userId, [item]), sources: sourcesOf([item]) },
+        { clientKey: key, sources: sourcesOf([item]) },
       );
-      await fs.rm(item.path, { force: true });
-      summary.models += 1;
-      summary.files += 1;
-      summary.printIds.push(print.id);
+      await removeSource(item);
+      counted(print.id);
     } catch (err) {
-      console.error("Consume folder: import failed for", item.rel, err);
-      await notImported(item);
+      // An error after the commit, or one whose outcome isn't known yet, isn't a file to set aside.
+      const outcome = await createOutcome(key);
+      if (typeof outcome === "object") {
+        await removeSource(item);
+        counted(outcome.saved);
+      } else if (outcome === "unsettled") {
+        console.warn("Consume folder: left", item.rel, "for the next run: its save hasn't settled", err);
+      } else {
+        console.error("Consume folder: import failed for", item.rel, err);
+        await notImported(item);
+      }
     } finally {
       for (const copy of copies) await fs.rm(copy, { force: true }).catch(() => undefined);
     }
@@ -443,6 +495,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     let printId: string;
     let firstPlateId: string | undefined;
     const copies: string[] = [];
+    const key = modelKey(userId, [...plates, ...others]);
     try {
       const inputs: NewPlateInput[] = [];
       for (const item of plates) {
@@ -465,17 +518,33 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         inputs,
         {
           files: kept,
-          clientKey: modelKey(userId, [...plates, ...others]),
+          clientKey: key,
           sources: sourcesOf([...plates, ...others], pictures),
         },
       );
       printId = print.id;
       firstPlateId = created[0]?.id;
-      for (const item of [...plates, ...others]) await fs.rm(item.path, { force: true });
+      for (const item of [...plates, ...others]) await removeSource(item);
     } catch (err) {
-      console.error("Consume folder: import failed for", folders.join("/"), err);
-      for (const item of group) await notImported(item);
-      return;
+      // An error after the commit, or one whose outcome isn't known yet, isn't a folder to set aside.
+      const outcome = await createOutcome(key);
+      if (outcome === "unsettled") {
+        console.warn("Consume folder: left", folders.join("/"), "for the next run: its save hasn't settled", err);
+        return;
+      }
+      if (outcome === "none") {
+        console.error("Consume folder: import failed for", folders.join("/"), err);
+        for (const item of group) await notImported(item);
+        return;
+      }
+      printId = outcome.saved;
+      const first = await prisma.plate.findFirst({
+        where: { printId },
+        orderBy: { position: "asc" },
+        select: { id: true },
+      });
+      firstPlateId = first?.id;
+      for (const item of [...plates, ...others]) await removeSource(item);
     } finally {
       for (const copy of copies) await fs.rm(copy, { force: true }).catch(() => undefined);
     }
@@ -507,7 +576,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
             await fs.rm(copy, { force: true });
           }
         }
-        await fs.rm(item.path, { force: true });
+        await removeSource(item);
         summary.files += 1;
       } catch (err) {
         console.error("Consume folder: couldn't add", item.rel, err);
@@ -544,7 +613,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   }
 
   // What's left here went in: the .glbs that didn't were set aside with their files.
-  for (const sources of packedFrom.values()) for (const source of sources) await fs.rm(source.path, { force: true });
+  for (const sources of packedFrom.values()) for (const source of sources) await removeSource(source);
   for (const zip of zips) await fs.rm(zip.abs, { force: true });
   await removeEmptyFolders(dir, files);
 

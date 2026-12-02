@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { pauseAt, track } from "./harness/lifecycle";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -249,6 +250,53 @@ describe("consume folder", () => {
     expect(fs.existsSync(path.join(dir, "Dropped.stl"))).toBe(false);
     expect(await printsNamed("Dropped")).toHaveLength(1);
   }, 20000);
+
+  it("leaves a file written over while it was imported for the next run, rather than remove the new bytes", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    put("Rewritten.stl", STL);
+    const committing = pauseAt("commit:journal");
+    const run = track(consumeFolder(dir));
+    try {
+      await committing.reachedBy(run);
+      // A slicer's export over the same name, while the first bytes are being saved.
+      put("Rewritten.stl", `${STL}\n`);
+    } finally {
+      committing.release();
+    }
+    expect(await run).toMatchObject({ models: 1, failed: [] });
+    expect(fs.readFileSync(path.join(dir, "Rewritten.stl"), "utf8")).toBe(`${STL}\n`);
+
+    // The next run imports it as what it is now.
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    expect(await prisma.print.count({ where: { userId, name: { startsWith: "Rewritten" } } })).toBe(2);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("counts a model saved before its create answered with an error, rather than set its file aside", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    put("Answered.stl", STL);
+    // The create's last read, after its commit, fails.
+    const findMany = prisma.plate.findMany;
+    let failed = false;
+    const failing = vi.spyOn(prisma.plate, "findMany").mockImplementation(((...args: unknown[]) => {
+      const caller = (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
+      if (!failed && caller.includes("createPrint")) {
+        failed = true;
+        return Promise.reject(new Error("The database went away"));
+      }
+      return Reflect.apply(findMany, prisma.plate, args);
+    }) as never);
+    try {
+      expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+      expect(failed).toBe(true);
+    } finally {
+      failing.mockRestore();
+    }
+    expect(await printsNamed("Answered")).toHaveLength(1);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
 
   it("sets aside a folder whose model couldn't be created, leaving no half-made model", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
