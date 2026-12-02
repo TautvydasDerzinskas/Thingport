@@ -664,7 +664,69 @@ describe("public rooms on partners", () => {
       updated: new Date(),
       members: [...group.members, linas],
     });
-    expect(await prisma.remoteRoom.count({ where: { apId: group.id } })).toBe(0);
+    expect(await prisma.remoteRoom.findUnique({ where: { apId: group.id } })).toMatchObject({ listed: false });
+    const after = await request(app).get("/api/chats/partner-rooms").set(auth(local));
+    expect(after.body.rooms.map((room: { name: string }) => room.name)).not.toContain("Resin corner");
+  });
+
+  it("refuses a join that comes while the room is being made private", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Quiet room", is_public: true });
+    const roomId = created.body.id;
+    const room = `${ORIGIN}/api/ap/rooms/${roomId}`;
+    const tomas = person(OTHER, "Tomas");
+    const joining = (await joiningFrom(actorOf(OTHER), tomas, room))!;
+    // An admin's change under way: made private, not saved yet.
+    let changed!: () => void;
+    let release!: () => void;
+    const madePrivate = new Promise<void>((resolve) => (changed = resolve));
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const making = prisma.$transaction(
+      async (tx) => {
+        await tx.chat.update({ where: { id: roomId }, data: { isPublic: false } });
+        changed();
+        await held;
+      },
+      { timeout: 20_000 },
+    );
+    await madePrivate;
+    const asking = joinAskedThere({ ...joining, person: tomas, room });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    release();
+    await making;
+    await asking;
+    expect(await prisma.chatRemoteMember.count({ where: { chatId: roomId, personId: tomasId } })).toBe(0);
+    await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
+  });
+
+  it("tells partners of a public room made private or deleted while connected instances are off", async () => {
+    await updateFederationSettings({ enabled: false });
+    try {
+      const make = async (name: string) => {
+        const created = await request(app).post("/api/chats/rooms").set(auth(admin)).send({ name, is_public: true });
+        expect(created.status).toBe(200);
+        return created.body.id as string;
+      };
+      const closing = await make("Closing soon");
+      const going = await make("Going away");
+      expect(
+        (await request(app).patch(`/api/chats/rooms/${closing}`).set(auth(admin)).send({ is_public: false })).status,
+      ).toBe(200);
+      expect((await request(app).delete(`/api/chats/rooms/${going}`).set(auth(admin))).status).toBe(200);
+      const closed = `${ORIGIN}/api/ap/rooms/${closing}`;
+      const gone = `${ORIGIN}/api/ap/rooms/${going}`;
+      for (const origin of [PARTNER, OTHER]) {
+        expect((await updatesOf(origin, closed)).map((item) => item.object.to)).toEqual([[PUBLIC], undefined]);
+        expect(
+          (await deliveries(origin)).some((item) => item.type === "Delete" && (item.object as unknown) === gone),
+        ).toBe(true);
+      }
+      await request(app).delete(`/api/chats/rooms/${closing}`).set(auth(admin));
+    } finally {
+      await updateFederationSettings({ enabled: true });
+    }
   });
 
   it("reads the rooms a partner lists, keeping only its own and dropping what it no longer lists", async () => {
@@ -685,6 +747,53 @@ describe("public rooms on partners", () => {
       name: "Filament deals",
       memberCount: 7,
     });
-    expect(await prisma.remoteRoom.count({ where: { apId: { in: [stale, `${OTHER}/api/ap/rooms/x`] } } })).toBe(0);
+    expect(await prisma.remoteRoom.findUnique({ where: { apId: stale } })).toMatchObject({ listed: false });
+    expect(await prisma.remoteRoom.count({ where: { apId: `${OTHER}/api/ap/rooms/x` } })).toBe(0);
+  });
+
+  it("keeps a room a partner stopped listing unlisted against a listing read before, a day long", async () => {
+    const peer = await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } });
+    const at = (ago: number) => new Date(Date.now() - ago);
+    const id = `${PARTNER}/api/ap/rooms/w${Date.now()}`;
+    const group = { id, name: "Lathe work", summary: null, members: [], public: true, updated: at(60_000) };
+    await roomFrom(actorOf(PARTNER), group);
+    await roomFrom(actorOf(PARTNER), { ...group, public: false, updated: at(20_000) });
+    const listing = (ago: number) => async () => ({
+      updated: at(ago).toISOString(),
+      orderedItems: [{ id, type: "Group", name: "Lathe work" }],
+    });
+    const names = async () =>
+      (await request(app).get("/api/chats/partner-rooms").set(auth(local))).body.rooms.map(
+        (room: { name: string }) => room.name,
+      );
+    // Read before it was made private: it stays unlisted. Read after: listed again.
+    await readListedRooms(peer, listing(40_000));
+    expect(await names()).not.toContain("Lathe work");
+    await readListedRooms(peer, listing(0));
+    expect(await names()).toContain("Lathe work");
+
+    // Unlisted for over a day: forgotten.
+    const old = `${PARTNER}/api/ap/rooms/old${Date.now()}`;
+    await prisma.remoteRoom.create({
+      data: { peerId: partnerId, apId: old, name: "Old", listed: false, hostUpdatedAt: at(2 * 86_400_000) },
+    });
+    await readListedRooms(peer, listing(0));
+    expect(await prisma.remoteRoom.count({ where: { apId: old } })).toBe(0);
+  });
+
+  it("writes no listings for a partner no longer connected", async () => {
+    const peer = await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } });
+    const id = `${PARTNER}/api/ap/rooms/b${Date.now()}`;
+    // Blocked while its rooms were being read.
+    await prisma.peer.update({ where: { id: partnerId }, data: { status: "BLOCKED" } });
+    try {
+      await readListedRooms(peer, async () => ({
+        updated: new Date().toISOString(),
+        orderedItems: [{ id, type: "Group", name: "Too late" }],
+      }));
+      expect(await prisma.remoteRoom.count({ where: { apId: id } })).toBe(0);
+    } finally {
+      await prisma.peer.update({ where: { id: partnerId }, data: { status: "ACTIVE" } });
+    }
   });
 });

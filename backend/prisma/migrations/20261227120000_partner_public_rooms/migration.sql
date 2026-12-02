@@ -11,6 +11,7 @@ CREATE TABLE "RemoteRoom" (
     "name" TEXT NOT NULL,
     "description" TEXT,
     "memberCount" INTEGER NOT NULL DEFAULT 0,
+    "listed" BOOLEAN NOT NULL DEFAULT true,
     "hostUpdatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "RemoteRoom_pkey" PRIMARY KEY ("id")

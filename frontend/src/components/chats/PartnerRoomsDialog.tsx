@@ -1,6 +1,5 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
 import { keyframes } from "@emotion/react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
@@ -38,16 +37,17 @@ const appear = keyframes`
 
 const ALL = "all";
 
-/** Public rooms on partner instances, by instance, to join: joining opens the room, which its host keeps. */
+/** Public rooms on partner instances, by instance, to join: joining opens the room (`onOpen`), which its host keeps. */
 export default function PartnerRoomsDialog({
   onClose,
+  onOpen,
   onUnauthorized,
 }: {
   onClose: () => void;
+  onOpen: (chatId: string) => void;
   onUnauthorized?: () => void;
 }) {
   const { t } = useTranslation(["app", "common"]);
-  const navigate = useNavigate();
   const showToast = useToast();
   const { putChat } = useChats();
   const [rooms, setRooms] = React.useState<PartnerRoom[] | null>(null);
@@ -64,18 +64,22 @@ export default function PartnerRoomsDialog({
     });
   }, [onUnauthorized]);
   React.useEffect(load, [load]);
+  // Closed while a join was under way: the room is still added to the list, but not opened over where the user went since.
+  const stillOpen = React.useRef(true);
+  React.useEffect(() => {
+    stillOpen.current = true;
+    return () => {
+      stillOpen.current = false;
+    };
+  }, []);
 
-  const openChat = (chatId: string) => {
-    onClose();
-    navigate(`/chats/${chatId}`);
-  };
   const join = async (room: PartnerRoom) => {
     if (joining) return;
     setJoining(room.id);
     try {
       const chat = await chatsApi.joinPartnerRoom(room.id);
       putChat(chat);
-      openChat(chat.id);
+      if (stillOpen.current) onOpen(chat.id);
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
       else showToast({ message: err instanceof Error ? err.message : t("chats.actionFailed"), severity: "error" });
@@ -145,7 +149,7 @@ export default function PartnerRoomsDialog({
             joining={joining === room.id}
             disabled={joining !== null}
             onJoin={() => void join(room)}
-            onOpen={() => room.chat_id && openChat(room.chat_id)}
+            onOpen={() => room.chat_id && onOpen(room.chat_id)}
           />
         ))}
       </Box>

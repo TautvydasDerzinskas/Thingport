@@ -147,6 +147,9 @@ export async function directory(page = 0): Promise<unknown> {
 
 /** The public rooms hosted here, for partners' people to join (federation/chats.ts): none while chats are off. */
 export async function publicRooms(): Promise<unknown> {
+  // As of before it's read, in the host's time as its rooms' updates are: a partner keeps whichever is newer, so a room
+  // made private while this is read isn't brought back by it.
+  const asOf = new Date();
   const runtime = await getRuntime();
   const { enabled, chats } = await getSocialSettings();
   const { MAX_LISTED_ROOMS, roomUrl } = await import("./chats");
@@ -168,8 +171,7 @@ export async function publicRooms(): Promise<unknown> {
     "@context": CONTEXT,
     id: `${runtime.origin}${AP_PREFIX}/rooms`,
     type: "OrderedCollection",
-    // As of when it was read, in the host's time as its rooms' updates are: a partner keeps whichever is newer.
-    updated: new Date().toISOString(),
+    updated: asOf.toISOString(),
     totalItems: rooms.length,
     orderedItems: rooms.map((room) => ({
       id: roomUrl(runtime, room.id),

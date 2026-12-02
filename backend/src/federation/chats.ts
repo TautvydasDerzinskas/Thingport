@@ -236,6 +236,8 @@ const GROUP_BUDGET = 200 * 1024;
 const HISTORY_MESSAGES = 50;
 // Public rooms a partner lists, at most.
 export const MAX_LISTED_ROOMS = 200;
+// How long a partner's room it stopped listing is remembered, against a listing read before that.
+const UNLISTED_KEPT_MS = 24 * 60 * 60 * 1000;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Sending
@@ -584,7 +586,7 @@ export async function roomFrom(
   const peer = await senderPeer(actorId);
   const runtime = await getRuntime();
   if (!peer || originOf(group.id) !== peer.origin) return null;
-  await listingFrom(peer, group);
+  await keepListings(peer, (tx) => listingFrom(tx, peer, group));
   const locals = new Set(group.members.flatMap((member) => localUserId(runtime, member.id) ?? []));
   const users = await prisma.user.findMany({ where: { id: { in: [...locals] } }, select: { id: true } });
   const existing = await prisma.chat.findUnique({ where: { remoteApId: group.id }, include: { members: true } });
@@ -641,24 +643,47 @@ export async function roomFrom(
   return { chatId, removed, peer };
 }
 
+/** Writes `peer`'s listings in a transaction, while it's still an ACTIVE partner: a block waits for it, then forgets
+ *  them (remoteIndex.ts); one blocked or disconnected already gets nothing written. */
+async function keepListings(peer: Peer, write: (tx: Db) => Promise<void>): Promise<void> {
+  await prisma.$transaction(
+    async (tx) => {
+      const still = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM "Peer" WHERE id = ${peer.id} AND status = 'ACTIVE' FOR SHARE`;
+      if (still.length) await write(tx);
+    },
+    { timeout: 30_000 },
+  );
+}
+
 /** A room a partner hosts, as it lists it now: public, for this instance's people to join, or no longer. Only what's
- *  newer than what's kept. */
-async function listingFrom(peer: Peer, group: IncomingGroup, memberCount = group.members.length): Promise<void> {
+ *  newer than what's kept. One no longer public is kept unlisted, with when: a listing read before can't bring it back. */
+async function listingFrom(
+  tx: Db,
+  peer: Peer,
+  group: IncomingGroup,
+  memberCount = group.members.length,
+): Promise<void> {
   const updated = group.updated ?? new Date();
   const older = { apId: group.id, peerId: peer.id, hostUpdatedAt: { lt: updated } };
   if (!group.public) {
-    await prisma.remoteRoom.deleteMany({ where: older });
+    await tx.remoteRoom.updateMany({ where: older, data: { listed: false, hostUpdatedAt: updated } });
     return;
   }
   const data = {
+    listed: true,
     name: (group.name ?? "Room").slice(0, 80),
     description: group.summary?.slice(0, 300) || null,
     memberCount,
     hostUpdatedAt: updated,
   };
-  const { count } = await prisma.remoteRoom.updateMany({ where: older, data });
-  if (count) return;
-  await prisma.remoteRoom.createMany({ data: [{ peerId: peer.id, apId: group.id, ...data }], skipDuplicates: true });
+  if ((await tx.remoteRoom.updateMany({ where: older, data })).count) return;
+  const { count } = await tx.remoteRoom.createMany({
+    data: [{ peerId: peer.id, apId: group.id, ...data }],
+    skipDuplicates: true,
+  });
+  // Made by another listing at the same moment: this one goes over it if it's newer.
+  if (!count) await tx.remoteRoom.updateMany({ where: older, data });
 }
 
 const listedRoomSchema = z.object({
@@ -670,8 +695,8 @@ const listedRoomSchema = z.object({
 });
 const listedRoomsSchema = z.object({ updated: z.string().nullish(), orderedItems: z.array(z.unknown()).max(1000) });
 
-/** The public rooms `peer` lists, read with what it shares (remoteIndex.ts): what it no longer lists goes, unless an
- *  update newer than this read came meanwhile. */
+/** The public rooms `peer` lists, read with what it shares (remoteIndex.ts): what it no longer lists is unlisted,
+ *  unless an update newer than this read came meanwhile. */
 export async function readListedRooms(peer: Peer, read: (url: string) => Promise<unknown>): Promise<void> {
   const body = listedRoomsSchema.parse(await read(`${peer.origin}${AP_PREFIX}/rooms`));
   const asOf = body.updated ? new Date(body.updated) : new Date();
@@ -682,13 +707,25 @@ export async function readListedRooms(peer: Peer, read: (url: string) => Promise
       return room.success && originOf(room.data.id) === peer.origin ? [room.data] : [];
     })
     .slice(0, MAX_LISTED_ROOMS);
-  await prisma.remoteRoom.deleteMany({
-    where: { peerId: peer.id, apId: { notIn: listed.map((room) => room.id) }, hostUpdatedAt: { lt: asOf } },
+  await keepListings(peer, async (tx) => {
+    await tx.remoteRoom.updateMany({
+      where: {
+        peerId: peer.id,
+        listed: true,
+        apId: { notIn: listed.map((room) => room.id) },
+        hostUpdatedAt: { lt: asOf },
+      },
+      data: { listed: false, hostUpdatedAt: asOf },
+    });
+    // Unlisted long enough that no read from before can still come.
+    await tx.remoteRoom.deleteMany({
+      where: { peerId: peer.id, listed: false, hostUpdatedAt: { lt: new Date(asOf.getTime() - UNLISTED_KEPT_MS) } },
+    });
+    for (const room of listed) {
+      const group = { id: room.id, name: room.name ?? null, summary: room.summary ?? null, updated: asOf, members: [] };
+      await listingFrom(tx, peer, { ...group, public: true }, room["thingport:memberCount"] ?? 0);
+    }
   });
-  for (const room of listed) {
-    const group = { id: room.id, name: room.name ?? null, summary: room.summary ?? null, updated: asOf, members: [] };
-    await listingFrom(peer, { ...group, public: true }, room["thingport:memberCount"] ?? 0);
-  }
 }
 
 /** What a partner deleted: the copy of a room it hosts, or a message, if it was its to delete -- its own person's, or

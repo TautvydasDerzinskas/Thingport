@@ -189,11 +189,22 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
   const [newChat, setNewChat] = React.useState(false);
   const [newRoom, setNewRoom] = React.useState(false);
   const [browsing, setBrowsing] = React.useState(false);
-  // Partners' public rooms, for the way to them: none while connected instances are off, or when it can't be read.
+  // Partners' public rooms, for the way to them: none while connected instances are off. One that can't be read still
+  // shows the way, to the dialog's Retry.
   const [partnerRooms, setPartnerRooms] = React.useState<PartnerRoom[]>([]);
+  const [partnerRoomsFailed, setPartnerRoomsFailed] = React.useState(false);
   const loadPartnerRooms = React.useCallback(() => {
-    chatsApi.partnerRooms().then(setPartnerRooms, () => setPartnerRooms([]));
-  }, []);
+    chatsApi.partnerRooms().then(
+      (found) => {
+        setPartnerRooms(found);
+        setPartnerRoomsFailed(false);
+      },
+      (err) => {
+        if (err instanceof UnauthorizedError) onUnauthorized?.();
+        else setPartnerRoomsFailed(true);
+      },
+    );
+  }, [onUnauthorized]);
   React.useEffect(loadPartnerRooms, [loadPartnerRooms]);
 
   // People to write to, for a search: those not already in the user's direct messages.
@@ -220,6 +231,10 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
     navigate(`/chats/${chatId}`);
     onNavigate?.();
   };
+  const closeBrowsing = () => {
+    setBrowsing(false);
+    loadPartnerRooms();
+  };
   const openPerson = async (person: ChatPerson) => {
     try {
       const chat = await chatsApi.openDirect(person);
@@ -238,6 +253,7 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
   const rooms = matching.filter((chat) => !chat.favorite && chat.kind === "room");
   const joinedIds = new Set((chats ?? []).map((chat) => chat.id));
   const toJoin = partnerRooms.filter((room) => !room.chat_id || !joinedIds.has(room.chat_id)).length;
+  const canBrowse = partnerRooms.length > 0 || partnerRoomsFailed;
   const directWith = new Set(
     (chats ?? []).flatMap((chat) => (chat.kind === "direct" && chat.other ? [chat.other.id] : [])),
   );
@@ -324,7 +340,7 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
               {t("chats.newRoom")}
             </Button>
           )}
-          {partnerRooms.length > 0 && (
+          {canBrowse && (
             <Button size="small" variant="outlined" startIcon={<TravelExploreIcon />} onClick={() => setBrowsing(true)}>
               {t("chats.partnerRooms")}
             </Button>
@@ -356,13 +372,13 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
             )}
           </>
         )}
-        {(!term || rooms.length > 0) && (rooms.length > 0 || isAdmin || partnerRooms.length > 0) && (
+        {(!term || rooms.length > 0) && (rooms.length > 0 || isAdmin || canBrowse) && (
           <>
             <SectionHeading
               label={t("chats.rooms")}
               action={
                 <Stack direction="row" spacing={0.25}>
-                  {partnerRooms.length > 0 &&
+                  {canBrowse &&
                     addButton(
                       t("chats.partnerRooms"),
                       () => setBrowsing(true),
@@ -374,12 +390,12 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
             />
             {rooms.length ? (
               rows(rooms)
-            ) : partnerRooms.length === 0 ? (
+            ) : !canBrowse ? (
               <Typography variant="caption" color="text.secondary" sx={{ display: "block", px: 1, pb: 1 }}>
                 {t("chats.noRooms")}
               </Typography>
             ) : null}
-            {!term && partnerRooms.length > 0 && browseRow}
+            {!term && canBrowse && browseRow}
           </>
         )}
         {term && newPeople.length > 0 && (
@@ -452,9 +468,10 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
       {newChat && <NewChatDialog onClose={() => setNewChat(false)} onUnauthorized={onUnauthorized} />}
       {browsing && (
         <PartnerRoomsDialog
-          onClose={() => {
-            setBrowsing(false);
-            loadPartnerRooms();
+          onClose={closeBrowsing}
+          onOpen={(chatId) => {
+            closeBrowsing();
+            open(chatId);
           }}
           onUnauthorized={onUnauthorized}
         />

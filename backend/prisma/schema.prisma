@@ -1314,6 +1314,8 @@ model RemoteRoom {
   name          String
   description   String?
   memberCount   Int      @default(0)
+  /// Listed now. One its host stopped listing is kept a day, so a listing read before can't bring it back.
+  listed        Boolean  @default(true)
   /// When its host said this: an older listing, come late, is ignored.
   hostUpdatedAt DateTime
 

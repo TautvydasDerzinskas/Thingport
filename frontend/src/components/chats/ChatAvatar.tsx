@@ -91,6 +91,12 @@ export function RoomMark({
       <Avatar variant="rounded" sx={{ width: size, height: size, bgcolor: background, color: foreground }}>
         <Icon sx={{ fontSize: Math.round(size * 0.55) }} />
       </Avatar>
+      {host && (
+        // Read out with its name, so two rooms of the same name on different instances are told apart.
+        <Box component="span" sx={visuallyHiddenSx}>
+          {host.name}
+        </Box>
+      )}
       {host && <InstanceBadge instance={host} size={size} />}
     </Box>
   );

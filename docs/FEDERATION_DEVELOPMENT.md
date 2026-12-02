@@ -193,14 +193,18 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   were said, never unread or notified.
 - **Public rooms** are listed to every partner: the Group's `Update` goes to all of them, addressed to Public, and a
   partner with nobody in it keeps it as a `RemoteRoom` (name, description, member count), not as a copy; who's in a
-  private room only reaches partners with people in it. Made private or deleted, every partner is told and drops it.
-  A partner connected later, or one that missed an update, reads `/rooms` with the directory, and the newer of the two
-  wins. Its people join from **Rooms on partners**: they're in the copy at once (made then if nobody there is in it)
-  with `ChatMember.joinAskedAt` set, and the host is sent `Add` of the person to the Group. The host adds them and
-  answers with the room's update and its history, or refuses with `Reject` of that `Add` (no longer public, or full),
-  or `Delete` of a room that's gone. Until the host's answer names them, an update that doesn't leave them in; a
-  `Reject` takes them out. A copy of a public room shows as public while its host lists it, but its readers are only
-  its members: nobody here reads it without joining, as its messages come only once someone here is in it.
+  private room only reaches partners with people in it. Made private or deleted, every partner is told (queued while
+  connected instances are off) and stops listing it. A partner connected later, or one that missed an update, reads
+  `/rooms` with the directory, dated before it's read, and the newer of the two wins: a room it stops listing stays as
+  an unlisted row for a day, so a `/rooms` read from before can't list it again. Listings are written only while the
+  partner is ACTIVE, under a share lock on its row, so a block waits for them and then forgets them. Its people join
+  from **Rooms on partners**: they're in the copy at once (made then if nobody there is in it) with
+  `ChatMember.joinAskedAt` set, and the host is sent `Add` of the person to the Group. The host checks the room is
+  public under its row lock, so an admin making it private at the same moment comes first or after, adds them and
+  answers with the room's update and its history, or refuses with `Reject` of that `Add` (no longer public, or full), or
+  `Delete` of a room that's gone. Until the host's answer names them, an update that doesn't leave them in; a `Reject`
+  takes them out. A copy of a public room shows as public while its host lists it, but its readers are only its members:
+  nobody here reads it without joining, as its messages come only once someone here is in it.
 - **Deleting** sends `Delete` of the Note to wherever it's kept; a partner may delete its own people's messages, and a
   room's host any in that room, which it passes on.
 - **Models** in a message go as `Link`s to their ids; only ones the sender shares on Explore may be sent, so the other

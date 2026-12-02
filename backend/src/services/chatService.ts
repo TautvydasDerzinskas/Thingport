@@ -324,18 +324,17 @@ async function messageOuts(messages: ChatMessage[], viewerId?: string): Promise<
   }));
 }
 
-// Writing a chat notification for someone, and everything that would make it stale -- their reading the chat, leaving
-// it or being taken out, the room going -- take turns per user. Each checks what it needs inside its turn, so none can
-// land between another's check and its write. Two messages arriving together would otherwise also both start a
-// notification, or both miss the other's count.
-/** Every partner a public room hosted here is listed to, while connected instances are on. */
+/** Every partner a public room hosted here is listed to. What changes while connected instances are off is queued
+ *  for them, so one made private or deleted meanwhile is unlisted once they're back on. */
 async function listedTo(): Promise<string[]> {
-  const { isFederationLive } = await import("../federation/settings");
-  if (!(await isFederationLive())) return [];
   const peers = await prisma.peer.findMany({ where: { status: { in: ["ACTIVE", "PAUSED"] } }, select: { id: true } });
   return peers.map((peer) => peer.id);
 }
 
+// Writing a chat notification for someone, and everything that would make it stale -- their reading the chat, leaving
+// it or being taken out, the room going -- take turns per user. Each checks what it needs inside its turn, so none can
+// land between another's check and its write. Two messages arriving together would otherwise also both start a
+// notification, or both miss the other's count.
 const withUserLock = createKeyedLock();
 
 /** Unread messages per chat for `userId`: others' messages after their lastReadAt, deleted ones aside. */
@@ -394,9 +393,9 @@ async function chatOuts(viewer: Viewer, chats: ChatRow[]): Promise<ChatOut[]> {
   // A room hosted elsewhere is public while its host lists it.
   const listed = new Set(
     copies.length
-      ? (await prisma.remoteRoom.findMany({ where: { apId: { in: copies } }, select: { apId: true } })).map(
-          (room) => room.apId,
-        )
+      ? (
+          await prisma.remoteRoom.findMany({ where: { apId: { in: copies }, listed: true }, select: { apId: true } })
+        ).map((room) => room.apId)
       : [],
   );
   const [unread, latest, others, remotes] = await Promise.all([
@@ -788,8 +787,8 @@ export async function updateMembership(
 export async function joinRoom(viewer: Viewer, chatId: string): Promise<ChatOut> {
   const chat = await visibleChat(viewer, chatId);
   if (chat.hostPeerId) {
-    const listing = await prisma.remoteRoom.findUnique({
-      where: { apId: chat.remoteApId ?? "" },
+    const listing = await prisma.remoteRoom.findFirst({
+      where: { apId: chat.remoteApId ?? "", listed: true },
       include: { peer: true },
     });
     if (!listing) throw new HttpError(403, "Only a public room can be joined");
@@ -837,7 +836,7 @@ export async function listPartnerRooms(viewer: Viewer): Promise<PartnerRoomOut[]
   const { isFederationLive } = await import("../federation/settings");
   if (!(await isFederationLive())) return [];
   const rooms = await prisma.remoteRoom.findMany({
-    where: { peer: { status: "ACTIVE" } },
+    where: { listed: true, peer: { status: "ACTIVE" } },
     include: { peer: { select: { name: true, origin: true } } },
   });
   const copies = rooms.length
@@ -860,7 +859,7 @@ export async function listPartnerRooms(viewer: Viewer): Promise<PartnerRoomOut[]
 }
 
 export async function joinPartnerRoom(viewer: Viewer, roomId: string): Promise<ChatOut> {
-  const listing = await prisma.remoteRoom.findUnique({ where: { id: roomId }, include: { peer: true } });
+  const listing = await prisma.remoteRoom.findFirst({ where: { id: roomId, listed: true }, include: { peer: true } });
   if (!listing) throw new HttpError(404, "Room not found");
   return joinHosted(viewer, listing);
 }
@@ -918,28 +917,30 @@ export async function joinAskedThere(asked: {
 }): Promise<void> {
   const { peer, chatId, person, room } = asked;
   const wire = await federation();
-  const chat = chatId ? await prisma.chat.findUnique({ where: { id: chatId } }) : null;
-  if (!chat) {
-    await wire.roomGoneFor(peer, room);
-    wire.kick();
-    return;
-  }
+  let here = false;
   try {
-    await prisma.$transaction(
+    here = await prisma.$transaction(
       async (tx) => {
+        if (!chatId) return false;
+        // Under the room's lock, as an admin changing it takes it: one made private or deleted before is refused.
+        const [chat] = await tx.$queryRaw<{ isPublic: boolean }[]>`
+          SELECT "isPublic" FROM "Chat" WHERE id = ${chatId} AND kind = 'ROOM' AND "hostPeerId" IS NULL FOR UPDATE`;
+        if (!chat) return false;
         if (!chat.isPublic) throw new HttpError(403, "Only a public room can be joined");
         const member = await wire.personOn(peer, person, tx);
         if (!member) throw new HttpError(403, "Not theirs to ask for");
         await tx.chatRemoteMember.createMany({
-          data: [{ chatId: chat.id, personId: member.id }],
+          data: [{ chatId, personId: member.id }],
           skipDuplicates: true,
         });
-        await assertRoomSize(tx, chat.id);
-        await wire.roomChanged(chat.id, [], tx);
-        await wire.historyTo(chat.id, peer, tx);
+        await assertRoomSize(tx, chatId);
+        await wire.roomChanged(chatId, [], tx);
+        await wire.historyTo(chatId, peer, tx);
+        return true;
       },
       { timeout: 30_000 },
     );
+    if (!here) await wire.roomGoneFor(peer, room);
   } catch (err) {
     if (!(err instanceof HttpError)) throw err;
     await wire.joinRefused(peer, person.id, room);
@@ -1120,24 +1121,29 @@ export async function createRoom(admin: Viewer, input: RoomInput): Promise<ChatO
     : [admin.id, ...(await existingUserIds(input.member_ids ?? []))].filter((id, i, all) => all.indexOf(id) === i);
   const remote = input.is_public ? [] : await existingRemoteIds(input.remote_member_ids ?? []);
   const listed = input.is_public && (await listedTo()).length > 0;
-  const chat = await withPartners(remote.length > 0 || listed, async (tx, wire) => {
-    const created = await tx.chat.create({
-      data: {
-        kind: "ROOM",
-        ...roomText(input),
-        isPublic: input.is_public,
-        createdById: admin.id,
-        members: { create: members.map((userId) => ({ userId })) },
-        remoteMembers: { create: remote.map((personId) => ({ personId })) },
-      },
-      include: CHAT_INCLUDE(admin.id),
-    });
-    if (wire) {
-      await assertRoomSize(tx, created.id);
-      await wire.roomChanged(created.id, [], tx);
-    }
-    return created;
-  });
+  // Listed to partners later, while connected instances are off; partners' people are only added while they're on.
+  const chat = await withPartners(
+    remote.length > 0 || listed,
+    async (tx, wire) => {
+      const created = await tx.chat.create({
+        data: {
+          kind: "ROOM",
+          ...roomText(input),
+          isPublic: input.is_public,
+          createdById: admin.id,
+          members: { create: members.map((userId) => ({ userId })) },
+          remoteMembers: { create: remote.map((personId) => ({ personId })) },
+        },
+        include: CHAT_INCLUDE(admin.id),
+      });
+      if (wire) {
+        await assertRoomSize(tx, created.id);
+        await wire.roomChanged(created.id, [], tx);
+      }
+      return created;
+    },
+    remote.length ? "refuse" : "queue",
+  );
   const [out] = await chatOuts(admin, [chat]);
   return out;
 }
