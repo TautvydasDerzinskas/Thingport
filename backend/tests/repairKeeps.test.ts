@@ -12,8 +12,9 @@ import { scanMissingFiles } from "../src/services/missingFilesService";
 import { currentModelRepairRun, modelRepairRunSettled } from "../src/services/modelRepairService";
 import { removeMissingPrintFiles } from "../src/services/printFileService";
 import { withModel } from "../src/modelFiles/lane";
-import { checkLibraryInvariants, faults, useStorageKit, type KitUser } from "./harness";
+import { checkLibraryInvariants, faults, pauseAt, useStorageKit, type KitUser } from "./harness";
 import { contentOf } from "./intake/files";
+import { disputeTransactions } from "./helpers/transactions";
 import { installFetch } from "./providers/support";
 
 // A site's address, should a repair ask for one: nothing here may reach the network.
@@ -86,6 +87,54 @@ async function stateOf(owner: KitUser, printId: string) {
     disk: filesUnder(path.join(STORAGE, `u-${owner.id}`)),
   };
 }
+
+describe("a repair swaps its files in one step", () => {
+  it("leaves the model as it was when its commit rolls back: never a model with no plates", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Part.stl", "Other.stl"] });
+    lose(...model.plates);
+    const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    try {
+      await expect(replaceModelFiles(owner.id, model.print.id, await download(["fetched.stl"]))).rejects.toThrow(
+        "rolled back",
+      );
+    } finally {
+      failed.mockRestore();
+    }
+    const plates = await prisma.plate.findMany({ where: { printId: model.print.id }, orderBy: { position: "asc" } });
+    expect(plates.map((plate) => plate.id)).toEqual(model.plates.map((plate) => plate.id));
+    // Nothing it downloaded was left, and the next scan finds it to repair again.
+    expect(fs.existsSync(path.join(path.dirname(at(model.plates[0].storagePath)), "fetched.stl"))).toBe(false);
+    expect(await prisma.modelOperation.count({ where: { printId: model.print.id } })).toBe(0);
+  });
+
+  it("keeps the old plates listed until the swap commits, so a crash meanwhile leaves them", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Part.stl", "Other.stl"] });
+    lose(...model.plates);
+    const committing = pauseAt("commit:journal", 1, { path: model.print.id });
+    const repairing = kit.start(async () =>
+      replaceModelFiles(owner.id, model.print.id, await download(["fetched.stl"])),
+    );
+    await committing.reachedBy(repairing);
+    expect(await prisma.plate.count({ where: { printId: model.print.id } })).toBe(2);
+    committing.release();
+    expect((await repairing)?.plates.map((plate) => plate.filename)).toEqual(["fetched.stl"]);
+  });
+
+  it("puts the new plates in the old ones' places, in one commit", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Part.stl", "Other.stl"] });
+    lose(...model.plates);
+
+    const replaced = await replaceModelFiles(owner.id, model.print.id, await download(["Part.stl"]));
+
+    expect(replaced?.plates.map((plate) => plate.storagePath)).toEqual([model.plates[0].storagePath]);
+    expect(fs.existsSync(at(model.plates[0].storagePath))).toBe(true);
+    expect(await prisma.modelOperation.count({ where: { printId: model.print.id } })).toBe(0);
+    expect(await libraryOf(owner)).toEqual([]);
+  });
+});
 
 describe("a repair keeps what it didn't lose", () => {
   it("keeps the files still on disk, drops those that went with the plates, and writes LICENSE.txt again", async () => {

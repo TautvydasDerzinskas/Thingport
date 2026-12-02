@@ -124,6 +124,44 @@ describe("consume folder", () => {
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
+  it("saves nothing twice when a run is cut off after its models were saved, a zip feeding several included", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    const zip = new JSZip();
+    zip.file("Cut A.stl", STL);
+    zip.file("Cut B.stl", STL);
+    const bytes = await zip.generateAsync({ type: "nodebuffer" });
+    // Whole milliseconds, so the copy put back below is found as the same source.
+    const when = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const drop = () => {
+      put("Cut.zip", bytes);
+      fs.utimesSync(path.join(dir, "Cut.zip"), when, when);
+    };
+    drop();
+    expect(await consumeFolder(dir)).toMatchObject({ models: 2, failed: [] });
+    // As a stop after the models' commits but before the zip went leaves it: the next run finds both saved.
+    drop();
+    expect(await consumeFolder(dir)).toMatchObject({ models: 2, failed: [] });
+    expect(await prisma.print.count({ where: { userId, name: { startsWith: "Cut " } } })).toBe(2);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("keeps a folder's second sliced file beside its first, which becomes the prepared print", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "folder" });
+    put("Sliced Two/part.stl", STL);
+    put("Sliced Two/a.gcode", "; first\n");
+    put("Sliced Two/b.gcode", "; second\n");
+
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    const [model] = await printsNamed("Sliced Two");
+    expect(model.files.map((file) => [file.filename, file.role]).toSorted()).toEqual([
+      ["a.gcode", "PREPARED"],
+      ["b.gcode", "SUPPORTING"],
+    ]);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("unpacks a zip whose paths start with ./, as macOS tar -a writes them", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });

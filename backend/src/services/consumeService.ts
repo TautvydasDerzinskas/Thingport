@@ -100,7 +100,22 @@ function signature(files: FoundFile[]) {
  * One file to import. `rel` is its place in the tree, with a zip standing in for a folder. Files are
  * copied into storage and the source removed only once that worked, so a failure can still set it aside.
  */
-type Item = { rel: string; path: string; size: number };
+type Item = {
+  rel: string;
+  path: string;
+  size: number;
+  /** What it came from, as it was found: a file's path, size and mtime, with a zip's entry after it. A model's key is
+   *  made from its sources, so a run cut off after the model was saved doesn't save it again. */
+  source: string;
+};
+
+/** The key a model made from these items saves under (Journal 6). */
+function modelKey(userId: string, items: Item[]): string {
+  const sources = items.map((item) => item.source).toSorted();
+  return `consume:${userId}:${crypto.createHash("sha256").update(sources.join("\n")).digest("hex")}`;
+}
+
+const sourceOf = (file: FoundFile) => `${file.rel}:${file.size}:${file.mtimeMs}`;
 
 export type ConsumeSummary = { models: number; files: number; failed: string[]; printIds: string[] };
 
@@ -161,7 +176,12 @@ async function expandZip(file: FoundFile): Promise<Item[]> {
       if (!buffer) throw new Error(`Couldn't extract ${entry.name} (too large or unreadable)`);
       const tmp = await tempPath();
       await fs.writeFile(tmp, buffer);
-      items.push({ rel: path.posix.join(prefix, entry.name), path: tmp, size: buffer.length });
+      items.push({
+        rel: path.posix.join(prefix, entry.name),
+        path: tmp,
+        size: buffer.length,
+        source: `${sourceOf(file)}!${entry.rawName}`,
+      });
     }
   } catch (err) {
     for (const item of items) await fs.rm(item.path, { force: true });
@@ -230,7 +250,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   const zips: FoundFile[] = [];
   for (const file of files) {
     if (extOf(file.abs) !== ".zip") {
-      items.push({ rel: file.rel, path: file.abs, size: file.size });
+      items.push({ rel: file.rel, path: file.abs, size: file.size, source: sourceOf(file) });
       continue;
     }
     try {
@@ -238,7 +258,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       zips.push(file);
     } catch (err) {
       console.error("Consume folder: unreadable zip", file.rel, err);
-      await notImported({ rel: file.rel, path: file.abs, size: file.size });
+      await notImported({ rel: file.rel, path: file.abs, size: file.size, source: sourceOf(file) });
     }
   }
 
@@ -264,12 +284,16 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         (_, glbPath, glbName) => ({
           name: glbName,
           path: glbPath,
-          item: { rel: glbName, path: glbPath, size: 0 },
+          item: { rel: glbName, path: glbPath, size: 0, source: "" },
         }),
       );
       const glb = left.find((file) => !candidates.includes(file.item))!.item;
       glb.size = (await fs.stat(glb.path)).size;
       const used = new Set(packed.map((file) => file.item));
+      glb.source = [...used]
+        .map((file) => file.source)
+        .toSorted()
+        .join("+");
       importable = importable.flatMap((item) => (item === gltf ? [glb] : used.has(item) ? [] : [item]));
       packedFrom.set(glb, [...used]);
     } catch (err) {
@@ -308,6 +332,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         },
         path.parse(filename).name,
         [{ filename, mime: guessMimeFromPath(filename), copyFromPath: item.path }],
+        { clientKey: modelKey(userId, [item]) },
       );
       await fs.rm(item.path, { force: true });
       summary.models += 1;
@@ -319,20 +344,33 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     }
   };
 
-  // Same rules as uploading folders with "each folder is one model": a folder holding model files is
-  // one model named after it; its images are the previews, anything else is attached.
+  /** One model from a folder: its 3D files the plates, its other files saved with them in the one create (the first
+   *  sliced file its prepared print, D4-J), and its pictures added after. */
   const importFolder = async (folders: string[], group: Item[]) => {
     const sorted = group.toSorted(byName);
     const plates = sorted.filter((i) => RENDERABLE_MODEL_EXTS.has(extOf(i.rel)));
-    const rest = sorted.filter((i) => !plates.includes(i));
+    const pictures = sorted.filter(
+      (i) => !plates.includes(i) && PREVIEW_IMAGE_EXTS.has(extOf(i.rel)) && i.size <= PREVIEW_IMAGE_MAX_BYTES,
+    );
+    const others = sorted.filter((i) => !plates.includes(i) && !pictures.includes(i));
     const name = folders[folders.length - 1];
     let printId: string;
     let firstPlateId: string | undefined;
+    // The create renames what it's given into place, so it's handed copies of the other files.
+    const copies: string[] = [];
     try {
       const inputs: NewPlateInput[] = plates.map((i) => {
         const filename = normalizeFileName(path.basename(i.rel));
         return { filename, mime: guessMimeFromPath(filename), copyFromPath: i.path };
       });
+      const kept = [];
+      for (const item of others) {
+        const copy = await tempPath();
+        copies.push(copy);
+        await fs.copyFile(item.path, copy);
+        const filename = path.basename(item.rel);
+        kept.push({ tempFilePath: copy, filename, mime: guessMimeFromPath(filename) });
+      }
       const { print, plates: created } = await createPrint(
         userId,
         {
@@ -342,42 +380,41 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         },
         name,
         inputs,
+        { files: kept, clientKey: modelKey(userId, [...plates, ...others]) },
       );
       printId = print.id;
       firstPlateId = created[0]?.id;
-      for (const item of plates) await fs.rm(item.path, { force: true });
+      for (const item of [...plates, ...others]) await fs.rm(item.path, { force: true });
     } catch (err) {
       console.error("Consume folder: import failed for", folders.join("/"), err);
       for (const item of group) await notImported(item);
       return;
+    } finally {
+      for (const copy of copies) await fs.rm(copy, { force: true }).catch(() => undefined);
     }
     summary.models += 1;
-    summary.files += plates.length;
+    summary.files += plates.length + others.length;
     summary.printIds.push(printId);
 
     let preferred = false;
-    for (const item of rest) {
+    for (const item of pictures) {
       try {
-        if (PREVIEW_IMAGE_EXTS.has(extOf(item.rel)) && item.size <= PREVIEW_IMAGE_MAX_BYTES) {
-          const buffer = await fs.readFile(item.path);
-          if (await addPreviewImage(printId, buffer, { keepExif: true })) {
-            if (!preferred) {
-              preferred = true;
-              await preferImageOverRenders(printId, firstPlateId, buffer, true);
-            }
-            await fs.rm(item.path, { force: true });
-            summary.files += 1;
-            continue;
+        const buffer = await fs.readFile(item.path);
+        if (await addPreviewImage(printId, buffer, { keepExif: true })) {
+          if (!preferred) {
+            preferred = true;
+            await preferImageOverRenders(printId, firstPlateId, buffer, true);
           }
-        }
-        // saveFileFromTemp moves what it's given, so hand it a copy.
-        const filename = path.basename(item.rel);
-        const copy = await tempPath();
-        await fs.copyFile(item.path, copy);
-        try {
-          await saveFileFromTemp(userId, printId, copy, filename, guessMimeFromPath(filename));
-        } finally {
-          await fs.rm(copy, { force: true });
+        } else {
+          // Not one it can show: kept beside the model as a file, as before. saveFileFromTemp moves what it's given.
+          const copy = await tempPath();
+          await fs.copyFile(item.path, copy);
+          try {
+            const filename = path.basename(item.rel);
+            await saveFileFromTemp(userId, printId, copy, filename, guessMimeFromPath(filename));
+          } finally {
+            await fs.rm(copy, { force: true });
+          }
         }
         await fs.rm(item.path, { force: true });
         summary.files += 1;

@@ -6,15 +6,8 @@ import { prisma } from "../db";
 import { RENDERABLE_MODEL_EXTS } from "../config";
 import { HttpError, mimeFromContentType } from "../utils/fileUtils";
 import { normalizeFileName } from "../files/names";
-import {
-  addPlatesIn,
-  createPrint,
-  discardPrint,
-  removePlateIn,
-  type NewPlateInput,
-  type PrintMetaInput,
-} from "./printCreation";
-import { deletePreparedFileIn, deleteSupportingFileIn, saveFileFromTemp, saveFileFromTempIn } from "./printFileService";
+import { addPlatesIn, createPrint, removePlateIn, type NewPlateInput, type PrintMetaInput } from "./printCreation";
+import { deletePreparedFileIn, deleteSupportingFileIn, saveFileFromTempIn } from "./printFileService";
 import { withModel, type Lane } from "../modelFiles/lane";
 import { isPreparedPrintFilename } from "./preparedPrint";
 import {
@@ -102,13 +95,10 @@ async function createModelFrom(userId: string, meta: PrintMetaInput, files: Uplo
     };
   });
   const nameHint = path.parse(plateInputs[0].filename).name;
-  const { print } = await createPrint(userId, meta, nameHint, plateInputs);
-  try {
-    for (const f of supporting) await saveFileFromTemp(userId, print.id, f.path, f.originalname, f.mimetype);
-  } catch (err) {
-    await discardPrint(print.id);
-    throw err;
-  }
+  // The rest saved in the same create: the first sliced file is the prepared print, any others supporting (D4-J).
+  const { print } = await createPrint(userId, meta, nameHint, plateInputs, {
+    files: supporting.map((f) => ({ tempFilePath: f.path, filename: f.originalname, mime: f.mimetype })),
+  });
 
   void recordActivity(userId, "upload", print.id, print.name);
   void createLog({ userId, action: "model_uploaded", targetId: print.id, details: { name: print.name } });

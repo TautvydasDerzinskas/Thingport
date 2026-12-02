@@ -82,7 +82,7 @@ export async function saveFileFromTemp(
   }
 }
 
-type SaveFileOptions = { role?: "SUPPORTING" | "PREPARED"; folder?: string | null };
+export type SaveFileOptions = { role?: "SUPPORTING" | "PREPARED"; folder?: string | null };
 
 async function ownPrint(userId: string, printId: string): Promise<Print> {
   const print = await prisma.print.findFirst({ where: { id: printId, userId } });
@@ -112,7 +112,7 @@ export async function saveFileFromTempIn(
 
 /** A supporting file ready to place: its name, the file to rename into place (a stored copy's clone where the admin
  *  setting shares identical files, Staging 6), and what was read of it. */
-type StagedFile = {
+export type StagedFile = {
   safeName: string;
   file: string;
   size: number;
@@ -124,7 +124,7 @@ type StagedFile = {
 
 /** The size check, line endings, sharing and a 3MF's print facts, before any turn. The upload itself is the staged file
  *  unless a clone of a stored copy takes its place. */
-async function stageSupportingFile(
+export async function stageSupportingFile(
   tempPath: string,
   originalFilename: string,
   { role: givenRole }: SaveFileOptions,

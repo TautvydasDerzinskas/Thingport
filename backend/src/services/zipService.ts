@@ -101,6 +101,8 @@ export type ZipExtractOptions = {
   authorId?: string | null;
   previewImageUrl?: string | null;
   galleryImages?: { url: string; filename: string }[];
+  /** A job's id: each entry's model saves under `job:<id>:<n>`, so a run of the job again doesn't save it twice. */
+  jobId?: string;
 };
 
 /**
@@ -147,7 +149,7 @@ export async function extractZipEntriesToPrints(
   const categoryCache: CategoryCache = new Map();
   let processedCount = 0;
 
-  for (const entryName of ordered) {
+  for (const [n, entryName] of ordered.entries()) {
     const info = entryMap.get(entryName);
     if (!info || info.isDirectory) {
       failed.push(entryName);
@@ -179,9 +181,13 @@ export async function extractZipEntriesToPrints(
         authorId: options.authorId ?? null,
       };
       const mime = guessMimeFromPath(filename);
-      const { print, plates } = await createPrint(userId, meta, path.parse(filename).name, [
-        { filename, mime, tempFilePath: tempPath },
-      ]);
+      const { print, plates } = await createPrint(
+        userId,
+        meta,
+        path.parse(filename).name,
+        [{ filename, mime, tempFilePath: tempPath }],
+        options.jobId ? { clientKey: `job:${options.jobId}:${n}` } : {},
+      );
       tempPath = null;
       await attachImportedPreviewImages(print.id, plates[0]?.id, options.previewImageUrl, options.galleryImages ?? []);
       await localizeDescriptionImages(print.id);

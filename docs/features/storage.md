@@ -203,5 +203,4 @@ Two hidden folders in it are Thingport's own: `.staging`, where uploads, imports
 Adding, moving and removing a model's files is all or nothing. When Thingport stops or crashes part-way through, its
 next start finishes what was saved and undoes what wasn't: a move of a model's files is put back where its records
 say, and a file it can't safely put back is left where it is and counted in [System Health](../guides/system-health.md).
-One exception for now: a repair removes the records of a model's missing plates before it saves the downloaded files,
-so a crash in between leaves that model with no plates listed.
+A repair swaps a model's missing files for the downloaded ones in one step, so a crash leaves the model as it was.
