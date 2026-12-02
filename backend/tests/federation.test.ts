@@ -4,7 +4,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import type { Prisma } from "@prisma/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
@@ -635,6 +635,9 @@ describe("connected instances, on", () => {
   it("dates each activity queued after the one before, though queued in the same millisecond", async () => {
     const peer = await prisma.peer.create({ data: { origin: "http://203.0.113.25", status: "ACTIVE" } });
     try {
+      // All in one millisecond, by the clock they're dated by.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date());
       await prisma.$transaction(async (tx) => {
         for (let n = 0; n < 20; n++) {
           await enqueueActivity(
@@ -649,6 +652,7 @@ describe("connected instances, on", () => {
           );
         }
       });
+      vi.useRealTimers();
       const rows = await prisma.federationDelivery.findMany({
         where: { peerId: peer.id },
         orderBy: { createdAt: "asc" },
@@ -656,6 +660,7 @@ describe("connected instances, on", () => {
       expect(rows.map((row) => (row.activity as { n: number }).n)).toEqual([...Array(20).keys()]);
       expect(new Set(rows.map((row) => row.createdAt.getTime())).size).toBe(20);
     } finally {
+      vi.useRealTimers();
       await prisma.federationDelivery.deleteMany({ where: { peerId: peer.id } });
       await prisma.peer.delete({ where: { id: peer.id } });
     }

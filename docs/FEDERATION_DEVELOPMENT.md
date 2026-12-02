@@ -203,17 +203,17 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   is dated inside its change's transaction, which takes at most 30 s, so one the read can't see yet is still the newer),
   and the newer of the two wins: a room it stops listing stays as an unlisted row for a day, also one not listed there
   yet, so a `/rooms` read from before can't list it again; one it deletes is marked gone (`goneAt`, this instance's
-  clock), which no listing overrides, and forgotten a day later. An admin's edit reads whether the room was public under
-  its row lock, so two edits at once still tell partners when it stops being. `/rooms` lists at most 200, with
-  `totalItems` counting them all, both read in one snapshot; one cut short unlists nothing. Someone here joining or
-  leaving tells every partner, for its member count. Listings are written only while the partner is ACTIVE, under a
-  share lock on its row, so a block waits for them and then forgets them. Its people join from **Rooms on partners**:
-  they're in the copy at once (made then if nobody there is in it) with `ChatMember.joinAskedAt` set, and the host is
-  sent `Add` of the person to the Group (also through `/chats/:id/join` on the copy, by anyone while it's listed).
-  That's done under share locks on the listing, which must still be there, and on the copy, so an update taking the copy
-  away waits, then goes again (`RetryLater`) if someone asked meanwhile. The host checks the room is public under its
-  row lock, and the partner still ACTIVE under a share lock on its row, so an admin making the room private or blocking
-  the partner at the same moment comes first or after, adds them and answers with the room's update and its history, or
+  clock), which no listing overrides, and forgotten a day later. An admin's edit or deletion reads whether the room was
+  public under its row lock, so two at once still tell partners when it stops being, or goes. `/rooms` lists at most
+  200, with `totalItems` counting them all, both read in one snapshot; one cut short, or with an entry that can't be
+  read, unlists nothing. Someone here joining or leaving tells every partner, for its member count. Listings are written
+  only while the partner is ACTIVE, under a share lock on its row, so a block waits for them and then forgets them. Its
+  people join from **Rooms on partners**: they're in the copy at once (made then if nobody there is in it) with
+  `ChatMember.joinAskedAt` set, and the host is sent `Add` of the person to the Group (also through `/chats/:id/join` on
+  the copy, by anyone while it's listed). That's done under share locks on the listing, which must still be there, and
+  on the copy, so a room's update waits for it and finds them asking. The host checks the room is public under its row
+  lock, and the partner still ACTIVE under a share lock on its row, so an admin making the room private or blocking the
+  partner at the same moment comes first or after, adds them and answers with the room's update and its history, or
   refuses with `Reject` of that `Add` (no longer public, or full), or `Delete` of a room that's gone. Until the host's
   answer names them, an update that doesn't name them leaves them in while the room is public; one making it private, or
   a `Reject`, takes them out (under the copy's row lock, so someone who came in meanwhile keeps it), so nobody waiting
@@ -240,8 +240,9 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   message is dropped when it comes. A room's update fits a partner's inbox: no pictures, names cut as far as needed, at
   most 1000 members (500 in a room with partners' people in it).
 - Disconnecting or blocking a partner keeps chats with its people (each message keeps the sender as it came,
-  `remoteSenderCard`) and drops the copies of its rooms; once it's connected again and its people are read, they're
-  back in those direct chats.
+  `remoteSenderCard`) and drops the copies of its rooms (a room's update is applied in one transaction under a share
+  lock on the partner's row, so a block waits for it, then drops what it wrote); once it's connected again and its
+  people are read, they're back in those direct chats.
 
 ### Shared collections
 

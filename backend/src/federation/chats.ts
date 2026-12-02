@@ -603,77 +603,78 @@ export async function roomFrom(
   const runtime = await getRuntime();
   // Only a room's address on its own host: anything else would be kept as a listing.
   if (!peer || !isRoomOf(peer, group.id)) return null;
-  await keepListings(peer, (tx) => listingFrom(tx, peer, group));
   const locals = new Set(group.members.flatMap((member) => localUserId(runtime, member.id) ?? []));
   const users = await prisma.user.findMany({ where: { id: { in: [...locals] } }, select: { id: true } });
-  const existing = await prisma.chat.findUnique({ where: { remoteApId: group.id }, include: { members: true } });
-  if (existing && existing.hostPeerId !== peer.id) return null;
-  const updated = group.updated ?? new Date();
-  // Only what's newer than what's applied: an older update, tried again late, would put back who was taken out.
-  const newer = existing
-    ? { id: existing.id, OR: [{ hostUpdatedAt: null }, { hostUpdatedAt: { lt: updated } }] }
-    : null;
   const memberIds = users.map((user) => user.id);
-  // Who asked to join it and hasn't been answered yet: an update sent before their host had their asking leaves them
-  // in, while it's public. One no longer public takes them out: what's said in it isn't theirs to read, and they'll be
-  // refused.
-  const asking = group.public
-    ? (existing?.members.filter((member) => member.joinAskedAt).map((member) => member.userId) ?? [])
-    : [];
-  if (!memberIds.length && !asking.length) {
-    if (!existing || !newer) return null;
-    // Under its row's lock, as joining it here takes it: someone who asked meanwhile keeps it, and this goes again.
-    return prisma.$transaction(async (tx) => {
-      const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${existing.id} FOR UPDATE`;
-      if (!held.length) return null;
-      const members = await tx.chatMember.findMany({
-        where: { chatId: existing.id },
-        select: { userId: true, joinAskedAt: true },
-      });
-      if (group.public && members.some((member) => member.joinAskedAt)) {
-        throw new RetryLater("Someone here asked to join it meanwhile");
+  const updated = group.updated ?? new Date();
+  // All of it or none, so a retry after a failure still applies it, while it's an ACTIVE partner: a block waits for it,
+  // then drops its rooms' copies; one blocked already gets nothing written.
+  return prisma.$transaction(
+    async (tx) => {
+      const still = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM "Peer" WHERE id = ${peer.id} AND status = 'ACTIVE' FOR SHARE`;
+      if (!still.length) return null;
+      await listingFrom(tx, peer, group);
+      // Its copy under its row's lock, as joining it here takes it: someone who asked meanwhile is seen, and keeps it.
+      const [held] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Chat" WHERE "remoteApId" = ${group.id} FOR UPDATE`;
+      const existing = held ? await tx.chat.findUnique({ where: { id: held.id }, include: { members: true } }) : null;
+      if (existing && existing.hostPeerId !== peer.id) return null;
+      // Only what's newer than what's applied: an older update, tried again late, would put back who was taken out.
+      const newer = existing
+        ? { id: existing.id, OR: [{ hostUpdatedAt: null }, { hostUpdatedAt: { lt: updated } }] }
+        : null;
+      // Who asked to join it and hasn't been answered yet: an update sent before their host had their asking leaves
+      // them in, while it's public. One no longer public takes them out: what's said in it isn't theirs to read, and
+      // they'll be refused.
+      const asking = group.public
+        ? (existing?.members.filter((member) => member.joinAskedAt).map((member) => member.userId) ?? [])
+        : [];
+      if (!memberIds.length && !asking.length) {
+        if (!existing || !newer) return null;
+        const { count } = await tx.chat.deleteMany({ where: newer });
+        return count ? { chatId: existing.id, removed: existing.members.map((member) => member.userId), peer } : null;
       }
-      const { count } = await tx.chat.deleteMany({ where: newer });
-      return count ? { chatId: existing.id, removed: members.map((member) => member.userId), peer } : null;
-    });
-  }
-  const data = {
-    name: (group.name ?? "Room").slice(0, 80),
-    description: group.summary?.slice(0, 300) ?? null,
-    hostMembers: group.members.slice(0, MAX_GROUP_MEMBERS).map(cardOf) as unknown as Prisma.InputJsonValue,
-    hostUpdatedAt: updated,
-  };
-  let chatId: string;
-  if (existing && newer) {
-    const { count } = await prisma.chat.updateMany({ where: newer, data });
-    if (!count) return null;
-    chatId = existing.id;
-  } else {
-    try {
-      chatId = (
-        await prisma.chat.create({
-          data: { kind: "ROOM", isPublic: false, remoteApId: group.id, hostPeerId: peer.id, ...data },
-          select: { id: true },
-        })
-      ).id;
-    } catch {
-      // Made by another update at the same moment: this one goes again, against it.
-      throw new RetryLater("That room was being made");
-    }
-  }
-  const before = existing?.members.map((member) => member.userId) ?? [];
-  const removed = before.filter((id) => !memberIds.includes(id) && !asking.includes(id));
-  await prisma.chatMember.deleteMany({ where: { chatId, userId: { in: removed } } });
-  await prisma.chatMember.createMany({
-    data: memberIds.map((userId) => ({ chatId, userId })),
-    skipDuplicates: true,
-  });
-  // Named in it: their asking is answered.
-  await prisma.chatMember.updateMany({
-    where: { chatId, userId: { in: memberIds }, joinAskedAt: { not: null } },
-    data: { joinAskedAt: null },
-  });
-  return { chatId, removed, peer };
+      const data = {
+        name: (group.name ?? "Room").slice(0, 80),
+        description: group.summary?.slice(0, 300) ?? null,
+        hostMembers: group.members.slice(0, MAX_GROUP_MEMBERS).map(cardOf) as unknown as Prisma.InputJsonValue,
+        hostUpdatedAt: updated,
+      };
+      let chatId: string;
+      if (existing && newer) {
+        const { count } = await tx.chat.updateMany({ where: newer, data });
+        if (!count) return null;
+        chatId = existing.id;
+      } else {
+        try {
+          chatId = (
+            await tx.chat.create({
+              data: { kind: "ROOM", isPublic: false, remoteApId: group.id, hostPeerId: peer.id, ...data },
+              select: { id: true },
+            })
+          ).id;
+        } catch {
+          // Made by another update, or someone here joining, at the same moment: this one goes again, against it.
+          throw new RetryLater("That room was being made");
+        }
+      }
+      const before = existing?.members.map((member) => member.userId) ?? [];
+      const removed = before.filter((id) => !memberIds.includes(id) && !asking.includes(id));
+      await tx.chatMember.deleteMany({ where: { chatId, userId: { in: removed } } });
+      await tx.chatMember.createMany({
+        data: memberIds.map((userId) => ({ chatId, userId })),
+        skipDuplicates: true,
+      });
+      // Named in it: their asking is answered.
+      await tx.chatMember.updateMany({
+        where: { chatId, userId: { in: memberIds }, joinAskedAt: { not: null } },
+        data: { joinAskedAt: null },
+      });
+      return { chatId, removed, peer };
+    },
+    { timeout: 30_000 },
+  );
 }
 
 /** Writes `peer`'s listings in a transaction, while it's still an ACTIVE partner: a block waits for it, then forgets
@@ -701,9 +702,9 @@ async function listingFrom(
   const older = { apId: group.id, peerId: peer.id, goneAt: null, hostUpdatedAt: { lt: updated } };
   if (!group.public) {
     // Unlisted with when, also one not listed here yet: a listing read before, come later, can't list it.
-    const unlisted = await tx.remoteRoom.updateMany({ where: older, data: { listed: false, hostUpdatedAt: updated } });
-    if (unlisted.count) return;
-    await tx.remoteRoom.createMany({
+    const unlisting = { where: older, data: { listed: false, hostUpdatedAt: updated } };
+    if ((await tx.remoteRoom.updateMany(unlisting)).count) return;
+    const created = await tx.remoteRoom.createMany({
       data: [
         {
           peerId: peer.id,
@@ -715,6 +716,8 @@ async function listingFrom(
       ],
       skipDuplicates: true,
     });
+    // Listed by a read from before at the same moment: unlisted over it, as it's older.
+    if (!created.count) await tx.remoteRoom.updateMany(unlisting);
     return;
   }
   const data = {
@@ -755,18 +758,22 @@ export async function readListedRooms(peer: Peer, read: (url: string) => Promise
   const listed = body.orderedItems
     .flatMap((item) => {
       const room = listedRoomSchema.safeParse(item);
-      return room.success && originOf(room.data.id) === peer.origin ? [room.data] : [];
+      return room.success && isRoomOf(peer, room.data.id) ? [room.data] : [];
     })
     .slice(0, MAX_LISTED_ROOMS);
-  // Only all of them says what it no longer lists.
-  const complete = (body.totalItems ?? 0) <= body.orderedItems.length && body.orderedItems.length <= MAX_LISTED_ROOMS;
+  // Every address it sent, its entry read or not: none of those is taken as no longer listed. Only all of them says
+  // what it no longer lists: every entry with an address, as many distinct ones as it counts.
+  const sent = body.orderedItems.map((item) => (item as { id?: unknown } | null)?.id);
+  const ids = new Set(sent.filter((id): id is string => typeof id === "string"));
+  const complete =
+    ids.size === sent.length && (body.totalItems ?? 0) <= ids.size && body.orderedItems.length <= MAX_LISTED_ROOMS;
   await keepListings(peer, async (tx) => {
     if (complete) {
       await tx.remoteRoom.updateMany({
         where: {
           peerId: peer.id,
           listed: true,
-          apId: { notIn: listed.map((room) => room.id) },
+          apId: { notIn: [...ids] },
           hostUpdatedAt: { lt: asOf },
         },
         data: { listed: false, hostUpdatedAt: asOf },

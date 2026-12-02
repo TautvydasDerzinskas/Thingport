@@ -1114,8 +1114,8 @@ async function existingRemoteIds(ids: string[]): Promise<string[]> {
 }
 
 /** The partners with people in a room hosted here. */
-async function partnerIdsOf(chatId: string): Promise<string[]> {
-  const rows = await prisma.chatRemoteMember.findMany({
+async function partnerIdsOf(chatId: string, db: Prisma.TransactionClient = prisma): Promise<string[]> {
+  const rows = await db.chatRemoteMember.findMany({
     where: { chatId },
     select: { person: { select: { peerId: true } } },
   });
@@ -1244,13 +1244,17 @@ export async function deleteRoom(chatId: string): Promise<Chat> {
   const chat = await prisma.chat.findFirst({ where: { id: chatId, kind: "ROOM", hostPeerId: null } });
   if (!chat) throw new HttpError(404, "Room not found");
   const members = await prisma.chatMember.findMany({ where: { chatId }, select: { userId: true } });
-  // A public room's every partner lists it, and stops.
-  const listed = chat.isPublic ? await listedTo() : [];
-  const partners = [...new Set([...(await partnerIdsOf(chatId)), ...listed])];
+  // A public room's every partner lists it, and stops: whether it's public is read under its lock, below.
+  const listed = await listedTo();
   await withPartners(
-    partners.length > 0,
+    listed.length > 0 || (await partnerIdsOf(chatId)).length > 0,
     async (tx, wire) => {
-      if (wire) await wire.roomDeleted(chatId, partners, tx);
+      // Under its row's lock: another edit making it public just before is seen, and partners hear it's gone.
+      const [locked] = await tx.$queryRaw<{ isPublic: boolean }[]>`
+        SELECT "isPublic" FROM "Chat" WHERE id = ${chatId} FOR UPDATE`;
+      if (!locked) throw new HttpError(404, "Room not found");
+      const partners = [...new Set([...(await partnerIdsOf(chatId, tx)), ...(locked.isPublic ? listed : [])])];
+      if (wire && partners.length) await wire.roomDeleted(chatId, partners, tx);
       await tx.chat.delete({ where: { id: chatId } });
     },
     "queue",
