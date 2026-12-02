@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { pauseAt, track } from "./harness/lifecycle";
+import { disputeTransactions } from "./helpers/transactions";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -254,18 +255,19 @@ describe("consume folder", () => {
   it("leaves a file written over while it was imported for the next run, rather than remove the new bytes", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });
-    put("Rewritten.stl", STL);
+    put("Rewritten!.stl", STL);
     const committing = pauseAt("commit:journal");
     const run = track(consumeFolder(dir));
     try {
       await committing.reachedBy(run);
-      // A slicer's export over the same name, while the first bytes are being saved.
-      put("Rewritten.stl", `${STL}\n`);
+      // A slicer's export over the same name, while the first bytes are being saved. A "!" in the name, as a zip's
+      // entries have in their sources, doesn't make it one of the run's own copies.
+      put("Rewritten!.stl", `${STL}\n`);
     } finally {
       committing.release();
     }
-    expect(await run).toMatchObject({ models: 1, failed: [] });
-    expect(fs.readFileSync(path.join(dir, "Rewritten.stl"), "utf8")).toBe(`${STL}\n`);
+    expect(await run).toMatchObject({ models: 1, failed: [], kept: 1 });
+    expect(fs.readFileSync(path.join(dir, "Rewritten!.stl"), "utf8")).toBe(`${STL}\n`);
 
     // The next run imports it as what it is now.
     expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
@@ -295,6 +297,34 @@ describe("consume folder", () => {
       failing.mockRestore();
     }
     expect(await printsNamed("Answered")).toHaveLength(1);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("keeps a zip whose entry's save hasn't settled, rather than remove it or set it aside, and imports it next time", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    const zip = new JSZip();
+    zip.file("Pending.stl", STL);
+    put("Pending.zip", await zip.generateAsync({ type: "nodebuffer" }));
+    // The create fails, and its operation reads as still running: its outcome isn't known yet.
+    const failing = disputeTransactions({ caller: "commit", outcome: "fails" });
+    const findUnique = prisma.modelOperation.findUnique;
+    const running = vi.spyOn(prisma.modelOperation, "findUnique").mockImplementation(((...args: unknown[]) => {
+      const caller = (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
+      if (caller.includes("createOutcome")) return Promise.resolve({ status: "RUNNING", printId: null });
+      return Reflect.apply(findUnique, prisma.modelOperation, args);
+    }) as never);
+    try {
+      expect(await consumeFolder(dir)).toMatchObject({ models: 0, failed: [], kept: 1 });
+      expect(failing.unconsumed()).toEqual([]);
+    } finally {
+      failing.mockRestore();
+      running.mockRestore();
+    }
+    expect(fs.readdirSync(dir)).toEqual(["Pending.zip"]);
+
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [], kept: 0 });
+    expect(await printsNamed("Pending")).toHaveLength(1);
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 

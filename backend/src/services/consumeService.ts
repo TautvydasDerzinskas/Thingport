@@ -110,6 +110,9 @@ type Item = {
    *  model's key is made from its sources, and its operation keeps them, so a run cut off after the model was saved, or
    *  part-way through removing them, doesn't save it again; a file changed since is a new source. */
   source: string;
+  /** This run's own copy, not a file in the consume folder: a zip's entry (with the zip it came from) or a packed
+   *  scene. Nothing else writes it, so it goes without the check a found file gets. */
+  own?: { archive?: string };
 };
 
 /** The key a model made from these items saves under (Journal 6). */
@@ -142,23 +145,25 @@ async function currentSource(item: Item): Promise<string | null> {
 /** Removes a consumed file once what it held is in. One of this run's own (a zip's entry, a packed scene) goes at once;
  *  a file in the consume folder only while it's still the one that was read, so one written over it meanwhile stays
  *  for the next run. A look that fails leaves it too. */
-async function removeSource(item: Item): Promise<void> {
-  if (item.source && !item.source.includes("!")) {
+async function removeSource(item: Item): Promise<boolean> {
+  if (!item.own) {
     let stat: fsSync.Stats;
     try {
       stat = await fs.stat(item.path);
     } catch (err) {
-      if (!isMissingError(err)) console.warn("Consume folder: left", item.rel, "for the next run:", err);
-      return;
+      if (isMissingError(err)) return true;
+      console.warn("Consume folder: left", item.rel, "for the next run:", err);
+      return false;
     }
     if (
       !item.source.startsWith(`${sourceOf({ abs: item.path, rel: item.rel, size: stat.size, mtimeMs: stat.mtimeMs })}:`)
     ) {
       console.warn("Consume folder: left", item.rel, "for the next run: it changed while it was imported");
-      return;
+      return false;
     }
   }
   await fs.rm(item.path, { force: true });
+  return true;
 }
 
 /** What became of a create that answered with an error, by its key: saved (its operation committed and the model is
@@ -180,7 +185,8 @@ async function createOutcome(key: string): Promise<{ saved: string } | "unsettle
 
 const digest = (bytes: Buffer) => crypto.createHash("sha256").update(bytes).digest("hex");
 
-export type ConsumeSummary = { models: number; files: number; failed: string[]; printIds: string[] };
+/** `kept`: files left for a later run, changed while they were imported or with a save not settled yet. */
+export type ConsumeSummary = { models: number; files: number; failed: string[]; printIds: string[]; kept: number };
 
 /** A file's extension by its name as it will be kept, so "part.STL " is an STL here as well. */
 const extOf = (rel: string) => path.extname(normalizeFileName(path.basename(rel))).toLowerCase();
@@ -244,6 +250,7 @@ async function expandZip(file: FoundFile): Promise<Item[]> {
         path: tmp,
         size: buffer.length,
         source: `${sourceOf(file)}!${entry.rawName}:${digest(buffer)}`,
+        own: { archive: file.abs },
       });
     }
   } catch (err) {
@@ -263,13 +270,28 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     return null;
   }
   const mode = await getConsumeMode();
-  const summary: ConsumeSummary = { models: 0, files: 0, failed: [], printIds: [] };
+  const summary: ConsumeSummary = { models: 0, files: 0, failed: [], printIds: [], kept: 0 };
 
   // Each .glb packed here from a .gltf, and the files it was packed from: those stay where they are until it's in.
   const packedFrom = new Map<Item, Item[]>();
 
   // Files a failed scene shares with another, copied aside for it while the original stays for the other.
   const copiedAside = new Set<Item>();
+
+  /** Removes a source that went in; one it keeps for a later run is counted, so the watcher comes back for it. */
+  const gone = async (item: Item) => {
+    if (!(await removeSource(item))) summary.kept += 1;
+  };
+  // Zips with an entry whose save isn't settled: kept, with the files of such a packed scene, for the next run.
+  const held = new Set<string>();
+  const hold = (items: Item[]) => {
+    for (const item of items) {
+      summary.kept += 1;
+      const members = packedFrom.get(item) ?? [];
+      packedFrom.delete(item);
+      for (const one of [item, ...members]) if (one.own?.archive) held.add(one.own.archive);
+    }
+  };
 
   const notImported = async (item: Item) => {
     const sources = packedFrom.get(item);
@@ -281,7 +303,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       const stillUsed = new Set([...packedFrom.values()].flat());
       for (const source of sources) {
         if (copiedAside.has(source)) {
-          if (!stillUsed.has(source)) await removeSource(source);
+          if (!stillUsed.has(source)) await gone(source);
         } else if (stillUsed.has(source)) {
           copiedAside.add(source);
           await setAside(source, true);
@@ -353,7 +375,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       continue;
     }
     // A zip's entry is this run's own copy.
-    const now = item.source.includes("!") ? item.source : await currentSource(item);
+    const now = item.own ? item.source : await currentSource(item);
     if (now !== item.source) {
       // Changed since it was read: imported as what it is now, under a key of its own.
       if (!now) continue;
@@ -382,7 +404,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         (_, glbPath, glbName) => ({
           name: glbName,
           path: glbPath,
-          item: { rel: glbName, path: glbPath, size: 0, source: "" },
+          item: { rel: glbName, path: glbPath, size: 0, source: "", own: {} },
         }),
       );
       const glb = left.find((file) => !candidates.includes(file.item))!.item;
@@ -415,7 +437,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   }
   // The saved files no scene used go now; one a scene used goes with that scene's sources once it's in.
   for (const item of alreadyIn) {
-    if (!packedSources.has(item) && !unpacked.includes(item)) await removeSource(item);
+    if (!packedSources.has(item) && !unpacked.includes(item)) await gone(item);
   }
 
   const categoryCache = new Map<string, string>();
@@ -428,8 +450,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     const copy = await tempPath();
     copies.push(copy);
     await fs.copyFile(item.path, copy);
-    const ownCopy = item.source.includes("!") || packedFrom.has(item);
-    if (!ownCopy && !item.source.endsWith(`:${await sha256OfRegularFile(copy)}`)) {
+    if (!item.own && !item.source.endsWith(`:${await sha256OfRegularFile(copy)}`)) {
       throw new Error(`${item.rel} changed while it was being imported`);
     }
     return copy;
@@ -463,16 +484,17 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         [{ filename, mime: guessMimeFromPath(filename), tempFilePath: await checkedCopy(item, copies) }],
         { clientKey: key, sources: sourcesOf([item]) },
       );
-      await removeSource(item);
+      await gone(item);
       counted(print.id);
     } catch (err) {
       // An error after the commit, or one whose outcome isn't known yet, isn't a file to set aside.
       const outcome = await createOutcome(key);
       if (typeof outcome === "object") {
-        await removeSource(item);
+        await gone(item);
         counted(outcome.saved);
       } else if (outcome === "unsettled") {
         console.warn("Consume folder: left", item.rel, "for the next run: its save hasn't settled", err);
+        hold([item]);
       } else {
         console.error("Consume folder: import failed for", item.rel, err);
         await notImported(item);
@@ -524,12 +546,13 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       );
       printId = print.id;
       firstPlateId = created[0]?.id;
-      for (const item of [...plates, ...others]) await removeSource(item);
+      for (const item of [...plates, ...others]) await gone(item);
     } catch (err) {
       // An error after the commit, or one whose outcome isn't known yet, isn't a folder to set aside.
       const outcome = await createOutcome(key);
       if (outcome === "unsettled") {
         console.warn("Consume folder: left", folders.join("/"), "for the next run: its save hasn't settled", err);
+        hold(group);
         return;
       }
       if (outcome === "none") {
@@ -544,7 +567,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         select: { id: true },
       });
       firstPlateId = first?.id;
-      for (const item of [...plates, ...others]) await removeSource(item);
+      for (const item of [...plates, ...others]) await gone(item);
     } finally {
       for (const copy of copies) await fs.rm(copy, { force: true }).catch(() => undefined);
     }
@@ -576,7 +599,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
             await fs.rm(copy, { force: true });
           }
         }
-        await removeSource(item);
+        await gone(item);
         summary.files += 1;
       } catch (err) {
         console.error("Consume folder: couldn't add", item.rel, err);
@@ -613,8 +636,8 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   }
 
   // What's left here went in: the .glbs that didn't were set aside with their files.
-  for (const sources of packedFrom.values()) for (const source of sources) await removeSource(source);
-  for (const zip of zips) await fs.rm(zip.abs, { force: true });
+  for (const sources of packedFrom.values()) for (const source of sources) await gone(source);
+  for (const zip of zips) if (!held.has(zip.abs)) await fs.rm(zip.abs, { force: true });
   await removeEmptyFolders(dir, files);
 
   if (summary.models || summary.failed.length) {
@@ -667,6 +690,9 @@ let timer: NodeJS.Timeout | null = null;
  * shares. A batch is taken once two polls in a row see the same files, so a copy still in progress
  * isn't picked up half-written.
  */
+const RETRY_MIN_MS = 60_000;
+const RETRY_MAX_MS = 15 * 60_000;
+
 export function startConsumeWatcher(dir = CONSUME_DIR): void {
   if (timer) return;
   console.log(
@@ -676,17 +702,27 @@ export function startConsumeWatcher(dir = CONSUME_DIR): void {
   let previous: string | null = null;
   // What a batch left behind (e.g. a file that couldn't even be set aside), so it isn't redone.
   let leftover: string | null = null;
+  let retryAt = Infinity;
+  let retryAfter = RETRY_MIN_MS;
   timer = setInterval(async () => {
     if (running || !consumeAvailable(dir)) return;
     running = true;
     try {
       const current = signature(await walk(dir));
-      if (!current || current !== previous || current === leftover) {
+      if (!current || current !== previous || (current === leftover && Date.now() < retryAt)) {
         previous = current;
         return;
       }
-      await consumeFolder(dir);
+      const summary = await consumeFolder(dir);
       leftover = previous = signature(await walk(dir));
+      // Files kept for a later run are looked at again after a while, longer each time they're still kept.
+      if (summary?.kept) {
+        retryAt = Date.now() + retryAfter;
+        retryAfter = Math.min(retryAfter * 2, RETRY_MAX_MS);
+      } else {
+        retryAt = Infinity;
+        retryAfter = RETRY_MIN_MS;
+      }
     } catch (err) {
       console.error("Consume folder: scan failed", err);
     } finally {
