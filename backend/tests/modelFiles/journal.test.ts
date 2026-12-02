@@ -265,6 +265,30 @@ describe("settling at start-up", () => {
     expect(await unsettledOperations()).toBe(before);
   });
 
+  it("counts an earlier boot's operation whose undo fails again once, though its next turn retries it too", async () => {
+    const { model } = await newModel();
+    const before = await unsettledOperations();
+    const temp = path.join(STORAGE, `.stuck-${kit.nonce()}.part`);
+    fs.writeFileSync(temp, "left by a crash");
+    await prisma.modelOperation.create({
+      data: {
+        id: `op-${kit.nonce()}`,
+        printId: model.print.id,
+        kind: "add-files",
+        status: "ABORTED",
+        bootId: "crashed",
+        entries: [{ t: "temp", path: temp }] as never,
+      },
+    });
+    faults.at("remove:journal.undo", 1, "EIO");
+    await reconcileAtBoot({ bootIds: ["crashed"] });
+    expect(await unsettledOperations()).toBe(before + 1);
+    // Lane 8: the model's next turn takes it back.
+    await withModel(model.print.id, "next", async () => undefined);
+    expect(await unsettledOperations()).toBe(before);
+    expect(fs.existsSync(temp)).toBe(false);
+  });
+
   it("reports an unsettled operation also where the disk can't say its space", async () => {
     const { model } = await newModel();
     await prisma.modelOperation.create({

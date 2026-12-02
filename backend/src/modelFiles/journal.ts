@@ -569,14 +569,17 @@ export async function reconcileAtBoot(
 /** For System health: operations of earlier boots still RUNNING, and this boot's whose outcome couldn't be read. */
 export async function unsettledOperations(): Promise<number> {
   // An earlier boot's, still RUNNING, or settled with files left to take back or remove (its entries kept): this
-  // boot's settled ones between their commit and their clean-up are only passing through.
+  // boot's settled ones between their commit and their clean-up are only passing through. One the next turn is also to
+  // retry counts once.
+  const remembered = [...unknown.values()].flatMap((ids) => [...ids]);
   const earlier = await prisma.modelOperation.count({
     where: {
       bootId: { not: BOOT_ID },
+      id: { notIn: remembered },
       OR: [{ status: "RUNNING" }, { status: { in: ["COMMITTED", "ABORTED"] }, NOT: { entries: { equals: [] } } }],
     },
   });
-  return earlier + [...unknown.values()].reduce((sum, ids) => sum + ids.size, 0);
+  return earlier + remembered.length;
 }
 
 /** For System health: files left alone since this start because they weren't the ones an operation journalled. */
