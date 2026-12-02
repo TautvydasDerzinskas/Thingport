@@ -87,6 +87,29 @@ export default function PartnerRoomsDialog({
     };
   }, []);
 
+  // A join refused since the list was read leaves no room to open: the list is read again first, and that room then
+  // shows Join. Can't be read: opened as before.
+  const openJoined = async (room: PartnerRoom) => {
+    const read = ++reads.current;
+    let fresh: PartnerRoom[] | null = null;
+    try {
+      fresh = await chatsApi.partnerRooms();
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized?.();
+        return;
+      }
+    }
+    if (read !== reads.current || !stillOpen.current) return;
+    if (!fresh) {
+      if (room.chat_id) onOpen(room.chat_id);
+      return;
+    }
+    setRooms(fresh);
+    const chatId = fresh.find((item) => item.id === room.id)?.chat_id;
+    if (chatId) onOpen(chatId);
+  };
+
   const join = async (room: PartnerRoom) => {
     if (joining) return;
     setJoining(room.id);
@@ -163,7 +186,7 @@ export default function PartnerRoomsDialog({
             joining={joining === room.id}
             disabled={joining !== null}
             onJoin={() => void join(room)}
-            onOpen={() => room.chat_id && onOpen(room.chat_id)}
+            onOpen={() => void openJoined(room)}
           />
         ))}
       </Box>

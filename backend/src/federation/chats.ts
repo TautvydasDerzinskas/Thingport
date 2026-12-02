@@ -922,10 +922,23 @@ export async function leavingFrom(actorId: URL, personId: string, targetId: stri
   const runtime = await getRuntime();
   const roomId = peer ? localRoomId(runtime, targetId) : null;
   if (!peer || !roomId) return null;
-  const { count } = await prisma.chatRemoteMember.deleteMany({
-    where: { chatId: roomId, person: { apId: personId, peerId: peer.id } },
-  });
-  return count ? roomId : null;
+  // Out, and the room's update queued for its partners, in one transaction under its lock (as joining and leaving here
+  // take it): a retry after a failure does both, and one after they're done finds nothing to do.
+  const left = await prisma.$transaction(
+    async (tx) => {
+      const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${roomId} FOR UPDATE`;
+      if (!held.length) return null;
+      const { count } = await tx.chatRemoteMember.deleteMany({
+        where: { chatId: roomId, person: { apId: personId, peerId: peer.id } },
+      });
+      if (!count) return null;
+      await roomChanged(roomId, [], tx);
+      return roomId;
+    },
+    { timeout: 30_000 },
+  );
+  if (left) kickDelivery();
+  return left;
 }
 
 /** Someone on a partner asking to join a room hosted here: the partner, if it's theirs to ask for, and the room, null

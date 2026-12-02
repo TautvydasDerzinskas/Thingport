@@ -10,7 +10,6 @@ import {
   leavingFrom,
   MAX_GROUP_MEMBERS,
   placeNote,
-  roomChanged,
   roomFrom,
   type IncomingGroup,
   type IncomingNote,
@@ -128,8 +127,8 @@ export function registerInbox(listeners: InboxListenerSetters<void>, vocab: type
     })
     .on(vocab.Remove, async (_ctx, remove) => {
       if (!remove.actorId || !remove.objectId || !remove.targetId) return;
-      const roomId = await leavingFrom(remove.actorId, remove.objectId.href, remove.targetId.href);
-      if (roomId) await roomChanged(roomId);
+      // Out, with the room's update to its partners queued in the same transaction.
+      await leavingFrom(remove.actorId, remove.objectId.href, remove.targetId.href);
     })
     .onError((_ctx, error) => {
       console.error("[federation] Failed to handle an activity:", error);

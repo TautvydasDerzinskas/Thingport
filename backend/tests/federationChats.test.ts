@@ -16,7 +16,6 @@ import {
   placeNote,
   readListedRooms,
   RetryLater,
-  roomChanged,
   roomFrom,
   type IncomingNote,
 } from "../src/federation/chats";
@@ -355,8 +354,8 @@ describe("rooms with partners' people", () => {
 
     // Rūta leaves: the others are told.
     const before = (await deliveries(OTHER)).length;
+    // The update is queued with her leaving, in one transaction: nothing else to call.
     expect(await leavingFrom(actorOf(PARTNER), person(PARTNER, "Ruta").id, room)).toBe(roomId);
-    await roomChanged(roomId);
     const after = await deliveries(OTHER);
     expect(after.length).toBeGreaterThan(before);
     expect(((after.at(-1)!.object.attachment as { id: string }[]) ?? []).map((member) => member.id)).not.toContain(
@@ -1343,18 +1342,18 @@ describe("public rooms on partners", () => {
       .send({ name: "Quick changes", is_public: true });
     const roomId = created.body.id;
     const room = `${ORIGIN}/api/ap/rooms/${roomId}`;
-    // Renamed, then made private, at one moment.
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date());
     try {
-      const edit = (fields: Record<string, unknown>) =>
-        request(app).patch(`/api/chats/rooms/${roomId}`).set(auth(admin)).send(fields);
-      expect((await edit({ name: "Quicker" })).status).toBe(200);
-      expect((await edit({ is_public: false })).status).toBe(200);
-    } finally {
-      vi.useRealTimers();
-    }
-    try {
+      // Renamed, then made private, at one moment.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date());
+      try {
+        const edit = (fields: Record<string, unknown>) =>
+          request(app).patch(`/api/chats/rooms/${roomId}`).set(auth(admin)).send(fields);
+        expect((await edit({ name: "Quicker" })).status).toBe(200);
+        expect((await edit({ is_public: false })).status).toBe(200);
+      } finally {
+        vi.useRealTimers();
+      }
       const stamps = (await updatesOf(PARTNER, room)).map((item) => Date.parse(item.object.updated as string));
       expect(stamps).toHaveLength(3);
       expect(stamps[1]).toBeGreaterThan(stamps[0]);
