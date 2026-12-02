@@ -152,7 +152,8 @@ async function rewrite(lane: Lane, found: PrintFile, body: Buffer): Promise<void
 }
 
 /** A LICENSE.txt numbered aside because another file had the name, moved back once the name is free: a journal move,
- *  so the file and its row change together. One that's gone is written at the new place. */
+ *  so the file and its row change together. One that's gone keeps its row where it is, so the rewrite puts the file
+ *  there first and the next sync moves it (Journal 1). */
 async function backToCanonical(lane: Lane, file: PrintFile): Promise<PrintFile> {
   const wanted = path.join(path.dirname(file.storagePath), LICENSE_FILENAME);
   if (!(await printFilePathFree(wanted, file.id))) return file;
@@ -160,7 +161,10 @@ async function backToCanonical(lane: Lane, file: PrintFile): Promise<PrintFile> 
   if ("replay" in begun) throw new Error("A licence move has no key to replay");
   const { op } = begun;
   try {
-    await move(op, managedPrintFilePath(file), managedPrintFilePath({ storagePath: wanted }));
+    if ((await move(op, managedPrintFilePath(file), managedPrintFilePath({ storagePath: wanted }))) === "missing") {
+      await abort(op);
+      return file;
+    }
   } catch (err) {
     await abort(op);
     throw err;
@@ -224,7 +228,8 @@ async function writeAtomically(destination: string, body: Buffer): Promise<void>
   }
 }
 
-/** The file first, then its row: either failing throws, and the row left behind is removed by the next sync. */
+/** Its row first, in the removal's commit, then the file (Journal 5): a commit that fails leaves both for the next sync,
+ *  and a file that won't go stays journalled for the next start. */
 async function removeLicenseFile(lane: Lane, file: PrintFile): Promise<void> {
   await removeWithRows(lane, file.printId, "licence", [managedPrintFilePath(file)], (tx) =>
     tx.printFile.deleteMany({ where: { id: file.id } }),

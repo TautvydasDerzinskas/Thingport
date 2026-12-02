@@ -166,13 +166,14 @@ describe("a supporting file's save", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
-  it("leaves a file it couldn't take back for the next start, which takes it", async () => {
+  it("answers 503 for a file it couldn't take back, which the next start takes", async () => {
     const { owner, model } = await newModel();
     const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
     faults.at("remove:journal.undo", 1, "EIO");
     try {
-      await expect(saveFileFromTemp(owner.id, model.print.id, await staged(), "stuck.pdf", null)).rejects.toThrow(
-        "rolled back",
+      // Unsettled until the file is taken back: the model's next turn, or the next start, tries again (Lane 8).
+      await expect(saveFileFromTemp(owner.id, model.print.id, await staged(), "stuck.pdf", null)).rejects.toMatchObject(
+        { status: 503, code: "still_settling" },
       );
     } finally {
       failed.mockRestore();

@@ -117,13 +117,16 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   `tests/importGuards.test.ts`.
 - **Journal 1: files first, rows last.** A model's files are in place before the one transaction that writes their
   rows (`modelFiles/journal.ts`): a plate added to a model, a supporting file, prepared print, script or `LICENSE.txt`.
-  No row is ever at the `"pending"` placeholder, and none names a file that isn't there. New models come in PR 20.
+  No row is ever at the `"pending"` placeholder, and none is written for a file that isn't in place (one removed
+  outside Thingport later keeps its row, see the moves below). New models come in PR 20.
 - **Journal 2 and 3: written before, decided by one row.** Each operation (an addition, a move of the model's files, a
-  removal) has one `ModelOperation` row. It lists every place a file may go, every move and every removal before storage
-  changes, and the commit flips it from RUNNING to COMMITTED in the transaction that writes the rows, or rolls back.
+  removal) has one `ModelOperation` row. Each entry is written before the storage change it describes: a placement's
+  candidates, each move as it's planned (before its rename, after the moves planned before it), every removal. The
+  commit flips the row from RUNNING to COMMITTED in the transaction that writes the rows, or rolls back.
 - **Journal 4: a lost answer is settled, never guessed.** A commit whose answer went unread flips the row to ABORTED
   under a 5 s lock timeout: one row changed, what it placed is taken back and what it moved put back; none, the status
-  says what to finish; a timeout is unknown, answered 503, and the model's next turn settles it first (Lane 8).
+  says what to finish; a timeout is unknown, answered 503. An unknown outcome, or an undo that failed, is settled at the
+  start of the model's next turn, before its writer reads a row (Lane 8; a settlement that can't finish answers 503).
 - **Journal 5 and 8: removals after the commit, by identity.** What an operation removes (a removed plate, supporting
   file, prepared print or licence file, a deleted model's files, a replaced prepared print, the original of a move
   across disks) goes after the commit, only while it's still the file journalled (size and nanosecond mtime); one that
@@ -148,7 +151,7 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   folder goes at the next start. Nothing that lists models' files looks inside `.staging` or `.migrate`, and only
   files not bound for storage use the system's temp folder.
 - **Staging 3: the claim is a leaf.** `claim` (`modelFiles/claim.ts`) holds file calls only: a database query inside
-  it throws under tests and is logged elsewhere (the write guard), and so does a claim or a lane taken inside it.
+  it throws under tests and is logged elsewhere (the write guard); a claim or a lane taken inside it always throws.
   Placements, moves and moves back take it; nothing copies under it. `utils/storageLock.ts` is gone.
 - **Staging 5 and 6.** A placement or move whose folder a prune removed makes it again, up to three times, and folders
   are pruned by `rmdir` only. Sharing a stored copy (Identical files set to share) clones it into staging, for plates

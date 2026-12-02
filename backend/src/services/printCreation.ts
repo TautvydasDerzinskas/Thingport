@@ -303,19 +303,27 @@ async function createPlateAtPosition(
       const begun = await beginOp(lane, "add-plates", { printId: print.id, userId: print.userId });
       if ("replay" in begun) throw new Error("A plate's save has no key to replay");
       const { op } = begun;
+      // Beside it, in a folder named after the model, when another model's save takes the place first.
+      const fallback = path.join(path.dirname(storagePath), print.id, path.basename(storagePath));
+      const candidates = [storagePath, ...(path.basename(path.dirname(storagePath)) === print.id ? [] : [fallback])];
       let placed: string;
       try {
-        placed = await place(op, staged.file, [path.join(STORAGE, storagePath)]);
+        placed = await place(
+          op,
+          staged.file,
+          candidates.map((candidate) => path.join(STORAGE, candidate)),
+        );
       } catch (err) {
         await abort(op);
         throw err;
       }
+      data.storagePath = path.relative(STORAGE, placed);
       Object.assign(data, await reuseMarker(placed, staged.shared, staged.contentSha256));
       effectivePath = placed;
       record = await commit(op, write, {
         result: (plate) => ({ plateId: plate.id }),
         reread: async () => {
-          const plate = await prisma.plate.findFirst({ where: { printId: print.id, storagePath } });
+          const plate = await prisma.plate.findFirst({ where: { printId: print.id, storagePath: data.storagePath } });
           if (!plate) throw new Error("The saved plate's row is gone");
           return plate;
         },
@@ -338,11 +346,23 @@ async function createPlateAtPosition(
   }
 }
 
-/** The plate's thumbnail and format, in the caller's turn or, without one, outside any. Never throws. */
-async function sniffPlate(lane: Lane | undefined, plate: Plate, effectivePath: string | null): Promise<void> {
-  await thumbnailAndSniff(lane, plate.id, plate.filename, plate.mime, effectivePath).catch((error: unknown) =>
-    console.warn(`Couldn't make plate ${plate.id}'s thumbnail or read its format; the plate is saved:`, error),
-  );
+/** The plate's thumbnail and format, in the caller's turn or, without one, outside any. Never throws. "current" reads
+ *  where its file is now, for a caller whose turn has ended: a move may have taken it since it was placed. */
+async function sniffPlate(
+  lane: Lane | undefined,
+  plate: Plate,
+  effectivePath: string | null | "current",
+): Promise<void> {
+  try {
+    let file = effectivePath;
+    if (file === "current") {
+      const now = await prisma.plate.findUnique({ where: { id: plate.id } });
+      file = now ? resolvePlateFilePath(now) : null;
+    }
+    await thumbnailAndSniff(lane, plate.id, plate.filename, plate.mime, file);
+  } catch (error) {
+    console.warn(`Couldn't make plate ${plate.id}'s thumbnail or read its format; the plate is saved:`, error);
+  }
 }
 
 /**
@@ -558,13 +578,18 @@ export async function addPlatesToPrint(
   const print = await prisma.print.findFirst({ where: { id: printId, userId } });
   if (!print) throw new Error("Print not found");
   // Staged before the turn, and their thumbnails and formats made after it: the turn only places and records (Lane 4).
+  // Each plate that committed gets them, also when a later one failed: the request then answers that failure.
   const staged: StagedPlate[] = [];
+  const created: CreatedPlate[] = [];
   try {
     for (const input of plateInputs) staged.push(await stagePlate(input));
-    const created = await withModel(print.id, "add-plates", (lane) =>
-      addPlatesIn(lane, print, plateInputs, { staged, sniff: "after" }),
-    );
-    for (const { record, effectivePath } of created) await sniffPlate(undefined, record, effectivePath);
+    let failed: { error: unknown } | null = null;
+    await withModel(print.id, "add-plates", (lane) =>
+      addPlatesEach(lane, print, plateInputs, { staged, sniff: "after" }, created),
+    ).catch((error: unknown) => (failed = { error }));
+    // A replay's plate was made before, and placed nothing now.
+    for (const { record, effectivePath } of created) if (effectivePath) await sniffPlate(undefined, record, "current");
+    if (failed) throw (failed as { error: unknown }).error;
     return created.map(({ record }) => record);
   } finally {
     for (const one of staged) await one.dispose();
@@ -573,30 +598,30 @@ export async function addPlatesToPrint(
 
 /** addPlatesToPrint, in a turn of the model's lane: each plate after the model's last, in order. A writer adding plates
  *  in its own turn stages them here, and gets their thumbnails and formats made in it. */
-export async function addPlatesIn(lane: Lane, print: Print, plateInputs: NewPlateInput[]): Promise<Plate[]>;
-export async function addPlatesIn(
-  lane: Lane,
-  print: Print,
-  plateInputs: NewPlateInput[],
-  o: { staged: StagedPlate[]; sniff: "after" },
-): Promise<CreatedPlate[]>;
-export async function addPlatesIn(
-  lane: Lane,
-  print: Print,
-  plateInputs: NewPlateInput[],
-  o?: { staged: StagedPlate[]; sniff: "after" },
-): Promise<Plate[] | CreatedPlate[]> {
-  assertLane(lane, print.id);
+export async function addPlatesIn(lane: Lane, print: Print, plateInputs: NewPlateInput[]): Promise<Plate[]> {
   const created: CreatedPlate[] = [];
+  await addPlatesEach(lane, print, plateInputs, {}, created);
+  return created.map(({ record }) => record);
+}
+
+/** Each plate in order, each pushed to `created` once it has committed, so a caller still has those when a later one
+ *  fails. */
+async function addPlatesEach(
+  lane: Lane,
+  print: Print,
+  plateInputs: NewPlateInput[],
+  o: { staged?: StagedPlate[]; sniff?: "after" },
+  created: CreatedPlate[],
+): Promise<void> {
+  assertLane(lane, print.id);
   for (const [at, input] of plateInputs.entries()) {
-    const opts = { staged: o?.staged[at], sniff: o?.sniff };
+    const opts = { staged: o.staged?.[at], sniff: o.sniff };
     created.push(
       input.clientUploadId
         ? await createPlateIdempotently(lane, print, input, input.clientUploadId, opts)
         : await appendPlate(lane, print, input, opts),
     );
   }
-  return o ? created : created.map(({ record }) => record);
 }
 
 type PlateOwner = Parameters<typeof createPlateAtPosition>[1];

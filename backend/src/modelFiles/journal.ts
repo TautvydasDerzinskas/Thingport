@@ -9,8 +9,9 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { createLogger } from "../logger";
 import { HttpError } from "../utils/fileUtils";
+import { checkpoint } from "./checkpoints";
 import { claim } from "./claim";
-import { assertLane, type Lane } from "./lane";
+import { assertLane, settleBeforeTurns, type Lane } from "./lane";
 import { BOOT_ID } from "./staging";
 import {
   copyExclusive,
@@ -48,6 +49,8 @@ export type Entry =
 
 export type Op = { readonly id: string; readonly printId: string };
 
+/** What became of an operation: "unknown" also when it was aborted but what it placed or moved couldn't all be taken
+ *  back yet, so the rows may not name where the files are until that's done. */
 export type Outcome = "committed" | "aborted" | "unknown";
 
 /** A repeated request whose first is still under way in this process (Journal 6). */
@@ -270,6 +273,7 @@ export async function commit<T>(
 ): Promise<T> {
   let value: T;
   try {
+    await checkpoint("commit:journal", { path: op.printId });
     value = await prisma.$transaction(
       async (tx) => {
         const flipped = await tx.$executeRaw`
@@ -329,17 +333,31 @@ export async function settle(opId: string): Promise<Outcome> {
     return "unknown";
   }
   const row = await prisma.modelOperation.findUnique({ where: { id: opId } }).catch(() => undefined);
-  if (!row) return "unknown";
-  // The outcome is known either way: a file that won't go yet stays journalled, and the next start takes it.
+  if (row === undefined) return "unknown";
+  // Settled and cleaned up already (Journal 9): nothing of it is left to do.
+  if (row === null) {
+    forgetUnknown(opId);
+    return "aborted";
+  }
   if (flipped === 1 || row.status === "ABORTED") {
-    await undo(opId, row.entries, row.clientKey).catch((err: unknown) =>
-      log.warn("couldn't take back what an aborted operation placed; the next start does", { op: opId, err }),
-    );
+    // Undone before the model's rows are read again: one that fails leaves a file away from where its row says, so
+    // it's unsettled, retried by the model's next turn (Lane 8) or the next start.
+    try {
+      await undo(opId, row.entries, row.clientKey);
+    } catch (err) {
+      log.warn("couldn't take back what an aborted operation placed or moved; its model's next turn tries again", {
+        op: opId,
+        err,
+      });
+      return "unknown";
+    }
+    forgetUnknown(opId);
     return "aborted";
   }
   await finishCommitted(opId).catch((err: unknown) =>
     log.warn("couldn't finish a committed operation's removals; the next start does", { op: opId, err }),
   );
+  forgetUnknown(opId);
   return "committed";
 }
 
@@ -379,6 +397,21 @@ async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string |
 /** Puts a moved file back where it came from: only the file the move journalled, only into a free place. One already
  *  there was never moved (or was copied across disks, whose copy the "placed" entry takes back). */
 async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Promise<void> {
+  // A case-only rename in a folder that folds case: both spellings find the file, so its old spelling is put back
+  // through the journalled name, whether or not the rename had happened.
+  const via = entry.via;
+  if (via && (await sameEntry(entry.to, entry.from, "journal.undo"))) {
+    if (!sameIdentity(await fileState(entry.to, "journal.undo"), entry.identity)) {
+      reportMismatch(opId, entry.to, "move");
+      return;
+    }
+    await claim(async () => {
+      await renameEntry(entry.to, via, "journal.undo");
+      await renameEntry(via, entry.from, "journal.undo");
+    }, opId);
+    await syncChain(path.dirname(entry.from));
+    return;
+  }
   if (sameIdentity(await fileState(entry.from, "journal.undo"), entry.identity)) {
     // Never moved: only the folder made for it goes, while it's empty.
     await pruneEmptyFolders(path.dirname(entry.to), STORAGE);
@@ -451,13 +484,24 @@ function entriesOf(value: Prisma.JsonValue): Entry[] {
   return Array.isArray(value) ? (value as unknown as Entry[]) : [];
 }
 
+function forgetUnknown(opId: string): void {
+  for (const [printId, ids] of unknown) {
+    if (ids.delete(opId) && !ids.size) unknown.delete(printId);
+  }
+}
+
 function rememberUnknown(op: Op): void {
   const ids = unknown.get(op.printId) ?? new Set<string>();
   ids.add(op.id);
   unknown.set(op.printId, ids);
 }
 
-/** Lane 8: the model's operations whose outcome went unread are settled before its next one starts. */
+/** Lane 8: the model's operations whose outcome went unread, or whose undo failed, are settled at the start of its next
+ *  turn, before anything reads its rows. */
+settleBeforeTurns(async (printIds) => {
+  for (const printId of printIds) await settleUnknown(printId);
+});
+
 async function settleUnknown(printId: string): Promise<void> {
   const ids = unknown.get(printId);
   if (!ids) return;
@@ -481,18 +525,28 @@ export async function reconcileAtBoot(
   const report: ReconcileReport = { committed: 0, aborted: 0, unknown: 0, pendingRows: 0 };
   const running = await prisma.modelOperation.findMany({
     where: { status: "RUNNING", bootId: o.bootIds ? { in: o.bootIds } : { not: BOOT_ID } },
-    select: { id: true },
+    select: { id: true, printId: true },
   });
-  for (const { id } of running) report[await settle(id).catch((): Outcome => "unknown")] += 1;
+  // One left unsettled is the model's next turn's to retry, as well as the next start's.
+  const unsettled = (id: string, printId: string | null) => {
+    if (printId) rememberUnknown({ id, printId });
+  };
+  for (const { id, printId } of running) {
+    const outcome = await settle(id).catch((): Outcome => "unknown");
+    report[outcome] += 1;
+    if (outcome === "unknown") unsettled(id, printId);
+  }
   const settled = await prisma.modelOperation.findMany({
     // Keyed ones too: a committed one's removals, or an aborted one's undo, may not have finished. Both repeat safely.
     where: {
       status: { in: ["COMMITTED", "ABORTED"] },
       ...(o.bootIds ? { bootId: { in: o.bootIds } } : {}),
     },
-    select: { id: true },
+    select: { id: true, printId: true },
   });
-  for (const { id } of settled) await settle(id).catch(() => undefined);
+  for (const { id, printId } of settled) {
+    if ((await settle(id).catch((): Outcome => "unknown")) === "unknown") unsettled(id, printId);
+  }
   if (o.dropPending) {
     const pending = await prisma.printFile.findMany({
       where: { storagePath: "pending" },

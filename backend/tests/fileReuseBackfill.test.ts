@@ -419,7 +419,7 @@ describe("changes made while a file is being replaced", () => {
   it("waits for the file's model before swapping, as a move of its files holds it", async () => {
     const { files } = await stored();
     const target = files[1];
-    let release!: () => void;
+    let release = () => {};
     let held: Promise<void> | null = null;
     mockClones({
       // Taken after the clone is made and before the swap asks for it, as a move of this model's files would have.
@@ -430,13 +430,17 @@ describe("changes made while a file is being replaced", () => {
     const before = fs.statSync(target.file).ino;
     await setFileReuse("reflink");
     const state = startFileReuseBackfill(null)!;
-    await until(() => held !== null);
-    await sleep(150);
-    expect(state.running).toBe(true);
-    expect(fs.statSync(target.file).ino).toBe(before);
-    release();
-    await held;
-    while (state.running) await sleep(20);
+    try {
+      await until(() => held !== null);
+      await sleep(150);
+      expect(state.running).toBe(true);
+      expect(fs.statSync(target.file).ino).toBe(before);
+    } finally {
+      // Even when a check fails: a backfill left waiting on the model would hold up every one after it.
+      release();
+      await held;
+      while (state.running) await sleep(20);
+    }
     expect(fs.statSync(target.file).ino).not.toBe(before);
   });
 
@@ -1119,13 +1123,16 @@ describe("the admin routes", () => {
     await until(() => release !== undefined);
     await setFileReuse("reflink");
     const running = startFileReuseBackfill(null);
-    expect(running).not.toBeNull();
-    res = await request(app).post("/api/settings/storage").set(admin()).send({ template: template.body.template });
-    expect(res.status).toBe(409);
-    expect(res.body.code).toBe("file_reuse_running");
-    release!();
-    await held;
-    await until(() => !running?.running);
+    try {
+      expect(running).not.toBeNull();
+      res = await request(app).post("/api/settings/storage").set(admin()).send({ template: template.body.template });
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe("file_reuse_running");
+    } finally {
+      release!();
+      await held;
+      await until(() => !running?.running);
+    }
   });
 
   it("waits for a clean-up that started while the switch was being turned on, and checks nothing until it's over", async () => {

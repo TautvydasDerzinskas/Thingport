@@ -94,6 +94,15 @@ function refuseNesting(what: string): void {
   }
 }
 
+// Registered by the journal, which this module can't import: what a model's earlier operations left unsettled.
+let settleFirst: ((printIds: readonly string[]) => Promise<void>) | null = null;
+
+/** For the journal: what a model's earlier operations left unsettled is settled at the start of its next turn, before
+ *  the turn's writer reads a row (Lane 8). A settlement that can't finish fails the turn. */
+export function settleBeforeTurns(settle: (printIds: readonly string[]) => Promise<void>): void {
+  settleFirst = settle;
+}
+
 /** Runs `fn` in one turn holding every model in `printIds`, taken in sorted order so two turns never wait on each other
  *  (Lane 1). Throws LaneNestingError inside another turn or the claim. A throw ends the turn (Lane 6). */
 export async function withModels<T>(
@@ -119,7 +128,10 @@ export async function withModels<T>(
     try {
       // Awaited inside the turn's context: a Prisma query handed back unawaited runs only when awaited, and must run
       // in the turn.
-      return await context.run({ turn }, async () => await fn(turn));
+      return await context.run({ turn }, async () => {
+        if (settleFirst) await settleFirst(ids);
+        return await fn(turn);
+      });
     } finally {
       clearTimeout(watchdog);
     }
@@ -185,14 +197,24 @@ export function openTurnCount(): number {
 
 /** Runs `fn` in a short turn of the plate's model, for work done outside any turn that puts a file in the model's
  *  folder (a 3D preview, a slicer copy): no move of the model's files runs while it picks the folder and places there.
- *  Null when the plate is gone. */
+ *  The plate is looked up again in the turn, which a delete or a merge of it takes too: null when it's gone, and a
+ *  merge's new model is followed. */
 export async function withPlateModel<T>(
   plateId: string,
   label: string,
   fn: (lane: Lane) => Promise<T>,
 ): Promise<T | null> {
-  const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } });
-  return plate ? withModel(plate.printId, label, fn) : null;
+  const modelOf = async () =>
+    (await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } }))?.printId;
+  for (let tries = 0; tries < 3; tries++) {
+    const printId = await modelOf();
+    if (!printId) return null;
+    const done = await withModel(printId, label, async (lane) =>
+      (await modelOf()) === printId ? { value: await fn(lane) } : null,
+    );
+    if (done) return done.value;
+  }
+  return null;
 }
 
 export { inTurn };

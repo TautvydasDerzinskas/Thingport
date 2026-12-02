@@ -47,7 +47,9 @@ export type DoorCheckpoint =
   | `opened:${StorageSite}`
   | `remove:${StorageSite}`
   | `rename:${StorageSite}`
-  | `lock:${LockSite}`;
+  | `lock:${LockSite}`
+  // Before an operation's commit, once its files are in place: a test can stop it between the two.
+  | "commit:journal";
 export const DOOR_CHECKPOINTS: ReadonlySet<string> = new Set([
   ...STORAGE_SITES.flatMap((site) => [
     `fileState:${site}`,
@@ -57,6 +59,7 @@ export const DOOR_CHECKPOINTS: ReadonlySet<string> = new Set([
     `rename:${site}`,
   ]),
   ...LOCK_SITES.map((site) => `lock:${site}`),
+  "commit:journal",
 ]);
 
 /** Reached once a caller has queued for a lane or the claim, so a test can see it waits its turn. Never holds the caller
