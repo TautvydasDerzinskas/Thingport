@@ -322,9 +322,9 @@ export default function ElsewhereModelPage({ onUnauthorized }: { onUnauthorized?
           ) : (
             <Box
               id={descriptionPanelId}
-              role="tabpanel"
+              role={tabbed ? "tabpanel" : undefined}
               aria-labelledby={tabbed ? descriptionTabId : undefined}
-              tabIndex={0}
+              tabIndex={tabbed ? 0 : undefined}
             >
               {!tabbed && (
                 <Typography
