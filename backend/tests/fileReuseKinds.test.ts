@@ -99,6 +99,26 @@ describe("supporting files", () => {
     expect(second.storagePath).not.toBe(first.storagePath);
   });
 
+  it("marks a supporting file shared in a new model's create, as one added on its own is", async () => {
+    await setFileReuse("reflink");
+    const clones = watchClones();
+    const bytes = uniqueBytes();
+    const owner = await makePrint(dir, firstUserId, "Kinds");
+    const first = await upload(dir, firstUserId, owner.print.id, "guide.pdf", bytes);
+    const made = await createPrint(
+      secondUserId,
+      { title: `With ${nonce()}` },
+      "With",
+      [{ filename: "model.stl", tempFilePath: tempFile(dir, uniqueBytes()) }],
+      { files: [{ tempFilePath: tempFile(dir, bytes), filename: "guide.pdf" }] },
+    );
+    const row = await prisma.printFile.findFirstOrThrow({ where: { printId: made.print.id } });
+    const at = managedPrintFilePath(row);
+    expect(into(clones, at)).toEqual([{ from: managedPrintFilePath(first), to: at }]);
+    const { ino, ctimeNs } = fs.statSync(at, { bigint: true });
+    expect([row.reuseIno, row.reuseCtimeNs]).toEqual([ino, ctimeNs]);
+  });
+
   it("clones from a stored plate file: the kinds look each other up", async () => {
     await setFileReuse("reflink");
     const clones = watchClones();

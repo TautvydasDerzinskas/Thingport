@@ -16,8 +16,8 @@ import {
   descriptionImagePath,
   saveDescriptionImage,
 } from "./descriptionImageService";
-import { createPrint, discardPrint, resolvePlateFilePath } from "./printCreation";
-import { managedPrintFilePath, saveFileFromTemp } from "./printFileService";
+import { createPrint, resolvePlateFilePath } from "./printCreation";
+import { managedPrintFilePath } from "./printFileService";
 import { plateThumbExists, plateThumbPath, plateThumbReplaceable, saveThumbFromFile } from "./printService";
 import { addPreviewImage, preferImageOverRenders, previewImagePath } from "./previewImageService";
 import { libraryCopyOf, readablePrintWhere } from "./socialService";
@@ -179,8 +179,20 @@ async function copyStaged(userId: string, source: Source, staged: Staged): Promi
         sourceInstanceId: plate.sourceInstanceId,
         profile: plate.profile,
       })),
-      // It has its description already.
-      { describe: false },
+      {
+        // It has its description already.
+        describe: false,
+        // Supporting files and the prepared print, in the same create: what the model is, so a copy without them would
+        // be a different one. Each keeps its role: one named like a prepared print may be a supporting file (a merge
+        // demotes all but one). Its LICENSE.txt is written from the licence the copy carries, not copied.
+        files: staged.files.map(({ file, temp }) => ({
+          tempFilePath: temp,
+          filename: file.filename,
+          mime: file.mime,
+          role: file.role === "PREPARED" ? ("PREPARED" as const) : ("SUPPORTING" as const),
+          folder: file.folder,
+        })),
+      },
     );
   } catch (err) {
     // The same model, copied by another request (or imported) since the check above: that one is the user's copy.
@@ -190,15 +202,6 @@ async function copyStaged(userId: string, source: Source, staged: Staged): Promi
     return { print: arrived, copied: false };
   }
   const { print } = created;
-
-  // Supporting files and the prepared print: what the model is, so a copy without them would be a different one.
-  try {
-    // Its LICENSE.txt is written from the licence the copy carries, not copied.
-    await copyFiles(userId, print.id, staged.files);
-  } catch (err) {
-    await discardPrint(print.id);
-    throw err;
-  }
 
   // The pictures only make it look like the original; one that fails leaves a model that's still whole.
   const didNot = (step: string) => (error: unknown) => log.warn(`couldn't ${step}`, { print: print.id, error });
@@ -215,16 +218,6 @@ async function copyStaged(userId: string, source: Source, staged: Staged): Promi
     details: { name: print.title || print.name, from: source.id, owner: source.userId },
   });
   return { print: (await prisma.print.findUnique({ where: { id: print.id } })) ?? print, copied: true };
-}
-
-/** From the files set aside, as saveFileFromTemp takes the file it's given. Each keeps the role it has: one named like
- *  a prepared print may be a supporting file (a merge demotes all but one), and only the prepared one may replace the
- *  copy's. */
-async function copyFiles(userId: string, printId: string, files: Staged["files"]) {
-  for (const { file, temp } of files) {
-    const role = file.role === "PREPARED" ? "PREPARED" : "SUPPORTING";
-    await saveFileFromTemp(userId, printId, temp, file.filename, file.mime, { role, folder: file.folder });
-  }
 }
 
 type PictureSource = Pick<Print, "assetsPath"> & {
