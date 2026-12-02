@@ -93,4 +93,58 @@ describe("the shared bookmarks", () => {
     expect(mounted.value).toEqual([tag, tool]);
     expect(calls.list).toHaveBeenCalledTimes(1);
   });
+
+  it("sends switches for different tools one at a time, so an older answer can't drop a newer bookmark", async () => {
+    calls.list.mockResolvedValue([tag]);
+    const store = await import("./useBookmarks");
+    store.useBookmarks();
+    await settled();
+    const other: BookmarkEntry = { id: "b3", type: "tool", tool_id: "t2", name: "Slicer", icon_url: null };
+    const answers: ((entries: BookmarkEntry[]) => void)[] = [];
+    calls.bookmark.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const first = store.switchToolBookmark("t1", true);
+    const second = store.switchToolBookmark("t2", true);
+    await settled();
+    expect(calls.bookmark).toHaveBeenCalledTimes(1);
+    answers[0]([tag, tool]);
+    await first;
+    await settled();
+    expect(calls.bookmark).toHaveBeenLastCalledWith("t2");
+    answers[1]([tag, tool, other]);
+    await second;
+    expect(mounted.value).toEqual([tag, tool, other]);
+  });
+
+  it("doesn't send a switch still waiting when its account signs out", async () => {
+    calls.list.mockResolvedValue([tag]);
+    const store = await import("./useBookmarks");
+    store.useBookmarks();
+    await settled();
+    let answer!: (entries: BookmarkEntry[]) => void;
+    calls.bookmark.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const first = store.switchToolBookmark("t1", true);
+    await settled();
+    const waiting = store.switchToolBookmark("t2", true);
+    store.resetBookmarks();
+    answer([tag, tool]);
+    await first;
+    await waiting;
+    expect(calls.bookmark).toHaveBeenCalledTimes(1);
+    expect(mounted.value).toEqual([]);
+  });
+
+  it("keeps an order dragged while a switch was on its way", async () => {
+    calls.list.mockResolvedValue([tag, tool]);
+    const store = await import("./useBookmarks");
+    store.useBookmarks();
+    await settled();
+    const other: BookmarkEntry = { id: "b3", type: "tool", tool_id: "t2", name: "Slicer", icon_url: null };
+    let answer!: (entries: BookmarkEntry[]) => void;
+    calls.bookmark.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const switched = store.switchToolBookmark("t2", true);
+    store.showBookmarks([tool, tag]);
+    answer([tag, tool, other]);
+    await switched;
+    expect(mounted.value).toEqual([tool, tag, other]);
+  });
 });

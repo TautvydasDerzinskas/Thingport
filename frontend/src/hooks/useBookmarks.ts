@@ -50,6 +50,8 @@ export function showBookmarks(entries: BookmarkEntry[]) {
 // the tool's window alike, and a second switch for the same tool isn't sent while the first is on its way.
 let switching: Readonly<Record<string, boolean>> = {};
 const switchingListeners = new Set<(value: Readonly<Record<string, boolean>>) => void>();
+// Switches are sent one at a time, so each answer has every earlier switch in it and they come back in saved order.
+let switchQueue: Promise<void> = Promise.resolve();
 
 function setSwitching(next: Readonly<Record<string, boolean>>) {
   switching = next;
@@ -62,26 +64,44 @@ export function resetBookmarks() {
   generation++;
   cached = undefined;
   inFlight = null;
+  switchQueue = Promise.resolve();
   setSwitching({});
   // Whoever signs in next loads their own: the sidebar does as it mounts.
   listeners.forEach((listener) => listener([]));
 }
 
-/** Bookmarks a tool or takes its bookmark away, and shows the bookmarks the server answers with: the change shows as
- *  saved, with no second request that could fail. Does nothing while that tool's switch is already on its way. */
-export async function switchToolBookmark(toolId: string, on: boolean): Promise<void> {
-  if (toolId in switching) return;
+/** The bookmarks shown, with one tool's as the server's answer has it. The rest of that answer can be older than
+ *  what's shown, when they were dragged into a new order meanwhile, so only that tool's row is taken. */
+function withToolFrom(answer: BookmarkEntry[], toolId: string): BookmarkEntry[] {
+  if (!cached) return answer;
+  const isTool = (entry: BookmarkEntry) => entry.type === "tool" && entry.tool_id === toolId;
+  const saved = answer.find(isTool);
+  if (!saved) return cached.filter((entry) => !isTool(entry));
+  // A new bookmark goes after the others, as the server orders it.
+  return cached.some(isTool) ? cached.map((entry) => (isTool(entry) ? saved : entry)) : [...cached, saved];
+}
+
+/** Bookmarks a tool or takes its bookmark away, and shows the change as the server saved it, with no second request
+ *  that could fail. Does nothing while that tool's switch is already on its way. */
+export function switchToolBookmark(toolId: string, on: boolean): Promise<void> {
+  if (toolId in switching) return Promise.resolve();
   const forAccount = account;
   setSwitching({ ...switching, [toolId]: on });
-  try {
-    const entries = await (on ? toolsApi.bookmark(toolId) : toolsApi.unbookmark(toolId));
-    if (forAccount === account) showBookmarks(entries);
-  } finally {
-    if (forAccount === account) {
-      const { [toolId]: _done, ...rest } = switching;
-      setSwitching(rest);
+  const run = switchQueue.then(async () => {
+    // Signed out while it waited: it isn't sent as whoever signed in since.
+    if (forAccount !== account) return;
+    try {
+      const entries = await (on ? toolsApi.bookmark(toolId) : toolsApi.unbookmark(toolId));
+      if (forAccount === account) showBookmarks(withToolFrom(entries, toolId));
+    } finally {
+      if (forAccount === account) {
+        const { [toolId]: _done, ...rest } = switching;
+        setSwitching(rest);
+      }
     }
-  }
+  });
+  switchQueue = run.catch(() => undefined);
+  return run;
 }
 
 /** The user's bookmarks in their order, empty until they've loaded. Given `refresh`, they're loaded afresh on mount
