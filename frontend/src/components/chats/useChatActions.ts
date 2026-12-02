@@ -61,10 +61,12 @@ export function useChatActions(openChatId?: string, onUnauthorized?: () => void)
       if (!ok) return;
       try {
         await chatsApi.leave(chat.id);
-        if (chat.is_public) void refreshList();
+        // A public room hosted here stays open to them; a partner's shows only to who's in it, listed or not.
+        const stays = chat.is_public && !chat.hosted_by;
+        if (stays) void refreshList();
         else dropChat(chat.id);
         refreshUnread();
-        if (openChatId === chat.id && !chat.is_public) navigate("/chats");
+        if (openChatId === chat.id && !stays) navigate("/chats");
       } catch (err) {
         fail(err, t("chats.actionFailed"));
       }

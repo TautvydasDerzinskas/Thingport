@@ -694,7 +694,7 @@ describe("connected instances, on", () => {
     }
   });
 
-  it("dates what's queued after a database switch after what's still queued in the one switched to", async () => {
+  it("reads the queue clock again once the database client is switched, dating what's queued after what's there", async () => {
     const peer = await prisma.peer.create({ data: { origin: "http://203.0.113.27", status: "ACTIVE" } });
     const row = {
       origin: peer.origin,
@@ -705,7 +705,8 @@ describe("connected instances, on", () => {
     try {
       // Its clock read from the database in use.
       await enqueueActivity({ ...row, activity: { type: "Create" } });
-      // In the one switched to (the same one here), something still waiting, dated ahead of the clock.
+      // In the one switched to (the same one here: what's tested is the clock read again), something still waiting,
+      // dated ahead of the clock. The new client stays the one in use, as after a real switch.
       await prisma.federationDelivery.create({
         data: { ...row, actor: "instance", activity: { type: "Update" }, createdAt: new Date(Date.now() + 60_000) },
       });

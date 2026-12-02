@@ -165,12 +165,13 @@ copied to your library.
 - **Chats reach partners' people**, with chats on at both instances. They're in **New message** with their instance, and
   a partner's profile has **Message**. An admin can put partners' people in a private room: the room stays on this
   instance, and their instance keeps a copy that gets its messages and sends theirs back. Public rooms are listed to
-  every partner: their people find them under **Rooms on partners** in Chats and join on their own, seeing the room's
-  latest 50 messages. A room a partner hosts shows with **Hosted on** and its admin manages it. Only models you share on
-  Explore can be sent elsewhere. Messages are kept on both instances, and stay when a partner disconnects. While it's
-  paused, you can't write to its people directly or in the rooms it hosts. While connected instances are off here, you
-  can't write to partners' people, but you can still delete your messages, join or leave rooms hosted here and leave a
-  partner's, and an admin can change or delete them: partners hear of it once it's on again.
+  every partner (one connecting sees the oldest 200, and any other once it changes): their people find them under
+  **Rooms on partners** in Chats and join on their own, seeing the room's latest 50 messages. A room a partner hosts
+  shows with **Hosted on** and its admin manages it. Only models you share on Explore can be sent elsewhere. Messages
+  are kept on both instances, and stay when a partner disconnects. While it's paused, you can't write to its people
+  directly or in the rooms it hosts. While connected instances are off here, you can't write to partners' people, but
+  you can still delete your messages, join or leave rooms hosted here and leave a partner's, and an admin can change or
+  delete them: partners hear of it once it's on again.
 - **Paused** partners are hidden from Explore until **Resume**; what's said meanwhile in rooms hosted here waits for
   them and arrives once they're resumed. **Disconnect** and **Block** remove everything of theirs, the copies of rooms they
   host with what was said in them included; direct messages with their people and rooms hosted here stay.

@@ -56,14 +56,28 @@ export default function PartnerRoomsDialog({
   const [instance, setInstance] = React.useState(ALL);
   const [joining, setJoining] = React.useState<string | null>(null);
 
+  // Only the latest read counts: one started before another, or before the dialog closed, is dropped.
+  const reads = React.useRef(0);
   const load = React.useCallback(() => {
+    const read = ++reads.current;
     setFailed(false);
-    chatsApi.partnerRooms().then(setRooms, (err) => {
-      if (err instanceof UnauthorizedError) onUnauthorized?.();
-      else setFailed(true);
-    });
+    chatsApi.partnerRooms().then(
+      (found) => {
+        if (read === reads.current) setRooms(found);
+      },
+      (err) => {
+        if (read !== reads.current) return;
+        if (err instanceof UnauthorizedError) onUnauthorized?.();
+        else setFailed(true);
+      },
+    );
   }, [onUnauthorized]);
-  React.useEffect(load, [load]);
+  React.useEffect(() => {
+    load();
+    return () => {
+      reads.current += 1;
+    };
+  }, [load]);
   // Closed while a join was under way: the room is still added to the list, but not opened over where the user went since.
   const stillOpen = React.useRef(true);
   React.useEffect(() => {

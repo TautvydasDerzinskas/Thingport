@@ -16,7 +16,8 @@ const SYNC_CHECK_MS = 60 * 1000;
 
 // When the last was queued: each after it, though in the same millisecond, so those with one orderKey go as queued. After
 // a restart, also after what's still queued from before: a burst may have dated that past the clock. Kept per database
-// client, so after a switch it's read again from the database switched to.
+// client, so after a switch it's read again from the database switched to. This process is the queue's only writer: the
+// backend runs as one.
 type QueueClock = { client: number; last: number; before: Promise<number> | null };
 let clock: QueueClock | null = null;
 

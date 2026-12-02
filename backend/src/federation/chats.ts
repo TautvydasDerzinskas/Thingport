@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { z } from "zod";
 import { prisma } from "../db";
 import { getPublicUrl, getSocialSettings } from "../services/settingsService";
+import { sharedModelsWhere } from "../services/socialService";
 import { HttpError } from "../utils/fileUtils";
 import { paragraphOf } from "../utils/htmlEntities";
 import { originOf } from "./addresses";
@@ -409,10 +410,34 @@ export async function historyTo(chatId: string, peer: Peer, tx?: Db): Promise<vo
     take: HISTORY_MESSAGES,
   });
   const room = roomUrl(runtime, chatId);
+  const shared = await sharedNow(messages, db);
   for (const message of messages.toReversed()) {
-    const note = await noteOf(runtime, message, room, [room], db);
+    // Only models partners' people may open, as in a message sent with them in it: said before they came, it may carry
+    // others, left out, its words going all the same.
+    const attachments = message.attachments.filter((item) => !item.printId || shared.has(item.printId));
+    if (!message.body.trim() && !attachments.length) continue;
+    const note = await noteOf(runtime, { ...message, attachments }, room, [room], db);
     await send(runtime, peer, room, { type: "Add", to: [room], object: note, target: room }, tx);
   }
+}
+
+/** The models these messages carry that their senders share on Explore now (postMessage's rule elsewhere). */
+async function sharedNow(messages: StoredMessage[], db: Db): Promise<Set<string>> {
+  const bySender = new Map<string, string[]>();
+  for (const message of messages) {
+    const ids = message.attachments.flatMap((item) => item.printId ?? []);
+    if (message.senderId && ids.length)
+      bySender.set(message.senderId, [...(bySender.get(message.senderId) ?? []), ...ids]);
+  }
+  const shared = new Set<string>();
+  for (const [senderId, ids] of bySender) {
+    const kept = await db.print.findMany({
+      where: { id: { in: ids }, AND: [await sharedModelsWhere(senderId)] },
+      select: { id: true },
+    });
+    for (const print of kept) shared.add(print.id);
+  }
+  return shared;
 }
 
 /** A partner's person can't join a room hosted here (it's not public now, or full): their instance takes them out of

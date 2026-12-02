@@ -821,6 +821,10 @@ export async function joinRoom(viewer: Viewer, chatId: string): Promise<ChatOut>
   await withPartners(
     chat._count.remoteMembers > 0 || (await listedTo()).length > 0,
     async (tx, wire) => {
+      // Under the room's lock, as leaving and an admin's change take it: someone joining or leaving at the same moment
+      // is in the member count told after this, or this in theirs.
+      const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR UPDATE`;
+      if (!held.length) throw new HttpError(404, "Chat not found");
       const { count } = await tx.chatMember.createMany({ data: [{ chatId, userId: viewer.id }], skipDuplicates: true });
       // In it already: nothing for partners to hear.
       if (wire && count) {
@@ -840,12 +844,11 @@ export async function leaveRoom(viewer: Viewer, chatId: string): Promise<void> {
   await withPartners(
     Boolean(chat.hostPeer) || chat._count.remoteMembers > 0 || (chat.isPublic && (await listedTo()).length > 0),
     async (tx, wire) => {
-      if (chat.hostPeer) {
-        // A copy under its row's lock first, as joining and a refusal take it: someone joining meanwhile is seen, and
-        // keeps it, and a refusal never waits on this the other way round. Gone meanwhile: nothing's left to leave.
-        const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR UPDATE`;
-        if (!held.length) return;
-      }
+      // Under its row's lock first, as joining and a refusal take it: someone joining a copy meanwhile is seen, and
+      // keeps it, a refusal never waits on this the other way round, and partners are told who's left in it after
+      // each. Gone meanwhile: nothing's left to leave.
+      const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR UPDATE`;
+      if (!held.length) return;
       // Out of it already (a refusal, or its host's update no longer naming them, came meanwhile): nothing to leave.
       if (!(await tx.chatMember.deleteMany({ where: { chatId, userId: viewer.id } })).count) return;
       if (chat.hostPeer) {
@@ -914,9 +917,11 @@ async function joinHosted(viewer: Viewer, listing: Prisma.RemoteRoomGetPayload<{
       const [listed] = await tx.$queryRaw<{ peerId: string }[]>`
         SELECT "peerId" FROM "RemoteRoom" WHERE id = ${listing.id} AND listed = true FOR SHARE`;
       if (listed?.peerId !== listing.peerId) throw new HttpError(404, "Room not found");
-      // Its copy held while they're put in it: an update taking it away waits, then finds them (roomFrom).
-      await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE "remoteApId" = ${listing.apId} FOR SHARE`;
-      const found = await tx.chat.findUnique({ where: { remoteApId: listing.apId } });
+      // Its copy held while they're put in it: an update taking it away waits, then finds them (roomFrom). Only the
+      // one held: one made after this looked is made again below, and that goes again against it (P2002).
+      const [held] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Chat" WHERE "remoteApId" = ${listing.apId} FOR SHARE`;
+      const found = held ? await tx.chat.findUnique({ where: { id: held.id } }) : null;
       if (found && found.hostPeerId !== listing.peerId) throw new HttpError(404, "Room not found");
       const copy =
         found ??

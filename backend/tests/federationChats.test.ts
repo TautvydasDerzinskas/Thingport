@@ -1229,6 +1229,91 @@ describe("public rooms on partners", () => {
     }
   });
 
+  it("tells partners everyone in a public room though someone comes into it during a join or a leave", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Busy door", is_public: true });
+    const roomId = created.body.id;
+    const room = `${ORIGIN}/api/ap/rooms/${roomId}`;
+    const adminActor = `${ORIGIN}/api/ap/actors/${admin.id}`;
+    const roster = async () =>
+      ((await updatesOf(PARTNER, room)).at(-1)!.object.attachment as { id: string }[])
+        .map((member) => member.id)
+        .toSorted();
+    // The admin coming in at the same moment, put in and not saved yet when `act` starts.
+    const alongside = async (act: () => PromiseLike<{ status: number }>) => {
+      await prisma.chatMember.deleteMany({ where: { chatId: roomId, userId: admin.id } });
+      const coming = holdOpen((tx) => tx.chatMember.create({ data: { chatId: roomId, userId: admin.id } }));
+      let acting: Promise<unknown> = Promise.resolve(0);
+      try {
+        await coming.held;
+        acting = Promise.resolve(act()).then(
+          (res) => res.status,
+          (err: unknown) => err,
+        );
+        await coming.waitedOn();
+        expect(await coming.done()).toBeNull();
+        expect(await acting).toBe(200);
+      } finally {
+        await coming.done();
+        await acting;
+      }
+    };
+    try {
+      await alongside(() => request(app).post(`/api/chats/${roomId}/join`).set(auth(local)));
+      expect(await roster()).toEqual([adminActor, localActor()].toSorted());
+      await alongside(() => request(app).post(`/api/chats/${roomId}/leave`).set(auth(local)));
+      expect(await roster()).toEqual([adminActor]);
+    } finally {
+      await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
+    }
+  });
+
+  it("sends a room's history with only the models shared on Explore now", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Show and tell", is_public: true });
+    const roomId = created.body.id;
+    const room = `${ORIGIN}/api/ap/rooms/${roomId}`;
+    const make = (name: string) =>
+      prisma.print.create({ data: { userId: admin.id, name, nameNormalized: name.toLowerCase() } });
+    const out = await make("Out there");
+    const kept = await make("Kept here");
+    const shown = `Shown ${Date.now()}`;
+    const collection = await prisma.collection.create({
+      data: {
+        userId: admin.id,
+        name: shown,
+        nameNormalized: shown.toLowerCase(),
+        visibility: "PUBLIC",
+        items: { create: [{ printId: out.id }] },
+      },
+    });
+    try {
+      // Said before anyone from a partner was in it: with a model shared on Explore and one only kept here, and with
+      // nothing but that one.
+      const say = (fields: { body?: string; print_ids: string[] }) =>
+        request(app).post(`/api/chats/${roomId}/messages`).set(auth(admin)).send(fields);
+      expect((await say({ body: "Look", print_ids: [out.id, kept.id] })).status).toBe(200);
+      expect((await say({ print_ids: [kept.id] })).status).toBe(200);
+      const tomas = person(OTHER, "Tomas");
+      await joinAskedThere({ ...(await joiningFrom(actorOf(OTHER), tomas, room))!, person: tomas, room });
+      const history = (await deliveries(OTHER)).filter((item) => item.type === "Add" && item.target === room);
+      expect(
+        history.map((item) => [
+          item.object.content,
+          (item.object.attachment as { name: string }[]).map((link) => link.name),
+        ]),
+      ).toEqual([["<p>Look</p>", ["Out there"]]]);
+    } finally {
+      await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
+      await prisma.collection.delete({ where: { id: collection.id } });
+      await prisma.print.deleteMany({ where: { id: { in: [out.id, kept.id] } } });
+    }
+  });
+
   it("shows a model of this instance's that a room's history brings back only to who may read it here", async () => {
     const linas = { id: localActor(), name: "Linas", preferredUsername: null, icon: null };
     const boss = { id: `${ORIGIN}/api/ap/actors/${admin.id}`, name: "Admin", preferredUsername: null, icon: null };

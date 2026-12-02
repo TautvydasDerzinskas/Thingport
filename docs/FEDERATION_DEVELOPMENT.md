@@ -190,7 +190,8 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   its other partners as `Announce`, which they accept from the room's host whoever wrote. Leaving a room hosted
   elsewhere sends `Remove` of the person from the Group. A partner is sent a room's latest 50 messages each time someone
   of its comes into it, also with others of its in it already (its last may have left meanwhile, its copy gone with
-  them), oldest first, as `Add` of each Note to the Group, after the update that put them in: kept once each, at the
+  them), oldest first, as `Add` of each Note to the Group, after the update that put them in, each with only the models
+  its sender shares on Explore then (one said before partners were in the room may carry others): kept once each, at the
   time they were said and never notified, with when they got here (`ChatMessage.receivedAt`, stamped once saved, or by a
   retried delivery when that failed) so a poll of a chat already open picks them up. One whose writer's account is gone
   is sent without `attributedTo`, which is taken only as history from the room's host. What was said before someone here
