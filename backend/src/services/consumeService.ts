@@ -126,15 +126,13 @@ async function fileSource(file: FoundFile): Promise<string> {
   return `${sourceOf(file)}:${await sha256OfRegularFile(file.abs).catch(() => "unread")}`;
 }
 
-/** Whether a loose file found saved is still the one saved, looked at again just before it's removed. */
-async function stillSource(item: Item): Promise<boolean> {
+/** A loose file's source as it is now, looked at again just before a saved one is removed; null when it's gone. */
+async function currentSource(item: Item): Promise<string | null> {
   try {
     const stat = await fs.stat(item.path);
-    return (
-      (await fileSource({ abs: item.path, rel: item.rel, size: stat.size, mtimeMs: stat.mtimeMs })) === item.source
-    );
+    return await fileSource({ abs: item.path, rel: item.rel, size: stat.size, mtimeMs: stat.mtimeMs });
   } catch {
-    return false;
+    return null;
   }
 }
 const digest = (bytes: Buffer) => crypto.createHash("sha256").update(bytes).digest("hex");
@@ -463,8 +461,20 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   for (const item of importable) {
     // A zip's entry and a packed .glb are this run's own copies.
     const ownCopy = item.source.includes("!") || packedFrom.has(item);
-    if (saved.has(item.source) && (ownCopy || (await stillSource(item)))) await fs.rm(item.path, { force: true });
-    else kept.push(item);
+    if (!saved.has(item.source)) {
+      kept.push(item);
+      continue;
+    }
+    const now = ownCopy ? item.source : await currentSource(item);
+    if (now === item.source) {
+      await fs.rm(item.path, { force: true });
+      continue;
+    }
+    // Changed since it was read: imported as what it is now, under a key of its own. The same item, which the run's
+    // other sets know it by.
+    if (!now) continue;
+    item.source = now;
+    kept.push(item);
   }
   importable = kept;
 
