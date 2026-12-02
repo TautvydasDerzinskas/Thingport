@@ -120,6 +120,51 @@ export function paintStates(hex: string): number[] | null {
   return [...states];
 }
 
+/** How much of a triangle each extruder state a TriangleSelector paint string's pieces paint: the states paintStates
+ *  reads, each piece of a split taking an equal share of what it was cut from (exact for a split in two or in four,
+ *  near for one in three), and what's left unread of one cut off part way unpainted, 0. Null where paintStates is. */
+export function paintShares(hex: string): Map<number, number> | null {
+  const shares = new Map<number, number>();
+  if (!hex) return shares;
+  const bits = hexToBitstream(hex);
+  let pos = 0;
+  const read2 = () => (bits[pos++] ? 1 : 0) | (bits[pos++] ? 2 : 0);
+  const read4 = () => {
+    let n = 0;
+    for (let i = 0; i < 4; i++) if (bits[pos++]) n |= 1 << i;
+    return n;
+  };
+  const add = (state: number, share: number) => shares.set(state, (shares.get(state) ?? 0) + share);
+  const unread = (pending: number[]) => pending.reduce((sum, share) => sum + share, 0);
+  // Read depth first, as written: a split piece's pieces, all as large, are read before the pieces beside it.
+  const pending = [1];
+  while (pending.length && pos < bits.length) {
+    const share = pending.pop()!;
+    const splitSides = read2();
+    if (splitSides !== 0) {
+      read2();
+      for (let k = 0; k <= splitSides; k++) pending.push(share / (splitSides + 1));
+      continue;
+    }
+    let state = read2();
+    if (state === 3) {
+      let nibble;
+      do {
+        if (pos + 4 > bits.length) {
+          if (!shares.size) return null;
+          add(0, share + unread(pending));
+          return shares;
+        }
+        nibble = read4();
+        state += nibble;
+      } while (nibble === 15);
+    }
+    add(state, share);
+  }
+  if (pending.length) add(0, unread(pending));
+  return shares;
+}
+
 export function stateToMaterialIndex(state: number, defaultExtruder: number, colorCount: number): number {
   let idx = !state || state <= 0 ? Math.max(0, (defaultExtruder || 1) - 1) : state - 1;
   if (colorCount > 0) idx = Math.min(idx, colorCount - 1);

@@ -75,7 +75,11 @@ export function eufyApp(): { app: string; version: string | null } {
 
 /** The print presets' filament words for a filament, best first: none for a material the printer has no preset of. */
 function families(type: string, name: string): string[] {
-  const material = type.trim().toUpperCase();
+  // AnkerMake's own filaments name their brand first ("AnkerMake PLA+ Silk").
+  const material = type
+    .trim()
+    .toUpperCase()
+    .replace(/^ANKERMAKE\s+/, "");
   const words = `${type} ${name}`.toLowerCase();
   // Its name says PLA-CF only for a PLA, or a type naming no material: "PETG for PLA-CF parts" is a PETG.
   const otherMaterial = /^(PA|PET|PCTG|ABS|ASA|TPU|TPE)/.test(material);

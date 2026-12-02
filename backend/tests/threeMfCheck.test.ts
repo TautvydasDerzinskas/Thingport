@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import JSZip from "jszip";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { paintStates } from "../src/adapter/paint";
+import { paintShares, paintStates } from "../src/adapter/paint";
 import { readBambuPackage } from "../src/adapter/readers/bambuProject";
 import { makerworldThreeMfRules as RULES } from "../src/providers/makerworld/threeMfRules";
 import { crealitycloudThreeMfRules } from "../src/providers/crealitycloud/threeMfRules";
@@ -2550,6 +2550,58 @@ describe("3MF check for publishing", () => {
       const { issues, copy } = await copyFor(painted, { printer: M5C });
       expect(issues).toEqual([{ check: "project", problem: "other-slicer", plate: null, fix: "convert" }]);
       expect((await filesOf(copy!)).config.filament_settings_id).toBe('"AnkerMake PLA+ Basic (Green)"');
+      // Each triangle cut in four, three pieces painted green and one red: the green by three to one.
+      expect(paintShares("48181")).toEqual(
+        new Map([
+          [2, 0.75],
+          [1, 0.25],
+        ]),
+      );
+      const split = await bambuProject({
+        objects: [{ ...coin(1), paint: "48181" }],
+        items: [{ object: 0, at: [128, 128] }],
+      });
+      expect((await filesOf((await copyFor(split, { printer: M5C })).copy!)).config.filament_settings_id).toBe(
+        '"AnkerMake PLA+ Basic (Green)"',
+      );
+    });
+
+    it("shares a split triangle among the filaments its pieces are in, by how much each paints", () => {
+      expect(paintShares("8442")).toEqual(
+        new Map([
+          [1, 2 / 3],
+          [2, 1 / 3],
+        ]),
+      );
+      expect(paintShares("C")).toBeNull();
+      // The same filaments paintStates finds, for every short code, cut-off ones too.
+      for (const len of [1, 2, 3])
+        for (let n = 0; n < 16 ** len; n++) {
+          const hex = n.toString(16).toUpperCase().padStart(len, "0");
+          const shares = paintShares(hex);
+          const states = paintStates(hex);
+          expect(shares && [...shares.keys()].toSorted()).toEqual(states && states.toSorted());
+          expect([...(shares ?? new Map([[0, 1]])).values()].reduce((a, b) => a + b, 0)).toBeCloseTo(1, 9);
+        }
+    });
+
+    it("picks the filament preset by the colour a PrusaSlicer project gives its filament", async () => {
+      const bytes = await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] });
+      const zip = await JSZip.loadAsync((await copyFor(bytes, { printer: M5C })).copy!);
+      const config = await zip.file("Metadata/Slic3r_PE.config")!.async("string");
+      // Clear PETG: an eight-digit colour, under the printer's own extruder colour.
+      expect(config).toMatch(/\n; extruder_colour = #[0-9A-F]{6}\n/);
+      zip.file(
+        "Metadata/Slic3r_PE.config",
+        config
+          .replace(/\n; filament_colour = [^\n]*/, "\n; filament_colour = #FFFFFFCF")
+          .replace(/\n; filament_type = [^\n]*/, "\n; filament_type = PETG")
+          .replace(/\n; filament_settings_id = [^\n]*/, '\n; filament_settings_id = "PETG (Transparent)"'),
+      );
+      const m5 = await copyFor(await zip.generateAsync({ type: "uint8array" }), {
+        printer: { id: "ankermake-m5", nozzle: "0.4" },
+      });
+      expect((await filesOf(m5.copy!)).config.filament_settings_id).toBe('"PETG (Transparent)"');
     });
 
     it("reads the project's model settings without their comments, as the check does", async () => {
@@ -2645,6 +2697,15 @@ describe("3MF check for publishing", () => {
       // Its own project for a nozzle the site doesn't take: another has to be picked.
       const own = (await copyFor(bytes, { printer: M5C })).copy!;
       expect((await runThreeMfCheck(own, { ...EUFY, nozzles: ["0.6"] })).result).toEqual(refused);
+      // Its own project for a printer the site doesn't take: another printer's, made the one picked.
+      const m5Only = { ...EUFY, printers: ["ankermake-m5"] };
+      expect((await runThreeMfCheck(own, m5Only)).result).toEqual({
+        printer: null,
+        needsPrinter: true,
+        issues: [{ check: "project", problem: "other-printer", plate: null, fix: "retarget" }],
+      });
+      const m5 = await runThreeMfCheck(own, m5Only, { printer: { id: "ankermake-m5", nozzle: "0.4" } });
+      expect(m5.result.issues).toEqual([{ check: "project", problem: "other-printer", plate: null, fix: "retarget" }]);
     });
 
     it("takes no profile for a nozzle the site doesn't, whatever the slicer makes of the one picked", async () => {
@@ -2668,6 +2729,15 @@ describe("3MF check for publishing", () => {
       expect(kept).toContain('<item objectid="1" transform="1 0 0 0 1 0 0 0 1 9.8 20 0" printable="1"/>');
       expect(kept).toMatch(/<item objectid="1" transform="1 0 0 0 1 0 0 0 1 -307.2 0 0"><metadatagroup\/><\/item>/);
       expect(plateBuild(xml, null, [0, 0]).match(/<item /g)).toHaveLength(3);
+      // Quoted with single quotes, counted and moved as the layout reads them, its transform written once.
+      const single =
+        "<model><build><item objectid='1' transform='1 0 0 0 1 0 0 0 1 10 20 0'/>" +
+        "<item objectid='1' transform='1 0 0 0 1 0 0 0 1 317 20 0'/><item objectid=\"1\"/></build></model>";
+      const second = plateBuild(single, new Set([1, 2]), [307.2, 0]);
+      expect(second.match(/<item /g)).toHaveLength(2);
+      expect(second).toContain("<item objectid='1' transform=\"1 0 0 0 1 0 0 0 1 9.8 20 0\"/>");
+      expect(second).toContain('<item objectid="1" transform="1 0 0 0 1 0 0 0 1 -307.2 0 0"/>');
+      expect(second.match(/transform=/g)).toHaveLength(2);
     });
   });
 

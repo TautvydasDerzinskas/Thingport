@@ -120,19 +120,45 @@ function listItem(text) {
   return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r")}"`;
 }
 
+/** A text list's items as PrusaSlicer reads them (unescape_strings_cstyle): between its semicolons, blanks before
+ *  each left out, an item in quotes taken whole with its escapes read; null for one it can't read. A bare item's
+ *  written line breaks (`\n`) are line breaks, as the bundle writes them. */
+export function listItems(text) {
+  const items = [];
+  let i = 0;
+  for (;;) {
+    while (text[i] === " " || text[i] === "\t") i++;
+    let item = "";
+    if (text[i] === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) {
+        if (text[i] !== "\\") item += text[i];
+        else if (++i < text.length) item += { n: "\n", r: "\r", t: "\t" }[text[i]] ?? text[i];
+      }
+      if (i >= text.length) return null;
+      i++;
+    } else {
+      for (; i < text.length && text[i] !== ";"; i++) item += text[i];
+      item = item.replace(/\\n/g, "\n");
+    }
+    items.push(item);
+    while (text[i] === " " || text[i] === "\t") i++;
+    if (i >= text.length) return items;
+    if (text[i] !== ";") return null;
+    if (++i >= text.length) return [...items, ""];
+  }
+}
+
 /** A value as a project saves it: a text list quoted item by item, a quoted single text bare, a number without the
  *  trailing zeros PrusaSlicer's own writer drops ("0.0" is "0"). */
 export function savedValue(key, raw) {
   const value = raw.trim();
   if (TEXT_LISTS.has(key)) {
-    // A list the preset already quotes is written back as it is, a bare one's items are between its semicolons, as
-    // PrusaSlicer reads them, and nothing is none.
+    // A list the preset already quotes is written back as it is, another one item by item as PrusaSlicer reads it,
+    // and nothing is none.
     if (!value) return "";
     if (value.startsWith('"')) return value;
-    return value
-      .split(";")
-      .map((item) => listItem(item.replace(/^[ \t]+/, "").replace(/\\n/g, "\n")))
-      .join(";");
+    const items = listItems(value);
+    return items ? items.map(listItem).join(";") : listItem(value.replace(/\\n/g, "\n"));
   }
   if (TEXT.has(key) || key.endsWith("_gcode") || key.endsWith("notes")) return unquote(value);
   const items = value.split(",");
@@ -406,6 +432,12 @@ export function catalogueProblems(built) {
       else if (!(printer.preset in built.configs.printer.presets)) problems.push(`no settings for ${printer.preset}`);
       else if (printer.defaultPrint !== null && !printer.prints.some((print) => print.name === printer.defaultPrint))
         problems.push(`no default print ${printer.defaultPrint} for ${printer.preset}`);
+      else {
+        // The nozzle a copy names is the one its settings save, not the 0.4 a preset without one is taken for.
+        const saved = { ...built.configs.printer.common, ...built.configs.printer.presets[printer.preset] };
+        if (Number(String(saved.nozzle_diameter ?? "").split(",")[0]) !== Number(nozzle))
+          problems.push(`no ${nozzle} mm nozzle_diameter in ${printer.preset}`);
+      }
     }
   for (const printer of built.printers)
     for (const print of printer.prints) {

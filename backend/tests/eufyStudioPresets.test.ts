@@ -10,7 +10,13 @@ import {
   prusaListItem,
 } from "../src/printers/eufyStudioPresets";
 // The generator's own parts, which the committed presets are made with.
-import { catalogueProblems, defaultPrintFor, mendedColour, savedValue } from "../../scripts/printers/eufystudio3d.mjs";
+import {
+  catalogueProblems,
+  defaultPrintFor,
+  listItems,
+  mendedColour,
+  savedValue,
+} from "../../scripts/printers/eufystudio3d.mjs";
 
 // Pure: no database. eufyMake Studio 3D's presets, and the configuration a project of it carries for them.
 
@@ -70,6 +76,25 @@ describe("eufyMake Studio presets", () => {
     expect(savedValue("gcode_substitutions", "M104;M109;r;note")).toBe("M104;M109;r;note");
     expect(savedValue("gcode_substitutions", "a b; c")).toBe('"a b";c');
     expect(savedValue("gcode_substitutions", '"a;b";c')).toBe('"a;b";c');
+    // Item by item: a quoted one after a bare one taken whole, its escapes read.
+    expect(listItems('M104;"M109 ; wait";;note')).toEqual(["M104", "M109 ; wait", "", "note"]);
+    expect(savedValue("gcode_substitutions", 'M104;"M109 ; wait";;note')).toBe('M104;"M109 ; wait";"";note');
+    expect(listItems('a;"b\\"c\\nd"')).toEqual(["a", 'b"c\nd']);
+    expect(listItems('a;"open')).toBeNull();
+    const m5c04Settings = committed.configs.printer.presets["AnkerMake M5C 0.4 mm Nozzle"];
+    expect(m5c04Settings.nozzle_diameter).toBe("0.4");
+    const { nozzle_diameter: _nozzle, ...noNozzle } = m5c04Settings;
+    const unnozzled = {
+      ...committed,
+      configs: {
+        ...committed.configs,
+        printer: {
+          ...committed.configs.printer,
+          presets: { ...committed.configs.printer.presets, "AnkerMake M5C 0.4 mm Nozzle": noNozzle },
+        },
+      },
+    };
+    expect(catalogueProblems(unnozzled)).toEqual(["no 0.4 mm nozzle_diameter in AnkerMake M5C 0.4 mm Nozzle"]);
     expect(mendedColour("#0DODOD")).toBe("#0D0D0D");
     expect(mendedColour("#0d0d0dFF")).toBe("#0d0d0dFF");
     expect(mendedColour("#BOOK12")).toBe("#BOOK12");
@@ -138,6 +163,13 @@ describe("eufyMake Studio presets", () => {
     });
     expect(pick({ type: "PLA-CF" }).print).toBe("Normal - M5C 0.4mm - PLA-CF");
     expect(pick({ type: "", name: "Generic PLA-CF" }).print).toBe("Normal - M5C 0.4mm - PLA-CF");
+    // AnkerMake's own filaments, named with their brand first, as eufyMake Studio's projects have them.
+    expect(
+      pick({ type: "AnkerMake PLA+ Silk", name: "AnkerMake PLA+ Silk (Silk Gold)", colour: "#FFD700" }),
+    ).toMatchObject({
+      print: "Fast - M5C 0.4mm - PLA+ Silk",
+      filament: "AnkerMake PLA+ Silk (Silk Gold)",
+    });
     // A name saying PLA-CF doesn't make another material one.
     expect(pick({ type: "PETG", name: "PETG for PLA-CF parts" }).print).toBe("Normal - M5C 0.4mm - PETG");
     // White, not the clear one of the same colour.

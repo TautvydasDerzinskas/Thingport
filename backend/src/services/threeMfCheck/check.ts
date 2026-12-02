@@ -4,6 +4,7 @@
 import JSZip from "jszip";
 import { adapt3mf, classify3mf, planAdaptation, slicerProfile, type ThreeMfFormat } from "../../adapter";
 import { parseModelSettings, parsePlates, readBambuPackage } from "../../adapter/readers/bambuProject";
+import { prusaList } from "../../adapter/readers/prusaProject";
 import { asArray, extractBambuSettings, firstValue, type Settings } from "../../adapter/settings";
 import { printerForName, printerSummary } from "../../printers/catalogue";
 import { eufyPrinterOf } from "../../printers/eufyStudioPresets";
@@ -236,10 +237,11 @@ export async function runThreeMfCheck(
   const prusaConfig =
     prusaSite && format.kind === "prusa" ? prusaSettings(await textOf(source, "Metadata/Slic3r_PE.config")) : null;
   const native = prusaConfig ? eufyPrinterOf(String(prusaConfig.printer_settings_id ?? "")) : null;
+  const nativeSummary = native ? printerSummary(native.id) : null;
   const own =
     format.kind === "bambu"
       ? filePrinter(projectSettings(await textOf(source, "Metadata/project_settings.config")), rules)
-      : native
+      : native && nativeSummary && takes(rules, nativeSummary)
         ? { printer: native, system: true }
         : null;
   const summary = options.printer ? printerSummary(options.printer.id) : null;
@@ -247,11 +249,13 @@ export async function runThreeMfCheck(
   const chosen = asked ?? own?.printer ?? null;
   const target = chosen ? printerTarget(checkSlicer, chosen.id, chosen.nozzle) : null;
   if (!chosen || !target) {
+    // The site's slicer's own project for a printer it doesn't take is another printer's.
+    const otherSlicer = format.kind === "prusa" && !native;
     issues.push({
       check: "project",
-      problem: format.kind === "prusa" ? "other-slicer" : "other-printer",
+      problem: otherSlicer ? "other-slicer" : "other-printer",
       plate: null,
-      fix: format.kind === "prusa" ? "convert" : "retarget",
+      fix: otherSlicer ? "convert" : "retarget",
     });
     return done(null, true);
   }
@@ -510,6 +514,7 @@ export async function runThreeMfCheck(
     if (!plate?.items.length) throw new Error(`Plate ${index + 1} of the project has nothing on it`);
     const copy = await writePrusaCopy(zip, {
       printer,
+      colours: prusaConfig ? prusaList(String(prusaConfig.filament_colour ?? "")) : null,
       plate: {
         index,
         origin: plate.origin,

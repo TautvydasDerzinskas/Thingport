@@ -10,8 +10,7 @@ import { parseTransform, formatTransform } from "../../adapter/transform";
 import { contentTypesXml, flattenProject, relsXml } from "../../adapter/writers/flatten";
 import { slic3rModelConfig } from "../../adapter/writers/prusa";
 import { joinModelXml } from "../../adapter/writers/types";
-import { parseAttrs } from "../../adapter/xml";
-import { withoutComments, type LayoutItem } from "./layout";
+import { ATTRS, attrValue, withAttr, withoutComments, type LayoutItem } from "./layout";
 import {
   chooseEufyPresets,
   eufyApp,
@@ -30,6 +29,9 @@ export function prusaCopyFor(slicer: string, printer: ThreeMfPrinter): boolean {
   return slicer === "eufystudio3d" && eufyPrinter(printer.id, printer.nozzle) !== null;
 }
 
+// A build item whole, its attributes read as the layout reads them (layout.ts ITEM_RE): quoted either way.
+const ITEM_ELEMENT_RE = new RegExp(String.raw`<item\b(${ATTRS})(\/>|>[\s\S]*?<\/item>)`, "g");
+
 /** The root model with only the plate's build items (by their place in the build, as the check's layout numbers
  *  them), moved from where the plate lies among the others onto the bed (`origin`, which goes to 0,0); every item when
  *  `keep` is null. Its comments go, as they're skipped when items are numbered. */
@@ -38,21 +40,19 @@ export function plateBuild(rootXml: string, keep: Set<number> | null, origin: [n
   const at = xml.lastIndexOf("<build");
   if (at < 0) return xml;
   let index = 0;
-  const build = xml
-    .slice(at)
-    .replace(/<item\b([^>]*?)(\/>|>[\s\S]*?<\/item>)/gi, (whole, attrStr: string, rest: string) => {
-      const attrs = parseAttrs(attrStr);
-      if (!attrs.objectid) return whole;
-      if (keep && !keep.has(index++)) return "";
-      const m = parseTransform(attrs.transform);
-      m[9] -= origin[0];
-      m[10] -= origin[1];
-      const transform = `transform="${formatTransform(m)}"`;
-      const moved = /\btransform\s*=\s*"[^"]*"/i.test(attrStr)
-        ? attrStr.replace(/\btransform\s*=\s*"[^"]*"/i, transform)
-        : `${attrStr} ${transform}`;
-      return `<item${moved}${rest}`;
-    });
+  const build = xml.slice(at).replace(ITEM_ELEMENT_RE, (whole, attrStr: string, rest: string) => {
+    if (!attrValue(attrStr, "objectid")) return whole;
+    if (keep && !keep.has(index++)) return "";
+    const m = parseTransform(attrValue(attrStr, "transform"));
+    m[9] -= origin[0];
+    m[10] -= origin[1];
+    const transform = formatTransform(m);
+    const moved =
+      attrValue(attrStr, "transform") === null
+        ? `${attrStr} transform="${transform}"`
+        : withAttr(attrStr, "transform", transform);
+    return `<item${moved}${rest}`;
+  });
   return xml.slice(0, at) + build;
 }
 
@@ -101,7 +101,19 @@ export type PrusaCopyPlate = {
  */
 export async function writePrusaCopy(
   zip: JSZip,
-  { printer, plate, when = new Date() }: { printer: ThreeMfPrinter; plate: PrusaCopyPlate; when?: Date },
+  {
+    printer,
+    plate,
+    colours = null,
+    when = new Date(),
+  }: {
+    printer: ThreeMfPrinter;
+    plate: PrusaCopyPlate;
+    /** The filaments' colours as a PrusaSlicer project has them, where the project was one: its Bambu copy takes an
+     *  extruder's own colour over its filament's, and loses a clear one's opacity. */
+    colours?: string[] | null;
+    when?: Date;
+  },
 ): Promise<PrusaCopy> {
   const target = eufyPrinter(printer.id, printer.nozzle);
   if (!target) throw new Error(`eufyMake Studio has no preset for ${printer.id} with a ${printer.nozzle} mm nozzle`);
@@ -137,7 +149,7 @@ export async function writePrusaCopy(
   const presets = chooseEufyPresets(target, {
     type: textAt(settings.filament_type, slot),
     name: textAt(settings.filament_settings_id, slot),
-    colour: textAt(settings.filament_colour, slot) || null,
+    colour: colours?.[slot] || textAt(settings.filament_colour, slot) || null,
     layerHeight: Number.isFinite(designerHeight) && designerHeight > 0 ? designerHeight : null,
   });
   // The designer's layer height only where the printer prints it, which its print preset may not.
