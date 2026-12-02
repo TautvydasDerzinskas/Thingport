@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   allJobs,
+  cardDate,
   chipsOf,
   clashes,
   columns,
@@ -60,6 +61,18 @@ test("moving a job keeps the times its status has", () => {
   assert.equal(again.finishedAt, null);
   // Back at the end of the queue, as though queued then.
   assert.equal(again.queuedAt, "2026-11-04T12:00:00.000Z");
+});
+
+test("a card shows its day, even today, with the year only when it isn't this one", () => {
+  // In local time, as the card shows it.
+  const local = (year, day, hour) => new Date(year, 10, day, hour).toISOString();
+  const now = new Date(2026, 10, 2, 15);
+  const today = cardDate(local(2026, 2, 9), "en", now);
+  assert.equal(today.text, "Nov 2");
+  assert.match(today.full, /November 2, 2026/);
+  assert.equal(cardDate(local(2026, 1, 12), "en", now).text, "Nov 1");
+  assert.equal(cardDate(local(2025, 1, 12), "en", now).text, "Nov 1, 2025");
+  assert.deepEqual(cardDate("not a date", "en", now), { text: "", full: "" });
 });
 
 test("a person's chip shows a print happening, then one waiting, then the latest finished", () => {
