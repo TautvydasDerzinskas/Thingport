@@ -62,26 +62,71 @@ export class MakeronlineAuthError extends Error {
 }
 
 export const MAKERONLINE_LIKES_NAME = "MakerOnline likes";
+
+/** One call on its API, its answer read whole within `timeoutMs`: its HTTP status and its JSON (null for none). */
+async function timedJson(
+  path: string,
+  init: RequestInit,
+  timeoutMs = API_TIMEOUT_MS,
+): Promise<{ status: number; body: unknown }> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await credentialRequest("makeronline-api", `${API_BASE}${path}`, {
+      ...init,
+      signal: controller.signal,
+    });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function fetchApi(
   path: string,
   token: string | null,
 ): Promise<{ code: number | null; message: string | null; data: unknown }> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
-  let body: unknown;
-  try {
-    const res = await credentialRequest("makeronline-api", `${API_BASE}${path}`, {
-      headers: { Accept: "application/json", lang: "en", ...(token ? { Authorization: token } : {}) },
-      signal: controller.signal,
-    });
-    body = await res.json().catch(() => null);
-    if (res.status === 401 && token) throw new MakeronlineAuthError();
-  } finally {
-    clearTimeout(timeout);
-  }
+  const { status, body } = await timedJson(path, {
+    headers: { Accept: "application/json", lang: "en", ...(token ? { Authorization: token } : {}) },
+  });
+  if (status === 401 && token) throw new MakeronlineAuthError();
   const code = isRecord(body) && typeof body.code === "number" ? body.code : null;
   if (code === CODE_UNAUTHORIZED && token) throw new MakeronlineAuthError();
   return { code, message: isRecord(body) ? str(body.message) : null, data: isRecord(body) ? body.data : null };
+}
+
+/** A call's answer as it came: its HTTP status, its own code (null for one that isn't its JSON), message and data. */
+export type MakeronlineAnswer = { status: number; code: number | null; message: string | null; data: unknown };
+
+/** A call on its API as its upload page makes it, as the user (no one, for what's public), to publish there: JSON, or a
+ *  file as a form (whose upload gets `timeoutMs`). Its answer as it came; throws MakeronlineAuthError for a sign-in it
+ *  turns down. */
+export async function makeronlineRequest(
+  method: "GET" | "POST",
+  path: string,
+  body: Record<string, unknown> | FormData | null,
+  token: string | null,
+  timeoutMs?: number,
+): Promise<MakeronlineAnswer> {
+  const form = body instanceof FormData;
+  const { status, body: json } = await timedJson(
+    path,
+    {
+      method,
+      headers: {
+        Accept: "application/json",
+        lang: "en",
+        ...(token ? { Authorization: token } : {}),
+        // A form's own type, with its boundary, is fetch's to set.
+        ...(body && !form ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body ? { body: form ? body : JSON.stringify(body) } : {}),
+    },
+    timeoutMs,
+  );
+  const code = isRecord(json) && typeof json.code === "number" ? json.code : null;
+  if (token && (status === 401 || code === CODE_UNAUTHORIZED)) throw new MakeronlineAuthError();
+  return { status, code, message: isRecord(json) ? str(json.message) : null, data: isRecord(json) ? json.data : null };
 }
 
 /** The printer a profile says its user prints on, by the label its choice has among `options` (the site's list of
