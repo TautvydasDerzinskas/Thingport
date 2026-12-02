@@ -7,7 +7,6 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import JSZip from "jszip";
 import sharp from "sharp";
 import { readMetadata } from "../../adapter/xml";
 import { prisma } from "../../db";
@@ -25,6 +24,7 @@ import {
 } from "../../services/publish/types";
 import { fixThreeMf } from "../../services/threeMfCheck";
 import { fetchPublic } from "../../utils/remoteRequest";
+import { readZipEntry } from "../../utils/zipReader";
 import { SnapmakerAuthError, snapmakerModelUrl, snapmakerRequest, type SnapmakerAnswer } from "./api";
 import { SNAPMAKER_PUBLISH_LICENSES } from "./license";
 import manifest from "./manifest.generated";
@@ -48,6 +48,10 @@ const GONE: Record<number, string> = {
   50: "Snapmaker Space has deleted the model",
   60: "Snapmaker Space has taken the model offline",
 };
+const PROFILE_GONE: Record<number, string> = {
+  50: "Snapmaker Space has deleted one of the model's print profiles",
+  60: "Snapmaker Space has taken one of the model's print profiles offline",
+};
 // Where its storage files each upload (`useType`): pictures, shown by anyone, and model files, kept private.
 const PICTURE = "snapmaker/model";
 const MODEL_FILE = "snapmaker/model-file";
@@ -57,6 +61,9 @@ const PICTURE_TYPES: Record<string, string> = { jpeg: "image/jpeg", png: "image/
 const TAG_MIN = 2;
 // Characters a profile's file name may have.
 const FILE_NAME_MAX = 150;
+// The most of a 3MF's settings, and of a plate's picture, read out of it: one bigger is left unread.
+const SETTINGS_LIMIT = 8 * 1024 * 1024;
+const PLATE_PICTURE_LIMIT = 8 * 1024 * 1024;
 // The printer its page takes a profile for, by the name the profile's project gives it.
 const PRINTER_MODEL = "Snapmaker U1";
 // The brands its page turns a profile down for when its presets name one, as its own list has them.
@@ -78,9 +85,6 @@ const siteId = (value: unknown) =>
     : typeof value === "number" && Number.isSafeInteger(value) && value > 0
       ? String(value)
       : "";
-/** A 3MF's entry by its name in any case, as the 3MF check reads them. */
-const entryNamed = (zip: JSZip, name: string) =>
-  Object.values(zip.files).find((file) => !file.dir && file.name.toLowerCase() === name.toLowerCase()) ?? null;
 /** A setting its project gives as a list or as text with commas, as its page reads one. */
 const listOf = (value: unknown): string[] =>
   (Array.isArray(value) ? value.map((v) => text(v)) : typeof value === "string" ? value.split(",") : []).map((v) =>
@@ -267,10 +271,12 @@ async function profileOf(
   // One that's no project whatever the copy changes, as the wizard holds back too: nothing of it goes.
   if (fixed.issues.some((issue) => UNPUBLISHABLE.has(issue.problem))) throw new PublishFailure("not-publishable");
   if (fixed.needsPrinter) throw new PublishFailure("needs-printer", plate.filename);
-  const bytes = await fs.readFile(fixed.written ? copy : src);
-  const zip = await JSZip.loadAsync(bytes);
+  const sent = fixed.written ? copy : src;
+  const bytes = await fs.readFile(sent);
+  // Each entry read up to a cap, in any case as the 3MF check reads them: one packed small can unpack to far more.
+  const entry = (name: string, limit: number) => readZipEntry(sent, name, limit, { ignoreCase: true });
   const settings: unknown = JSON.parse(
-    (await entryNamed(zip, "Metadata/project_settings.config")?.async("string")) ?? "{}",
+    (await entry("Metadata/project_settings.config", SETTINGS_LIMIT))?.toString("utf8") ?? "{}",
   );
   const project = isRecord(settings) ? settings : {};
   // What its page asks of a profile before it takes one: a project for the U1, on a process preset, no other brand's
@@ -289,11 +295,12 @@ async function profileOf(
   const fileName = `${base.slice(0, FILE_NAME_MAX - 4)}.3mf`;
   // Its plates' pictures first, its 3MF last: one cut short is tried again whole, and so sends again only what's small.
   const plates: Profile["plates"] = [];
-  for (const each of platesOf((await entryNamed(zip, "Metadata/model_settings.config")?.async("string")) ?? "")) {
-    const entry = each.picture ? entryNamed(zip, each.picture) : null;
-    const picture = entry
-      ? await uploadPicture(call, await entry.async("nodebuffer"), `plate_${each.id}`, checkpoint)
-      : null;
+  for (const each of platesOf(
+    (await entry("Metadata/model_settings.config", SETTINGS_LIMIT))?.toString("utf8") ?? "",
+  )) {
+    // One past its cap, or unreadable, goes without its picture.
+    const read = each.picture ? await entry(each.picture, PLATE_PICTURE_LIMIT).catch(() => null) : null;
+    const picture = read ? await uploadPicture(call, read, `plate_${each.id}`, checkpoint) : null;
     plates.push({ id: each.id, name: each.name, picture });
   }
   const file = await upload(call, bytes, fileName, MODEL_FILE, "application/octet-stream", checkpoint);
@@ -374,9 +381,12 @@ async function ownListed(
     await checkpoint();
     const answer = await call("GET", `/model/${kind}?page=${page}&pageSize=${PAGE_SIZE}`);
     if (!isRecord(answer.data) || !Array.isArray(answer.data.list)) return UNSURE;
-    const items = answer.data.list.filter(isRecord);
-    found.push(...items.filter(matches));
-    if (done(found) || items.length < PAGE_SIZE) return found;
+    const items: unknown[] = answer.data.list;
+    found.push(...items.filter(isRecord).filter(matches));
+    if (done(found)) return found;
+    // A row it can't read may be the one looked for.
+    if (!items.every(isRecord)) return UNSURE;
+    if (items.length < PAGE_SIZE) return found;
   }
   return UNSURE;
 }
@@ -386,11 +396,14 @@ const any = (found: Record<string, unknown>[]) => found.length > 0;
 /** What a search found. One that couldn't tell ends the run, rather than have it make again what may be there. */
 function seen(result: Record<string, unknown>[] | typeof UNSURE, what: string): Record<string, unknown>[] {
   if (result !== UNSURE) return result;
-  throw new PublishFailure(
+  throw unsure(what);
+}
+
+const unsure = (what: string) =>
+  new PublishFailure(
     "site-refused",
     `Thingport couldn't look through all your ${what} on Snapmaker Space: see them there`,
   );
-}
 
 /** Each of the run's profiles by its plate, from those the site lists for the model: by its 3MF's key in its storage,
  *  which this run's upload alone was given. */
@@ -423,10 +436,10 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   const state = run.state as State;
   // A draft holds only the first print profile: the rest aren't prepared or sent for one.
   const sending = input.visibility === "draft" ? input.profiles.slice(0, 1) : input.profiles;
-  // What it kept is that account's: a try after another one's sign-in goes no further with it. By account, not
-  // sign-in: a renewed one goes on.
+  // What it kept is that account's: a try after another one's sign-in, or one that names no account, goes no further
+  // with it. By account, not sign-in: a renewed one goes on.
   const account = normalizeSnapmakerToken(token)?.userId ?? null;
-  if (state.account && account && state.account !== account) throw new PublishFailure("other-account");
+  if (state.account && state.account !== account) throw new PublishFailure("other-account");
   if (account) state.account = account;
   const print = await prisma.print.findUnique({
     where: { id: run.printId },
@@ -465,6 +478,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     }
     state.profiles ??= {};
     if (sending.some((p) => !state.profiles![p.plateId])) {
+      await checkpoint();
       const blocked = await blocklist();
       const dir = await fs.mkdtemp(path.join(os.tmpdir(), "thingport-publish-"));
       try {
@@ -490,6 +504,8 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
         "models",
       );
       const id = siteId(made?.id);
+      // Its row found but its id unreadable: it's there, so it isn't made again.
+      if (made && !id) throw unsure("models");
       if (id) {
         state.modelId = id;
         await run.save({ state });
@@ -570,7 +586,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   // Each profile's id, where the answer that made the model didn't give it: those the site lists for the model.
   if (sending.some((p) => !state.profileIds?.[p.plateId])) {
     const allOf = (found: Record<string, unknown>[]) => {
-      const ids = profileIdsOf(state.profiles!, found);
+      const ids = { ...profileIdsOf(state.profiles!, found), ...state.profileIds };
       return sending.every((p) => ids[p.plateId]);
     };
     const listed = seen(
@@ -586,6 +602,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
 
   // Its model and its profiles, as its form reads them back to its owner: each one's state there.
   const detail = async () => {
+    await run.save({ state });
     const data = (await call("POST", "/model/edit-detail", { id: modelId })).data;
     const record = isRecord(data) ? data : {};
     const profiles = (Array.isArray(record.printProfiles) ? record.printProfiles : []).filter(isRecord);
@@ -641,6 +658,9 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       const id = state.profileIds![profile.plateId];
       const status = now.profile(id);
       if (status === REJECTED) throw new PublishFailure("rejected", await reason(id));
+      if (status !== null && PROFILE_GONE[status]) {
+        throw new PublishFailure("site-refused", (await reason(id)) ?? PROFILE_GONE[status]);
+      }
       // One left a draft is sent on its own, as its creator page sends one, once.
       if (status === DRAFT && !state.submittedProfiles![id]) {
         await run.save({ state });

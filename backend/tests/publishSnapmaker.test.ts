@@ -40,9 +40,10 @@ let userId = "";
 const auth = () => ({ Authorization: `Bearer ${token}` });
 
 /** A token in the site's shape, for its user `account`, running out on 2099-01-01. */
-function jwt(account: number): string {
+function jwt(account: number | null): string {
   const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  return `${part({ alg: "RS256" })}.${part({ sub: "someone", userId: account, exp: 4070908800 })}.c2lnbmF0dXJl`;
+  const claims = { sub: "someone", ...(account === null ? {} : { userId: account }), exp: 4070908800 };
+  return `${part({ alg: "RS256" })}.${part(claims)}.c2lnbmF0dXJl`;
 }
 
 const MODEL_ID = "56659";
@@ -89,8 +90,12 @@ let stopOnCreate = false;
 /** Whether the lists of the user's models and print profiles are out of reach (an HTTP 503), or answer without a list. */
 let listsDown = false;
 let listsUnreadable = false;
-/** Whether the next save makes the model but answers without its id. */
+/** Whether the next save makes the model but answers without its id; and whether the user's list then names it
+ *  without one too. */
 let saveWithoutId = false;
+let listedWithoutId = false;
+/** Whether the lists' rows come as something other than rows. */
+let listsMalformed = false;
 /** Its list of brands' last failed answer, to see it was let go. */
 let blocklistFailure: Response | null = null;
 
@@ -197,7 +202,12 @@ function mockSite() {
           await stopRun();
         }
         const status = body.action === "draft" || staysDraft ? 10 : 20;
-        models.unshift({ id: MODEL_ID, cover_url: String(body.cover_url), status, review_note: null });
+        models.unshift({
+          id: listedWithoutId ? "" : MODEL_ID,
+          cover_url: String(body.cover_url),
+          status,
+          review_note: null,
+        });
         const inserted = (body.profiles as { model: string }[]).map((profile, i) => {
           const made = {
             id: String(FIRST_PROFILE + i),
@@ -241,6 +251,7 @@ function mockSite() {
       case "/model/my/print-profiles": {
         if (listsDown) return json({ code: 500, msg: "busy", data: null }, 503);
         if (listsUnreadable) return ok({ total: 0 });
+        if (listsMalformed) return ok({ list: [null], total: 1 });
         const list: (Model | Profile)[] = path === "/model/my" ? models : profiles;
         const size = Number(body.pageSize);
         const from = (Number(body.page) - 1) * size;
@@ -254,13 +265,17 @@ function mockSite() {
 
 /** A Bambu Studio project for a Bambu P1S, with its plate and the plate's picture: for no printer the site takes until
  *  the U1 is picked. `settings` changes its print settings. */
-async function profile3mf(plateColour = "#123456", settings: Record<string, unknown> = {}): Promise<Buffer> {
+async function profile3mf(
+  plateColour = "#123456",
+  settings: Record<string, unknown> = {},
+  { application = "BambuStudio-02.07.01.57", picture }: { application?: string; picture?: Buffer } = {},
+): Promise<Buffer> {
   const zip = new JSZip();
   zip.file(
     "3D/3dmodel.model",
     `<?xml version="1.0"?>
 <model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">
- <metadata name="Application">BambuStudio-02.07.01.57</metadata>
+ <metadata name="Application">${application}</metadata>
  <resources>
   <object id="2" type="model"><components><component p:path="/3D/Objects/object_1.model" objectid="1"/></components></object>
  </resources>
@@ -307,11 +322,12 @@ async function profile3mf(plateColour = "#123456", settings: Record<string, unkn
   );
   zip.file(
     "Metadata/plate_1.png",
-    await sharp({ create: { width: 4, height: 4, channels: 3, background: plateColour } })
-      .png()
-      .toBuffer(),
+    picture ??
+      (await sharp({ create: { width: 4, height: 4, channels: 3, background: plateColour } })
+        .png()
+        .toBuffer()),
   );
-  return zip.generateAsync({ type: "nodebuffer" });
+  return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
 }
 
 /** A Snapmaker Orca project for the U1 already, on its own presets: sent as it is. */
@@ -423,6 +439,8 @@ describe("publishing a model to Snapmaker Space", () => {
     listsDown = false;
     listsUnreadable = false;
     saveWithoutId = false;
+    listedWithoutId = false;
+    listsMalformed = false;
     blocklistFailure = null;
     checker.around = null;
     mockSite();
@@ -600,6 +618,18 @@ describe("publishing a model to Snapmaker Space", () => {
     expect(links.map((l) => l.url)).toEqual([PAGE]);
   });
 
+  it("says when the site takes a print profile offline, rather than waiting on it", async () => {
+    const own = await model();
+    reviews = [30];
+    profileReviews = [60];
+    const res = await start(own.id, await answers(own.id, { visibility: "public" }));
+    const job = await settle(res.body.id);
+    expect([job.status, job.error]).toEqual([
+      "failed",
+      { code: "site-refused", message: "Snapmaker Space has taken one of the model's print profiles offline" },
+    ]);
+  });
+
   it("sends the model, and a profile, the site left a draft though they were submitted", async () => {
     const own = await model();
     staysDraft = true;
@@ -714,6 +744,27 @@ describe("publishing a model to Snapmaker Space", () => {
     expect(saves()).toHaveLength(1);
   });
 
+  it("never makes the model again when the user's list names it without an id it can read", async () => {
+    const own = await model();
+    lose = "create";
+    listedWithoutId = true;
+    const res = await start(own.id, await answers(own.id, { visibility: "public" }));
+    const job = await settle(res.body.id);
+    expect([job.status, job.error?.code]).toEqual(["failed", "site-refused"]);
+    expect(saves()).toHaveLength(1);
+  });
+
+  it("never makes the model again when the user's list has a row it can't read", async () => {
+    const own = await model();
+    lose = "create";
+    listsMalformed = true;
+    const res = await start(own.id, await answers(own.id, { visibility: "public" }));
+    const job = await settle(res.body.id);
+    expect([job.status, job.error?.code]).toEqual(["failed", "site-refused"]);
+    expect(job.error.message).toMatch(/look through all your models/);
+    expect(saves()).toHaveLength(1);
+  });
+
   it("finds its profiles where the answer that made the model didn't name them", async () => {
     const own = await model();
     noProfileIds = true;
@@ -812,17 +863,15 @@ describe("publishing a model to Snapmaker Space", () => {
   });
 
   it("sends a project for the U1 as it is, and turns one down whose presets name another brand, as its page does", async () => {
+    const native = await profile3mf("#123456", u1Settings, { application: "Snapmaker_Orca-2.1.0" });
     const own = await model([
-      await profile3mf("#123456", u1Settings),
+      native,
       await profile3mf("#654321", { ...u1Settings, filament_settings_id: ["Bambu PLA Basic @BBL X1C"] }),
     ]);
     const first = await start(own.id, await answers(own.id, { visibility: "draft" }));
     expect((await settle(first.body.id)).status).toBe("done");
-    const sent = await settingsOf(threeMfs()[0].bytes);
-    expect([sent.print_settings_id, sent.filament_settings_id]).toEqual([
-      u1Settings.print_settings_id,
-      u1Settings.filament_settings_id,
-    ]);
+    // Byte for byte the file it was.
+    expect(threeMfs()[0].bytes.equals(native)).toBe(true);
     const second = await start(own.id, await answers(own.id, { visibility: "public" }));
     const job = await finish(second.body.id);
     expect([job.status, job.error]).toEqual([
@@ -858,6 +907,16 @@ describe("publishing a model to Snapmaker Space", () => {
     expect(blocklistFailure?.bodyUsed).toBe(true);
   });
 
+  it("leaves out a plate's picture that unpacks past its cap, unread", async () => {
+    const huge = await profile3mf("#123456", {}, { picture: Buffer.alloc(9 * 1024 * 1024) });
+    const own = await model([huge, await profile3mf("#654321")]);
+    const res = await start(own.id, await answers(own.id, { visibility: "draft" }));
+    expect((await settle(res.body.id)).status).toBe("done");
+    expect(sentTo("/model/upload").some((c) => (c.body.fileNames as string[])[0].startsWith("plate_"))).toBe(false);
+    const [profile] = savedProfiles();
+    expect((profile.partitions as { pics: string[] }[])[0].pics).toEqual([]);
+  });
+
   it("sends no file to storage, and names no picture by a host, that isn't its own", async () => {
     const own = await model();
     for (const change of [() => (storageHost = "files.example.com"), () => (cdn = "https://cdn.example.com")]) {
@@ -878,6 +937,17 @@ describe("publishing a model to Snapmaker Space", () => {
     const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
     expect(await finish(id)).toMatchObject({ status: "reviewing" });
     await setUserSnapmakerToken(userId, normalizeSnapmakerToken(jwt(5)));
+    reviews = [30];
+    expect(await finish(id)).toMatchObject({ status: "failed", error: { code: "other-account" } });
+    expect(sentTo("/model/edit-detail")).toHaveLength(1);
+  });
+
+  it("goes no further with a run on a sign-in that names no account", async () => {
+    const own = await model();
+    reviews = [20];
+    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    expect(await finish(id)).toMatchObject({ status: "reviewing" });
+    await setUserSnapmakerToken(userId, normalizeSnapmakerToken(jwt(null)));
     reviews = [30];
     expect(await finish(id)).toMatchObject({ status: "failed", error: { code: "other-account" } });
     expect(sentTo("/model/edit-detail")).toHaveLength(1);
