@@ -195,7 +195,9 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   time they were said and never notified, with when they got here (`ChatMessage.receivedAt`, stamped once saved, or by a
   retried delivery when that failed) so a poll of a chat already open picks them up. One whose writer's account is gone
   is sent without `attributedTo`, which is taken only as history from the room's host. What was said before someone here
-  joined isn't unread; what was said after they asked, before the host answered, is, as they'd have seen it then.
+  joined isn't unread (by its `published` time; one dated ahead of this instance's clock, its host's running fast, is
+  taken at when it came, and may count as unread); what was said after they asked, before the host answered, is, as
+  they'd have seen it then.
 - **Public rooms** are listed to every partner: the Group's `Update` goes to all of them, addressed to Public, and a
   partner with nobody in it keeps it as a `RemoteRoom` (name, description, member count), not as a copy; who's in a
   private room only reaches partners with people in it. Made private or deleted, every partner is told (queued while
@@ -206,9 +208,11 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   yet, so a `/rooms` read from before can't list it again; one it deletes is marked gone (`goneAt`, this instance's
   clock), which no listing overrides, and forgotten a day later. An admin's edit or deletion reads whether the room was
   public under its row lock, so two at once still tell partners when it stops being, or goes. `/rooms` lists at most
-  200, with `totalItems` counting them all, both read in one snapshot; one cut short, or with an entry that has no
-  address, unlists nothing, and no read unlists a room it sent the address of, though the rest of that entry couldn't be
-  read. Someone here joining or leaving tells every partner, for its member count. Listings are written only while the
+  200, the oldest, with `totalItems` counting them all, both read in one snapshot, so a partner connected later finds
+  any other only by its next update; one cut short, or with an entry that has no address, unlists nothing, and no read
+  unlists a room it sent the address of, though the rest of that entry couldn't be read. Someone here joining or leaving
+  tells every partner, for its member count, under the room's row lock: two at once are both counted, a room made
+  private meanwhile isn't joined, and one made public meanwhile is told of a leave. Listings are written only while the
   partner is ACTIVE, under a share lock on its row, so a block waits for them and then forgets them. Its people join
   from **Rooms on partners**: they're in the copy at once (made then if nobody there is in it) with
   `ChatMember.joinAskedAt` set, and the host is sent `Add` of the person to the Group (also through `/chats/:id/join` on
@@ -237,13 +241,14 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   deleted, someone joining or leaving, a room changed or deleted) is made and queued all the same, addressed without
   loading Fedify (`here()` in `federation/chats.ts`), and sent once they're on again; a message, or a partner's person
   added to a room, is refused (`federation_off`). A message to the other instance's person, or in a room it hosts, is
-  refused while it's paused (`partner_unavailable`). A room's update carries the host's `updated` time, and a copy
-  applies only a newer one, so a late retry can't put back someone taken out. What can't be handled yet is answered with
-  an error (`RetryLater`), which Fedify turns into a 500 and the sender retries: anything while chats are off here, a
-  room's message before the room, a partner's person asking to join while that partner is paused. A `Delete` for a
-  message not here yet leaves a tombstone (in `FederationKv`, a week), and the message is dropped when it comes. A
-  room's update fits a partner's inbox: no pictures, names cut as far as needed, at most 1000 members (500 in a room
-  with partners' people in it).
+  refused while it's paused (`partner_unavailable`). A room's update carries the host's `updated` time, each after the
+  one before though in the same millisecond, and a copy applies only a newer one, so a late retry can't put back someone
+  taken out. What can't be handled yet is answered with an error (`RetryLater`), which Fedify turns into a 500 and the
+  sender retries: anything while chats are off here, a room's message before the room, a partner's person asking to join
+  while that partner is paused. A `Delete` for a message not here yet leaves a tombstone (in `FederationKv`, a week),
+  and the message is dropped when it comes. A room's update fits a partner's inbox: no pictures, names cut as far as
+  needed, at most 1000 members (500 in a room with partners' people in it), and past the budget even then (a very long
+  host name), only as many of this instance's own people as fit, never leaving out a partner's.
 - Disconnecting or blocking a partner keeps chats with its people (each message keeps the sender as it came,
   `remoteSenderCard`) and drops the copies of its rooms (a room's update is applied in one transaction under a share
   lock on the partner's row, so a block waits for it, then drops what it wrote); once it's connected again and its

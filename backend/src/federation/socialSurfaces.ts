@@ -125,7 +125,7 @@ export const SOCIAL_SURFACES: Record<string, FederationPlan> = {
   },
   "POST /chats/partner-rooms/:id/join": {
     kind: "federates",
-    how: "Add of the person to the room's Group, to its host, which answers with Update(Group) and the room's latest messages (Add of each Note), or Reject",
+    how: "Add of the person to the room's Group, to its host, which answers with Update(Group) and the room's latest messages (Add of each Note), Reject when it can't take them, or Delete of the room when it's gone there",
   },
   "GET /chats/:id": {
     kind: "federates",

@@ -822,9 +822,11 @@ export async function joinRoom(viewer: Viewer, chatId: string): Promise<ChatOut>
     chat._count.remoteMembers > 0 || (await listedTo()).length > 0,
     async (tx, wire) => {
       // Under the room's lock, as leaving and an admin's change take it: someone joining or leaving at the same moment
-      // is in the member count told after this, or this in theirs.
-      const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR UPDATE`;
-      if (!held.length) throw new HttpError(404, "Chat not found");
+      // is in the member count told after this, or this in theirs, and a room made private meanwhile isn't joined.
+      const [held] = await tx.$queryRaw<{ isPublic: boolean }[]>`
+        SELECT "isPublic" FROM "Chat" WHERE id = ${chatId} FOR UPDATE`;
+      if (!held) throw new HttpError(404, "Chat not found");
+      if (!held.isPublic) throw new HttpError(403, "Only a public room can be joined");
       const { count } = await tx.chatMember.createMany({ data: [{ chatId, userId: viewer.id }], skipDuplicates: true });
       // In it already: nothing for partners to hear.
       if (wire && count) {
@@ -841,8 +843,10 @@ export async function joinRoom(viewer: Viewer, chatId: string): Promise<ChatOut>
 export async function leaveRoom(viewer: Viewer, chatId: string): Promise<void> {
   const chat = await memberOf(viewer, chatId);
   if (chat.kind !== "ROOM") throw new HttpError(400, "Direct messages can't be left");
+  // Partners listing rooms, though it was private when read: made public before this takes its lock, they hear who's
+  // left in it (roomChanged picks who's told by the room as it is then, so one still private tells none of them).
   await withPartners(
-    Boolean(chat.hostPeer) || chat._count.remoteMembers > 0 || (chat.isPublic && (await listedTo()).length > 0),
+    Boolean(chat.hostPeer) || chat._count.remoteMembers > 0 || (await listedTo()).length > 0,
     async (tx, wire) => {
       // Under its row's lock first, as joining and a refusal take it: someone joining a copy meanwhile is seen, and
       // keeps it, a refusal never waits on this the other way round, and partners are told who's left in it after

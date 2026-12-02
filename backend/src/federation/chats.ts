@@ -307,14 +307,31 @@ export async function messageDeleted(chatId: string, messageId: string, exceptPe
 
 type GroupMember = { id: string; type: "Person"; name: string; preferredUsername?: string };
 
-/** Everyone in a room as its update names them, no pictures, names cut as far as it takes to stay within the budget:
- *  every member is in it, whatever their names. */
-function membersWithin(members: GroupMember[]): GroupMember[] {
+/** Everyone in a room as its update names them, no pictures, names cut as far as it takes to stay within the budget.
+ *  Addresses alone past it (an instance on a very long host name): no handles, then as many of this instance's own people
+ *  as fit. Partners' people (`kept`) are always named, as their instances keep the room by them. */
+export function membersWithin(members: GroupMember[], kept: Set<string> = new Set()): GroupMember[] {
   for (const length of [80, 24, 8, 0]) {
     const cut = members.map((member) => ({ ...member, name: member.name.slice(0, length) }));
-    if (length === 0 || Buffer.byteLength(JSON.stringify(cut)) <= GROUP_BUDGET) return cut;
+    if (Buffer.byteLength(JSON.stringify(cut)) <= GROUP_BUDGET) return cut;
   }
-  return members;
+  const bare: GroupMember[] = members.map(({ id, type }) => ({ id, type, name: "" }));
+  let size = Buffer.byteLength(JSON.stringify(bare));
+  while (size > GROUP_BUDGET) {
+    const at = bare.findLastIndex((member) => !kept.has(member.id));
+    if (at < 0) break;
+    size -= Buffer.byteLength(JSON.stringify(bare[at])) + 1;
+    bare.splice(at, 1);
+  }
+  return bare;
+}
+
+// When the last room update was dated: each after it, though in the same millisecond, as a partner applies only a
+// newer one (a room made public then private at once would otherwise stay listed there).
+let lastRoomUpdate = 0;
+function roomUpdateTime(): string {
+  lastRoomUpdate = Math.max(Date.now(), lastRoomUpdate + 1);
+  return new Date(lastRoomUpdate).toISOString();
 }
 
 /** A room hosted here, as its partners with members are told it: its name, description and everyone in it, stamped with
@@ -351,13 +368,16 @@ export async function roomChanged(
     })),
   ];
   // As many as a partner takes: a room with partners' people in it is smaller, so theirs are always named.
-  const members = membersWithin(roster.slice(0, MAX_GROUP_MEMBERS));
+  const members = membersWithin(
+    roster.slice(0, MAX_GROUP_MEMBERS),
+    new Set(chat.remoteMembers.map(({ person }) => person.apId)),
+  );
   const group = {
     id: roomUrl(runtime, chat.id),
     type: "Group",
     name: chat.name ?? "Room",
     summary: chat.description ?? undefined,
-    updated: new Date().toISOString(),
+    updated: roomUpdateTime(),
     ...(chat.isPublic ? { to: [PUBLIC] } : {}),
     attachment: members,
   };
@@ -947,6 +967,9 @@ export async function joinRefusedFrom(
       where: { chatId: copy.id, userId, joinAskedAt: { not: null } },
     });
     if (!count) return null;
+    // What told them about it goes with them, kept or not: a retried refusal finds them gone and does nothing more.
+    // (chatGoneFor clears it again after, in turn with a notification being written.)
+    await tx.notification.deleteMany({ where: { userId, type: "chat", group: { path: ["chatId"], equals: copy.id } } });
     await tx.chat.deleteMany({ where: { id: copy.id, members: { none: {} } } });
     return { chatId: copy.id, userId };
   });
