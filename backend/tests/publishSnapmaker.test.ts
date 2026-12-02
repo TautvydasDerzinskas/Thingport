@@ -286,9 +286,16 @@ function mockSite() {
 async function profile3mf(
   plateColour = "#123456",
   settings: Record<string, unknown> = {},
-  { application = "BambuStudio-02.07.01.57", picture }: { application?: string; picture?: Buffer } = {},
+  {
+    application = "BambuStudio-02.07.01.57",
+    picture,
+    inlay = false,
+    at = [128, 128],
+  }: { application?: string; picture?: Buffer; inlay?: boolean; at?: [number, number] } = {},
 ): Promise<Buffer> {
   const zip = new JSZip();
+  // A logo inside the coin, as an object of its own in its second colour: placed where the coin is.
+  const place = `transform="1 0 0 0 1 0 0 0 1 ${at[0]} ${at[1]} 0" printable="1"`;
   zip.file(
     "3D/3dmodel.model",
     `<?xml version="1.0"?>
@@ -296,10 +303,25 @@ async function profile3mf(
  <metadata name="Application">${application}</metadata>
  <resources>
   <object id="2" type="model"><components><component p:path="/3D/Objects/object_1.model" objectid="1"/></components></object>
+  ${inlay ? `<object id="4" type="model"><components><component p:path="/3D/Objects/object_3.model" objectid="3"/></components></object>` : ""}
  </resources>
- <build><item objectid="2" transform="1 0 0 0 1 0 0 0 1 128 128 0" printable="1"/></build>
+ <build><item objectid="2" ${place}/>${inlay ? `<item objectid="4" ${place}/>` : ""}</build>
 </model>`,
   );
+  if (inlay)
+    zip.file(
+      "3D/Objects/object_3.model",
+      `<?xml version="1.0"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+ <resources>
+  <object id="3" type="model"><mesh>
+   <vertices><vertex x="1" y="1" z="0"/><vertex x="4" y="1" z="0"/><vertex x="1" y="4" z="0"/><vertex x="1" y="1" z="3"/></vertices>
+   <triangles><triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/><triangle v1="0" v2="3" v3="2"/><triangle v1="1" v2="2" v3="3"/></triangles>
+  </mesh></object>
+ </resources>
+ <build/>
+</model>`,
+    );
   zip.file(
     "3D/Objects/object_1.model",
     `<?xml version="1.0"?>
@@ -318,11 +340,13 @@ async function profile3mf(
     `<?xml version="1.0" encoding="UTF-8"?>
 <config>
   <object id="2"><metadata key="name" value="Coin"/></object>
+  ${inlay ? `<object id="4"><metadata key="name" value="Logo"/><metadata key="extruder" value="2"/></object>` : ""}
   <plate>
     <metadata key="plater_id" value="1"/>
     <metadata key="plater_name" value="Coin &amp; frame"/>
     <metadata key="thumbnail_file" value="Metadata/plate_1.png"/>
     <model_instance><metadata key="object_id" value="2"/><metadata key="instance_id" value="0"/></model_instance>
+    ${inlay ? `<model_instance><metadata key="object_id" value="4"/><metadata key="instance_id" value="0"/></model_instance>` : ""}
   </plate>
 </config>`,
   );
@@ -334,7 +358,7 @@ async function profile3mf(
       printer_variant: "0.4",
       nozzle_diameter: ["0.4"],
       layer_height: "0.2",
-      filament_colour: ["#FF0000"],
+      filament_colour: inlay ? ["#FF0000", "#00FF00"] : ["#FF0000"],
       ...settings,
     }),
   );
@@ -962,6 +986,28 @@ describe("publishing a model to Snapmaker Space", () => {
     expect((await settle(res.body.id)).status).toBe("done");
     expect(sentTo("/model/upload").some((c) => (c.body.fileNames as string[])[0].startsWith("plate_"))).toBe(false);
     expect(savedProfiles().map((p) => (p.partitions as { pics: string[] }[])[0].pics)).toEqual([[], []]);
+  });
+
+  it("merges a logo printed as an object of its own into the coin, and places the wipe tower, as its review slices it", async () => {
+    const own = await model([await profile3mf("#123456", {}, { inlay: true }), await profile3mf("#654321")]);
+    const res = await start(own.id, await answers(own.id, { visibility: "draft" }));
+    expect((await settle(res.body.id)).status).toBe("done");
+    const zip = await JSZip.loadAsync(threeMfs()[0].bytes);
+    const root = await zip.file("3D/3dmodel.model")!.async("string");
+    expect(root.match(/<item /g)).toHaveLength(1);
+    const settings = await settingsOf(threeMfs()[0].bytes);
+    expect(settings.printer_model).toBe("Snapmaker U1");
+    expect((settings.wipe_tower_x as string[]).every((x) => Number.isFinite(Number(x)))).toBe(true);
+  });
+
+  it("sends nothing of a profile with what only Snapmaker Orca can fix, such as a coin off the bed", async () => {
+    const own = await model([await profile3mf("#123456", {}, { at: [300, 128] }), await profile3mf("#654321")]);
+    const res = await start(own.id, await answers(own.id, { visibility: "draft" }));
+    const job = await settle(res.body.id);
+    expect([job.status, job.error?.code]).toEqual(["failed", "site-refused"]);
+    expect(job.error?.message).toMatch(/in Snapmaker Orca first \(off-bed\)$/);
+    expect(threeMfs()).toEqual([]);
+    expect(saves()).toEqual([]);
   });
 
   it("sends no file to storage, and names no picture by a host, that isn't its own", async () => {

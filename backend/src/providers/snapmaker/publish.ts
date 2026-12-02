@@ -282,6 +282,12 @@ async function profileOf(
   // One that's no project whatever the copy changes, as the wizard holds back too: nothing of it goes.
   if (fixed.issues.some((issue) => UNPUBLISHABLE.has(issue.problem))) throw new PublishFailure("not-publishable");
   if (fixed.needsPrinter) throw new PublishFailure("needs-printer", plate.filename);
+  // What only the slicer can fix gets no copy, the U1's own included, and its review would turn it down: nothing of it
+  // goes, as the wizard says to fix it there first.
+  const left = fixed.issues.find((issue) => issue.fix === null);
+  if (left) {
+    throw new PublishFailure("site-refused", `Fix ${plate.filename} in Snapmaker Orca first (${left.problem})`);
+  }
   const sent = fixed.written ? copy : src;
   const bytes = await fs.readFile(sent);
   // Each entry read up to a cap, in any case as the 3MF check reads them: one packed small can unpack to far more.
