@@ -362,8 +362,8 @@ a LICENSE.txt can go beside its files (`services/licenseService.ts`, `licenseFil
 
 A site that takes 3MFs as print profiles (MakerWorld) says what it needs of one in `publishThreeMf` on its `PROVIDERS`
 entry (`ThreeMfRules`, `services/threeMfCheck/types.ts`): the slicer it opens uploads in, the brand its profiles are
-for (and `printers`, where it takes only some of the brand's: Snapmaker Space the U1), and the checks that find what it
-would turn down; `project` and `sliced` run whether it lists them or not. The slicer has to read Bambu Studio's layout
+for (and `printers`, where it takes only some of the brand's: Snapmaker Space the U1, MakerOnline those Anycubic Slicer
+Next has presets for, as no copy can be made for another), and the checks that find what it would turn down; `project` and `sliced` run whether it lists them or not. The slicer has to read Bambu Studio's layout
 (`reads: "bambu"`), the only one the check reads and writes; a PrusaSlicer project is still checked, converted to that
 layout. `checkThreeMf` runs the checks on a file, and `fixThreeMf` writes the copy to upload in its place to a path no
 file has yet. Use that path only where `written` is true: a file that needs nothing, or something only the slicer can
