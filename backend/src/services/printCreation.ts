@@ -845,13 +845,22 @@ export function withImportKey<T>(key: string, fn: () => Promise<T>): Promise<T> 
   return importKeys.run(key, fn);
 }
 
-/** The sources of models saved under keys starting `prefix` (a consume run's), for a run to leave alone. */
+/** The sources of models saved under keys starting `prefix` (a consume run's) that are still in the library, for a run
+ *  to leave alone: a model deleted since gives its sources back, to be imported again. */
 export async function savedSources(prefix: string): Promise<Set<string>> {
   const ops = await prisma.modelOperation.findMany({
     where: { kind: "create", status: "COMMITTED", clientKey: { startsWith: prefix } },
-    select: { result: true },
+    select: { printId: true, result: true },
   });
-  return new Set(ops.flatMap((op) => (op.result as { sources?: string[] } | null)?.sources ?? []));
+  const ids = ops.flatMap((op) => (op.printId ? [op.printId] : []));
+  const there = new Set(
+    (await prisma.print.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((print) => print.id),
+  );
+  return new Set(
+    ops.flatMap((op) =>
+      op.printId && there.has(op.printId) ? ((op.result as { sources?: string[] } | null)?.sources ?? []) : [],
+    ),
+  );
 }
 
 /** The model an earlier create under `key` was for, when it was this owner's. */

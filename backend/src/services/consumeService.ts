@@ -118,6 +118,25 @@ function modelKey(userId: string, items: Item[]): string {
 }
 
 const sourceOf = (file: FoundFile) => `${file.rel}:${file.size}:${file.mtimeMs}`;
+
+/** A file's source as it is now: what was read of it when found, and a digest of its bytes. One over the size limit,
+ *  which is set aside unread, or one that can't be read, goes without one. */
+async function fileSource(file: FoundFile): Promise<string> {
+  if (file.size > IMPORT_MAX_BYTES) return `${sourceOf(file)}:unread`;
+  return `${sourceOf(file)}:${await sha256OfRegularFile(file.abs).catch(() => "unread")}`;
+}
+
+/** Whether a loose file found saved is still the one saved, looked at again just before it's removed. */
+async function stillSource(item: Item): Promise<boolean> {
+  try {
+    const stat = await fs.stat(item.path);
+    return (
+      (await fileSource({ abs: item.path, rel: item.rel, size: stat.size, mtimeMs: stat.mtimeMs })) === item.source
+    );
+  } catch {
+    return false;
+  }
+}
 const digest = (bytes: Buffer) => crypto.createHash("sha256").update(bytes).digest("hex");
 
 export type ConsumeSummary = { models: number; files: number; failed: string[]; printIds: string[] };
@@ -257,8 +276,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         rel: file.rel,
         path: file.abs,
         size: file.size,
-        // One that can't be read is set aside by its import, as before.
-        source: `${sourceOf(file)}:${await sha256OfRegularFile(file.abs).catch(() => "unread")}`,
+        source: await fileSource(file),
       });
       continue;
     }
@@ -438,10 +456,17 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     }
   };
 
-  // Already in a model a run cut off before it removed them saved: they go now, saved nothing again.
+  // Already in a model a run cut off before it removed them saved: they go now, saved nothing again. A loose file is
+  // looked at again first, and one changed since it was read is imported instead.
   const saved = await savedSources(`consume:${userId}:`);
-  for (const item of importable.filter((one) => saved.has(one.source))) await fs.rm(item.path, { force: true });
-  importable = importable.filter((one) => !saved.has(one.source));
+  const kept: Item[] = [];
+  for (const item of importable) {
+    // A zip's entry and a packed .glb are this run's own copies.
+    const ownCopy = item.source.includes("!") || packedFrom.has(item);
+    if (saved.has(item.source) && (ownCopy || (await stillSource(item)))) await fs.rm(item.path, { force: true });
+    else kept.push(item);
+  }
+  importable = kept;
 
   if (mode === "folder") {
     const groups = new Map<string, Item[]>();

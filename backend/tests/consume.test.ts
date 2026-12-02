@@ -167,6 +167,23 @@ describe("consume folder", () => {
     expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
   });
 
+  it("imports again a file whose model was deleted after a run that saved it stopped before removing it", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    const when = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const drop = () => {
+      put("Deleted Since.stl", STL.replace("solid t", "solid w"));
+      fs.utimesSync(path.join(dir, "Deleted Since.stl"), when, when);
+    };
+    drop();
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1 });
+    const [first] = await printsNamed("Deleted Since");
+    await request(app).delete(`/api/print/${first.id}`).set("Authorization", `Bearer ${token}`).expect(200);
+    drop();
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    expect(await printsNamed("Deleted Since")).toHaveLength(1);
+  });
+
   it("keeps a folder's second sliced file beside its first, which becomes the prepared print", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "folder" });
