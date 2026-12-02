@@ -64,6 +64,7 @@ const form = (changes: Partial<PublishForm> = {}): PublishForm => ({
   profiles: [],
   printer_brand: "bambulab",
   printer_ids: null,
+  printer_nozzles: null,
   printer_slicer: "bambustudio",
   files: [
     { id: "p1", kind: "plate", filename: "coin.stl", folder: null, role: "MODEL" },
@@ -206,16 +207,22 @@ describe("the publish wizard's steps", () => {
     ]);
   });
 
-  it("offers a site's brand's printers, only those it names where it names some", () => {
+  it("offers a site's brand's printers, only those it names where it names some, with the nozzles it takes", () => {
     const catalogue = [
-      { id: "snapmaker-u1", brand: "snapmaker" },
-      { id: "snapmaker-j1", brand: "snapmaker" },
-      { id: "bambulab-p1s", brand: "bambulab" },
+      { id: "snapmaker-u1", brand: "snapmaker", nozzles: ["0.4"] },
+      { id: "snapmaker-j1", brand: "snapmaker", nozzles: ["0.4", "0.6"] },
+      { id: "bambulab-p1s", brand: "bambulab", nozzles: ["0.4"] },
+      { id: "ankermake-m5c", brand: "ankermake", nozzles: ["0.2", "0.25", "0.4", "0.6"] },
+      { id: "ankermake-mini", brand: "ankermake", nozzles: ["0.25"] },
     ];
     const ids = (changes: Partial<PublishForm>) => sitePrinters(catalogue, form(changes)).map((p) => p.id);
     expect(ids({ printer_brand: "snapmaker" })).toEqual(["snapmaker-u1", "snapmaker-j1"]);
     expect(ids({ printer_brand: "snapmaker", printer_ids: ["snapmaker-u1"] })).toEqual(["snapmaker-u1"]);
     expect(ids({ printer_brand: null })).toEqual([]);
+    // A printer left with no nozzle the site takes isn't one to pick.
+    expect(
+      sitePrinters(catalogue, form({ printer_brand: "ankermake", printer_nozzles: ["0.2", "0.40", "0.6", "0.8"] })),
+    ).toEqual([{ id: "ankermake-m5c", brand: "ankermake", nozzles: ["0.2", "0.4", "0.6"] }]);
   });
 
   it("names a run's step, a further profile's with its numbers", () => {

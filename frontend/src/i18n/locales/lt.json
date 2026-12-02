@@ -6666,7 +6666,9 @@
         "overlapping-objects": "objektai spausdinami vienas į kitą",
         "no-tower-position": "nenurodyta valymo bokšto vieta",
         "tower-in-the-way": "valymo bokštas trukdo",
-        "off-bed": "objektai už pagrindo ribų"
+        "off-bed": "objektai už pagrindo ribų",
+        "several-filaments": "spausdinama keliomis gijomis",
+        "several-plates": "turi kelias plokštes"
       },
       "fix": {
         "convert": "paversta {{slicer}} projektu",
@@ -6674,7 +6676,9 @@
         "retarget": "perkelta į {{slicer}} nustatymus",
         "set-nozzle": "nurodytas antgalis",
         "merge-objects": "objektai sujungti į vieną",
-        "place-tower": "valymo bokštas perkeltas"
+        "place-tower": "valymo bokštas perkeltas",
+        "one-filament": "spausdinama viena gija, spalvos prarastos",
+        "split-plates": "kiekviena plokštė siunčiama atskirai"
       },
       "send": {
         "as": "Siųsti kaip",
@@ -6700,7 +6704,7 @@
         "tagLong": "Sutrumpinkite ilgesnes nei {{tagMax}} simbolių žymas",
         "tagCount": "Žymų – ne daugiau kaip {{max}}",
         "description": "Įrašykite aprašymą",
-        "descriptionLong": "Sutrumpinkite aprašymą iki 100 000 simbolių",
+        "descriptionLong": "Sutrumpinkite aprašymą iki {{descriptionMax, number}} simbolių",
         "category": "Pasirinkite kategoriją",
         "source": "Pasirinkite kilmę, kurią priima ši svetainė",
         "license": "Pasirinkite licenciją",

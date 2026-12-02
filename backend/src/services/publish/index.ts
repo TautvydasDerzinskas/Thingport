@@ -275,6 +275,9 @@ function checkedInput(body: unknown, prepared: PublishPrepared, rules: PublishRu
   const tagMax = rules.tagMax ?? TAG_MAX;
   if (raw.tags.some((tag) => tag.length > tagMax)) refuse(`A tag takes up to ${tagMax} characters`, "TAG_LONG");
   if (rules.descriptionRequired && !raw.description.trim()) refuse("Give it a description", "DESCRIPTION");
+  if (rules.descriptionMax && raw.description.length > rules.descriptionMax) {
+    refuse(`A description takes up to ${rules.descriptionMax} characters`, "DESCRIPTION_LONG");
+  }
   if (rules.summaryMax) {
     if (!raw.summary) refuse("Give it a summary", "SUMMARY");
     if (raw.summary.length > rules.summaryMax)
@@ -734,6 +737,8 @@ export function publishFormOut(prepared: PublishPrepared) {
     printer_brand: PROVIDERS[prepared.provider as ProviderId].publishThreeMf?.brand ?? null,
     // Of those, the only ones it takes, by catalogue id; null where it takes every one of the brand's.
     printer_ids: PROVIDERS[prepared.provider as ProviderId].publishThreeMf?.printers ?? null,
+    // The nozzles it takes profiles for; null where it takes every one a printer has.
+    printer_nozzles: PROVIDERS[prepared.provider as ProviderId].publishThreeMf?.nozzles ?? null,
     // The slicer its profiles are for (an adapter/slicers/ id), whose name what's said of a profile's fixes names.
     printer_slicer: PROVIDERS[prepared.provider as ProviderId].publishThreeMf?.slicer ?? null,
     files: prepared.files,

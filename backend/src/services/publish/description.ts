@@ -1,5 +1,7 @@
-// A model's description, which Thingport keeps as Markdown, as HTML for a site whose editor writes HTML (MakerWorld's).
-import { Marked } from "marked";
+// A model's description, which Thingport keeps as Markdown, as HTML for a site whose editor writes HTML (MakerWorld's),
+// or as plain text for one whose description is a box of text (eufyMake's).
+import { Marked, type Tokens } from "marked";
+import { decodeHtmlEntities } from "../../utils/htmlEntities";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
@@ -47,4 +49,71 @@ export function descriptionHtml(text: string): string {
 /** A line of plain text (a title) as a paragraph of HTML, nothing in it read as Markdown. */
 export function paragraphHtml(text: string): string {
   return text.trim() ? `<p>${escapeHtml(text.trim())}</p>` : "";
+}
+
+// The same as plain text: its paragraphs apart by a blank line, list items on lines of their own, a link's address
+// after its words, and nothing of Markdown's own marks or raw HTML.
+const plainMarkdown = new Marked({
+  gfm: true,
+  breaks: true,
+  renderer: {
+    html: () => "",
+    space: () => "",
+    hr: () => "\n",
+    br: () => "\n",
+    heading({ tokens }) {
+      return `${this.parser.parseInline(tokens)}\n\n`;
+    },
+    paragraph({ tokens }) {
+      return `${this.parser.parseInline(tokens)}\n\n`;
+    },
+    blockquote({ tokens }) {
+      return this.parser.parse(tokens);
+    },
+    code: ({ text }) => `${decodeHtmlEntities(text)}\n\n`,
+    list(token) {
+      const start = typeof token.start === "number" ? token.start : 1;
+      const items = token.items.map((item, i) => {
+        const mark = token.ordered ? `${start + i}. ` : item.task ? (item.checked ? "[x] " : "[ ] ") : "• ";
+        return mark + this.parser.parse(item.tokens).trim().replace(/\n+/g, "\n  ");
+      });
+      return `${items.join("\n")}\n\n`;
+    },
+    checkbox: () => "",
+    table(token) {
+      const row = (cells: Tokens.TableCell[]) => cells.map((cell) => this.parser.parseInline(cell.tokens)).join(" | ");
+      return `${[row(token.header), ...token.rows.map(row)].join("\n")}\n\n`;
+    },
+    strong({ tokens }) {
+      return this.parser.parseInline(tokens);
+    },
+    em({ tokens }) {
+      return this.parser.parseInline(tokens);
+    },
+    del({ tokens }) {
+      return this.parser.parseInline(tokens);
+    },
+    codespan: ({ text }) => decodeHtmlEntities(text),
+    // A picture's alt text; one with none leaves nothing.
+    image({ text }) {
+      return text;
+    },
+    link({ href, tokens }) {
+      const label = this.parser.parseInline(tokens);
+      return SAFE_LINK.test(href) && label.trim() !== href ? `${label} (${href})` : label;
+    },
+    text(token) {
+      // Its character references as the model page shows them ("&amp;" an ampersand).
+      return "tokens" in token && token.tokens ? this.parser.parseInline(token.tokens) : decodeHtmlEntities(token.text);
+    },
+  },
+});
+
+export function descriptionText(text: string): string {
+  if (!text.trim()) return "";
+  const plain = plainMarkdown.parse(text, { async: false }) as string;
+  return plain
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }

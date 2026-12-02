@@ -1,0 +1,209 @@
+// eufyMake Studio 3D's presets for the AnkerMake printers (assets/slicers/eufystudio3d.json, written by
+// scripts/printers/eufystudio3d.mjs from its installer) and the whole configuration a project of it carries. It's
+// PrusaSlicer's, whose projects hold every setting rather than naming presets to load, so a copy made for it needs
+// their values: the printer's, a print preset's and a filament's, as eufyMake Studio saves them.
+
+import fs from "node:fs";
+import path from "node:path";
+
+type PrintEntry = {
+  name: string;
+  layerHeight: number;
+  /** Its notes' words: its quality (P_NORMAL) and the filaments it's for (F_PLA__Basic, PETG). */
+  notes: string[];
+  /** Which printers it goes with, as the project says it. */
+  condition: string;
+  /** The filament presets that go with it on this printer. */
+  filaments: string[];
+};
+
+export type EufyPrinter = {
+  preset: string;
+  /** Its printer_model, M5 or M5C. */
+  model: string;
+  nozzle: string;
+  /** printer's bed_shape and max_print_height. */
+  bed: string;
+  height: number | null;
+  defaultPrint: string | null;
+  defaultFilament: string | null;
+  prints: PrintEntry[];
+};
+
+type FilamentEntry = { type: string; colour: string | null; printersCondition: string; printsCondition: string };
+type Configs = { common: Record<string, string>; presets: Record<string, Record<string, string>> };
+
+type PresetData = {
+  app: string;
+  version: string | null;
+  configVersion: string | null;
+  printers: EufyPrinter[];
+  filaments: Record<string, FilamentEntry>;
+  appKeys: Record<string, string>;
+  configs: { printer: Configs; print: Configs; filament: Configs };
+};
+
+const FILE = path.resolve(__dirname, "../../assets/slicers/eufystudio3d.json");
+let data: PresetData | null = null;
+const presets = (): PresetData => (data ??= JSON.parse(fs.readFileSync(FILE, "utf8")) as PresetData);
+
+// The printer catalogue's AnkerMake printers, by the printer_model eufyMake Studio's presets name them with. The M5
+// with its all-metal hotend has presets too, but the catalogue doesn't list it.
+const MODELS: Record<string, string> = { "ankermake-m5": "M5", "ankermake-m5c": "M5C" };
+
+const sameNozzle = (a: string, b: string) => Math.abs(Number(a) - Number(b)) < 1e-6;
+
+/** eufyMake Studio's printer preset for one of the catalogue's printers and a nozzle; null where it has none. */
+export function eufyPrinter(printerId: string, nozzle: string): EufyPrinter | null {
+  const model = MODELS[printerId];
+  if (!model) return null;
+  return presets().printers.find((p) => p.model === model && sameNozzle(p.nozzle, nozzle)) ?? null;
+}
+
+/** The catalogue printer and nozzle a project of eufyMake Studio's is for, by its printer preset; null for another's. */
+export function eufyPrinterOf(printerPreset: string): { id: string; nozzle: string } | null {
+  const found = presets().printers.find((p) => p.preset === printerPreset);
+  const id = found && Object.keys(MODELS).find((key) => MODELS[key] === found.model);
+  return found && id ? { id, nozzle: found.nozzle } : null;
+}
+
+/** The app and version its projects are saved as. */
+export function eufyApp(): { app: string; version: string | null } {
+  const { app, version } = presets();
+  return { app, version };
+}
+
+/** The print presets' filament words for a filament, best first: none for a material the printer has no preset of. */
+function families(type: string, name: string): string[] {
+  const material = type.trim().toUpperCase();
+  const words = `${type} ${name}`.toLowerCase();
+  if (/pla[\s-]*cf/.test(words)) return ["F_PLA__CF"];
+  if (material.startsWith("PA")) return ["F_PA__CF"];
+  if (/^(PETG|PCTG|PET)\b/.test(material) || material.startsWith("PETG")) return ["PETG"];
+  if (/^(ABS|ASA)/.test(material)) return ["ABS"];
+  if (/^(TPU|TPE)/.test(material)) return ["TPU"];
+  if (material.startsWith("PLA")) {
+    const finish = words.includes("silk")
+      ? "F_PLA__Silk"
+      : words.includes("matte")
+        ? "F_PLA__Matte"
+        : /metal/.test(words)
+          ? "F_PLA__Metallic"
+          : /glitter|sparkle|galaxy/.test(words)
+            ? "F_PLA__Glitter"
+            : null;
+    return [...(finish ? [finish] : []), "F_PLA__Basic"];
+  }
+  return [];
+}
+
+// Of prints at the same height, the everyday one first.
+const QUALITY = ["P_NORMAL", "P_PRECISION", "P_FAST"];
+const quality = (print: PrintEntry) => {
+  const at = QUALITY.findIndex((q) => print.notes.includes(q));
+  return at < 0 ? QUALITY.length : at;
+};
+
+/** A colour's red, green, blue and opacity: a clear filament is as far from an opaque one of its colour as its
+ *  opacity is from full. */
+function rgba(hex: string | null | undefined): [number, number, number, number] | null {
+  const m = /^#?([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(String(hex ?? "").trim());
+  if (!m) return null;
+  const n = Number.parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255, m[2] ? Number.parseInt(m[2], 16) : 255];
+}
+
+export type EufyFilamentWanted = {
+  /** The project's filament type ("PLA", "PETG-CF") and preset name, which can say its finish ("PLA Silk"). */
+  type: string;
+  name: string;
+  colour: string | null;
+  layerHeight: number | null;
+};
+
+export type EufyChoice = { printer: string; print: string; filament: string; layerHeight: number };
+
+/**
+ * The print and filament presets for a project's filament on the printer: a print for that material at the height
+ * nearest the project's (the everyday quality where two are as near), else the printer's own default for a material
+ * it has none of; and of the filaments that print goes with, the one nearest the project's colour.
+ */
+export function chooseEufyPresets(printer: EufyPrinter, wanted: EufyFilamentWanted): EufyChoice {
+  const wantedFamilies = families(wanted.type, wanted.name);
+  let candidates: PrintEntry[] = [];
+  for (const family of wantedFamilies) {
+    candidates = printer.prints.filter((p) => p.notes.includes(family));
+    if (candidates.length) break;
+  }
+  if (!candidates.length) {
+    const fallback = printer.prints.find((p) => p.name === printer.defaultPrint);
+    candidates = fallback ? [fallback] : printer.prints.filter((p) => p.notes.includes("F_PLA__Basic"));
+  }
+  if (!candidates.length) candidates = printer.prints;
+  const height = wanted.layerHeight;
+  const print = candidates.toSorted(
+    (a, b) =>
+      (height === null ? 0 : Math.abs(a.layerHeight - height) - Math.abs(b.layerHeight - height)) ||
+      quality(a) - quality(b) ||
+      a.name.localeCompare(b.name),
+  )[0];
+
+  const target = rgba(wanted.colour);
+  const { filaments } = presets();
+  const distance = (name: string) => {
+    const colour = rgba(filaments[name]?.colour);
+    if (!target || !colour) return Number.POSITIVE_INFINITY;
+    return colour.reduce((sum, c, i) => sum + (c - target[i]) ** 2, 0);
+  };
+  const filament = print.filaments.toSorted(
+    (a, b) =>
+      distance(a) - distance(b) ||
+      Number(b === printer.defaultFilament) - Number(a === printer.defaultFilament) ||
+      a.localeCompare(b),
+  )[0];
+  return { printer: printer.preset, print: print.name, filament, layerHeight: print.layerHeight };
+}
+
+/** One item of a text list as PrusaSlicer saves it: quoted where it's empty or has a space, a semicolon, a quote, a
+ *  backslash or a line break. */
+export function prusaListItem(text: string): string {
+  if (text !== "" && !/[\s;"\\]/.test(text)) return text;
+  return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r")}"`;
+}
+
+/** Every setting a project of eufyMake Studio's carries for these presets, as it saves them. */
+export function eufyConfig(choice: EufyChoice): Record<string, string> {
+  const { appKeys, configs, printers, filaments } = presets();
+  const layer = (kind: keyof PresetData["configs"], name: string) => {
+    const own = configs[kind].presets[name];
+    if (!own) throw new Error(`eufyMake Studio has no ${kind} preset "${name}"`);
+    return { ...configs[kind].common, ...own };
+  };
+  const print = printers.find((p) => p.preset === choice.printer)?.prints.find((p) => p.name === choice.print);
+  const filament = filaments[choice.filament];
+  if (!print || !filament)
+    throw new Error(`eufyMake Studio's ${choice.print} or ${choice.filament} isn't for ${choice.printer}`);
+  return {
+    ...appKeys,
+    ...layer("printer", choice.printer),
+    ...layer("print", choice.print),
+    ...layer("filament", choice.filament),
+    printer_settings_id: choice.printer,
+    print_settings_id: choice.print,
+    filament_settings_id: prusaListItem(choice.filament),
+    // Which printers the print and filament presets go with, and which prints the filament does, as the presets say.
+    compatible_printers_condition_cummulative: [print.condition, filament.printersCondition]
+      .map(prusaListItem)
+      .join(";"),
+    compatible_prints_condition_cummulative: prusaListItem(filament.printsCondition),
+  };
+}
+
+/** A configuration as Metadata/Slic3r_PE.config holds it: a line naming what wrote it, then each setting, in order. */
+export function prusaConfigText(config: Record<string, string>, generatedBy: string, when: Date): string {
+  const stamp = when.toISOString().replace(/T(\d\d:\d\d:\d\d).*$/, " at $1 UTC");
+  const lines = Object.keys(config)
+    .toSorted()
+    .map((key) => `; ${key} = ${config[key]}`);
+  return `; generated by ${generatedBy} on ${stamp}\n\n${lines.join("\n")}\n`;
+}

@@ -48,6 +48,8 @@ export const TAG_MAX = 100;
 
 /** Characters a tag may have on the site: its own limit, where it takes fewer than Thingport. */
 export const tagMaxOf = (rules: PublishRules) => rules.tagMax ?? TAG_MAX;
+/** Characters a description may have on the site: its own limit, else Thingport's. */
+export const descriptionMaxOf = (rules: PublishRules) => rules.descriptionMax ?? DESCRIPTION_MAX;
 /** The longest description the publish route takes. */
 export const DESCRIPTION_MAX = 100_000;
 
@@ -62,11 +64,19 @@ export const sentProfiles = (input: PublishInput) =>
 export const checkId = (plateId: string, printer: PublishPrinter | null) => JSON.stringify([plateId, printer]);
 
 /** The catalogue's printers a site's print profiles can be for: its brand's, and of those the ones it names, where it
- *  names some (Snapmaker Space the U1 alone). */
-export const sitePrinters = <P extends { id: string; brand: string }>(
+ *  names some (Snapmaker Space the U1 alone), each with the nozzles it takes profiles for (eufyMake no 0.25 mm). */
+export const sitePrinters = <P extends { id: string; brand: string; nozzles: string[] }>(
   printers: P[],
-  form: Pick<PublishForm, "printer_brand" | "printer_ids">,
-) => printers.filter((p) => p.brand === form.printer_brand && (!form.printer_ids || form.printer_ids.includes(p.id)));
+  form: Pick<PublishForm, "printer_brand" | "printer_ids" | "printer_nozzles">,
+): P[] =>
+  printers
+    .filter((p) => p.brand === form.printer_brand && (!form.printer_ids || form.printer_ids.includes(p.id)))
+    .flatMap((p) => {
+      const taken = form.printer_nozzles;
+      if (!taken) return [p];
+      const nozzles = p.nozzles.filter((n) => taken.some((t) => Number(t) === Number(n)));
+      return nozzles.length ? [{ ...p, nozzles }] : [];
+    });
 
 /** The checks by plate, from those kept by request: each profile's for the printer it has now, none (still checking)
  *  until that one's back. */
@@ -143,7 +153,7 @@ export function missingByStep(
   if (input.tags.some((tag) => tag.trim().length > tagMaxOf(rules))) details.push("tagLong");
   if (rules.tagsMax && tagCount(input.tags) > rules.tagsMax) details.push("tagCount");
   if (rules.descriptionRequired && !input.description.trim()) details.push("description");
-  else if (input.description.length > DESCRIPTION_MAX) details.push("descriptionLong");
+  else if (input.description.length > descriptionMaxOf(rules)) details.push("descriptionLong");
   if (rules.summaryMax) {
     const sentSummary = input.summary.trim();
     if (!sentSummary) details.push("summary");

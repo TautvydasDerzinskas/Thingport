@@ -6,6 +6,7 @@ import { adapt3mf, classify3mf, planAdaptation, slicerProfile, type ThreeMfForma
 import { parseModelSettings, parsePlates, readBambuPackage } from "../../adapter/readers/bambuProject";
 import { asArray, extractBambuSettings, firstValue, type Settings } from "../../adapter/settings";
 import { printerForName, printerSummary } from "../../printers/catalogue";
+import { eufyPrinterOf } from "../../printers/eufyStudioPresets";
 import { printerTarget } from "../../printers/targets";
 import { convexHull, hullMeetsBox, plateFootprint } from "./footprint";
 import {
@@ -19,6 +20,7 @@ import {
 } from "./layout";
 import { itemPlaces, mergeLoses, mergeObjects, rangeFilaments, SIDE_FILES, sideFilePlaces } from "./merge";
 import { overlappingGroups, solidsOverlap, type Fill } from "./overlap";
+import { prusaCopyFor, writePrusaCopy } from "./prusaCopy";
 import type { ThreeMfCheckOptions, ThreeMfCheckResult, ThreeMfIssue, ThreeMfPrinter, ThreeMfRules } from "./types";
 import { placeTower, towerClear, towerSettings, type TowerPlate } from "./wipeTower";
 
@@ -45,6 +47,13 @@ async function formatOf(zip: JSZip): Promise<ThreeMfFormat> {
     modelSettings: await textOf(zip, "Metadata/model_settings.config"),
     prusaConfig: await textOf(zip, "Metadata/Slic3r_PE.config"),
   });
+}
+
+/** A PrusaSlicer project's settings (Metadata/Slic3r_PE.config, a `; key = value` line each). */
+function prusaSettings(text: string | null): Settings {
+  const out: Settings = {};
+  for (const m of (text ?? "").matchAll(/^;\s*(\w+)\s*=\s*(.*?)\s*$/gm)) out[m[1]] = m[2];
+  return out;
 }
 
 function projectSettings(text: string | null): Settings {
@@ -185,13 +194,18 @@ export async function runThreeMfCheck(
   rules: ThreeMfRules,
   options: ThreeMfCheckOptions = {},
 ): Promise<ThreeMfCheckRun> {
-  // What's read and written is Bambu Studio's layout, which only the slicers reading it can be checked for.
-  if (slicerProfile(rules.slicer)?.reads !== "bambu")
-    throw new Error(`3MF checks are for slicers reading Bambu Studio projects, not "${rules.slicer}"`);
+  // What's read and written is Bambu Studio's layout, which only the slicers reading it can be checked for: a site
+  // whose slicer reads PrusaSlicer's is checked as `checkAs`'s, and its copy written from that.
+  const prusaSite = slicerProfile(rules.slicer)?.reads === "prusa";
+  const checkSlicer = prusaSite ? rules.checkAs : rules.slicer;
+  if (!checkSlicer || slicerProfile(checkSlicer)?.reads !== "bambu")
+    throw new Error(`3MF checks are for slicers reading Bambu Studio projects, not "${checkSlicer ?? rules.slicer}"`);
   const checks = new Set(rules.checks);
   const issues: ThreeMfIssue[] = [];
+  // For a site whose slicer has one bed, the plates with something on them, once they're known.
+  let plates: number[] | undefined;
   const done = (printer: ThreeMfPrinter | null, needsPrinter = false): ThreeMfCheckRun => ({
-    result: { printer, needsPrinter, issues },
+    result: { printer, needsPrinter, issues, ...(plates ? { plates } : {}) },
     zip: null,
   });
   // Its own archive, read from the bytes, which the fixes then change.
@@ -211,15 +225,24 @@ export async function runThreeMfCheck(
     return done(null);
   }
 
-  // The printer: the one asked for, else the file's where it's one the site takes.
+  // The printer: the one asked for, else the file's where it's one the site takes. A project of the site's own slicer
+  // (eufyMake Studio's) is for the printer its preset is.
+  const native =
+    prusaSite && format.kind === "prusa"
+      ? eufyPrinterOf(
+          String(prusaSettings(await textOf(source, "Metadata/Slic3r_PE.config")).printer_settings_id ?? ""),
+        )
+      : null;
   const own =
     format.kind === "bambu"
       ? filePrinter(projectSettings(await textOf(source, "Metadata/project_settings.config")), rules)
-      : null;
+      : native
+        ? { printer: native, system: true }
+        : null;
   const summary = options.printer ? printerSummary(options.printer.id) : null;
   const asked = summary && takes(rules, summary) ? options.printer : null;
   const chosen = asked ?? own?.printer ?? null;
-  const target = chosen ? printerTarget(rules.slicer, chosen.id, chosen.nozzle) : null;
+  const target = chosen ? printerTarget(checkSlicer, chosen.id, chosen.nozzle) : null;
   if (!chosen || !target) {
     issues.push({
       check: "project",
@@ -230,17 +253,31 @@ export async function runThreeMfCheck(
     return done(null, true);
   }
   const printer: ThreeMfPrinter = { id: chosen.id, nozzle: target.choice.nozzle };
+  // A printer and nozzle the site's slicer has no presets of can't have a copy made: another has to be picked.
+  if (prusaSite && !prusaCopyFor(rules.slicer, printer)) {
+    issues.push({ check: "project", problem: "other-printer", plate: null, fix: null });
+    return done(null, true);
+  }
 
   // The slicer's own project for that printer, through the adapter, which Thingport opens files in slicers with too.
   // Every other check reads the project as the slicer would, so this one always runs.
-  const profile = slicerProfile(rules.slicer);
+  const profile = slicerProfile(checkSlicer);
   const slicer =
     profile && rules.ownTag
       ? { ...profile, asksForPrinter: false, targetsPrinter: true, ownTag: rules.ownTag }
       : profile;
   const plan = planAdaptation(format, slicer, target.choice);
   let changed = Boolean(plan);
-  if (plan) {
+  // Every file but the site's slicer's own project for the printer goes as one made for it.
+  const nativeFor = native && native.id === printer.id && Number(native.nozzle) === Number(printer.nozzle);
+  if (prusaSite) {
+    if (!nativeFor)
+      issues.push(
+        native
+          ? { check: "project", problem: "other-printer", plate: null, fix: "retarget" }
+          : { check: "project", problem: "other-slicer", plate: null, fix: "convert" },
+      );
+  } else if (plan) {
     const sameAsOwn = own && own.printer.id === printer.id && own.printer.nozzle === printer.nozzle;
     issues.push({
       check: "project",
@@ -380,6 +417,16 @@ export async function runThreeMfCheck(
     }
   });
 
+  if (prusaSite) {
+    plates = layout.plates.flatMap((plate, p) => (plate.items.length ? [p + 1] : []));
+    if (plates.length > 1)
+      issues.push({ check: "project", problem: "several-plates", plate: null, fix: "split-plates" });
+    // Its printers print one filament: a plate printing in more, supports' included, loses its colours. A project of
+    // a plate per colour loses none, each plate's copy printing in its own.
+    if (layout.plates.some((plate) => filamentsOn(plate, ranged) > 1))
+      issues.push({ check: "project", problem: "several-filaments", plate: null, fix: "one-filament" });
+  }
+
   if (checks.has("wipe-tower") && towerEnabled(effective)) {
     const sizing = towerSettings(effective);
     const xs = asArray(settings.wipe_tower_x).map(String);
@@ -438,8 +485,22 @@ export async function runThreeMfCheck(
     for (const [name, text] of Object.entries(merged.sideFiles)) zip.file(name, text);
     changed = true;
   }
-  if (!changed) return done(printer);
+  // The site's slicer's own project goes as it is where nothing in it needed changing; anything else always goes as a
+  // copy made for it.
+  if (prusaSite ? nativeFor && !issues.length : !changed) return done(printer);
   const settingsEntry = pkg.filesByKey["metadata/project_settings.config"];
   zip.file(settingsEntry?.relativePath ?? "Metadata/project_settings.config", JSON.stringify(settings, null, 4));
+  if (prusaSite) {
+    const index = options.plate ? options.plate - 1 : (plates?.[0] ?? 1) - 1;
+    // What's on the plate as the project has it now: a merge can give the object it makes an id of its own.
+    const now = merges.length ? await readLayout(await readBambuPackage(zip), target.recipe.bed) : layout;
+    const plate = now.plates[index];
+    if (!plate?.items.length) throw new Error(`Plate ${index + 1} of the project has nothing on it`);
+    const copy = await writePrusaCopy(zip, {
+      printer,
+      plate: { index, origin: plate.origin, items: plate.items.map((item) => item.index) },
+    });
+    return { result: { printer, needsPrinter: false, issues, plates }, zip: copy.zip };
+  }
   return { result: { printer, needsPrinter: false, issues }, zip };
 }

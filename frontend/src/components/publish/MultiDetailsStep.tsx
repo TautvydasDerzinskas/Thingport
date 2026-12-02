@@ -17,7 +17,7 @@ import Segmented from "../controls/Segmented";
 import HelpTip from "../HelpTip";
 import { ProviderLogo } from "../Layout/ConfigurationDialog/providerLogos";
 import {
-  DESCRIPTION_MAX,
+  descriptionMaxOf,
   isWebLink,
   sharedLicenses,
   sharedSources,
@@ -64,7 +64,14 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
   const fewerTags = sites
     .filter((s) => s.rules.tagsMax && tagCount(shared.tags) > s.rules.tagsMax)
     .toSorted((a, b) => a.rules.tagsMax! - b.rules.tagsMax!)[0];
-  const longDescription = shared.description.length > DESCRIPTION_MAX;
+  // Of the sites the description is too long for, the one taking the shortest.
+  const longDescription = sites
+    .filter((s) => shared.description.length > descriptionMaxOf(s.rules))
+    .toSorted((a, b) => descriptionMaxOf(a.rules) - descriptionMaxOf(b.rules))[0];
+  // The shortest a site that limits it takes, whose count shows under it.
+  const descriptionLimit = sites
+    .filter((s) => s.rules.descriptionMax)
+    .toSorted((a, b) => a.rules.descriptionMax! - b.rules.descriptionMax!)[0];
   // The sites that keep only tags they have already.
   const listedTags = sites.filter((s) => s.rules.listedTagsOnly).map((s) => s.name);
   const allowed = sharedLicenses(sites);
@@ -119,8 +126,14 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
         label={t("publish.details.description")}
         value={shared.description}
         onChange={(event) => onShared({ description: event.target.value })}
-        error={longDescription}
-        helperText={longDescription ? t("publish.missing.descriptionLong") : undefined}
+        error={Boolean(longDescription)}
+        helperText={
+          longDescription
+            ? `${longDescription.rules.descriptionMax ? `${longDescription.name}: ` : ""}${t("publish.missing.descriptionLong", { descriptionMax: descriptionMaxOf(longDescription.rules) })}`
+            : descriptionLimit
+              ? `${descriptionLimit.name} ${t("publish.details.count", { count: shared.description.length, max: descriptionLimit.rules.descriptionMax })}`
+              : undefined
+        }
       />
       <Autocomplete
         size="small"

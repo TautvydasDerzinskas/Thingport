@@ -166,6 +166,9 @@ export type PublishRules = {
   listedTagsOnly?: true;
   /** The site won't publish a model without a description. */
   descriptionRequired?: true;
+  /** Characters a description may have, where the site takes fewer than the 100,000 Thingport does, counted as it's
+   *  written (Markdown, which a site taking plain text gets without its marks): a longer one is refused. */
+  descriptionMax?: number;
   /** Pictures of the model it needs at least and takes at most. */
   minPictures: number;
   maxPictures: number;

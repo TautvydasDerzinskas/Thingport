@@ -27,7 +27,7 @@ function metadata(type: "object" | "volume", key: string, value: string | number
   return `<metadata type="${type}" key="${escapeXml(key)}" value="${escapeXml(value)}"/>`;
 }
 
-function slic3rModelConfig(objects: ObjectMeta[], projectSettings: Record<string, string>): string {
+export function slic3rModelConfig(objects: ObjectMeta[], projectSettings: Record<string, string>): string {
   const chunks = ['<?xml version="1.0" encoding="UTF-8"?>', "<config>"];
   for (const obj of objects) {
     chunks.push(` <object id="${obj.id}" instancescount="1">`);

@@ -6528,7 +6528,9 @@
         "overlapping-objects": "los objetos se imprimen unos dentro de otros",
         "no-tower-position": "sin posición para la torre de purga",
         "tower-in-the-way": "la torre de purga estorba",
-        "off-bed": "objetos fuera de la cama"
+        "off-bed": "objetos fuera de la cama",
+        "several-filaments": "se imprime con varios filamentos",
+        "several-plates": "tiene varias placas"
       },
       "fix": {
         "convert": "convertido a {{slicer}}",
@@ -6536,7 +6538,9 @@
         "retarget": "pasado a perfiles de {{slicer}}",
         "set-nozzle": "boquilla indicada",
         "merge-objects": "objetos unidos en uno",
-        "place-tower": "torre de purga movida"
+        "place-tower": "torre de purga movida",
+        "one-filament": "impreso en un solo filamento, se pierden los colores",
+        "split-plates": "cada placa enviada por separado"
       },
       "send": {
         "as": "Enviar como",
@@ -6560,7 +6564,7 @@
         "tagLong": "Acorta las etiquetas de más de {{tagMax}} caracteres",
         "tagCount": "Usa como máximo {{max}} etiquetas",
         "description": "Escribe una descripción",
-        "descriptionLong": "Acorta la descripción a 100.000 caracteres",
+        "descriptionLong": "Acorta la descripción a {{descriptionMax, number}} caracteres",
         "category": "Elige una categoría",
         "source": "Elige un origen que acepte este sitio",
         "license": "Elige una licencia",

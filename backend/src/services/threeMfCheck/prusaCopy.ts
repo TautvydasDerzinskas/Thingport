@@ -1,0 +1,155 @@
+// The copy a site whose slicer reads PrusaSlicer's layout takes as a print profile (eufyMake's, opened in eufyMake
+// Studio): one plate of the checked project as that slicer's own project, carrying every setting of its presets for
+// the printer, with the designer's changes on them. PrusaSlicer has one bed, so a project of several plates goes as a
+// copy per plate; and the printers it's for print one filament, so every part prints in the one most of it is in.
+
+import JSZip from "jszip";
+import { readBambuModels, readBambuPackage } from "../../adapter/readers/bambuProject";
+import { asArray, firstValue, prusaObjectSettings, type Settings } from "../../adapter/settings";
+import { parseTransform, formatTransform } from "../../adapter/transform";
+import { contentTypesXml, flattenProject, relsXml } from "../../adapter/writers/flatten";
+import { slic3rModelConfig } from "../../adapter/writers/prusa";
+import { joinModelXml } from "../../adapter/writers/types";
+import { parseAttrs } from "../../adapter/xml";
+import { withoutComments } from "./layout";
+import {
+  chooseEufyPresets,
+  eufyApp,
+  eufyConfig,
+  eufyPrinter,
+  prusaConfigText,
+  type EufyChoice,
+} from "../../printers/eufyStudioPresets";
+import type { ThreeMfPrinter } from "./types";
+
+// PrusaSlicer reads a 3MF without it as another app's, its settings ignored.
+const PRUSA_3MF_VERSION = { "slic3rpe:Version3mf": "1" };
+
+/** Whether Thingport can make a copy for `slicer` and the printer: it has the slicer's presets for it. */
+export function prusaCopyFor(slicer: string, printer: ThreeMfPrinter): boolean {
+  return slicer === "eufystudio3d" && eufyPrinter(printer.id, printer.nozzle) !== null;
+}
+
+/** The root model with only the plate's build items (by their place in the build, as the check's layout numbers
+ *  them), moved from where the plate lies among the others onto the bed (`origin`, which goes to 0,0); every item when
+ *  `keep` is null. Its comments go, as they're skipped when items are numbered. */
+export function plateBuild(rootXml: string, keep: Set<number> | null, origin: [number, number]): string {
+  const xml = withoutComments(rootXml);
+  const at = xml.lastIndexOf("<build");
+  if (at < 0) return xml;
+  let index = 0;
+  const build = xml
+    .slice(at)
+    .replace(/<item\b([^>]*?)(\/>|>[\s\S]*?<\/item>)/gi, (whole, attrStr: string, rest: string) => {
+      const attrs = parseAttrs(attrStr);
+      if (!attrs.objectid) return whole;
+      if (keep && !keep.has(index++)) return "";
+      const m = parseTransform(attrs.transform);
+      m[9] -= origin[0];
+      m[10] -= origin[1];
+      const transform = `transform="${formatTransform(m)}"`;
+      const moved = /\btransform\s*=\s*"[^"]*"/i.test(attrStr)
+        ? attrStr.replace(/\btransform\s*=\s*"[^"]*"/i, transform)
+        : `${attrStr} ${transform}`;
+      return `<item${moved}${rest}`;
+    });
+  return xml.slice(0, at) + build;
+}
+
+const textAt = (value: unknown, index: number) => String(asArray(value)[index] ?? firstValue(value) ?? "");
+
+/** The settings the designer changed from the process preset they started from (`different_settings_to_system`'s
+ *  first slot), as PrusaSlicer names them: what the copy keeps over eufyMake Studio's print preset. */
+function designerChanges(settings: Settings): Record<string, string> {
+  const changed = textAt(settings.different_settings_to_system, 0)
+    .split(";")
+    .map((key) => key.trim())
+    .filter(Boolean);
+  return prusaObjectSettings(Object.fromEntries(changed.map((key) => [key, settings[key]])));
+}
+
+export type PrusaCopy = { zip: JSZip; presets: EufyChoice };
+
+export type PrusaCopyPlate = {
+  /** Into the project's plates. */
+  index: number;
+  /** Where it lies in the project, which the copy's bed starts at. */
+  origin: [number, number];
+  /** What's on it, by each item's place in the build. */
+  items: number[];
+};
+
+/**
+ * One plate of the checked project at `zip`, as a project of eufyMake Studio's for the printer. The zip is read, and
+ * its model changed, along the way: pass one that's the check's own.
+ */
+export async function writePrusaCopy(
+  zip: JSZip,
+  { printer, plate, when = new Date() }: { printer: ThreeMfPrinter; plate: PrusaCopyPlate; when?: Date },
+): Promise<PrusaCopy> {
+  const target = eufyPrinter(printer.id, printer.nozzle);
+  if (!target) throw new Error(`eufyMake Studio has no preset for ${printer.id} with a ${printer.nozzle} mm nozzle`);
+  const before = await readBambuPackage(zip);
+  const chosen = before.plates[plate.index] ?? null;
+  zip.file(
+    before.root.relativePath,
+    plateBuild(await before.root.entry.async("string"), new Set(plate.items), plate.origin),
+  );
+  const pkg = await readBambuPackage(zip);
+  const settings = pkg.settings;
+
+  const flat = flattenProject({
+    parsedModels: await readBambuModels(pkg),
+    rootPath: pkg.root.relativePath,
+    modelSettings: pkg.modelSettings,
+    settings,
+    plates: chosen ? [chosen] : [],
+    mode: "merge",
+    paint: "prusa-uncoloured",
+    modelMetadata: PRUSA_3MF_VERSION,
+  });
+
+  // The filament most of the plate is in, by its parts' triangles: the one the copy prints everything in.
+  const triangles = new Map<number, number>();
+  for (const obj of flat.objectMeta)
+    for (const vol of obj.volumes)
+      if (vol.role === "normal_part")
+        triangles.set(vol.extruder, (triangles.get(vol.extruder) ?? 0) + vol.lastid - vol.firstid + 1);
+  const main = [...triangles].toSorted((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 1;
+  const slot = Math.max(main - 1, 0);
+  const designerHeight = Number(firstValue(settings.layer_height));
+  const presets = chooseEufyPresets(target, {
+    type: textAt(settings.filament_type, slot),
+    name: textAt(settings.filament_settings_id, slot),
+    colour: textAt(settings.filament_colour, slot) || null,
+    layerHeight: Number.isFinite(designerHeight) && designerHeight > 0 ? designerHeight : null,
+  });
+  // The designer's layer height only where the printer prints it, which its print preset may not.
+  const { layer_height: _height, ...changes } = designerChanges(settings);
+  const config = { ...eufyConfig(presets), ...changes };
+  const [min, max] = [Number(config.min_layer_height), Number(config.max_layer_height)];
+  if (
+    Number.isFinite(designerHeight) &&
+    Math.abs(designerHeight - presets.layerHeight) > 0.005 &&
+    !(designerHeight < min - 1e-9) &&
+    !(designerHeight > max + 1e-9)
+  )
+    config.layer_height = String(designerHeight);
+
+  const objects = flat.objectMeta.map((obj) => ({
+    ...obj,
+    extruder: 1,
+    volumes: obj.volumes.map((vol) => ({ ...vol, extruder: 1 })),
+  }));
+  const { app, version } = eufyApp();
+  const out = new JSZip();
+  out.file("[Content_Types].xml", contentTypesXml());
+  const thumb =
+    pkg.filesByKey[`metadata/plate_${plate.index + 1}.png`] ?? pkg.filesByKey["metadata/thumbnail.png"] ?? null;
+  if (thumb) out.file("Metadata/thumbnail.png", await thumb.entry.async("uint8array"));
+  out.file("_rels/.rels", relsXml(Boolean(thumb)));
+  out.file("3D/3dmodel.model", joinModelXml(flat.modelXml()) as string);
+  out.file("Metadata/Slic3r_PE.config", prusaConfigText(config, `Thingport for ${app} ${version ?? ""}`.trim(), when));
+  out.file("Metadata/Slic3r_PE_model.config", slic3rModelConfig(objects, {}));
+  return { zip: out, presets };
+}

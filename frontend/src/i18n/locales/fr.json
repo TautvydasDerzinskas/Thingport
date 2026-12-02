@@ -6541,7 +6541,9 @@
         "overlapping-objects": "des objets s'impriment les uns dans les autres",
         "no-tower-position": "pas de position pour la tour de purge",
         "tower-in-the-way": "la tour de purge gêne",
-        "off-bed": "des objets hors du plateau"
+        "off-bed": "des objets hors du plateau",
+        "several-filaments": "s'imprime en plusieurs filaments",
+        "several-plates": "a plusieurs plateaux"
       },
       "fix": {
         "convert": "converti en {{slicer}}",
@@ -6549,7 +6551,9 @@
         "retarget": "passé sur les profils {{slicer}}",
         "set-nozzle": "buse indiquée",
         "merge-objects": "objets réunis en un",
-        "place-tower": "tour de purge déplacée"
+        "place-tower": "tour de purge déplacée",
+        "one-filament": "imprimé en un seul filament, couleurs perdues",
+        "split-plates": "chaque plateau envoyé séparément"
       },
       "send": {
         "as": "Envoyer en",
@@ -6573,7 +6577,7 @@
         "tagLong": "Raccourcissez les étiquettes de plus de {{tagMax}} caractères",
         "tagCount": "{{max}} étiquettes au maximum",
         "description": "Donnez une description",
-        "descriptionLong": "Raccourcissez la description à 100 000 caractères",
+        "descriptionLong": "Raccourcissez la description à {{descriptionMax, number}} caractères",
         "category": "Choisissez une catégorie",
         "source": "Choisissez une origine que ce site accepte",
         "license": "Choisissez une licence",

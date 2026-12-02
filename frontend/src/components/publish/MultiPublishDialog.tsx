@@ -40,6 +40,7 @@ import { useLostStarts } from "./useLostStarts";
 import {
   checkId,
   checksByPlate,
+  descriptionMaxOf,
   isOpenJob,
   missingByStep,
   sentProfiles,
@@ -258,7 +259,12 @@ export default function MultiPublishDialog({
       .map((k) => missing[k][0])
       .find(Boolean);
     return first
-      ? t(`models:publish.missing.${first}`, { site: s.name, max: s.rules.tagsMax, tagMax: tagMaxOf(s.rules) })
+      ? t(`models:publish.missing.${first}`, {
+          site: s.name,
+          max: s.rules.tagsMax,
+          tagMax: tagMaxOf(s.rules),
+          descriptionMax: descriptionMaxOf(s.rules),
+        })
       : null;
   };
   const ready = siteForms.filter((s) => !blockerOf(s) && !jobs[s.site] && !lost[s.site]);

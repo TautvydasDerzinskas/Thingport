@@ -32,6 +32,7 @@ const form: PublishForm = {
   profiles: [],
   printer_brand: null,
   printer_ids: null,
+  printer_nozzles: null,
   printer_slicer: null,
   files: [],
   pictures: [],

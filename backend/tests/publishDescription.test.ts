@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { descriptionHtml } from "../src/services/publish/description";
+import { descriptionHtml, descriptionText } from "../src/services/publish/description";
 
-// A model's Markdown description as the HTML a site's editor takes.
+// A model's Markdown description as the HTML a site's editor takes, or as the plain text a site without one does.
 
 describe("a description to publish", () => {
   it("keeps a character reference in a link's address as one, and an autolink's literal", () => {
@@ -46,5 +46,36 @@ describe("a description to publish", () => {
     expect(descriptionHtml("A &amp; B &lt;img&gt; &#38;")).toBe("<p>A &amp; B &lt;img&gt; &amp;</p>");
     // Not inside raw HTML, which is shown as it was written.
     expect(descriptionHtml("<code>a &amp; b</code>")).toBe("<p>a &amp;amp; b</p>");
+  });
+
+  it("writes it as plain text for a site that takes no markup: its words, its lists' marks, its links' addresses", () => {
+    const markdown = [
+      "# Coin",
+      "A **shopping-cart** coin, *tiny* and `M3`.",
+      "- fits carts\n- [ ] painted\n- [x] tested",
+      "1. Print\n2. Use",
+      "| Part | Qty |\n| --- | --- |\n| Coin | 1 |",
+      "> Quoted &amp; kept",
+      "See [the guide](https://example.com/g) or <https://example.com/a>.",
+      "![Photo of it](https://example.com/p.png) <b>raw</b>",
+      "```\nG28\n```",
+    ].join("\n\n");
+    expect(descriptionText(markdown)).toBe(
+      [
+        "Coin",
+        "A shopping-cart coin, tiny and M3.",
+        "• fits carts\n[ ] painted\n[x] tested",
+        "1. Print\n2. Use",
+        "Part | Qty\nCoin | 1",
+        "Quoted & kept",
+        "See the guide (https://example.com/g) or https://example.com/a.",
+        "Photo of it raw",
+        "G28",
+      ].join("\n\n"),
+    );
+    expect(descriptionText("Line one\nline two")).toBe("Line one\nline two");
+    // A link to no web or mail address keeps only its words.
+    expect(descriptionText("[js](javascript:alert(1)) and A &lt;b&gt;")).toBe("js and A <b>");
+    expect(descriptionText("  ")).toBe("");
   });
 });

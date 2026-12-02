@@ -1,0 +1,390 @@
+#!/usr/bin/env node
+// eufyMake Studio 3D's presets for the AnkerMake printers, as a project of its names them: what Thingport writes into
+// a copy it makes for eufyMake (backend/src/printers/eufyStudioPresets.ts). eufyMake Studio is PrusaSlicer's, and a
+// PrusaSlicer project carries every setting rather than naming presets to load, so the copy needs their values.
+// eufyMake publishes no source, so they're read from its installer's bundle (Contents/Resources/profiles/Anker-ini,
+// PrusaSlicer's vendor layout split across files) rather than from a release like the catalogue's (update.mjs).
+//
+//   hdiutil attach -readonly -nobrowse -mountpoint /tmp/eufy eufyMakeStudio_3d_Installer_Mac.dmg
+//   npm run printers:eufystudio3d -- "/tmp/eufy/eufyMake Studio 3D.app"
+//
+// The installer: https://public-make-moat-us.s3.us-east-2.amazonaws.com/eufymake/pc/installers/global/
+// eufyMakeStudio_3d_Installer_Mac.dmg (linked from https://www.eufymake.com/eufymake-studio).
+
+import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Condition } from "./lib/condition.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const OUT = path.join(ROOT, "backend/assets/slicers/eufystudio3d.json");
+
+// What eufyMake Studio 3D 1.5.27 writes into a project beside its presets' own keys: its defaults for keys no preset
+// sets, read off projects it saved with its presets unchanged. The presets' names, and the compatibility conditions
+// that go with them, are added for each project (backend/src/printers/eufyStudioPresets.ts).
+const APP_KEYS = {
+  bed_custom_model: "",
+  bed_custom_texture: "",
+  brim_ears_detection_length: "1",
+  brim_ears_max_angle: "120",
+  brim_smart_ordering: "0",
+  colorprint_heights: "",
+  cooling_tube_length: "5",
+  cooling_tube_retraction: "91.5",
+  duplicate_distance: "6",
+  external_perimeter_flow_ratio: "1",
+  extra_loading_move: "-2",
+  extrusion_axis: "E",
+  filter_out_gap_fill: "0",
+  first_layer_min_bead_width: "85%",
+  first_layer_travel_speed: "130",
+  high_current_on_filament_swap: "0",
+  host_type: "ankerlink",
+  idle_temperature: "nil",
+  infill_flow_ratio: "1",
+  ironing_angle: "-1",
+  only_one_wall_first_layer: "1",
+  parking_pos_retraction: "92",
+  perimeter_flow_ratio: "1",
+  physical_printer_settings_id: "",
+  print_bed_temperature: "nil",
+  print_deretract_speed: "nil",
+  print_first_layer_bed_temperature: "nil",
+  print_first_layer_temperature: "nil",
+  print_flow_ratio: "1",
+  print_min_print_speed: "nil",
+  print_retract_before_travel: "nil",
+  print_retract_before_wipe: "nil",
+  print_retract_layer_change: "nil",
+  print_retract_length: "nil",
+  print_retract_lift: "nil",
+  print_retract_lift_above: "nil",
+  print_retract_lift_below: "nil",
+  print_retract_restart_extra: "nil",
+  print_retract_speed: "nil",
+  print_slowdown_below_layer_time: "nil",
+  print_temperature: "nil",
+  print_wipe: "nil",
+  printer_technology: "FFF",
+  role_based_wipe_speed: "1",
+  skirt_speed: "50",
+  slow_down_layers: "0",
+  solid_infill_flow_ratio: "1",
+  threads: "4",
+  top_infill_flow_ratio: "1",
+  wipe_into_infill: "0",
+  wipe_into_objects: "0",
+  wiping_volumes_extruders: "70,70",
+  wiping_volumes_matrix: "0",
+};
+
+// What eufyMake Studio 3D 1.5.27 saves over its presets' own value: every project it saved has pressure advance at
+// 0.02 (and off), where its filaments' base preset says 0.05.
+const APP_OVERRIDES = { pressure_advance: "0.02" };
+
+// What a preset has that a project doesn't: which presets go together, which a project says with the presets' names
+// and their conditions put together (`*_cummulative`), and settings this build reads but doesn't save.
+const NOT_SAVED = new Set([
+  "inherits",
+  "compatible_printers",
+  "compatible_printers_condition",
+  "compatible_prints",
+  "compatible_prints_condition",
+  "support_tree_branch_diameter_double_wall",
+  "wipe_tower_extruder",
+]);
+
+// Settings that are a list of text, one per filament (ConfigOptionStrings): saved as PrusaSlicer writes such a list,
+// each item quoted where it has to be. A setting that's one text is saved unquoted.
+const TEXT_LISTS = new Set([
+  "default_filament_profile",
+  "end_filament_gcode",
+  "filament_notes",
+  "filament_ramming_parameters",
+  "filament_settings_id",
+  "filament_type",
+  "gcode_substitutions",
+  "post_process",
+  "start_filament_gcode",
+]);
+// Text that reads as a number, kept as written.
+const TEXT = new Set(["printer_variant", "anker_colour_id", "anker_filament_id", "printer_model"]);
+
+const unquote = (s) =>
+  s.length >= 2 && s.startsWith('"') && s.endsWith('"') && !s.slice(1, -1).includes('";"') ? s.slice(1, -1) : s;
+
+/** One item of a text list as PrusaSlicer writes it (escape_strings_cstyle): quoted where it's empty or has a space,
+ *  a semicolon, a quote, a backslash or a line break. */
+function listItem(text) {
+  if (text !== "" && !/[\s;"\\]/.test(text)) return text;
+  return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r")}"`;
+}
+
+/** A value as a project saves it: a text list quoted item by item, a quoted single text bare, a number without the
+ *  trailing zeros PrusaSlicer's own writer drops ("0.0" is "0"). */
+export function savedValue(key, raw) {
+  const value = raw.trim();
+  if (TEXT_LISTS.has(key)) {
+    // A list the preset already quotes is written back as it is, a bare one is a single item, and nothing is none.
+    if (!value) return "";
+    return value.startsWith('"') ? value : listItem(value.replace(/\\n/g, "\n"));
+  }
+  if (TEXT.has(key) || key.endsWith("_gcode") || key.endsWith("notes")) return unquote(value);
+  const items = value.split(",");
+  if (items.every((item) => /^-?\d+\.\d+$/.test(item.trim())))
+    return items.map((item) => String(Number(item.trim()))).join(",");
+  return unquote(value);
+}
+
+function walk(dir) {
+  return readdirSync(dir).flatMap((name) => {
+    const full = path.join(dir, name);
+    return statSync(full).isDirectory() ? walk(full) : name.endsWith(".ini") ? [full] : [];
+  });
+}
+
+function readBundle(dir) {
+  const sections = new Map();
+  for (const file of walk(dir).sort()) {
+    let current = null;
+    for (const raw of readFileSync(file, "utf8")
+      .replace(/^\uFEFF/, "")
+      .split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith("#") || line.startsWith(";")) continue;
+      const head = /^\[([a-z_]+)(?::(.+))?\]$/.exec(line);
+      if (head) {
+        current = `${head[1]}:${head[2] ?? ""}`;
+        if (!sections.has(current)) sections.set(current, {});
+        continue;
+      }
+      const eq = line.indexOf("=");
+      if (current && eq > 0) sections.get(current)[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
+    }
+  }
+  return sections;
+}
+
+const isAbstract = (name) => name.startsWith("*") && name.endsWith("*");
+
+function resolver(sections) {
+  const cache = new Map();
+  const missing = new Set();
+  const resolve = (kind, name, seen = new Set()) => {
+    const key = `${kind}:${name}`;
+    if (cache.has(key)) return cache.get(key);
+    const own = sections.get(key);
+    if (!own) {
+      missing.add(key);
+      return {};
+    }
+    const merged = {};
+    for (const parent of (own.inherits ?? "")
+      .split(";")
+      .map((p) => p.trim())
+      .filter(Boolean)) {
+      if (!seen.has(parent)) Object.assign(merged, resolve(kind, parent, new Set(seen).add(name)));
+    }
+    for (const [k, v] of Object.entries(own)) if (k !== "inherits") merged[k] = v;
+    cache.set(key, merged);
+    return merged;
+  };
+  return { resolve, missing };
+}
+
+const names = (sections, kind) =>
+  [...sections.keys()]
+    .filter((key) => key.startsWith(`${kind}:`))
+    .map((key) => key.slice(kind.length + 1))
+    .filter((name) => !isAbstract(name));
+
+// A condition's `\+` reads as `+`: PrusaSlicer drops a backslash before anything it doesn't escape.
+const conditionText = (src) => unquote(src.trim()).replace(/\\([^nrt\\"])/g, "$1");
+const notesText = (src) => unquote(src ?? "").replace(/\\n/g, "\n");
+
+function fits(src, env) {
+  const text = conditionText(src ?? "");
+  if (!text) return true;
+  try {
+    return new Condition(text).test(env);
+  } catch {
+    // An unknown variable: not taken as compatible, as the slicer takes it.
+    return false;
+  }
+}
+
+/** What a printer preset is to conditions (PresetBundle's placeholders for it). */
+function printerEnv(keys) {
+  const nozzles = String(keys.nozzle_diameter ?? "0.4")
+    .split(",")
+    .map(Number)
+    .filter(Number.isFinite);
+  return {
+    printer_notes: notesText(keys.printer_notes),
+    printer_model: keys.printer_model ?? "",
+    printer_variant: keys.printer_variant ?? "",
+    nozzle_diameter: nozzles.length ? nozzles : [0.4],
+    num_extruders: Math.max(1, nozzles.length),
+    printer_technology: "FFF",
+    single_extruder_multi_material: keys.single_extruder_multi_material === "1",
+  };
+}
+
+/** The keys every preset of a kind has alike, and what each has of its own. */
+function shared(configs) {
+  const all = Object.values(configs);
+  const common = {};
+  for (const [key, value] of Object.entries(all[0] ?? {})) {
+    if (all.every((c) => c[key] === value)) common[key] = value;
+  }
+  const presets = Object.fromEntries(
+    Object.entries(configs).map(([name, config]) => [
+      name,
+      Object.fromEntries(Object.entries(config).filter(([key]) => common[key] !== config[key])),
+    ]),
+  );
+  return { common, presets };
+}
+
+function saved(config) {
+  return Object.fromEntries(
+    Object.entries(config)
+      .filter(([key]) => !NOT_SAVED.has(key))
+      .map(([key, value]) => [key, APP_OVERRIDES[key] ?? savedValue(key, value)])
+      .sort(([a], [b]) => (a < b ? -1 : 1)),
+  );
+}
+
+function bundleDir(input) {
+  for (const candidate of [
+    input,
+    path.join(input, "Anker-ini"),
+    path.join(input, "profiles", "Anker-ini"),
+    path.join(input, "Contents", "Resources", "profiles", "Anker-ini"),
+  ]) {
+    try {
+      if (statSync(path.join(candidate, "Anker.ini")).isFile()) return candidate;
+    } catch {
+      // Not this one.
+    }
+  }
+  throw new Error(`No Anker-ini bundle (Anker.ini) under ${input}`);
+}
+
+function appVersion(input) {
+  try {
+    const plist = readFileSync(path.join(input, "Contents", "Info.plist"), "utf8");
+    return /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function buildPresets(dir) {
+  const sections = readBundle(dir);
+  const { resolve, missing } = resolver(sections);
+  const vendor = sections.get("vendor:") ?? {};
+
+  const printers = [];
+  const prints = {};
+  const filaments = {};
+  const printNames = names(sections, "print");
+  const filamentNames = names(sections, "filament");
+  for (const preset of names(sections, "printer").sort()) {
+    const keys = resolve("printer", preset);
+    if ((keys.printer_technology ?? "FFF") !== "FFF") continue;
+    const env = printerEnv(keys);
+    const fitting = printNames
+      .filter((name) => {
+        const print = resolve("print", name);
+        return print.layer_height && fits(print.compatible_printers_condition, env);
+      })
+      .sort();
+    const entry = {
+      preset,
+      model: keys.printer_model,
+      nozzle: String(env.nozzle_diameter[0]),
+      bed: keys.bed_shape,
+      height: Number(keys.max_print_height) || null,
+      defaultPrint: keys.default_print_profile ?? null,
+      defaultFilament: keys.default_filament_profile ?? null,
+      prints: [],
+    };
+    for (const name of fitting) {
+      const print = resolve("print", name);
+      const notes = notesText(print.notes);
+      const printEnv = { ...env, notes, layer_height: Number(print.layer_height) };
+      const filamentsFor = filamentNames
+        .filter((f) => {
+          const filament = resolve("filament", f);
+          return (
+            fits(filament.compatible_printers_condition, env) && fits(filament.compatible_prints_condition, printEnv)
+          );
+        })
+        .sort();
+      if (!filamentsFor.length) continue;
+      prints[name] = print;
+      for (const f of filamentsFor) filaments[f] = resolve("filament", f);
+      entry.prints.push({
+        name,
+        layerHeight: Number(print.layer_height),
+        notes: notes.split(/\s+/).filter(Boolean),
+        condition: conditionText(print.compatible_printers_condition ?? ""),
+        filaments: filamentsFor,
+      });
+    }
+    if (entry.prints.length) printers.push({ ...entry, config: keys });
+  }
+
+  const filamentInfo = Object.fromEntries(
+    Object.entries(filaments).map(([name, keys]) => [
+      name,
+      {
+        type: unquote(keys.filament_type ?? ""),
+        colour: keys.filament_colour ?? null,
+        printersCondition: conditionText(keys.compatible_printers_condition ?? ""),
+        printsCondition: conditionText(keys.compatible_prints_condition ?? ""),
+      },
+    ]),
+  );
+  return {
+    configVersion: vendor.config_version ?? null,
+    printers: printers.map(({ config: _config, ...entry }) => entry),
+    filaments: filamentInfo,
+    appKeys: APP_KEYS,
+    configs: {
+      printer: shared(Object.fromEntries(printers.map((p) => [p.preset, saved(p.config)]))),
+      print: shared(Object.fromEntries(Object.entries(prints).map(([n, k]) => [n, saved(k)]))),
+      filament: shared(Object.fromEntries(Object.entries(filaments).map(([n, k]) => [n, saved(k)]))),
+    },
+    missing: [...missing].sort(),
+  };
+}
+
+function main() {
+  const input = process.argv[2];
+  if (!input) {
+    console.error("Usage: npm run printers:eufystudio3d -- <eufyMake Studio 3D.app or its Anker-ini folder>");
+    process.exit(1);
+  }
+  const dir = bundleDir(path.resolve(input));
+  const { missing, ...built } = buildPresets(dir);
+  const version = appVersion(path.resolve(input));
+  const out = {
+    $comment:
+      "eufyMake Studio 3D's presets for the AnkerMake printers, written by scripts/printers/eufystudio3d.mjs from its " +
+      "installer's bundle: don't edit it here. eufyMake Studio is PrusaSlicer's, licensed AGPL-3.0.",
+    app: "eufyMake Studio 3D",
+    version,
+    ...built,
+  };
+  writeFileSync(OUT, `${JSON.stringify(out, null, 1)}\n`);
+  const count = (kind) => Object.keys(built.configs[kind].presets).length;
+  console.log(
+    `Wrote ${path.relative(ROOT, OUT)}: ${count("printer")} printers, ${count("print")} print and ` +
+      `${count("filament")} filament presets (eufyMake Studio 3D ${version ?? "?"}, config ${built.configVersion}).`,
+  );
+  if (missing.length) console.log(`Presets the bundle inherits but doesn't have, left out: ${missing.join(", ")}`);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
