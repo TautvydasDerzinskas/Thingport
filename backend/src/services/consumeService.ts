@@ -16,6 +16,7 @@ import { addPreviewImage, preferImageOverRenders } from "./previewImageService";
 import { createNotification } from "./notificationService";
 import { gltfReferencedFiles, isGltfName, packGltfFiles } from "./gltfPacker";
 import { bootStaging, stagingPath } from "../modelFiles/staging";
+import { isMissingError } from "../modelFiles/storageFs";
 
 export const CONSUME_MODES = ["separate", "folder"] as const;
 export type ConsumeMode = (typeof CONSUME_MODES)[number];
@@ -126,14 +127,17 @@ async function fileSource(file: FoundFile): Promise<string> {
   return `${sourceOf(file)}:${await sha256OfRegularFile(file.abs).catch(() => "unread")}`;
 }
 
-/** A loose file's source as it is now, looked at again just before a saved one is removed; null when it's gone. */
+/** A loose file's source as it is now, looked at again just before a saved one is removed; null when it's gone. A look
+ *  that fails otherwise stops the run, before anything is removed on its word. */
 async function currentSource(item: Item): Promise<string | null> {
+  let stat: fsSync.Stats;
   try {
-    const stat = await fs.stat(item.path);
-    return await fileSource({ abs: item.path, rel: item.rel, size: stat.size, mtimeMs: stat.mtimeMs });
-  } catch {
-    return null;
+    stat = await fs.stat(item.path);
+  } catch (err) {
+    if (isMissingError(err)) return null;
+    throw err;
   }
+  return fileSource({ abs: item.path, rel: item.rel, size: stat.size, mtimeMs: stat.mtimeMs });
 }
 const digest = (bytes: Buffer) => crypto.createHash("sha256").update(bytes).digest("hex");
 
