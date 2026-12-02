@@ -31,7 +31,6 @@ const WRITERS: Record<string, string> = {
   "services/modelQualityService.ts": "a plate's quality check, kept in a short turn",
   "services/modelMergeService.ts": "the merge, in one turn holding every model it takes",
   "services/migrate/merge.ts": "Migrate's merge, in bulkImport: models nothing knows yet",
-  "services/modelFilesReplace.ts": "the repair's swap, in the repair's turn",
   "modelFiles/removeModel.ts": "the one delete, in the model's turn",
   "services/storageCleanup.ts": "clean-up, one model per turn",
   "services/modelCopyService.ts": "a copy's thumbnail flag, in a short turn of the copy",

@@ -7,22 +7,21 @@ import { assertLane, type Lane } from "../modelFiles/lane";
 import { modelFilesMissing } from "./missingFilesService";
 import { assetTarget, galleryImageFile, legacyAssetPath, type AssetFile, type AssetHome } from "./modelAssets";
 import {
-  addPlatesIn,
-  deletePlateFiles,
   isGeneratorScript,
   keepGeneratorScriptsIn,
   refreshAutoPreparedMetadata,
+  replacePlatesIn,
   type NewPlateInput,
 } from "./printCreation";
 import { lookAtPrintFiles, removeMissingPrintFilesIn } from "./printFileService";
 import { removePlatePictures } from "./printService";
-import { Prisma, type Plate } from "@prisma/client";
+import type { Plate } from "@prisma/client";
 
 const log = createLogger("model-files");
 
 // Swapping a model's files for freshly downloaded ones, for a model whose own are gone (see
 // services/missingFilesService.ts). The rows that pointed at the missing files go and the new files take their
-// place, so everything else about the model -- its name, tags, collections, favourite, counts, and the files it still
+// place in one commit, so everything else about the model -- its name, tags, collections, favourite, counts, and the files it still
 // has -- is untouched.
 //
 // Only the files: the pictures are importService's to put back, since it is what fetches them.
@@ -48,10 +47,10 @@ export async function modelStillBroken(lane: Lane, userId: string, printId: stri
   return true;
 }
 
-/** Replaces every plate of the model with `inputs`, and drops the rows of its other files that are gone too. Throws
- *  when the download holds nothing to print, before anything is removed, so a model is never left with less than it
- *  had -- and a replacement that fails halfway puts the plate rows back, since a model with no plates at all is one
- *  the scan passes over and could never offer a repair again. */
+/** Replaces every plate of the model with `inputs` in one step, and drops the rows of its other files that are gone
+ *  too. Throws when the download holds nothing to print, before anything is removed. The swap is one operation
+ *  (`replacePlatesIn`): a failure, or a crash before its commit, leaves the old plates; one after it, the new. Never part of
+ *  each, nor a model with no plates, which the scan would pass over and could never offer a repair again. */
 export async function replaceModelPlates(
   lane: Lane,
   userId: string,
@@ -69,29 +68,12 @@ export async function replaceModelPlates(
   const plateInputs = inputs.filter((input) => !isGeneratorScript(input.filename));
   if (!plateInputs.length) throw new HttpError(400, "The source gave nothing to print");
 
-  // Only the rows go before the download is in place, so the new files take the names and paths the model's own
-  // had: addPlatesToPrint walks around a name a plate still holds, and would bring every file back as "name (1)".
-  await prisma.plate.deleteMany({ where: { printId } });
-
-  let plates: Plate[];
-  try {
-    plates = await addPlatesIn(lane, print, plateInputs);
-  } catch (error) {
-    // The rows go back pointing at the files that are gone, so the model is left exactly as broken as it was found
-    // -- and found again by the next scan.
-    await restorePlates(printId, print.plates).catch((failure: unknown) =>
-      log.error("couldn't put a model's plates back", { print: printId, error: failure }),
-    );
-    throw error;
-  }
+  const plates = await replacePlatesIn(lane, print, plateInputs);
 
   // The old plates' pictures go once the new files are stored, not before, so an attempt that threw halfway takes
   // nothing with it.
   for (const plate of print.plates) await removePlatePictures(plate.id, print.assetsPath);
-  // The reading of plate 0 describes a plate that has gone: emptied here rather than left for the refresh below, which
-  // would leave the old reading behind if it threw. The prepared print keeps its place: its row goes below only when
-  // its file went too, and the slot empties with it.
-  await prisma.print.update({ where: { id: printId }, data: { preparedMetadata: Prisma.JsonNull } });
+  // The prepared print keeps its place: its row goes below only when its file went too, and the slot empties with it.
   // Of the other files, only those that are gone go. A supporting file, prepared print or LICENSE.txt still on disk
   // stays -- the owner's own among them, which no source can give back -- and a new plate whose name one of them holds
   // landed beside it rather than over it (printService's freePlatePath reads them too). Best-effort: the plates are in,
@@ -131,23 +113,4 @@ async function galleryWhole(printId: string, home: AssetHome, images: { id: stri
 async function pictureThere(home: AssetHome, file: AssetFile): Promise<boolean> {
   if (home && (await fileState(assetTarget(home, file), "repair.gallery")).state === "file") return true;
   return (await fileState(legacyAssetPath(file), "repair.gallery")).state === "file";
-}
-
-/** The plates as they were before a replacement that didn't finish: whatever it managed to store goes, files and
- *  all, and the rows taken down at the start take their place. Nothing else of the model's has been touched by
- *  then, so the plates are all there is to put back. */
-async function restorePlates(printId: string, previous: Plate[]): Promise<void> {
-  const half = await prisma.plate.findMany({ where: { printId } });
-  for (const plate of half) await deletePlateFiles(plate);
-  await prisma.plate.deleteMany({ where: { printId } });
-  await prisma.plate.createMany({
-    // The printability check, the profile and the format are nullable Json, which Prisma writes with a null of its own
-    // (providers/connections).
-    data: previous.map((plate) => ({
-      ...plate,
-      qualityCheck: plate.qualityCheck === null ? Prisma.DbNull : (plate.qualityCheck as Prisma.InputJsonValue),
-      profile: plate.profile === null ? Prisma.DbNull : (plate.profile as Prisma.InputJsonValue),
-      format: plate.format === null ? Prisma.DbNull : (plate.format as Prisma.InputJsonValue),
-    })),
-  });
 }

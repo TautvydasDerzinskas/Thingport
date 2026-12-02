@@ -1,4 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { faults, pauseAt } from "./harness";
+import { track } from "./harness/lifecycle";
 import request from "supertest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
@@ -271,26 +273,26 @@ describe("earning", () => {
     expect(await badge(member, "tool:keyring-generator")).toMatchObject({ tier: 0, count: 1, next: 10 });
   });
 
-  it("gives nothing for a tool's model that failed while its files went in", async () => {
+  it("gives nothing for a tool's model that failed while its files went in, which lists no model meanwhile", async () => {
     const maker = await register(`Maker${stamp}`);
-    // A check comes while the model is being made, which then fails and is discarded. Its file's row goes in through a
-    // transaction no spy reaches, so this fails the free-name lookup just before it.
-    let madeSoFar = 0;
-    vi.spyOn(prisma.plate, "findMany").mockImplementationOnce((async () => {
-      madeSoFar = await prisma.print.count({ where: { userId: maker.id } });
-      await checkAchievementsNow(maker.id);
-      throw new Error("No room left");
-    }) as never);
-    onTestFinished(() => {
-      vi.restoreAllMocks();
-    });
-    await request(app)
-      .post("/api/upload")
-      .set(auth(maker))
-      .field("origin", "created")
-      .field("created_with_tool", "keyring-generator")
-      .attach("files", Buffer.from(STL), "keyring.stl");
-    expect(madeSoFar).toBe(1);
+    // A check comes while the model's file is being placed, which then fails: no model is listed before its files are
+    // in, so there's nothing to count, then or after (Journal 1).
+    const placing = pauseAt("fileState:journal.place", 1);
+    faults.at("rename:journal.place", 1, "ENOSPC");
+    const uploading = track(
+      request(app)
+        .post("/api/upload")
+        .set(auth(maker))
+        .field("origin", "created")
+        .field("created_with_tool", "keyring-generator")
+        .attach("files", Buffer.from(STL), "keyring.stl")
+        .then((res) => res),
+    );
+    await placing.reachedBy(uploading);
+    expect(await prisma.print.count({ where: { userId: maker.id } })).toBe(0);
+    await checkAchievementsNow(maker.id);
+    placing.release();
+    expect((await uploading).status).not.toBe(200);
     expect(await prisma.print.count({ where: { userId: maker.id } })).toBe(0);
     expect(await prisma.userAchievement.count({ where: { userId: maker.id } })).toBe(0);
   });

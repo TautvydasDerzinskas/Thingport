@@ -124,6 +124,106 @@ describe("consume folder", () => {
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
+  it("saves nothing twice when a run is cut off after its models were saved, a zip feeding several included", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    const zip = new JSZip();
+    zip.file("Cut A.stl", STL);
+    zip.file("Cut B.stl", STL);
+    const bytes = await zip.generateAsync({ type: "nodebuffer" });
+    // Whole milliseconds, so the copy put back below is found as the same source.
+    const when = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const drop = () => {
+      put("Cut.zip", bytes);
+      fs.utimesSync(path.join(dir, "Cut.zip"), when, when);
+    };
+    drop();
+    expect(await consumeFolder(dir)).toMatchObject({ models: 2, failed: [] });
+    // As a stop after the models' commits but before the zip went leaves it: the next run finds both saved.
+    drop();
+    expect(await consumeFolder(dir)).toMatchObject({ models: 0, failed: [] });
+    expect(await prisma.print.count({ where: { userId, name: { startsWith: "Cut " } } })).toBe(2);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("saves nothing twice when a run stops part-way through removing a folder's files, but saves a file changed since", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "folder" });
+    const when = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const drop = (rel: string, body: string) => {
+      put(rel, body);
+      fs.utimesSync(path.join(dir, rel), when, when);
+    };
+    drop("Halfway/one.stl", STL);
+    drop("Halfway/two.stl", STL.replace("solid t", "solid u"));
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    // As a stop after the commit leaves it, with one of the folder's files not yet removed.
+    drop("Halfway/two.stl", STL.replace("solid t", "solid u"));
+    expect(await consumeFolder(dir)).toMatchObject({ models: 0, failed: [] });
+    expect(await prisma.print.count({ where: { userId, name: { startsWith: "Halfway" } } })).toBe(1);
+    expect(fs.readdirSync(dir)).toEqual([]);
+    // The same name, size and time, but other bytes: a new file, saved.
+    drop("Halfway/two.stl", STL.replace("solid t", "solid v"));
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+  });
+
+  it("adds a folder's pictures to its saved model when a run stopped before it added them", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "folder" });
+    const when = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const photo = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#3366aa" } })
+      .png()
+      .toBuffer();
+    const drop = (rel: string, body: string | Buffer) => {
+      put(rel, body);
+      fs.utimesSync(path.join(dir, rel), when, when);
+    };
+    drop("Pictured/part.stl", STL.replace("solid t", "solid p"));
+    drop("Pictured/photo.png", photo);
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    const [model] = await printsNamed("Pictured");
+    await prisma.previewImage.deleteMany({ where: { printId: model.id } });
+    // As a stop after the model's commit, before its picture went in, leaves it.
+    drop("Pictured/photo.png", photo);
+    expect(await consumeFolder(dir)).toMatchObject({ models: 0, failed: [] });
+    expect(await prisma.print.count({ where: { userId, name: { startsWith: "Pictured" } } })).toBe(1);
+    expect(await prisma.previewImage.count({ where: { printId: model.id } })).toBe(1);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("imports again a file whose model was deleted after a run that saved it stopped before removing it", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    const when = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const drop = () => {
+      put("Deleted Since.stl", STL.replace("solid t", "solid w"));
+      fs.utimesSync(path.join(dir, "Deleted Since.stl"), when, when);
+    };
+    drop();
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1 });
+    const [first] = await printsNamed("Deleted Since");
+    await request(app).delete(`/api/print/${first.id}`).set("Authorization", `Bearer ${token}`).expect(200);
+    drop();
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    expect(await printsNamed("Deleted Since")).toHaveLength(1);
+  });
+
+  it("keeps a folder's second sliced file beside its first, which becomes the prepared print", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "folder" });
+    put("Sliced Two/part.stl", STL);
+    put("Sliced Two/a.gcode", "; first\n");
+    put("Sliced Two/b.gcode", "; second\n");
+
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    const [model] = await printsNamed("Sliced Two");
+    expect(model.files.map((file) => [file.filename, file.role]).toSorted()).toEqual([
+      ["a.gcode", "PREPARED"],
+      ["b.gcode", "SUPPORTING"],
+    ]);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("unpacks a zip whose paths start with ./, as macOS tar -a writes them", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });

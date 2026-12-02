@@ -115,8 +115,8 @@ assistant has nowhere to show one. Most imports finish within the call; a long o
 assistant follows it with `get_import_status`.
 
 `upload_model` takes the files and pictures as base64 in the call, up to 24 MB in all, and makes one model of them: the
-3D files (STL, 3MF, STEP, OBJ, glTF) become its plates and anything else a supporting file; if none is a 3D file, every file
-becomes a plate. It shows up in your notifications
+3D files (STL, 3MF, STEP, OBJ, glTF) become its plates and anything else a supporting file, the first G-code its
+prepared print (a sliced 3MF is a plate); if none is a 3D file, every file becomes a plate. The model is saved whole or not at all. It shows up in your notifications
 and the admin logs as an upload from the app does.
 
 `edit_model` changes only what the call gives, and checks a new title and category before changing anything. Tags are

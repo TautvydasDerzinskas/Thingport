@@ -9,12 +9,14 @@ import { LEGACY } from "../files/kinds";
 import { isJunk, normalizeFileName } from "../files/names";
 import { listZipEntries, readZipEntry } from "../utils/zipReader";
 import { normalizeZipEntryPath, resolveZipCategoryId } from "./zipService";
-import { createPrint, type NewPlateInput } from "./printCreation";
+import { createPrint, savedSources, type NewPlateInput } from "./printCreation";
+import { sha256OfRegularFile } from "./fileReuse";
 import { saveFileFromTemp } from "./printFileService";
 import { addPreviewImage, preferImageOverRenders } from "./previewImageService";
 import { createNotification } from "./notificationService";
 import { gltfReferencedFiles, isGltfName, packGltfFiles } from "./gltfPacker";
 import { bootStaging, stagingPath } from "../modelFiles/staging";
+import { isMissingError } from "../modelFiles/storageFs";
 
 export const CONSUME_MODES = ["separate", "folder"] as const;
 export type ConsumeMode = (typeof CONSUME_MODES)[number];
@@ -100,7 +102,44 @@ function signature(files: FoundFile[]) {
  * One file to import. `rel` is its place in the tree, with a zip standing in for a folder. Files are
  * copied into storage and the source removed only once that worked, so a failure can still set it aside.
  */
-type Item = { rel: string; path: string; size: number };
+type Item = {
+  rel: string;
+  path: string;
+  size: number;
+  /** What it came from, as it was found: a file's path, size, mtime and bytes' digest, with a zip's entry after it. A
+   *  model's key is made from its sources, and its operation keeps them, so a run cut off after the model was saved, or
+   *  part-way through removing them, doesn't save it again; a file changed since is a new source. */
+  source: string;
+};
+
+/** The key a model made from these items saves under (Journal 6). */
+function modelKey(userId: string, items: Item[]): string {
+  const sources = items.map((item) => item.source).toSorted();
+  return `consume:${userId}:${crypto.createHash("sha256").update(sources.join("\n")).digest("hex")}`;
+}
+
+const sourceOf = (file: FoundFile) => `${file.rel}:${file.size}:${file.mtimeMs}`;
+
+/** A file's source as it is now: what was read of it when found, and a digest of its bytes. One over the size limit,
+ *  which is set aside unread, or one that can't be read, goes without one. */
+async function fileSource(file: FoundFile): Promise<string> {
+  if (file.size > IMPORT_MAX_BYTES) return `${sourceOf(file)}:unread`;
+  return `${sourceOf(file)}:${await sha256OfRegularFile(file.abs).catch(() => "unread")}`;
+}
+
+/** A loose file's source as it is now, looked at again just before a saved one is removed; null when it's gone. A look
+ *  that fails otherwise stops the run, before anything is removed on its word. */
+async function currentSource(item: Item): Promise<string | null> {
+  let stat: fsSync.Stats;
+  try {
+    stat = await fs.stat(item.path);
+  } catch (err) {
+    if (isMissingError(err)) return null;
+    throw err;
+  }
+  return fileSource({ abs: item.path, rel: item.rel, size: stat.size, mtimeMs: stat.mtimeMs });
+}
+const digest = (bytes: Buffer) => crypto.createHash("sha256").update(bytes).digest("hex");
 
 export type ConsumeSummary = { models: number; files: number; failed: string[]; printIds: string[] };
 
@@ -161,7 +200,12 @@ async function expandZip(file: FoundFile): Promise<Item[]> {
       if (!buffer) throw new Error(`Couldn't extract ${entry.name} (too large or unreadable)`);
       const tmp = await tempPath();
       await fs.writeFile(tmp, buffer);
-      items.push({ rel: path.posix.join(prefix, entry.name), path: tmp, size: buffer.length });
+      items.push({
+        rel: path.posix.join(prefix, entry.name),
+        path: tmp,
+        size: buffer.length,
+        source: `${sourceOf(file)}!${entry.rawName}:${digest(buffer)}`,
+      });
     }
   } catch (err) {
     for (const item of items) await fs.rm(item.path, { force: true });
@@ -230,7 +274,12 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   const zips: FoundFile[] = [];
   for (const file of files) {
     if (extOf(file.abs) !== ".zip") {
-      items.push({ rel: file.rel, path: file.abs, size: file.size });
+      items.push({
+        rel: file.rel,
+        path: file.abs,
+        size: file.size,
+        source: await fileSource(file),
+      });
       continue;
     }
     try {
@@ -238,7 +287,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       zips.push(file);
     } catch (err) {
       console.error("Consume folder: unreadable zip", file.rel, err);
-      await notImported({ rel: file.rel, path: file.abs, size: file.size });
+      await notImported({ rel: file.rel, path: file.abs, size: file.size, source: sourceOf(file) });
     }
   }
 
@@ -249,10 +298,40 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     else importable.push(item);
   }
 
+  // Already in a model a run cut off before it removed them saved: they go now, saved nothing again, before any is
+  // packed. A loose file is looked at again first, and one changed since it was read is imported instead. A folder's
+  // picture saved with its model is added to that model, as the run would have.
+  const saved = await savedSources(`consume:${userId}:`);
+  const resumed = new Map<string, Item[]>();
+  const fresh: Item[] = [];
+  // Saved already, but kept until the scenes below are packed: a changed scene may still need an unchanged buffer.
+  const alreadyIn: Item[] = [];
+  for (const item of importable) {
+    const pictureOf = saved.get(`picture:${item.source}`);
+    const modelOf = saved.get(item.source);
+    if (!modelOf && !pictureOf) {
+      fresh.push(item);
+      continue;
+    }
+    // A zip's entry is this run's own copy.
+    const now = item.source.includes("!") ? item.source : await currentSource(item);
+    if (now !== item.source) {
+      // Changed since it was read: imported as what it is now, under a key of its own.
+      if (!now) continue;
+      item.source = now;
+      fresh.push(item);
+    } else if (pictureOf) {
+      resumed.set(pictureOf, [...(resumed.get(pictureOf) ?? []), item]);
+    } else {
+      alreadyIn.push(item);
+    }
+  }
+  importable = fresh;
+
   // A .gltf goes in as one .glb holding it and the files it points at, so its textures don't become models of their
   // own and a texture folder isn't split from the scene that uses it.
   // Taken before any is packed, so scenes sharing a .bin or a texture each get it.
-  const loose = importable.filter((item) => !isGltfName(item.rel));
+  const loose = [...importable, ...alreadyIn].filter((item) => !isGltfName(item.rel));
   const packable = (item: Item) => ({ name: item.rel, path: item.path, item });
   const unpacked: Item[] = [];
   for (const gltf of importable.filter((item) => isGltfName(item.rel))) {
@@ -264,12 +343,16 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         (_, glbPath, glbName) => ({
           name: glbName,
           path: glbPath,
-          item: { rel: glbName, path: glbPath, size: 0 },
+          item: { rel: glbName, path: glbPath, size: 0, source: "" },
         }),
       );
       const glb = left.find((file) => !candidates.includes(file.item))!.item;
       glb.size = (await fs.stat(glb.path)).size;
       const used = new Set(packed.map((file) => file.item));
+      glb.source = [...used]
+        .map((file) => file.source)
+        .toSorted()
+        .join("+");
       importable = importable.flatMap((item) => (item === gltf ? [glb] : used.has(item) ? [] : [item]));
       packedFrom.set(glb, [...used]);
     } catch (err) {
@@ -291,13 +374,38 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       await setAside(item, false);
     }
   }
+  // The saved files no scene used go now; one a scene used goes with that scene's sources once it's in.
+  for (const item of alreadyIn) {
+    if (!packedSources.has(item) && !unpacked.includes(item)) await fs.rm(item.path, { force: true });
+  }
 
   const categoryCache = new Map<string, string>();
   const categoryFor = (folders: string[]) =>
     resolveZipCategoryId(userId, null, [...folders, "_"].join("/"), categoryCache);
 
+  /** A copy of the item for its create, which renames what it's given into place, checked against the bytes the scan
+   *  read: a model's sources name what it keeps. One changed since is set aside, for a later run. */
+  const checkedCopy = async (item: Item, copies: string[]): Promise<string> => {
+    const copy = await tempPath();
+    copies.push(copy);
+    await fs.copyFile(item.path, copy);
+    const ownCopy = item.source.includes("!") || packedFrom.has(item);
+    if (!ownCopy && !item.source.endsWith(`:${await sha256OfRegularFile(copy)}`)) {
+      throw new Error(`${item.rel} changed while it was being imported`);
+    }
+    return copy;
+  };
+
+  /** What a model is saved from, for its operation to keep: each item, the files a packed scene was made of, and the
+   *  pictures a folder's model is to get. */
+  const sourcesOf = (made: Item[], pictures: Item[] = []) => [
+    ...made.flatMap((item) => [item.source, ...(packedFrom.get(item) ?? []).map((one) => one.source)]),
+    ...pictures.map((picture) => `picture:${picture.source}`),
+  ];
+
   const importEach = async (item: Item) => {
     if (!UPLOADABLE_EXTS.has(extOf(item.rel))) return notImported(item);
+    const copies: string[] = [];
     try {
       const filename = normalizeFileName(path.basename(item.rel));
       const { print } = await createPrint(
@@ -307,7 +415,8 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
           categorySource: "MANUAL",
         },
         path.parse(filename).name,
-        [{ filename, mime: guessMimeFromPath(filename), copyFromPath: item.path }],
+        [{ filename, mime: guessMimeFromPath(filename), tempFilePath: await checkedCopy(item, copies) }],
+        { clientKey: modelKey(userId, [item]), sources: sourcesOf([item]) },
       );
       await fs.rm(item.path, { force: true });
       summary.models += 1;
@@ -316,23 +425,35 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     } catch (err) {
       console.error("Consume folder: import failed for", item.rel, err);
       await notImported(item);
+    } finally {
+      for (const copy of copies) await fs.rm(copy, { force: true }).catch(() => undefined);
     }
   };
 
-  // Same rules as uploading folders with "each folder is one model": a folder holding model files is
-  // one model named after it; its images are the previews, anything else is attached.
+  /** One model from a folder: its 3D files the plates, its other files saved with them in the one create (the first
+   *  sliced file its prepared print, D4-J), and its pictures added after. */
   const importFolder = async (folders: string[], group: Item[]) => {
     const sorted = group.toSorted(byName);
     const plates = sorted.filter((i) => RENDERABLE_MODEL_EXTS.has(extOf(i.rel)));
-    const rest = sorted.filter((i) => !plates.includes(i));
+    const pictures = sorted.filter(
+      (i) => !plates.includes(i) && PREVIEW_IMAGE_EXTS.has(extOf(i.rel)) && i.size <= PREVIEW_IMAGE_MAX_BYTES,
+    );
+    const others = sorted.filter((i) => !plates.includes(i) && !pictures.includes(i));
     const name = folders[folders.length - 1];
     let printId: string;
     let firstPlateId: string | undefined;
+    const copies: string[] = [];
     try {
-      const inputs: NewPlateInput[] = plates.map((i) => {
-        const filename = normalizeFileName(path.basename(i.rel));
-        return { filename, mime: guessMimeFromPath(filename), copyFromPath: i.path };
-      });
+      const inputs: NewPlateInput[] = [];
+      for (const item of plates) {
+        const filename = normalizeFileName(path.basename(item.rel));
+        inputs.push({ filename, mime: guessMimeFromPath(filename), tempFilePath: await checkedCopy(item, copies) });
+      }
+      const kept = [];
+      for (const item of others) {
+        const filename = path.basename(item.rel);
+        kept.push({ tempFilePath: await checkedCopy(item, copies), filename, mime: guessMimeFromPath(filename) });
+      }
       const { print, plates: created } = await createPrint(
         userId,
         {
@@ -342,42 +463,49 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         },
         name,
         inputs,
+        {
+          files: kept,
+          clientKey: modelKey(userId, [...plates, ...others]),
+          sources: sourcesOf([...plates, ...others], pictures),
+        },
       );
       printId = print.id;
       firstPlateId = created[0]?.id;
-      for (const item of plates) await fs.rm(item.path, { force: true });
+      for (const item of [...plates, ...others]) await fs.rm(item.path, { force: true });
     } catch (err) {
       console.error("Consume folder: import failed for", folders.join("/"), err);
       for (const item of group) await notImported(item);
       return;
+    } finally {
+      for (const copy of copies) await fs.rm(copy, { force: true }).catch(() => undefined);
     }
     summary.models += 1;
-    summary.files += plates.length;
+    summary.files += plates.length + others.length;
     summary.printIds.push(printId);
+    await addPictures(printId, firstPlateId, pictures);
+  };
 
+  /** A folder's pictures added to its model, the first taking over from renders; one it can't show kept as a file. */
+  const addPictures = async (printId: string, firstPlateId: string | undefined, pictures: Item[]) => {
     let preferred = false;
-    for (const item of rest) {
+    for (const item of pictures) {
       try {
-        if (PREVIEW_IMAGE_EXTS.has(extOf(item.rel)) && item.size <= PREVIEW_IMAGE_MAX_BYTES) {
-          const buffer = await fs.readFile(item.path);
-          if (await addPreviewImage(printId, buffer, { keepExif: true })) {
-            if (!preferred) {
-              preferred = true;
-              await preferImageOverRenders(printId, firstPlateId, buffer, true);
-            }
-            await fs.rm(item.path, { force: true });
-            summary.files += 1;
-            continue;
+        const buffer = await fs.readFile(item.path);
+        if (await addPreviewImage(printId, buffer, { keepExif: true })) {
+          if (!preferred) {
+            preferred = true;
+            await preferImageOverRenders(printId, firstPlateId, buffer, true);
           }
-        }
-        // saveFileFromTemp moves what it's given, so hand it a copy.
-        const filename = path.basename(item.rel);
-        const copy = await tempPath();
-        await fs.copyFile(item.path, copy);
-        try {
-          await saveFileFromTemp(userId, printId, copy, filename, guessMimeFromPath(filename));
-        } finally {
-          await fs.rm(copy, { force: true });
+        } else {
+          // Not one it can show: kept beside the model as a file, as before. saveFileFromTemp moves what it's given.
+          const copy = await tempPath();
+          await fs.copyFile(item.path, copy);
+          try {
+            const filename = path.basename(item.rel);
+            await saveFileFromTemp(userId, printId, copy, filename, guessMimeFromPath(filename));
+          } finally {
+            await fs.rm(copy, { force: true });
+          }
         }
         await fs.rm(item.path, { force: true });
         summary.files += 1;
@@ -403,6 +531,16 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     }
   } else {
     for (const item of importable) await importEach(item);
+  }
+
+  // A folder's pictures a run cut off before it added them, to the model saved with them.
+  for (const [printId, pictures] of resumed) {
+    const first = await prisma.plate.findFirst({
+      where: { printId },
+      orderBy: { position: "asc" },
+      select: { id: true },
+    });
+    await addPictures(printId, first?.id, pictures.toSorted(byName));
   }
 
   // What's left here went in: the .glbs that didn't were set aside with their files.

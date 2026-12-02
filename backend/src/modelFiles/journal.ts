@@ -130,11 +130,53 @@ export async function intend(op: Op, entries: Entry[]): Promise<void> {
  *  journalled name in the destination folder, synced, then renamed. A folder a prune removes meanwhile is made again,
  *  up to three times (Staging 5). Throws 409 when every candidate is taken. */
 export async function place(op: Op, staged: string, candidates: readonly string[]): Promise<string> {
+  const { entry } = await placement(staged, candidates);
+  await intend(op, [entry]);
+  const { to, at } = await renameIntoPlace(op, staged, candidates, entry.staged);
+  await intend(op, [{ t: "placed", path: to, staged: at }]);
+  await syncChain(path.dirname(to));
+  return to;
+}
+
+/** Places a new model's staged files: every placement journalled in one write before the first rename (Journal 2), and
+ *  none recorded after, so a model of thousands of files costs one write while they stay on one disk (one copied across
+ *  disks journals its copy too). An undo finds each at its candidates by the
+ *  file staged and its inode (Journal 5 and 8). The folders are synced once each. Returns where each went. */
+export async function placeAll(
+  op: Op,
+  items: readonly { staged: string; candidates: readonly string[] }[],
+): Promise<string[]> {
+  const entries: Extract<Entry, { t: "place" }>[] = [];
+  for (const item of items) entries.push((await placement(item.staged, item.candidates)).entry);
+  if (entries.length) await intend(op, entries);
+  const placed: string[] = [];
+  for (const [at, item] of items.entries()) {
+    placed.push((await renameIntoPlace(op, item.staged, item.candidates, entries[at].staged)).to);
+  }
+  for (const folder of new Set(placed.map((to) => path.dirname(to)))) await syncChain(folder);
+  return placed;
+}
+
+/** What placing `staged` journals: its candidates, and the file as it's staged, synced first. */
+async function placement(
+  staged: string,
+  candidates: readonly string[],
+): Promise<{ entry: Extract<Entry, { t: "place" }> }> {
   const state = await fileState(staged, "journal.place");
   const identity = identityOf(state);
   if (!identity || state.state !== "file") throw new Error(`Nothing is staged at ${staged}`);
   await syncEntry(staged);
-  await intend(op, [{ t: "place", candidates: [...candidates], staged: { ...identity, ino: state.ino } }]);
+  return { entry: { t: "place", candidates: [...candidates], staged: { ...identity, ino: state.ino } } };
+}
+
+/** Renames `staged` to the first free candidate under the claim, or copies it across disks; 409 when none is free.
+ *  Returns the place and the file now there. */
+async function renameIntoPlace(
+  op: Op,
+  staged: string,
+  candidates: readonly string[],
+  identity: Identity,
+): Promise<{ to: string; at: Identity }> {
   for (const to of candidates) {
     for (let tries = 0; tries < 3; tries++) {
       await makeFolder(path.dirname(to));
@@ -153,9 +195,7 @@ export async function place(op: Op, staged: string, candidates: readonly string[
       if (outcome === "taken") break;
       if (outcome === "folder gone") continue;
       const at = outcome === "other disk" ? await placeAcross(op, staged, to) : identity;
-      await intend(op, [{ t: "placed", path: to, staged: at }]);
-      await syncChain(path.dirname(to));
-      return to;
+      return { to, at };
     }
   }
   throw new HttpError(409, "Another file was just saved at the same path; try again");

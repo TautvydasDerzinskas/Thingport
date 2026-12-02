@@ -60,7 +60,9 @@ sync tool you use. Within a few seconds of the copy finishing, Thingport picks t
   itself.
 
 Thingport only takes a batch once the files have stopped changing, so a large copy that's still in progress isn't
-picked up half-written.
+picked up half-written. Each model is saved whole or not at all, and a server that stops part-way picks up where it
+was: a model it had already saved isn't saved twice. In a folder made into one model, the first G-code is its prepared
+print and any others are kept beside it.
 
 When a batch is done, the owner gets a notification, such as **Imported 42 models from the consume folder**, with how
 many files went in. Click it to jump to the new model, or to **Models** when there are several.

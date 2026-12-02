@@ -75,11 +75,18 @@ export async function renderPlateStoragePath(
 
 /** What already holds a path, so it counts as free for that one: it's where it is. `at` is where its file is now, which
  *  a folder that folds case also finds at a case-only rename's target. */
-type PathOwner = { plateId?: string; printFileId?: string; assetsOf?: string; at?: string };
+/** `replacing`: plates a repair's commit removes, whose places count as free where nothing is on disk there. */
+type PathOwner = {
+  plateId?: string;
+  printFileId?: string;
+  assetsOf?: string;
+  at?: string;
+  replacing?: ReadonlySet<string>;
+};
 
 async function pathTaken(relative: string, owner: PathOwner = {}): Promise<boolean> {
   const plate = await prisma.plate.findUnique({ where: { storagePath: relative }, select: { id: true } });
-  if (plate) return plate.id !== owner.plateId;
+  if (plate && !owner.replacing?.has(plate.id)) return plate.id !== owner.plateId;
   const file = await prisma.printFile.findUnique({ where: { storagePath: relative }, select: { id: true } });
   if (file) return file.id !== owner.printFileId;
   const assets = await prisma.print.findUnique({ where: { assetsPath: relative }, select: { id: true } });
@@ -89,6 +96,17 @@ async function pathTaken(relative: string, owner: PathOwner = {}): Promise<boole
   const abs = path.join(STORAGE, relative);
   if ((await fileState(abs, "path.taken")).state === "missing") return false;
   return !(owner.at && (await sameEntry(owner.at, abs, "path.taken")));
+}
+
+/** renderPlateStoragePath for each plate of a model, with the template and its values read once. */
+export async function plateStoragePaths(
+  print: PrintLike,
+  replacing?: ReadonlySet<string>,
+): Promise<(filename: string, position: number, folder: string | null) => Promise<string>> {
+  const template = validateStorageTemplate(await getStorageTemplate());
+  const values = await printTemplateValues(print, template);
+  return (filename, position, folder) =>
+    freePlatePath(renderFilePath(print, template, values, filename, position, folder), print.id, { replacing });
 }
 
 /** Whether a new file could go at `relative`: no row, file or folder has it. */
@@ -113,25 +131,36 @@ async function freePlatePath(relative: string, printId: string, owner: PathOwner
 
 /** A supporting or prepared file's place: beside the plates, numbered like "Notes (2).pdf" when one of the model's
  *  files already has its name. */
-async function freePrintFilePath(relative: string, printFileId?: string, at?: string): Promise<string> {
+async function freePrintFilePath(
+  relative: string,
+  printFileId?: string,
+  at?: string,
+  taken?: ReadonlySet<string>,
+): Promise<string> {
   const name = normalizeFileName(path.basename(relative));
   let candidate = relative;
-  for (let suffix = 2; await pathTaken(candidate, { printFileId, at }); suffix++) {
+  for (let suffix = 2; taken?.has(candidate) || (await pathTaken(candidate, { printFileId, at })); suffix++) {
     if (suffix > 1000) throw new HttpError(409, `Storage path already exists: ${relative}`);
     candidate = path.join(path.dirname(relative), numberedName(name, suffix, PATH_SEGMENT_MAX));
   }
   return candidate;
 }
 
-/** Where a new supporting or prepared file goes. */
+/** Where a new supporting or prepared file goes; `taken` holds places chosen for files not yet placed. */
 export async function renderPrintFileStoragePath(
   print: PrintLike,
   filename: string,
   folder?: string | null,
+  taken?: ReadonlySet<string>,
 ): Promise<string> {
   const template = validateStorageTemplate(await getStorageTemplate());
   const values = await printTemplateValues(print, template);
-  return freePrintFilePath(renderFilePath(print, template, values, filename, null, folder));
+  return freePrintFilePath(
+    renderFilePath(print, template, values, filename, null, folder),
+    undefined,
+    undefined,
+    taken,
+  );
 }
 
 /** The model's pictures folder, chosen now if it has none yet: a model from before gets one the first time a
@@ -142,6 +171,13 @@ export async function ensureAssetHome(printId: string, lane?: Lane): Promise<str
   if (print.assetsPath) return print.assetsPath;
   // Chosen in the caller's turn of the model, or a short one of its own: it's one of the model's paths.
   return inTurnOf(lane, printId, "pictures-folder", () => chooseAssetHome(printId));
+}
+
+/** The pictures folder a model not yet written will have: chosen with its files, recorded with its row. */
+export async function newAssetHome(print: PrintLike): Promise<string> {
+  const template = validateStorageTemplate(await getStorageTemplate());
+  const values = await printTemplateValues(print, template);
+  return freePlatePath(renderAssetsPath(print, template, values), print.id, { assetsOf: print.id });
 }
 
 async function chooseAssetHome(printId: string): Promise<string> {

@@ -161,8 +161,9 @@ request, so it can't be retried either. Import it again instead: what you alread
 
 Imports in line keep their place, and imports on hold stay on hold. What was running when the server stopped:
 
-- **A link or a list of links:** the link it was on is marked failed, as its model may be incomplete in your library,
-  and the rest carry on from the same place in the line. Delete that model before retrying the link.
+- **A link or a list of links:** the link it was on is marked done if its model was saved before the stop, or failed
+  if it wasn't, in which case nothing of it is in your library: retry it. The rest carry on from the same place in the
+  line.
 - **A collection, likes, a ZIP or print profiles:** it goes to **Needs attention**, as some of it may already be in your
   library. Check before retrying.
 - **A synced collection:** it [carries on by itself](../guides/synced-collections.md#how-it-works).

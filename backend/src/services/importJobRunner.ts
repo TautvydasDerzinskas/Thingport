@@ -36,6 +36,7 @@ import {
   updateJobItem,
 } from "./importJobService";
 import { noteImportActivity } from "./importActivity";
+import { withImportKey } from "./printCreation";
 import { type ImportOutcome, notifySingleImport } from "./modelNotifications";
 import { createNotification } from "./notificationService";
 import { addPrintsToCollection, findOrCreateCollectionByName } from "./collectionService";
@@ -454,6 +455,7 @@ export async function runZipImportJob(jobId: string, userId: string, body: ZipIm
         authorId: author?.id ?? null,
         previewImageUrl: meta.previewImageUrl,
         galleryImages: meta.galleryImages,
+        jobId,
       },
       (processed, total, imported, failedSoFar) => {
         progress.write({ processed, total, imported, failedCount: failedSoFar });
@@ -774,7 +776,8 @@ async function runLinks(jobId: string, userId: string, body: LinksImportJobBody)
           break;
         }
         try {
-          const result = await importOneLink(userId, item.url, itemBody);
+          // Under the link's key: a restart after its model was saved finds it saved (Journal 6).
+          const result = await withImportKey(`item:${item.id}`, () => importOneLink(userId, item.url, itemBody));
           outcome = result.outcome;
           // A link is one model however many of its profiles came in.
           if (result.imported && result.printId) newPrintIds.push(result.printId);
@@ -1211,7 +1214,7 @@ async function notifySyncJobDone(
 
 /** The collection picked in the extension's panel. Checked against the owner at run time, since
  *  it may have been deleted while the link waited in the queue; a miss doesn't fail the link. */
-async function fileIntoCollection(userId: string, collectionId: string, printId: string): Promise<void> {
+export async function fileIntoCollection(userId: string, collectionId: string, printId: string): Promise<void> {
   try {
     const collection = await prisma.collection.findFirst({ where: { id: collectionId, userId } });
     if (collection) await addPrintsToCollection(collection.id, [printId]);
