@@ -9,6 +9,8 @@ import {
   prusaConfigText,
   prusaListItem,
 } from "../src/printers/eufyStudioPresets";
+// The generator's own parts, which the committed presets are made with.
+import { catalogueProblems, defaultPrintFor, mendedColour } from "../../scripts/printers/eufystudio3d.mjs";
 
 // Pure: no database. eufyMake Studio 3D's presets, and the configuration a project of it carries for them.
 
@@ -40,6 +42,33 @@ describe("eufyMake Studio presets", () => {
     },
   );
 
+  it("is written only from a bundle with every printer, nozzle and preset the copies need, its typos mended", () => {
+    const committed = JSON.parse(fs.readFileSync(path.join(__dirname, "../assets/slicers/eufystudio3d.json"), "utf8"));
+    expect(catalogueProblems(committed)).toEqual([]);
+    expect(catalogueProblems({ ...committed, printers: [] })).toContain("no M5C 0.4 mm printer with prints");
+    const without = (kind: "printer" | "print" | "filament", name: string) => {
+      const { [name]: _gone, ...presets } = committed.configs[kind].presets;
+      return { ...committed, configs: { ...committed.configs, [kind]: { ...committed.configs[kind], presets } } };
+    };
+    expect(catalogueProblems(without("print", "Normal - M5C 0.4mm - PLA+ Basic"))).toEqual([
+      "no settings for print Normal - M5C 0.4mm - PLA+ Basic",
+    ]);
+    expect(catalogueProblems(without("filament", "PETG (White)"))).toEqual(["no settings for filament PETG (White)"]);
+    expect(catalogueProblems(without("printer", "AnkerMake M5 0.2 mm Nozzle"))).toEqual([
+      "no settings for AnkerMake M5 0.2 mm Nozzle",
+    ]);
+
+    expect(mendedColour("#0DODOD")).toBe("#0D0D0D");
+    expect(mendedColour("#0d0d0dFF")).toBe("#0d0d0dFF");
+    expect(mendedColour("#BOOK12")).toBe("#BOOK12");
+    expect(defaultPrintFor("Normal - M5C 0.2mm - PLA+ Basic", "0.8", ["Normal - M5C 0.8mm - PLA+ Basic"])).toBe(
+      "Normal - M5C 0.8mm - PLA+ Basic",
+    );
+    expect(defaultPrintFor("Normal - M5C 0.4mm - PLA+ Basic", "0.4", ["Normal - M5C 0.4mm - PLA+ Basic"])).toBe(
+      "Normal - M5C 0.4mm - PLA+ Basic",
+    );
+  });
+
   it("writes the configuration as eufyMake Studio does: what wrote it, a blank line, then each setting by name", () => {
     const text = prusaConfigText(
       { layer_height: "0.2", bed_shape: "0x0,220x0,220x220,0x220" },
@@ -62,6 +91,8 @@ describe("eufyMake Studio presets", () => {
   it("knows the catalogue's AnkerMake printers by nozzle, and a project's printer by its preset", () => {
     expect(m5c().preset).toBe("AnkerMake M5C 0.4 mm Nozzle");
     expect(eufyPrinter("ankermake-m5", "0.80")?.preset).toBe("AnkerMake M5 0.8 mm Nozzle");
+    // Its default print its own nozzle's, where eufyMake Studio's bundle names the 0.2 mm nozzle's.
+    expect(eufyPrinter("ankermake-m5c", "0.8")?.defaultPrint).toBe("Normal - M5C 0.8mm - PLA+ Basic");
     expect(eufyPrinter("ankermake-m5c", "0.25")).toBeNull();
     expect(eufyPrinter("bambulab-p1s", "0.4")).toBeNull();
     expect(eufyPrinterOf("AnkerMake M5 0.6 mm Nozzle")).toEqual({ id: "ankermake-m5", nozzle: "0.6" });
@@ -82,6 +113,10 @@ describe("eufyMake Studio presets", () => {
     });
     expect(pick({ layerHeight: 0.12 }).print).toBe("Precision - M5C 0.4mm - PLA+ Basic");
     expect(pick({ layerHeight: 0.28 }).print).toBe("Fast - M5C 0.4mm - PLA+ Basic");
+    // Halfway between two, the everyday one: 0.2 and 0.16 are as far from 0.18, whatever floating point makes of it.
+    expect(pick({ layerHeight: 0.18 }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
+    // A colour mistyped in eufyMake Studio's bundle (#0DODOD) is the black it means.
+    expect(pick({ name: "PLA Glitter", colour: "#0D0D0D" }).filament).toBe("AnkerMake PLA+ Glitter (Black Glitter)");
     // No colour: the printer's own filament.
     expect(pick({}).filament).toBe("AnkerMake PLA+ Basic (White)");
     // A finish its name says has prints of its own, whatever their height.

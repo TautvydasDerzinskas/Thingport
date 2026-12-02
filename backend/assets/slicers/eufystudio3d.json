@@ -1084,7 +1084,7 @@
    "nozzle": "0.8",
    "bed": "0x0,220x0,220x220,0x220",
    "height": 250,
-   "defaultPrint": "Normal - M5C 0.2mm - PLA+ Basic",
+   "defaultPrint": "Normal - M5C 0.8mm - PLA+ Basic",
    "defaultFilament": "AnkerMake PLA+ Basic (White)",
    "prints": [
     {
@@ -1257,7 +1257,7 @@
   },
   "AnkerMake PLA+ Glitter (Black Glitter)": {
    "type": "AnkerMake PLA+ Glitter",
-   "colour": "#0DODOD",
+   "colour": "#0D0D0D",
    "printersCondition": "(printer_notes=~/.*(MACHINE_COMPATIBLE).*/ or printer_notes=~/.*(MACHINE_M5-All-Metal-Hotend_).*/ or printer_notes=~/.*(MACHINE_M5C-06_).*/ or printer_notes=~/.*(MACHINE_M5-All-Metal-Hotend-06_).*/ or printer_notes=~/.*(MACHINE_M5-06_).*/ or printer_notes=~/.*(MACHINE_M5C-08_).*/ or printer_notes=~/.*(MACHINE_M5-All-Metal-Hotend-08_).*/ or printer_notes=~/.*(MACHINE_M5-08_).*/)and (printer_notes=~/.*(F_PLA[+]).*/ or printer_notes=~/.*(F_PLA__Glitter).*/)",
    "printsCondition": "notes=~/.*(PRINT_COMPATIBLE).*/ and notes=~/.*(F_PLA__Glitter).*/"
   },
@@ -1737,7 +1737,7 @@
     },
     "AnkerMake M5C 0.8 mm Nozzle": {
      "bed_shape": "0x0,220x0,220x220,0x220",
-     "default_print_profile": "Normal - M5C 0.2mm - PLA+ Basic",
+     "default_print_profile": "Normal - M5C 0.8mm - PLA+ Basic",
      "deretract_speed": "0",
      "extruder_colour": "#F1C5CB",
      "layer_gcode": ";AFTER_LAYER_CHANGE\\nG92 E0",
@@ -9867,7 +9867,7 @@
      "disable_fan_first_layers": "3",
      "extrusion_multiplier": "1",
      "fan_always_on": "1",
-     "filament_colour": "#0DODOD",
+     "filament_colour": "#0D0D0D",
      "filament_density": "1.24",
      "filament_deretract_speed": "nil",
      "filament_notes": "",

@@ -1,7 +1,7 @@
 // A model's description, which Thingport keeps as Markdown, as HTML for a site whose editor writes HTML (MakerWorld's),
 // or as plain text for one whose description is a box of text (eufyMake's).
+import { decodeHTMLStrict } from "entities";
 import { Marked, type Tokens } from "marked";
-import { decodeHtmlEntities } from "../../utils/htmlEntities";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
@@ -52,7 +52,8 @@ export function paragraphHtml(text: string): string {
 }
 
 // The same as plain text: its paragraphs apart by a blank line, list items on lines of their own, a link's address
-// after its words, and nothing of Markdown's own marks or raw HTML.
+// after its words, and nothing of Markdown's own marks or raw HTML. Code is as it was written, character references
+// in it too, as Markdown keeps them there.
 const plainMarkdown = new Marked({
   gfm: true,
   breaks: true,
@@ -70,7 +71,7 @@ const plainMarkdown = new Marked({
     blockquote({ tokens }) {
       return this.parser.parse(tokens);
     },
-    code: ({ text }) => `${decodeHtmlEntities(text)}\n\n`,
+    code: ({ text }) => `${text}\n\n`,
     list(token) {
       const start = typeof token.start === "number" ? token.start : 1;
       const items = token.items.map((item, i) => {
@@ -93,18 +94,20 @@ const plainMarkdown = new Marked({
     del({ tokens }) {
       return this.parser.parseInline(tokens);
     },
-    codespan: ({ text }) => decodeHtmlEntities(text),
-    // A picture's alt text; one with none leaves nothing.
-    image({ text }) {
-      return text;
+    codespan: ({ text }) => text,
+    // A picture's alt text, its words without their Markdown; one with none leaves nothing.
+    image({ text, tokens }) {
+      return tokens ? this.parser.parseInline(tokens) : decodeHTMLStrict(text);
     },
     link({ href, tokens }) {
       const label = this.parser.parseInline(tokens);
       return SAFE_LINK.test(href) && label.trim() !== href ? `${label} (${href})` : label;
     },
     text(token) {
-      // Its character references as the model page shows them ("&amp;" an ampersand).
-      return "tokens" in token && token.tokens ? this.parser.parseInline(token.tokens) : decodeHtmlEntities(token.text);
+      if ("tokens" in token && token.tokens) return this.parser.parseInline(token.tokens);
+      // Its character references as the model page shows them ("&amp;" an ampersand, "&copy;" ©); inside raw HTML
+      // (`escaped`) as written, as the HTML version shows it.
+      return "escaped" in token && token.escaped ? token.text : decodeHTMLStrict(token.text);
     },
   },
 });
