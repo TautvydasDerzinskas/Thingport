@@ -781,6 +781,78 @@ describe("public rooms on partners", () => {
     expect(await prisma.remoteRoom.count({ where: { apId: old } })).toBe(0);
   });
 
+  it("unlists nothing by a listing cut short", async () => {
+    const peer = await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } });
+    const kept = `${PARTNER}/api/ap/rooms/k${Date.now()}`;
+    await prisma.remoteRoom.create({
+      data: { peerId: partnerId, apId: kept, name: "Newest", hostUpdatedAt: new Date(Date.now() - 60_000) },
+    });
+    // It has more than it sent: the one missing may be past where it stopped.
+    await readListedRooms(peer, async () => ({
+      updated: new Date().toISOString(),
+      totalItems: 2,
+      orderedItems: [{ id: `${PARTNER}/api/ap/rooms/first${Date.now()}`, type: "Group", name: "Oldest" }],
+    }));
+    expect(await prisma.remoteRoom.findUnique({ where: { apId: kept } })).toMatchObject({ listed: true });
+  });
+
+  it("tells partners when someone here joins or leaves a public room, for its member count", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Drop in", is_public: true });
+    const roomId = created.body.id;
+    const room = `${ORIGIN}/api/ap/rooms/${roomId}`;
+    const members = async () =>
+      ((await updatesOf(OTHER, room)).at(-1)!.object.attachment as { id: string }[]).map((member) => member.id);
+    expect((await request(app).post(`/api/chats/${roomId}/join`).set(auth(local))).status).toBe(200);
+    expect(await members()).toContain(localActor());
+    expect((await request(app).post(`/api/chats/${roomId}/leave`).set(auth(local))).status).toBe(200);
+    expect(await members()).not.toContain(localActor());
+    await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
+  });
+
+  it("doesn't join a partner's room once the partner is blocked", async () => {
+    const group = {
+      id: `${PARTNER}/api/ap/rooms/j${Date.now()}`,
+      name: "Blocked soon",
+      summary: null,
+      updated: new Date(),
+      members: [person(PARTNER, "Ruta")],
+      public: true,
+    };
+    await roomFrom(actorOf(PARTNER), group);
+    const listing = await prisma.remoteRoom.findUniqueOrThrow({ where: { apId: group.id } });
+    // A block under way: not saved yet when the join starts.
+    let changed!: () => void;
+    let release!: () => void;
+    const blocking = new Promise<void>((resolve) => (changed = resolve));
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const block = prisma.$transaction(
+      async (tx) => {
+        await tx.peer.update({ where: { id: partnerId }, data: { status: "BLOCKED" } });
+        changed();
+        await held;
+      },
+      { timeout: 20_000 },
+    );
+    try {
+      await blocking;
+      const joining = request(app).post(`/api/chats/partner-rooms/${listing.id}/join`).set(auth(local));
+      const answered = joining.then((res) => res);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      release();
+      await block;
+      expect((await answered).status).toBe(404);
+      expect(await prisma.chat.count({ where: { remoteApId: group.id } })).toBe(0);
+    } finally {
+      release();
+      await block.catch(() => {});
+      await prisma.peer.update({ where: { id: partnerId }, data: { status: "ACTIVE" } });
+      await prisma.remoteRoom.deleteMany({ where: { apId: group.id } });
+    }
+  });
+
   it("writes no listings for a partner no longer connected", async () => {
     const peer = await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } });
     const id = `${PARTNER}/api/ap/rooms/b${Date.now()}`;

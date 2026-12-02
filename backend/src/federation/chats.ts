@@ -693,10 +693,14 @@ const listedRoomSchema = z.object({
   summary: z.string().nullish(),
   "thingport:memberCount": z.number().int().min(0).nullish(),
 });
-const listedRoomsSchema = z.object({ updated: z.string().nullish(), orderedItems: z.array(z.unknown()).max(1000) });
+const listedRoomsSchema = z.object({
+  updated: z.string().nullish(),
+  totalItems: z.number().int().min(0).nullish(),
+  orderedItems: z.array(z.unknown()).max(1000),
+});
 
 /** The public rooms `peer` lists, read with what it shares (remoteIndex.ts): what it no longer lists is unlisted,
- *  unless an update newer than this read came meanwhile. */
+ *  unless an update newer than this read came meanwhile, or it lists more than it sent. */
 export async function readListedRooms(peer: Peer, read: (url: string) => Promise<unknown>): Promise<void> {
   const body = listedRoomsSchema.parse(await read(`${peer.origin}${AP_PREFIX}/rooms`));
   const asOf = body.updated ? new Date(body.updated) : new Date();
@@ -707,16 +711,20 @@ export async function readListedRooms(peer: Peer, read: (url: string) => Promise
       return room.success && originOf(room.data.id) === peer.origin ? [room.data] : [];
     })
     .slice(0, MAX_LISTED_ROOMS);
+  // Only all of them says what it no longer lists.
+  const complete = (body.totalItems ?? 0) <= body.orderedItems.length && body.orderedItems.length <= MAX_LISTED_ROOMS;
   await keepListings(peer, async (tx) => {
-    await tx.remoteRoom.updateMany({
-      where: {
-        peerId: peer.id,
-        listed: true,
-        apId: { notIn: listed.map((room) => room.id) },
-        hostUpdatedAt: { lt: asOf },
-      },
-      data: { listed: false, hostUpdatedAt: asOf },
-    });
+    if (complete) {
+      await tx.remoteRoom.updateMany({
+        where: {
+          peerId: peer.id,
+          listed: true,
+          apId: { notIn: listed.map((room) => room.id) },
+          hostUpdatedAt: { lt: asOf },
+        },
+        data: { listed: false, hostUpdatedAt: asOf },
+      });
+    }
     // Unlisted long enough that no read from before can still come.
     await tx.remoteRoom.deleteMany({
       where: { peerId: peer.id, listed: false, hostUpdatedAt: { lt: new Date(asOf.getTime() - UNLISTED_KEPT_MS) } },

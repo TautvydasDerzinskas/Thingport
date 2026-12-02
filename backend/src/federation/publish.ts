@@ -153,26 +153,31 @@ export async function publicRooms(): Promise<unknown> {
   const runtime = await getRuntime();
   const { enabled, chats } = await getSocialSettings();
   const { MAX_LISTED_ROOMS, roomUrl } = await import("./chats");
-  const rooms =
+  const where = { kind: "ROOM" as const, isPublic: true, hostPeerId: null };
+  const [rooms, total] =
     enabled && chats
-      ? await prisma.chat.findMany({
-          where: { kind: "ROOM", isPublic: true, hostPeerId: null },
-          select: {
-            id: true,
-            name: true,
-            description: true,
-            _count: { select: { members: true, remoteMembers: true } },
-          },
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          take: MAX_LISTED_ROOMS,
-        })
-      : [];
+      ? await Promise.all([
+          prisma.chat.findMany({
+            where,
+            select: {
+              id: true,
+              name: true,
+              description: true,
+              _count: { select: { members: true, remoteMembers: true } },
+            },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            take: MAX_LISTED_ROOMS,
+          }),
+          prisma.chat.count({ where }),
+        ])
+      : [[], 0];
   return {
     "@context": CONTEXT,
     id: `${runtime.origin}${AP_PREFIX}/rooms`,
     type: "OrderedCollection",
     updated: asOf.toISOString(),
-    totalItems: rooms.length,
+    // All of them, when more than are listed: a partner then doesn't take one missing as no longer listed.
+    totalItems: total,
     orderedItems: rooms.map((room) => ({
       id: roomUrl(runtime, room.id),
       type: "Group",

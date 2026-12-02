@@ -795,9 +795,9 @@ export async function joinRoom(viewer: Viewer, chatId: string): Promise<ChatOut>
     return joinHosted(viewer, listing);
   }
   if (chat.kind !== "ROOM" || !chat.isPublic) throw new HttpError(403, "Only a public room can be joined");
-  // What was said before they came isn't news to them.
+  // What was said before they came isn't news to them. Partners listing it hear its member count.
   await withPartners(
-    chat._count.remoteMembers > 0,
+    chat._count.remoteMembers > 0 || (await listedTo()).length > 0,
     async (tx, wire) => {
       await tx.chatMember.createMany({ data: [{ chatId, userId: viewer.id }], skipDuplicates: true });
       if (wire) {
@@ -815,7 +815,7 @@ export async function leaveRoom(viewer: Viewer, chatId: string): Promise<void> {
   const chat = await memberOf(viewer, chatId);
   if (chat.kind !== "ROOM") throw new HttpError(400, "Direct messages can't be left");
   await withPartners(
-    Boolean(chat.hostPeer) || chat._count.remoteMembers > 0,
+    Boolean(chat.hostPeer) || chat._count.remoteMembers > 0 || (chat.isPublic && (await listedTo()).length > 0),
     async (tx, wire) => {
       await tx.chatMember.delete({ where: { chatId_userId: { chatId, userId: viewer.id } } });
       if (chat.hostPeer) {
@@ -873,6 +873,13 @@ async function joinHosted(viewer: Viewer, listing: Prisma.RemoteRoomGetPayload<{
   if (listing.peer.status !== "ACTIVE") throw new HttpError(404, "Room not found");
   const join = () =>
     withPartners(true, async (tx, wire) => {
+      // Still connected, and kept so until this is saved: a block waits for it, then forgets the copy (remoteIndex.ts).
+      const [host] = await tx.$queryRaw<{ status: string }[]>`
+        SELECT status FROM "Peer" WHERE id = ${listing.peerId} FOR SHARE`;
+      if (host?.status === "PAUSED") {
+        throw new HttpError(409, "Their instance isn't connected right now", "partner_unavailable");
+      }
+      if (host?.status !== "ACTIVE") throw new HttpError(404, "Room not found");
       const found = await tx.chat.findUnique({ where: { remoteApId: listing.apId } });
       if (found && found.hostPeerId !== listing.peerId) throw new HttpError(404, "Room not found");
       const copy =

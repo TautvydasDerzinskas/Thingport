@@ -267,7 +267,11 @@ function PartnerRoomRow({
   };
   if (joined) {
     return (
-      <ListItemButton onClick={onOpen} aria-label={t("chats.openRoom", { name: room.name })} sx={rowSx}>
+      <ListItemButton
+        onClick={onOpen}
+        aria-label={t("chats.openRoom", { name: room.name, instance: room.instance.name })}
+        sx={rowSx}
+      >
         {content}
         <Stack
           direction="row"
@@ -289,7 +293,7 @@ function PartnerRoomRow({
         variant="outlined"
         onClick={onJoin}
         disabled={disabled}
-        aria-label={t("chats.joinRoom", { name: room.name })}
+        aria-label={t("chats.joinRoom", { name: room.name, instance: room.instance.name })}
         startIcon={joining ? <CircularProgress size={12} color="inherit" /> : undefined}
         sx={{ flexShrink: 0, minWidth: 72 }}
       >
