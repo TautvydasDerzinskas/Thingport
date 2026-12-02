@@ -12,6 +12,7 @@ import { STORAGE } from "../src/config";
 import { join } from "node:path";
 import { setUserQidimakerSession } from "../src/providers/qidimaker/session";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
+import { withInlay } from "./helpers/inlay";
 
 /** What the 3MF check does: the real one, unless a test puts something around it. */
 const checker = vi.hoisted(() => ({ around: null as null | (() => Promise<void>) }));
@@ -296,13 +297,13 @@ async function profile3mf(plateColour = "#123456"): Promise<Buffer> {
 }
 
 /** The user's model with two print profiles and a picture of its own. */
-async function model(): Promise<{ id: string; plates: string[] }> {
+async function model(files?: [Buffer, Buffer]): Promise<{ id: string; plates: string[] }> {
   const res = await request(app)
     .post("/api/upload")
     .set(auth())
     .field("mode", "multiplate")
-    .attach("files", await profile3mf(), `coin-${stamp}-a.3mf`)
-    .attach("files", await profile3mf("#654321"), `coin-${stamp}-b.3mf`);
+    .attach("files", files?.[0] ?? (await profile3mf()), `coin-${stamp}-a.3mf`)
+    .attach("files", files?.[1] ?? (await profile3mf("#654321")), `coin-${stamp}-b.3mf`);
   expect(res.status).toBe(200);
   const printId: string = res.body.prints[0].id;
   const picture = await sharp({ create: { width: 8, height: 6, channels: 3, background: "#cc3366" } })
@@ -746,6 +747,22 @@ describe("publishing a model to QIDI Maker", () => {
       expect([long.status, long.body.code]).toEqual([400, "TAG_LONG"]);
     }
     expect(calls.filter((c) => c.path.startsWith("file/"))).toEqual([]);
+  });
+
+  it("merges a logo printed as an object of its own into the coin, as QIDI Studio prints each object from the bed up", async () => {
+    const own = await model([await withInlay(await profile3mf()), await profile3mf()]);
+    await finish((await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id);
+    const sent = puts.find((p) => p.key.endsWith(".3mf"))!;
+    const root = await (await JSZip.loadAsync(sent.bytes)).file("3D/3dmodel.model")!.async("string");
+    expect(root.match(/<item /g)).toHaveLength(1);
+  });
+
+  it("sends nothing of a profile with what only QIDI Studio can fix: a logo that merged would stand past the printer", async () => {
+    const own = await model([await withInlay(await profile3mf(), { lift: 400 }), await profile3mf()]);
+    const job = await finish((await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id);
+    expect([job.status, job.error?.code]).toEqual(["failed", "site-refused"]);
+    expect(job.error?.message).toMatch(/in QIDI Studio first \(overlapping-objects\)$/);
+    expect(puts.filter((p) => p.key.endsWith(".3mf"))).toEqual([]);
   });
 
   it("sends no file to storage that isn't Amazon S3's, or for a CDN that isn't its own", async () => {

@@ -205,6 +205,10 @@ async function profileOf(
   // One that's no project whatever the copy changes, as the wizard holds back too: nothing of it goes.
   if (fixed.issues.some((issue) => UNPUBLISHABLE.has(issue.problem))) throw new PublishFailure("not-publishable");
   if (fixed.needsPrinter) throw new PublishFailure("needs-printer", plate.filename);
+  // What only the slicer can fix gets no copy, the printer's own included, so the file would go as another printer's:
+  // nothing of it goes, as the wizard says to fix it there first.
+  const left = fixed.issues.find((issue) => issue.fix === null);
+  if (left) throw new PublishFailure("site-refused", `Fix ${plate.filename} in ElegooSlicer first (${left.problem})`);
   const bytes = await fs.readFile(fixed.written ? copy : src);
   const zip = await JSZip.loadAsync(bytes);
   let settings: Record<string, unknown> = {};
