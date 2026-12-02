@@ -429,18 +429,26 @@ async function awaitReview(run: PublishRun, look: () => Promise<boolean>): Promi
   }
 }
 
+/** The user's sign-in there, where it names whose account it is: what a run keeps is that account's, so one that names
+ *  none publishes nothing. */
+async function accountSignIn(userId: string): Promise<{ token: string; account: string } | null> {
+  const token = await getUserSnapmakerToken(userId);
+  const account = token ? normalizeSnapmakerToken(token)?.userId : null;
+  return token && account ? { token, account } : null;
+}
+
 async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
-  const token = await getUserSnapmakerToken(run.userId);
-  if (!token) throw new PublishFailure("not-signed-in");
+  const signIn = await accountSignIn(run.userId);
+  if (!signIn) throw new PublishFailure("not-signed-in");
+  const { token, account } = signIn;
   const input = run.input;
   const state = run.state as State;
   // A draft holds only the first print profile: the rest aren't prepared or sent for one.
   const sending = input.visibility === "draft" ? input.profiles.slice(0, 1) : input.profiles;
-  // What it kept is that account's: a try after another one's sign-in, or one that names no account, goes no further
-  // with it. By account, not sign-in: a renewed one goes on.
-  const account = normalizeSnapmakerToken(token)?.userId ?? null;
+  // What it kept is that account's: a try after another one's sign-in goes no further with it. By account, not
+  // sign-in: a renewed one goes on.
   if (state.account && state.account !== account) throw new PublishFailure("other-account");
-  if (account) state.account = account;
+  state.account = account;
   const print = await prisma.print.findUnique({
     where: { id: run.printId },
     select: {
@@ -681,6 +689,6 @@ export const snapmakerPublisher: ProviderPublisher = {
     categories: await categoryOptions(),
     licenses: Object.keys(SNAPMAKER_PUBLISH_LICENSES),
   }),
-  signedIn: async (userId) => Boolean(await getUserSnapmakerToken(userId)),
+  signedIn: async (userId) => Boolean(await accountSignIn(userId)),
   publish,
 };

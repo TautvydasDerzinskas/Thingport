@@ -942,15 +942,22 @@ describe("publishing a model to Snapmaker Space", () => {
     expect(sentTo("/model/edit-detail")).toHaveLength(1);
   });
 
-  it("goes no further with a run on a sign-in that names no account", async () => {
+  it("publishes nothing on a sign-in that names no account: a new run asks for one, a run going stops", async () => {
     const own = await model();
     reviews = [20];
-    const id = (await start(own.id, await answers(own.id, { visibility: "private" }))).body.id;
+    const body = await answers(own.id, { visibility: "private" });
+    const id = (await start(own.id, body)).body.id;
     expect(await finish(id)).toMatchObject({ status: "reviewing" });
     await setUserSnapmakerToken(userId, normalizeSnapmakerToken(jwt(null)));
     reviews = [30];
-    expect(await finish(id)).toMatchObject({ status: "failed", error: { code: "other-account" } });
+    expect(await finish(id)).toMatchObject({ status: "failed", error: { code: "not-signed-in" } });
     expect(sentTo("/model/edit-detail")).toHaveLength(1);
+    // A new one doesn't start, and sends nothing: only the public list of categories is read.
+    expect((await form(own.id)).body.problems).toContain("not-signed-in");
+    calls.length = 0;
+    const uploaded = puts.length;
+    expect((await start(own.id, body)).status).toBe(409);
+    expect([calls.filter((c) => c.path !== "/model/category/tree"), puts.length]).toEqual([[], uploaded]);
   });
 
   it("keeps the draft as a stopped run's link when the Stop came as the model was made", async () => {
