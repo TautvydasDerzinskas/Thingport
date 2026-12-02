@@ -4230,6 +4230,11 @@
         "restore": "Grąžinti dydį",
         "close": "Uždaryti"
       },
+      "bookmark": {
+        "add": "Įsiminti įrankį",
+        "remove": "Pašalinti iš įsimintų",
+        "failed": "Nepavyko atnaujinti įsiminto įrankio. Bandykite dar kartą."
+      },
       "about": {
         "version": "Versija {{version}}",
         "source": "Iš",

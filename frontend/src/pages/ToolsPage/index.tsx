@@ -26,6 +26,8 @@ import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
+import BookmarkIcon from "@mui/icons-material/Bookmark";
+import BookmarkBorderIcon from "@mui/icons-material/BookmarkBorder";
 import CheckIcon from "@mui/icons-material/Check";
 import CollectionsOutlinedIcon from "@mui/icons-material/CollectionsOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
@@ -52,6 +54,7 @@ import ToolAboutDialog from "../../components/tools/ToolAboutDialog";
 import ToolEditorDialog from "../../components/tools/ToolEditorDialog";
 import ToolIcon from "../../components/tools/ToolIcon";
 import ToolWindow from "../../components/tools/ToolWindow";
+import { useToolBookmarks } from "../../hooks/useBookmarks";
 import { useTools } from "../../hooks/useTools";
 import { useToolsView } from "../../hooks/useToolsView";
 import { defaultSortDirection } from "../../utils/sortDirection";
@@ -90,6 +93,7 @@ export default function ToolsPage({ isAdmin, onUnauthorized }: Props) {
   const [editing, setEditing] = useState<Tool | "new" | null>(null);
   const [view, setView] = useToolsView();
   const [dragging, setDragging] = useState<Tool | null>(null);
+  const bookmarks = useToolBookmarks(onUnauthorized);
 
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -376,6 +380,24 @@ export default function ToolsPage({ isAdmin, onUnauthorized }: Props) {
               <LaunchIcon fontSize="small" />
             </ListItemIcon>
             <ListItemText>{t("tools.page.open")}</ListItemText>
+          </MenuItem>,
+          <MenuItem
+            key="bookmark"
+            onClick={() => {
+              closeMenu();
+              void bookmarks.toggle(menuTool.id);
+            }}
+          >
+            <ListItemIcon>
+              {bookmarks.isBookmarked(menuTool.id) ? (
+                <BookmarkIcon fontSize="small" color="primary" />
+              ) : (
+                <BookmarkBorderIcon fontSize="small" />
+              )}
+            </ListItemIcon>
+            <ListItemText>
+              {bookmarks.isBookmarked(menuTool.id) ? t("tools.bookmark.remove") : t("tools.bookmark.add")}
+            </ListItemText>
           </MenuItem>,
           <MenuItem
             key="about"

@@ -6,11 +6,14 @@ import Dialog from "@mui/material/Dialog";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import BookmarkIcon from "@mui/icons-material/Bookmark";
+import BookmarkBorderIcon from "@mui/icons-material/BookmarkBorder";
 import CloseIcon from "@mui/icons-material/Close";
 import CloseFullscreenIcon from "@mui/icons-material/CloseFullscreen";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import OpenInFullIcon from "@mui/icons-material/OpenInFull";
 import { useToastHost } from "../ToastProvider";
+import { useToolBookmarks } from "../../hooks/useBookmarks";
 import { useTools } from "../../hooks/useTools";
 import ToolIcon from "./ToolIcon";
 import ToolRunner from "./ToolRunner";
@@ -37,6 +40,11 @@ export default function ToolWindow({ tool, context, onClose, onAbout, onUnauthor
   // availability check has confirmed that it is no longer available.
   const toolId = tool?.id;
   const missing = Boolean(toolId && available && !available.tools.some((item) => item.id === toolId));
+  // Only one of the user's tools can be bookmarked, not one an admin is trying before installing it.
+  const bookmarkable = Boolean(toolId && available?.tools.some((item) => item.id === toolId));
+  const bookmarks = useToolBookmarks(onUnauthorized);
+  const bookmarked = Boolean(toolId && bookmarks.isBookmarked(toolId));
+  const bookmarkLabel = bookmarked ? t("tools.bookmark.remove") : t("tools.bookmark.add");
   useEffect(() => {
     if (missing) onClose();
   }, [missing, onClose]);
@@ -101,6 +109,23 @@ export default function ToolWindow({ tool, context, onClose, onAbout, onUnauthor
             >
               {tool.manifest.name}
             </Typography>
+            {bookmarkable && (
+              <Tooltip title={bookmarkLabel}>
+                <IconButton
+                  size="small"
+                  aria-label={bookmarkLabel}
+                  onClick={() => {
+                    if (toolId) void bookmarks.toggle(toolId);
+                  }}
+                >
+                  {bookmarked ? (
+                    <BookmarkIcon fontSize="small" color="primary" />
+                  ) : (
+                    <BookmarkBorderIcon fontSize="small" />
+                  )}
+                </IconButton>
+              </Tooltip>
+            )}
             {onAbout && (
               <Tooltip title={t("tools.window.about")}>
                 <IconButton size="small" aria-label={t("tools.window.about")} onClick={onAbout}>

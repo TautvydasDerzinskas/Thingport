@@ -4119,6 +4119,11 @@
         "restore": "Volver a su tamaño",
         "close": "Cerrar"
       },
+      "bookmark": {
+        "add": "Marcar herramienta",
+        "remove": "Quitar marcador",
+        "failed": "No se pudo actualizar el marcador. Inténtalo de nuevo."
+      },
       "about": {
         "version": "Versión {{version}}",
         "source": "Origen",

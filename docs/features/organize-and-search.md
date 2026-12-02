@@ -51,7 +51,8 @@ bookmarked. What's kept is the sites you hid, so models from a site new to your 
 - A [tool](../guides/tools.md) that brings models keeps them in a collection of its own, such as **Tool: Multiboard
   models**, listed after your own. They open, download and go to a slicer like any other model, but stay off the Models
   page, and neither they nor the collection can be changed or deleted.
-- **Bookmark** the collections and tags you use most to pin them to the sidebar, and drag them into order.
+- **Bookmark** the collections, tags and [tools](../guides/tools.md) you use most to pin them to the sidebar, and drag
+  them into order.
 
 Collections sort by newest, name or most models, and tags by popularity, newest or name. Click the chosen sort again
 to flip it, as on model lists.

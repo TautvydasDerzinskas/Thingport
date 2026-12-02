@@ -12,7 +12,8 @@ collections, find models, read their files, and save the models it makes.
 
 Open **Tools** in the sidebar. Double-click a tool to open it, or press <kbd>Enter</kbd> on it; right-click it, or press
 the context menu key, for **About**, **Its models** and, on your own tools, **Edit** and **Delete** (an admin also gets
-**Uninstall** on an installed one). From anywhere, <kbd>⌘</kbd><kbd>S</kbd> (<kbd>Ctrl</kbd><kbd>S</kbd>) opens search,
+**Uninstall** on an installed one). **Bookmark tool** in that menu, or the bookmark button in a tool's window, pins it
+to the sidebar's **Bookmarks**: clicking it there opens its window over whatever page you're on. From anywhere, <kbd>⌘</kbd><kbd>S</kbd> (<kbd>Ctrl</kbd><kbd>S</kbd>) opens search,
 where `!tool` lists them: every tool you can open is there by name, and picking one opens its window. An admin can open
 an installed tool from **Administration → Tools** as well, with **Open** in its right-click menu or in its details.
 

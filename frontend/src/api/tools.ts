@@ -1,4 +1,5 @@
 import { authHeaders } from "../utils/auth";
+import type { BookmarkEntry } from "./bookmarks";
 import type { SdkShared } from "../sdk/types";
 import { apiBase, readErrorMessage, UnauthorizedError } from "./client";
 import { headerRecord } from "./widgets";
@@ -203,6 +204,19 @@ export const toolsApi = {
   remove: async (id: string): Promise<void> => {
     const res = await fetch(`${apiBase()}/tools/${id}`, { method: "DELETE", headers: authHeaders() });
     if (!res.ok) return failed(res, "Failed to delete the tool");
+  },
+
+  /** Pins it to the sidebar's bookmarks, once however often it's asked; answers with the bookmarks as they are now. */
+  bookmark: async (id: string): Promise<BookmarkEntry[]> => {
+    const res = await fetch(`${apiBase()}/tools/${id}/bookmark`, { method: "POST", headers: authHeaders() });
+    if (!res.ok) return failed(res, "Failed to bookmark the tool");
+    return res.json();
+  },
+
+  unbookmark: async (id: string): Promise<BookmarkEntry[]> => {
+    const res = await fetch(`${apiBase()}/tools/${id}/bookmark`, { method: "DELETE", headers: authHeaders() });
+    if (!res.ok) return failed(res, "Failed to remove the tool's bookmark");
+    return res.json();
   },
 
   models: async (id: string): Promise<ToolModelCopy[]> => {
