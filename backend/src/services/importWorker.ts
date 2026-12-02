@@ -15,9 +15,11 @@ import { createKeyedLock } from "../utils/concurrency";
 import { HttpError } from "../utils/fileUtils";
 import { type ImportActivity, withImportActivity } from "./importActivity";
 import {
+  fileIntoCollection,
   isRunnerLive,
   type LinksImportJobBody,
   markJobFailed,
+  parseQueuedLinkOptions,
   profilesImportJob,
   runLinksImportJob,
   runListImportJob,
@@ -410,18 +412,26 @@ export async function recoverImportJobs(before?: Date): Promise<void> {
   });
   const cutOff = await prisma.importJob.findMany({
     where: { status: "RUNNING", type: "LINKS", queuedAt: { not: null }, ...untouched },
-    select: { id: true },
+    select: { id: true, userId: true },
   });
-  for (const { id } of cutOff) {
+  for (const { id, userId } of cutOff) {
     const running = await prisma.importJobItem.findMany({
       where: { jobId: id, status: "RUNNING" },
-      select: { id: true },
+      select: { id: true, payload: true },
     });
     const saved = await prisma.modelOperation.findMany({
       where: { clientKey: { in: running.map((item) => `item:${item.id}`) }, status: "COMMITTED" },
-      select: { clientKey: true },
+      select: { clientKey: true, result: true },
     });
-    const done = saved.map((op) => op.clientKey!.slice("item:".length));
+    const done: string[] = [];
+    for (const op of saved) {
+      const itemId = op.clientKey!.slice("item:".length);
+      const printId = (op.result as { printId?: string } | null)?.printId;
+      // What the link had left once its model was in: the collection it was to go in.
+      const collectionId = parseQueuedLinkOptions(running.find((item) => item.id === itemId)?.payload).collection_id;
+      if (printId && collectionId) await fileIntoCollection(userId, collectionId, printId);
+      done.push(itemId);
+    }
     // Its other links finish, in the place it had. A job with none left runs to its end, which is how it reports this.
     await prisma.$transaction([
       prisma.importJobItem.updateMany({

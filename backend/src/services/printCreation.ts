@@ -467,6 +467,9 @@ export type CreateOptions = {
   /** The caller's key for this model, so a repeat after a crash or a lost answer gets the model the first made
    *  (Journal 6): `item:<ImportJobItem id>`, `job:<id>:<n>`, or a consumed source's path, size, mtime and entry. */
   clientKey?: string;
+  /** What the model was made from, kept with its operation: a consume run cut off while it removed them finds which
+   *  are saved (`savedSources`). */
+  sources?: string[];
 };
 
 /** A new model, stored whole or not at all (Journal 1): its files are staged and read before its turn (Lane 4), placed
@@ -477,7 +480,7 @@ export async function createPrint(
   meta: PrintMetaInput,
   nameHint: string,
   plateInputs: NewPlateInput[],
-  { describe = true, classify = true, files = [], clientKey }: CreateOptions = {},
+  { describe = true, classify = true, files = [], clientKey, sources }: CreateOptions = {},
 ): Promise<{ print: Print; plates: Plate[] }> {
   // A generator script holds no geometry until something runs it, so it is never a plate: it comes along as a
   // SUPPORTING file instead. Split here rather than in each caller, so a script reaches a model the same way
@@ -545,9 +548,11 @@ export async function createPrint(
       kept,
       preparedMetadata,
     };
-    const made = await withModel(id, "create", (lane) => createModelIn(lane, plan, key));
+    const made = await withModel(id, "create", (lane) => createModelIn(lane, plan, key, sources));
     await afterCreate(userId, made, plan, { describe, classify });
-    return made;
+    // As they are now: what followed the commit records on them (a shared copy's check, a thumbnail).
+    const current = await prisma.plate.findMany({ where: { printId: made.print.id }, orderBy: { position: "asc" } });
+    return { print: made.print, plates: current };
   } finally {
     for (const one of staged) await one.dispose();
     for (const one of kept) await one.staged.dispose();
@@ -580,6 +585,7 @@ async function createModelIn(
   lane: Lane,
   plan: NewModelPlan,
   clientKey: string | undefined,
+  sources: string[] | undefined,
 ): Promise<{ print: Print; plates: Plate[] }> {
   const { id, userId, meta } = plan;
   assertLane(lane, id);
@@ -594,20 +600,21 @@ async function createModelIn(
   }
   const { op } = begun;
   const categoryId = meta.categoryId ?? null;
-  const planned: PrintLike = {
-    id,
-    userId,
-    name: await availableModelName(userId, plan.baseName, categoryId),
-    creator: plan.creator,
-    tags: normalizeTags(meta.tags || []),
-    categoryId,
-    authorId: plan.authorId,
-    sourceProvider: meta.sourceProvider ?? null,
-  };
   const plateRows: Prisma.PlateUncheckedCreateInput[] = [];
   const fileRows: Prisma.PrintFileUncheckedCreateInput[] = [];
+  let planned: PrintLike;
   let assetsPath: string;
   try {
+    planned = {
+      id,
+      userId,
+      name: await availableModelName(userId, plan.baseName, categoryId),
+      creator: plan.creator,
+      tags: normalizeTags(meta.tags || []),
+      categoryId,
+      authorId: plan.authorId,
+      sourceProvider: meta.sourceProvider ?? null,
+    };
     assetsPath = await newAssetHome(planned);
     const plateAt = await plateStoragePaths(planned);
     // Each file's place, then all placed by one journalled step.
@@ -615,6 +622,8 @@ async function createModelIn(
     plateRows.push(...planned2.rows);
     const placing: Placing[] = [...planned2.placing];
     let prepared = false;
+    // Two files of one name in one create: the second numbered, as a second saved later would be.
+    const chosen = new Set<string>();
     for (const one of plan.kept) {
       const { safeName } = one.staged;
       // The first sliced file takes the model's empty slot; any after it are kept as supporting files (D4-J).
@@ -622,7 +631,8 @@ async function createModelIn(
         one.role === "PREPARED" || (!one.role && (isPreparedPrintFilename(safeName) || !!one.staged.metadata));
       const role = sliced && !prepared ? "PREPARED" : "SUPPORTING";
       if (role === "PREPARED") prepared = true;
-      const storagePath = await renderPrintFileStoragePath(planned, safeName, one.folder);
+      const storagePath = await renderPrintFileStoragePath(planned, safeName, one.folder, chosen);
+      chosen.add(storagePath);
       const row: Prisma.PrintFileUncheckedCreateInput = {
         printId: id,
         filename: safeName,
@@ -692,7 +702,7 @@ async function createModelIn(
       return { print: written, plates };
     },
     {
-      result: () => ({ printId: id }),
+      result: () => ({ printId: id, ...(sources ? { sources } : {}) }),
       reread: async () => {
         const again = await createdModel(id);
         if (!again) throw new Error("The new model's row is gone");
@@ -833,6 +843,15 @@ const importKeys = new AsyncLocalStorage<string>();
 
 export function withImportKey<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return importKeys.run(key, fn);
+}
+
+/** The sources of models saved under keys starting `prefix` (a consume run's), for a run to leave alone. */
+export async function savedSources(prefix: string): Promise<Set<string>> {
+  const ops = await prisma.modelOperation.findMany({
+    where: { kind: "create", status: "COMMITTED", clientKey: { startsWith: prefix } },
+    select: { result: true },
+  });
+  return new Set(ops.flatMap((op) => (op.result as { sources?: string[] } | null)?.sources ?? []));
 }
 
 /** The model an earlier create under `key` was for, when it was this owner's. */

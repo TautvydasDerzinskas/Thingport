@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { faults, pauseAt } from "./harness";
+import { track } from "./harness/lifecycle";
 import request from "supertest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
@@ -278,13 +279,15 @@ describe("earning", () => {
     // in, so there's nothing to count, then or after (Journal 1).
     const placing = pauseAt("fileState:journal.place", 1);
     faults.at("rename:journal.place", 1, "ENOSPC");
-    const uploading = request(app)
-      .post("/api/upload")
-      .set(auth(maker))
-      .field("origin", "created")
-      .field("created_with_tool", "keyring-generator")
-      .attach("files", Buffer.from(STL), "keyring.stl")
-      .then((res) => res);
+    const uploading = track(
+      request(app)
+        .post("/api/upload")
+        .set(auth(maker))
+        .field("origin", "created")
+        .field("created_with_tool", "keyring-generator")
+        .attach("files", Buffer.from(STL), "keyring.stl")
+        .then((res) => res),
+    );
     await placing.reachedBy(uploading);
     expect(await prisma.print.count({ where: { userId: maker.id } })).toBe(0);
     await checkAchievementsNow(maker.id);

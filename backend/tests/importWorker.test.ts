@@ -642,16 +642,29 @@ describe("the import worker", () => {
       ]);
       const items = await itemsOf(job.id);
       const saved = items.find((item) => item.url === modelUrl(base + 990))!;
+      // It was to go in a collection, which the stop came before.
+      const shelf = `Recovered ${stamp}`;
+      const collection = await prisma.collection.create({
+        data: { userId: alice, name: shelf, nameNormalized: shelf.toLowerCase() },
+      });
+      await prisma.importJobItem.update({
+        where: { id: saved.id },
+        data: { payload: { collection_id: collection.id } },
+      });
+      const model = await prisma.print.create({
+        data: { userId: alice, name: shelf, nameNormalized: shelf.toLowerCase() },
+      });
       // Its model's create committed under the link's key just before the stop (Journal 6).
       await prisma.modelOperation.create({
         data: {
           id: `op-recovered-${base}`,
-          printId: `model-${base}`,
+          printId: model.id,
           userId: alice,
           kind: "create",
           status: "COMMITTED",
           bootId: "crashed",
           clientKey: `item:${saved.id}`,
+          result: { printId: model.id },
         },
       });
       try {
@@ -659,8 +672,13 @@ describe("the import worker", () => {
         const after = await itemsOf(job.id);
         expect(after.find((item) => item.id === saved.id)).toMatchObject({ status: "DONE", errorMessage: null });
         expect(after.find((item) => item.id !== saved.id)).toMatchObject({ status: "FAILED" });
+        expect(await prisma.collectionItem.count({ where: { collectionId: collection.id, printId: model.id } })).toBe(
+          1,
+        );
       } finally {
         await prisma.modelOperation.deleteMany({ where: { id: `op-recovered-${base}` } });
+        await prisma.print.deleteMany({ where: { id: model.id } });
+        await prisma.collection.deleteMany({ where: { id: collection.id } });
       }
     });
 

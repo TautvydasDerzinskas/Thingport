@@ -131,25 +131,36 @@ async function freePlatePath(relative: string, printId: string, owner: PathOwner
 
 /** A supporting or prepared file's place: beside the plates, numbered like "Notes (2).pdf" when one of the model's
  *  files already has its name. */
-async function freePrintFilePath(relative: string, printFileId?: string, at?: string): Promise<string> {
+async function freePrintFilePath(
+  relative: string,
+  printFileId?: string,
+  at?: string,
+  taken?: ReadonlySet<string>,
+): Promise<string> {
   const name = normalizeFileName(path.basename(relative));
   let candidate = relative;
-  for (let suffix = 2; await pathTaken(candidate, { printFileId, at }); suffix++) {
+  for (let suffix = 2; taken?.has(candidate) || (await pathTaken(candidate, { printFileId, at })); suffix++) {
     if (suffix > 1000) throw new HttpError(409, `Storage path already exists: ${relative}`);
     candidate = path.join(path.dirname(relative), numberedName(name, suffix, PATH_SEGMENT_MAX));
   }
   return candidate;
 }
 
-/** Where a new supporting or prepared file goes. */
+/** Where a new supporting or prepared file goes; `taken` holds places chosen for files not yet placed. */
 export async function renderPrintFileStoragePath(
   print: PrintLike,
   filename: string,
   folder?: string | null,
+  taken?: ReadonlySet<string>,
 ): Promise<string> {
   const template = validateStorageTemplate(await getStorageTemplate());
   const values = await printTemplateValues(print, template);
-  return freePrintFilePath(renderFilePath(print, template, values, filename, null, folder));
+  return freePrintFilePath(
+    renderFilePath(print, template, values, filename, null, folder),
+    undefined,
+    undefined,
+    taken,
+  );
 }
 
 /** The model's pictures folder, chosen now if it has none yet: a model from before gets one the first time a

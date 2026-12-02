@@ -9,7 +9,8 @@ import { LEGACY } from "../files/kinds";
 import { isJunk, normalizeFileName } from "../files/names";
 import { listZipEntries, readZipEntry } from "../utils/zipReader";
 import { normalizeZipEntryPath, resolveZipCategoryId } from "./zipService";
-import { createPrint, type NewPlateInput } from "./printCreation";
+import { createPrint, savedSources, type NewPlateInput } from "./printCreation";
+import { sha256OfRegularFile } from "./fileReuse";
 import { saveFileFromTemp } from "./printFileService";
 import { addPreviewImage, preferImageOverRenders } from "./previewImageService";
 import { createNotification } from "./notificationService";
@@ -104,8 +105,9 @@ type Item = {
   rel: string;
   path: string;
   size: number;
-  /** What it came from, as it was found: a file's path, size and mtime, with a zip's entry after it. A model's key is
-   *  made from its sources, so a run cut off after the model was saved doesn't save it again. */
+  /** What it came from, as it was found: a file's path, size, mtime and bytes' digest, with a zip's entry after it. A
+   *  model's key is made from its sources, and its operation keeps them, so a run cut off after the model was saved, or
+   *  part-way through removing them, doesn't save it again; a file changed since is a new source. */
   source: string;
 };
 
@@ -116,6 +118,7 @@ function modelKey(userId: string, items: Item[]): string {
 }
 
 const sourceOf = (file: FoundFile) => `${file.rel}:${file.size}:${file.mtimeMs}`;
+const digest = (bytes: Buffer) => crypto.createHash("sha256").update(bytes).digest("hex");
 
 export type ConsumeSummary = { models: number; files: number; failed: string[]; printIds: string[] };
 
@@ -180,7 +183,7 @@ async function expandZip(file: FoundFile): Promise<Item[]> {
         rel: path.posix.join(prefix, entry.name),
         path: tmp,
         size: buffer.length,
-        source: `${sourceOf(file)}!${entry.rawName}`,
+        source: `${sourceOf(file)}!${entry.rawName}:${digest(buffer)}`,
       });
     }
   } catch (err) {
@@ -250,7 +253,13 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   const zips: FoundFile[] = [];
   for (const file of files) {
     if (extOf(file.abs) !== ".zip") {
-      items.push({ rel: file.rel, path: file.abs, size: file.size, source: sourceOf(file) });
+      items.push({
+        rel: file.rel,
+        path: file.abs,
+        size: file.size,
+        // One that can't be read is set aside by its import, as before.
+        source: `${sourceOf(file)}:${await sha256OfRegularFile(file.abs).catch(() => "unread")}`,
+      });
       continue;
     }
     try {
@@ -332,7 +341,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         },
         path.parse(filename).name,
         [{ filename, mime: guessMimeFromPath(filename), copyFromPath: item.path }],
-        { clientKey: modelKey(userId, [item]) },
+        { clientKey: modelKey(userId, [item]), sources: [item.source] },
       );
       await fs.rm(item.path, { force: true });
       summary.models += 1;
@@ -380,7 +389,11 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         },
         name,
         inputs,
-        { files: kept, clientKey: modelKey(userId, [...plates, ...others]) },
+        {
+          files: kept,
+          clientKey: modelKey(userId, [...plates, ...others]),
+          sources: [...plates, ...others].map((item) => item.source),
+        },
       );
       printId = print.id;
       firstPlateId = created[0]?.id;
@@ -424,6 +437,11 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       }
     }
   };
+
+  // Already in a model a run cut off before it removed them saved: they go now, saved nothing again.
+  const saved = await savedSources(`consume:${userId}:`);
+  for (const item of importable.filter((one) => saved.has(one.source))) await fs.rm(item.path, { force: true });
+  importable = importable.filter((one) => !saved.has(one.source));
 
   if (mode === "folder") {
     const groups = new Map<string, Item[]>();

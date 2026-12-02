@@ -139,7 +139,8 @@ export async function place(op: Op, staged: string, candidates: readonly string[
 }
 
 /** Places a new model's staged files: every placement journalled in one write before the first rename (Journal 2), and
- *  none recorded after, so a model of thousands of files costs one write. An undo finds each at its candidates by the
+ *  none recorded after, so a model of thousands of files costs one write while they stay on one disk (one copied across
+ *  disks journals its copy too). An undo finds each at its candidates by the
  *  file staged and its inode (Journal 5 and 8). The folders are synced once each. Returns where each went. */
 export async function placeAll(
   op: Op,

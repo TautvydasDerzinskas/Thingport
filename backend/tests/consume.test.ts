@@ -141,9 +141,30 @@ describe("consume folder", () => {
     expect(await consumeFolder(dir)).toMatchObject({ models: 2, failed: [] });
     // As a stop after the models' commits but before the zip went leaves it: the next run finds both saved.
     drop();
-    expect(await consumeFolder(dir)).toMatchObject({ models: 2, failed: [] });
+    expect(await consumeFolder(dir)).toMatchObject({ models: 0, failed: [] });
     expect(await prisma.print.count({ where: { userId, name: { startsWith: "Cut " } } })).toBe(2);
     expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("saves nothing twice when a run stops part-way through removing a folder's files, but saves a file changed since", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "folder" });
+    const when = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const drop = (rel: string, body: string) => {
+      put(rel, body);
+      fs.utimesSync(path.join(dir, rel), when, when);
+    };
+    drop("Halfway/one.stl", STL);
+    drop("Halfway/two.stl", STL.replace("solid t", "solid u"));
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    // As a stop after the commit leaves it, with one of the folder's files not yet removed.
+    drop("Halfway/two.stl", STL.replace("solid t", "solid u"));
+    expect(await consumeFolder(dir)).toMatchObject({ models: 0, failed: [] });
+    expect(await prisma.print.count({ where: { userId, name: { startsWith: "Halfway" } } })).toBe(1);
+    expect(fs.readdirSync(dir)).toEqual([]);
+    // The same name, size and time, but other bytes: a new file, saved.
+    drop("Halfway/two.stl", STL.replace("solid t", "solid v"));
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
   });
 
   it("keeps a folder's second sliced file beside its first, which becomes the prepared print", async () => {

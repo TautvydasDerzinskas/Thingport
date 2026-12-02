@@ -35,8 +35,9 @@ Select several files in the picker. Thingport asks how to import them:
   anything else, such as a photo or a PDF, is attached to the model. The first sliced file (a G-code or a sliced 3MF)
   is the model's prepared print; any others are kept beside it as files.
 
-A model is saved whole or not at all: if the upload fails or the server stops part-way, nothing of it is left in your
-library, so upload it again.
+A model is saved whole or not at all: if the upload fails or the server stops before the model is saved, nothing of it
+is left in your library, so upload it again. If only the answer was lost (the page shows an error, but the server had
+finished), the whole model is there: check your library before uploading again.
 
 Files a computer leaves behind (`.DS_Store`, the `._` files a Mac adds, `Thumbs.db`, `desktop.ini` and other hidden
 files) are left out: they never become a model, nor part of one. [File kinds](../features/file-kinds.md) lists what

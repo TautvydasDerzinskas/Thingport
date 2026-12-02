@@ -1214,7 +1214,7 @@ async function notifySyncJobDone(
 
 /** The collection picked in the extension's panel. Checked against the owner at run time, since
  *  it may have been deleted while the link waited in the queue; a miss doesn't fail the link. */
-async function fileIntoCollection(userId: string, collectionId: string, printId: string): Promise<void> {
+export async function fileIntoCollection(userId: string, collectionId: string, printId: string): Promise<void> {
   try {
     const collection = await prisma.collection.findFirst({ where: { id: collectionId, userId } });
     if (collection) await addPrintsToCollection(collection.id, [printId]);

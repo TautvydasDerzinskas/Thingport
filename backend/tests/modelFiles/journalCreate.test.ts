@@ -6,6 +6,7 @@ import { createApp } from "../../src/app";
 import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
 import { reconcileAtBoot } from "../../src/modelFiles/journal";
+import { removeModel } from "../../src/modelFiles/removeModel";
 import { createPrint, type NewModelFile, type NewPlateInput } from "../../src/services/printCreation";
 import { checkLibraryInvariants, pauseAt, useStorageKit } from "../harness";
 import { disputeTransactions } from "../helpers/transactions";
@@ -54,6 +55,18 @@ describe("a new model", () => {
     expect(kept.every((file) => fs.existsSync(at(file.storagePath)))).toBe(true);
     expect(print.assetsPath).not.toBeNull();
     expect(await prisma.modelOperation.count({ where: { printId: print.id } })).toBe(0);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("numbers the second of two files of one name, rather than refuse the create", async () => {
+    const owner = await kit.user();
+    const title = `Two notes ${kit.nonce()}`;
+    const { print } = await createPrint(owner.id, { title }, title, plates("Part.stl"), {
+      files: files("notes.pdf", "notes.pdf"),
+    });
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id }, orderBy: { storagePath: "asc" } });
+    expect(kept.map((file) => path.basename(file.storagePath))).toEqual(["notes (2).pdf", "notes.pdf"]);
+    expect(kept.every((file) => fs.existsSync(at(file.storagePath)))).toBe(true);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
@@ -130,7 +143,8 @@ describe("a new model", () => {
     expect(await modelsNamed(owner.id, title)).toHaveLength(1);
     expect(fs.existsSync(again[0].tempFilePath!)).toBe(false);
 
-    await request(app).delete(`/api/print/${first.print.id}`).set(owner.auth);
+    expect((await request(app).delete(`/api/print/${first.print.id}`).set(owner.auth)).status).toBe(200);
+    expect(await prisma.print.count({ where: { id: first.print.id } })).toBe(0);
     const third = await createPrint(owner.id, { title }, title, plates("Part.stl"), { clientKey });
     expect(third.print.id).toBe(first.print.id);
     expect(await modelsNamed(owner.id, title)).toHaveLength(1);
@@ -166,10 +180,14 @@ describe("a new model", () => {
     const many = Array.from({ length: 2000 }, (_, n) => `part-${n}.stl`);
     const started = Date.now();
     const { print, plates: made } = await createPrint(owner.id, { title }, title, plates(...many));
-
-    expect(made).toHaveLength(2000);
-    expect(Date.now() - started).toBeLessThan(120_000);
-    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(2000);
-    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+    try {
+      expect(made).toHaveLength(2000);
+      expect(Date.now() - started).toBeLessThan(120_000);
+      expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(2000);
+      expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+    } finally {
+      // Gone again: the files after this one share the database, and a storage move there would lay it all out.
+      await removeModel(print.id);
+    }
   }, 180_000);
 });
