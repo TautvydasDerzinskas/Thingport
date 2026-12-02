@@ -1306,18 +1306,20 @@ model Chat {
 /// A public room on a partner, as its host lists it: what this instance's people can join (federation/chats.ts).
 /// Joining makes a copy of it (`Chat.remoteApId`), which goes once nobody here is in it; this stays while it's listed.
 model RemoteRoom {
-  id            String   @id @default(cuid())
+  id            String    @id @default(cuid())
   peerId        String
-  peer          Peer     @relation(fields: [peerId], references: [id], onDelete: Cascade)
+  peer          Peer      @relation(fields: [peerId], references: [id], onDelete: Cascade)
   /// Its Group's id at its host.
-  apId          String   @unique
+  apId          String    @unique
   name          String
   description   String?
-  memberCount   Int      @default(0)
+  memberCount   Int       @default(0)
   /// Listed now. One its host stopped listing is kept a day, so a listing read before can't bring it back.
-  listed        Boolean  @default(true)
+  listed        Boolean   @default(true)
   /// When its host said this: an older listing, come late, is ignored.
   hostUpdatedAt DateTime
+  /// When its host deleted it, by this instance's clock: no listing brings it back, and it's forgotten a day later.
+  goneAt        DateTime?
 
   @@index([peerId])
 }

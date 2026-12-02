@@ -154,22 +154,26 @@ export async function publicRooms(): Promise<unknown> {
   const { enabled, chats } = await getSocialSettings();
   const { MAX_LISTED_ROOMS, roomUrl } = await import("./chats");
   const where = { kind: "ROOM" as const, isPublic: true, hostPeerId: null };
+  // Both from one snapshot: a room going between the two can't make a list cut short look whole.
   const [rooms, total] =
     enabled && chats
-      ? await Promise.all([
-          prisma.chat.findMany({
-            where,
-            select: {
-              id: true,
-              name: true,
-              description: true,
-              _count: { select: { members: true, remoteMembers: true } },
-            },
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-            take: MAX_LISTED_ROOMS,
-          }),
-          prisma.chat.count({ where }),
-        ])
+      ? await prisma.$transaction(
+          [
+            prisma.chat.findMany({
+              where,
+              select: {
+                id: true,
+                name: true,
+                description: true,
+                _count: { select: { members: true, remoteMembers: true } },
+              },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+              take: MAX_LISTED_ROOMS,
+            }),
+            prisma.chat.count({ where }),
+          ],
+          { isolationLevel: "RepeatableRead" },
+        )
       : [[], 0];
   return {
     "@context": CONTEXT,

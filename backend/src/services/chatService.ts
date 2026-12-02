@@ -1440,9 +1440,9 @@ export async function messageArrived(
           chatId,
           body,
           apId: note.id,
-          ...(saidAt ? { createdAt: saidAt, receivedAt: now } : {}),
+          ...(saidAt ? { createdAt: saidAt } : {}),
           remoteSenderId: sender?.id ?? null,
-          remoteSenderCard: card as unknown as Prisma.InputJsonValue,
+          remoteSenderCard: card ? (card as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
           attachments: {
             create: attachments.map((item, position) => ({
               name: item.name.trim().slice(0, 300) || "Model",
@@ -1463,6 +1463,8 @@ export async function messageArrived(
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return;
     throw err;
   }
+  // History stamped once it's saved, however long that took: a poll that ran meanwhile finds it on the next one.
+  if (saidAt) await prisma.chatMessage.update({ where: { id: message.id }, data: { receivedAt: new Date() } });
   wire?.kick();
   const chat = arrival.earlier ? null : await prisma.chat.findUnique({ where: { id: chatId } });
   if (chat)

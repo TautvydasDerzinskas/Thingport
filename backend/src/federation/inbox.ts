@@ -121,7 +121,7 @@ export function registerInbox(listeners: InboxListenerSetters<void>, vocab: type
       // What was said in a room a partner hosts before someone here came into it.
       const note = await noteIn(vocab, ctx.contextLoader, object);
       if (!note || note.context !== add.targetId.href) return;
-      const placed = await placeNote(add.actorId, note, true);
+      const placed = await placeNote(add.actorId, note, true, true);
       if (placed && !placed.hostedHere) {
         await messageArrived({ ...placed, peerId: placed.peer.id, hostedHere: false, earlier: true });
       }

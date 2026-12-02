@@ -189,7 +189,8 @@ async function noteOf(runtime: Runtime, message: StoredMessage, context: string 
   return {
     id: message.apId ?? messageUrl(runtime, message.id),
     type: "Note",
-    attributedTo,
+    // None for one whose writer's account is gone: only a room's history, from its host, is taken so (placeNote).
+    ...(attributedTo ? { attributedTo } : {}),
     to,
     ...(context ? { context } : {}),
     content: paragraphOf(message.body),
@@ -488,7 +489,8 @@ export type Arrival = {
   chatId: string;
   note: IncomingNote;
   sender: RemotePerson | null;
-  card: PersonCard;
+  /** Null for a room's history written by someone whose account is gone there. */
+  card: PersonCard | null;
 };
 
 /** Where a Note from `peer` belongs, if anywhere: a room hosted here (from one of its members on that partner), the copy
@@ -497,19 +499,23 @@ export async function placeNote(
   actorId: URL,
   note: IncomingNote,
   relayed: boolean,
+  history = false,
 ): Promise<(Arrival & { peer: Peer; hostedHere: boolean }) | null> {
   const peer = await senderPeer(actorId);
   const runtime = await getRuntime();
-  if (!peer || !note.attributedTo || !note.id) return null;
-  const card = cardOf(note.attributedTo);
-  if (await deletedBefore(note.id, [originOf(note.attributedTo.id), peer.origin])) return null;
+  if (!peer || !note.id) return null;
+  // Only a room's history, from its host, may say nobody wrote it: one whose writer's account is gone there.
+  if (!note.attributedTo && !(history && note.context)) return null;
+  const author = note.attributedTo;
+  const card = author ? cardOf(author) : null;
+  if (await deletedBefore(note.id, [author ? originOf(author.id) : null, peer.origin])) return null;
   if (note.context) {
     const roomId = localRoomId(runtime, note.context);
     if (roomId) {
       // A member on that partner, in a room hosted here: never passed on by anyone but its own instance.
-      if (relayed || originOf(note.id) !== peer.origin) return null;
+      if (relayed || !author || originOf(note.id) !== peer.origin) return null;
       const member = await prisma.chatRemoteMember.findFirst({
-        where: { chatId: roomId, person: { apId: note.attributedTo.id, peerId: peer.id } },
+        where: { chatId: roomId, person: { apId: author.id, peerId: peer.id } },
         include: { person: true },
       });
       if (!member) return null;
@@ -521,18 +527,19 @@ export async function placeNote(
     if (!copy && originOf(note.context) === peer.origin) throw new RetryLater("That room isn't here yet");
     if (!copy || copy.hostPeerId !== peer.id) return null;
     // Its host's own people kept as known here, pictures and all; anyone else's, as the message names them.
-    const sender =
-      originOf(note.attributedTo.id) === peer.origin
-        ? await personOn(peer, note.attributedTo)
-        : await prisma.remotePerson.findUnique({ where: { apId: note.attributedTo.id } });
+    const sender = !author
+      ? null
+      : originOf(author.id) === peer.origin
+        ? await personOn(peer, author)
+        : await prisma.remotePerson.findUnique({ where: { apId: author.id } });
     return { chatId: copy.id, note, sender, card, peer, hostedHere: false };
   }
   // Direct messages: from someone on that partner, to one of this instance's people.
-  if (relayed || originOf(note.attributedTo.id) !== peer.origin || originOf(note.id) !== peer.origin) return null;
+  if (relayed || !author || originOf(author.id) !== peer.origin || originOf(note.id) !== peer.origin) return null;
   const userIds = [...new Set(note.to.flatMap((to) => localUserId(runtime, to) ?? []))];
   if (userIds.length !== 1) return null;
   const user = await prisma.user.findUnique({ where: { id: userIds[0] }, select: { id: true } });
-  const sender = user ? await personOn(peer, note.attributedTo) : null;
+  const sender = user ? await personOn(peer, author) : null;
   if (!user || !sender) return null;
   const chatId = await directChatWith(user.id, sender);
   return { chatId, note, sender, card, peer, hostedHere: false };
@@ -601,8 +608,12 @@ export async function roomFrom(
     ? { id: existing.id, OR: [{ hostUpdatedAt: null }, { hostUpdatedAt: { lt: updated } }] }
     : null;
   const memberIds = users.map((user) => user.id);
-  // Who asked to join it and hasn't been answered yet: an update sent before their host had their asking leaves them in.
-  const asking = existing?.members.filter((member) => member.joinAskedAt).map((member) => member.userId) ?? [];
+  // Who asked to join it and hasn't been answered yet: an update sent before their host had their asking leaves them
+  // in, while it's public. One no longer public takes them out: what's said in it isn't theirs to read, and they'll be
+  // refused.
+  const asking = group.public
+    ? (existing?.members.filter((member) => member.joinAskedAt).map((member) => member.userId) ?? [])
+    : [];
   if (!memberIds.length && !asking.length) {
     if (!existing || !newer) return null;
     const { count } = await prisma.chat.deleteMany({ where: newer });
@@ -669,7 +680,7 @@ async function listingFrom(
   memberCount = group.members.length,
 ): Promise<void> {
   const updated = group.updated ?? new Date();
-  const older = { apId: group.id, peerId: peer.id, hostUpdatedAt: { lt: updated } };
+  const older = { apId: group.id, peerId: peer.id, goneAt: null, hostUpdatedAt: { lt: updated } };
   if (!group.public) {
     await tx.remoteRoom.updateMany({ where: older, data: { listed: false, hostUpdatedAt: updated } });
     return;
@@ -729,9 +740,15 @@ export async function readListedRooms(peer: Peer, read: (url: string) => Promise
         data: { listed: false, hostUpdatedAt: asOf },
       });
     }
-    // Unlisted long enough that no read from before can still come.
+    // Unlisted, or gone, long enough that no read from before can still come: each by the clock it was marked by.
     await tx.remoteRoom.deleteMany({
-      where: { peerId: peer.id, listed: false, hostUpdatedAt: { lt: new Date(asOf.getTime() - UNLISTED_KEPT_MS) } },
+      where: {
+        peerId: peer.id,
+        OR: [
+          { listed: false, goneAt: null, hostUpdatedAt: { lt: new Date(asOf.getTime() - UNLISTED_KEPT_MS) } },
+          { goneAt: { lt: new Date(Date.now() - UNLISTED_KEPT_MS) } },
+        ],
+      },
     });
     for (const room of listed) {
       const group = { id: room.id, name: room.name ?? null, summary: room.summary ?? null, updated: asOf, members: [] };
@@ -752,10 +769,10 @@ export async function deletionFrom(
 > {
   const peer = await senderPeer(actorId);
   if (!peer) return null;
-  // Kept unlisted a day, as one made private is: a listing read before it went can't bring it back.
+  // Kept a day, marked gone: no listing brings it back, whatever its host's clock said when it was read.
   await prisma.remoteRoom.updateMany({
     where: { apId: objectId, peerId: peer.id },
-    data: { listed: false, hostUpdatedAt: new Date() },
+    data: { listed: false, goneAt: new Date() },
   });
   const room = await prisma.chat.findUnique({ where: { remoteApId: objectId }, include: { members: true } });
   if (room) {
