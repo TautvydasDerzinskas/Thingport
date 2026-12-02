@@ -885,7 +885,7 @@ export const PROVIDER_COMPARISON = {
       docsSlug: "eufymake",
       name: "eufyMake",
       cells: [
-        { text: "Yours, for likes only" },
+        { text: "Yours, for likes and publishing" },
         { need: "recommended" },
         { need: "none" },
         { yes: false },

@@ -23,6 +23,7 @@ const TMPDIR_LEFT: Record<string, string> = {
   "federation/remoteFiles.ts": "a partner's download zip, for a browser",
   "providers/makerworld/publish.ts": "files published out to a site",
   "providers/crealitycloud/publish.ts": "files published out to a site",
+  "providers/eufymake/publish.ts": "files published out to a site",
   "providers/nexprint/publish.ts": "files published out to a site",
   "providers/qidimaker/publish.ts": "files published out to a site",
   "providers/snapmaker/publish.ts": "files published out to a site",
