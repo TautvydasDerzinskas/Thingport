@@ -455,7 +455,7 @@ async function senderPeer(actorId: URL, alsoPaused = false): Promise<Peer | null
 }
 
 /** This instance's own models among `hrefs` (a room's history bringing back what its people sent): each with its id
- *  here, for one still here. */
+ *  here, for one still here. Only for showing it to who may read it anyway: a partner's link grants no one anything. */
 export async function localModelIds(hrefs: string[]): Promise<Map<string, string>> {
   const publicUrl = hrefs.length ? await getPublicUrl() : "";
   if (!publicUrl) return new Map();
@@ -760,7 +760,8 @@ const listedRoomSchema = z.object({
   type: z.literal("Group"),
   name: z.string().nullish(),
   summary: z.string().nullish(),
-  "thingport:memberCount": z.number().int().min(0).nullish(),
+  // Within the column's range: one past it is an entry that couldn't be read, not a read that fails.
+  "thingport:memberCount": z.number().int().min(0).max(2_147_483_647).nullish(),
 });
 const listedRoomsSchema = z.object({
   updated: z.string().nullish(),

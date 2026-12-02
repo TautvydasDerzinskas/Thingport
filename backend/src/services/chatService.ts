@@ -262,8 +262,14 @@ async function messageOuts(messages: ChatMessage[], viewerId?: string): Promise<
         })
       : ([] as ChatAttachment[]),
   ]);
-  const printIds = [...new Set(attachments.flatMap((attachment) => attachment.printId ?? []))];
   const remoteModelIds = [...new Set(attachments.flatMap((attachment) => attachment.remoteModelApId ?? []))];
+  // This instance's own models a partner's message links to (a room's history bringing back what its people sent):
+  // shown to whoever may read them anyway. Kept as links, not as models sent here, so they share nothing.
+  const own =
+    viewerId && remoteModelIds.length
+      ? await (await federation()).localModelIds(remoteModelIds)
+      : new Map<string, string>();
+  const printIds = [...new Set([...attachments.flatMap((attachment) => attachment.printId ?? []), ...own.values()])];
   const [models, remoteModels] = await Promise.all([
     viewerId && printIds.length
       ? readablePrintOuts(viewerId, printIds).then((outs) => new Map(outs.map((out) => [out.id, out])))
@@ -293,7 +299,8 @@ async function messageOuts(messages: ChatMessage[], viewerId?: string): Promise<
     attachments: attachments
       .filter((attachment) => attachment.messageId === message.id)
       .map((attachment) => {
-        const model = attachment.printId ? models.get(attachment.printId) : undefined;
+        const printId = attachment.printId ?? own.get(attachment.remoteModelApId ?? "");
+        const model = printId ? models.get(printId) : undefined;
         const remote = attachment.remoteModelApId ? remoteModels.get(attachment.remoteModelApId) : undefined;
         return {
           id: attachment.id,
@@ -814,8 +821,9 @@ export async function joinRoom(viewer: Viewer, chatId: string): Promise<ChatOut>
   await withPartners(
     chat._count.remoteMembers > 0 || (await listedTo()).length > 0,
     async (tx, wire) => {
-      await tx.chatMember.createMany({ data: [{ chatId, userId: viewer.id }], skipDuplicates: true });
-      if (wire) {
+      const { count } = await tx.chatMember.createMany({ data: [{ chatId, userId: viewer.id }], skipDuplicates: true });
+      // In it already: nothing for partners to hear.
+      if (wire && count) {
         await assertRoomSize(tx, chatId);
         await wire.roomChanged(chatId, [], tx);
       }
@@ -838,7 +846,8 @@ export async function leaveRoom(viewer: Viewer, chatId: string): Promise<void> {
         const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR UPDATE`;
         if (!held.length) return;
       }
-      await tx.chatMember.delete({ where: { chatId_userId: { chatId, userId: viewer.id } } });
+      // Out of it already (a refusal, or its host's update no longer naming them, came meanwhile): nothing to leave.
+      if (!(await tx.chatMember.deleteMany({ where: { chatId, userId: viewer.id } })).count) return;
       if (chat.hostPeer) {
         // Its host takes them out; with none of this instance's people left in it, so does the copy here.
         if (wire) await wire.roomLeft(chat, viewer.id, tx);
@@ -1463,10 +1472,6 @@ export async function messageArrived(
   const body = note.text.trim().slice(0, MESSAGE_MAX_LENGTH);
   const attachments = note.attachments.filter((item) => linkable(item.href)).slice(0, MAX_ATTACHMENTS);
   if (!body && !attachments.length) return;
-  // This instance's own models (a room's history bringing back what its people sent): linked to them here.
-  const own = attachments.length
-    ? await (await federation()).localModelIds(attachments.map((item) => item.href))
-    : new Map<string, string>();
   // Passed on with it, from a room hosted here: in the same transaction, so it's never kept and not passed on.
   const wire = arrival.hostedHere ? await federation() : null;
   let message: ChatMessage;
@@ -1483,7 +1488,9 @@ export async function messageArrived(
           attachments: {
             create: attachments.map((item, position) => ({
               name: item.name.trim().slice(0, 300) || "Model",
-              ...(own.has(item.href) ? { printId: own.get(item.href) } : { remoteModelApId: item.href }),
+              // Kept as a link, one of this instance's own too: a model sent here shares it with who reads the chat,
+              // and a partner can't share what's this instance's (shown to who may read it anyway, messageOuts).
+              remoteModelApId: item.href,
               position,
             })),
           },
@@ -1525,11 +1532,7 @@ export async function messageArrived(
       ).map((model) => model.apId),
     );
     const origins = [
-      ...new Set(
-        attachments
-          .filter((item) => !known.has(item.href) && !own.has(item.href))
-          .flatMap((item) => originOf(item.href) ?? []),
-      ),
+      ...new Set(attachments.filter((item) => !known.has(item.href)).flatMap((item) => originOf(item.href) ?? [])),
     ];
     if (origins.length) {
       const peers = await prisma.peer.findMany({

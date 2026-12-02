@@ -225,7 +225,8 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   room's host any in that room, which it passes on.
 - **Models** in a message go as `Link`s to their ids; only ones the sender shares on Explore may be sent, so the other
   side can open them from its index (a model it hasn't read yet starts a read of that partner); one of its own, come
-  back in a room's history, links to it here.
+  back in a room's history, is kept as a link and shown only to whoever may read it here anyway, as a partner can't
+  share what's this instance's.
 - **Nothing is lost on the way.** What goes to partners is queued in the transaction of the chat change it follows
   (`withPartners` in chatService), and to a paused partner too: delivery keeps it until it's resumed, then sends it at
   once. What's queued for one chat (its room, or the person it's with: `orderKey`) goes in the order it was queued (each

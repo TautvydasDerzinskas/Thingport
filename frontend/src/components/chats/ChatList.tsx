@@ -221,6 +221,7 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
       partnerRoomsRead.current += 1;
       setPartnerRooms([]);
       setPartnerRoomsFailed(false);
+      setBrowsing(false);
       return;
     }
     loadPartnerRooms();
