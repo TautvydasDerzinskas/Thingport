@@ -442,13 +442,32 @@ export async function roomLeft(chat: Chat, userId: string, tx?: Db): Promise<voi
 // Receiving: what a partner sent, verified by Fedify against its compared key. Each only for an ACTIVE partner, with
 // chats on here.
 
-async function senderPeer(actorId: URL): Promise<Peer | null> {
-  const peer = await prisma.peer.findFirst({ where: { actorUrl: actorId.href, status: "ACTIVE" } });
+/** The partner `actorId` is, while it's ACTIVE (or `alsoPaused`, for what's answered with a retry while paused). */
+async function senderPeer(actorId: URL, alsoPaused = false): Promise<Peer | null> {
+  const peer = await prisma.peer.findFirst({
+    where: { actorUrl: actorId.href, status: alsoPaused ? { in: ["ACTIVE", "PAUSED"] } : "ACTIVE" },
+  });
   if (!peer) return null;
   const { enabled, chats } = await getSocialSettings();
   // Kept at the partner, tried again, until they're back on: nothing's lost meanwhile.
   if (!enabled || !chats) throw new RetryLater("Chats are off here for now");
   return peer;
+}
+
+/** This instance's own models among `hrefs` (a room's history bringing back what its people sent): each with its id
+ *  here, for one still here. */
+export async function localModelIds(hrefs: string[]): Promise<Map<string, string>> {
+  const publicUrl = hrefs.length ? await getPublicUrl() : "";
+  if (!publicUrl) return new Map();
+  const prefix = `${new URL(publicUrl).origin}${AP_PREFIX}/models/`;
+  const named = hrefs.flatMap((href) => {
+    const id = href.startsWith(prefix) ? href.slice(prefix.length) : "";
+    return /^[a-z0-9]{10,40}$/i.test(id) ? [[href, id] as const] : [];
+  });
+  if (!named.length) return new Map();
+  const kept = await prisma.print.findMany({ where: { id: { in: named.map(([, id]) => id) } }, select: { id: true } });
+  const found = new Set(kept.map((print) => print.id));
+  return new Map(named.filter(([, id]) => found.has(id)));
 }
 
 /** Someone on `peer`, as a message or room names them: who the index has, or kept from now on as the message said,
@@ -870,7 +889,8 @@ export async function joiningFrom(
   person: IncomingPerson,
   targetId: string,
 ): Promise<{ peer: Peer; chatId: string | null } | null> {
-  const peer = await senderPeer(actorId);
+  // Paused meanwhile, as the inbox let it through: joinAskedThere has it ask again once it's resumed.
+  const peer = await senderPeer(actorId, true);
   const runtime = await getRuntime();
   if (!peer || originOf(person.id) !== peer.origin || originOf(targetId) !== runtime.origin) return null;
   const roomId = localRoomId(runtime, targetId);

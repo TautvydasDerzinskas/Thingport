@@ -832,6 +832,12 @@ export async function leaveRoom(viewer: Viewer, chatId: string): Promise<void> {
   await withPartners(
     Boolean(chat.hostPeer) || chat._count.remoteMembers > 0 || (chat.isPublic && (await listedTo()).length > 0),
     async (tx, wire) => {
+      if (chat.hostPeer) {
+        // A copy under its row's lock first, as joining and a refusal take it: someone joining meanwhile is seen, and
+        // keeps it, and a refusal never waits on this the other way round. Gone meanwhile: nothing's left to leave.
+        const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR UPDATE`;
+        if (!held.length) return;
+      }
       await tx.chatMember.delete({ where: { chatId_userId: { chatId, userId: viewer.id } } });
       if (chat.hostPeer) {
         // Its host takes them out; with none of this instance's people left in it, so does the copy here.
@@ -1178,10 +1184,11 @@ export async function createRoom(admin: Viewer, input: RoomInput): Promise<ChatO
 export async function updateRoom(admin: Viewer, chatId: string, patch: RoomPatch): Promise<ChatOut> {
   const chat = await prisma.chat.findFirst({ where: { id: chatId, kind: "ROOM", hostPeerId: null } });
   if (!chat) throw new HttpError(404, "Room not found");
-  const isPublic = patch.is_public ?? chat.isPublic;
-  const added = isPublic ? [] : await existingUserIds(patch.add_member_ids ?? []);
+  // Its members change only while it's private, as read under its lock below: an edit making it private just before
+  // has both the additions and the removals.
+  const added = await existingUserIds(patch.add_member_ids ?? []);
   const formerPartners = await partnerIdsOf(chatId);
-  const addedRemote = isPublic ? [] : await existingRemoteIds(patch.add_remote_member_ids ?? []);
+  const addedRemote = await existingRemoteIds(patch.add_remote_member_ids ?? []);
   const removedRemote = (patch.remove_remote_member_ids ?? []).filter((id) => !addedRemote.includes(id));
   // Listed to every partner while public, and when it stops being: whether it was is read under its lock, below.
   const listed = (await listedTo()).length > 0;
@@ -1202,6 +1209,11 @@ export async function updateRoom(admin: Viewer, chatId: string, patch: RoomPatch
       if (patch.is_public ?? wasPublic) {
         if (wire) await wire.roomChanged(chatId, formerPartners, tx, wasPublic);
         return [];
+      }
+      // Partners' people are only added while connected instances are on.
+      const { isFederationLive } = await import("../federation/settings");
+      if (addedRemote.length && !(await isFederationLive())) {
+        throw new HttpError(409, "Connected instances are off", "federation_off");
       }
       const leaving = (
         await tx.chatMember.findMany({
@@ -1233,7 +1245,7 @@ export async function updateRoom(admin: Viewer, chatId: string, patch: RoomPatch
       }
       return leaving;
     },
-    addedRemote.length ? "refuse" : "queue",
+    "queue",
   );
   await forget(chatId, removed);
   return (await chatOuts(admin, [await visibleChat(admin, chatId)]))[0];
@@ -1451,6 +1463,10 @@ export async function messageArrived(
   const body = note.text.trim().slice(0, MESSAGE_MAX_LENGTH);
   const attachments = note.attachments.filter((item) => linkable(item.href)).slice(0, MAX_ATTACHMENTS);
   if (!body && !attachments.length) return;
+  // This instance's own models (a room's history bringing back what its people sent): linked to them here.
+  const own = attachments.length
+    ? await (await federation()).localModelIds(attachments.map((item) => item.href))
+    : new Map<string, string>();
   // Passed on with it, from a room hosted here: in the same transaction, so it's never kept and not passed on.
   const wire = arrival.hostedHere ? await federation() : null;
   let message: ChatMessage;
@@ -1467,7 +1483,7 @@ export async function messageArrived(
           attachments: {
             create: attachments.map((item, position) => ({
               name: item.name.trim().slice(0, 300) || "Model",
-              remoteModelApId: item.href,
+              ...(own.has(item.href) ? { printId: own.get(item.href) } : { remoteModelApId: item.href }),
               position,
             })),
           },
@@ -1509,7 +1525,11 @@ export async function messageArrived(
       ).map((model) => model.apId),
     );
     const origins = [
-      ...new Set(attachments.filter((item) => !known.has(item.href)).flatMap((item) => originOf(item.href) ?? [])),
+      ...new Set(
+        attachments
+          .filter((item) => !known.has(item.href) && !own.has(item.href))
+          .flatMap((item) => originOf(item.href) ?? []),
+      ),
     ];
     if (origins.length) {
       const peers = await prisma.peer.findMany({

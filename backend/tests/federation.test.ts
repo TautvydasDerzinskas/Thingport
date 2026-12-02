@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
-import { enqueueActivity, tick } from "../src/federation/delivery";
+import { enqueueActivity, resetQueueClock, tick } from "../src/federation/delivery";
 import { canonicalHeaders, keyIdOf } from "../src/federation/edge";
 import { getInstanceKeys } from "../src/federation/keys";
 import { MAX_NEW_INCOMING_PER_HOUR, onAcceptReceived, onDisconnectReceived } from "../src/federation/peers";
@@ -663,6 +663,34 @@ describe("connected instances, on", () => {
       vi.useRealTimers();
       await prisma.federationDelivery.deleteMany({ where: { peerId: peer.id } });
       await prisma.peer.delete({ where: { id: peer.id } });
+    }
+  });
+
+  it("dates what's queued after a restart after what's still queued from before, though that ran ahead of the clock", async () => {
+    const peer = await prisma.peer.create({ data: { origin: "http://203.0.113.26", status: "ACTIVE" } });
+    const row = {
+      origin: peer.origin,
+      inboxUrl: `${peer.origin}/api/ap/inbox`,
+      peerId: peer.id,
+      orderKey: `${peer.origin}/api/ap/rooms/r2`,
+    };
+    try {
+      // Queued before the restart, dated ahead of the clock by a burst, and still waiting.
+      await prisma.federationDelivery.create({
+        data: { ...row, actor: "instance", activity: { type: "Update" }, createdAt: new Date(Date.now() + 60_000) },
+      });
+      resetQueueClock();
+      await enqueueActivity({ ...row, activity: { type: "Announce" } });
+      const rows = await prisma.federationDelivery.findMany({
+        where: { peerId: peer.id },
+        orderBy: { createdAt: "asc" },
+      });
+      expect(rows.map((item) => (item.activity as { type: string }).type)).toEqual(["Update", "Announce"]);
+    } finally {
+      await prisma.federationDelivery.deleteMany({ where: { peerId: peer.id } });
+      await prisma.peer.delete({ where: { id: peer.id } });
+      // The next as after another restart: not dated after this one's minute ahead.
+      resetQueueClock();
     }
   });
 

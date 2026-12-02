@@ -14,8 +14,16 @@ const PURGE_EVERY_MS = 60 * 60 * 1000;
 // How often partners' indexes are looked at; each is read again every 15 minutes (remoteIndex.ts).
 const SYNC_CHECK_MS = 60 * 1000;
 
-// When the last was queued: each after it, though in the same millisecond, so those with one orderKey go as queued.
+// When the last was queued: each after it, though in the same millisecond, so those with one orderKey go as queued. After
+// a restart, also after what's still queued from before: a burst may have dated that past the clock.
 let lastQueuedAt = 0;
+let queuedBefore: Promise<number> | null = null;
+
+/** For tests: as after a restart. */
+export function resetQueueClock(): void {
+  lastQueuedAt = 0;
+  queuedBefore = null;
+}
 
 /** Queues an activity for one instance. `origin` is the only place it may go, which also lets a goodbye reach an
  *  instance that's no longer a partner. Those with one `orderKey` go in the order they were queued. Inside a caller's
@@ -30,7 +38,17 @@ export async function enqueueActivity(
   },
   tx?: Prisma.TransactionClient,
 ): Promise<void> {
-  lastQueuedAt = Math.max(Date.now(), lastQueuedAt + 1);
+  // Read once, in the caller's transaction when it has one (it needn't wait for another connection); asked again if
+  // it couldn't be.
+  queuedBefore ??= (tx ?? prisma).federationDelivery.aggregate({ _max: { createdAt: true } }).then(
+    (found) => found._max.createdAt?.getTime() ?? 0,
+    (err: unknown) => {
+      queuedBefore = null;
+      throw err;
+    },
+  );
+  const before = await queuedBefore;
+  lastQueuedAt = Math.max(Date.now(), lastQueuedAt + 1, before + 1);
   await (tx ?? prisma).federationDelivery.create({
     data: {
       createdAt: new Date(lastQueuedAt),
