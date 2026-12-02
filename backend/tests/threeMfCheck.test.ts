@@ -11,7 +11,7 @@ import { nexprintThreeMfRules } from "../src/providers/nexprint/threeMfRules";
 import { qidimakerThreeMfRules } from "../src/providers/qidimaker/threeMfRules";
 import { voxelshareThreeMfRules } from "../src/providers/voxelshare/threeMfRules";
 import { eufymakeThreeMfRules } from "../src/providers/eufymake/threeMfRules";
-import { plateBuild } from "../src/services/threeMfCheck/prusaCopy";
+import { mainFilament, plateBuild } from "../src/services/threeMfCheck/prusaCopy";
 import { checkThreeMf, fixThreeMf } from "../src/services/threeMfCheck";
 import { runThreeMfCheck } from "../src/services/threeMfCheck/check";
 import { solidsOverlap } from "../src/services/threeMfCheck/overlap";
@@ -2583,6 +2583,16 @@ describe("3MF check for publishing", () => {
           expect(shares && [...shares.keys()].toSorted()).toEqual(states && states.toSorted());
           expect([...(shares ?? new Map([[0, 1]])).values()].reduce((a, b) => a + b, 0)).toBeCloseTo(1, 9);
         }
+      // Six thirds of a triangle in filament 1 are as many as two whole ones in filament 2, though floating point adds
+      // them up to 1.9999999999999998: the lower filament.
+      const items = (parts: [number, number][]) =>
+        parts.map(
+          ([filament, count]) => ({ filamentTriangles: new Map([[filament, count]]) }) as unknown as LayoutItem,
+        );
+      const thirds = Array.from({ length: 6 }, (): [number, number] => [1, 1 / 3]);
+      expect(mainFilament(items([...thirds, [2, 2]]))).toBe(1);
+      expect(mainFilament(items([[2, 2], ...thirds]))).toBe(1);
+      expect(mainFilament(items([...thirds, [2, 2.5]]))).toBe(2);
     });
 
     it("picks the filament preset by the colour a PrusaSlicer project gives its filament", async () => {

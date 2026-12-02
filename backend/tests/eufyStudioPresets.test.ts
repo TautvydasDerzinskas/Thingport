@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -11,6 +12,7 @@ import {
 } from "../src/printers/eufyStudioPresets";
 // The generator's own parts, which the committed presets are made with.
 import {
+  buildPresets,
   catalogueProblems,
   defaultPrintFor,
   listItems,
@@ -81,6 +83,8 @@ describe("eufyMake Studio presets", () => {
     expect(savedValue("gcode_substitutions", 'M104;"M109 ; wait";;note')).toBe('M104;"M109 ; wait";"";note');
     expect(listItems('a;"b\\"c\\nd"')).toEqual(["a", 'b"c\nd']);
     expect(listItems('a;"open')).toBeNull();
+    // Only \n and \r are escapes: PrusaSlicer reads a quoted \t as a t.
+    expect(listItems('find;"a\\tb";r;note')).toEqual(["find", "atb", "r", "note"]);
     const m5c04Settings = committed.configs.printer.presets["AnkerMake M5C 0.4 mm Nozzle"];
     expect(m5c04Settings.nozzle_diameter).toBe("0.4");
     const { nozzle_diameter: _nozzle, ...noNozzle } = m5c04Settings;
@@ -138,6 +142,33 @@ describe("eufyMake Studio presets", () => {
     expect(eufyPrinterOf("Bambu Lab P1S 0.4 nozzle")).toBeNull();
   });
 
+  it("saves no colour for a filament the bundle gives none", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eufy-bundle-"));
+    try {
+      fs.writeFileSync(
+        path.join(dir, "Anker.ini"),
+        [
+          "[vendor]",
+          "config_version = 1",
+          "[printer:P]",
+          "printer_model = M5C",
+          "nozzle_diameter = 0.4",
+          "[print:N]",
+          "layer_height = 0.2",
+          "[filament:F]",
+          "filament_type = PLA",
+        ].join("\n"),
+      );
+      const built = buildPresets(dir);
+      expect(built.filaments.F.colour).toBeNull();
+      expect({ ...built.configs.filament.common, ...built.configs.filament.presets.F }).not.toHaveProperty(
+        "filament_colour",
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("picks the print for the filament at the nearest height, and the filament nearest its colour", () => {
     const pick = (wanted: Partial<Parameters<typeof chooseEufyPresets>[1]>) =>
       chooseEufyPresets(m5c(), { type: "PLA", name: "Generic PLA", colour: null, layerHeight: 0.2, ...wanted });
@@ -172,6 +203,8 @@ describe("eufyMake Studio presets", () => {
     });
     // A name saying PLA-CF doesn't make another material one.
     expect(pick({ type: "PETG", name: "PETG for PLA-CF parts" }).print).toBe("Normal - M5C 0.4mm - PETG");
+    // Nor one it has no print for: its everyday print, not the PLA-CF one.
+    expect(pick({ type: "HIPS", name: "HIPS support for PLA-CF parts" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
     // White, not the clear one of the same colour.
     expect(pick({ type: "PETG", colour: "#FFFFFF" })).toMatchObject({
       print: "Normal - M5C 0.4mm - PETG",

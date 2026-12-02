@@ -132,7 +132,8 @@ export function listItems(text) {
     if (text[i] === '"') {
       for (i++; i < text.length && text[i] !== '"'; i++) {
         if (text[i] !== "\\") item += text[i];
-        else if (++i < text.length) item += { n: "\n", r: "\r", t: "\t" }[text[i]] ?? text[i];
+        // Only \n and \r: PrusaSlicer reads any other escaped character as itself (\t is a t).
+        else if (++i < text.length) item += { n: "\n", r: "\r" }[text[i]] ?? text[i];
       }
       if (i >= text.length) return null;
       i++;
@@ -374,7 +375,10 @@ export function buildPresets(dir) {
       prints[name] = print;
       for (const f of filamentsFor) {
         const filament = resolve("filament", f);
-        filaments[f] = { ...filament, filament_colour: mendedColour(filament.filament_colour) };
+        filaments[f] =
+          filament.filament_colour === undefined
+            ? filament
+            : { ...filament, filament_colour: mendedColour(filament.filament_colour) };
       }
       entry.prints.push({
         name,

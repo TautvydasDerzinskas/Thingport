@@ -79,8 +79,14 @@ export function plateTriangles(items: LayoutItem[]): Map<number, number> {
 /** The filament most of the items' triangles print in, painted ones in the filament they're painted: the one a copy
  *  for a printer of one filament prints everything in. The lowest of those as many; the first for none. */
 export function mainFilament(items: LayoutItem[]): number {
-  return [...plateTriangles(items)].toSorted((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 1;
+  let best: [number, number] | null = null;
+  for (const entry of [...plateTriangles(items)].toSorted((a, b) => a[0] - b[0]))
+    if (!best || (entry[1] > best[1] && !sameTotal(entry[1], best[1]))) best = entry;
+  return best?.[0] ?? 1;
 }
+
+// Totals add up shares of triangles (a third each, of one cut in three), which floating point leaves a hair apart.
+const sameTotal = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, a, b);
 
 export type PrusaCopy = { zip: JSZip; presets: EufyChoice };
 
