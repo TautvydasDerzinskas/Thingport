@@ -560,8 +560,9 @@ export type MessagePage = {
 
 /**
  * A chat's messages: the latest page; or with `before`, the page before that message; or with `after`, a poll for what
- * came since (a little before it, POLL_OVERLAP_MS). `since` adds the ids deleted since then. `seen` says the chat is
- * open in front of a member, which reads it.
+ * came since (a little before it, POLL_OVERLAP_MS). `since` adds the ids deleted since then, and to a poll what got
+ * here since then though said before (a room's history from its host). `seen` says the chat is open in front of a
+ * member, which reads it.
  */
 export async function listMessages(
   viewer: Viewer,
@@ -581,7 +582,7 @@ export async function listMessages(
   let hasMore = false;
   if (options.after && anchor) {
     // Read apart, so however many fall in the overlap, a poll always gets past the last message it has.
-    const [overlap, newer] = await Promise.all([
+    const [overlap, newer, earlier] = await Promise.all([
       prisma.chatMessage.findMany({
         where: {
           chatId,
@@ -598,8 +599,16 @@ export async function listMessages(
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take: POLL_PAGE_SIZE,
       }),
+      // And what got here since the last poll though it was said before: a room's history, from its host.
+      options.since
+        ? prisma.chatMessage.findMany({
+            where: { chatId, receivedAt: { gte: new Date(options.since.getTime() - POLL_OVERLAP_MS) } },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            take: POLL_PAGE_SIZE,
+          })
+        : [],
     ]);
-    const byId = new Map([...overlap, ...newer].map((message) => [message.id, message]));
+    const byId = new Map([...overlap, ...newer, ...earlier].map((message) => [message.id, message]));
     messages = [...byId.values()].toSorted(
       (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
     );
@@ -924,15 +933,20 @@ export async function joinAskedThere(asked: {
 }): Promise<void> {
   const { peer, chatId, person, room } = asked;
   const wire = await federation();
-  let here = false;
+  let outcome: "joined" | "gone" | "away" = "gone";
   try {
-    here = await prisma.$transaction(
-      async (tx) => {
-        if (!chatId) return false;
+    outcome = await prisma.$transaction(
+      async (tx): Promise<typeof outcome> => {
+        // Still connected, and kept so until this is saved: a block waits for it, then takes its people out of rooms
+        // here (remoteIndex.ts). One blocked meanwhile is sent nothing.
+        const [partner] = await tx.$queryRaw<{ status: string }[]>`
+          SELECT status FROM "Peer" WHERE id = ${peer.id} FOR SHARE`;
+        if (partner?.status !== "ACTIVE") return "away";
+        if (!chatId) return "gone";
         // Under the room's lock, as an admin changing it takes it: one made private or deleted before is refused.
         const [chat] = await tx.$queryRaw<{ isPublic: boolean }[]>`
           SELECT "isPublic" FROM "Chat" WHERE id = ${chatId} AND kind = 'ROOM' AND "hostPeerId" IS NULL FOR UPDATE`;
-        if (!chat) return false;
+        if (!chat) return "gone";
         if (!chat.isPublic) throw new HttpError(403, "Only a public room can be joined");
         const member = await wire.personOn(peer, person, tx);
         if (!member) throw new HttpError(403, "Not theirs to ask for");
@@ -943,11 +957,11 @@ export async function joinAskedThere(asked: {
         await assertRoomSize(tx, chatId);
         await wire.roomChanged(chatId, [], tx);
         await wire.historyTo(chatId, peer, tx);
-        return true;
+        return "joined";
       },
       { timeout: 30_000 },
     );
-    if (!here) await wire.roomGoneFor(peer, room);
+    if (outcome === "gone") await wire.roomGoneFor(peer, room);
   } catch (err) {
     if (!(err instanceof HttpError)) throw err;
     await wire.joinRefused(peer, person.id, room);
@@ -1426,7 +1440,7 @@ export async function messageArrived(
           chatId,
           body,
           apId: note.id,
-          ...(saidAt ? { createdAt: saidAt } : {}),
+          ...(saidAt ? { createdAt: saidAt, receivedAt: now } : {}),
           remoteSenderId: sender?.id ?? null,
           remoteSenderCard: card as unknown as Prisma.InputJsonValue,
           attachments: {

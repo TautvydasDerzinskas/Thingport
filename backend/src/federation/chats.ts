@@ -232,6 +232,8 @@ const reachable = (peer: Peer | null | undefined): peer is Peer =>
 const REACHABLE = { in: ["ACTIVE", "PAUSED"] as ("ACTIVE" | "PAUSED")[] };
 // A room's update, kept well inside what a partner's inbox takes (256 KiB), however long its members' names.
 const GROUP_BUDGET = 200 * 1024;
+/** Who a room's update names, at most: what a partner takes of it. */
+export const MAX_GROUP_MEMBERS = 1000;
 // What was said lately in a room, sent to a partner whose person just came into it: a page, as someone here sees.
 const HISTORY_MESSAGES = 50;
 // Public rooms a partner lists, at most.
@@ -327,7 +329,7 @@ export async function roomChanged(
     where: { chatId },
     select: { user: { select: { id: true, displayName: true, username: true } } },
   });
-  const members = membersWithin([
+  const roster = [
     ...locals.map(({ user }) => ({
       id: personUrl(runtime, user.id),
       type: "Person" as const,
@@ -340,7 +342,9 @@ export async function roomChanged(
       name: person.displayName,
       preferredUsername: person.username ?? undefined,
     })),
-  ]);
+  ];
+  // As many as a partner takes: a room with partners' people in it is smaller, so theirs are always named.
+  const members = membersWithin(roster.slice(0, MAX_GROUP_MEMBERS));
   const group = {
     id: roomUrl(runtime, chat.id),
     type: "Group",
@@ -607,7 +611,7 @@ export async function roomFrom(
   const data = {
     name: (group.name ?? "Room").slice(0, 80),
     description: group.summary?.slice(0, 300) ?? null,
-    hostMembers: group.members.slice(0, 1000).map(cardOf) as unknown as Prisma.InputJsonValue,
+    hostMembers: group.members.slice(0, MAX_GROUP_MEMBERS).map(cardOf) as unknown as Prisma.InputJsonValue,
     hostUpdatedAt: updated,
   };
   let chatId: string;
@@ -748,7 +752,11 @@ export async function deletionFrom(
 > {
   const peer = await senderPeer(actorId);
   if (!peer) return null;
-  await prisma.remoteRoom.deleteMany({ where: { apId: objectId, peerId: peer.id } });
+  // Kept unlisted a day, as one made private is: a listing read before it went can't bring it back.
+  await prisma.remoteRoom.updateMany({
+    where: { apId: objectId, peerId: peer.id },
+    data: { listed: false, hostUpdatedAt: new Date() },
+  });
   const room = await prisma.chat.findUnique({ where: { remoteApId: objectId }, include: { members: true } });
   if (room) {
     if (room.hostPeerId !== peer.id) return null;

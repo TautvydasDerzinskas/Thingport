@@ -1,7 +1,10 @@
--- Partners' public rooms, as their hosts list them, and joins of them not answered yet.
+-- Partners' public rooms, as their hosts list them, joins of them not answered yet, and when a room's history got here.
 
 -- AlterTable
 ALTER TABLE "ChatMember" ADD COLUMN "joinAskedAt" TIMESTAMP(3);
+
+-- AlterTable
+ALTER TABLE "ChatMessage" ADD COLUMN "receivedAt" TIMESTAMP(3);
 
 -- CreateTable
 CREATE TABLE "RemoteRoom" (
@@ -16,6 +19,9 @@ CREATE TABLE "RemoteRoom" (
 
     CONSTRAINT "RemoteRoom_pkey" PRIMARY KEY ("id")
 );
+
+-- CreateIndex
+CREATE INDEX "ChatMessage_chatId_receivedAt_idx" ON "ChatMessage"("chatId", "receivedAt");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "RemoteRoom_apId_key" ON "RemoteRoom"("apId");

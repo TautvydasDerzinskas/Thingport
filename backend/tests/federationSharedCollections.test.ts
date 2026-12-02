@@ -116,6 +116,8 @@ const directory = { fails: false };
 const openModels: unknown[] = [];
 // Collections holding only their first model now.
 const shrunk = new Set<string>();
+// The public rooms it lists.
+const listedRooms: unknown[] = [];
 let peopleAsked = 0;
 
 /** Holds the stand-in's answer for `key`: `reached` once it's asked for it, `open()` to send it. */
@@ -200,6 +202,14 @@ beforeAll(async () => {
       return;
     }
     afterGate("directory", () => res.json({ type: "OrderedCollectionPage", orderedItems: directoryPeople }));
+  });
+  stand.get("/api/ap/rooms", (_req, res) => {
+    res.json({
+      type: "OrderedCollection",
+      updated: new Date().toISOString(),
+      totalItems: listedRooms.length,
+      orderedItems: listedRooms,
+    });
   });
   // Rūta's models: one page, and the next one gone, so they're read only in part.
   stand.get("/api/ap/actors/ruta/models", (req, res) => {
@@ -1392,6 +1402,24 @@ describe("a partner's person sharing a collection with people here", () => {
     } finally {
       directory.fails = false;
       listedShared.splice(listedShared.indexOf(apId("c28")), 1);
+      await prisma.peer.update({ where: { id: partnerId }, data: { syncError: null } });
+    }
+  });
+
+  it("reads the rooms the partner lists when what it shares openly can't be read", async () => {
+    const room = `${PARTNER}/api/ap/rooms/r-${stamp}`;
+    listedRooms.push({ id: room, type: "Group", name: "Spool swap", "thingport:memberCount": 3 });
+    directory.fails = true;
+    try {
+      await syncPeer(partnerId);
+      expect(await prisma.remoteRoom.findUnique({ where: { apId: room } })).toMatchObject({
+        listed: true,
+        memberCount: 3,
+      });
+    } finally {
+      directory.fails = false;
+      listedRooms.length = 0;
+      await prisma.remoteRoom.deleteMany({ where: { apId: room } });
       await prisma.peer.update({ where: { id: partnerId }, data: { syncError: null } });
     }
   });

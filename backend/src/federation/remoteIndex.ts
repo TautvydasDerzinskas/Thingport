@@ -451,10 +451,10 @@ type Shared = {
 async function sync(peerId: string): Promise<void> {
   const peer = await prisma.peer.findUnique({ where: { id: peerId } });
   if (!peer || peer.status !== "ACTIVE" || !(await isFederationLive())) return;
+  let runtime: ReturnType<typeof getRuntime> | undefined;
+  const read = async (url: string) => (await (await (runtime ??= getRuntime())).signedLoader(url)).document;
   try {
-    const runtime = await getRuntime();
     const own = (url: string | undefined): url is string => Boolean(url) && originOf(url!) === peer.origin;
-    const read = async (url: string) => (await runtime.signedLoader(url)).document;
 
     // Before anything of this read is asked for: what was withdrawn before then can't come back by it (storeIn).
     const askedFrom = askedAt();
@@ -492,16 +492,17 @@ async function sync(peerId: string): Promise<void> {
     } finally {
       if (storing.get(peer.id) === written) storing.delete(peer.id);
     }
-    // And the public rooms it lists, for people here to join. One that can't say (an older Thingport) lists none.
-    const { readListedRooms } = await import("./chats");
-    await readListedRooms(peer, read).catch((err: unknown) => {
-      console.warn(`[federation] Couldn't read the rooms ${peer.origin} lists:`, (err as Error).message);
-    });
   } catch (err) {
     const message = (err as Error).message || "Couldn't read what it shares";
     console.warn(`[federation] Couldn't read what ${peer.origin} shares:`, message);
     await prisma.peer.update({ where: { id: peer.id }, data: { syncError: message.slice(0, 500) } }).catch(() => {});
   }
+  // And the public rooms it lists, for people here to join, whether or not what it shares could be read: they're asked
+  // for on their own. One that can't say (an older Thingport) lists none.
+  const { readListedRooms } = await import("./chats");
+  await readListedRooms(peer, read).catch((err: unknown) => {
+    console.warn(`[federation] Couldn't read the rooms ${peer.origin} lists:`, (err as Error).message);
+  });
   // Then what its people shared with people here: renamed, added to, or no longer shared. Whether or not what it shares
   // openly could be read: these are asked for on their own, and one whose Update never got here is found only so.
   const { refreshShared } = await import("./sharedCollections");

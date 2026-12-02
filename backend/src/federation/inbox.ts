@@ -8,6 +8,7 @@ import {
   joiningFrom,
   joinRefusedFrom,
   leavingFrom,
+  MAX_GROUP_MEMBERS,
   placeNote,
   roomChanged,
   roomFrom,
@@ -89,7 +90,7 @@ export function registerInbox(listeners: InboxListenerSetters<void>, vocab: type
       };
       for await (const item of object.getAttachments(embedded(ctx))) {
         if (item instanceof vocab.Person && item.id) group.members.push(await personIn(vocab, ctx.contextLoader, item));
-        if (group.members.length >= 1000) break;
+        if (group.members.length >= MAX_GROUP_MEMBERS) break;
       }
       const room = await roomFrom(update.actorId, group);
       if (room?.removed.length) await chatGoneFor(room.chatId, room.removed);

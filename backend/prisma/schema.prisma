@@ -1374,10 +1374,15 @@ model ChatMessage {
   remoteSenderCard Json?
   /// Its id across instances: the sender's for one from elsewhere, ours once one written here is sent on.
   apId             String?          @unique
+  /// For one said before it got here (a room's history, from its host): when it got here, for a poll already past
+  /// when it was said.
+  receivedAt       DateTime?
 
   @@index([chatId, createdAt])
   // For polls asking what was deleted since they last looked.
   @@index([chatId, deletedAt])
+  // For polls asking what history got here since they last looked.
+  @@index([chatId, receivedAt])
   @@index([senderId])
 }
 

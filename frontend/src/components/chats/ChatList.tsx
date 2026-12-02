@@ -167,6 +167,8 @@ function ChatRow({
   );
 }
 
+const PARTNER_ROOMS_POLL_MS = 60_000;
+
 type Props = {
   onUnauthorized?: () => void;
   /** After a chat's been opened, as a phone's menu closes. */
@@ -205,7 +207,19 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
       },
     );
   }, [onUnauthorized]);
-  React.useEffect(loadPartnerRooms, [loadPartnerRooms]);
+  // Read again now and then, and on coming back to the tab: a partner's first room shows up while Chats stays open.
+  React.useEffect(() => {
+    loadPartnerRooms();
+    const onReturn = () => {
+      if (document.visibilityState === "visible") loadPartnerRooms();
+    };
+    const interval = window.setInterval(onReturn, PARTNER_ROOMS_POLL_MS);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
+  }, [loadPartnerRooms]);
 
   // People to write to, for a search: those not already in the user's direct messages.
   React.useEffect(() => {
