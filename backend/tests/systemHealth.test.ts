@@ -101,7 +101,8 @@ describe("system health", () => {
     expect(report.full_checked_at).not.toBeNull();
     for (const { component, result } of report.components)
       expect({ component, tested: Boolean(result) }).toEqual({ component, tested: true });
-    expect(resultOf(report, "storage")!.status).toBe("ok");
+    // The whole result, so a warning shows its code and facts (low space, or another test file's operation in flight).
+    expect(resultOf(report, "storage")).toMatchObject({ status: "ok" });
     expect(resultOf(report, "memory")!.facts).toHaveProperty("available_bytes");
     // Kept: opening the page again shows the same results, without testing anything.
     const again = (await request(app).get("/api/admin/health").set(as(admin))).body as Report;

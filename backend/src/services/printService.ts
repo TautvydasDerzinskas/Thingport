@@ -728,7 +728,6 @@ export async function setStorageTemplate(value: string): Promise<void> {
 type ThumbTarget = {
   home: string;
   db: Prisma.TransactionClient;
-  placed?: (dest: string) => void;
   /** The bytes are a thumbnail JPEG already (encodeThumb), made before the caller's turn. */
   encoded?: boolean;
 };
@@ -783,7 +782,6 @@ async function writeThumb(plateId: string, jpeg: Buffer, target?: ThumbTarget, l
     await fs.writeFile(tmp, jpeg);
     await fs.rename(tmp, dest);
     placed = true;
-    target?.placed?.(dest);
     // The one in the old shared folder is out of date now.
     await removeAsset(null, file);
     // Any thumb but our own render; the generated-thumbnail route marks those after saving.
