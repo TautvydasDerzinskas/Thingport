@@ -33,10 +33,14 @@ const log = createLogger("journal");
 /** A file as it was staged or found: a rename keeps both, a remount changes neither (Journal 8). */
 export type Identity = { size: number; mtimeNs: string };
 
+/** A staged file's identity and inode, which its rename keeps: what finds a placement whose place went unrecorded. */
+type Staged = Identity & { ino?: string };
+
 /** What an operation may do to storage, written before it does it (Journal 2). */
 export type Entry =
-  /** A file placed at one of `candidates`, which is undone only where the file there is still `staged`. */
-  | { t: "place"; candidates: string[]; staged: Identity }
+  /** A file placed at one of `candidates`: undone only at the one its "placed" entry names, or, with none recorded,
+   *  where the file is still `staged`, the same inode included. */
+  | { t: "place"; candidates: string[]; staged: Staged }
   /** A file removed once the operation commits, only while it's still `identity` (Journal 5). */
   | { t: "remove"; path: string; identity: Identity | null }
   /** A copy across disks under way, at a name carrying the operation's id: undone whatever it holds. */
@@ -126,10 +130,11 @@ export async function intend(op: Op, entries: Entry[]): Promise<void> {
  *  journalled name in the destination folder, synced, then renamed. A folder a prune removes meanwhile is made again,
  *  up to three times (Staging 5). Throws 409 when every candidate is taken. */
 export async function place(op: Op, staged: string, candidates: readonly string[]): Promise<string> {
-  const identity = identityOf(await fileState(staged, "journal.place"));
-  if (!identity) throw new Error(`Nothing is staged at ${staged}`);
+  const state = await fileState(staged, "journal.place");
+  const identity = identityOf(state);
+  if (!identity || state.state !== "file") throw new Error(`Nothing is staged at ${staged}`);
   await syncEntry(staged);
-  await intend(op, [{ t: "place", candidates: [...candidates], staged: identity }]);
+  await intend(op, [{ t: "place", candidates: [...candidates], staged: { ...identity, ino: state.ino } }]);
   for (const to of candidates) {
     for (let tries = 0; tries < 3; tries++) {
       await makeFolder(path.dirname(to));
@@ -165,9 +170,10 @@ async function placeAcross(op: Op, staged: string, to: string): Promise<Identity
   await intend(op, [{ t: "temp", path: temp }]);
   await copyExclusive(staged, temp);
   await syncEntry(temp);
-  const copied = identityOf(await fileState(temp, "journal.place"));
-  if (!copied) throw new Error(`The copy at ${temp} is gone`);
-  await intend(op, [{ t: "place", candidates: [temp, to], staged: copied }]);
+  const state = await fileState(temp, "journal.place");
+  const copied = identityOf(state);
+  if (!copied || state.state !== "file") throw new Error(`The copy at ${temp} is gone`);
+  await intend(op, [{ t: "place", candidates: [temp, to], staged: { ...copied, ino: state.ino } }]);
   await claim(async () => {
     if ((await entryState(to, "journal.place")).state !== "missing") {
       throw new HttpError(409, "Another file was just saved at the same path; try again");
@@ -379,15 +385,21 @@ async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string |
       await pruneEmptyFolders(path.dirname(entry.path), STORAGE);
       continue;
     }
-    // A placement whose place went unrecorded (a crash right after its rename) is looked for at every candidate, and
-    // taken only where the file is its own: another's file at a candidate is no mismatch.
-    const candidates = entry.t === "place" ? entry.candidates.filter((c) => !placed.has(c)) : [];
+    // A recorded placement is its "placed" entry's alone: a candidate it passed over holds another's file. One whose
+    // place went unrecorded (a crash right after its rename) is looked for at every candidate, and taken only where the
+    // file is its own, by its inode too: another's file at a candidate is no mismatch.
+    const recorded = entry.t === "place" && entry.candidates.some((c) => placed.has(c));
+    const candidates = entry.t === "place" && !recorded ? entry.candidates : [];
     const temps = entry.t === "temp" ? [entry.path] : [];
     for (const candidate of [...candidates, ...temps]) {
       const there = await fileState(candidate, "journal.undo");
-      if (entry.t === "temp" ? there.state === "file" : entry.t === "place" && sameIdentity(there, entry.staged)) {
-        await removeFile(candidate, "journal.undo");
-      }
+      const own =
+        entry.t === "temp"
+          ? there.state === "file"
+          : entry.t === "place" &&
+            sameIdentity(there, entry.staged) &&
+            (entry.staged.ino === undefined || (there.state === "file" && there.ino === entry.staged.ino));
+      if (own) await removeFile(candidate, "journal.undo");
       await pruneEmptyFolders(path.dirname(candidate), STORAGE);
     }
   }

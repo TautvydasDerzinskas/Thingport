@@ -80,7 +80,8 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   clean-up takes one model per turn; the file reuse backfill swaps each file in a short turn of its model and records
   it in another; Migrate's merge inserts models nothing knows yet in `bulkImport`. A card render is placed in a short
   turn too; 3D, slicer and build-plate previews, which have no rows, are placed in a short turn of their model
-  (`withPlateModel`), which picks their folder, and renamed under the claim. Pinned by `tests/modelFiles/lane.test.ts`, `laneWriters.test.ts`, the plate cases in
+  (`withPlateModel`), which picks their folder, and renamed under the claim; one whose plate moved to another model on
+  every look is given up for a later try, never put in the shared folder. Pinned by `tests/modelFiles/lane.test.ts`, `laneWriters.test.ts`, the plate cases in
   `tests/api.test.ts`, `lanePictures.test.ts`, and `laneMutation.test.ts`, where the same scenarios go wrong with the
   lane taken out.
 - **Lane 2: no nesting.** A lane call inside an open turn throws `LaneNestingError`, for the same model or another:
@@ -131,13 +132,16 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   file, prepared print or licence file, a deleted model's files, a replaced prepared print, the original of a move
   across disks) goes after the commit, only while it's still the file journalled (size and nanosecond mtime); one that
   isn't is left, logged and counted in System health (`mismatched_files`). A placement taken back removes only its own
-  file, and a move is put back only while the file is the one moved and its old place is free, the same way.
+  file: at the place its "placed" entry records, or, where a crash left none, at a candidate holding the file staged
+  with its inode. A move is put back only while the file is the one moved and its old place is free, the same way.
 - **Moves through the journal.** A move of a model's files after a change (`relocatePrint`), each pass of a plate
   rename and the licence file's return to its name are one operation each: every file is renamed under the claim as
   it's planned, so the next plan finds its place taken, every row's new place is written in the commit, and a failure
   puts every file back. A file that isn't there keeps its row and is logged, never recorded somewhere it didn't go. A
-  case-only rename in a folder that folds case goes through a journalled name; across disks (EXDEV) the file is copied
-  beside its place and the original removed after the commit.
+  plate whose place another file of the same move was leaving goes to the fallback beside it, and a second operation,
+  after the commit, takes it there. A case-only rename in a folder that folds case goes through a journalled name (a
+  second hard link at the new spelling, on a disk that tells case apart, is a file of its own, so the place is taken);
+  across disks (EXDEV) the file is copied beside its place and the original removed after the commit.
 - **Journal 6: a repeated key replays.** An operation's `clientKey` answers a repeat with what the first did once it
   committed, 409 while it's still under way here, and runs again after an abort.
 - **Journal 7 and 9.** The staged file, the destination folder and a move's source folder are synced before the commit; a settled operation
@@ -164,7 +168,8 @@ the door's move cases, and the sharing cases in `tests/fileReuseKinds.test.ts`; 
 Lane 4 (no network and no long file work in a turn) holds for pictures: they're decoded and encoded before their turn,
 which only writes, renames and records. The one exception is cover recovery (`resumeCoverWork`), which encodes the
 picture it picks inside its turn. It holds for plates and supporting files added on their own: `addPlatesToPrint` and
-`saveFileFromTemp` stage before the turn, and a plate's thumbnail and format are made after it. Those added inside
+`saveFileFromTemp` stage before the turn (an upload ID's file hashed there too), and a plate's thumbnail, format and
+check of a shared copy are made after it. Those added inside
 another writer's turn (an upload into a model, an import's profile plates, a repair, a new model's plates and scripts)
 are staged in it. Known exceptions elsewhere, until PR 20 stages them first: a new model's turn stages, shares and
 reads each 3MF of its plates; a copy's source turn sets its files aside by clone, or by copy where the disk can't

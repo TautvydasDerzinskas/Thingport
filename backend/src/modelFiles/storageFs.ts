@@ -74,7 +74,7 @@ export function lockQueued(site: LockSite, key: string): void {
 }
 
 export type FileState =
-  { state: "file"; size: number; mtimeNs: string } | { state: "missing" } | { state: "not-a-file" };
+  { state: "file"; size: number; mtimeNs: string; ino: string } | { state: "missing" } | { state: "not-a-file" };
 
 /** A stored file opened to be read, and what it was when it was opened. */
 export type OpenedFile = { handle: FileHandle; size: number; mtimeNs: string };
@@ -87,7 +87,7 @@ export function isMissingError(err: unknown): boolean {
 
 function stateOf(stat: fsSync.BigIntStats): FileState {
   return stat.isFile()
-    ? { state: "file", size: Number(stat.size), mtimeNs: String(stat.mtimeNs) }
+    ? { state: "file", size: Number(stat.size), mtimeNs: String(stat.mtimeNs), ino: String(stat.ino) }
     : { state: "not-a-file" };
 }
 
@@ -168,12 +168,25 @@ export function sameIdentity(state: FileState, identity: { size: number; mtimeNs
   return !!identity && state.state === "file" && state.size === identity.size && state.mtimeNs === identity.mtimeNs;
 }
 
-/** Whether two paths name one file: a folder that folds case finds a case-only rename's target already there. */
+/** Whether two paths name one entry: the same path, or another spelling of it in folders that fold case, which find a
+ *  case-only rename's target already there. A second hard link at a name differing only in case, on a disk that tells
+ *  case apart, is an entry of its own: its folder lists both spellings. */
 export async function sameEntry(a: string, b: string, site: StorageSite): Promise<boolean> {
   await checkpoint(`fileState:${site}`, { path: b });
   try {
     const [x, y] = await Promise.all([fs.lstat(a, { bigint: true }), fs.lstat(b, { bigint: true })]);
-    return x.dev === y.dev && x.ino === y.ino;
+    if (x.dev !== y.dev || x.ino !== y.ino) return false;
+    if (a === b) return true;
+    const [as, bs] = [a.split(sep), b.split(sep)];
+    if (as.length !== bs.length) return false;
+    for (let i = 1; i < bs.length; i++) {
+      if (as[i] === bs[i]) continue;
+      if (as[i].toLowerCase() !== bs[i].toLowerCase()) return false;
+      // Folded, a folder lists one spelling of a name, as stored; both listed are two entries.
+      const names = await fs.readdir(bs.slice(0, i).join(sep) || sep);
+      if (names.includes(as[i]) && names.includes(bs[i])) return false;
+    }
+    return true;
   } catch (err) {
     if (isMissingError(err)) return false;
     throw err;

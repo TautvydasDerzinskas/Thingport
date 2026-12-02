@@ -309,7 +309,7 @@ describe("Free up space", () => {
     const realFindMany = prisma.print.findMany.bind(prisma.print);
     const findMany = vi.spyOn(prisma.print, "findMany").mockImplementation(((args: any) => {
       if (args?.where?.assetsPath) return freeGate.then(() => realFindMany(args));
-      if (args?.include?.plates && args?.orderBy?.id === "asc") listed = true;
+      if (args?.select?.id && !args?.where && args?.orderBy?.id === "asc") listed = true;
       return realFindMany(args);
     }) as any);
     const until = async (done: () => boolean) => {

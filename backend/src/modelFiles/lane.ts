@@ -198,7 +198,8 @@ export function openTurnCount(): number {
 /** Runs `fn` in a short turn of the plate's model, for work done outside any turn that puts a file in the model's
  *  folder (a 3D preview, a slicer copy): no move of the model's files runs while it picks the folder and places there.
  *  The plate is looked up again in the turn, which a delete or a merge of it takes too: null when it's gone, and a
- *  merge's new model is followed. */
+ *  merge's new model is followed. One that moved to another model on every look throws RowKeptMovingError: still
+ *  there, so it isn't treated as gone, and the work is for a later try. */
 export async function withPlateModel<T>(
   plateId: string,
   label: string,
@@ -214,7 +215,14 @@ export async function withPlateModel<T>(
     );
     if (done) return done.value;
   }
-  return null;
+  throw new RowKeptMovingError();
+}
+
+/** A row that moved to another model each time it was looked up in that model's turn. */
+export class RowKeptMovingError extends Error {
+  constructor() {
+    super("It moved to another model while this was being done; try again");
+  }
 }
 
 export { inTurn };

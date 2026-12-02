@@ -30,6 +30,7 @@ import {
   removePlatePictures,
   renderPlateStoragePath,
   saveThumbFromFile,
+  storagePathFree,
 } from "./printService";
 import { generateModelPreviewGlb, canRenderModelImage } from "./modelPreviewCache";
 import { generateCardRender } from "./previewImageService";
@@ -102,16 +103,18 @@ export type PrintMetaInput = {
 
 /** A plate's file staged for placing, on the storage disk: the upload itself, or a copy of the file a copy or a tool
  *  hands over (never moved from where it is), shared with a stored copy where the admin setting allows, by a clone made
- *  in staging (Staging 6). A tool's plate, which reads the tool's file, has none. */
+ *  in staging (Staging 6), which is tried before any copy. A tool's plate, which reads the tool's file, has none.
+ *  `submittedSha256` is what was sent hashed before the turn, for an upload ID (Lane 4). */
 export type StagedPlate = {
   file: string | null;
   contentSha256: string | null;
   shared: boolean;
+  submittedSha256: string | null;
   dispose(): Promise<void>;
 };
 
 /** Stages a plate's file: before its model's turn for an addition of its own (Lane 4), in the turn for one made inside
- *  another writer's. */
+ *  another writer's. Its staging names are its own, so what's at them goes when it's disposed of. */
 export async function stagePlate(input: NewPlateInput): Promise<StagedPlate> {
   const made: string[] = [];
   const dispose = async () => {
@@ -119,25 +122,32 @@ export async function stagePlate(input: NewPlateInput): Promise<StagedPlate> {
     // The upload goes either way: placed, it was renamed; shared, the clone took its place.
     if (input.tempFilePath) await fs.rm(input.tempFilePath, { force: true }).catch(() => undefined);
   };
-  if (!input.tempFilePath && !input.copyFromPath) return { file: null, contentSha256: null, shared: false, dispose };
+  const submitted = input.tempFilePath ?? input.copyFromPath ?? input.sourcePath;
+  const digest = async (known: string | null) =>
+    known ?? (input.clientUploadId && submitted ? await sha256OfRegularFile(submitted) : null);
   try {
-    let source = input.tempFilePath;
-    if (!source) {
-      source = await stagingPath("plate");
-      made.push(source);
-      await fs.copyFile(input.copyFromPath!, source, fsSync.constants.COPYFILE_EXCL);
+    if (!input.tempFilePath && !input.copyFromPath) {
+      return { file: null, contentSha256: null, shared: false, submittedSha256: await digest(null), dispose };
     }
+    // Shared first, from the file as it is: a copy is only made when nothing stored can be cloned.
+    const from = (input.tempFilePath ?? input.copyFromPath)!;
     const clone = await stagingPath("shared");
     made.push(clone);
     let contentSha256: string | null = null;
     let shared = false;
     try {
-      ({ contentSha256, shared } = await shareStoredCopy(source, clone, findStoredCopies));
+      ({ contentSha256, shared } = await shareStoredCopy(from, clone, findStoredCopies));
     } catch (err) {
       // Sharing only saves space: stored as usual, with no hash recorded.
       log.warn("couldn't share a stored copy of a plate", { error: err });
     }
-    return { file: shared ? clone : source, contentSha256, shared, dispose };
+    const submittedSha256 = await digest(contentSha256);
+    if (shared) return { file: clone, contentSha256, shared, submittedSha256, dispose };
+    if (input.tempFilePath) return { file: input.tempFilePath, contentSha256, shared, submittedSha256, dispose };
+    const copy = await stagingPath("plate");
+    made.push(copy);
+    await fs.copyFile(input.copyFromPath!, copy, fsSync.constants.COPYFILE_EXCL);
+    return { file: copy, contentSha256, shared, submittedSha256, dispose };
   } catch (err) {
     await dispose();
     throw err;
@@ -286,6 +296,13 @@ async function createPlateAtPosition(
       ) {
         throw new PlateListChangedError();
       }
+      // Plates and other files keep their places in tables of their own: one taken since it was chosen is a clash too.
+      if (
+        (await tx.printFile.count({ where: { storagePath: data.storagePath } })) ||
+        (await tx.print.count({ where: { assetsPath: data.storagePath } }))
+      ) {
+        throw new HttpError(409, "Another file was just saved at the same path; try again");
+      }
       const plate = await tx.plate.create({ data });
       if (o.claim) await completePlateUpload(tx, o.claim, plate.id);
       return plate;
@@ -303,9 +320,15 @@ async function createPlateAtPosition(
       const begun = await beginOp(lane, "add-plates", { printId: print.id, userId: print.userId });
       if ("replay" in begun) throw new Error("A plate's save has no key to replay");
       const { op } = begun;
-      // Beside it, in a folder named after the model, when another model's save takes the place first.
+      // Beside it, in a folder named after the model, when another model's save takes the place first: only while no
+      // row or file has that place either.
       const fallback = path.join(path.dirname(storagePath), print.id, path.basename(storagePath));
-      const candidates = [storagePath, ...(path.basename(path.dirname(storagePath)) === print.id ? [] : [fallback])];
+      const candidates = [
+        storagePath,
+        ...(path.basename(path.dirname(storagePath)) === print.id || !(await storagePathFree(fallback))
+          ? []
+          : [fallback]),
+      ];
       let placed: string;
       try {
         placed = await place(
@@ -318,7 +341,8 @@ async function createPlateAtPosition(
         throw err;
       }
       data.storagePath = path.relative(STORAGE, placed);
-      Object.assign(data, await reuseMarker(placed, staged.shared, staged.contentSha256));
+      // Read through the whole file: on a plate added on its own, after the turn instead (Lane 4).
+      if (o.sniff !== "after") Object.assign(data, await reuseMarker(placed, staged.shared, staged.contentSha256));
       effectivePath = placed;
       record = await commit(op, write, {
         result: (plate) => ({ plateId: plate.id }),
@@ -584,15 +608,41 @@ export async function addPlatesToPrint(
   try {
     for (const input of plateInputs) staged.push(await stagePlate(input));
     let failed: { error: unknown } | null = null;
-    await withModel(print.id, "add-plates", (lane) =>
-      addPlatesEach(lane, print, plateInputs, { staged, sniff: "after" }, created),
-    ).catch((error: unknown) => (failed = { error }));
+    await withModel(print.id, "add-plates", async (lane) => {
+      // Read again in the turn: a rename that moved the model's files meanwhile names its folder now.
+      const now = await prisma.print.findUnique({ where: { id: print.id } });
+      if (!now) throw new Error("Print not found");
+      await addPlatesEach(lane, now, plateInputs, { staged, sniff: "after" }, created);
+    }).catch((error: unknown) => (failed = { error }));
     // A replay's plate was made before, and placed nothing now.
-    for (const { record, effectivePath } of created) if (effectivePath) await sniffPlate(undefined, record, "current");
+    for (const [at, { record, effectivePath }] of created.entries()) {
+      if (!effectivePath) continue;
+      await sniffPlate(undefined, record, "current");
+      await markSharedPlate(record, staged[at]);
+    }
     if (failed) throw (failed as { error: unknown }).error;
     return created.map(({ record }) => record);
   } finally {
     for (const one of staged) await one.dispose();
+  }
+}
+
+/** A shared plate added on its own is checked against its hash after the turn, and the check recorded in a short one of
+ *  its own while the row still names that file. Best-effort: the marker only spares a later check. */
+async function markSharedPlate(plate: Plate, staged: StagedPlate | undefined): Promise<void> {
+  if (!staged?.shared || !staged.contentSha256) return;
+  try {
+    const now = await prisma.plate.findUnique({ where: { id: plate.id } });
+    if (!now) return;
+    const file = resolvePlateFilePath(now);
+    if (!file) return;
+    const marker = await reuseMarker(file, true, staged.contentSha256);
+    if (!Object.keys(marker).length) return;
+    await withModel(now.printId, "reuse-marker", (lane) =>
+      lane.tx((tx) => tx.plate.updateMany({ where: { id: now.id, storagePath: now.storagePath }, data: marker })),
+    );
+  } catch (error) {
+    log.warn("couldn't record that a plate shares a stored copy", { plate: plate.id, error });
   }
 }
 
@@ -790,8 +840,9 @@ async function createPlateIdempotently(
 ): Promise<CreatedPlate> {
   const submitted = input.tempFilePath ?? input.copyFromPath ?? input.sourcePath;
   if (!submitted) throw new HttpError(400, "An upload ID needs the uploaded file");
-  // Read from what was sent, never from the stored plate, which may have been edited since or be moving.
-  const contentSha256 = await sha256OfRegularFile(submitted);
+  // Read from what was sent, never from the stored plate, which may have been edited since or be moving; before the
+  // turn when it was staged there (Lane 4).
+  const contentSha256 = o.staged?.submittedSha256 ?? (await sha256OfRegularFile(submitted));
   const where = { printId_clientUploadId: { printId: print.id, clientUploadId } };
   const claim = { ...where.printId_clientUploadId, claimToken: randomUUID() };
 

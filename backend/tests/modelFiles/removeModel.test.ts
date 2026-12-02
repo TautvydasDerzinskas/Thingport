@@ -139,6 +139,14 @@ describe("removing a model", () => {
     const next = relocatePrint(model.print);
     await queued.reachedBy(next);
     queued.release();
+    // Still waiting while the delete's unlink is parked: a move that skipped the lane would find the model gone at once.
+    let settled = false;
+    next.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(settled).toBe(false);
     unlink.release();
 
     expect(await removing).toMatchObject({ userId: owner.id });

@@ -1231,13 +1231,17 @@ export async function fileRunModels(
       { files: { some: { storagePath: { startsWith: prefix } } } },
     ],
   };
-  const prints = await prisma.print.findMany({ where, include: { plates: true } });
+  const prints = await prisma.print.findMany({ where, select: { id: true, name: true } });
   onProgress(0, prints.length);
   let filed = 0;
   let unfiled = 0;
   for (const print of prints) {
     try {
       await relocatePrint(print);
+      // A file that wasn't there keeps its row, and so the run's folder: the model isn't filed until a move finds it.
+      if (await prisma.print.count({ where: { AND: [{ id: print.id }, where] } })) {
+        throw new Error("Some of its files weren't in the run's folder");
+      }
       filed += 1;
     } catch (err) {
       unfiled += 1;

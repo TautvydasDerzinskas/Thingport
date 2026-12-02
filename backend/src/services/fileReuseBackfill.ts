@@ -14,7 +14,7 @@ import { getFileReuse } from "./settingsService";
 import { currentStorageCleanup } from "./storageCleanup";
 import { currentStorageMove } from "./storageMoveService";
 import { delegate, DROP, LEGACY_BUNDLES, managedPathOf, STORED, type StoredKind } from "./storedContent";
-import { withModel } from "../modelFiles/lane";
+import { RowKeptMovingError, withModel } from "../modelFiles/lane";
 
 // Bringing the files stored before file reuse was turned on (or before it covered their kind) in line with it, in the
 // background: first every stored file gets its hash recorded, then files with the same content are each replaced by a
@@ -399,7 +399,7 @@ async function rehash(member: Member, sha: string, actual: string): Promise<void
 
 /** Work on a stored file or its record, in a short turn of its model's lane (Lane 1), which every move and delete of it
  *  takes too. Its model is read again in the turn, as a merge may have moved the record to another meanwhile; then it's
- *  tried in that one's. Nothing when the row has gone. */
+ *  tried in that one's. Nothing when the row has gone; RowKeptMovingError when it moved on every look. */
 async function inModelOf<T>(kind: StoredKind, id: string, write: () => Promise<T>): Promise<T | undefined> {
   const rows = delegate(kind) as unknown as RowsOfAModel;
   const modelOf = async () => (await rows.findUnique({ where: { id }, select: { printId: true } }))?.printId;
@@ -411,7 +411,7 @@ async function inModelOf<T>(kind: StoredKind, id: string, write: () => Promise<T
     );
     if (done) return done.value;
   }
-  return undefined;
+  throw new RowKeptMovingError();
 }
 
 type RowsOfAModel = {
@@ -719,7 +719,8 @@ async function swapOne(state: FileReuseBackfillRun, donor: Donor, member: Member
 
 // --- Start-up checks ---
 
-/** The files a crashed run may have left: the journalled clone and backup, and a probe folder. */
+/** The files a crashed run may have left: the journalled clone and backup, and a probe folder. Throws when the backup
+ *  can't be settled, which stops the run. */
 async function removeLeftovers(): Promise<void> {
   const names = await fs.readdir(STORAGE).catch(() => [] as string[]);
   for (const name of names.filter((n) => n.startsWith(".reflink-probe-"))) {
@@ -745,9 +746,9 @@ async function removeLeftovers(): Promise<void> {
           : undefined;
       if (!settled) await settleBackup(entry);
     } catch (err) {
-      // Left journalled for the next start; nothing was removed.
+      // Left journalled for the next start, and nothing more is swapped: another swap's entry would take its place.
       log.error("couldn't settle a file the last run was replacing; its original is kept", { entry, error: err });
-      return;
+      throw err;
     }
   }
   await removeLeftoverTemp(entry.path).catch((err) => log.warn("couldn't remove a leftover temp file", { error: err }));

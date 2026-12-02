@@ -91,6 +91,11 @@ async function pathTaken(relative: string, owner: PathOwner = {}): Promise<boole
   return !(owner.at && (await sameEntry(owner.at, abs, "path.taken")));
 }
 
+/** Whether a new file could go at `relative`: no row, file or folder has it. */
+export async function storagePathFree(relative: string): Promise<boolean> {
+  return !(await pathTaken(relative));
+}
+
 /** Whether the file `printFileId` could move to `relative`: no other file, row or folder has it. */
 export async function printFilePathFree(relative: string, printFileId: string): Promise<boolean> {
   return !(await pathTaken(relative, { printFileId }));
@@ -515,7 +520,8 @@ export async function relocatePrint(print: Pick<PrintLike, "id">, template?: str
 }
 
 /** relocatePrint, in a turn of the model's lane, with the model and plates as the caller read them in it: one
- *  operation, so the model's files all move or none do. */
+ *  operation, so the model's files all move or none do. A plate whose place another of the model's files was leaving in
+ *  that operation went to the fallback beside it; a second one, after the commit, takes it there now that it's free. */
 export async function relocatePrintIn(
   lane: Lane,
   print: PrintLike & { assetsPath?: string | null },
@@ -535,7 +541,14 @@ export async function relocatePrintIn(
     if (!current) return null;
     return relocateAssets(moves, { ...print, assetsPath: current.assetsPath }, safeTemplate, printValues);
   });
-  if (home === null) return moved;
+  const fellBack = (await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } })).filter(
+    (plate) => !plate.sourcePath && path.basename(path.dirname(plate.storagePath)) === print.id,
+  );
+  const settled = fellBack.length
+    ? (await relocating(lane, print.id, (moves) => relocatePlates(moves, print, fellBack, safeTemplate, printValues)))
+        .moved
+    : 0;
+  if (home === null) return moved + settled;
   // Pictures still in the old shared folders come into the model's, once its folder is recorded. A caller that only
   // had some of the plates still brings every plate's.
   let adopted = 0;
@@ -546,7 +559,7 @@ export async function relocatePrintIn(
   )) {
     if (await adoptLegacyAsset(home, file)) adopted += 1;
   }
-  return moved + adopted;
+  return moved + settled + adopted;
 }
 
 /** Moves the given prints' files after a change that only matters when the storage template
@@ -561,7 +574,7 @@ export async function relocatePrintsForToken(
   if (!printIds.length) return;
   const template = validateStorageTemplate(await getStorageTemplate());
   if (!templateUses(template, token)) return;
-  const prints = await prisma.print.findMany({ where: { id: { in: printIds } }, include: { plates: true } });
+  const prints = await prisma.print.findMany({ where: { id: { in: printIds } }, select: { id: true } });
   for (const print of prints) {
     try {
       await relocatePrint(print, template);
@@ -585,7 +598,7 @@ export async function reorganizeManagedPrints(
   let skipped = 0;
   const prints = await prisma.print.findMany({
     where: userId ? { userId } : undefined,
-    include: { plates: true },
+    select: { id: true },
     orderBy: { id: "asc" },
   });
   for (const [index, print] of prints.entries()) {

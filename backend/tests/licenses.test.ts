@@ -26,6 +26,7 @@ import { syncLicenseFile } from "../src/services/licenseFile";
 import { reconcileAtBoot } from "../src/modelFiles/journal";
 import { BOOT_ID } from "../src/modelFiles/staging";
 import { disputeTransactions } from "./helpers/transactions";
+import { faults } from "./harness";
 import { upsertAuthorFromImport } from "../src/services/authorService";
 import { buildZipEntries } from "../src/services/downloadZip";
 import { setProviderEnabled } from "../src/services/providerSettingsService";
@@ -670,23 +671,12 @@ describe("LICENSE.txt", () => {
     const printId = await upload(`Stuck ${stamp}`);
     await request(app).post(`/api/print/${printId}/meta`).set(auth()).send({ license: "MIT" });
     await prisma.print.update({ where: { id: printId }, data: { license: Prisma.DbNull, licenseAllows: [] } });
-    const fsp = (await import("node:fs/promises")).default;
-    const realRm = fsp.rm.bind(fsp);
-    // Only LICENSE.txt's removal fails, whatever else runs meanwhile.
-    const rm = vi
-      .spyOn(fsp, "rm")
-      .mockImplementation((target, options) =>
-        String(target).endsWith("LICENSE.txt")
-          ? Promise.reject(Object.assign(new Error("busy"), { code: "EBUSY" }))
-          : realRm(target, options),
-      );
     const [row] = await licenseFiles(printId);
-    try {
-      // The row goes with the removal's commit; the file waits, journalled (Journal 5).
-      await syncLicenseFile(printId);
-    } finally {
-      rm.mockRestore();
-    }
+    // Only this LICENSE.txt's removal fails, at the door, whatever else runs meanwhile; the test fails if it's never
+    // reached.
+    faults.at("remove:journal.remove", 1, "EBUSY", { path: path.join(STORAGE, row.storagePath) });
+    // The row goes with the removal's commit; the file waits, journalled (Journal 5).
+    await syncLicenseFile(printId);
     expect(await licenseFiles(printId)).toHaveLength(0);
     expect(fs.existsSync(path.join(STORAGE, row.storagePath))).toBe(true);
     await reconcileAtBoot({ bootIds: [BOOT_ID] });
