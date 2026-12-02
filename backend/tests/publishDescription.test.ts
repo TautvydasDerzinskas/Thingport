@@ -76,6 +76,16 @@ describe("a description to publish", () => {
     expect(descriptionText("Line one\nline two")).toBe("Line one\nline two");
     // A link to no web or mail address keeps only its words.
     expect(descriptionText("[js](javascript:alert(1)) and A &lt;b&gt;")).toBe("js and A <b>");
+    // Every named reference, as the model page shows it; one that isn't one, or isn't ended, as written.
+    expect(descriptionText("Copyright &copy; 20&deg; caf&eacute; &notanentity; &copy x &amp;amp;")).toBe(
+      "Copyright © 20° café &notanentity; &copy x &amp;",
+    );
+    // Code as it was written, references in it too.
+    expect(descriptionText("Run `a<b &lt; c`:\n\n```\nx &lt; y &amp;\n```")).toBe("Run a<b &lt; c:\n\nx &lt; y &amp;");
+    // A picture's alt text without its Markdown, its references read.
+    expect(descriptionText("![**Coin** &amp; *x*](https://example.com/p.png)")).toBe("Coin & x");
+    // Raw HTML's text as it was written, as the HTML version shows it.
+    expect(descriptionText("A <code>a &amp; b</code>")).toBe("A a &amp; b");
     expect(descriptionText("  ")).toBe("");
   });
 });

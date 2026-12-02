@@ -246,6 +246,23 @@ function shared(configs) {
   return { common, presets };
 }
 
+// A colour the bundle mistyped with the letter O for a zero (Black Glitter's #0DODOD), which reads as no colour: the
+// colour it means.
+const HEX_COLOUR = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
+export function mendedColour(value) {
+  if (typeof value !== "string" || HEX_COLOUR.test(value.trim())) return value;
+  const mended = value.trim().replace(/o/gi, "0");
+  return HEX_COLOUR.test(mended) ? mended : value;
+}
+
+/** The print a printer starts with: its own default, or where that's a print it can't use (the M5C's 0.8 mm nozzle
+ *  names the 0.2 mm one's), the same print for its own nozzle, if it has one. */
+export function defaultPrintFor(named, nozzle, prints) {
+  if (!named || prints.includes(named)) return named ?? null;
+  const own = named.replace(/\d+(?:\.\d+)?mm/, `${nozzle}mm`);
+  return prints.includes(own) ? own : named;
+}
+
 function saved(config) {
   return Object.fromEntries(
     Object.entries(config)
@@ -324,7 +341,10 @@ export function buildPresets(dir) {
         .sort();
       if (!filamentsFor.length) continue;
       prints[name] = print;
-      for (const f of filamentsFor) filaments[f] = resolve("filament", f);
+      for (const f of filamentsFor) {
+        const filament = resolve("filament", f);
+        filaments[f] = { ...filament, filament_colour: mendedColour(filament.filament_colour) };
+      }
       entry.prints.push({
         name,
         layerHeight: Number(print.layer_height),
@@ -333,7 +353,13 @@ export function buildPresets(dir) {
         filaments: filamentsFor,
       });
     }
-    if (entry.prints.length) printers.push({ ...entry, config: keys });
+    entry.defaultPrint = defaultPrintFor(
+      entry.defaultPrint,
+      entry.nozzle,
+      entry.prints.map((print) => print.name),
+    );
+    const config = entry.defaultPrint === null ? keys : { ...keys, default_print_profile: entry.defaultPrint };
+    if (entry.prints.length) printers.push({ ...entry, config });
   }
 
   const filamentInfo = Object.fromEntries(
@@ -361,6 +387,29 @@ export function buildPresets(dir) {
   };
 }
 
+// The printers and nozzles the backend makes copies for (eufyStudioPresets.ts's MODELS, eufyMake's nozzles rule).
+const REQUIRED = { M5: ["0.2", "0.4", "0.6", "0.8"], M5C: ["0.2", "0.4", "0.6", "0.8"] };
+
+/** What a built catalogue lacks of what the backend needs: a printer and nozzle it makes copies for, or a print or
+ *  filament preset one of them names. */
+export function catalogueProblems(built) {
+  const problems = [];
+  for (const [model, nozzles] of Object.entries(REQUIRED))
+    for (const nozzle of nozzles) {
+      const printer = built.printers.find((p) => p.model === model && Number(p.nozzle) === Number(nozzle));
+      if (!printer) problems.push(`no ${model} ${nozzle} mm printer with prints`);
+      else if (!(printer.preset in built.configs.printer.presets)) problems.push(`no settings for ${printer.preset}`);
+    }
+  for (const printer of built.printers)
+    for (const print of printer.prints) {
+      if (!(print.name in built.configs.print.presets)) problems.push(`no settings for print ${print.name}`);
+      for (const f of print.filaments)
+        if (!(f in built.filaments) || !(f in built.configs.filament.presets))
+          problems.push(`no settings for filament ${f}`);
+    }
+  return [...new Set(problems)];
+}
+
 function main() {
   const input = process.argv[2];
   if (!input) {
@@ -369,6 +418,12 @@ function main() {
   }
   const dir = bundleDir(path.resolve(input));
   const { missing, ...built } = buildPresets(dir);
+  // A bundle missing what the backend needs leaves the catalogue as it is.
+  const problems = catalogueProblems(built);
+  if (problems.length) {
+    console.error(`Not written, the bundle lacks: ${problems.join("; ")}`);
+    process.exit(1);
+  }
   const version = appVersion(path.resolve(input));
   const out = {
     $comment:

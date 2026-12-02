@@ -13,7 +13,6 @@ export type Vec3 = [number, number, number];
 export type Box3 = { min: Vec3; max: Vec3 };
 export type Box2 = { minX: number; minY: number; maxX: number; maxY: number };
 
-/** A mesh as its file has it, with the filaments its painting uses. */
 /** A mesh as its file has it: the filaments its painting uses, and whether any of it is unpainted, printing in its
  *  part's own. */
 export type Mesh = {
@@ -21,6 +20,8 @@ export type Mesh = {
   triangles: Uint32Array;
   painted: Set<number>;
   unpainted: boolean;
+  /** How many of its triangles each paint state has, 0 the unpainted: a split triangle shared among its pieces'. */
+  shares: Map<number, number>;
   /** A vertex has a coordinate that isn't a number, so where it prints can't be told. */
   unreadable: boolean;
 };
@@ -48,6 +49,8 @@ export type LayoutItem = {
    *  (and one partly below it is cut off there). */
   lift: number;
   filaments: Set<number>;
+  /** How many of its triangles print in each filament, by their painting over their part's own. */
+  filamentTriangles: Map<number, number>;
   /** The filaments its supports print in, where it prints supports, by its own settings over the project's. */
   supports: number[];
 };
@@ -133,6 +136,8 @@ function readMesh(body: string, paints: Map<string, number[] | null>): Mesh {
   const triangles: number[] = [];
   const painted = new Set<number>();
   let unpainted = false;
+  const shares = new Map<number, number>();
+  const share = (state: number, part: number) => shares.set(state, (shares.get(state) ?? 0) + part);
   let m;
   const vertices = new RegExp(VERTEX_RE.source, VERTEX_RE.flags);
   while ((m = vertices.exec(body)))
@@ -154,6 +159,7 @@ function readMesh(body: string, paints: Map<string, number[] | null>): Mesh {
     // Bambu Studio drops a paint code that isn't all hex digits, leaving the triangle unpainted.
     if (!paint || !/^[0-9a-f]+$/i.test(paint)) {
       unpainted = true;
+      share(0, 1);
       continue;
     }
     // Every filament a split triangle's pieces are in, which the tower is sized by.
@@ -165,11 +171,13 @@ function readMesh(body: string, paints: Map<string, number[] | null>): Mesh {
     // One the slicer can't read through it drops, leaving the triangle unpainted.
     if (!states) {
       unpainted = true;
+      share(0, 1);
       continue;
     }
     for (const state of states) {
       if (state > 0) painted.add(state);
       else unpainted = true;
+      share(state, 1 / states.length);
     }
   }
   return {
@@ -177,6 +185,7 @@ function readMesh(body: string, paints: Map<string, number[] | null>): Mesh {
     triangles: Uint32Array.from(triangles),
     painted,
     unpainted,
+    shares,
     // A mesh with no faces, or a face it can't read, prints nothing the check can trust.
     unreadable: badFace || !triangles.length || !positions.every(Number.isFinite),
   };
@@ -371,6 +380,7 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
     const listed = object?.parts ?? [];
     const parts: PlacedMesh[] = [];
     const filaments = new Set<number>();
+    const filamentTriangles = new Map<number, number>();
     // As Bambu Studio loads them: a filament it hasn't, or 0, is the first; an object of one volume is all its own.
     const usable = (n: number) => (n >= 1 && n <= filamentCount ? n : 1);
     const objectFilament = usable(object?.extruder ?? 1);
@@ -383,6 +393,10 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
       const own = found.length === 1 ? objectFilament : usable(part?.extruder ?? objectFilament);
       if (placed.mesh.unpainted) filaments.add(own);
       for (const state of placed.mesh.painted) filaments.add(state);
+      for (const [state, count] of placed.mesh.shares) {
+        const filament = state > 0 ? state : own;
+        filamentTriangles.set(filament, (filamentTriangles.get(filament) ?? 0) + count);
+      }
     });
     const name = object?.name || `Object ${item.objectId}`;
     if (!parts.length && whole) continue;
@@ -415,6 +429,7 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
       },
       lift: Math.max(world.min[2], 0),
       filaments,
+      filamentTriangles,
       supports: supportsOf(settings, object?.settings),
     });
   }

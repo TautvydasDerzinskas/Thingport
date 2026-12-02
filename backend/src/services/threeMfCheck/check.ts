@@ -20,7 +20,7 @@ import {
 } from "./layout";
 import { itemPlaces, mergeLoses, mergeObjects, rangeFilaments, SIDE_FILES, sideFilePlaces } from "./merge";
 import { overlappingGroups, solidsOverlap, type Fill } from "./overlap";
-import { prusaCopyFor, writePrusaCopy } from "./prusaCopy";
+import { mainFilament, plateTriangles, prusaCopyFor, writePrusaCopy } from "./prusaCopy";
 import type { ThreeMfCheckOptions, ThreeMfCheckResult, ThreeMfIssue, ThreeMfPrinter, ThreeMfRules } from "./types";
 import { placeTower, towerClear, towerSettings, type TowerPlate } from "./wipeTower";
 
@@ -73,6 +73,10 @@ const nozzleOf = (value: unknown) => {
 /** Whether the site takes print profiles for a printer: one of its brand's, and of those it names where it names some. */
 const takes = (rules: ThreeMfRules, printer: { id: string; brand: string }) =>
   printer.brand === rules.brand && (!rules.printers || rules.printers.includes(printer.id));
+
+/** Whether the site takes profiles for the nozzle: one `nozzles` names, any where it names none. */
+const takesNozzle = (rules: ThreeMfRules, nozzle: string) =>
+  !rules.nozzles || rules.nozzles.some((n) => Number(n) === Number(nozzle));
 
 /** The printer the project names, where it's one the site takes: by its printer preset (`system`, the slicer's own),
  *  else by its printer model, on the user's own preset. */
@@ -182,6 +186,7 @@ function asOne(group: LayoutItem[]): LayoutItem {
     bounds,
     lift: Math.max(world.min[2], 0),
     filaments: new Set(group.flatMap((item) => [...item.filaments])),
+    filamentTriangles: plateTriangles(group),
   };
 }
 
@@ -227,12 +232,9 @@ export async function runThreeMfCheck(
 
   // The printer: the one asked for, else the file's where it's one the site takes. A project of the site's own slicer
   // (eufyMake Studio's) is for the printer its preset is.
-  const native =
-    prusaSite && format.kind === "prusa"
-      ? eufyPrinterOf(
-          String(prusaSettings(await textOf(source, "Metadata/Slic3r_PE.config")).printer_settings_id ?? ""),
-        )
-      : null;
+  const prusaConfig =
+    prusaSite && format.kind === "prusa" ? prusaSettings(await textOf(source, "Metadata/Slic3r_PE.config")) : null;
+  const native = prusaConfig ? eufyPrinterOf(String(prusaConfig.printer_settings_id ?? "")) : null;
   const own =
     format.kind === "bambu"
       ? filePrinter(projectSettings(await textOf(source, "Metadata/project_settings.config")), rules)
@@ -252,9 +254,12 @@ export async function runThreeMfCheck(
     });
     return done(null, true);
   }
-  const printer: ThreeMfPrinter = { id: chosen.id, nozzle: target.choice.nozzle };
-  // A printer and nozzle the site's slicer has no presets of can't have a copy made: another has to be picked.
-  if (prusaSite && !prusaCopyFor(rules.slicer, printer)) {
+  // The nozzle the slicer has presets for, the nearest; where it's only the stand-in the check reads the project as,
+  // the one picked, whose presets the copy takes (OrcaSlicer has no M5C 0.8 mm, eufyMake Studio has).
+  const printer: ThreeMfPrinter = { id: chosen.id, nozzle: prusaSite ? chosen.nozzle : target.choice.nozzle };
+  // A nozzle the site takes no profiles for, or a printer and nozzle the site's slicer has no presets of, can't have a
+  // copy made: another has to be picked.
+  if (!takesNozzle(rules, printer.nozzle) || (prusaSite && !prusaCopyFor(rules.slicer, printer))) {
     issues.push({ check: "project", problem: "other-printer", plate: null, fix: null });
     return done(null, true);
   }
@@ -268,8 +273,14 @@ export async function runThreeMfCheck(
       : profile;
   const plan = planAdaptation(format, slicer, target.choice);
   let changed = Boolean(plan);
-  // Every file but the site's slicer's own project for the printer goes as one made for it.
-  const nativeFor = native && native.id === printer.id && Number(native.nozzle) === Number(printer.nozzle);
+  // Every file but the site's slicer's own project for the printer goes as one made for it: its preset that printer's
+  // with the nozzle, and the nozzle it's set to print with that one too, which a designer can change from its preset's.
+  const fileNozzle = Number(String(prusaConfig?.nozzle_diameter ?? "").split(",")[0]);
+  const nativeFor =
+    native &&
+    native.id === printer.id &&
+    Number(native.nozzle) === Number(printer.nozzle) &&
+    fileNozzle === Number(printer.nozzle);
   if (prusaSite) {
     if (!nativeFor)
       issues.push(
@@ -498,7 +509,12 @@ export async function runThreeMfCheck(
     if (!plate?.items.length) throw new Error(`Plate ${index + 1} of the project has nothing on it`);
     const copy = await writePrusaCopy(zip, {
       printer,
-      plate: { index, origin: plate.origin, items: plate.items.map((item) => item.index) },
+      plate: {
+        index,
+        origin: plate.origin,
+        items: plate.items.map((item) => item.index),
+        filament: mainFilament(plate.items),
+      },
     });
     return { result: { printer, needsPrinter: false, issues, plates }, zip: copy.zip };
   }

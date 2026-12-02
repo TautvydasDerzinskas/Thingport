@@ -363,9 +363,10 @@ a LICENSE.txt can go beside its files (`services/licenseService.ts`, `licenseFil
 A site that takes 3MFs as print profiles (MakerWorld) says what it needs of one in `publishThreeMf` on its `PROVIDERS`
 entry (`ThreeMfRules`, `services/threeMfCheck/types.ts`): the slicer it opens uploads in, the brand its profiles are for
 (and `printers`, where it takes only some of the brand's: Snapmaker Space the U1; `nozzles`, where it takes only some
-sizes: eufyMake no 0.25 mm), and the checks that find what it would turn down; `project` and `sliced` run whether it
-lists them or not. The check reads and writes Bambu Studio's layout (`reads: "bambu"`); a PrusaSlicer project is still
-checked, converted to that layout. A site whose slicer reads PrusaSlicer's (eufyMake Studio) names a stand-in in
+sizes: eufyMake no 0.25 mm, so a profile for one gets no copy), and the checks that find what it would turn down;
+`project` and `sliced` run whether it lists them or not. The check reads and writes Bambu Studio's layout
+(`reads: "bambu"`); a PrusaSlicer project is still checked, converted to that layout. A site whose slicer reads
+PrusaSlicer's (eufyMake Studio) names a stand-in in
 `checkAs`, a slicer reading Bambu Studio's that has the brand's printers (OrcaSlicer for AnkerMake's), whose project the
 checks read; see [A slicer reading PrusaSlicer's layout](#a-slicer-reading-prusaslicers-layout). `checkThreeMf` runs the
 checks on a file, and `fixThreeMf` writes the copy to upload in its place to a path no file has yet. Use that path only
@@ -406,12 +407,16 @@ designer's changes laid over them. Thingport has those for eufyMake Studio 3D al
 from the vendor bundle in its installer, and read by `printers/eufyStudioPresets.ts`, which picks a print preset for the
 filament at the nearest layer height and the filament preset nearest its colour.
 `backend/tests/eufyStudioPresets.test.ts` pins the result against projects eufyMake Studio saved itself. When a new
-eufyMake Studio comes out, regenerate it and check it against a few of its projects.
+eufyMake Studio comes out, regenerate it and check it against a few of its projects. The script refuses a bundle that
+lacks a printer, nozzle or preset the copies need, and mends the bundle's known typos (a colour with the letter O for a
+zero, a default print for another nozzle).
 
 PrusaSlicer has one bed, so a project of several plates goes as a copy per plate (`several-plates`, the check's
 `plates` saying which have something on them, `options.plate` picking one); its printers print one filament, so every
-part goes in the one most of the plate is in (`several-filaments`): the colours are lost, which the wizard says. The
-slicer's own project for the printer, needing nothing, goes as it is.
+part goes in the one most of the plate's triangles print in, every instance counted and painted triangles in the
+filament they're painted (`several-filaments`): the colours are lost, which the wizard says. The copy is for the
+nozzle picked, from the slicer's presets for it, whatever the stand-in has (OrcaSlicer has no M5C 0.8 mm). The slicer's
+own project for the printer, its preset and `nozzle_diameter` both the printer's and needing nothing, goes as it is.
 
 Anything else the slicer refuses (a layer too thin to print) still reaches the site. Prove a new check with the site's
 own slicer on real files, not only `backend/tests/threeMfCheck.test.ts`. MakerWorld and Snapmaker Space run all three

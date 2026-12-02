@@ -11,7 +11,7 @@ import { contentTypesXml, flattenProject, relsXml } from "../../adapter/writers/
 import { slic3rModelConfig } from "../../adapter/writers/prusa";
 import { joinModelXml } from "../../adapter/writers/types";
 import { parseAttrs } from "../../adapter/xml";
-import { withoutComments } from "./layout";
+import { withoutComments, type LayoutItem } from "./layout";
 import {
   chooseEufyPresets,
   eufyApp,
@@ -68,6 +68,20 @@ function designerChanges(settings: Settings): Record<string, string> {
   return prusaObjectSettings(Object.fromEntries(changed.map((key) => [key, settings[key]])));
 }
 
+/** How many of the items' triangles print in each filament, every instance's counted. */
+export function plateTriangles(items: LayoutItem[]): Map<number, number> {
+  const totals = new Map<number, number>();
+  for (const item of items)
+    for (const [filament, count] of item.filamentTriangles) totals.set(filament, (totals.get(filament) ?? 0) + count);
+  return totals;
+}
+
+/** The filament most of the items' triangles print in, painted ones in the filament they're painted: the one a copy
+ *  for a printer of one filament prints everything in. The lowest of those as many; the first for none. */
+export function mainFilament(items: LayoutItem[]): number {
+  return [...plateTriangles(items)].toSorted((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 1;
+}
+
 export type PrusaCopy = { zip: JSZip; presets: EufyChoice };
 
 export type PrusaCopyPlate = {
@@ -77,6 +91,8 @@ export type PrusaCopyPlate = {
   origin: [number, number];
   /** What's on it, by each item's place in the build. */
   items: number[];
+  /** The filament it prints in (mainFilament), from 1. */
+  filament: number;
 };
 
 /**
@@ -89,7 +105,14 @@ export async function writePrusaCopy(
 ): Promise<PrusaCopy> {
   const target = eufyPrinter(printer.id, printer.nozzle);
   if (!target) throw new Error(`eufyMake Studio has no preset for ${printer.id} with a ${printer.nozzle} mm nozzle`);
-  const before = await readBambuPackage(zip);
+  // Its model settings as the check read them, comments left out as the slicer's XML reader leaves them: a
+  // commented-out plate or object isn't counted, nor read over the one it repeats.
+  let before = await readBambuPackage(zip);
+  if (before.modelSettingsXml?.includes("<!--")) {
+    const entry = before.filesByKey["metadata/model_settings.config"];
+    zip.file(entry.relativePath, withoutComments(before.modelSettingsXml));
+    before = await readBambuPackage(zip);
+  }
   const chosen = before.plates[plate.index] ?? null;
   zip.file(
     before.root.relativePath,
@@ -109,14 +132,7 @@ export async function writePrusaCopy(
     modelMetadata: PRUSA_3MF_VERSION,
   });
 
-  // The filament most of the plate is in, by its parts' triangles: the one the copy prints everything in.
-  const triangles = new Map<number, number>();
-  for (const obj of flat.objectMeta)
-    for (const vol of obj.volumes)
-      if (vol.role === "normal_part")
-        triangles.set(vol.extruder, (triangles.get(vol.extruder) ?? 0) + vol.lastid - vol.firstid + 1);
-  const main = [...triangles].toSorted((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 1;
-  const slot = Math.max(main - 1, 0);
+  const slot = Math.max(plate.filament - 1, 0);
   const designerHeight = Number(firstValue(settings.layer_height));
   const presets = chooseEufyPresets(target, {
     type: textAt(settings.filament_type, slot),

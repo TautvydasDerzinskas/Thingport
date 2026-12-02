@@ -141,11 +141,13 @@ export function chooseEufyPresets(printer: EufyPrinter, wanted: EufyFilamentWant
   }
   if (!candidates.length) candidates = printer.prints;
   const height = wanted.layerHeight;
+  // As near within a rounding error: 0.2 and 0.16 are both 0.02 from 0.18, which floating point puts apart.
+  const nearer = (a: PrintEntry, b: PrintEntry) => {
+    const by = height === null ? 0 : Math.abs(a.layerHeight - height) - Math.abs(b.layerHeight - height);
+    return Math.abs(by) < 1e-6 ? 0 : by;
+  };
   const print = candidates.toSorted(
-    (a, b) =>
-      (height === null ? 0 : Math.abs(a.layerHeight - height) - Math.abs(b.layerHeight - height)) ||
-      quality(a) - quality(b) ||
-      a.name.localeCompare(b.name),
+    (a, b) => nearer(a, b) || quality(a) - quality(b) || a.name.localeCompare(b.name),
   )[0];
 
   const target = rgba(wanted.colour);
