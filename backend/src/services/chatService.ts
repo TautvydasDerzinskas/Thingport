@@ -794,16 +794,22 @@ export async function updateMembership(
 }
 
 export async function joinRoom(viewer: Viewer, chatId: string): Promise<ChatOut> {
-  const chat = await visibleChat(viewer, chatId);
-  if (chat.hostPeerId) {
+  // A copy of a partner's room shows only to its members, but anyone joins it through its host while it's listed.
+  const copy = await prisma.chat.findFirst({
+    where: { id: chatId, hostPeerId: { not: null } },
+    select: { remoteApId: true },
+  });
+  if (copy) {
     const listing = await prisma.remoteRoom.findFirst({
-      where: { apId: chat.remoteApId ?? "", listed: true },
+      where: { apId: copy.remoteApId ?? "", listed: true },
       include: { peer: true },
     });
-    if (!listing) throw new HttpError(403, "Only a public room can be joined");
-    return joinHosted(viewer, listing);
+    if (listing) return joinHosted(viewer, listing);
   }
-  if (chat.kind !== "ROOM" || !chat.isPublic) throw new HttpError(403, "Only a public room can be joined");
+  const chat = await visibleChat(viewer, chatId);
+  if (chat.kind !== "ROOM" || chat.hostPeerId || !chat.isPublic) {
+    throw new HttpError(403, "Only a public room can be joined");
+  }
   // What was said before they came isn't news to them. Partners listing it hear its member count.
   await withPartners(
     chat._count.remoteMembers > 0 || (await listedTo()).length > 0,
@@ -889,6 +895,12 @@ async function joinHosted(viewer: Viewer, listing: Prisma.RemoteRoomGetPayload<{
         throw new HttpError(409, "Their instance isn't connected right now", "partner_unavailable");
       }
       if (host?.status !== "ACTIVE") throw new HttpError(404, "Room not found");
+      // Still listed by that host, and kept so until this is saved: an update unlisting it waits for it.
+      const [listed] = await tx.$queryRaw<{ peerId: string }[]>`
+        SELECT "peerId" FROM "RemoteRoom" WHERE id = ${listing.id} AND listed = true FOR SHARE`;
+      if (listed?.peerId !== listing.peerId) throw new HttpError(404, "Room not found");
+      // Its copy held while they're put in it: an update taking it away waits, then finds them (roomFrom).
+      await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE "remoteApId" = ${listing.apId} FOR SHARE`;
       const found = await tx.chat.findUnique({ where: { remoteApId: listing.apId } });
       if (found && found.hostPeerId !== listing.peerId) throw new HttpError(404, "Room not found");
       const copy =
@@ -1170,19 +1182,24 @@ export async function updateRoom(admin: Viewer, chatId: string, patch: RoomPatch
   const formerPartners = await partnerIdsOf(chatId);
   const addedRemote = isPublic ? [] : await existingRemoteIds(patch.add_remote_member_ids ?? []);
   const removedRemote = (patch.remove_remote_member_ids ?? []).filter((id) => !addedRemote.includes(id));
-  // Listed to every partner while public, and when it stops being.
-  const listed = (chat.isPublic || isPublic) && (await listedTo()).length > 0;
+  // Listed to every partner while public, and when it stops being: whether it was is read under its lock, below.
+  const listed = (await listedTo()).length > 0;
   // Its partners told what it is now, those whose people are gone from it too. Partners' people are only added while
   // connected instances are on.
   const removed = await withPartners(
     formerPartners.length > 0 || addedRemote.length > 0 || listed,
     async (tx, wire) => {
+      // Whether it was public, under its row's lock: another edit making it so just before is seen, and partners hear.
+      const [locked] = await tx.$queryRaw<{ isPublic: boolean }[]>`
+        SELECT "isPublic" FROM "Chat" WHERE id = ${chatId} FOR UPDATE`;
+      if (!locked) throw new HttpError(404, "Room not found");
+      const wasPublic = locked.isPublic;
       await tx.chat.update({
         where: { id: chatId },
         data: { ...roomText(patch), ...(patch.is_public !== undefined ? { isPublic: patch.is_public } : {}) },
       });
-      if (isPublic) {
-        if (wire) await wire.roomChanged(chatId, formerPartners, tx, chat.isPublic);
+      if (patch.is_public ?? wasPublic) {
+        if (wire) await wire.roomChanged(chatId, formerPartners, tx, wasPublic);
         return [];
       }
       const leaving = (
@@ -1210,7 +1227,7 @@ export async function updateRoom(admin: Viewer, chatId: string, patch: RoomPatch
       });
       if (wire) {
         await assertRoomSize(tx, chatId);
-        await wire.roomChanged(chatId, formerPartners, tx, chat.isPublic);
+        await wire.roomChanged(chatId, formerPartners, tx, wasPublic);
         for (const peer of arriving) await wire.historyTo(chatId, peer, tx);
       }
       return leaving;

@@ -199,21 +199,26 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   partner with nobody in it keeps it as a `RemoteRoom` (name, description, member count), not as a copy; who's in a
   private room only reaches partners with people in it. Made private or deleted, every partner is told (queued while
   connected instances are off) and stops listing it. A partner connected later, or one that missed an update, reads
-  `/rooms` with the directory (even when the directory can't be read), dated before it's read, and the newer of the two
-  wins: a room it stops listing stays as an unlisted row for a day, so a `/rooms` read from before can't list it again;
-  one it deletes is marked gone (`goneAt`, this instance's clock), which no listing overrides, and forgotten a day
-  later. `/rooms` lists at most 200, with `totalItems` counting them all, both read in one snapshot; one cut short
-  unlists nothing. Someone here joining or leaving tells every partner, for its member count. Listings are written only
-  while the partner is ACTIVE, under a share lock on its row, so a block waits for them and then forgets them. Its
-  people join from **Rooms on partners**: they're in the copy at once (made then if nobody there is in it) with
-  `ChatMember.joinAskedAt` set, and the host is sent `Add` of the person to the Group. The host checks the room is
-  public under its row lock, and the partner still ACTIVE under a share lock on its row, so an admin making the room
-  private or blocking the partner at the same moment comes first or after, adds them and answers with the room's update
-  and its history, or refuses with `Reject` of that `Add` (no longer public, or full), or `Delete` of a room that's
-  gone. Until the host's answer names them, an update that doesn't name them leaves them in while the room is public;
-  one making it private, or a `Reject`, takes them out, so nobody waiting reads what's said in a room no longer public.
-  A copy of a public room shows as public while its host lists it, but its readers are only its members: nobody here
-  reads it without joining, as its messages come only once someone here is in it.
+  `/rooms` with the directory (even when the directory can't be read), dated a minute before it's read (a room's update
+  is dated inside its change's transaction, which takes at most 30 s, so one the read can't see yet is still the newer),
+  and the newer of the two wins: a room it stops listing stays as an unlisted row for a day, also one not listed there
+  yet, so a `/rooms` read from before can't list it again; one it deletes is marked gone (`goneAt`, this instance's
+  clock), which no listing overrides, and forgotten a day later. An admin's edit reads whether the room was public under
+  its row lock, so two edits at once still tell partners when it stops being. `/rooms` lists at most 200, with
+  `totalItems` counting them all, both read in one snapshot; one cut short unlists nothing. Someone here joining or
+  leaving tells every partner, for its member count. Listings are written only while the partner is ACTIVE, under a
+  share lock on its row, so a block waits for them and then forgets them. Its people join from **Rooms on partners**:
+  they're in the copy at once (made then if nobody there is in it) with `ChatMember.joinAskedAt` set, and the host is
+  sent `Add` of the person to the Group (also through `/chats/:id/join` on the copy, by anyone while it's listed).
+  That's done under share locks on the listing, which must still be there, and on the copy, so an update taking the copy
+  away waits, then goes again (`RetryLater`) if someone asked meanwhile. The host checks the room is public under its
+  row lock, and the partner still ACTIVE under a share lock on its row, so an admin making the room private or blocking
+  the partner at the same moment comes first or after, adds them and answers with the room's update and its history, or
+  refuses with `Reject` of that `Add` (no longer public, or full), or `Delete` of a room that's gone. Until the host's
+  answer names them, an update that doesn't name them leaves them in while the room is public; one making it private, or
+  a `Reject`, takes them out, so nobody waiting reads what's said in a room no longer public. A copy of a public room
+  shows as public while its host lists it, but its readers are only its members: nobody here reads it without joining,
+  as its messages come only once someone here is in it.
 - **Deleting** sends `Delete` of the Note to wherever it's kept; a partner may delete its own people's messages, and a
   room's host any in that room, which it passes on.
 - **Models** in a message go as `Link`s to their ids; only ones the sender shares on Explore may be sent, so the other
@@ -224,14 +229,14 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   waiting for any before it still to be tried again, so a message never overtakes the update that took someone out of
   the room. While connected instances are off, a change partners can hear about later (a message deleted, someone
   joining or leaving, a room changed or deleted) is made and queued all the same, addressed without loading Fedify
-  (`here()` in `federation/chats.ts`), and sent once they're on again; a message, or a partner's person added to a
-  room, is refused (`federation_off`). A message to the other instance's person, or in a room it hosts, is refused
-  while it's paused (`partner_unavailable`). A room's update carries the host's `updated`
-  time, and a copy applies only a newer one, so a late retry can't put back someone taken out. What can't be handled yet
-  is answered with an error (`RetryLater`), which Fedify turns into a 500 and the sender retries: anything while chats
-  are off here, a room's message before the room. A `Delete` for a message not here yet leaves a tombstone (in
-  `FederationKv`, a week), and the message is dropped when it comes. A room's update fits a partner's inbox: no
-  pictures, names cut as far as needed, at most 500 members.
+  (`here()` in `federation/chats.ts`), and sent once they're on again; a message, or a partner's person added to a room,
+  is refused (`federation_off`). A message to the other instance's person, or in a room it hosts, is refused while it's
+  paused (`partner_unavailable`). A room's update carries the host's `updated` time, and a copy applies only a newer
+  one, so a late retry can't put back someone taken out. What can't be handled yet is answered with an error
+  (`RetryLater`), which Fedify turns into a 500 and the sender retries: anything while chats are off here, a room's
+  message before the room. A `Delete` for a message not here yet leaves a tombstone (in `FederationKv`, a week), and the
+  message is dropped when it comes. A room's update fits a partner's inbox: no pictures, names cut as far as needed, at
+  most 1000 members (500 in a room with partners' people in it).
 - Disconnecting or blocking a partner keeps chats with its people (each message keeps the sender as it came,
   `remoteSenderCard`) and drops the copies of its rooms; once it's connected again and its people are read, they're
   back in those direct chats.

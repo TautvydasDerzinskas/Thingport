@@ -145,11 +145,14 @@ export async function directory(page = 0): Promise<unknown> {
   };
 }
 
+const SNAPSHOT_LAG_MS = 60_000;
+
 /** The public rooms hosted here, for partners' people to join (federation/chats.ts): none while chats are off. */
 export async function publicRooms(): Promise<unknown> {
-  // As of before it's read, in the host's time as its rooms' updates are: a partner keeps whichever is newer, so a room
-  // made private while this is read isn't brought back by it.
-  const asOf = new Date();
+  // As of a minute before it's read, in the host's time as its rooms' updates are, and a partner keeps whichever is
+  // newer. A room's update is dated inside its change's transaction (at most 30 s, withPartners in chatService), so one
+  // this read can't see yet is still the newer: a room made public or private meanwhile isn't undone by it.
+  const asOf = new Date(Date.now() - SNAPSHOT_LAG_MS);
   const runtime = await getRuntime();
   const { enabled, chats } = await getSocialSettings();
   const { MAX_LISTED_ROOMS, roomUrl } = await import("./chats");

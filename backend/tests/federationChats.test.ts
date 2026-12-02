@@ -789,6 +789,8 @@ describe("public rooms on partners", () => {
       },
       { timeout: 20_000 },
     );
+    // What the save came to, taken from the start: waited for before the room goes, whatever fails first.
+    let saving: Promise<unknown> = Promise.resolve(null);
     try {
       await holding;
       const earlier = note({
@@ -798,7 +800,10 @@ describe("public rooms on partners", () => {
         published: new Date(Date.now() - 3_600_000),
       });
       const placed = await placeNote(actorOf(PARTNER), earlier, true, true);
-      const arriving = messageArrived({ ...placed!, peerId: placed!.peer.id, hostedHere: false, earlier: true });
+      saving = messageArrived({ ...placed!, peerId: placed!.peer.id, hostedHere: false, earlier: true }).then(
+        () => null,
+        (err: unknown) => err,
+      );
       await new Promise((resolve) => setTimeout(resolve, 1_000));
       // A poll while it's being saved: not there yet.
       const during = await request(app)
@@ -809,7 +814,7 @@ describe("public rooms on partners", () => {
       const releasedAt = Date.now();
       release();
       await lock;
-      await arriving;
+      expect(await saving).toBeNull();
       // Stamped once saved, not when it came: the poll after any that ran meanwhile has it.
       const kept = await prisma.chatMessage.findUniqueOrThrow({ where: { apId: earlier.id } });
       expect(kept.receivedAt!.getTime()).toBeGreaterThanOrEqual(releasedAt);
@@ -826,7 +831,206 @@ describe("public rooms on partners", () => {
     } finally {
       release();
       await lock.catch(() => {});
+      await saving;
       await prisma.chat.delete({ where: { id: chatId } });
+    }
+  });
+
+  /** Holds `change` uncommitted until the returned `release` is called; resolves `held` once it's made. */
+  const holdOpen = (change: (tx: Prisma.TransactionClient) => Promise<unknown>) => {
+    let made!: () => void;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (made = resolve));
+    const open = new Promise<void>((resolve) => (release = resolve));
+    const done = prisma.$transaction(
+      async (tx) => {
+        await change(tx);
+        made();
+        await open;
+      },
+      { timeout: 20_000 },
+    );
+    return { held, release, done };
+  };
+
+  it("keeps a partner's room someone here is asking to join while an update would take it away", async () => {
+    const linas = { id: localActor(), name: "Linas", preferredUsername: null, icon: null };
+    const group = {
+      id: `${PARTNER}/api/ap/rooms/k${Date.now()}`,
+      name: "Last one out",
+      summary: null,
+      updated: new Date(Date.now() - 60_000),
+      members: [person(PARTNER, "Ruta"), linas],
+      public: true,
+    };
+    const chatId = (await roomFrom(actorOf(PARTNER), group))!.chatId;
+    // Someone here asking, as a join here holds the copy, not saved yet when the update naming nobody here comes.
+    const joining = holdOpen(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR SHARE`;
+      await tx.chatMember.create({ data: { chatId, userId: admin.id, joinAskedAt: new Date() } });
+    });
+    await joining.held;
+    const leaving = roomFrom(actorOf(PARTNER), {
+      ...group,
+      members: [person(PARTNER, "Ruta")],
+      updated: new Date(),
+    }).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    joining.release();
+    await joining.done;
+    // It goes again, and finds them asking: Linas out, the copy kept for them.
+    expect(await leaving).toBeInstanceOf(RetryLater);
+    await roomFrom(actorOf(PARTNER), { ...group, members: [person(PARTNER, "Ruta")], updated: new Date() });
+    expect((await prisma.chatMember.findMany({ where: { chatId } })).map((member) => member.userId)).toEqual([
+      admin.id,
+    ]);
+    await prisma.chat.delete({ where: { id: chatId } });
+  });
+
+  it("joins a partner's room by its copy here, for someone not in it, while it's listed", async () => {
+    const adminActor = {
+      id: `${ORIGIN}/api/ap/actors/${admin.id}`,
+      name: "ChatAdmin",
+      preferredUsername: null,
+      icon: null,
+    };
+    const group = {
+      id: `${PARTNER}/api/ap/rooms/c${Date.now()}`,
+      name: "By its copy",
+      summary: null,
+      updated: new Date(),
+      members: [person(PARTNER, "Ruta"), adminActor],
+      public: true,
+    };
+    const chatId = (await roomFrom(actorOf(PARTNER), group))!.chatId;
+    const joined = await request(app).post(`/api/chats/${chatId}/join`).set(auth(local));
+    expect(joined.status).toBe(200);
+    expect(joined.body).toMatchObject({ id: chatId, joined: true });
+    expect(
+      (await deliveries(PARTNER)).some(
+        (item) => item.type === "Add" && item.target === group.id && item.object.id === localActor(),
+      ),
+    ).toBe(true);
+    await prisma.chat.delete({ where: { id: chatId } });
+  });
+
+  it("doesn't join a partner's room unlisted while the join is under way", async () => {
+    const group = {
+      id: `${PARTNER}/api/ap/rooms/u${Date.now()}`,
+      name: "Unlisted soon",
+      summary: null,
+      updated: new Date(Date.now() - 60_000),
+      members: [person(PARTNER, "Ruta")],
+      public: true,
+    };
+    await roomFrom(actorOf(PARTNER), group);
+    const listing = await prisma.remoteRoom.findUniqueOrThrow({ where: { apId: group.id } });
+    const unlisting = holdOpen((tx) =>
+      tx.remoteRoom.update({ where: { id: listing.id }, data: { listed: false, hostUpdatedAt: new Date() } }),
+    );
+    await unlisting.held;
+    const joining = request(app)
+      .post(`/api/chats/partner-rooms/${listing.id}/join`)
+      .set(auth(local))
+      .then((res) => res);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    unlisting.release();
+    await unlisting.done;
+    expect((await joining).status).toBe(404);
+    expect(await prisma.chat.count({ where: { remoteApId: group.id } })).toBe(0);
+  });
+
+  it("keeps a room a partner withdrew before it was listed here out of a listing read before", async () => {
+    const peer = await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } });
+    const closed = `${PARTNER}/api/ap/rooms/pc${Date.now()}`;
+    const gone = `${PARTNER}/api/ap/rooms/pg${Date.now()}`;
+    await roomFrom(actorOf(PARTNER), {
+      id: closed,
+      name: "Closed",
+      summary: null,
+      members: [],
+      public: false,
+      updated: new Date(),
+    });
+    await deletionFrom(actorOf(PARTNER), gone);
+    await readListedRooms(peer, async () => ({
+      updated: new Date(Date.now() - 30_000).toISOString(),
+      orderedItems: [
+        { id: closed, type: "Group", name: "Closed" },
+        { id: gone, type: "Group", name: "Gone" },
+      ],
+    }));
+    expect(await prisma.remoteRoom.findUnique({ where: { apId: closed } })).toMatchObject({ listed: false });
+    expect(await prisma.remoteRoom.findUnique({ where: { apId: gone } })).toMatchObject({ listed: false });
+    // Made public again later: listed.
+    await roomFrom(actorOf(PARTNER), {
+      id: closed,
+      name: "Closed",
+      summary: null,
+      members: [],
+      public: true,
+      updated: new Date(),
+    });
+    expect(await prisma.remoteRoom.findUnique({ where: { apId: closed } })).toMatchObject({ listed: true });
+  });
+
+  it("tells partners a room stopped being public when another edit made it so just before", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Flip flop", is_public: false });
+    const roomId = created.body.id;
+    const room = `${ORIGIN}/api/ap/rooms/${roomId}`;
+    // Another admin's edit making it public, saved after this one read it.
+    const publishing = holdOpen((tx) => tx.chat.update({ where: { id: roomId }, data: { isPublic: true } }));
+    await publishing.held;
+    const closing = request(app)
+      .patch(`/api/chats/rooms/${roomId}`)
+      .set(auth(admin))
+      .send({ is_public: false })
+      .then((res) => res);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    publishing.release();
+    await publishing.done;
+    expect((await closing).status).toBe(200);
+    // Told, as one no longer public.
+    const last = (await updatesOf(OTHER, room)).at(-1);
+    expect(last).toBeDefined();
+    expect(last!.object.to).toBeUndefined();
+    await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
+  });
+
+  it("dates its rooms before a change it can't see yet, so a room made public meanwhile stays listed", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Opening soon", is_public: false });
+    const roomId = created.body.id;
+    let updated!: Date;
+    // Made public, its update dated, not saved yet.
+    const publishing = holdOpen(async (tx) => {
+      await tx.chat.update({ where: { id: roomId }, data: { isPublic: true } });
+      updated = new Date();
+    });
+    try {
+      await publishing.held;
+      // Read a moment after.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const listing = (await publicRooms()) as { updated: string; orderedItems: { id: string }[] };
+      expect(listing.orderedItems.map((item) => item.id)).not.toContain(`${ORIGIN}/api/ap/rooms/${roomId}`);
+      // On a partner: the update first, then this read, which doesn't take the room away.
+      const peer = await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } });
+      const id = `${PARTNER}/api/ap/rooms/o${Date.now()}`;
+      await roomFrom(actorOf(PARTNER), { id, name: "Opening soon", summary: null, members: [], public: true, updated });
+      await readListedRooms(peer, async () => ({ updated: listing.updated, totalItems: 0, orderedItems: [] }));
+      expect(await prisma.remoteRoom.findUnique({ where: { apId: id } })).toMatchObject({ listed: true });
+    } finally {
+      publishing.release();
+      await publishing.done;
+      await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
     }
   });
 

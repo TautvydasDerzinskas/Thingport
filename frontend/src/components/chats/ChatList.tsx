@@ -195,13 +195,18 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
   // shows the way, to the dialog's Retry.
   const [partnerRooms, setPartnerRooms] = React.useState<PartnerRoom[]>([]);
   const [partnerRoomsFailed, setPartnerRoomsFailed] = React.useState(false);
+  // Only the latest read counts: one started before it and answered after can't put back an older list.
+  const partnerRoomsRead = React.useRef(0);
   const loadPartnerRooms = React.useCallback(() => {
+    const read = ++partnerRoomsRead.current;
     chatsApi.partnerRooms().then(
       (found) => {
+        if (read !== partnerRoomsRead.current) return;
         setPartnerRooms(found);
         setPartnerRoomsFailed(false);
       },
       (err) => {
+        if (read !== partnerRoomsRead.current) return;
         if (err instanceof UnauthorizedError) onUnauthorized?.();
         else setPartnerRoomsFailed(true);
       },

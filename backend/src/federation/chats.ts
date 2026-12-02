@@ -75,6 +75,11 @@ export type Here = Pick<Runtime, "origin" | "actorUrl">;
 export const personUrl = (at: Here, userId: string) => `${at.origin}${AP_PREFIX}/actors/${userId}`;
 const messageUrl = (at: Here, id: string) => `${at.origin}${AP_PREFIX}/messages/${id}`;
 export const roomUrl = (at: Here, chatId: string) => `${at.origin}${AP_PREFIX}/rooms/${chatId}`;
+/** A room's address at `peer`, as its rooms are addressed. */
+function isRoomOf(peer: Peer, url: string): boolean {
+  const prefix = `${peer.origin}${AP_PREFIX}/rooms/`;
+  return url.length <= 500 && url.startsWith(prefix) && /^[^/?#]+$/.test(url.slice(prefix.length));
+}
 const modelUrl = (at: Here, printId: string) => `${at.origin}${AP_PREFIX}/models/${printId}`;
 
 /** The id of one of this instance's people, from their actor's address here; null for anything else. */
@@ -616,8 +621,20 @@ export async function roomFrom(
     : [];
   if (!memberIds.length && !asking.length) {
     if (!existing || !newer) return null;
-    const { count } = await prisma.chat.deleteMany({ where: newer });
-    return count ? { chatId: existing.id, removed: existing.members.map((member) => member.userId), peer } : null;
+    // Under its row's lock, as joining it here takes it: someone who asked meanwhile keeps it, and this goes again.
+    return prisma.$transaction(async (tx) => {
+      const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${existing.id} FOR UPDATE`;
+      if (!held.length) return null;
+      const members = await tx.chatMember.findMany({
+        where: { chatId: existing.id },
+        select: { userId: true, joinAskedAt: true },
+      });
+      if (group.public && members.some((member) => member.joinAskedAt)) {
+        throw new RetryLater("Someone here asked to join it meanwhile");
+      }
+      const { count } = await tx.chat.deleteMany({ where: newer });
+      return count ? { chatId: existing.id, removed: members.map((member) => member.userId), peer } : null;
+    });
   }
   const data = {
     name: (group.name ?? "Room").slice(0, 80),
@@ -682,7 +699,21 @@ async function listingFrom(
   const updated = group.updated ?? new Date();
   const older = { apId: group.id, peerId: peer.id, goneAt: null, hostUpdatedAt: { lt: updated } };
   if (!group.public) {
-    await tx.remoteRoom.updateMany({ where: older, data: { listed: false, hostUpdatedAt: updated } });
+    // Unlisted with when, also one not listed here yet: a listing read before, come later, can't list it.
+    const unlisted = await tx.remoteRoom.updateMany({ where: older, data: { listed: false, hostUpdatedAt: updated } });
+    if (unlisted.count) return;
+    await tx.remoteRoom.createMany({
+      data: [
+        {
+          peerId: peer.id,
+          apId: group.id,
+          name: (group.name ?? "Room").slice(0, 80),
+          listed: false,
+          hostUpdatedAt: updated,
+        },
+      ],
+      skipDuplicates: true,
+    });
     return;
   }
   const data = {
@@ -769,10 +800,16 @@ export async function deletionFrom(
 > {
   const peer = await senderPeer(actorId);
   if (!peer) return null;
-  // Kept a day, marked gone: no listing brings it back, whatever its host's clock said when it was read.
-  await prisma.remoteRoom.updateMany({
-    where: { apId: objectId, peerId: peer.id },
-    data: { listed: false, goneAt: new Date() },
+  // Kept a day, marked gone, also one not listed here yet: no listing brings it back, whatever its host's clock said.
+  await keepListings(peer, async (tx) => {
+    const where = { apId: objectId, peerId: peer.id };
+    const gone = { listed: false, goneAt: new Date() };
+    if ((await tx.remoteRoom.updateMany({ where, data: gone })).count || !isRoomOf(peer, objectId)) return;
+    const { count } = await tx.remoteRoom.createMany({
+      data: [{ ...where, name: "", hostUpdatedAt: gone.goneAt, ...gone }],
+      skipDuplicates: true,
+    });
+    if (!count) await tx.remoteRoom.updateMany({ where, data: gone });
   });
   const room = await prisma.chat.findUnique({ where: { remoteApId: objectId }, include: { members: true } });
   if (room) {
