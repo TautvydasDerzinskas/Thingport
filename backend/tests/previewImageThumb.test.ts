@@ -36,7 +36,8 @@ import {
 import { MODEL_SUMMARY_SELECT, toModelSummary } from "../src/services/dashboardService";
 import { MOSAICS, renderTagMosaic } from "../src/services/tagMosaicService";
 import { STORAGE, TAG_MOSAICS } from "../src/config";
-import { pauseAt, track, type Gate } from "./harness/lifecycle";
+import { faults, pauseAt, track, type Gate } from "./harness/lifecycle";
+import { reconcileAtBoot } from "../src/modelFiles/journal";
 import { blockedBy, sessionOf } from "./helpers/locks";
 import { disputeTransactions } from "./helpers/transactions";
 
@@ -197,7 +198,7 @@ describe("recoverable preview uploads", () => {
     const thumb = assetTarget(home, plateThumbFile(plate.id));
     await fs.rm(thumb, { force: true });
     await prisma.plate.update({ where: { id: plate.id }, data: { thumbGenerated: false } });
-    const rolledBack = disputeTransactions({ caller: "saveGeneratedPlateThumbnail", outcome: "rolled back" });
+    const rolledBack = disputeTransactions({ caller: "commit", outcome: "rolled back" });
     try {
       await expect(saveGeneratedPlateThumbnail(print.id, plate.id, await png(60))).rejects.toThrow("rolled back");
       expect(rolledBack.unconsumed()).toEqual([]);
@@ -210,123 +211,74 @@ describe("recoverable preview uploads", () => {
     expect(await saveGeneratedPlateThumbnail(print.id, plate.id, await png(60))).toBe("saved");
   });
 
-  it("takes back a rolled-back first thumbnail before the next render when its own clean-up couldn't", async () => {
+  /** A plate with no thumbnail, whose first generated one's save rolls back and leaves its file: its undo fails once. */
+  async function leftoverThumb() {
     const print = await uploadStl();
     const plate = await prisma.plate.findFirstOrThrow({ where: { printId: print.id } });
     const thumb = assetTarget(await ensureAssetHome(print.id), plateThumbFile(plate.id));
     await fs.rm(thumb, { force: true });
     await prisma.plate.update({ where: { id: plate.id }, data: { thumbGenerated: false } });
-    const disputed = disputeTransactions(
-      { caller: "saveGeneratedPlateThumbnail", outcome: "rolled back" },
-      { caller: "takeBackRolledBackThumb", outcome: "fails" },
-    );
+    const rolledBack = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    faults.at("remove:journal.undo", 1, "EIO", { path: thumb });
     try {
-      await expect(saveGeneratedPlateThumbnail(print.id, plate.id, await png(60))).rejects.toThrow("rolled back");
-      expect(disputed.unconsumed()).toEqual([]);
+      await expect(saveGeneratedPlateThumbnail(print.id, plate.id, await png(60))).rejects.toThrow("still settling");
+      expect(rolledBack.unconsumed()).toEqual([]);
     } finally {
-      disputed.mockRestore();
+      rolledBack.mockRestore();
     }
-    // Its clean-up failed too: the file is still there, with no flag to say it's our render.
+    // Its undo failed too, so it answers that the change is still settling: the file is there, with no flag to say it's
+    // our render.
     expect(fsSync.existsSync(thumb)).toBe(true);
+    return { print, plate, thumb };
+  }
 
-    expect(await saveGeneratedPlateThumbnail(print.id, plate.id, await png(60))).toBe("saved");
+  it("takes back a rolled-back first thumbnail at the model's next turn when its own undo couldn't", async () => {
+    const { print, plate, thumb } = await leftoverThumb();
+
+    expect(await saveGeneratedPlateThumbnail(print.id, plate.id, await png(200))).toBe("saved");
+    expect(await redOf(thumb)).toBeGreaterThan(180);
     expect(await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } })).toMatchObject({ thumbGenerated: true });
+    expect(await prisma.modelOperation.count({ where: { printId: print.id, settledAt: null } })).toBe(0);
   });
 
-  it("takes back a rolled-back first thumbnail that a move of the model's pictures took elsewhere", async () => {
-    const print = await uploadStl();
-    const plate = await prisma.plate.findFirstOrThrow({ where: { printId: print.id } });
-    const home = await ensureAssetHome(print.id);
-    const thumb = assetTarget(home, plateThumbFile(plate.id));
-    await fs.rm(thumb, { force: true });
-    await prisma.plate.update({ where: { id: plate.id }, data: { thumbGenerated: false } });
-    const disputed = disputeTransactions(
-      { caller: "saveGeneratedPlateThumbnail", outcome: "rolled back" },
-      { caller: "takeBackRolledBackThumb", outcome: "fails" },
-    );
-    try {
-      await expect(saveGeneratedPlateThumbnail(print.id, plate.id, await png(60))).rejects.toThrow("rolled back");
-      expect(disputed.unconsumed()).toEqual([]);
-    } finally {
-      disputed.mockRestore();
-    }
-    const moved = `${home} moved`;
-    try {
-      // The model's pictures go to another folder, the leftover with them: a move keeps its modified time.
-      const movedThumb = assetTarget(moved, plateThumbFile(plate.id));
-      await fs.mkdir(path.dirname(movedThumb), { recursive: true });
-      await fs.rename(thumb, movedThumb);
-      await prisma.print.update({ where: { id: print.id }, data: { assetsPath: moved } });
-
-      // Not taken for the owner's: the next render's save takes it back and puts its own in.
-      expect(await saveGeneratedPlateThumbnail(print.id, plate.id, await png(200))).toBe("saved");
-      expect(await redOf(movedThumb)).toBeGreaterThan(180);
-      expect(await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } })).toMatchObject({ thumbGenerated: true });
-    } finally {
-      await prisma.print.update({ where: { id: print.id }, data: { assetsPath: home } });
-      await fs.rm(path.join(STORAGE, moved), { recursive: true, force: true });
-    }
-  });
-
-  it("takes back a rolled-back first thumbnail from where a move of the model's pictures under way leaves it", async () => {
-    const print = await uploadStl();
-    const plate = await prisma.plate.findFirstOrThrow({ where: { printId: print.id } });
-    const thumb = assetTarget(await ensureAssetHome(print.id), plateThumbFile(plate.id));
-    await fs.rm(thumb, { force: true });
-    await prisma.plate.update({ where: { id: plate.id }, data: { thumbGenerated: false } });
-    const disputed = disputeTransactions(
-      { caller: "saveGeneratedPlateThumbnail", outcome: "rolled back" },
-      { caller: "takeBackRolledBackThumb", outcome: "fails" },
-    );
-    try {
-      await expect(saveGeneratedPlateThumbnail(print.id, plate.id, await png(60))).rejects.toThrow("rolled back");
-      expect(disputed.unconsumed()).toEqual([]);
-    } finally {
-      disputed.mockRestore();
-    }
-    // A move of the model's pictures has taken the leftover to its new folder, and is held before its commit, which
-    // saves that folder. The next render's save queues for the model's turn, which the move holds.
+  it("takes back a rolled-back first thumbnail before a move of the model's pictures can take it along", async () => {
+    const { print, plate, thumb } = await leftoverThumb();
     const model = await prisma.print.findUniqueOrThrow({ where: { id: print.id } });
-    const committing = pauseAt("commit:journal", 1, { path: print.id });
-    const queued = pauseAt("lock:lane", 1, { path: print.id });
-    const moving = track(relocatePrint(model, "{creator}/{model}/{filename}"));
-    let saved: Promise<string> | undefined;
-    try {
-      await committing.reachedBy(moving);
-      expect(fsSync.existsSync(thumb)).toBe(false);
-      // The next render's save waits for the move before it looks where the leftover is.
-      saved = track(saveGeneratedPlateThumbnail(print.id, plate.id, await png(200)));
-      await queued.reachedBy(saved);
-    } finally {
-      queued.release();
-      committing.release();
-    }
 
-    await moving;
-    expect(await saved).toBe("saved");
+    await relocatePrint(model, "{creator}/{model}/{filename}");
     const now = plateThumbPath(plate.id, await plateAssetHome(plate.id));
     expect(now).not.toBe(thumb);
+    expect([fsSync.existsSync(thumb), fsSync.existsSync(now)]).toEqual([false, false]);
+
+    expect(await saveGeneratedPlateThumbnail(print.id, plate.id, await png(200))).toBe("saved");
     expect(await redOf(now)).toBeGreaterThan(180);
-    expect(await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } })).toMatchObject({ thumbGenerated: true });
+  });
+
+  it("takes back a first thumbnail cut off before its commit at the next start", async () => {
+    const print = await uploadStl();
+    const plate = await prisma.plate.findFirstOrThrow({ where: { printId: print.id } });
+    const thumb = assetTarget(await ensureAssetHome(print.id), plateThumbFile(plate.id));
+    await fs.rm(thumb, { force: true });
+    await prisma.plate.update({ where: { id: plate.id }, data: { thumbGenerated: false } });
+    const committing = pauseAt("commit:journal", 1, { path: print.id });
+    const saving = track(saveGeneratedPlateThumbnail(print.id, plate.id, await png(60)));
+    await committing.reachedBy(saving);
+    expect(fsSync.existsSync(thumb)).toBe(true);
+    // As the next start finds it: another boot's, still running.
+    const op = await prisma.modelOperation.findFirstOrThrow({
+      where: { printId: print.id, kind: "thumbnail", status: "RUNNING" },
+    });
+    await prisma.modelOperation.update({ where: { id: op.id }, data: { bootId: "crashed" } });
+    expect(await reconcileAtBoot({ bootIds: ["crashed"] })).toMatchObject({ aborted: 1, unknown: 0 });
+    committing.release();
+    await expect(saving).rejects.toThrow("settled before it could commit");
+
+    expect(fsSync.existsSync(thumb)).toBe(false);
+    expect(await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } })).toMatchObject({ thumbGenerated: false });
   });
 
   it("puts an uploaded picture in place of a rolled-back render's leftover thumbnail", async () => {
-    const print = await uploadStl();
-    const plate = await prisma.plate.findFirstOrThrow({ where: { printId: print.id } });
-    const thumb = assetTarget(await ensureAssetHome(print.id), plateThumbFile(plate.id));
-    await fs.rm(thumb, { force: true });
-    await prisma.plate.update({ where: { id: plate.id }, data: { thumbGenerated: false } });
-    const disputed = disputeTransactions(
-      { caller: "saveGeneratedPlateThumbnail", outcome: "rolled back" },
-      { caller: "takeBackRolledBackThumb", outcome: "fails" },
-    );
-    try {
-      await expect(saveGeneratedPlateThumbnail(print.id, plate.id, await png(60))).rejects.toThrow("rolled back");
-      expect(disputed.unconsumed()).toEqual([]);
-    } finally {
-      disputed.mockRestore();
-    }
-    expect(fsSync.existsSync(thumb)).toBe(true);
+    const { print, thumb } = await leftoverThumb();
 
     // An older client's upload, whose first picture takes over from our render.
     await request(app)
@@ -343,7 +295,7 @@ describe("recoverable preview uploads", () => {
     const thumb = assetTarget(await ensureAssetHome(print.id), plateThumbFile(plate.id));
     await fs.rm(thumb, { force: true });
     await prisma.plate.update({ where: { id: plate.id }, data: { thumbGenerated: false } });
-    // The render's save rolls back, and the rejection is held: until it's heard, whose the file is isn't settled.
+    // The render's commit rolls back, and the rejection is held: the model's turn is held with it.
     let open = () => {};
     const gate = new Promise<void>((resolve) => (open = resolve));
     let rolledBack = () => {};
@@ -355,7 +307,7 @@ describe("recoverable preview uploads", () => {
       ...args: unknown[]
     ) {
       const stack = new Error().stack ?? "";
-      if (held || !stack.includes("saveGeneratedPlateThumbnail")) return Reflect.apply(transaction, this, args);
+      if (held || !stack.includes("placeFirstThumb")) return Reflect.apply(transaction, this, args);
       held = true;
       const [callback, options] = args as [(tx: unknown) => Promise<unknown>, unknown];
       const rolling = Reflect.apply(transaction, this, [
@@ -409,7 +361,7 @@ describe("recoverable preview uploads", () => {
     const thumb = assetTarget(await ensureAssetHome(print.id), plateThumbFile(plate.id));
     await fs.rm(thumb, { force: true });
     await prisma.plate.update({ where: { id: plate.id }, data: { thumbGenerated: false } });
-    // The first render's save rolls back, and the rejection is held: until it's heard, its file isn't settled.
+    // The first render's commit rolls back, and the rejection is held: the model's turn is held with it.
     let open = () => {};
     const gate = new Promise<void>((resolve) => (open = resolve));
     let rolledBack = () => {};
@@ -420,8 +372,7 @@ describe("recoverable preview uploads", () => {
       this: PrismaClient,
       ...args: unknown[]
     ) {
-      if (!(new Error().stack ?? "").includes("saveGeneratedPlateThumbnail"))
-        return Reflect.apply(transaction, this, args);
+      if (!(new Error().stack ?? "").includes("placeFirstThumb")) return Reflect.apply(transaction, this, args);
       if (held) return Reflect.apply(transaction, this, args);
       held = true;
       const [callback, options] = args as [(tx: unknown) => Promise<unknown>, unknown];
@@ -850,7 +801,7 @@ describe("recoverable preview uploads", () => {
       ),
     );
     // The render's transaction writes its thumbnail and then rolls back.
-    const rolledBack = disputeTransactions({ caller: "saveGeneratedPlateThumbnail", outcome: "rolled back" });
+    const rolledBack = disputeTransactions({ caller: "commit", outcome: "rolled back" });
     try {
       // A holder that ends before it has the lock fails the test with its own error, instead of leaving it waiting.
       let hasLock = false;
@@ -1354,8 +1305,8 @@ describe("our own thumb and cover", () => {
     const thumb = async () => plateThumbPath(plate.id, await plateAssetHome(plate.id));
     await fs.rm(await thumb(), { force: true });
     await prisma.plate.update({ where: { id: plate.id }, data: { thumbGenerated: false } });
-    // Another save of the plate's first thumbnail, as the thumbnail endpoint's: it writes its file, then is held, then
-    // rolls back.
+    // Another save of the plate's first thumbnail, as the thumbnail endpoint's: it places its file, then its commit is
+    // held, then rolls back.
     let open = () => {};
     const gate = new Promise<void>((resolve) => (open = resolve));
     let wrote = () => {};
@@ -1370,8 +1321,7 @@ describe("our own thumb and cover", () => {
       this: PrismaClient,
       ...args: unknown[]
     ) {
-      if (held || !(new Error().stack ?? "").includes("saveGeneratedPlateThumbnail"))
-        return Reflect.apply(transaction, this, args);
+      if (held || !(new Error().stack ?? "").includes("placeFirstThumb")) return Reflect.apply(transaction, this, args);
       held = true;
       const [callback, options] = args as [(tx: unknown) => Promise<unknown>, unknown];
       return Reflect.apply(transaction, this, [
@@ -1384,14 +1334,16 @@ describe("our own thumb and cover", () => {
         options,
       ]);
     } as never);
-    // Started once the render has read the plate, so its file is there when the render looks for a thumbnail.
+    // Started once the render, about to adopt itself as the thumbnail, has found the plate's model: the other save's file
+    // is in place before the render looks for one.
     let other: Promise<unknown> | undefined;
     const findUnique = prisma.plate.findUnique;
     const reading = vi.spyOn(prisma.plate, "findUnique").mockImplementation((async (args: {
       select?: { thumbGenerated?: boolean; printId?: boolean };
     }) => {
+      const adopting = (new Error().stack ?? "").includes("adoptRenderAsThumb");
       const row = await Reflect.apply(findUnique, prisma.plate, [args]);
-      if (!other && args.select?.thumbGenerated && args.select.printId) {
+      if (!other && adopting && args.select?.printId) {
         other = track(saveGeneratedPlateThumbnail(print.id, plate.id, await png(60)).catch((error: Error) => error));
         await Promise.race([
           written,
