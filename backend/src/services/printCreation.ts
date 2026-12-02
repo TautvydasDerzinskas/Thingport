@@ -49,7 +49,7 @@ import { Prisma } from "@prisma/client";
 import type { CategorySource, Plate, Print } from "@prisma/client";
 import { enqueueAiCategorization } from "./aiCategorizationService";
 import { enqueueAiDescription } from "./aiDescriptionService";
-import { saveFileFromTempIn, stageSupportingFile, type StagedFile } from "./printFileService";
+import { managedPrintFilePath, saveFileFromTempIn, stageSupportingFile, type StagedFile } from "./printFileService";
 import { importingQuietly } from "../utils/quietImport";
 import { authorIdByName } from "./authorService";
 import { afterLicenseChange, scheduleLicenseFill } from "./licenseService";
@@ -570,6 +570,8 @@ type KeptFile = {
   mime: string | null;
   folder: string | null;
   role: "SUPPORTING" | "PREPARED" | undefined;
+  /** Its row's id, given before the commit so the shared-copy check after the turn finds it. */
+  rowId?: string;
 };
 
 type NewModelPlan = {
@@ -639,7 +641,9 @@ async function createModelIn(
       if (role === "PREPARED") prepared = true;
       const storagePath = await renderPrintFileStoragePath(planned, safeName, one.folder, chosen);
       chosen.add(storagePath);
+      one.rowId = newRowId();
       const row: Prisma.PrintFileUncheckedCreateInput = {
+        id: one.rowId,
         printId: id,
         filename: safeName,
         folder: one.folder,
@@ -699,11 +703,8 @@ async function createModelIn(
       await tx.printFile.createMany({ data: fileRows });
       const plates = await tx.plate.findMany({ where: { printId: id }, orderBy: { position: "asc" } });
       const prepared = fileRows.find((row) => row.role === "PREPARED");
-      const preparedFile = prepared
-        ? await tx.printFile.findUnique({ where: { storagePath: prepared.storagePath }, select: { id: true } })
-        : null;
-      const written = preparedFile
-        ? await tx.print.update({ where: { id }, data: { preparedFileId: preparedFile.id } })
+      const written = prepared
+        ? await tx.print.update({ where: { id }, data: { preparedFileId: prepared.id } })
         : print;
       return { print: written, plates };
     },
@@ -890,8 +891,8 @@ async function createdModel(printId: string): Promise<{ print: Print; plates: Pl
   return { print, plates };
 }
 
-/** What follows a new model's commit, outside its turn: each plate's thumbnail, format and shared-copy check,
- *  LICENSE.txt, and the fills and AI checks. Never throws: the model is saved. */
+/** What follows a new model's commit, outside its turn: each plate's thumbnail, format and shared-copy check, each
+ *  file's shared-copy check, LICENSE.txt, and the fills and AI checks. Never throws: the model is saved. */
 async function afterCreate(
   userId: string,
   { print, plates }: { print: Print; plates: Plate[] },
@@ -903,6 +904,7 @@ async function afterCreate(
     else await sniffPlate(undefined, plate, plate.sourcePath);
     await markSharedPlate(plate, plan.staged[at]);
   }
+  for (const one of plan.kept) await markSharedFile(one);
   if (plan.meta.licenseColumns?.licenseReadAt) await afterLicenseChange(print.id);
   else if (print.sourceProvider) scheduleLicenseFill(print.id);
   if (plates.some((plate) => plate.sourceInstanceId)) {
@@ -987,6 +989,22 @@ async function markSharedPlate(plate: Plate, staged: StagedPlate | undefined): P
     );
   } catch (error) {
     log.warn("couldn't record that a plate shares a stored copy", { plate: plate.id, error });
+  }
+}
+
+/** The same for a supporting file saved in a new model's create. */
+async function markSharedFile({ staged, rowId }: KeptFile): Promise<void> {
+  if (!rowId || !staged.shared || !staged.contentSha256) return;
+  try {
+    const now = await prisma.printFile.findUnique({ where: { id: rowId } });
+    if (!now) return;
+    const marker = await reuseMarker(managedPrintFilePath(now), true, staged.contentSha256);
+    if (!Object.keys(marker).length) return;
+    await withModel(now.printId, "reuse-marker", (lane) =>
+      lane.tx((tx) => tx.printFile.updateMany({ where: { id: now.id, storagePath: now.storagePath }, data: marker })),
+    );
+  } catch (error) {
+    log.warn("couldn't record that a supporting file shares a stored copy", { file: rowId, error });
   }
 }
 
