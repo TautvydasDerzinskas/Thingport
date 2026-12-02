@@ -1109,15 +1109,6 @@ async function partnerIdsOf(chatId: string): Promise<string[]> {
   return [...new Set(rows.map((row) => row.person.peerId))];
 }
 
-/** The partners of `personIds` (people elsewhere) with nobody in the room yet. */
-async function newPartnersOf(personIds: string[], formerPartners: string[]): Promise<Peer[]> {
-  if (!personIds.length) return [];
-  const peers = await prisma.peer.findMany({
-    where: { people: { some: { id: { in: personIds } } }, id: { notIn: formerPartners } },
-  });
-  return peers;
-}
-
 async function existingUserIds(ids: string[]): Promise<string[]> {
   if (!ids.length) return [];
   const users = await prisma.user.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true } });
@@ -1181,8 +1172,6 @@ export async function updateRoom(admin: Viewer, chatId: string, patch: RoomPatch
   const removedRemote = (patch.remove_remote_member_ids ?? []).filter((id) => !addedRemote.includes(id));
   // Listed to every partner while public, and when it stops being.
   const listed = (chat.isPublic || isPublic) && (await listedTo()).length > 0;
-  // Partners whose people come into it now: sent what was said lately.
-  const arriving = await newPartnersOf(addedRemote, formerPartners);
   // Its partners told what it is now, those whose people are gone from it too. Partners' people are only added while
   // connected instances are on.
   const removed = await withPartners(
@@ -1205,6 +1194,16 @@ export async function updateRoom(admin: Viewer, chatId: string, patch: RoomPatch
       await tx.chatMember.deleteMany({ where: { chatId, userId: { in: leaving } } });
       await tx.chatMember.createMany({ data: added.map((userId) => ({ chatId, userId })), skipDuplicates: true });
       await tx.chatRemoteMember.deleteMany({ where: { chatId, personId: { in: removedRemote } } });
+      // Partners whose people come into it now, sent what was said lately: one with others in it too, as its last may
+      // have left meanwhile and its copy gone with them. It keeps each message once.
+      const already = await tx.chatRemoteMember.findMany({
+        where: { chatId, personId: { in: addedRemote } },
+        select: { personId: true },
+      });
+      const coming = addedRemote.filter((id) => !already.some((member) => member.personId === id));
+      const arriving = coming.length
+        ? await tx.peer.findMany({ where: { people: { some: { id: { in: coming } } } } })
+        : [];
       await tx.chatRemoteMember.createMany({
         data: addedRemote.map((personId) => ({ chatId, personId })),
         skipDuplicates: true,
@@ -1460,8 +1459,15 @@ export async function messageArrived(
       return created;
     });
   } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return;
-    throw err;
+    if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
+    // Kept already. As history whose stamp didn't follow (the delivery is retried for that): stamped now.
+    if (saidAt) {
+      await prisma.chatMessage.updateMany({
+        where: { apId: note.id, chatId, createdAt: saidAt, receivedAt: null },
+        data: { receivedAt: new Date() },
+      });
+    }
+    return;
   }
   // History stamped once it's saved, however long that took: a poll that ran meanwhile finds it on the next one.
   if (saidAt) await prisma.chatMessage.update({ where: { id: message.id }, data: { receivedAt: new Date() } });

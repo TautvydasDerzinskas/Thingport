@@ -361,6 +361,45 @@ describe("rooms with partners' people", () => {
     );
   });
 
+  it("sends a partner what was said lately each time someone of its comes in, not again for someone in it", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Second shift", is_public: false, remote_member_ids: [rutaId] });
+    const roomId = created.body.id;
+    const room = `${ORIGIN}/api/ap/rooms/${roomId}`;
+    expect(
+      (await request(app).post(`/api/chats/${roomId}/messages`).set(auth(admin)).send({ body: "Night run" })).status,
+    ).toBe(200);
+    const history = async () =>
+      (await deliveries(PARTNER)).filter((item) => item.type === "Add" && item.target === room);
+    const egle = await prisma.remotePerson.create({
+      data: {
+        peerId: partnerId,
+        apId: person(PARTNER, "Egle").id,
+        username: "egle",
+        displayName: "Egle",
+        listed: true,
+      },
+    });
+    const add = () =>
+      request(app)
+        .patch(`/api/chats/rooms/${roomId}`)
+        .set(auth(admin))
+        .send({ add_remote_member_ids: [egle.id] });
+    try {
+      // Someone else of Rūta's instance, with her in it already: its copy may have gone with its last, meanwhile.
+      expect((await add()).status).toBe(200);
+      expect((await history()).map((item) => item.object.content)).toEqual(["<p>Night run</p>"]);
+      // Added again while in it: nothing again.
+      expect((await add()).status).toBe(200);
+      expect(await history()).toHaveLength(1);
+    } finally {
+      await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
+      await prisma.remotePerson.delete({ where: { id: egle.id } });
+    }
+  });
+
   it("lets a room with them be left, changed and deleted while connected instances are off, for them to hear later", async () => {
     const created = await request(app)
       .post("/api/chats/rooms")
@@ -779,6 +818,11 @@ describe("public rooms on partners", () => {
         .query({ after: lastId, since: during.body.now })
         .set(auth(local));
       expect(next.body.messages.map((message: { body: string }) => message.body)).toContain("Slow news");
+      // Its stamp lost (the update after it failed): the delivery tried again puts it back.
+      await prisma.chatMessage.update({ where: { id: kept.id }, data: { receivedAt: null } });
+      await messageArrived({ ...placed!, peerId: placed!.peer.id, hostedHere: false, earlier: true });
+      expect(await prisma.chatMessage.count({ where: { apId: earlier.id } })).toBe(1);
+      expect((await prisma.chatMessage.findUniqueOrThrow({ where: { id: kept.id } })).receivedAt).not.toBeNull();
     } finally {
       release();
       await lock.catch(() => {});

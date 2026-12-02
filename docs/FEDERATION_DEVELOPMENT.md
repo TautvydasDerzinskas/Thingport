@@ -188,12 +188,13 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   copy (`Chat.remoteApId`, `hostPeerId`, `hostMembers`) with its own people as members, and drops it when none are left.
   Messages there go to the host as `Create(Note)` with the room as `context`; the host keeps them and passes them on to
   its other partners as `Announce`, which they accept from the room's host whoever wrote. Leaving a room hosted
-  elsewhere sends `Remove` of the person from the Group. A partner whose people come into a room is sent its latest 50
-  messages, oldest first, as `Add` of each Note to the Group, after the update that put them in: kept at the time they
-  were said and never notified, with when they got here (`ChatMessage.receivedAt`, stamped once saved) so a poll of a
-  chat already open picks them up. One whose writer's account is gone is sent without `attributedTo`, which is taken
-  only as history from the room's host. What was said before someone here joined isn't unread; what was said after they
-  asked, before the host answered, is, as they'd have seen it then.
+  elsewhere sends `Remove` of the person from the Group. A partner is sent a room's latest 50 messages each time someone
+  of its comes into it, also with others of its in it already (its last may have left meanwhile, its copy gone with
+  them), oldest first, as `Add` of each Note to the Group, after the update that put them in: kept once each, at the
+  time they were said and never notified, with when they got here (`ChatMessage.receivedAt`, stamped once saved, or by a
+  retried delivery when that failed) so a poll of a chat already open picks them up. One whose writer's account is gone
+  is sent without `attributedTo`, which is taken only as history from the room's host. What was said before someone here
+  joined isn't unread; what was said after they asked, before the host answered, is, as they'd have seen it then.
 - **Public rooms** are listed to every partner: the Group's `Update` goes to all of them, addressed to Public, and a
   partner with nobody in it keeps it as a `RemoteRoom` (name, description, member count), not as a copy; who's in a
   private room only reaches partners with people in it. Made private or deleted, every partner is told (queued while
