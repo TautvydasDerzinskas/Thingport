@@ -17,9 +17,6 @@
 // script with no file anywhere, so Grab runs OwlCAD's own editor to build one (grabExports.ts).
 
 import fs from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-import { randomBytes } from "node:crypto";
 import { HttpError } from "../../utils/fileUtils";
 import { detailsOf } from "../details";
 import type { NewPlateInput } from "../../services/printCreation";
@@ -39,6 +36,7 @@ import {
 } from "./api";
 import { fitPartTriangles, glbTriangles, packedMeshTriangles, trianglesToStl } from "./geometry";
 import manifest from "./manifest.generated";
+import { stagingPath } from "../../modelFiles/staging";
 
 const NAME = manifest.name;
 const NEEDS_GRAB_CODE = manifest.errorCodes.needsGrab;
@@ -57,7 +55,7 @@ function fileBase(item: OwlcadGalleryItem): string {
 /** A plate's file on disk for the pipeline to take over, named as the import will keep it. Flat in the temp folder
  *  with a random prefix, as the shared pipeline's own downloads are, so what removes those removes these. */
 async function writeTemp(bytes: Uint8Array | Buffer, filename: string): Promise<NewPlateInput> {
-  const tempFilePath = path.join(os.tmpdir(), `thingport-owlcad-${randomBytes(8).toString("hex")}-${filename}`);
+  const tempFilePath = await stagingPath("owlcad", `-${filename}`);
   await fs.writeFile(tempFilePath, bytes);
   return { filename, mime: "application/octet-stream", tempFilePath, sourceInstanceId: null };
 }

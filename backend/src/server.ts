@@ -24,6 +24,9 @@ import { startLinks } from "./federation/links";
 import { getFederationSettings } from "./federation/settings";
 import { installShutdown } from "./lifecycle";
 import { runAsApp } from "./modelFiles/context";
+import { reconcileAtBoot } from "./modelFiles/journal";
+import { disposeOtherBoots } from "./modelFiles/staging";
+import { dropPendingRows } from "./services/printFileService";
 
 const app = createApp();
 
@@ -51,6 +54,12 @@ async function boot(): Promise<void> {
   // Before serving: settling them clears the uploads folder, and a run started meanwhile would be taken for one the
   // last process left.
   await settleMigrations();
+  // Before serving, and before the workers start: other boots' staging goes, and what their operations on models' files
+  // left is settled (Journal 4) — a crash mid-save leaves nothing to clean by hand.
+  await disposeOtherBoots().catch((err) => console.error("Failed to clear earlier boots' staging:", err));
+  await reconcileAtBoot({ dropPending: dropPendingRows })
+    .then((report) => console.log("Settled earlier operations on models' files:", report))
+    .catch((err) => console.error("Failed to settle earlier operations on models' files:", err));
   const server = app.listen(API_PORT, () => {
     console.log(`Thingport API listening on port ${API_PORT}`);
     startConsumeWatcher();

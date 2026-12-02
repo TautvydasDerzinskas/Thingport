@@ -4,7 +4,6 @@
 // visit (grabExports.ts). Mounted by providers/routes.ts.
 
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { Router } from "express";
 import { z } from "zod";
@@ -28,6 +27,7 @@ import {
   queueOwlcadExport,
   recordOwlcadExportFailure,
 } from "./grabExports";
+import { stagingDir } from "../../modelFiles/staging";
 
 const OWLCAD = manifest.id;
 
@@ -110,7 +110,7 @@ async function importExported(
   const bytes = Buffer.from(base64, "base64");
   if (!bytes.length) throw new HttpError(400, "That export was empty.");
   if (bytes.length > MAX_EXPORT_BYTES) throw new HttpError(413, "That export is too large to import.");
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "owlcad-grab-"));
+  const dir = await stagingDir("owlcad");
   const file = path.join(dir, "export.3mf");
   await fs.writeFile(file, bytes);
   try {

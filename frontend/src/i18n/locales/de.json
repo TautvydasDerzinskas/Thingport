@@ -1608,6 +1608,8 @@
             "problems": {
               "not_writable": "Thingport kann nicht in seinen Speicherordner schreiben. Prüfe, ob das Volume eingebunden und nicht schreibgeschützt ist und ob PUID/PGID zum Eigentümer des Ordners passen.",
               "low_space": "Der Speicher wird knapp. Neue Uploads und Importe schlagen fehl, sobald er voll ist: Gib Speicher frei oder vergrößere das Volume.",
+              "unsettled_operations": "Einige Änderungen an Dateien von Modellen ließen sich nach einem Neustart nicht abschließen. Thingport versucht es beim nächsten Start erneut und lässt die betroffenen Dateien unverändert.",
+              "mismatched_files": "Einige Dateien, die eine Änderung an einem Modell entfernen oder nach einem Fehlschlag zurücknehmen sollte, wurden inzwischen von etwas anderem geändert und deshalb liegen gelassen.",
               "timeout": "Die Prüfung des Speicherordners hat zu lange gedauert. Eine Netzwerkfreigabe ist vielleicht langsam oder nicht verfügbar."
             }
           },

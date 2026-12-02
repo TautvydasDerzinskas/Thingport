@@ -195,3 +195,7 @@ other generated files. **Administration → Storage** splits it by kind and free
 or can't be written to.
 
 The storage folder is the `thingport_storage` volume, mounted at `/app/storage` in the backend container.
+
+Two hidden folders in it are Thingport's own: `.staging`, where uploads, imports and copies wait to be put in place
+(placed by a rename on the same disk, never copied), and `.migrate`, for migrations. A backup can skip both: what's in
+`.staging` when Thingport stops is cleared at its next start.

@@ -345,6 +345,35 @@ model PrintSiteLink {
 /// A model being published to a provider (services/publish/index.ts): what was asked, how far it got, and what the site
 /// gave back, kept so a run that a restart cut short goes on from there. What the site took after the last of those was
 /// kept can be sent again.
+/// One operation that places, moves or removes a model's files (src/modelFiles/journal.ts). Written before storage
+/// changes: its entries list every place it may put a file and every file it will remove, and its status, flipped in
+/// the transaction that writes the rows, says what a crash or a lost answer left behind.
+model ModelOperation {
+  id        String               @id
+  /// The model; no relation, as the row outlives a delete.
+  printId   String?
+  userId    String?
+  kind      String
+  status    ModelOperationStatus @default(RUNNING)
+  /// The process that began it (staging.ts BOOT_ID): another boot's RUNNING one is settled at start-up.
+  bootId    String
+  /// A caller's own key for a retried request, so a replay answers with what the first one did.
+  clientKey String?              @unique
+  entries   Json                 @default("[]")
+  result    Json?
+  createdAt DateTime             @default(now())
+  settledAt DateTime?
+
+  @@index([status, bootId])
+  @@index([settledAt])
+}
+
+enum ModelOperationStatus {
+  RUNNING
+  COMMITTED
+  ABORTED
+}
+
 model PublishJob {
   id         String    @id @default(cuid())
   userId     String

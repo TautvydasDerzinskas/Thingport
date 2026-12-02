@@ -1,5 +1,4 @@
 import fs from "node:fs/promises";
-import fsSync from "node:fs";
 import path from "node:path";
 import { createLogger } from "../logger";
 import { prisma } from "../db";
@@ -16,6 +15,8 @@ import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { fileState, type StorageSite } from "../modelFiles/storageFs";
 import { assertLane, withModel, type Lane } from "../modelFiles/lane";
+import { abort, beginOp, commit, intend, place, removalOf } from "../modelFiles/journal";
+import { stagingPath } from "../modelFiles/staging";
 import type { Prisma, Print, PrintFile } from "@prisma/client";
 
 const log = createLogger("model-files");
@@ -56,35 +57,11 @@ export async function listSupportingFiles(printId: string): Promise<PrintFile[]>
   });
 }
 
-/** Never over another file: a link fails on one that's there, where a rename would replace it. Only the placing is
- *  under the storage lock (the file reuse backfill's swap renames over a path it has just checked, and mustn't land
- *  after a file saved at a path its row just freed); removing the temp file is not. */
-async function placeUpload(tempPath: string, destination: string): Promise<void> {
-  await withStorageLock(() => linkOrCopy(tempPath, destination));
-  await fs.rm(tempPath, { force: true });
-}
-
-async function linkOrCopy(tempPath: string, destination: string): Promise<void> {
-  try {
-    await fs.link(tempPath, destination);
-  } catch (err: any) {
-    if (err?.code === "EEXIST") throw new HttpError(409, "Another file was just saved at the same path; try again");
-    // Another disk, or one without hard links.
-    try {
-      await fs.copyFile(tempPath, destination, fsSync.constants.COPYFILE_EXCL);
-    } catch (copyErr: any) {
-      if (copyErr?.code === "EEXIST") {
-        throw new HttpError(409, "Another file was just saved at the same path; try again");
-      }
-      throw copyErr;
-    }
-  }
-}
-
 /**
  * Saves an uploaded file onto a print, beside its plates where the storage structure puts them. The role comes
  * from the filename (a .3mf containing gcode becomes PREPARED) unless `role` is given, as for a copy of a file whose
- * role is already known; a new PREPARED file replaces the existing one.
+ * role is already known; a new PREPARED file replaces the existing one. The file is staged before the model's turn
+ * (Lane 4) and placed in it through the journal: files first, rows last (Journal 1).
  */
 export async function saveFileFromTemp(
   userId: string,
@@ -96,9 +73,14 @@ export async function saveFileFromTemp(
 ): Promise<Print> {
   // Whose it is is checked before the lane (Lane 5), and again in the turn.
   await ownPrint(userId, printId);
-  return withModel(printId, "save-file", (lane) =>
-    saveFileFromTempIn(lane, userId, printId, tempPath, originalFilename, contentType, options),
-  );
+  const staged = await stageSupportingFile(tempPath, originalFilename, options);
+  try {
+    return await withModel(printId, "save-file", (lane) =>
+      saveStagedFileIn(lane, userId, printId, staged, contentType, options),
+    );
+  } finally {
+    await staged.dispose();
+  }
 }
 
 type SaveFileOptions = { role?: "SUPPORTING" | "PREPARED"; folder?: string | null };
@@ -109,7 +91,7 @@ async function ownPrint(userId: string, printId: string): Promise<Print> {
   return print;
 }
 
-/** saveFileFromTemp, in a turn of the model's lane. */
+/** saveFileFromTemp, in a turn of the model's lane: the file is staged in the caller's turn. */
 export async function saveFileFromTempIn(
   lane: Lane,
   userId: string,
@@ -117,106 +99,144 @@ export async function saveFileFromTempIn(
   tempPath: string,
   originalFilename: string,
   contentType: string | null | undefined,
-  { role: givenRole, folder: givenFolder }: SaveFileOptions = {},
+  options: SaveFileOptions = {},
 ): Promise<Print> {
   assertLane(lane, printId);
-  const print = await ownPrint(userId, printId);
+  await ownPrint(userId, printId);
+  const staged = await stageSupportingFile(tempPath, originalFilename, options);
+  try {
+    return await saveStagedFileIn(lane, userId, printId, staged, contentType, options);
+  } finally {
+    await staged.dispose();
+  }
+}
 
+/** A supporting file ready to place: its name, the file to rename into place (a stored copy's clone where the admin
+ *  setting shares identical files, Staging 6), and what was read of it. */
+type StagedFile = {
+  safeName: string;
+  file: string;
+  size: number;
+  contentSha256: string | null;
+  shared: boolean;
+  metadata: Record<string, unknown> | null;
+  dispose: () => Promise<void>;
+};
+
+/** The size check, line endings, sharing and a 3MF's print facts, before any turn. The upload itself is the staged file
+ *  unless a clone of a stored copy takes its place. */
+async function stageSupportingFile(
+  tempPath: string,
+  originalFilename: string,
+  { role: givenRole }: SaveFileOptions,
+): Promise<StagedFile> {
   const safeName = normalizeFileName(originalFilename || "supporting-file");
+  const role = givenRole ?? (isPreparedPrintFilename(safeName) ? "PREPARED" : "SUPPORTING");
+  // Before normalisation, not after: an oversized upload is refused without anything reading through it.
+  if ((await fs.stat(tempPath)).size > IMPORT_MAX_BYTES) {
+    throw new HttpError(413, "Related file exceeds size limit");
+  }
+  await normalizeGeneratorScript(tempPath, safeName);
+  // Again, since dropping each CRLF's CR leaves the file shorter than it arrived.
+  const { size } = await fs.stat(tempPath);
+  const clone = await stagingPath("shared");
+  let contentSha256: string | null = null;
+  let shared = false;
+  try {
+    ({ contentSha256, shared } = await shareStoredCopy(tempPath, clone, findStoredCopies));
+  } catch (err) {
+    // Sharing only saves space: stored as usual, with no hash recorded.
+    log.warn("couldn't share a stored copy of a supporting file", { error: err });
+  }
+  const file = shared ? clone : tempPath;
+  let metadata: Record<string, unknown> | null = null;
+  if (role === "PREPARED" || safeName.toLowerCase().endsWith(".3mf")) {
+    metadata = (await inspectPreparedPrint(file, safeName)) as Record<string, unknown> | null;
+  }
+  return {
+    safeName,
+    file,
+    size,
+    contentSha256,
+    shared,
+    metadata,
+    dispose: async () => {
+      await fs.rm(clone, { force: true }).catch(() => undefined);
+      // The upload goes either way: placed, it was renamed; shared, the clone took its place.
+      await fs.rm(tempPath, { force: true }).catch(() => undefined);
+    },
+  };
+}
+
+/** Places a staged supporting file in the model's turn, journalled, and commits its row with the operation (Journal 1,
+ *  3). A replaced prepared print's file is removed after the commit (Journal 5). */
+async function saveStagedFileIn(
+  lane: Lane,
+  userId: string,
+  printId: string,
+  staged: StagedFile,
+  contentType: string | null | undefined,
+  { role: givenRole, folder: givenFolder }: SaveFileOptions,
+): Promise<Print> {
+  const print = await ownPrint(userId, printId);
+  const { safeName } = staged;
   let role: "SUPPORTING" | "PREPARED" = givenRole ?? (isPreparedPrintFilename(safeName) ? "PREPARED" : "SUPPORTING");
+  if (staged.metadata && !givenRole) role = "PREPARED";
   const mime = mimeFromContentType(contentType, safeName);
   const folder = normalizeFolder(givenFolder);
+  const storagePath = await renderPrintFileStoragePath(print, safeName, folder);
+  const replaced =
+    role === "PREPARED" && print.preparedFileId
+      ? await prisma.printFile.findUnique({ where: { id: print.preparedFileId } })
+      : null;
 
-  const record = await prisma.printFile.create({
-    data: {
-      printId: print.id,
-      filename: safeName,
-      folder,
-      mime,
-      role,
-      storagePath: PENDING_STORAGE_PATH,
-    },
-  });
-  let destination: string | null = null;
-
+  const begun = await beginOp(lane, "add-files", { printId, userId });
+  if ("replay" in begun) throw new Error("A supporting file's save has no key to replay");
+  const { op } = begun;
+  let placed: string;
   try {
-    // Before normalisation, not after: an oversized upload is refused without anything reading through it.
-    if ((await fs.stat(tempPath)).size > IMPORT_MAX_BYTES) {
-      throw new HttpError(413, "Related file exceeds size limit");
-    }
-    await normalizeGeneratorScript(tempPath, safeName);
-    // Again, since dropping each CRLF's CR leaves the file shorter than it arrived.
-    const stat = await fs.stat(tempPath);
-    // Claimed in the database first, so two uploads of one name can't both pick the same place.
-    const storagePath = await renderPrintFileStoragePath(print, safeName, folder);
-    await prisma.printFile.update({ where: { id: record.id }, data: { storagePath } });
-    destination = path.join(STORAGE, storagePath);
-    await fs.mkdir(path.dirname(destination), { recursive: true });
-    // A clone of a stored copy of the same bytes (any user's, any kind of file) when the admin setting allows; the
-    // upload is then only clutter, not a reason to fail.
-    let contentSha256: string | null = null;
-    let shared = false;
-    try {
-      ({ contentSha256, shared } = await shareStoredCopy(tempPath, destination, findStoredCopies));
-    } catch (err) {
-      // Sharing only saves space: stored as usual, with no hash recorded. Another file at the path is a conflict.
-      if (err instanceof HttpError && err.status === 409) throw err;
-    }
-    if (shared) await fs.rm(tempPath, { force: true }).catch(() => undefined);
-    else await placeUpload(tempPath, destination);
-    const marker = await reuseMarker(destination, shared, contentSha256);
-
-    let metadata: Record<string, unknown> | null = null;
-    if (role === "PREPARED" || safeName.toLowerCase().endsWith(".3mf")) {
-      metadata = (await inspectPreparedPrint(destination, safeName)) as Record<string, unknown> | null;
-    }
-    if (metadata && !givenRole) role = "PREPARED";
-
-    let oldPreparedPath: string | null = null;
-    let oldPreparedId: string | null = null;
-    const updatedPrint = await lane.tx(async (tx) => {
-      const currentPrint = await tx.print.findUnique({ where: { id: printId } });
-      if (!currentPrint) throw new HttpError(404, "Print not found");
-      await tx.printFile.update({
-        where: { id: record.id },
+    if (replaced) await intend(op, [await removalOf(managedPrintFilePath(replaced))]);
+    placed = await place(op, staged.file, [path.join(STORAGE, storagePath)]);
+  } catch (err) {
+    await abort(op);
+    throw err;
+  }
+  const marker = await reuseMarker(placed, staged.shared, staged.contentSha256);
+  const placedPath = path.relative(STORAGE, placed);
+  await commit(
+    op,
+    async (tx) => {
+      const created = await tx.printFile.create({
         data: {
-          size: stat.size,
-          contentSha256,
-          ...marker,
+          printId,
+          filename: safeName,
+          folder,
+          mime,
           role,
-          metadata: (metadata as Prisma.InputJsonValue | undefined) ?? undefined,
+          storagePath: placedPath,
+          size: staged.size,
+          contentSha256: staged.contentSha256,
+          ...marker,
+          metadata: (staged.metadata as Prisma.InputJsonValue | undefined) ?? undefined,
         },
       });
       if (role === "PREPARED") {
-        if (currentPrint.preparedFileId && currentPrint.preparedFileId !== record.id) {
-          const old = await tx.printFile.findUnique({ where: { id: currentPrint.preparedFileId } });
-          if (old) {
-            oldPreparedPath = managedPrintFilePath(old);
-            oldPreparedId = old.id;
-          }
-        }
-        await tx.print.update({ where: { id: printId }, data: { preparedFileId: record.id } });
-        if (oldPreparedId) {
-          await tx.printFile.delete({ where: { id: oldPreparedId } });
-        }
+        await tx.print.update({ where: { id: printId }, data: { preparedFileId: created.id } });
+        if (replaced) await tx.printFile.deleteMany({ where: { id: replaced.id } });
       }
-      return tx.print.findUniqueOrThrow({ where: { id: printId } });
-    });
-
-    if (oldPreparedPath) {
-      await fs.rm(oldPreparedPath, { force: true }).catch(() => undefined);
-      await pruneEmptyStorageDirs(path.dirname(oldPreparedPath));
-    }
-    return updatedPrint;
-  } catch (err) {
-    // Only once it's ours: a 409 above means the file there is another one's.
-    if (destination && !(err instanceof HttpError && err.status === 409)) {
-      await fs.rm(destination, { force: true }).catch(() => undefined);
-      await pruneEmptyStorageDirs(path.dirname(destination));
-    }
-    await prisma.printFile.delete({ where: { id: record.id } }).catch(() => undefined);
-    throw err;
-  }
+      return created;
+    },
+    {
+      result: (created) => ({ fileId: created.id }),
+      reread: async () => {
+        const created = await prisma.printFile.findFirst({ where: { printId, storagePath: placedPath } });
+        if (!created) throw new Error("The saved file's row is gone");
+        return created;
+      },
+    },
+  );
+  if (replaced) await pruneEmptyStorageDirs(path.dirname(managedPrintFilePath(replaced))).catch(() => undefined);
+  return prisma.print.findUniqueOrThrow({ where: { id: printId } });
 }
 
 export async function deleteSupportingFile(userId: string, printId: string, fileId: string): Promise<Print> {
@@ -320,4 +340,13 @@ export async function deletePreparedFileIn(lane: Lane, printId: string): Promise
   await fs.rm(filePath, { force: true }).catch(() => undefined);
   await pruneEmptyStorageDirs(path.dirname(filePath));
   return prisma.print.findUniqueOrThrow({ where: { id: printId } });
+}
+
+/** At start-up: a model's rows left at the placeholder path a save started from before files came first (Journal 1),
+ *  which name no file. Their model's turn; how many went. */
+export function dropPendingRows(printId: string): Promise<number> {
+  return withModel(printId, "drop-pending", async () => {
+    const { count } = await prisma.printFile.deleteMany({ where: { printId, storagePath: PENDING_STORAGE_PATH } });
+    return count;
+  });
 }

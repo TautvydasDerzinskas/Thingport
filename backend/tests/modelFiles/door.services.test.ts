@@ -641,6 +641,20 @@ describe("a copy (copy.source)", () => {
     expect(await checkLibraryInvariants(scope)).toEqual([]);
   });
 
+  it("gives the copy files of its own, never the original's by another name", async () => {
+    const { plate, notes, copy, scope } = await sharedModel();
+    const res = await copy();
+    expect(res.status).toBe(200);
+    const copied = await prisma.print.findFirstOrThrow({
+      where: { copiedFromId: plate.printId },
+      include: { plates: true, files: true },
+    });
+    const inodes = (rows: { storagePath: string }[]) => rows.map((row) => fs.statSync(abs(row)).ino);
+    expect(inodes(copied.plates)).not.toContain(fs.statSync(abs(plate)).ino);
+    expect(inodes(copied.files)).not.toContain(fs.statSync(abs(notes)).ino);
+    expect(await checkLibraryInvariants(scope)).toEqual([]);
+  });
+
   it("still refuses a model whose supporting file is gone, or has a folder in its place", async () => {
     const { notes, copy, copies } = await sharedModel();
     fs.rmSync(abs(notes));
