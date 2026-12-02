@@ -651,11 +651,10 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       await run.save({ state });
       return false;
     }
+    // A state it can't read, or a draft its one submit hasn't moved on yet, isn't an end: it's looked at again.
+    if (now.status === null || now.status === DRAFT) return false;
     if (now.status !== PENDING && now.status !== PUBLISHED) {
-      throw new PublishFailure(
-        "site-refused",
-        GONE[now.status ?? 0] ?? "Snapmaker Space didn't take the model for review",
-      );
+      throw new PublishFailure("site-refused", GONE[now.status] ?? "Snapmaker Space didn't take the model for review");
     }
     // Its page is there once the model is out, whatever comes of a profile's review.
     if (now.status === PUBLISHED && !announced) {

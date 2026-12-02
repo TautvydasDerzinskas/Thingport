@@ -80,6 +80,11 @@ let lose: "create" | "create-unsent" | null = null;
 let noProfileIds = false;
 /** Whether a submitted model stays a draft (its profiles too) until it's submitted on its own. */
 let staysDraft = false;
+/** Whether the model's own submit shows only from the read after next; and how many reads of its state come without
+ *  it. */
+let submitLags = false;
+let lagging: Model | null = null;
+let unreadableDetails = 0;
 /** A path whose next answer is an HTTP failure with a body that reads as done, and that does nothing. */
 let httpFailure: { path: string; status: number } | null = null;
 /** The brands it turns profiles down for; null where its list can't be read. */
@@ -154,7 +159,10 @@ function mockSite() {
     }
     if (method === "PATCH" && /^\/model\/\d+\/status$/.test(path)) {
       const mine = models.find((m) => path === `/model/${m.id}/status`);
-      if (mine && body.action === "submit") mine.status = 20;
+      if (mine && body.action === "submit") {
+        if (submitLags) lagging = mine;
+        else mine.status = 20;
+      }
       return ok(null);
     }
     if (method === "PATCH" && /^\/model\/profiles\/\d+\/status$/.test(path)) {
@@ -230,6 +238,10 @@ function mockSite() {
         return ok({ id: MODEL_ID, status, insertedProfiles: noProfileIds ? [] : inserted });
       }
       case "/model/edit-detail": {
+        if (unreadableDetails > 0) {
+          unreadableDetails -= 1;
+          return ok({ id: body.id });
+        }
         const mine = models.find((m) => m.id === body.id);
         const own = profiles.filter((p) => p.model_id === body.id);
         if (mine && mine.status !== 10 && mine.status !== 40) {
@@ -241,11 +253,17 @@ function mockSite() {
           }
           if (profileReviews.length > 1) profileReviews.shift();
         }
-        return ok({
+        const answer = ok({
           id: body.id,
           status: mine?.status ?? 50,
           printProfiles: own.map((p) => ({ id: p.id, status: p.status })),
         });
+        // A lagging submit: still a draft in this answer, in review from the next.
+        if (mine && mine === lagging) {
+          mine.status = 20;
+          lagging = null;
+        }
+        return answer;
       }
       case "/model/my":
       case "/model/my/print-profiles": {
@@ -432,6 +450,9 @@ describe("publishing a model to Snapmaker Space", () => {
     lose = null;
     noProfileIds = false;
     staysDraft = false;
+    submitLags = false;
+    lagging = null;
+    unreadableDetails = 0;
     httpFailure = null;
     blocked = [{ vendor: "Bambu Lab", nameKeywords: ["@BBL", "Bambu"], vendorKeywords: ["Bambu"] }];
     stopOnUploadAddress = false;
@@ -642,6 +663,20 @@ describe("publishing a model to Snapmaker Space", () => {
       [`/model/profiles/${FIRST_PROFILE}/status`, "submit"],
       [`/model/profiles/${FIRST_PROFILE + 1}/status`, "submit"],
     ]);
+  });
+
+  it("keeps waiting on a model whose state it can't read, or that its submit hasn't moved out of draft yet", async () => {
+    const own = await model();
+    staysDraft = true;
+    submitLags = true;
+    unreadableDetails = 1;
+    reviews = [30];
+    const res = await start(own.id, await answers(own.id, { visibility: "public" }));
+    const job = await settle(res.body.id);
+    expect([job.status, job.url, job.error]).toEqual(["done", PAGE, null]);
+    // Submitted once, though it read as a draft after that too.
+    expect(sentTo(`/model/${MODEL_ID}/status`, "PATCH")).toHaveLength(1);
+    expect(sentTo("/model/edit-detail").length).toBeGreaterThanOrEqual(4);
   });
 
   it("names a remix's original, and takes no reuploads", async () => {
