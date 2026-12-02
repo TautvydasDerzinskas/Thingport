@@ -32,8 +32,8 @@ Select several files in the picker. Thingport asks how to import them:
 - **Import as separate prints** makes each file its own model, named after the file.
 - **Import as one model with several files** puts them all in a single new model, for when the files belong together,
   like the parts of one print. STL, 3MF, STEP, OBJ and glTF files are added in the order you picked them, and
-  anything else, such as a photo or a PDF, is attached to the model. The first sliced file (a G-code or a sliced 3MF)
-  is the model's prepared print; any others are kept beside it as files.
+  anything else, such as a photo or a PDF, is attached to the model. The first G-code is the
+  model's prepared print and any others are kept beside it as files (a sliced 3MF is a plate, like any 3MF).
 
 A model is saved whole or not at all: if the upload fails or the server stops before the model is saved, nothing of it
 is left in your library, so upload it again. If only the answer was lost (the page shows an error, but the server had

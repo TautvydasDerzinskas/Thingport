@@ -103,9 +103,13 @@ describe("a repair swaps its files in one step", () => {
     }
     const plates = await prisma.plate.findMany({ where: { printId: model.print.id }, orderBy: { position: "asc" } });
     expect(plates.map((plate) => plate.id)).toEqual(model.plates.map((plate) => plate.id));
-    // Nothing it downloaded was left, and the next scan finds it to repair again.
+    // Nothing it downloaded was left, and the next scan finds it to repair again: only the files it lost are missing.
     expect(fs.existsSync(path.join(path.dirname(at(model.plates[0].storagePath)), "fetched.stl"))).toBe(false);
     expect(await prisma.modelOperation.count({ where: { printId: model.print.id } })).toBe(0);
+    const lost = model.plates.map((plate) => at(plate.storagePath));
+    expect(
+      (await libraryOf(owner)).filter((found) => !(found.rule === "file-missing" && lost.includes(found.path))),
+    ).toEqual([]);
   });
 
   it("keeps the old plates listed until the swap commits, so a crash meanwhile leaves them", async () => {
@@ -120,6 +124,7 @@ describe("a repair swaps its files in one step", () => {
     expect(await prisma.plate.count({ where: { printId: model.print.id } })).toBe(2);
     committing.release();
     expect((await repairing)?.plates.map((plate) => plate.filename)).toEqual(["fetched.stl"]);
+    expect(await libraryOf(owner)).toEqual([]);
   });
 
   it("puts the new plates in the old ones' places, in one commit", async () => {

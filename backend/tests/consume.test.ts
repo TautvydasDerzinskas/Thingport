@@ -167,6 +167,30 @@ describe("consume folder", () => {
     expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
   });
 
+  it("adds a folder's pictures to its saved model when a run stopped before it added them", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "folder" });
+    const when = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const photo = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#3366aa" } })
+      .png()
+      .toBuffer();
+    const drop = (rel: string, body: string | Buffer) => {
+      put(rel, body);
+      fs.utimesSync(path.join(dir, rel), when, when);
+    };
+    drop("Pictured/part.stl", STL.replace("solid t", "solid p"));
+    drop("Pictured/photo.png", photo);
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    const [model] = await printsNamed("Pictured");
+    await prisma.previewImage.deleteMany({ where: { printId: model.id } });
+    // As a stop after the model's commit, before its picture went in, leaves it.
+    drop("Pictured/photo.png", photo);
+    expect(await consumeFolder(dir)).toMatchObject({ models: 0, failed: [] });
+    expect(await prisma.print.count({ where: { userId, name: { startsWith: "Pictured" } } })).toBe(1);
+    expect(await prisma.previewImage.count({ where: { printId: model.id } })).toBe(1);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("imports again a file whose model was deleted after a run that saved it stopped before removing it", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });

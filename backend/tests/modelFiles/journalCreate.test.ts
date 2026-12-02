@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import request from "supertest";
 import { createApp } from "../../src/app";
 import { STORAGE } from "../../src/config";
@@ -8,7 +8,7 @@ import { prisma } from "../../src/db";
 import { reconcileAtBoot } from "../../src/modelFiles/journal";
 import { removeModel } from "../../src/modelFiles/removeModel";
 import { createPrint, type NewModelFile, type NewPlateInput } from "../../src/services/printCreation";
-import { checkLibraryInvariants, pauseAt, useStorageKit } from "../harness";
+import { checkLibraryInvariants, faults, pauseAt, useStorageKit } from "../harness";
 import { disputeTransactions } from "../helpers/transactions";
 
 // A new model is stored whole or not at all (Journal 1): one operation places its files and one commit writes its row,
@@ -151,6 +151,21 @@ describe("a new model", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
+  it("runs again under its key after an attempt that failed placing its files", async () => {
+    const owner = await kit.user();
+    const title = `Retried ${kit.nonce()}`;
+    const clientKey = `test:${kit.nonce()}`;
+    faults.at("rename:journal.place", 1, "ENOSPC");
+    await expect(createPrint(owner.id, { title }, title, plates("Part.stl"), { clientKey })).rejects.toThrow("ENOSPC");
+    expect(await modelsNamed(owner.id, title)).toEqual([]);
+
+    const { print } = await createPrint(owner.id, { title }, title, plates("Part.stl"), { clientKey });
+    const [stored] = await modelsNamed(owner.id, title);
+    expect(stored.id).toBe(print.id);
+    expect(fs.existsSync(at(stored.plates[0].storagePath))).toBe(true);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
   it("is named apart from a model saved meanwhile under its name, and its files follow that name", async () => {
     const owner = await kit.user();
     const title = `Same name ${kit.nonce()}`;
@@ -163,14 +178,10 @@ describe("a new model", () => {
 
     expect(meanwhile.print.name).toBe(title);
     expect(print.name).toBe(`${title} (2)`);
-    await vi.waitFor(
-      async () => {
-        const [plate] = await prisma.plate.findMany({ where: { printId: print.id } });
-        expect(plate.storagePath.split(/[\\/]/)).toContain(print.name);
-        expect(fs.existsSync(at(plate.storagePath))).toBe(true);
-      },
-      { timeout: 10_000 },
-    );
+    // The create answers once its files have followed the name.
+    const [plate] = await prisma.plate.findMany({ where: { printId: print.id } });
+    expect(plate.storagePath.split(/[\\/]/)).toContain(print.name);
+    expect(fs.existsSync(at(plate.storagePath))).toBe(true);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 

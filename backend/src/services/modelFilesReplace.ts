@@ -49,8 +49,8 @@ export async function modelStillBroken(lane: Lane, userId: string, printId: stri
 
 /** Replaces every plate of the model with `inputs` in one step, and drops the rows of its other files that are gone
  *  too. Throws when the download holds nothing to print, before anything is removed. The swap is one operation
- *  (`replacePlatesIn`): a failure or a crash leaves the old plates as they were, so a model is never left with no plates,
- *  which the scan would pass over and could never offer a repair again. */
+ *  (`replacePlatesIn`): a failure, or a crash before its commit, leaves the old plates; one after it, the new. Never part of
+ *  each, nor a model with no plates, which the scan would pass over and could never offer a repair again. */
 export async function replaceModelPlates(
   lane: Lane,
   userId: string,

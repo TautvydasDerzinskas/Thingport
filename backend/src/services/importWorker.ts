@@ -423,21 +423,27 @@ export async function recoverImportJobs(before?: Date): Promise<void> {
       where: { clientKey: { in: running.map((item) => `item:${item.id}`) }, status: "COMMITTED" },
       select: { clientKey: true, result: true },
     });
-    const done: string[] = [];
     for (const op of saved) {
       const itemId = op.clientKey!.slice("item:".length);
       const printId = (op.result as { printId?: string } | null)?.printId;
-      // What the link had left once its model was in: the collection it was to go in.
+      // What the link had left once its model was in: the collection it was to go in, and its count and model on the
+      // job, which the run that resumes it reports. Once: a recovery tried again finds the link done.
       const collectionId = parseQueuedLinkOptions(running.find((item) => item.id === itemId)?.payload).collection_id;
       if (printId && collectionId) await fileIntoCollection(userId, collectionId, printId);
-      done.push(itemId);
+      await prisma.$transaction(async (tx) => {
+        const { count } = await tx.importJobItem.updateMany({
+          where: { id: itemId, status: "RUNNING" },
+          data: { status: "DONE", errorMessage: null },
+        });
+        if (!count) return;
+        await tx.importJob.update({
+          where: { id },
+          data: { imported: { increment: 1 }, ...(printId ? { resultPrintId: printId } : {}) },
+        });
+      });
     }
     // Its other links finish, in the place it had. A job with none left runs to its end, which is how it reports this.
     await prisma.$transaction([
-      prisma.importJobItem.updateMany({
-        where: { id: { in: done }, status: "RUNNING" },
-        data: { status: "DONE", errorMessage: null },
-      }),
       prisma.importJobItem.updateMany({
         where: { jobId: id, status: "RUNNING" },
         data: { status: "FAILED", errorMessage: LINK_INTERRUPTED },

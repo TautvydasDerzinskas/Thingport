@@ -298,6 +298,34 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     else importable.push(item);
   }
 
+  // Already in a model a run cut off before it removed them saved: they go now, saved nothing again, before any is
+  // packed. A loose file is looked at again first, and one changed since it was read is imported instead. A folder's
+  // picture saved with its model is added to that model, as the run would have.
+  const saved = await savedSources(`consume:${userId}:`);
+  const resumed = new Map<string, Item[]>();
+  const fresh: Item[] = [];
+  for (const item of importable) {
+    const pictureOf = saved.get(`picture:${item.source}`);
+    const modelOf = saved.get(item.source);
+    if (!modelOf && !pictureOf) {
+      fresh.push(item);
+      continue;
+    }
+    // A zip's entry is this run's own copy.
+    const now = item.source.includes("!") ? item.source : await currentSource(item);
+    if (now !== item.source) {
+      // Changed since it was read: imported as what it is now, under a key of its own.
+      if (!now) continue;
+      item.source = now;
+      fresh.push(item);
+    } else if (pictureOf) {
+      resumed.set(pictureOf, [...(resumed.get(pictureOf) ?? []), item]);
+    } else {
+      await fs.rm(item.path, { force: true });
+    }
+  }
+  importable = fresh;
+
   // A .gltf goes in as one .glb holding it and the files it points at, so its textures don't become models of their
   // own and a texture folder isn't split from the scene that uses it.
   // Taken before any is packed, so scenes sharing a .bin or a texture each get it.
@@ -349,8 +377,29 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   const categoryFor = (folders: string[]) =>
     resolveZipCategoryId(userId, null, [...folders, "_"].join("/"), categoryCache);
 
+  /** A copy of the item for its create, which renames what it's given into place, checked against the bytes the scan
+   *  read: a model's sources name what it keeps. One changed since is set aside, for a later run. */
+  const checkedCopy = async (item: Item, copies: string[]): Promise<string> => {
+    const copy = await tempPath();
+    copies.push(copy);
+    await fs.copyFile(item.path, copy);
+    const ownCopy = item.source.includes("!") || packedFrom.has(item);
+    if (!ownCopy && !item.source.endsWith(`:${await sha256OfRegularFile(copy)}`)) {
+      throw new Error(`${item.rel} changed while it was being imported`);
+    }
+    return copy;
+  };
+
+  /** What a model is saved from, for its operation to keep: each item, the files a packed scene was made of, and the
+   *  pictures a folder's model is to get. */
+  const sourcesOf = (made: Item[], pictures: Item[] = []) => [
+    ...made.flatMap((item) => [item.source, ...(packedFrom.get(item) ?? []).map((one) => one.source)]),
+    ...pictures.map((picture) => `picture:${picture.source}`),
+  ];
+
   const importEach = async (item: Item) => {
     if (!UPLOADABLE_EXTS.has(extOf(item.rel))) return notImported(item);
+    const copies: string[] = [];
     try {
       const filename = normalizeFileName(path.basename(item.rel));
       const { print } = await createPrint(
@@ -360,8 +409,8 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
           categorySource: "MANUAL",
         },
         path.parse(filename).name,
-        [{ filename, mime: guessMimeFromPath(filename), copyFromPath: item.path }],
-        { clientKey: modelKey(userId, [item]), sources: [item.source] },
+        [{ filename, mime: guessMimeFromPath(filename), tempFilePath: await checkedCopy(item, copies) }],
+        { clientKey: modelKey(userId, [item]), sources: sourcesOf([item]) },
       );
       await fs.rm(item.path, { force: true });
       summary.models += 1;
@@ -370,6 +419,8 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     } catch (err) {
       console.error("Consume folder: import failed for", item.rel, err);
       await notImported(item);
+    } finally {
+      for (const copy of copies) await fs.rm(copy, { force: true }).catch(() => undefined);
     }
   };
 
@@ -385,20 +436,17 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     const name = folders[folders.length - 1];
     let printId: string;
     let firstPlateId: string | undefined;
-    // The create renames what it's given into place, so it's handed copies of the other files.
     const copies: string[] = [];
     try {
-      const inputs: NewPlateInput[] = plates.map((i) => {
-        const filename = normalizeFileName(path.basename(i.rel));
-        return { filename, mime: guessMimeFromPath(filename), copyFromPath: i.path };
-      });
+      const inputs: NewPlateInput[] = [];
+      for (const item of plates) {
+        const filename = normalizeFileName(path.basename(item.rel));
+        inputs.push({ filename, mime: guessMimeFromPath(filename), tempFilePath: await checkedCopy(item, copies) });
+      }
       const kept = [];
       for (const item of others) {
-        const copy = await tempPath();
-        copies.push(copy);
-        await fs.copyFile(item.path, copy);
         const filename = path.basename(item.rel);
-        kept.push({ tempFilePath: copy, filename, mime: guessMimeFromPath(filename) });
+        kept.push({ tempFilePath: await checkedCopy(item, copies), filename, mime: guessMimeFromPath(filename) });
       }
       const { print, plates: created } = await createPrint(
         userId,
@@ -412,7 +460,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         {
           files: kept,
           clientKey: modelKey(userId, [...plates, ...others]),
-          sources: [...plates, ...others].map((item) => item.source),
+          sources: sourcesOf([...plates, ...others], pictures),
         },
       );
       printId = print.id;
@@ -428,7 +476,11 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     summary.models += 1;
     summary.files += plates.length + others.length;
     summary.printIds.push(printId);
+    await addPictures(printId, firstPlateId, pictures);
+  };
 
+  /** A folder's pictures added to its model, the first taking over from renders; one it can't show kept as a file. */
+  const addPictures = async (printId: string, firstPlateId: string | undefined, pictures: Item[]) => {
     let preferred = false;
     for (const item of pictures) {
       try {
@@ -458,30 +510,6 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     }
   };
 
-  // Already in a model a run cut off before it removed them saved: they go now, saved nothing again. A loose file is
-  // looked at again first, and one changed since it was read is imported instead.
-  const saved = await savedSources(`consume:${userId}:`);
-  const kept: Item[] = [];
-  for (const item of importable) {
-    // A zip's entry and a packed .glb are this run's own copies.
-    const ownCopy = item.source.includes("!") || packedFrom.has(item);
-    if (!saved.has(item.source)) {
-      kept.push(item);
-      continue;
-    }
-    const now = ownCopy ? item.source : await currentSource(item);
-    if (now === item.source) {
-      await fs.rm(item.path, { force: true });
-      continue;
-    }
-    // Changed since it was read: imported as what it is now, under a key of its own. The same item, which the run's
-    // other sets know it by.
-    if (!now) continue;
-    item.source = now;
-    kept.push(item);
-  }
-  importable = kept;
-
   if (mode === "folder") {
     const groups = new Map<string, Item[]>();
     for (const item of importable) {
@@ -497,6 +525,16 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     }
   } else {
     for (const item of importable) await importEach(item);
+  }
+
+  // A folder's pictures a run cut off before it added them, to the model saved with them.
+  for (const [printId, pictures] of resumed) {
+    const first = await prisma.plate.findFirst({
+      where: { printId },
+      orderBy: { position: "asc" },
+      select: { id: true },
+    });
+    await addPictures(printId, first?.id, pictures.toSorted(byName));
   }
 
   // What's left here went in: the .glbs that didn't were set aside with their files.

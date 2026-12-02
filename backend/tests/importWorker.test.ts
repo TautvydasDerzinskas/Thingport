@@ -675,6 +675,10 @@ describe("the import worker", () => {
         expect(await prisma.collectionItem.count({ where: { collectionId: collection.id, printId: model.id } })).toBe(
           1,
         );
+        // The job counts it and names its model, once: a recovery tried again changes nothing.
+        expect(await reload(job.id)).toMatchObject({ imported: 1, resultPrintId: model.id });
+        await recoverImportJobs(new Date());
+        expect(await reload(job.id)).toMatchObject({ imported: 1, resultPrintId: model.id });
       } finally {
         await prisma.modelOperation.deleteMany({ where: { id: `op-recovered-${base}` } });
         await prisma.print.deleteMany({ where: { id: model.id } });

@@ -549,10 +549,16 @@ export async function createPrint(
       preparedMetadata,
     };
     const made = await withModel(id, "create", (lane) => createModelIn(lane, plan, key, sources));
+    if (made.follow) {
+      await relocatePrint({ id }).catch((error: unknown) =>
+        log.warn("couldn't lay a renamed new model's files out by its name", { print: id, error }),
+      );
+    }
     await afterCreate(userId, made, plan, { describe, classify });
     // As they are now: what followed the commit records on them (a shared copy's check, a thumbnail).
     const current = await prisma.plate.findMany({ where: { printId: made.print.id }, orderBy: { position: "asc" } });
-    return { print: made.print, plates: current };
+    const print = made.follow ? await prisma.print.findUniqueOrThrow({ where: { id } }) : made.print;
+    return { print, plates: current };
   } finally {
     for (const one of staged) await one.dispose();
     for (const one of kept) await one.staged.dispose();
@@ -586,7 +592,7 @@ async function createModelIn(
   plan: NewModelPlan,
   clientKey: string | undefined,
   sources: string[] | undefined,
-): Promise<{ print: Print; plates: Plate[] }> {
+): Promise<{ print: Print; plates: Plate[]; follow?: true }> {
   const { id, userId, meta } = plan;
   assertLane(lane, id);
   let begun = await beginOp(lane, "create", { printId: id, userId, clientKey });
@@ -710,9 +716,9 @@ async function createModelIn(
       },
     },
   );
-  // Named apart from a model saved meanwhile: its files went where the planned name put them, so they follow it.
-  if (made.print.name !== planned.name) lane.afterCommit("relocate", () => relocatePrint({ id }).then(() => undefined));
-  return made;
+  // Named apart from a model saved meanwhile: its files went where the planned name put them, and follow it once the
+  // turn is over.
+  return made.print.name === planned.name ? made : { ...made, follow: true };
 }
 
 type Placing = { staged: string; candidates: string[]; row: { storagePath: string } };
@@ -845,9 +851,9 @@ export function withImportKey<T>(key: string, fn: () => Promise<T>): Promise<T> 
   return importKeys.run(key, fn);
 }
 
-/** The sources of models saved under keys starting `prefix` (a consume run's) that are still in the library, for a run
- *  to leave alone: a model deleted since gives its sources back, to be imported again. */
-export async function savedSources(prefix: string): Promise<Set<string>> {
+/** The sources of models saved under keys starting `prefix` (a consume run's) that are still in the library, each with
+ *  its model, for a run to leave alone: a model deleted since gives its sources back, to be imported again. */
+export async function savedSources(prefix: string): Promise<Map<string, string>> {
   const ops = await prisma.modelOperation.findMany({
     where: { kind: "create", status: "COMMITTED", clientKey: { startsWith: prefix } },
     select: { printId: true, result: true },
@@ -856,9 +862,14 @@ export async function savedSources(prefix: string): Promise<Set<string>> {
   const there = new Set(
     (await prisma.print.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((print) => print.id),
   );
-  return new Set(
+  return new Map(
     ops.flatMap((op) =>
-      op.printId && there.has(op.printId) ? ((op.result as { sources?: string[] } | null)?.sources ?? []) : [],
+      op.printId && there.has(op.printId)
+        ? ((op.result as { sources?: string[] } | null)?.sources ?? []).map((source): [string, string] => [
+            source,
+            op.printId!,
+          ])
+        : [],
     ),
   );
 }
