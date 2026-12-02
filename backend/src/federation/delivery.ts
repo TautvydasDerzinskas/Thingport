@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { prisma } from "../db";
+import { activeClientSwaps, prisma } from "../db";
 import { federationFetch, readJson } from "./fetch";
 import { purgeExpiredKv } from "./kvStore";
 import { syncStale } from "./remoteIndex";
@@ -15,14 +15,20 @@ const PURGE_EVERY_MS = 60 * 60 * 1000;
 const SYNC_CHECK_MS = 60 * 1000;
 
 // When the last was queued: each after it, though in the same millisecond, so those with one orderKey go as queued. After
-// a restart, also after what's still queued from before: a burst may have dated that past the clock.
-let lastQueuedAt = 0;
-let queuedBefore: Promise<number> | null = null;
+// a restart, also after what's still queued from before: a burst may have dated that past the clock. Kept per database
+// client, so after a switch it's read again from the database switched to.
+type QueueClock = { client: number; last: number; before: Promise<number> | null };
+let clock: QueueClock | null = null;
+
+function queueClock(): QueueClock {
+  const client = activeClientSwaps();
+  if (clock?.client !== client) clock = { client, last: 0, before: null };
+  return clock;
+}
 
 /** For tests: as after a restart. */
 export function resetQueueClock(): void {
-  lastQueuedAt = 0;
-  queuedBefore = null;
+  clock = null;
 }
 
 /** Queues an activity for one instance. `origin` is the only place it may go, which also lets a goodbye reach an
@@ -39,19 +45,25 @@ export async function enqueueActivity(
   tx?: Prisma.TransactionClient,
 ): Promise<void> {
   // Read once, in the caller's transaction when it has one (it needn't wait for another connection); asked again if
-  // it couldn't be.
-  queuedBefore ??= (tx ?? prisma).federationDelivery.aggregate({ _max: { createdAt: true } }).then(
-    (found) => found._max.createdAt?.getTime() ?? 0,
-    (err: unknown) => {
-      queuedBefore = null;
-      throw err;
-    },
-  );
-  const before = await queuedBefore;
-  lastQueuedAt = Math.max(Date.now(), lastQueuedAt + 1, before + 1);
+  // it couldn't be. Read again if the database was switched while it was being read.
+  let at: QueueClock;
+  let before: number;
+  do {
+    at = queueClock();
+    const reading = at;
+    reading.before ??= (tx ?? prisma).federationDelivery.aggregate({ _max: { createdAt: true } }).then(
+      (found) => found._max.createdAt?.getTime() ?? 0,
+      (err: unknown) => {
+        reading.before = null;
+        throw err;
+      },
+    );
+    before = await reading.before;
+  } while (at !== queueClock());
+  at.last = Math.max(Date.now(), at.last + 1, before + 1);
   await (tx ?? prisma).federationDelivery.create({
     data: {
-      createdAt: new Date(lastQueuedAt),
+      createdAt: new Date(at.last),
       origin: params.origin,
       inboxUrl: params.inboxUrl,
       peerId: params.peerId ?? null,

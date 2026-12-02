@@ -230,19 +230,19 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
 - **Nothing is lost on the way.** What goes to partners is queued in the transaction of the chat change it follows
   (`withPartners` in chatService), and to a paused partner too: delivery keeps it until it's resumed, then sends it at
   once. What's queued for one chat (its room, or the person it's with: `orderKey`) goes in the order it was queued (each
-  dated after the one before, though in the same millisecond, or after a restart while some are still queued), each
-  waiting for any before it still to be tried again, so a message never overtakes the update that took someone out of
-  the room. While connected instances are off, a change partners can hear about later (a message deleted, someone
-  joining or leaving, a room changed or deleted) is made and queued all the same, addressed without loading Fedify
-  (`here()` in `federation/chats.ts`), and sent once they're on again; a message, or a partner's person added to a room,
-  is refused (`federation_off`). A message to the other instance's person, or in a room it hosts, is refused while it's
-  paused (`partner_unavailable`). A room's update carries the host's `updated` time, and a copy applies only a newer
-  one, so a late retry can't put back someone taken out. What can't be handled yet is answered with an error
-  (`RetryLater`), which Fedify turns into a 500 and the sender retries: anything while chats are off here, a room's
-  message before the room, a partner's person asking to join while that partner is paused. A `Delete` for a message not
-  here yet leaves a tombstone (in `FederationKv`, a week), and the message is dropped when it comes. A room's update
-  fits a partner's inbox: no pictures, names cut as far as needed, at most 1000 members (500 in a room with partners'
-  people in it).
+  dated after the one before, though in the same millisecond, or after a restart or a database switch while some are
+  still queued), each waiting for any before it still to be tried again, so a message never overtakes the update that
+  took someone out of the room. While connected instances are off, a change partners can hear about later (a message
+  deleted, someone joining or leaving, a room changed or deleted) is made and queued all the same, addressed without
+  loading Fedify (`here()` in `federation/chats.ts`), and sent once they're on again; a message, or a partner's person
+  added to a room, is refused (`federation_off`). A message to the other instance's person, or in a room it hosts, is
+  refused while it's paused (`partner_unavailable`). A room's update carries the host's `updated` time, and a copy
+  applies only a newer one, so a late retry can't put back someone taken out. What can't be handled yet is answered with
+  an error (`RetryLater`), which Fedify turns into a 500 and the sender retries: anything while chats are off here, a
+  room's message before the room, a partner's person asking to join while that partner is paused. A `Delete` for a
+  message not here yet leaves a tombstone (in `FederationKv`, a week), and the message is dropped when it comes. A
+  room's update fits a partner's inbox: no pictures, names cut as far as needed, at most 1000 members (500 in a room
+  with partners' people in it).
 - Disconnecting or blocking a partner keeps chats with its people (each message keeps the sender as it came,
   `remoteSenderCard`) and drops the copies of its rooms (a room's update is applied in one transaction under a share
   lock on the partner's row, so a block waits for it, then drops what it wrote); once it's connected again and its

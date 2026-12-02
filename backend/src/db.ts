@@ -21,6 +21,7 @@ function guarded(next: PrismaClient): PrismaClient {
 
 let client = guarded(new PrismaClient());
 let activeDatabaseUrl = process.env.DATABASE_URL;
+let clientSwaps = 0;
 
 // Forwards to whichever client is current, so databaseSettingsService.ts can swap it without
 // every importer holding a stale reference.
@@ -35,7 +36,13 @@ export function setActiveClient(next: PrismaClient, databaseUrl: string): void {
   const old = client;
   client = guarded(next);
   activeDatabaseUrl = databaseUrl;
+  clientSwaps += 1;
   void old.$disconnect().catch(() => undefined);
+}
+
+/** Which client is current, changed by each swap: for what's kept from the database it read (delivery's queue clock). */
+export function activeClientSwaps(): number {
+  return clientSwaps;
 }
 
 export function getActiveDatabaseUrl(): string {

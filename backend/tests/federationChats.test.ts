@@ -574,9 +574,11 @@ describe("public rooms on partners", () => {
       (await request(app).patch(`/api/chats/rooms/${created.body.id}`).set(auth(admin)).send({ is_public: false }))
         .status,
     ).toBe(200);
-    const last = (await updatesOf(OTHER, room)).at(-1)!;
-    expect(last.object.to).toBeUndefined();
-    expect(last.object.attachment).toEqual([]);
+    for (const origin of [PARTNER, OTHER]) {
+      const last = (await updatesOf(origin, room)).at(-1)!;
+      expect(last.object.to).toBeUndefined();
+      expect(last.object.attachment).toEqual([]);
+    }
     expect(
       ((await publicRooms()) as { orderedItems: { id: string }[] }).orderedItems.map((item) => item.id),
     ).not.toContain(room);
@@ -1678,6 +1680,7 @@ describe("public rooms on partners", () => {
   it("unlists nothing by a listing cut short", async () => {
     const peer = await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } });
     const kept = `${PARTNER}/api/ap/rooms/k${Date.now()}`;
+    const oldest = `${PARTNER}/api/ap/rooms/first${Date.now()}`;
     await prisma.remoteRoom.create({
       data: { peerId: partnerId, apId: kept, name: "Newest", hostUpdatedAt: new Date(Date.now() - 60_000) },
     });
@@ -1685,9 +1688,14 @@ describe("public rooms on partners", () => {
     await readListedRooms(peer, async () => ({
       updated: new Date().toISOString(),
       totalItems: 2,
-      orderedItems: [{ id: `${PARTNER}/api/ap/rooms/first${Date.now()}`, type: "Group", name: "Oldest" }],
+      orderedItems: [{ id: oldest, type: "Group", name: "Oldest" }],
     }));
     expect(await prisma.remoteRoom.findUnique({ where: { apId: kept } })).toMatchObject({ listed: true });
+    // What it did send is kept all the same.
+    expect(await prisma.remoteRoom.findUnique({ where: { apId: oldest } })).toMatchObject({
+      name: "Oldest",
+      listed: true,
+    });
   });
 
   it("tells partners when someone here joins or leaves a public room, for its member count", async () => {
@@ -1702,7 +1710,12 @@ describe("public rooms on partners", () => {
     expect((await request(app).post(`/api/chats/${roomId}/join`).set(auth(local))).status).toBe(200);
     expect(await members()).toContain(localActor());
     expect((await request(app).post(`/api/chats/${roomId}/leave`).set(auth(local))).status).toBe(200);
-    expect(await members()).not.toContain(localActor());
+    // Still public, with who's still in it.
+    const left = (await updatesOf(OTHER, room)).at(-1)!.object;
+    expect(left.to).toEqual([PUBLIC]);
+    expect((left.attachment as { id: string }[]).map((member) => member.id)).toEqual([
+      `${ORIGIN}/api/ap/actors/${admin.id}`,
+    ]);
     await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
   });
 
