@@ -70,6 +70,17 @@ export function statusDate(job) {
   return job.finishedAt ?? job.startedAt ?? job.queuedAt;
 }
 
+/** A card's date: always the day, never a bare time, with the year when it isn't this one; in full for its tooltip. */
+export function cardDate(iso, language, now = new Date()) {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return { text: "", full: "" };
+  const year = at.getFullYear() === now.getFullYear() ? undefined : "numeric";
+  return {
+    text: at.toLocaleDateString(language, { day: "numeric", month: "short", year }),
+    full: at.toLocaleString(language, { dateStyle: "long", timeStyle: "short" }),
+  };
+}
+
 // Which of a person's jobs on a model their chip shows: one printing, then one queued, then the latest finished.
 const RANK = { printing: 0, queued: 1, printed: 2, failed: 2 };
 
@@ -570,14 +581,6 @@ export default function mount(thingport) {
       }
     };
 
-  const dateText = (iso) => {
-    const at = new Date(iso);
-    if (Number.isNaN(at.getTime())) return "";
-    return at.toDateString() === new Date().toDateString()
-      ? at.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" })
-      : at.toLocaleDateString(language, { day: "numeric", month: "short" });
-  };
-
   async function load() {
     const at = changes;
     const read = ++reads;
@@ -634,12 +637,13 @@ export default function mount(thingport) {
     if (gone) li.classList.add("pq-removing");
     li.draggable = entry.mine && !gone;
     const person = entry.mine ? t("board.you") : (entry.user?.name ?? "");
+    const date = cardDate(statusDate(job), language);
     const editingThis = entry.mine && editing === entry.key;
     li.innerHTML = `
       <span class="pq-thumb" aria-hidden="true">${escapeHtml(job.name.trim().slice(0, 1).toUpperCase())}</span>
       <span class="pq-body">
         <span class="pq-name" title="${escapeHtml(job.name)}">${escapeHtml(job.name)}</span>
-        <span class="pq-meta">${avatar(entry.user)}<span>${escapeHtml(person)} · ${escapeHtml(dateText(statusDate(job)))}</span></span>
+        <span class="pq-meta">${avatar(entry.user)}<span>${escapeHtml(person)} · <time datetime="${escapeHtml(statusDate(job))}" title="${escapeHtml(date.full)}">${escapeHtml(date.text)}</time></span></span>
         ${
           editingThis
             ? `<span class="pq-edit"><textarea aria-label="${escapeHtml(t("note.label"))}" placeholder="${escapeHtml(t("note.placeholder"))}" maxlength="2000">${escapeHtml(draft)}</textarea><div><button type="button" class="pq-cancel">${escapeHtml(t("note.cancel"))}</button><button type="button" class="pq-save">${escapeHtml(t("note.save"))}</button></div></span>`

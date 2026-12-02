@@ -1,7 +1,7 @@
 {
   "name": "Print queue",
   "description": "A print queue the household shares: add models from their pages, a grid or the board itself, see who has what queued or printing, drag each print to Printing, Printed or Failed, and keep the history.",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "author": "Thingport contributors",
   "authorUrl": "https://github.com/TautvydasDerzinskas/Thingport",
   "symbol": "symbols/board.svg",

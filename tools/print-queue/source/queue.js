@@ -66,6 +66,17 @@ export function statusDate(job) {
   return job.finishedAt ?? job.startedAt ?? job.queuedAt;
 }
 
+/** A card's date: always the day, never a bare time, with the year when it isn't this one; in full for its tooltip. */
+export function cardDate(iso, language, now = new Date()) {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return { text: "", full: "" };
+  const year = at.getFullYear() === now.getFullYear() ? undefined : "numeric";
+  return {
+    text: at.toLocaleDateString(language, { day: "numeric", month: "short", year }),
+    full: at.toLocaleString(language, { dateStyle: "long", timeStyle: "short" }),
+  };
+}
+
 // Which of a person's jobs on a model their chip shows: one printing, then one queued, then the latest finished.
 const RANK = { printing: 0, queued: 1, printed: 2, failed: 2 };
 
