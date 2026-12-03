@@ -35,6 +35,8 @@
   --button-hover: #007300;
   --button-text: #ffffff;
   --alt: rgb(255, 114, 32);
+  /* The hosting sponsor's own blue (the footer's credit), and its lighter shade where that's too dark to read. */
+  --sponsor: #0066bf;
   --code-bg: #ffffff;
   /* A code block's title bar (a terminal's, or a file's tab bar) and the terminal's three dots. */
   --code-bar-bg: var(--bg);
@@ -73,6 +75,7 @@
   --heading: #ffffff;
   --accent-soft: rgba(0, 184, 0, 0.16);
   --link: #5be584;
+  --sponsor: #4a9ad1;
   --code-bg: #111731;
   --code-bar-bg: var(--panel);
   --code-dots: #5f6680;

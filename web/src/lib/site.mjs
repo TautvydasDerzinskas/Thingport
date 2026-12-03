@@ -15,12 +15,14 @@ export const SITE_DESCRIPTION = `Thingport is a free, open-source, self-hosted l
 
 export const LINKS = {
   github: REPO_URL,
+  demo: "https://demo.thingport.net",
   releases: `${REPO_URL}/releases`,
   issues: `${REPO_URL}/issues`,
   discussions: `${REPO_URL}/discussions`,
   license: `${REPO_URL}/blob/${BRANCH}/LICENSE`,
   sponsors: "https://github.com/sponsors/TautvydasDerzinskas",
   coffee: "https://buymeacoffee.com/TautvydasDerzinskas",
+  hosting: "https://www.simafri.com/en/managed-vps/",
 };
 
 /**
