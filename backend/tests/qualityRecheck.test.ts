@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import JSZip from "jszip";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { QUALITY_CHECK_VERSION } from "../src/services/meshQuality";
@@ -88,6 +88,36 @@ describe("print checks of files a reader refused", () => {
       file = await fileQuality();
     }
     expect(file).toMatchObject({ status: "good", triangles: 4 });
+  });
+
+  it("answers checking, not unchecked, for a check that saves and ends while the model is read", async () => {
+    const refused = { version: QUALITY_CHECK_VERSION, status: "skipped", reason: "unsupported" };
+    await prisma.plate.update({ where: { id: plateId }, data: { qualityCheck: refused } });
+    expect((await auth(request(app).post(`/api/print/${printId}/quality`))).status).toBe(200);
+    // The look reads the model, then the check saves what it found and ends before the look answers.
+    const saved = async () => {
+      for (let tries = 0; tries < 200; tries++) {
+        const plate = await prisma.plate.findUniqueOrThrow({ where: { id: plateId } });
+        const check = plate.qualityCheck as { reason?: string; reader?: string } | null;
+        if (check?.reason !== "unsupported" || check.reader !== undefined) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error("The check never saved");
+    };
+    const findFirst = prisma.print.findFirst;
+    const read = vi.spyOn(prisma.print, "findFirst").mockImplementation((async (...args: unknown[]) => {
+      const print: unknown = await Reflect.apply(findFirst, prisma.print, args);
+      read.mockRestore();
+      await saved();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return print;
+    }) as never);
+    try {
+      expect((await fileQuality()).status).toBe("checking");
+    } finally {
+      read.mockRestore();
+    }
+    expect(await fileQuality()).toMatchObject({ status: "good", triangles: 4 });
   });
 
   it("leaves a refusal by the current reader as it is", async () => {
