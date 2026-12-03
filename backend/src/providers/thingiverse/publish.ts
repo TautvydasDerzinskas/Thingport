@@ -191,6 +191,9 @@ async function upload(run: PublishRun, token: string, thingId: string, file: str
   return id;
 }
 
+/** A Thing's draft on its site, where its owner edits it. */
+const editUrlOf = (thingId: string) => `${manifest.site}/thing:${thingId}/edit`;
+
 /** The Thing a remix names as its ancestor, where its original is one: Thingiverse links it as remixed from that. */
 const ancestorOf = (input: PublishInput) =>
   input.source === "remix" && input.originalUrl ? (parseThingiverseThingUrl(input.originalUrl)?.thingId ?? null) : null;
@@ -287,11 +290,13 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
     if (!id) throw new PublishFailure("site-refused", "Thingiverse made no Thing");
     state.thingId = id;
     delete state.making;
+    // Before the save, which ends a run stopped as the call went: its draft is the run's link even so.
+    await run.drafted(editUrlOf(id));
     await run.save({ state });
   }
   const thingId = state.thingId;
   // Its draft there until it's out: what the user finishes or removes, should a later step fail.
-  const editUrl = `${manifest.site}/thing:${thingId}/edit`;
+  const editUrl = editUrlOf(thingId);
   await run.drafted(editUrl);
 
   // Each picture and file, kept as it goes up: a run cut short doesn't send it again. Thingiverse keeps no folders.
@@ -350,7 +355,7 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
   // Out once it says it's published; until then it's looked at again, later on too.
   const until = Date.now() + thingiverseTiming.publishedWaitMs;
   for (;;) {
-    const thing = await call(token, "GET", `${API}/things/${thingId}`);
+    const thing = await call(token, "GET", `${API}/things/${thingId}`, null, run.cancelled);
     if (isRecord(thing) && (thing.is_published === true || Number(thing.is_published) === 1)) {
       return { url: page, externalId: thingId, draft: false };
     }

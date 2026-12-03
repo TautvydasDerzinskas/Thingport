@@ -464,6 +464,45 @@ describe("publishing a model to Thingiverse", () => {
     expect(made()).toEqual([]);
   });
 
+  it("keeps its draft as the run's link when a Stop came as Thingiverse made it", async () => {
+    const printId = await model();
+    const id = (await start(printId, await answers(printId))).body.id;
+    const site = global.fetch;
+    global.fetch = vi.fn<typeof fetch>(async (input, init) => {
+      if (init?.method === "POST" && new URL(String(input)).pathname === "/things") await cancelPublishJob(userId, id);
+      return site(input, init);
+    }) as unknown as typeof fetch;
+    expect(await finish(id)).toMatchObject({
+      status: "cancelled",
+      url: `https://www.thingiverse.com/thing:${THING}/edit`,
+    });
+    expect(made()).toHaveLength(1);
+  });
+
+  it("doesn't look at the Thing again once a Stop came", async () => {
+    const printId = await model();
+    isPublished = 0;
+    const id = (await start(printId, await answers(printId, { visibility: "public" }))).body.id;
+    expect(await finish(id)).toMatchObject({ status: "reviewing" });
+    calls.length = 0;
+    // Its look waits its turn: a Stop as it waits sends nothing.
+    thingiverseTiming.paceMs = 400;
+    try {
+      const pass = kickPublishRunner();
+      for (let i = 0; i < 100; i++) {
+        const job = await prisma.publishJob.findUniqueOrThrow({ where: { id } });
+        if (job.status === "running") break;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      await cancelPublishJob(userId, id);
+      await pass;
+    } finally {
+      thingiverseTiming.paceMs = 0;
+    }
+    expect((await prisma.publishJob.findUniqueOrThrow({ where: { id } })).status).toBe("cancelled");
+    expect(at("GET", `/things/${THING}`)).toEqual([]);
+  });
+
   it("keeps its page when a Stop came as Thingiverse took the publish call", async () => {
     const printId = await model();
     const page = `https://www.thingiverse.com/thing:${THING}`;

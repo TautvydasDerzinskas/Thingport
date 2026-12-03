@@ -138,7 +138,7 @@ function rewritten(tokens: Token[]): string {
 function rewrite(token: Token): string {
   if (token.type === "image") return leftOut(token) ? "" : token.raw;
   if (token.type === "html") return htmlWords(token.raw);
-  if (token.type === "link" && !KEPT_LINK.test(token.href)) return token.tokens ? rewritten(token.tokens) : token.text;
+  if (token.type === "link" && !KEPT_LINK.test(token.href)) return labelOf(token.raw)?.rewritten ?? token.text;
   if (token.type === "list") {
     const items = rawOf(token.items);
     return token.raw.startsWith(items) ? token.items.map(rewrite).join("") + token.raw.slice(items.length) : token.raw;
@@ -156,12 +156,44 @@ function rewrite(token: Token): string {
   const end = token.raw.match(/\n*$/)?.[0] ?? "";
   const lines = now.replace(/\n+$/, "").split("\n");
   if (token.type === "blockquote") return lines.map((line) => (line ? `> ${line}` : ">")).join("\n") + end;
+  // A link whose label it read without its escapes (`\[`), read again from the label as written.
+  if (token.type === "link") {
+    const label = labelOf(token.raw);
+    return label ? `[${label.rewritten}${token.raw.slice(label.end)}` : token.raw;
+  }
   if (token.type !== "list_item") return token.raw;
-  // Its marker and the spaces after it, where its first line's text starts; one with that line empty indents by one more.
-  const marker = token.raw.match(/^ {0,3}(?:[-+*]|\d{1,9}[.)])(?: {1,4}(?=\S))?/)?.[0];
-  if (!marker || (lines[0] && !marker.endsWith(" "))) return token.raw;
-  const indent = " ".repeat(marker.endsWith(" ") ? marker.length : marker.length + 1);
+  // Its marker and the spaces or tab after it, where its first line's text starts, counted in columns as a tab reaches
+  // the next of every four; one with that line empty indents by one more.
+  const marker = token.raw.match(/^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]+(?=\S))?/)?.[0];
+  if (!marker) return token.raw;
+  const column = [...marker].reduce((col, char) => (char === "\t" ? col + 4 - (col % 4) : col + 1), 0);
+  const spaced = /[ \t]$/.test(marker);
+  const width = column - marker.replace(/[ \t]+$/, "").length;
+  // Five or more after it make the first line code, which isn't rebuilt here.
+  if ((lines[0] && !spaced) || width > 4) return token.raw;
+  const indent = " ".repeat(spaced ? column : column + 1);
   return marker + lines.map((line, i) => (i && line ? indent + line : line)).join("\n") + end;
+}
+
+/** A link's label as written, from just past its `[` to the `]` that closes it (`end`), and that label with what's left
+ *  out gone; null for one without (an autolink). Read from the source as escapes there, which its pieces lost, stay. */
+function labelOf(raw: string): { rewritten: string; end: number } | null {
+  if (!raw.startsWith("[")) return null;
+  let depth = 1;
+  for (let i = 1; i < raw.length; i++) {
+    const char = raw[i];
+    if (char === "\\") i++;
+    else if (char === "`") {
+      // A code span, whose brackets are its own.
+      const run = /^`+/.exec(raw.slice(i))![0];
+      const close = raw.indexOf(run, i + run.length);
+      i = close < 0 ? i + run.length - 1 : close + run.length - 1;
+    } else if (char === "[") depth++;
+    else if (char === "]" && !--depth) {
+      return { rewritten: rewritten(markdown.Lexer.lexInline(raw.slice(1, i), markdown.defaults)), end: i };
+    }
+  }
+  return null;
 }
 
 /** A table's cells, each found in its row in turn, as a cell's text is its row's part between two pipes: a pipe in it is
