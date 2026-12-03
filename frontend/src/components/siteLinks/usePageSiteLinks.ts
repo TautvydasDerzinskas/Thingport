@@ -34,8 +34,9 @@ export function withLinksAdded(print: Print, added: SiteLink[]): Print {
  *  and a copy can finish then), is dropped. */
 export function pageSiteLinks() {
   const removed = new Set<string>();
-  /** A publish run's links, shown without a revision: a newer answer may have been read before they were saved. */
-  const published = new Map<string, SiteLink>();
+  /** A publish run's links, shown without a revision, by id with the model they're on: a newer answer may have been
+   *  read before they were saved. */
+  const published = new Map<string, { printId: string; page: SiteLink }>();
   /** The model and revision of the last list of its links taken whole. */
   let listAt: { id: string; revision: number } | null = null;
   const takeList = (print: Print) => {
@@ -58,7 +59,9 @@ export function pageSiteLinks() {
     for (const page of own.site_links) published.delete(page.id);
     return withLinksAdded(
       own,
-      [...published.values()].filter((page) => !removed.has(page.id)),
+      [...published.values()]
+        .filter((kept) => kept.printId === answer.id && !removed.has(kept.page.id))
+        .map((kept) => kept.page),
     );
   };
   return {
@@ -109,11 +112,14 @@ export function pageSiteLinks() {
       if (!shown || shown.id !== printId) return shown;
       const have = new Set((shown.site_links ?? []).map((page) => page.id));
       const fresh = added.filter((page) => !removed.has(page.id));
-      for (const page of fresh) if (!have.has(page.id)) published.set(page.id, page);
+      for (const page of fresh) if (!have.has(page.id)) published.set(page.id, { printId, page });
       return withLinksAdded(shown, fresh);
     },
-    /** A load the page showed: its links are a list taken whole. */
-    loaded: takeList,
+    /** A load the page showed: its links are a list taken whole, and a publish run's link it has is the model's. */
+    loaded: (print: Print) => {
+      for (const page of print.site_links ?? []) published.delete(page.id);
+      takeList(print);
+    },
     /** Takes a removal that went through; what it gives drops the link from the model as it's shown. */
     remove: (linkId: string) => {
       removed.add(linkId);

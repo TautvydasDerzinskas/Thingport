@@ -147,6 +147,20 @@ describe("a model's links on its page", () => {
     expect(ids(fresh.linksFromOlder(loaded, model(["a", "b"], { revision: 11 })))).toEqual(["b"]);
   });
 
+  it("keeps a publish run's link only for its model, and not once a load has it", () => {
+    const links = pageSiteLinks();
+    links.withAddedLinks(model(["a"]), "m", [link("p")]);
+    // The page moved to another model: its addition's answer doesn't take the first one's link.
+    const other = model(["x"], { id: "n" });
+    expect(ids(links.withLinks(other, model(["x", "y"], { id: "n" })))).toEqual(["x", "y"]);
+    // A load of the first model has the link: removed elsewhere after it, an addition's answer doesn't bring it back.
+    links.loaded(model(["a", "p"], { revision: 3 }));
+    expect(ids(links.withLinks(model(["a", "p"], { revision: 3 }), model(["a", "b"], { revision: 5 })))).toEqual([
+      "a",
+      "b",
+    ]);
+  });
+
   it("drops an answer for the model before", () => {
     const links = pageSiteLinks();
     const shown = model(["a"], { id: "next" });
