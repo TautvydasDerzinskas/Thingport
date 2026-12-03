@@ -183,10 +183,11 @@ function readBundle(dir) {
       .split(/\r?\n/)) {
       const line = raw.trim();
       if (!line || line.startsWith("#") || line.startsWith(";")) continue;
-      const head = /^\[([a-z_]+)(?::(.+))?\]$/.exec(line);
-      if (head) {
-        current = `${head[1]}:${head[2] ?? ""}`;
-        if (!sections.has(current)) sections.set(current, {});
+      if (/^\[.*\]$/.test(line)) {
+        // Every section ends the one before; one that isn't a preset's is read as nothing.
+        const head = /^\[([a-z_]+)(?::(.+))?\]$/.exec(line);
+        current = head ? `${head[1]}:${head[2] ?? ""}` : null;
+        if (current && !sections.has(current)) sections.set(current, {});
         continue;
       }
       const eq = line.indexOf("=");
@@ -201,9 +202,15 @@ const isAbstract = (name) => name.startsWith("*") && name.endsWith("*");
 function resolver(sections) {
   const cache = new Map();
   const missing = new Set();
-  const resolve = (kind, name, seen = new Set()) => {
+  // Presets that inherit, through their parents, from themselves: what they'd have isn't known, as in PrusaSlicer.
+  const cycles = new Set();
+  const resolve = (kind, name, path = new Set()) => {
     const key = `${kind}:${name}`;
     if (cache.has(key)) return cache.get(key);
+    if (path.has(key)) {
+      cycles.add(key);
+      return {};
+    }
     const own = sections.get(key);
     if (!own) {
       missing.add(key);
@@ -213,13 +220,13 @@ function resolver(sections) {
     // A list of names, as PrusaSlicer reads it: bare, or quoted.
     const inherits = own.inherits ?? "";
     for (const parent of (listItems(inherits.trim()) ?? inherits.split(";")).map((p) => p.trim()).filter(Boolean)) {
-      if (!seen.has(parent)) Object.assign(merged, resolve(kind, parent, new Set(seen).add(name)));
+      Object.assign(merged, resolve(kind, parent, new Set(path).add(key)));
     }
     for (const [k, v] of Object.entries(own)) if (k !== "inherits") merged[k] = v;
     cache.set(key, merged);
     return merged;
   };
-  return { resolve, missing };
+  return { resolve, missing, cycles };
 }
 
 const names = (sections, kind) =>
@@ -336,7 +343,7 @@ function appVersion(input) {
 
 export function buildPresets(dir) {
   const sections = readBundle(dir);
-  const { resolve, missing } = resolver(sections);
+  const { resolve, missing, cycles } = resolver(sections);
   const vendor = sections.get("vendor:") ?? {};
 
   const printers = [];
@@ -430,6 +437,7 @@ export function buildPresets(dir) {
       filament: shared(Object.fromEntries(Object.entries(filaments).map(([n, k]) => [n, saved(k)]))),
     },
     missing: [...missing].sort(),
+    cycles: [...cycles].sort(),
   };
 }
 
@@ -437,9 +445,10 @@ export function buildPresets(dir) {
 const REQUIRED = { M5: ["0.2", "0.4", "0.6", "0.8"], M5C: ["0.2", "0.4", "0.6", "0.8"] };
 
 /** What a built catalogue lacks of what the backend needs: a printer and nozzle it makes copies for, or a print or
- *  filament preset one of them names. */
+ *  filament preset one of them names; and presets it couldn't read whole, those that inherit from themselves. */
 export function catalogueProblems(built) {
   const problems = [];
+  for (const preset of built.cycles ?? []) problems.push(`${preset} inherits from itself`);
   for (const [model, nozzles] of Object.entries(REQUIRED))
     for (const nozzle of nozzles) {
       // The one the backend picks (eufyPrinter): the first of the model's within a millionth of the nozzle.
@@ -493,9 +502,9 @@ function main() {
     process.exit(1);
   }
   const dir = bundleDir(path.resolve(input));
-  const { missing, ...built } = buildPresets(dir);
+  const { missing, cycles, ...built } = buildPresets(dir);
   // A bundle missing what the backend needs leaves the catalogue as it is.
-  const problems = catalogueProblems(built);
+  const problems = catalogueProblems({ ...built, cycles });
   if (problems.length) {
     console.error(`Not written, the bundle lacks: ${problems.join("; ")}`);
     process.exit(1);

@@ -265,6 +265,48 @@ describe("eufyMake Studio presets", () => {
     );
   });
 
+  it("reads nothing of a section that isn't a preset's into the preset before it", () => {
+    const bundle = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "[quality_v2]",
+      "layer_height = 0.28",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(
+      bundle.printers[0].prints.map((p: { name: string; layerHeight: number }) => [p.name, p.layerHeight]),
+    ).toEqual([["N", 0.2]]);
+  });
+
+  it("won't write a catalogue with a preset that inherits from itself", () => {
+    const bundle = built([
+      "[printer:A]",
+      "inherits = B",
+      "printer_model = M5C",
+      "nozzle_diameter = 0.4",
+      "[printer:B]",
+      "inherits = A",
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.cycles.length).toBeGreaterThan(0);
+    expect(catalogueProblems(bundle)).toContain(`${bundle.cycles[0]} inherits from itself`);
+    // A parent that isn't there is only missing, as the real bundle's is.
+    const orphan = built([
+      ...PRINTER,
+      "inherits = *Gone*",
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect([orphan.cycles, orphan.missing]).toEqual([[], ["printer:*Gone*"]]);
+  });
+
   it("takes what a preset inherits from a parent it names in quotes", () => {
     const bundle = built([
       "[printer:*Base*]",
@@ -339,6 +381,13 @@ describe("eufyMake Studio presets", () => {
     expect(pick({ type: "AnkerMake PLA+ Matte", name: "Matte PLA for silk trim" }).print).toBe(
       "Fast - M5C 0.4mm - PLA+ Matte",
     );
+    // Nor a PLA whose type says more than PLA: a Matte named for PLA-CF parts is matte.
+    expect(pick({ type: "AnkerMake PLA+ Matte", name: "Matte PLA for PLA-CF parts" }).print).toBe(
+      "Fast - M5C 0.4mm - PLA+ Matte",
+    );
+    // Plain nylon has no preset, the carbon-filled ones the PA-CF.
+    expect(pick({ type: "PA" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
+    expect(pick({ type: "PA6-CF" }).print).toBe("Normal - M5C 0.4mm - PA-CF");
     // A name saying PLA-CF doesn't make another material one.
     expect(pick({ type: "PETG", name: "PETG for PLA-CF parts" }).print).toBe("Normal - M5C 0.4mm - PETG");
     expect(pick({ type: "PETG (for PLA-CF parts)" }).print).toBe("Normal - M5C 0.4mm - PETG");

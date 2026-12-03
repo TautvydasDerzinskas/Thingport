@@ -90,11 +90,13 @@ function families(type: string, name: string): string[] {
     .toUpperCase()
     .replace(/^ANKERMAKE\s+/, "");
   const words = `${type} ${name}`.toLowerCase();
-  // Its name says PLA-CF only for a PLA, or a type naming no material: "PETG for PLA-CF parts" is a PETG, and any
-  // other material's type is that material.
-  const nameSays = material === "" || material.startsWith("PLA");
+  // Its name says PLA-CF only where its type says no more than PLA, or nothing: "PETG for PLA-CF parts" is a PETG, and
+  // a "PLA+ Matte" named "for PLA-CF parts" a matte PLA.
+  const nameSays = material === "" || /^PLA\+?$/.test(material);
   if (/^PLA[\s-]*CF/.test(material) || (nameSays && /pla[\s-]*cf/.test(words))) return ["F_PLA__CF"];
-  if (material.startsWith("PA")) return ["F_PA__CF"];
+  // The printers' only nylon is carbon filled (PA-CF, PA6-CF, PAHT-CF): plain PA has no preset.
+  if (/^PA[0-9A-Z]*[\s-]*CF\b/.test(material)) return ["F_PA__CF"];
+  if (material.startsWith("PA")) return [];
   if (/^(PETG|PCTG|PET)\b/.test(material) || material.startsWith("PETG")) return ["PETG"];
   if (/^(ABS|ASA)/.test(material)) return ["ABS"];
   if (/^(TPU|TPE)/.test(material)) return ["TPU"];
