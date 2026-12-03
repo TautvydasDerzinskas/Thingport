@@ -25,6 +25,12 @@ A self-hosted library that imports, organises, designs, and never loses your fav
   <a href="https://github.com/TautvydasDerzinskas/Thingport/actions/workflows/regression.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FTautvydasDerzinskas%2FThingport%2Frefs%2Fheads%2Fci%2Fstatus-badges%2Fregression.json" alt="Regression: latest build"></a>
 </p>
 
+<p>
+  <a href="https://demo.thingport.net"><img src="https://img.shields.io/badge/Live_demo-008a00" alt="Live demo"></a>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/chip-divider-dark.svg"><img src="docs/assets/readme/chip-divider-light.svg" width="13" height="20" alt=""></picture>
+  Hosted by <a href="https://www.simafri.com/en/managed-vps/" rel="sponsored">Simafri</a> (managed VPS hosting)
+</p>
+
 </div>
 
 ## About
@@ -40,6 +46,10 @@ Beyond that, it’s a proper workshop: AI that can improve descriptions and cate
 Your collection stays yours — offline, organised, and ready whenever you need it.
 
 ## Demo
+
+<p align="center">
+  <a href="https://demo.thingport.net"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/live-demo-compact-dark.webp"><source media="(max-width: 600px)" srcset="docs/assets/readme/live-demo-compact-light.webp"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/live-demo-dark.webp"><img src="docs/assets/readme/live-demo-light.webp" width="810" alt="Live demo: try Thingport in your browser at demo.thingport.net, nothing to install"></picture></a>
+</p>
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=8g-JoWckL2Y"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/demo-video-dark.webp"><img src="docs/assets/readme/demo-video-light.webp" width="400" alt="Watch the demo video on YouTube"></picture></a>
