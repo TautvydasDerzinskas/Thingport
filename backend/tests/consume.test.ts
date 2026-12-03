@@ -334,6 +334,36 @@ describe("consume folder", () => {
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
+  it("finishes a put-back a stop cut off, and removes a saved file a stop left aside, newer file at its name or not", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    // Linked back to its name, the file aside not yet removed: the same file under two names.
+    put(".thingport-removing/0123456789abcdef/Linked.stl", STL);
+    fs.linkSync(path.join(dir, ".thingport-removing/0123456789abcdef/Linked.stl"), path.join(dir, "Linked.stl"));
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    expect(await prisma.print.count({ where: { userId, name: { startsWith: "Linked" } } })).toBe(1);
+    expect(fs.readdirSync(dir)).toEqual([]);
+
+    // Saved, then a stop before the file aside went; a newer one has its name since.
+    put("Saved.stl", STL);
+    const rm = fsp.rm;
+    const spy = vi.spyOn(fsp, "rm").mockImplementation(async (...args: Parameters<typeof fsp.rm>) => {
+      if (String(args[0]).includes(".thingport-removing")) return;
+      return rm(...args);
+    });
+    try {
+      expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fs.readdirSync(dir)).toEqual([".thingport-removing"]);
+    put("Saved.stl", `${STL}\n`);
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    // The first and the newer one: the one left aside wasn't saved again under another name.
+    expect(await prisma.print.count({ where: { userId, name: { startsWith: "Saved" } } })).toBe(2);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("counts a model saved before its create answered with an error, rather than set its file aside", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });

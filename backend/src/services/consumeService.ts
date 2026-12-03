@@ -205,6 +205,11 @@ async function putBack(aside: string, abs: string): Promise<void> {
       return;
     } catch (err) {
       const code = (err as NodeJS.ErrnoException)?.code;
+      // Linked back already, by a put-back a stop cut off before it removed the file aside: only that is left to do.
+      if (code === "EEXIST" && (await sameFile(aside, target))) {
+        await fs.rm(aside, { force: true });
+        return;
+      }
       if (code === "EEXIST") continue;
       if (!["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(code ?? "")) throw err;
       // A share without hard links: renamed where nothing is, which leaves only a moment for another file to arrive.
@@ -214,6 +219,16 @@ async function putBack(aside: string, abs: string): Promise<void> {
     }
   }
   throw new Error(`No free name beside ${abs}`);
+}
+
+/** Whether two names are one file (a hard link's two names). A look that fails says they aren't. */
+async function sameFile(a: string, b: string): Promise<boolean> {
+  try {
+    const [one, other] = await Promise.all([fs.lstat(a, { bigint: true }), fs.lstat(b, { bigint: true })]);
+    return one.ino === other.ino && one.dev === other.dev;
+  } catch {
+    return false;
+  }
 }
 
 /** Whether anything is at `abs`. A look that fails counts as something there, so nothing is put over it. */
@@ -238,8 +253,9 @@ async function pruneAside(root: string, aside: string): Promise<void> {
   }
 }
 
-/** Puts back every file a run took aside and didn't finish with, as a stop in the middle of a removal leaves it: one
- *  that went in is recognised by its source and removed again, and any other is imported. */
+/** Puts back every file a run took aside and didn't finish with, as a stop in the middle of a removal leaves it. One a
+ *  model was saved from, still in the library, is removed instead, by its source under its own path: put back beside a
+ *  newer file of its name, it would be another source and go in twice. Any other is imported by the next run. */
 export async function putBackAside(root: string): Promise<void> {
   const top = path.join(root, ASIDE_DIR);
   let entries: fsSync.Dirent[];
@@ -249,13 +265,18 @@ export async function putBackAside(root: string): Promise<void> {
     if (!isMissingError(err)) console.warn("Consume folder: couldn't look at", top, err);
     return;
   }
+  const userId = entries.some((entry) => entry.isFile()) ? await getConsumeUserId() : null;
+  const saved = userId ? await savedSources(`consume:${userId}:`) : new Map<string, string>();
   for (const entry of entries) {
     if (!entry.isFile()) continue;
     const aside = path.join(entry.parentPath, entry.name);
     // Under the run's folder, then the file's own path.
     const [, ...rel] = path.relative(top, aside).split(path.sep);
     try {
-      await putBack(aside, path.join(root, ...rel));
+      const stat = await fs.stat(aside);
+      const source = await fileSource({ abs: aside, rel: rel.join("/"), size: stat.size, mtimeMs: stat.mtimeMs });
+      if (saved.has(source) || saved.has(`picture:${source}`)) await fs.rm(aside, { force: true });
+      else await putBack(aside, path.join(root, ...rel));
       await pruneAside(root, aside);
     } catch (err) {
       console.warn("Consume folder: couldn't put", rel.join("/"), "back from", top, err);
