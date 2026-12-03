@@ -589,6 +589,39 @@ describe("uploading and consuming a .gltf", () => {
     expect(fs.readdirSync(dir)).toEqual([NOT_IMPORTED_DIR]);
   });
 
+  it("keeps the files a scene whose save hasn't settled shares with one that went in, for the next run", async () => {
+    const dir = fs.mkdtempSync(path.join(tmp, "consume-"));
+    const put = (rel: string, data: Buffer | string) => {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), data);
+    };
+    const lamp = cubeGltf({ binUri: "lamp.bin", imageUri: "lamp.png" });
+    put("Lamp/on.gltf", lamp.gltf);
+    put("Lamp/off.gltf", lamp.gltf);
+    put("Lamp/lamp.bin", lamp.bin);
+    put("Lamp/lamp.png", await png());
+    await setConsumeSettings({ userId, mode: "separate" });
+
+    // Off's create fails, and its operation reads as still running: its outcome isn't known yet.
+    failingPlates.add("off.glb");
+    const findUnique = prisma.modelOperation.findUnique;
+    const running = vi.spyOn(prisma.modelOperation, "findUnique").mockImplementation(((...args: unknown[]) => {
+      const caller = (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
+      if (caller.includes("createOutcome")) return Promise.resolve({ status: "RUNNING", printId: null });
+      return Reflect.apply(findUnique, prisma.modelOperation, args);
+    }) as never);
+    try {
+      expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [], kept: 1 });
+    } finally {
+      failingPlates.clear();
+      running.mockRestore();
+    }
+    expect(fs.readdirSync(path.join(dir, "Lamp")).toSorted()).toEqual(["lamp.bin", "lamp.png", "off.gltf"]);
+
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [], kept: 0 });
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("sets a .gltf it can't pack aside with the files it points at, copying one a packed scene uses", async () => {
     const dir = fs.mkdtempSync(path.join(tmp, "consume-"));
     const put = (rel: string, data: Buffer | string) => {

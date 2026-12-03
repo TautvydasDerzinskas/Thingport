@@ -192,6 +192,18 @@ describe("a new model", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
+  it("numbers a kept file named as a plate, as a copy of a model with a sliced copy of its plate brings", async () => {
+    const owner = await kit.user();
+    const title = `Same name ${kit.nonce()}`;
+    const made = await createPrint(owner.id, { title }, title, plates("Part.stl"), { files: files("Part.stl") });
+
+    const [file] = await prisma.printFile.findMany({ where: { printId: made.print.id } });
+    expect(file.filename).toBe("Part.stl");
+    expect(path.basename(file.storagePath)).toBe("Part (2).stl");
+    expect(file.storagePath).not.toBe(made.plates[0].storagePath);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
   it("copies a model whole, its files keeping their roles, or leaves no copy when its commit rolls back", async () => {
     const owner = await kit.user();
     const copier = await kit.user();
