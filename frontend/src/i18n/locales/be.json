@@ -8525,6 +8525,7 @@
         "allow": "Дазволіць на Thingiverse",
         "allowHint": "Thingiverse папросіць дазволіць вашу праграму.",
         "waiting": "Чакаем Thingport Grab…",
+        "timedOut": "На гэты ўваход своечасова не адказалі. Пачніце яго нанова.",
         "noGrab": "Няма Grab? Устаўце адрас, на які трапіце",
         "pastePlaceholder": "https://www.thingiverse.com/#…access_token=…",
         "save": "Захаваць",

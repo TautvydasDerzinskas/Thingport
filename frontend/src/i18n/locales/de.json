@@ -7885,6 +7885,7 @@
         "allow": "Auf Thingiverse erlauben",
         "allowHint": "Thingiverse fragt, ob du deine App erlaubst.",
         "waiting": "Warte auf Thingport Grab…",
+        "timedOut": "Diese Anmeldung wurde nicht rechtzeitig beantwortet. Starte sie erneut.",
         "noGrab": "Kein Grab? Füge die Adresse ein, auf der du landest",
         "pastePlaceholder": "https://www.thingiverse.com/#…access_token=…",
         "save": "Speichern",

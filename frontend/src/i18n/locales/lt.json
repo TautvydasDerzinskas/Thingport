@@ -8404,6 +8404,7 @@
         "allow": "Leisti Thingiverse",
         "allowHint": "Thingiverse paprašys leisti jūsų programai.",
         "waiting": "Laukiama Thingport Grab…",
+        "timedOut": "Į šį prisijungimą laiku neatsakyta. Pradėkite jį iš naujo.",
         "noGrab": "Neturite Grab? Įklijuokite adresą, į kurį pateksite",
         "pastePlaceholder": "https://www.thingiverse.com/#…access_token=…",
         "save": "Išsaugoti",

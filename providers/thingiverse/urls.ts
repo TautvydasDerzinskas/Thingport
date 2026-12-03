@@ -76,10 +76,15 @@ export function thingiverseSignInFrom(text: string): { token: string; state: str
   const value = text.trim();
   if (!value.includes("access_token=")) return TOKEN.test(value) ? { token: value, state: null } : null;
   const hash = value.indexOf("#");
-  const query = value.indexOf("?");
-  const params = new URLSearchParams(value.slice(hash >= 0 ? hash + 1 : query >= 0 ? query + 1 : 0));
-  const token = params.get("access_token") ?? "";
-  return TOKEN.test(token) ? { token, state: params.get("state") } : null;
+  const address = hash >= 0 ? value.slice(0, hash) : value;
+  const query = address.indexOf("?");
+  // The fragment, where Thingiverse puts it, then the query; text that's neither is read whole.
+  const parts = hash < 0 && query < 0 ? [value] : [];
+  if (hash >= 0) parts.push(value.slice(hash + 1));
+  if (query >= 0) parts.push(address.slice(query + 1));
+  const params = parts.map((part) => new URLSearchParams(part)).find((found) => found.has("access_token"));
+  const token = params?.get("access_token") ?? "";
+  return params && TOKEN.test(token) ? { token, state: params.get("state") } : null;
 }
 
 export const urls: ProviderUrls = {

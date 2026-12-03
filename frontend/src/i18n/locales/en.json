@@ -7879,6 +7879,7 @@
         "allow": "Allow on Thingiverse",
         "allowHint": "Thingiverse asks you to allow your app.",
         "waiting": "Waiting for Thingport Grab…",
+        "timedOut": "That sign-in wasn't answered in time. Start it again.",
         "noGrab": "No Grab? Paste the address you land on",
         "pastePlaceholder": "https://www.thingiverse.com/#…access_token=…",
         "save": "Save",

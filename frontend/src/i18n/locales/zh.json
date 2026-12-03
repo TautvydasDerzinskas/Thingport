@@ -7547,6 +7547,7 @@
         "allow": "在 Thingiverse 上授权",
         "allowHint": "Thingiverse 会请你授权你的应用。",
         "waiting": "正在等待 Thingport Grab…",
+        "timedOut": "此次登录未及时得到响应，请重新开始。",
         "noGrab": "没有 Grab？粘贴你跳转到的地址",
         "pastePlaceholder": "https://www.thingiverse.com/#…access_token=…",
         "save": "保存",

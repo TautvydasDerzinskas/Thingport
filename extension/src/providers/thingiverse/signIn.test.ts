@@ -4,7 +4,8 @@ const apiCall = vi.hoisted(() => vi.fn<(method: string, path: string, body?: unk
 vi.mock("../../background/api", () => ({ apiCall, requireConfig: vi.fn() }));
 const sendMessage = vi.fn<(message: unknown) => Promise<unknown>>();
 const removeTab = vi.fn<(tabId: number) => Promise<void>>();
-vi.stubGlobal("chrome", { runtime: { sendMessage }, tabs: { remove: removeTab } });
+const getTab = vi.fn<(tabId: number) => Promise<Partial<chrome.tabs.Tab>>>();
+vi.stubGlobal("chrome", { runtime: { sendMessage }, tabs: { remove: removeTab, get: getTab } });
 
 const { catchThingportSignIn } = await import("./signIn");
 const { thingiverseHandlers } = await import("./background");
@@ -17,6 +18,7 @@ describe("a Thingport sign-in coming back to thingiverse.com", () => {
   beforeEach(() => {
     sendMessage.mockReset().mockResolvedValue(undefined);
     removeTab.mockReset().mockResolvedValue(undefined);
+    getTab.mockReset().mockResolvedValue({ id: 7, url: back("thingport.abc") });
     apiCall.mockReset();
   });
 
@@ -48,6 +50,22 @@ describe("a Thingport sign-in coming back to thingiverse.com", () => {
     });
     expect(saved).toEqual({ account: "maker" });
     expect(removeTab).toHaveBeenCalledWith(7);
+  });
+
+  it("keeps a tab the user has gone on from while it was saved", async () => {
+    apiCall.mockResolvedValue({ configured: true, account: "maker" });
+    getTab.mockResolvedValue({ id: 7, url: "https://www.thingiverse.com/thing:763622" });
+    await thingiverseHandlers.SAVE_THINGIVERSE_SIGN_IN!(
+      { token: TOKEN, state: "thingport.abc" },
+      { tab: { id: 7 } as chrome.tabs.Tab },
+    );
+    // Another site's, whose address it can't see.
+    getTab.mockResolvedValue({ id: 7 });
+    await thingiverseHandlers.SAVE_THINGIVERSE_SIGN_IN!(
+      { token: TOKEN, state: "thingport.abc" },
+      { tab: { id: 7 } as chrome.tabs.Tab },
+    );
+    expect(removeTab).not.toHaveBeenCalled();
   });
 
   it("keeps the tab, its address there to paste, when the instance turns it down", async () => {

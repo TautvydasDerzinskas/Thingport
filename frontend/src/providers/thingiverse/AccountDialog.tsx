@@ -26,7 +26,7 @@ import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { UnauthorizedError } from "../../api/client";
-import { providersApi } from "../../api/providers";
+import { providersApi, type SlotState } from "../../api/providers";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { ProviderLogo } from "../../components/Layout/ConfigurationDialog/providerLogos";
 import { useToast } from "../../components/ToastProvider";
@@ -58,6 +58,22 @@ const noMotion = { "@media (prefers-reduced-motion: reduce)": { animation: "none
 
 type Props = { open: boolean; onClose: () => void; onUnauthorized?: () => void };
 
+/** How a sign-in seen waiting ended, by the account's status since: answered, so the account shows, turned down by
+ *  Thingiverse already too where it's expired; unanswered past its time, which an account connected before looks like
+ *  otherwise; or not yet. */
+export function waitEnded(slot: SlotState | undefined): "answered" | "timedOut" | null {
+  if (slot?.pending) return null;
+  if (slot?.timedOut) return "timedOut";
+  return slot?.status === "connected" || slot?.status === "expired" ? "answered" : null;
+}
+
+/** The screen once the account's status comes in or changes: a sign-in started here goes on, else the account, or
+ *  setting the app up. */
+export function screenForStatus(current: Screen, signedIn: boolean): Screen {
+  if (current === "allow") return current;
+  return signedIn ? "done" : "app";
+}
+
 /** Connects the user's own Thingiverse account, through an app of their own: step one sets the app up, step two has
  *  Thingiverse ask them to allow it, and Thingport Grab, or a pasted address, brings the token back. */
 export default function ThingiverseAccountDialog({ open, onClose, onUnauthorized }: Props) {
@@ -77,32 +93,56 @@ export default function ThingiverseAccountDialog({ open, onClose, onUnauthorized
   // Grab's answer is a sign-in that was waiting and isn't any more: one already connected looks the same before it.
   const sawPending = React.useRef(false);
 
+  // It may open before the providers' state is known.
+  React.useEffect(() => setScreen((current) => screenForStatus(current, signedIn)), [signedIn]);
+
   const fail = (err: unknown) => {
     if (err instanceof UnauthorizedError) onUnauthorized?.();
     else setError(err instanceof Error && err.message ? err.message : t("common:error"));
   };
 
+  const ended = waitEnded(slot);
   React.useEffect(() => {
     if (screen !== "allow") return;
     if (slot?.pending) sawPending.current = true;
-    else if (sawPending.current && slot?.status === "connected") setScreen("done");
-  }, [screen, slot?.pending, slot?.status]);
+    else if (!sawPending.current || !ended) return;
+    else if (ended === "answered") setScreen("done");
+    else {
+      setError(t("thingiverse.account.timedOut"));
+      setScreen("app");
+    }
+  }, [screen, slot?.pending, ended, t]);
+
+  // A refresh that failed after a change was saved leaves the account's state behind it: asked again until it comes.
+  const [behind, setBehind] = React.useState(false);
+  const refresh = React.useCallback(
+    () =>
+      refreshProviders().then(
+        () => setBehind(false),
+        () => setBehind(true),
+      ),
+    [],
+  );
 
   React.useEffect(() => {
-    if (!open || screen !== "allow") return;
-    const timer = window.setInterval(() => void refreshProviders().catch(() => undefined), POLL_MS);
+    if (!open || (screen !== "allow" && !behind)) return;
+    const timer = window.setInterval(() => void refresh(), POLL_MS);
     return () => window.clearInterval(timer);
-  }, [open, screen]);
+  }, [open, screen, behind, refresh]);
 
   const start = async () => {
     setBusy(true);
     setError(null);
     try {
       const answer = await providersApi.saveConnection(ID, SLOT, { client_id: clientId.trim() });
+      // Without the page to allow it on, the next step has nothing to offer: this one stays, to try again.
+      if (typeof answer.authorize_url !== "string" || !answer.authorize_url) throw new Error(t("common:error"));
       sawPending.current = false;
-      setAuthorizeUrl(typeof answer.authorize_url === "string" ? answer.authorize_url : null);
+      setAuthorizeUrl(answer.authorize_url);
       setAllowed(false);
-      await refreshProviders().catch(() => undefined);
+      // The sign-in seen waiting before the step opens tells Grab's answer from one already connected; a refresh that
+      // fails shows its error here instead.
+      await refreshProviders();
       setScreen("allow");
     } catch (err) {
       fail(err);
@@ -116,7 +156,7 @@ export default function ThingiverseAccountDialog({ open, onClose, onUnauthorized
     setError(null);
     try {
       await providersApi.saveConnection(ID, SLOT, { token: pasted.trim() });
-      await refreshProviders().catch(() => undefined);
+      await refresh();
       setScreen("done");
     } catch (err) {
       fail(err);
@@ -133,12 +173,16 @@ export default function ThingiverseAccountDialog({ open, onClose, onUnauthorized
       destructive: true,
     });
     if (!ok) return;
+    // Busy until it's done, so a sign-in can't start under it and be sent back to the first step.
+    setBusy(true);
     try {
       await providersApi.saveConnection(ID, SLOT, { token: null });
-      await refreshProviders().catch(() => undefined);
+      await refresh();
       setScreen("app");
     } catch (err) {
       fail(err);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -352,14 +396,14 @@ export default function ThingiverseAccountDialog({ open, onClose, onUnauthorized
           </Button>
         )}
         {screen === "done" && signedIn && (
-          <Button color="error" onClick={() => void disconnect()}>
+          <Button color="error" onClick={() => void disconnect()} disabled={busy}>
             {t("thingiverse.account.disconnect")}
           </Button>
         )}
         <Box sx={{ flex: 1 }} />
         {screen === "done" ? (
           <>
-            <Button onClick={reconnect} variant={expired ? "contained" : "text"}>
+            <Button onClick={reconnect} variant={expired ? "contained" : "text"} disabled={busy}>
               {t("thingiverse.account.reconnect")}
             </Button>
             {!expired && (

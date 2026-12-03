@@ -8230,6 +8230,7 @@
         "allow": "Autoriser sur Thingiverse",
         "allowHint": "Thingiverse te demande d'autoriser ton app.",
         "waiting": "En attente de Thingport Grab…",
+        "timedOut": "Cette connexion n’a pas reçu de réponse à temps. Recommence-la.",
         "noGrab": "Pas de Grab ? Colle l'adresse où tu arrives",
         "pastePlaceholder": "https://www.thingiverse.com/#…access_token=…",
         "save": "Enregistrer",

@@ -23,6 +23,8 @@ vi.mock("../src/providers/cults3d/api", () => ({
 }));
 vi.mock("../src/providers/thingiverse/token", () => ({
   thingiverseReadToken: vi.fn<(userId: string) => Promise<{ token: string; own: boolean } | null>>(async () => null),
+  readingThingiverse: <T>(_userId: string, found: { token: string }, read: (token: string) => Promise<T>) =>
+    read(found.token),
 }));
 vi.mock("../src/providers/myminifactory/apiKey", () => ({
   getMyminifactoryApiKey: vi.fn<() => Promise<string | null>>(async () => null),
@@ -59,6 +61,12 @@ describe("trending lists", () => {
       kind: "popular",
       models: [{ id: "t1" }],
     });
+  });
+
+  it("asks a user without a Thingiverse sign-in to connect, even while another user's list is kept", async () => {
+    vi.mocked(settings.thingiverseReadToken).mockResolvedValueOnce({ token: "token", own: true });
+    expect(await getTrending("thingiverse", "u1")).toMatchObject({ status: "ok", models: [{ id: "t1" }] });
+    expect(await getTrending("thingiverse", "u2")).toMatchObject({ status: "needsSetup", setup: "thingiverseToken" });
   });
 
   it("reads Cults3D with each user's own key, and never shares it between users", async () => {

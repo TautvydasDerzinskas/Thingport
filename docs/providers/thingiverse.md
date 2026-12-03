@@ -57,8 +57,9 @@ Thingport checks the sign-in with Thingiverse before keeping it, then shows whos
 your app, Thingiverse skips its Allow page, so connecting again goes straight through.
 
 If Thingiverse later turns the sign-in down (say you deleted the app), Thingiverse shows as signed out under
-**Configuration → Providers**: connect again from the same menu item. **Disconnect** there makes Thingport forget the
-sign-in; to revoke it on Thingiverse too, delete the app from your apps page.
+**Configuration → Providers** from the next time Thingport reads Thingiverse with it: connect again from the same menu
+item. **Disconnect** there makes Thingport forget the sign-in; to revoke it on Thingiverse too, delete the app from your
+apps page.
 
 ## FlareSolverr
 
