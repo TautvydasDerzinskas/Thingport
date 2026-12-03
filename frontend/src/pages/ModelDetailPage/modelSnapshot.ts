@@ -66,13 +66,14 @@ export function modelSnapshot() {
     },
     /** Noted when a load is sent; `loaded` takes the mark back with its answer. */
     mark: (): number => taken,
-    /** A load's answer, sent at `mark`. */
-    loaded(answer: Print, mark: number): void {
+    /** A load's answer, sent at `mark`; whether it was shown. */
+    loaded(answer: Print, mark: number): boolean {
       const same = shown !== null && shown.id === answer.id;
-      if (same && olderThanShown(shown, answer)) return;
-      if (same && mark !== taken && shown?.revision !== undefined && answer.revision === shown.revision) return;
+      if (same && olderThanShown(shown, answer)) return false;
+      if (same && mark !== taken && shown?.revision !== undefined && answer.revision === shown.revision) return false;
       taken += 1;
       show(keepSeen(answer, answer));
+      return true;
     },
     /** A change made on the page itself, from what's shown. `from`: the fields it took from a read of their own. */
     edit(update: (shown: Print | null) => Print | null, from?: Seen): void {

@@ -129,6 +129,24 @@ describe("a model's links on its page", () => {
     expect(ids(linked)).toEqual([]);
   });
 
+  it("takes nothing from an older answer read before the last list taken whole, so a link removed elsewhere stays out", () => {
+    const links = pageSiteLinks();
+    // Another tab removed "a" at 12; this page's later addition answered at 13, its first one's (at 11) came after.
+    const shown = links.withLinks(model(["a", "b"], { revision: 10 }), model(["b", "c"], { revision: 13 }));
+    expect(ids(links.linksFromOlder(shown, model(["a", "b"], { revision: 11 })))).toEqual(["b", "c"]);
+    const source = { source_provider: "printables", source_url: "https://www.printables.com/model/s" };
+    const linked = links.sourceFromOlder(shown, model(["a", "b"], { revision: 12, ...source }));
+    expect([ids(linked), linked?.source_url]).toEqual([["b", "c"], source.source_url]);
+    // A rename at 15 keeps the list shown: an addition's answer at 14, after the list taken, still joins.
+    const renamed = links.other(shown, model(["b"], { name: "Renamed", revision: 15 }));
+    expect(ids(links.linksFromOlder(renamed, model(["b", "c", "d"], { revision: 14 })))).toEqual(["b", "c", "d"]);
+    // A load's list counts too.
+    const fresh = pageSiteLinks();
+    const loaded = model(["b"], { revision: 13 });
+    fresh.loaded(loaded);
+    expect(ids(fresh.linksFromOlder(loaded, model(["a", "b"], { revision: 11 })))).toEqual(["b"]);
+  });
+
   it("drops an answer for the model before", () => {
     const links = pageSiteLinks();
     const shown = model(["a"], { id: "next" });

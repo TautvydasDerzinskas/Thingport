@@ -133,6 +133,7 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
     updateSource: updatePrintSource,
     addLinks: addPrintLinks,
     remove: removeSiteLink,
+    load: loadPrint,
   } = usePageSiteLinks(snapshot);
 
   // An older import's licence is read the first time its owner opens it, and lands here once it's there.
@@ -189,7 +190,7 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
         const sent = snapshot.mark();
         const data = await printsApi.get(printId);
         if (cancelled) return;
-        snapshot.loaded(data, sent);
+        loadPrint(data, sent);
         setActiveImageIndex(0);
         setSelectedFileKey(null);
         // The side panel says which plate is picked once it shows this model; until then, none of the last one's.
@@ -211,7 +212,7 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
     return () => {
       cancelled = true;
     };
-  }, [printId, onUnauthorized, snapshot]);
+  }, [printId, onUnauthorized, snapshot, loadPrint]);
 
   // Apart from the model, which shouldn't wait for it: only the side panel's chip does.
   useEffect(() => {
