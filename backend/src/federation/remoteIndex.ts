@@ -451,7 +451,7 @@ type Shared = {
 async function sync(peerId: string): Promise<void> {
   const peer = await prisma.peer.findUnique({ where: { id: peerId } });
   if (!peer || peer.status !== "ACTIVE" || !(await isFederationLive())) return;
-  // Kept once made; one that couldn't be made is tried again by the next read, the rooms' after a failed directory.
+  // Kept once made; one that couldn't be made is tried again by the next read, the directory's after failed rooms.
   let runtime: ReturnType<typeof getRuntime> | undefined;
   const runtimeNow = () =>
     (runtime ??= getRuntime().catch((err: unknown) => {
@@ -459,6 +459,13 @@ async function sync(peerId: string): Promise<void> {
       throw err;
     }));
   const read = async (url: string) => (await (await runtimeNow()).signedLoader(url)).document;
+  // The public rooms it lists first, for people here to join: asked for on their own, and quick, so a slow crawl of what
+  // its people share doesn't hold a new room back from Rooms on partners. One that can't say (an older Thingport) lists
+  // none. Its writes check the partner is still ACTIVE under a lock on its row, so none outlives its being forgotten.
+  const { readListedRooms } = await import("./chats");
+  await readListedRooms(peer, read).catch((err: unknown) => {
+    console.warn(`[federation] Couldn't read the rooms ${peer.origin} lists:`, (err as Error).message);
+  });
   try {
     const own = (url: string | undefined): url is string => Boolean(url) && originOf(url!) === peer.origin;
 
@@ -503,12 +510,6 @@ async function sync(peerId: string): Promise<void> {
     console.warn(`[federation] Couldn't read what ${peer.origin} shares:`, message);
     await prisma.peer.update({ where: { id: peer.id }, data: { syncError: message.slice(0, 500) } }).catch(() => {});
   }
-  // And the public rooms it lists, for people here to join, whether or not what it shares could be read: they're asked
-  // for on their own. One that can't say (an older Thingport) lists none.
-  const { readListedRooms } = await import("./chats");
-  await readListedRooms(peer, read).catch((err: unknown) => {
-    console.warn(`[federation] Couldn't read the rooms ${peer.origin} lists:`, (err as Error).message);
-  });
   // Then what its people shared with people here: renamed, added to, or no longer shared. Whether or not what it shares
   // openly could be read: these are asked for on their own, and one whose Update never got here is found only so.
   const { refreshShared } = await import("./sharedCollections");

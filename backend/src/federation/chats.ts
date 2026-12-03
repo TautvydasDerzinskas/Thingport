@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import { z } from "zod";
 import { prisma } from "../db";
 import { getPublicUrl, getSocialSettings } from "../services/settingsService";
-import { sharedModelsWhere, sharedPrintIds } from "../services/socialService";
+import { sharedPrintIds, sharedPrintOwners } from "../services/socialService";
 import { HttpError } from "../utils/fileUtils";
 import { paragraphOf } from "../utils/htmlEntities";
 import { originOf } from "./addresses";
@@ -464,24 +464,22 @@ export async function historyTo(chatId: string, peer: Peer, tx?: Db): Promise<vo
     if (!message.body.trim() && !attachments.length) continue;
     const note = await noteOf(runtime, { ...message, attachments }, room, [room], db);
     await send(runtime, peer, room, { type: "Add", to: [room], object: note, target: room }, tx);
+    // The address it went out under, kept as a message sent live keeps it: a deletion later names it, also once its
+    // writer's account is gone.
+    await db.chatMessage.updateMany({ where: { id: message.id, apId: null }, data: { apId: note.id as string } });
   }
 }
 
-/** The models these messages carry that their senders share on Explore now (postMessage's rule elsewhere). */
+/** The models these messages carry that their senders share on Explore now (postMessage's rule elsewhere): their own,
+ *  shared. One query for all of them, as it's read while the join holds the room's lock. */
 async function sharedNow(messages: StoredMessage[], db: Db): Promise<Set<string>> {
-  const bySender = new Map<string, string[]>();
-  for (const message of messages) {
-    const ids = message.attachments.flatMap((item) => item.printId ?? []);
-    if (message.senderId && ids.length)
-      bySender.set(message.senderId, [...(bySender.get(message.senderId) ?? []), ...ids]);
-  }
+  const ids = [...new Set(messages.flatMap((message) => message.attachments.flatMap((item) => item.printId ?? [])))];
+  const owners = await sharedPrintOwners(ids, db);
   const shared = new Set<string>();
-  for (const [senderId, ids] of bySender) {
-    const kept = await db.print.findMany({
-      where: { id: { in: ids }, AND: [await sharedModelsWhere(senderId, db)] },
-      select: { id: true },
-    });
-    for (const print of kept) shared.add(print.id);
+  for (const message of messages) {
+    for (const item of message.attachments) {
+      if (item.printId && message.senderId && owners.get(item.printId) === message.senderId) shared.add(item.printId);
+    }
   }
   return shared;
 }
@@ -892,6 +890,8 @@ const listedRoomsSchema = z.object({
 /** The public rooms `peer` lists, read with what it shares (remoteIndex.ts): what it no longer lists is unlisted,
  *  unless an update newer than this read came meanwhile, or it lists more than it sent. */
 export async function readListedRooms(peer: Peer, read: (url: string) => Promise<unknown>): Promise<void> {
+  // Before it's asked for: someone here joining after can't be taken out by what it says (its host answers them).
+  const askedAt = new Date();
   const body = listedRoomsSchema.parse(await read(`${peer.origin}${AP_PREFIX}/rooms`));
   const asOf = body.updated ? new Date(body.updated) : new Date();
   // Dated past this instance's clock by more than clocks drift apart: not taken, as its date would outlast what it says.
@@ -924,7 +924,7 @@ export async function readListedRooms(peer: Peer, read: (url: string) => Promise
         select: { apId: true },
       });
       const withdrawnIds = withdrawn.map((room) => room.apId);
-      waitingOut.push(...(await waitingOutOf(tx, peer, withdrawnIds)));
+      waitingOut.push(...(await waitingOutOf(tx, peer, withdrawnIds, askedAt)));
     }
     // Unlisted, or gone, long enough that no read from before can still come: each by the clock it was marked by.
     await tx.remoteRoom.deleteMany({
@@ -952,7 +952,12 @@ export async function readListedRooms(peer: Peer, read: (url: string) => Promise
  *  failure): whoever here is still waiting on that host goes from each copy, as that update would have taken them out,
  *  so they read nothing said after it stopped being public; a copy with nobody left goes too. Under each copy's row lock,
  *  as joining takes it. */
-async function waitingOutOf(tx: Db, peer: Peer, apIds: string[]): Promise<{ chatId: string; userIds: string[] }[]> {
+async function waitingOutOf(
+  tx: Db,
+  peer: Peer,
+  apIds: string[],
+  askedAt: Date,
+): Promise<{ chatId: string; userIds: string[] }[]> {
   if (!apIds.length) return [];
   const copies = await tx.chat.findMany({
     where: { remoteApId: { in: apIds }, hostPeerId: peer.id },
@@ -963,7 +968,8 @@ async function waitingOutOf(tx: Db, peer: Peer, apIds: string[]): Promise<{ chat
     const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${copy.id} FOR UPDATE`;
     if (!held.length) continue;
     const waiting = await tx.chatMember.findMany({
-      where: { chatId: copy.id, joinAskedAt: { not: null } },
+      // Only those who asked before the list was: it can't say anything of a join after it.
+      where: { chatId: copy.id, joinAskedAt: { not: null, lt: askedAt } },
       select: { userId: true },
     });
     if (!waiting.length) continue;

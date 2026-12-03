@@ -72,18 +72,26 @@ async function sharedPrintWhere(db: Pick<Prisma.TransactionClient, "user"> = pri
   return { OR: [IN_PUBLIC_COLLECTION, ...(await publicDesigns(db))] };
 }
 
-/** Which of `printIds` their owners share on Explore now, as `sharedPrintWhere` decides. Read with `db`, a transaction's
- *  client inside one. */
+/** Which of `printIds` their owners share on Explore now, as `sharedPrintWhere` decides, each with its owner. Read with
+ *  `db`, a transaction's client inside one. */
+export async function sharedPrintOwners(
+  printIds: string[],
+  db: Pick<Prisma.TransactionClient, "user" | "print"> = prisma,
+): Promise<Map<string, string>> {
+  if (!printIds.length) return new Map();
+  const kept = await db.print.findMany({
+    where: { id: { in: printIds }, AND: [await sharedPrintWhere(db)] },
+    select: { id: true, userId: true },
+  });
+  return new Map(kept.map((print) => [print.id, print.userId]));
+}
+
+/** Which of `printIds` their owners share on Explore now. */
 export async function sharedPrintIds(
   printIds: string[],
   db: Pick<Prisma.TransactionClient, "user" | "print"> = prisma,
 ): Promise<Set<string>> {
-  if (!printIds.length) return new Set();
-  const kept = await db.print.findMany({
-    where: { id: { in: printIds }, AND: [await sharedPrintWhere(db)] },
-    select: { id: true },
-  });
-  return new Set(kept.map((print) => print.id));
+  return new Set((await sharedPrintOwners(printIds, db)).keys());
 }
 
 /** Everyone who shares, with when they last did -- filed something in a public collection, made one public or

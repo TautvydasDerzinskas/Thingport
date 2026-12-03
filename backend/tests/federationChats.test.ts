@@ -1075,15 +1075,15 @@ describe("public rooms on partners", () => {
     const peer = await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } });
     const id = `${PARTNER}/api/ap/rooms/e${Date.now()}`;
     const left = `${id}o`;
-    for (const [apId, name] of [
-      [id, "Still there"],
-      [left, "Left out"],
-    ]) {
-      await prisma.remoteRoom.create({
-        data: { peerId: partnerId, apId, name, listed: true, hostUpdatedAt: new Date(Date.now() - 60_000) },
-      });
-    }
     try {
+      for (const [apId, name] of [
+        [id, "Still there"],
+        [left, "Left out"],
+      ]) {
+        await prisma.remoteRoom.create({
+          data: { peerId: partnerId, apId, name, listed: true, hostUpdatedAt: new Date(Date.now() - 60_000) },
+        });
+      }
       // Sent, with a count that isn't one: not read, and so not taken as gone. The list is whole all the same, so the
       // room it left out is.
       await readListedRooms(peer, async () => ({
@@ -2076,13 +2076,16 @@ describe("public rooms on partners", () => {
     const created = await request(app)
       .post("/api/chats/rooms")
       .set(auth(admin))
-      .send({ name: "Taken back", is_public: true, remote_member_ids: [rutaId] });
+      .send({ name: "Taken back", is_public: true });
     const roomId = created.body.id;
-    const apId = `${PARTNER}/api/ap/messages/tb${Date.now()}`;
+    const room = `${ORIGIN}/api/ap/rooms/${roomId}`;
     try {
-      const said = await prisma.chatMessage.create({
-        data: { chatId: roomId, body: "Wrong room", apId, remoteSenderId: rutaId },
-      });
+      // Rūta comes in from her instance, and says something there as a message from it arrives.
+      const ruta = person(PARTNER, "Ruta");
+      await joinAskedThere({ ...(await joiningFrom(actorOf(PARTNER), ruta, room))!, person: ruta, room });
+      const said = note({ to: [room], context: room, attributedTo: ruta, text: "Wrong room" });
+      const placed = (await placeNote(actorOf(PARTNER), said, false))!;
+      await messageArrived({ ...placed, peerId: placed.peer.id, hostedHere: true });
       // Tomas coming in, his history read with it, not saved yet when Rūta's instance deletes it.
       const coming = holdOpen(async (tx) => {
         await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${roomId} FOR UPDATE`;
@@ -2091,7 +2094,11 @@ describe("public rooms on partners", () => {
       let deleting: Promise<unknown> = Promise.resolve(null);
       try {
         await coming.held;
-        deleting = messageDeletedThere(roomId, said.id, { hostedHere: true, peerId: partnerId }).then(
+        // Its Delete as the inbox has it: resolved to the message, then applied.
+        const gone = await deletionFrom(actorOf(PARTNER), said.id!);
+        expect(gone).toMatchObject({ kind: "message", chatId: roomId, hostedHere: true });
+        if (gone?.kind !== "message") throw new Error("Not taken as the message");
+        deleting = messageDeletedThere(gone.chatId, gone.messageId, { hostedHere: true, peerId: gone.peer.id }).then(
           () => null,
           (err: unknown) => err,
         );
@@ -2100,7 +2107,7 @@ describe("public rooms on partners", () => {
         expect(await deleting).toBeNull();
         // Deleted after he was in: his instance is told, so the history it got doesn't keep it.
         expect(
-          (await deliveries(OTHER)).some((item) => item.type === "Delete" && (item.object as unknown) === apId),
+          (await deliveries(OTHER)).some((item) => item.type === "Delete" && (item.object as unknown) === said.id),
         ).toBe(true);
       } finally {
         await coming.done();
@@ -2108,6 +2115,101 @@ describe("public rooms on partners", () => {
       }
     } finally {
       await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
+    }
+  });
+
+  it("keeps the address a message first went out under in a room's history, for its deletion after its writer's gone", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Before partners", is_public: true });
+    const roomId = created.body.id;
+    const room = `${ORIGIN}/api/ap/rooms/${roomId}`;
+    try {
+      const said = await request(app)
+        .post(`/api/chats/${roomId}/messages`)
+        .set(auth(admin))
+        .send({ body: "Old words" });
+      const messageId = said.body.id as string;
+      const tomas = person(OTHER, "Tomas");
+      await joinAskedThere({ ...(await joiningFrom(actorOf(OTHER), tomas, room))!, person: tomas, room });
+      const sentAs = `${ORIGIN}/api/ap/messages/${messageId}`;
+      expect(await prisma.chatMessage.findUnique({ where: { id: messageId } })).toMatchObject({ apId: sentAs });
+      // Its writer's account gone, then an admin deletes it: Tomas's instance is told, by the address it has.
+      await prisma.chatMessage.update({ where: { id: messageId }, data: { senderId: null } });
+      expect(
+        (await request(app).delete(`/api/chats/${roomId}/messages/${messageId}`).set(auth(admin))).status,
+      ).toBeLessThan(300);
+      expect(
+        (await deliveries(OTHER)).some((item) => item.type === "Delete" && (item.object as unknown) === sentAs),
+      ).toBe(true);
+    } finally {
+      await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
+    }
+  });
+
+  it("doesn't let someone taken out of a room while their message waited write in it", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Shown out", is_public: true });
+    const roomId = created.body.id;
+    try {
+      expect((await request(app).post(`/api/chats/${roomId}/join`).set(auth(local))).status).toBe(200);
+      // An admin taking Linas out, under the room's lock, not saved yet when her message is sent.
+      const removing = holdOpen(async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${roomId} FOR UPDATE`;
+        await tx.chatMember.deleteMany({ where: { chatId: roomId, userId: local.id } });
+      });
+      let posting: Promise<unknown> = Promise.resolve(0);
+      try {
+        await removing.held;
+        posting = request(app)
+          .post(`/api/chats/${roomId}/messages`)
+          .set(auth(local))
+          .send({ body: "Last word" })
+          .then(
+            (res) => res.status,
+            (err: unknown) => err,
+          );
+        await removing.waitedOn();
+        expect(await removing.done()).toBeNull();
+        expect(await posting).toBe(403);
+        expect(await prisma.chatMessage.count({ where: { chatId: roomId, body: "Last word" } })).toBe(0);
+      } finally {
+        await removing.done();
+        await posting;
+      }
+    } finally {
+      await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
+    }
+  });
+
+  it("leaves someone who joined a partner's room after its list was asked for to its host's answer", async () => {
+    const peer = await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } });
+    const linas = { id: localActor(), name: "Linas", preferredUsername: null, icon: null };
+    const group = {
+      id: `${PARTNER}/api/ap/rooms/fj${Date.now()}`,
+      name: "Fresh join",
+      summary: null,
+      updated: new Date(Date.now() - 60_000),
+      members: [person(PARTNER, "Ruta"), linas],
+      public: true,
+    };
+    const chatId = (await roomFrom(actorOf(PARTNER), group))!.chatId;
+    try {
+      const listing = await prisma.remoteRoom.findUniqueOrThrow({ where: { apId: group.id } });
+      // The admin joins while the list is on its way, after it was asked for; it then leaves the room out.
+      await readListedRooms(peer, async () => {
+        const joined = await request(app).post(`/api/chats/partner-rooms/${listing.id}/join`).set(auth(admin));
+        expect(joined.status).toBe(200);
+        return { updated: new Date().toISOString(), totalItems: 0, orderedItems: [] };
+      });
+      // Asked after the list was: it can't say anything of that join, so the admin stays for the host to answer.
+      expect(await prisma.chatMember.count({ where: { chatId, userId: admin.id } })).toBe(1);
+    } finally {
+      await prisma.chat.deleteMany({ where: { id: chatId } });
+      await prisma.remoteRoom.deleteMany({ where: { apId: group.id } });
     }
   });
 
@@ -2268,17 +2370,19 @@ describe("public rooms on partners", () => {
     const peer = await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } });
     const closed = `${PARTNER}/api/ap/rooms/pc${Date.now()}`;
     const gone = `${PARTNER}/api/ap/rooms/pg${Date.now()}`;
+    // Each by its host's clock, apart: the read from before, then the withdrawal, then a reopening after it.
+    const withdrawn = Date.now() - 10_000;
     await roomFrom(actorOf(PARTNER), {
       id: closed,
       name: "Closed",
       summary: null,
       members: [],
       public: false,
-      updated: new Date(),
+      updated: new Date(withdrawn),
     });
     await deletionFrom(actorOf(PARTNER), gone);
     await readListedRooms(peer, async () => ({
-      updated: new Date(Date.now() - 30_000).toISOString(),
+      updated: new Date(withdrawn - 30_000).toISOString(),
       orderedItems: [
         { id: closed, type: "Group", name: "Closed" },
         { id: gone, type: "Group", name: "Gone" },
@@ -2293,7 +2397,7 @@ describe("public rooms on partners", () => {
       summary: null,
       members: [],
       public: true,
-      updated: new Date(),
+      updated: new Date(withdrawn + 5_000),
     });
     expect(await prisma.remoteRoom.findUnique({ where: { apId: closed } })).toMatchObject({ listed: true });
   });

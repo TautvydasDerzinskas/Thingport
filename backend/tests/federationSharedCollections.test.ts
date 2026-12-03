@@ -1437,11 +1437,15 @@ describe("a partner's person sharing a collection with people here", () => {
     }
   });
 
-  it("reads the rooms the partner lists when what reads them couldn't be made for its directory", async () => {
+  it("reads what the partner shares when what reads them couldn't be made for its room list, and its rooms next time", async () => {
     const room = `${PARTNER}/api/ap/rooms/rt-${stamp}`;
     listedRooms.push({ id: room, type: "Group", name: "Nozzle talk" });
     runtimeMaking.fails = 1;
     try {
+      // The room list is asked for first, and what reads it can't be made: made again for the directory after it.
+      await syncPeer(partnerId);
+      expect((await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } })).syncError).toBeNull();
+      // And the next read lists the room.
       await syncPeer(partnerId);
       expect(await prisma.remoteRoom.findUnique({ where: { apId: room } })).toMatchObject({ listed: true });
     } finally {

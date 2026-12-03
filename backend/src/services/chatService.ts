@@ -732,6 +732,16 @@ async function postOnce(viewer: Viewer, chatId: string, body: string, wanted: st
   const nameOf = new Map(models.map((model) => [model.id, model.title || model.name]));
   const message = await withPartners(elsewhere, async (tx, wire) => {
     await rosterHeld(tx, chat, elsewhere);
+    if (chat.kind === "ROOM") {
+      // Still in it, under the room's lock (a copy's too, as its host's update taking someone out holds it): someone an
+      // admin took out while this waited doesn't write in it.
+      if (chat.hostPeer) await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR NO KEY UPDATE`;
+      const still = await tx.chatMember.findUnique({
+        where: { chatId_userId: { chatId, userId: viewer.id } },
+        select: { userId: true },
+      });
+      if (!still) throw new HttpError(403, "Join this room to write in it", "not_member");
+    }
     const created = await tx.chatMessage.create({
       data: {
         chatId,
