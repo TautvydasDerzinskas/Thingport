@@ -64,6 +64,30 @@ describe("the model page's snapshot", () => {
     expect(snapshot.get()?.name).toBe("B");
   });
 
+  it("keeps a licence read on its own over an answer read before it, and takes the rest of that answer", () => {
+    const snapshot = modelSnapshot();
+    const license = { id: "cc-by-4.0" } as unknown as NonNullable<Print["license"]>;
+    const fields = ["license", "license_pending"] as const;
+    snapshot.loaded(model(10, { license: null, license_pending: true }), snapshot.mark());
+    snapshot.edit((shown) => shown && { ...shown, license, license_pending: false }, {
+      printId: "m",
+      fields,
+      revision: 12,
+    });
+    // A star read before the licence was, by the time it lands.
+    snapshot.answer(model(11, { is_favorite: true, license: null, license_pending: true }));
+    expect(snapshot.get()).toMatchObject({ revision: 11, is_favorite: true, license, license_pending: false });
+    snapshot.loaded(model(11, { is_favorite: true, license: null, license_pending: true }), snapshot.mark());
+    expect(snapshot.get()).toMatchObject({ license, license_pending: false });
+    // One read with it or after is taken whole.
+    snapshot.answer(model(12, { license: null, license_pending: false }));
+    expect(snapshot.get()?.license).toBeNull();
+    // Another model's own licence fields are its own, whatever its revision.
+    snapshot.loaded(model(3, { id: "other", license_pending: true }), snapshot.mark());
+    snapshot.answer(model(4, { id: "other", license_pending: true }));
+    expect(snapshot.get()).toMatchObject({ id: "other", license_pending: true });
+  });
+
   it("tells its listeners when what it shows changes, and not otherwise", () => {
     const snapshot = modelSnapshot();
     let told = 0;

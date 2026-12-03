@@ -90,6 +90,9 @@ describe("a model's links on its page", () => {
     const added = links.linksFromOlder(shown, model(["a", "b"], { name: "Old", revision: 4 }));
     expect(added).toMatchObject({ name: "Renamed", revision: 5 });
     expect(ids(added)).toEqual(["a", "b"]);
+    // A later addition's answer showed "c" first: the older one's list, without it, takes nothing away.
+    const later = model(["a", "b", "c"], { revision: 5 });
+    expect(ids(links.linksFromOlder(later, model(["a", "b"], { revision: 4 })))).toEqual(["a", "b", "c"]);
     const linked = links.sourceFromOlder(
       shown,
       model([], {

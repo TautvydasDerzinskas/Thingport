@@ -468,7 +468,14 @@ async function renamedPrint(res: Response, printId: string): Promise<{ print: Pr
   throw new PlateRenameResponseError();
 }
 
-export type PrintLicense = { license: License | null; pending: boolean; filling: boolean; failed: boolean };
+export type PrintLicense = {
+  license: License | null;
+  pending: boolean;
+  filling: boolean;
+  failed: boolean;
+  /** The model's revision when this was read (Print.revision); missing from a server before revisions. */
+  revision?: number;
+};
 
 export type ListPrintsResult = {
   items: Print[];

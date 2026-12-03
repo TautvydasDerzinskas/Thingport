@@ -122,7 +122,9 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   a merge's commit and a repair's sweep of missing files. `GET /print/:id` reads the model in one REPEATABLE READ snapshot
   (`loadFullPrint`), so its revision says what was read with it. The model page (`modelSnapshot`) shows an answer only
   when its revision isn't lower than the one shown, and drops a load at an equal revision when an answer landed while
-  it was out. Pinned by `tests/modelFiles/printRevision.test.ts` and the web app's `modelSnapshot.test.ts`.
+  it was out. A field read on its own, as the licence (`GET /print/:id/license`, with its row's revision), stays as shown
+  in an answer below that revision. Pinned by `tests/modelFiles/printRevision.test.ts`, `tests/licenses.test.ts` and
+  the web app's `modelSnapshot.test.ts`.
 - **Journal 1: files first, rows last.** A model's files are in place before the one transaction that writes their
   rows (`modelFiles/journal.ts`): a plate added to a model, a supporting file, prepared print, script or `LICENSE.txt`.
   No row is ever at the `"pending"` placeholder, and none is written for a file that isn't in place (one removed

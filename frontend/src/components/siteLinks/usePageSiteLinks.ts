@@ -59,11 +59,11 @@ export function pageSiteLinks() {
         ? { ...answer, ...source, site_links: shown.site_links, site_link_providers: shown.site_link_providers }
         : { ...read(answer), ...source };
     },
-    /** An addition's answer older than the model shown: its links only, past those removed here. */
+    /** An addition's answer older than the model shown: its links joined to those shown (withLinksAdded), past those
+     *  removed here, as a later addition's answer can have shown one it lacks. */
     linksFromOlder: (shown: Print | null, answer: Print) => {
       if (!shown || elsewhere(shown, answer)) return shown;
-      const links = read(answer);
-      return { ...shown, site_links: links.site_links, site_link_providers: links.site_link_providers };
+      return withLinksAdded(shown, read(answer).site_links ?? []);
     },
     /** The source's link's answer older than the model shown: its source and its links only. */
     sourceFromOlder: (shown: Print | null, answer: Print) => {

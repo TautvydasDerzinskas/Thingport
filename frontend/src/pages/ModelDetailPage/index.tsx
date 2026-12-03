@@ -55,6 +55,8 @@ import ModelSupportingFiles, { ModelSupportingFileViewer } from "./ModelSupporti
 
 // The description box's tab of the files kept beside the plates; no tool's id starts with "@".
 const SUPPORTING_TAB = "@supporting-files";
+// What a licence read sets: an answer from before it keeps these as shown.
+const LICENSE_FIELDS = ["license", "license_pending", "license_filling", "license_failed"] as const;
 
 type Props = {
   theme: ResolvedTheme;
@@ -137,11 +139,13 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
   const licenseFill = useLicenseFill(
     print,
     useCallback(
-      (id: string, license: License | null) =>
-        snapshot.edit((prev) =>
-          prev && prev.id === id
-            ? { ...prev, license, license_pending: false, license_filling: false, license_failed: false }
-            : prev,
+      (id: string, license: License | null, revision?: number) =>
+        snapshot.edit(
+          (prev) =>
+            prev && prev.id === id
+              ? { ...prev, license, license_pending: false, license_filling: false, license_failed: false }
+              : prev,
+          { printId: id, fields: LICENSE_FIELDS, revision },
         ),
       [snapshot],
     ),
