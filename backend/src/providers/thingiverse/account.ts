@@ -8,7 +8,7 @@ import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { HttpError } from "../../utils/fileUtils";
 import { parseBody } from "../../utils/validate";
-import { readConnection, rejectConnection, writeConnection } from "../connections";
+import { readConnection, rejectConnection, replaceConnection, writeConnection } from "../connections";
 import type { ConnectionSlot } from "../types";
 import { fetchThingiverseMe, ThingiverseAuthError } from "./api";
 import manifest from "./manifest.generated";
@@ -19,6 +19,7 @@ const SLOT = "publish";
 /** How long a started sign-in waits for Thingiverse's answer. */
 const PENDING_MS = 30 * 60_000;
 const CLIENT_ID = /^[\w-]{6,100}$/;
+const CHANGED = "Your Thingiverse sign-in changed meanwhile, in another tab or window. Try again.";
 
 /** `pending`: a sign-in started and not answered yet, which a token Grab lifts has to answer. */
 type Secret = {
@@ -45,13 +46,13 @@ export async function thingiverseUserToken(userId: string): Promise<string | nul
   return token && !connection.rejectedAt ? token : null;
 }
 
-/** Marks the token Thingiverse turned down, while it's still the one stored; false when it isn't the user's. */
-export async function rejectThingiverseUserToken(userId: string, token: string): Promise<boolean> {
+/** Marks the token Thingiverse turned down, while it's still the one stored. */
+export async function rejectThingiverseUserToken(userId: string, token: string): Promise<void> {
   const connection = await readConnection<Secret>(userId, ID, SLOT);
-  if (connection?.secret?.token !== token) return false;
   // Compared whole in the same statement that marks it, so a sign-in saved since stays good.
-  await rejectConnection(userId, ID, SLOT, connection.secret as Prisma.InputJsonValue);
-  return true;
+  if (connection?.secret?.token === token) {
+    await rejectConnection(userId, ID, SLOT, connection.secret as Prisma.InputJsonValue);
+  }
 }
 
 async function start(userId: string, clientId: string): Promise<{ authorize_url: string }> {
@@ -62,15 +63,21 @@ async function start(userId: string, clientId: string): Promise<{ authorize_url:
     );
   }
   const state = `${THINGIVERSE_STATE_PREFIX}${crypto.randomBytes(16).toString("hex")}`;
-  const connection = await readConnection<Secret>(userId, ID, SLOT);
-  // A sign-in that works stays in use until the new one is answered.
-  const secret: Secret = { ...connection?.secret, pending: { state, clientId, at: Date.now() } };
-  await writeConnection<Secret>(userId, ID, { secret }, SLOT);
-  return { authorize_url: thingiverseAuthorizeUrl(clientId, state) };
+  // Added to the sign-in as it is when written, so one saved or forgotten meanwhile isn't undone.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const stored = (await readConnection<Secret>(userId, ID, SLOT))?.secret ?? null;
+    // A sign-in that works stays in use until the new one is answered.
+    const secret: Secret = { ...stored, pending: { state, clientId, at: Date.now() } };
+    if (await replaceConnection<Secret>(userId, ID, { secret }, stored, SLOT)) {
+      return { authorize_url: thingiverseAuthorizeUrl(clientId, state) };
+    }
+  }
+  throw new HttpError(409, CHANGED);
 }
 
-/** Keeps the token once Thingiverse says whose it is: a token it turns down, or can't be asked about, isn't kept. */
-async function finish(userId: string, token: string, clientId: string | null) {
+/** Keeps the token once Thingiverse says whose it is: a token it turns down, or can't be asked about, isn't kept, and
+ *  nor is one whose sign-in changed while Thingiverse was asked (`stored`, as it was before), which is left as it is. */
+async function finish(userId: string, token: string, clientId: string | null, stored: Secret | null) {
   let username: string;
   try {
     ({ username } = await fetchThingiverseMe(token));
@@ -80,12 +87,14 @@ async function finish(userId: string, token: string, clientId: string | null) {
     }
     throw new HttpError(503, "Couldn't reach Thingiverse to check this sign-in. Try again in a moment.");
   }
-  await writeConnection<Secret>(
+  const kept = await replaceConnection<Secret>(
     userId,
     ID,
     { secret: { token, clientId, pending: null }, rejectedAt: null, accountName: username },
+    stored,
     SLOT,
   );
+  if (!kept) throw new HttpError(409, CHANGED);
   return { configured: true, account: username };
 }
 
@@ -109,7 +118,7 @@ export const thingiverseAccountConnection: ConnectionSlot = {
       if (!answers) throw new HttpError(422, "This Thingiverse sign-in wasn't started in Thingport.");
       const signIn = thingiverseSignInFrom(body.access_token);
       if (!signIn) throw new HttpError(422, "That isn't a Thingiverse token.");
-      return finish(userId, signIn.token, pending.clientId);
+      return finish(userId, signIn.token, pending.clientId, connection.secret);
     }
     if (body.token) {
       // Pasted by the user, who saw where it came from.
@@ -120,7 +129,12 @@ export const thingiverseAccountConnection: ConnectionSlot = {
           "There's no Thingiverse token in that: paste the whole address of the page Thingiverse sent you to.",
         );
       }
-      return finish(userId, signIn.token, pending?.clientId ?? connection?.secret?.clientId ?? null);
+      return finish(
+        userId,
+        signIn.token,
+        pending?.clientId ?? connection?.secret?.clientId ?? null,
+        connection?.secret ?? null,
+      );
     }
     await writeConnection<Secret>(userId, ID, { secret: null, rejectedAt: null }, SLOT);
     return { configured: false };

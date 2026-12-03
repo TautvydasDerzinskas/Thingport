@@ -20,16 +20,16 @@ export async function readThingiverseLicense(
   thingId: string,
   _stored: { notes: string | null },
 ): Promise<ProviderLicense | null | undefined> {
-  const token = (await thingiverseReadToken(userId))?.token;
-  if (token) {
+  const found = await thingiverseReadToken(userId);
+  if (found) {
     try {
-      const thing = await fetchThingiverseThing(thingId, token);
+      const thing = await fetchThingiverseThing(thingId, found.token);
       // A Thing answered without the field can't tell: read again later.
       return thing ? thingiverseLicenseFrom(thing) : null;
     } catch (err) {
       // A token Thingiverse turned down: marked so when it's the user's own, and the public page needs none.
       if (!(err instanceof ThingiverseAuthError)) throw err;
-      await rejectThingiverseUserToken(userId, token);
+      if (found.own) await rejectThingiverseUserToken(userId, found.token);
     }
   }
   const res = await browserFetch(thingiverseThingUrl(thingId), {

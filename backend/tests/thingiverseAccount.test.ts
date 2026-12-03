@@ -201,6 +201,28 @@ describe("a user's own Thingiverse sign-in", () => {
     });
   });
 
+  it("keeps no sign-in that changed while Thingiverse was asked about it, leaving the change", async () => {
+    await request(app).patch(PATH).set(user.headers).send({ token: TOKEN });
+    // Forgotten in another tab meanwhile.
+    me.mockImplementationOnce(async () => {
+      await request(app).patch(PATH).set(user.headers).send({ token: null });
+      return { username: "maker" };
+    });
+    expect((await request(app).patch(PATH).set(user.headers).send({ token: NEWER })).status).toBe(409);
+    expect((await request(app).get(PATH).set(user.headers)).body.status).toBe("disconnected");
+
+    // Grab answering one sign-in twice keeps it once; the other answer finds it answered.
+    const state = (await start(user.headers)).searchParams.get("state")!;
+    me.mockImplementationOnce(async () => {
+      const again = await request(app).patch(PATH).set(user.headers).send({ access_token: NEWER, state });
+      expect(again.status).toBe(200);
+      return { username: "maker" };
+    });
+    const first = await request(app).patch(PATH).set(user.headers).send({ access_token: TOKEN, state });
+    expect(first.status).toBe(409);
+    expect(await thingiverseReadToken(user.id)).toEqual({ token: NEWER, own: true });
+  });
+
   describe("when Thingiverse turns a sign-in down", () => {
     const originalFetch = global.fetch;
     const refused = () => new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
@@ -220,7 +242,7 @@ describe("a user's own Thingiverse sign-in", () => {
       await expect(thingiverseDetails.read(user.id, "123")).rejects.toThrow(/connect your account again/);
       expect(await thingiverseReadToken(user.id)).toEqual({ token: NEWER, own: true });
 
-      const err = await thingiverseImport.mapError(user.id, new ThingiverseAuthError(), NEWER);
+      const err = await thingiverseImport.mapError(user.id, new ThingiverseAuthError(), { token: NEWER, own: true });
       expect((err as Error).message).toMatch(/connect your account again/);
       expect(await status()).toBe("expired");
     });
@@ -228,9 +250,20 @@ describe("a user's own Thingiverse sign-in", () => {
     it("leaves the user's own sign-in alone when it's the App Token, and keeps its words", async () => {
       await request(app).patch(PATH).set(user.headers).send({ token: TOKEN });
       await setThingiverseAccessToken("instance-token");
-      const err = await thingiverseImport.mapError(user.id, new ThingiverseAuthError(), "instance-token");
+      const err = await thingiverseImport.mapError(user.id, new ThingiverseAuthError(), {
+        token: "instance-token",
+        own: false,
+      });
       expect((err as Error).message).toBe(new ThingiverseAuthError().message);
       expect(await status()).toBe("connected");
+
+      // An App Token an admin has replaced since is still the App Token.
+      await setThingiverseAccessToken("newer-instance-token");
+      const older = await thingiverseImport.mapError(user.id, new ThingiverseAuthError(), {
+        token: "instance-token",
+        own: false,
+      });
+      expect((older as Error).message).toBe(new ThingiverseAuthError().message);
     });
 
     it("marks it from browsing, its likes included, and the licence re-read too", async () => {

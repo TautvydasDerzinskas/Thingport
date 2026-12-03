@@ -19,7 +19,7 @@ import {
 async function reading<T>(userId: string, read: (token: string) => Promise<T>): Promise<T> {
   const found = await thingiverseReadToken(userId);
   if (!found) throw new HttpError(409, "Thingiverse isn't connected for you on this Thingport instance yet");
-  return readingThingiverse(userId, found.token, read);
+  return readingThingiverse(userId, found, read);
 }
 
 /** A user's likes, which anyone can see, as one more collection to sync with. */

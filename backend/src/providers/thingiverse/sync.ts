@@ -20,7 +20,7 @@ export const thingiverseSync: ProviderSync = {
   async fetchListing(sync) {
     const found = await thingiverseReadToken(sync.userId);
     if (!found) throw new Error(DISCONNECTED.error);
-    return readingThingiverse(sync.userId, found.token, async (token) => {
+    return readingThingiverse(sync.userId, found, async (token) => {
       const likesOf = syncLikesUsername(sync);
       if (likesOf) {
         if (!(await checkThingiverseUser(likesOf, token))) return null;

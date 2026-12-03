@@ -35,18 +35,30 @@ export type TrendingView = "list" | "cards";
 // The server keeps each list half an hour; holding it here too means switching back to a provider, a second trending
 // panel or the panel mounting again shows it at once, and two asks at once share one request.
 const KEEP_MS = 10 * 60 * 1000;
-const kept = new Map<TrendingProvider, { at: number; result: Promise<TrendingResult> }>();
 
-function loadTrending(provider: TrendingProvider): Promise<TrendingResult> {
+/** A request for a list, asked under `signIns` (signInsKey); `listed` once it's answered with one. */
+export type Kept = { at: number; result: Promise<TrendingResult>; signIns: string; listed?: boolean };
+const kept = new Map<TrendingProvider, Kept>();
+
+/** Whether a kept request answers an ask made under `signIns`: a list does, while it's fresh; one not answered yet only
+ *  for the same sign-ins, or one asked before they were known, since a sign-in made since may change its answer. */
+export function keptFor(hit: Kept | undefined, signIns: string, now: number): hit is Kept {
+  if (!hit || now - hit.at >= KEEP_MS) return false;
+  return Boolean(hit.listed) || hit.signIns === signIns || !hit.signIns;
+}
+
+function loadTrending(provider: TrendingProvider, signIns: string): Promise<TrendingResult> {
   const hit = kept.get(provider);
-  if (hit && Date.now() - hit.at < KEEP_MS) return hit.result;
+  if (keptFor(hit, signIns, Date.now())) return hit.result;
   const result = dashboardApi.getTrending(provider);
-  kept.set(provider, { at: Date.now(), result });
+  const entry: Kept = { at: Date.now(), result, signIns };
+  kept.set(provider, entry);
+  const drop = () => kept.get(provider) === entry && kept.delete(provider);
   // A failure isn't kept, so trying again asks afresh; nor is a setup to do, which a sign-in made since answers.
-  result.then(
-    (value) => value.status === "needsSetup" && kept.delete(provider),
-    () => kept.delete(provider),
-  );
+  result.then((value) => {
+    if (value.status === "needsSetup") drop();
+    else entry.listed = true;
+  }, drop);
   return result;
 }
 
@@ -93,10 +105,11 @@ export default function TrendingCard({ providers, count, showMore, view, isAdmin
   const active = picked && providers.includes(picked) ? picked : providers[0];
   const result = active ? results[active] : undefined;
 
+  // Asked again under a sign-in made meanwhile, the answer to the ask before it dropped.
   useEffect(() => {
     if (!active || results[active]) return;
     let current = true;
-    loadTrending(active)
+    loadTrending(active, signIns)
       .then((value) => current && setResults((all) => ({ ...all, [active]: value })))
       .catch((err: unknown) => {
         if (err instanceof UnauthorizedError) onUnauthorized?.();
@@ -105,7 +118,7 @@ export default function TrendingCard({ providers, count, showMore, view, isAdmin
     return () => {
       current = false;
     };
-  }, [active, results, onUnauthorized]);
+  }, [active, results, onUnauthorized, signIns]);
 
   if (!active)
     return (

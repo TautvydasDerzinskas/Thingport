@@ -23,7 +23,8 @@ vi.mock("../src/providers/cults3d/api", () => ({
 }));
 vi.mock("../src/providers/thingiverse/token", () => ({
   thingiverseReadToken: vi.fn<(userId: string) => Promise<{ token: string; own: boolean } | null>>(async () => null),
-  readingThingiverse: <T>(_userId: string, token: string, read: (token: string) => Promise<T>) => read(token),
+  readingThingiverse: <T>(_userId: string, found: { token: string }, read: (token: string) => Promise<T>) =>
+    read(found.token),
 }));
 vi.mock("../src/providers/myminifactory/apiKey", () => ({
   getMyminifactoryApiKey: vi.fn<() => Promise<string | null>>(async () => null),

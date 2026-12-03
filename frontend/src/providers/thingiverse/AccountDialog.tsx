@@ -112,7 +112,9 @@ export default function ThingiverseAccountDialog({ open, onClose, onUnauthorized
       sawPending.current = false;
       setAuthorizeUrl(typeof answer.authorize_url === "string" ? answer.authorize_url : null);
       setAllowed(false);
-      await refreshProviders().catch(() => undefined);
+      // The sign-in seen waiting before the step opens tells Grab's answer from one already connected; a refresh that
+      // fails shows its error here instead.
+      await refreshProviders();
       setScreen("allow");
     } catch (err) {
       fail(err);

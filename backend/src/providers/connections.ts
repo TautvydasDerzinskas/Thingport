@@ -35,6 +35,14 @@ export async function readConnection<S>(
   return { secret: (secret as S | null) ?? null, expiresAt, rejectedAt, accountId, accountName };
 }
 
+function dataOf<S>(fields: Partial<Connection<S>>) {
+  const { secret, ...rest } = fields;
+  return {
+    ...rest,
+    ...(secret === undefined ? {} : { secret: secret === null ? Prisma.DbNull : (secret as Prisma.InputJsonValue) }),
+  };
+}
+
 /** Writes the fields given, adding the row if there's none; those left out keep their values. */
 export async function writeConnection<S>(
   userId: string,
@@ -42,16 +50,35 @@ export async function writeConnection<S>(
   fields: Partial<Connection<S>>,
   slot: UserSlot = "default",
 ): Promise<void> {
-  const { secret, ...rest } = fields;
-  const data = {
-    ...rest,
-    ...(secret === undefined ? {} : { secret: secret === null ? Prisma.DbNull : (secret as Prisma.InputJsonValue) }),
-  };
+  const data = dataOf(fields);
   await prisma.providerConnection.upsert({
     where: key(userId, provider, slot),
     create: { userId, provider, slot, ...data },
     update: data,
   });
+}
+
+/** writeConnection's write, made only while the stored secret is still `expected` (null for none), compared in the
+ *  statement that writes it; false, writing nothing, when it changed meanwhile. */
+export async function replaceConnection<S>(
+  userId: string,
+  provider: ProviderId,
+  fields: Partial<Connection<S>>,
+  expected: S | null,
+  slot: UserSlot = "default",
+): Promise<boolean> {
+  const data = dataOf(fields);
+  const secret = expected === null ? { equals: Prisma.AnyNull } : { equals: expected as Prisma.InputJsonValue };
+  const { count } = await prisma.providerConnection.updateMany({ where: { userId, provider, slot, secret }, data });
+  if (count || expected !== null) return count > 0;
+  try {
+    await prisma.providerConnection.create({ data: { userId, provider, slot, ...data } });
+    return true;
+  } catch (err) {
+    // A row added meanwhile.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return false;
+    throw err;
+  }
 }
 
 /** A no-op without a row: there's nothing to turn down. */
