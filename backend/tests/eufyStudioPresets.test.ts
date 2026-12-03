@@ -18,6 +18,7 @@ import {
   listItems,
   mendedColour,
   savedValue,
+  writeWhole,
 } from "../../scripts/printers/eufystudio3d.mjs";
 
 // Pure: no database. eufyMake Studio 3D's presets, and the configuration a project of it carries for them.
@@ -98,7 +99,26 @@ describe("eufyMake Studio presets", () => {
         },
       },
     };
-    expect(catalogueProblems(unnozzled)).toEqual(["no 0.4 mm nozzle_diameter in AnkerMake M5C 0.4 mm Nozzle"]);
+    expect(catalogueProblems(unnozzled)).toEqual([
+      "AnkerMake M5C 0.4 mm Nozzle doesn't save nozzle_diameter 0.4 alone",
+    ]);
+    // Two nozzles, the first the right one: a copy prints with one extruder.
+    const twoNozzles = {
+      ...unnozzled,
+      configs: {
+        ...unnozzled.configs,
+        printer: {
+          ...unnozzled.configs.printer,
+          presets: {
+            ...unnozzled.configs.printer.presets,
+            "AnkerMake M5C 0.4 mm Nozzle": { ...noNozzle, nozzle_diameter: "0.4,0.6" },
+          },
+        },
+      },
+    };
+    expect(catalogueProblems(twoNozzles)).toEqual([
+      "AnkerMake M5C 0.4 mm Nozzle doesn't save nozzle_diameter 0.4 alone",
+    ]);
     expect(mendedColour("#0DODOD")).toBe("#0D0D0D");
     expect(mendedColour("#0d0d0dFF")).toBe("#0d0d0dFF");
     expect(mendedColour("#BOOK12")).toBe("#BOOK12");
@@ -142,28 +162,67 @@ describe("eufyMake Studio presets", () => {
     expect(eufyPrinterOf("Bambu Lab P1S 0.4 nozzle")).toBeNull();
   });
 
-  it("saves no colour for a filament the bundle gives none", () => {
+  /** What the generator makes of a bundle of these lines. */
+  function built(lines: string[]) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eufy-bundle-"));
     try {
-      fs.writeFileSync(
-        path.join(dir, "Anker.ini"),
-        [
-          "[vendor]",
-          "config_version = 1",
-          "[printer:P]",
-          "printer_model = M5C",
-          "nozzle_diameter = 0.4",
-          "[print:N]",
-          "layer_height = 0.2",
-          "[filament:F]",
-          "filament_type = PLA",
-        ].join("\n"),
-      );
-      const built = buildPresets(dir);
-      expect(built.filaments.F.colour).toBeNull();
-      expect({ ...built.configs.filament.common, ...built.configs.filament.presets.F }).not.toHaveProperty(
-        "filament_colour",
-      );
+      fs.writeFileSync(path.join(dir, "Anker.ini"), ["[vendor]", "config_version = 1", ...lines].join("\n"));
+      return buildPresets(dir);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const PRINTER = ["[printer:P]", "printer_model = M5C", "nozzle_diameter = 0.4"];
+
+  it("saves no colour for a filament the bundle gives none", () => {
+    const bundle = built([...PRINTER, "[print:N]", "layer_height = 0.2", "[filament:F]", "filament_type = PLA"]);
+    expect(bundle.filaments.F.colour).toBeNull();
+    expect({ ...bundle.configs.filament.common, ...bundle.configs.filament.presets.F }).not.toHaveProperty(
+      "filament_colour",
+    );
+  });
+
+  it("reads a bundle's lists of printers and prints, and its default filament, as PrusaSlicer does", () => {
+    const bundle = built([
+      ...PRINTER,
+      'default_filament_profile = "F"',
+      "[print:N]",
+      "layer_height = 0.2",
+      // Listing another printer, with no condition: not one of P's.
+      "[print:Other]",
+      "layer_height = 0.2",
+      'compatible_printers = "Q"',
+      "[filament:F]",
+      "filament_type = PLA",
+      // Listing another print, and its list decides over the condition every print meets.
+      "[filament:G]",
+      "filament_type = PLA",
+      'compatible_prints = "Other"',
+      "compatible_prints_condition = layer_height > 0",
+      // Listing P among others.
+      "[filament:H]",
+      "filament_type = PLA",
+      'compatible_printers = "Q";"P"',
+    ]);
+    const [printer] = bundle.printers;
+    expect(printer.prints.map((print: { name: string }) => print.name)).toEqual(["N"]);
+    expect(printer.prints[0].filaments).toEqual(["F", "H"]);
+    expect(printer.defaultFilament).toBe("F");
+  });
+
+  it("replaces the catalogue only with a whole new one", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eufy-out-"));
+    try {
+      const file = path.join(dir, "catalogue.json");
+      fs.writeFileSync(file, "old");
+      writeWhole(file, "new");
+      expect(fs.readFileSync(file, "utf8")).toBe("new");
+      expect(fs.readdirSync(dir)).toEqual(["catalogue.json"]);
+      // One it can't put in place (a folder in the way) leaves nothing of its own behind.
+      const blocked = path.join(dir, "blocked");
+      fs.mkdirSync(path.join(blocked, "inside"), { recursive: true });
+      expect(() => writeWhole(blocked, "new")).toThrow(/EISDIR/);
+      expect(fs.readdirSync(dir).toSorted()).toEqual(["blocked", "catalogue.json"]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -203,6 +262,7 @@ describe("eufyMake Studio presets", () => {
     });
     // A name saying PLA-CF doesn't make another material one.
     expect(pick({ type: "PETG", name: "PETG for PLA-CF parts" }).print).toBe("Normal - M5C 0.4mm - PETG");
+    expect(pick({ type: "PETG (for PLA-CF parts)" }).print).toBe("Normal - M5C 0.4mm - PETG");
     // Nor one it has no print for: its everyday print, not the PLA-CF one.
     expect(pick({ type: "HIPS", name: "HIPS support for PLA-CF parts" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
     // White, not the clear one of the same colour.

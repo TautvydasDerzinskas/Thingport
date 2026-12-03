@@ -11,7 +11,7 @@
 // The installer: https://public-make-moat-us.s3.us-east-2.amazonaws.com/eufymake/pc/installers/global/
 // eufyMakeStudio_3d_Installer_Mac.dmg (linked from https://www.eufymake.com/eufymake-studio).
 
-import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Condition } from "./lib/condition.mjs";
@@ -245,6 +245,13 @@ function fits(src, env) {
   }
 }
 
+/** Whether a preset is for a printer or a print (its compatible_printers or compatible_prints), as PrusaSlicer decides:
+ *  by its list of their names where that has any, else by its condition. */
+function compatible(list, name, condition, env) {
+  const names = (listItems(String(list ?? "").trim()) ?? []).filter(Boolean);
+  return names.length ? names.includes(name) : fits(condition, env);
+}
+
 /** What a printer preset is to conditions (PresetBundle's placeholders for it). */
 function printerEnv(keys) {
   const nozzles = String(keys.nozzle_diameter ?? "0.4")
@@ -346,7 +353,9 @@ export function buildPresets(dir) {
     const fitting = printNames
       .filter((name) => {
         const print = resolve("print", name);
-        return print.layer_height && fits(print.compatible_printers_condition, env);
+        return (
+          print.layer_height && compatible(print.compatible_printers, preset, print.compatible_printers_condition, env)
+        );
       })
       .sort();
     const entry = {
@@ -356,7 +365,8 @@ export function buildPresets(dir) {
       bed: keys.bed_shape,
       height: Number(keys.max_print_height) || null,
       defaultPrint: keys.default_print_profile ?? null,
-      defaultFilament: keys.default_filament_profile ?? null,
+      // Its first name, as the presets are named: the setting may quote it.
+      defaultFilament: listItems(keys.default_filament_profile?.trim() ?? "")?.[0] || null,
       prints: [],
     };
     for (const name of fitting) {
@@ -367,7 +377,8 @@ export function buildPresets(dir) {
         .filter((f) => {
           const filament = resolve("filament", f);
           return (
-            fits(filament.compatible_printers_condition, env) && fits(filament.compatible_prints_condition, printEnv)
+            compatible(filament.compatible_printers, preset, filament.compatible_printers_condition, env) &&
+            compatible(filament.compatible_prints, name, filament.compatible_prints_condition, printEnv)
           );
         })
         .sort();
@@ -438,9 +449,11 @@ export function catalogueProblems(built) {
         problems.push(`no default print ${printer.defaultPrint} for ${printer.preset}`);
       else {
         // The nozzle a copy names is the one its settings save, not the 0.4 a preset without one is taken for.
+        // And that one alone: a copy prints with one extruder.
         const saved = { ...built.configs.printer.common, ...built.configs.printer.presets[printer.preset] };
-        if (Number(String(saved.nozzle_diameter ?? "").split(",")[0]) !== Number(nozzle))
-          problems.push(`no ${nozzle} mm nozzle_diameter in ${printer.preset}`);
+        const diameters = String(saved.nozzle_diameter ?? "").split(",");
+        if (diameters.length !== 1 || Number(diameters[0]) !== Number(nozzle))
+          problems.push(`${printer.preset} doesn't save nozzle_diameter ${nozzle} alone`);
       }
     }
   for (const printer of built.printers)
@@ -451,6 +464,18 @@ export function catalogueProblems(built) {
           problems.push(`no settings for filament ${f}`);
     }
   return [...new Set(problems)];
+}
+
+/** Writes a file whole or not at all: a write cut short (a full disk) leaves the one already there. */
+export function writeWhole(file, text) {
+  const temp = `${file}.${process.pid}.tmp`;
+  try {
+    writeFileSync(temp, text);
+    renameSync(temp, file);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
 }
 
 function main() {
@@ -476,7 +501,7 @@ function main() {
     version,
     ...built,
   };
-  writeFileSync(OUT, `${JSON.stringify(out, null, 1)}\n`);
+  writeWhole(OUT, `${JSON.stringify(out, null, 1)}\n`);
   const count = (kind) => Object.keys(built.configs[kind].presets).length;
   console.log(
     `Wrote ${path.relative(ROOT, OUT)}: ${count("printer")} printers, ${count("print")} print and ` +

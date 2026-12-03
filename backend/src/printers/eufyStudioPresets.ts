@@ -84,7 +84,7 @@ function families(type: string, name: string): string[] {
   // Its name says PLA-CF only for a PLA, or a type naming no material: "PETG for PLA-CF parts" is a PETG, and any
   // other material's type is that material.
   const nameSays = material === "" || material.startsWith("PLA");
-  if (/PLA[\s-]*CF/.test(material) || (nameSays && /pla[\s-]*cf/.test(words))) return ["F_PLA__CF"];
+  if (/^PLA[\s-]*CF/.test(material) || (nameSays && /pla[\s-]*cf/.test(words))) return ["F_PLA__CF"];
   if (material.startsWith("PA")) return ["F_PA__CF"];
   if (/^(PETG|PCTG|PET)\b/.test(material) || material.startsWith("PETG")) return ["PETG"];
   if (/^(ABS|ASA)/.test(material)) return ["ABS"];

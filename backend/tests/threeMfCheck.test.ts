@@ -2595,6 +2595,22 @@ describe("3MF check for publishing", () => {
       expect(mainFilament(items([...thirds, [2, 2.5]]))).toBe(2);
     });
 
+    it("keeps an object's own layer height only where the printer prints it", async () => {
+      const bytes = await bambuProject({
+        objects: [
+          { ...coin(), settings: { layer_height: "0.04" } },
+          { ...coin(), name: "Fine coin", settings: { layer_height: "0.12" } },
+        ],
+        items: [
+          { object: 0, at: [80, 128] },
+          { object: 1, at: [180, 128] },
+        ],
+      });
+      // The M5C 0.4's prints are 0.08 to 0.32 mm high: the 0.04 gives way to the plate's, the 0.12 stays.
+      const { objects } = await filesOf((await copyFor(bytes, { printer: M5C })).copy!);
+      expect([...objects.matchAll(/key="layer_height" value="([^"]*)"/g)].map((m) => m[1])).toEqual(["0.12"]);
+    });
+
     it("picks the filament preset by the colour a PrusaSlicer project gives its filament", async () => {
       const bytes = await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] });
       const zip = await JSZip.loadAsync((await copyFor(bytes, { printer: M5C })).copy!);

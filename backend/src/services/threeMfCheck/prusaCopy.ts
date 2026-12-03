@@ -162,19 +162,20 @@ export async function writePrusaCopy(
   const { layer_height: _height, ...changes } = designerChanges(settings);
   const config = { ...eufyConfig(presets), ...changes };
   const [min, max] = [Number(config.min_layer_height), Number(config.max_layer_height)];
-  if (
-    Number.isFinite(designerHeight) &&
-    Math.abs(designerHeight - presets.layerHeight) > 0.005 &&
-    !(designerHeight < min - 1e-9) &&
-    !(designerHeight > max + 1e-9)
-  )
+  const printable = (height: number) => Number.isFinite(height) && !(height < min - 1e-9) && !(height > max + 1e-9);
+  if (printable(designerHeight) && Math.abs(designerHeight - presets.layerHeight) > 0.005)
     config.layer_height = String(designerHeight);
 
-  const objects = flat.objectMeta.map((obj) => ({
-    ...obj,
-    extruder: 1,
-    volumes: obj.volumes.map((vol) => ({ ...vol, extruder: 1 })),
-  }));
+  const objects = flat.objectMeta.map((obj) => {
+    // An object's own layer height too: one the printer can't print gives way to the plate's.
+    const { layer_height: height, ...others } = obj.settings;
+    return {
+      ...obj,
+      settings: height === undefined || printable(Number(height)) ? obj.settings : others,
+      extruder: 1,
+      volumes: obj.volumes.map((vol) => ({ ...vol, extruder: 1 })),
+    };
+  });
   const { app, version } = eufyApp();
   const out = new JSZip();
   out.file("[Content_Types].xml", contentTypesXml());
