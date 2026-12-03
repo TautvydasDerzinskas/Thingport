@@ -18,12 +18,12 @@ const SYNC_CHECK_MS = 60 * 1000;
 // a restart, also after what's still queued from before: a burst may have dated that past the clock. Kept per database
 // client, so after a switch it's read again from the database switched to. This process is the queue's only writer: the
 // backend runs as one.
-type QueueClock = { client: number; last: number; before: Promise<number> | null };
+type QueueClock = { client: number; last: number; seed: number | null };
 let clock: QueueClock | null = null;
 
 function queueClock(): QueueClock {
   const client = activeClientSwaps();
-  if (clock?.client !== client) clock = { client, last: 0, before: null };
+  if (clock?.client !== client) clock = { client, last: 0, seed: null };
   return clock;
 }
 
@@ -47,21 +47,19 @@ export async function enqueueActivity(
 ): Promise<void> {
   // Read once, in the caller's transaction when it has one (it needn't wait for another connection); asked again if
   // it couldn't be. Read again if the database was switched while it was being read.
+  // Each caller on a cold clock reads it itself, in its own transaction: one that fails fails only its own enqueue. What's
+  // kept is only what was read, the highest of reads made at once.
   let at: QueueClock;
-  let before: number;
+  let seed: number;
   do {
     at = queueClock();
-    const reading = at;
-    reading.before ??= (tx ?? prisma).federationDelivery.aggregate({ _max: { createdAt: true } }).then(
-      (found) => found._max.createdAt?.getTime() ?? 0,
-      (err: unknown) => {
-        reading.before = null;
-        throw err;
-      },
-    );
-    before = await reading.before;
+    if (at.seed === null) {
+      const found = await (tx ?? prisma).federationDelivery.aggregate({ _max: { createdAt: true } });
+      at.seed = Math.max(at.seed ?? 0, found._max.createdAt?.getTime() ?? 0);
+    }
+    seed = at.seed;
   } while (at !== queueClock());
-  at.last = Math.max(Date.now(), at.last + 1, before + 1);
+  at.last = Math.max(Date.now(), at.last + 1, seed + 1);
   await (tx ?? prisma).federationDelivery.create({
     data: {
       createdAt: new Date(at.last),

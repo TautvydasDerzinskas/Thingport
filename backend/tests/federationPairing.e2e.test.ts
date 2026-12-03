@@ -468,6 +468,20 @@ describe.skipIf(!DB_A || !DB_B)("two instances pairing", () => {
       const detail = await call(a, "GET", `/chats/${square.body.id}`);
       return detail.body.members.some((member: { id: string }) => member.id === rutaThere.id) && detail.body;
     });
+    // And B takes A's answer: her place in its copy no longer waiting on the host.
+    const { PrismaClient } = await import("@prisma/client");
+    const dbB = new PrismaClient({ datasources: { db: { url: DB_B! } } });
+    try {
+      const rutaUser = await dbB.user.findFirstOrThrow({ where: { email: "ruta@example.com" } });
+      await until("B confirms Rūta in its copy", async () => {
+        const member = await dbB.chatMember.findUnique({
+          where: { chatId_userId: { chatId: joinedThere.body.id, userId: rutaUser.id } },
+        });
+        return member !== null && member.joinAskedAt === null;
+      });
+    } finally {
+      await dbB.$disconnect();
+    }
 
     // Alex shares a collection with Rūta alone: B is told, reads it from A, and keeps it for her, not for Bea.
     const deskForm = new FormData();

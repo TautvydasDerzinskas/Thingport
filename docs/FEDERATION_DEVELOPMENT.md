@@ -228,18 +228,20 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   partner is ACTIVE, under a share lock on its row, so a block waits for them and then forgets them. Its people join
   from **Rooms on partners**: they're in the copy at once (made then if nobody there is in it) with
   `ChatMember.joinAskedAt` set, and the host is sent `Add` of the person to the Group (also through `/chats/:id/join` on
-  the copy, by anyone while it's listed). That's done under share locks on the listing, which must still be there, and
-  on the copy, so a room's update waits for it and finds them asking. The host checks the room is public under its row
-  lock, and the partner still ACTIVE under a share lock on its row, so an admin making the room private or blocking the
-  partner at the same moment comes first or after, adds them and answers with the room's update and its history, or
-  refuses with `Reject` of that `Add` (no longer public, or full), or `Delete` of a room that's gone. Until the host's
-  answer names them, an update that doesn't name them leaves them in while the room is public; one making it private, or
-  a `Reject`, takes them out (under the copy's row lock, as the last one here leaving takes it too, so someone who came
-  in meanwhile keeps it), so nobody waiting reads what's said in a room no longer public; one making it private that's
-  older than a public listing kept here came late, and leaves them in. Should that update never come (given up on after
-  a failure), the next whole room list read that leaves the room out takes them out the same way, with what told them
-  about it. A copy of a public room shows as public while its host lists it, but its readers are only its members:
-  nobody here reads it without joining, as its messages come only once someone here is in it.
+  the copy, by anyone while it's listed). That's done under a share lock on the listing, which must still be there, and
+  the copy's own row lock, so a room's update waits for it and finds them asking, and two joins go one after the other,
+  their Adds reaching the host in the order they're dated. The host checks the room is public under its row lock, and
+  the partner still ACTIVE under a share lock on its row, so an admin making the room private or blocking the partner at
+  the same moment comes first or after, adds them and answers with the room's update and its history, or refuses with
+  `Reject` of that `Add` (no longer public, or full), or `Delete` of a room that's gone. Until the host's answer names
+  them, an update that doesn't name them leaves them in while the room is public; one making it private, or a `Reject`,
+  takes them out (under the copy's row lock, as the last one here leaving takes it too, so someone who came in meanwhile
+  keeps it), so nobody waiting reads what's said in a room no longer public; one making it private that's older than a
+  public listing kept here came late, and leaves them in. Should that update never come (given up on after a failure), a
+  whole room list read that leaves the room out takes them out the same way, with what told them about it, once they've
+  waited 10 minutes for the host's answer (a later read does, should the first come sooner); an answer accepting them,
+  delayed a moment, so keeps them. A copy of a public room shows as public while its host lists it, but its readers are
+  only its members: nobody here reads it without joining, as its messages come only once someone here is in it.
 - **Deleting** sends `Delete` of the Note to wherever it's kept; a partner may delete its own people's messages, and a
   room's host any in that room, which it passes on.
 - **Models** in a message go as `Link`s to their ids; only ones the sender shares on Explore may be sent, so the other

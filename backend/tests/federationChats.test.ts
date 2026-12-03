@@ -1613,6 +1613,11 @@ describe("public rooms on partners", () => {
           group: { key: "chat", chatId, messageId: "m1", at: new Date().toISOString(), count: 1 },
         },
       });
+      // Asked long enough ago that its host's answer would have come.
+      await prisma.chatMember.updateMany({
+        where: { chatId, userId: admin.id },
+        data: { joinAskedAt: new Date(Date.now() - 20 * 60_000) },
+      });
       // Made private there, and its update given up on: the next whole list leaves it out.
       await readListedRooms(peer, async () => ({ updated: new Date().toISOString(), totalItems: 0, orderedItems: [] }));
       expect(await prisma.remoteRoom.findUnique({ where: { apId: group.id } })).toMatchObject({ listed: false });
@@ -1770,12 +1775,14 @@ describe("public rooms on partners", () => {
       data: { peerId: partnerId, apId: kept, name: "Kept", listed: true, hostUpdatedAt: new Date(Date.now() - 60_000) },
     });
     try {
-      // A day ahead: its date would hold off what's newer for a day, so none of it is taken.
-      await readListedRooms(peer, async () => ({
-        updated: new Date(Date.now() + 86_400_000).toISOString(),
-        totalItems: 1,
-        orderedItems: [{ id: ahead, type: "Group", name: "From tomorrow" }],
-      }));
+      // A day ahead: its date would hold off what's newer for a day, so none of it is taken, and the read says why.
+      await expect(
+        readListedRooms(peer, async () => ({
+          updated: new Date(Date.now() + 86_400_000).toISOString(),
+          totalItems: 1,
+          orderedItems: [{ id: ahead, type: "Group", name: "From tomorrow" }],
+        })),
+      ).rejects.toThrow(/past this instance's clock/);
       expect(await prisma.remoteRoom.count({ where: { apId: ahead } })).toBe(0);
       expect(await prisma.remoteRoom.findUnique({ where: { apId: kept } })).toMatchObject({ listed: true });
     } finally {
@@ -2215,7 +2222,9 @@ describe("public rooms on partners", () => {
         expect(joined.status).toBe(200);
         return { updated: new Date().toISOString(), totalItems: 0, orderedItems: [] };
       });
-      // Asked after the list was: it can't say anything of that join, so the admin stays for the host to answer.
+      // The room unlisted by it, but asked after the list was: it can't say anything of that join, so the admin stays
+      // for the host to answer.
+      expect(await prisma.remoteRoom.findUnique({ where: { apId: group.id } })).toMatchObject({ listed: false });
       expect(await prisma.chatMember.count({ where: { chatId, userId: admin.id } })).toBe(1);
     } finally {
       await prisma.chat.deleteMany({ where: { id: chatId } });
@@ -2309,6 +2318,153 @@ describe("public rooms on partners", () => {
     } finally {
       await prisma.chat.deleteMany({ where: { id: chatId } });
       await prisma.remoteRoom.deleteMany({ where: { apId: group.id } });
+    }
+  });
+
+  it("takes out of a partner's room a join it left waiting once its host's answer is overdue, by a later whole list", async () => {
+    const peer = await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } });
+    const linas = { id: localActor(), name: "Linas", preferredUsername: null, icon: null };
+    const group = {
+      id: `${PARTNER}/api/ap/rooms/od${Date.now()}`,
+      name: "Overdue",
+      summary: null,
+      updated: new Date(Date.now() - 60_000),
+      members: [person(PARTNER, "Ruta"), linas],
+      public: true,
+    };
+    const chatId = (await roomFrom(actorOf(PARTNER), group))!.chatId;
+    try {
+      const listing = await prisma.remoteRoom.findUniqueOrThrow({ where: { apId: group.id } });
+      expect((await request(app).post(`/api/chats/partner-rooms/${listing.id}/join`).set(auth(admin))).status).toBe(
+        200,
+      );
+      const empty = async () => ({ updated: new Date().toISOString(), totalItems: 0, orderedItems: [] });
+      // Left out while the admin's join is fresh: unlisted, the join left for its host's answer.
+      await readListedRooms(peer, empty);
+      expect(await prisma.remoteRoom.findUnique({ where: { apId: group.id } })).toMatchObject({ listed: false });
+      expect(await prisma.chatMember.count({ where: { chatId, userId: admin.id } })).toBe(1);
+      // No answer came: overdue by the next whole list, which takes the admin out. Linas, in it, stays.
+      await prisma.chatMember.updateMany({
+        where: { chatId, userId: admin.id },
+        data: { joinAskedAt: new Date(Date.now() - 20 * 60_000) },
+      });
+      await readListedRooms(peer, empty);
+      expect(await prisma.chatMember.count({ where: { chatId, userId: admin.id } })).toBe(0);
+      expect(await prisma.chatMember.count({ where: { chatId, userId: local.id } })).toBe(1);
+    } finally {
+      await prisma.chat.deleteMany({ where: { id: chatId } });
+      await prisma.remoteRoom.deleteMany({ where: { apId: group.id } });
+    }
+  });
+
+  it("puts joins to one partner's room in order, each holding its copy alone until it's saved", async () => {
+    const linas = { id: localActor(), name: "Linas", preferredUsername: null, icon: null };
+    const group = {
+      id: `${PARTNER}/api/ap/rooms/jo${Date.now()}`,
+      name: "One place left",
+      summary: null,
+      updated: new Date(Date.now() - 60_000),
+      members: [person(PARTNER, "Ruta"), linas],
+      public: true,
+    };
+    const chatId = (await roomFrom(actorOf(PARTNER), group))!.chatId;
+    // Another join's hold on the copy, as joins took it before (shared), not saved yet when this one starts.
+    const other = holdOpen((tx) => tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR SHARE`);
+    let joining: Promise<unknown> = Promise.resolve(0);
+    try {
+      const listing = await prisma.remoteRoom.findUniqueOrThrow({ where: { apId: group.id } });
+      await other.held;
+      joining = request(app)
+        .post(`/api/chats/partner-rooms/${listing.id}/join`)
+        .set(auth(admin))
+        .then(
+          (res) => res.status,
+          (err: unknown) => err,
+        );
+      // It waits for that one, so its Add is saved, and sent, after the other's.
+      await other.waitedOn();
+      expect(await other.done()).toBeNull();
+      expect(await joining).toBe(200);
+    } finally {
+      await other.done();
+      await joining;
+      await prisma.chat.deleteMany({ where: { id: chatId } });
+      await prisma.remoteRoom.deleteMany({ where: { apId: group.id } });
+    }
+  });
+
+  it("clears what told someone about a partner's room with the update that takes them out of it", async () => {
+    const linas = { id: localActor(), name: "Linas", preferredUsername: null, icon: null };
+    const group = {
+      id: `${PARTNER}/api/ap/rooms/cu${Date.now()}`,
+      name: "Closing, cleared",
+      summary: null,
+      updated: new Date(Date.now() - 60_000),
+      members: [person(PARTNER, "Ruta"), linas],
+      public: true,
+    };
+    const chatId = (await roomFrom(actorOf(PARTNER), group))!.chatId;
+    try {
+      const listing = await prisma.remoteRoom.findUniqueOrThrow({ where: { apId: group.id } });
+      expect((await request(app).post(`/api/chats/partner-rooms/${listing.id}/join`).set(auth(admin))).status).toBe(
+        200,
+      );
+      await prisma.notification.create({
+        data: {
+          userId: admin.id,
+          type: "chat",
+          title: "New message",
+          group: { key: "chat", chatId, messageId: "m1", at: new Date().toISOString(), count: 1 },
+        },
+      });
+      // Only the update: what comes after it (chatGoneFor) may fail, and a retry finds nothing newer to apply.
+      const applied = await roomFrom(actorOf(PARTNER), { ...group, public: false, updated: new Date() });
+      expect(applied?.removed).toContain(admin.id);
+      expect(
+        await prisma.notification.count({
+          where: { userId: admin.id, type: "chat", group: { path: ["chatId"], equals: chatId } },
+        }),
+      ).toBe(0);
+    } finally {
+      await prisma.notification.deleteMany({ where: { userId: admin.id, title: "New message" } });
+      await prisma.chat.deleteMany({ where: { id: chatId } });
+      await prisma.remoteRoom.deleteMany({ where: { apId: group.id } });
+    }
+  });
+
+  it("refuses partners' people added by an edit as connected instances are turned off at the same moment", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Turned off", is_public: false });
+    const roomId = created.body.id;
+    // An admin turning connected instances off, not saved yet when the edit adding Rūta checks.
+    const turningOff = holdOpen(
+      (tx) =>
+        tx.$executeRaw`UPDATE "Setting" SET value = jsonb_set(value, '{enabled}', 'false') WHERE key = 'federation'`,
+    );
+    let editing: Promise<unknown> = Promise.resolve(0);
+    try {
+      await turningOff.held;
+      editing = request(app)
+        .patch(`/api/chats/rooms/${roomId}`)
+        .set(auth(admin))
+        .send({ add_remote_member_ids: [rutaId] })
+        .then(
+          (res) => res.status,
+          (err: unknown) => err,
+        );
+      await turningOff.waitedOn();
+      expect(await turningOff.done()).toBeNull();
+      // It waited, and saw them off.
+      expect(await editing).toBe(409);
+      expect(await prisma.chatRemoteMember.count({ where: { chatId: roomId } })).toBe(0);
+    } finally {
+      await turningOff.done();
+      await editing;
+      clearFederationSettingsCache();
+      await updateFederationSettings({ enabled: true });
+      await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
     }
   });
 

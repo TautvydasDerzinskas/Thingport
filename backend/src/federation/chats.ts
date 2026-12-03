@@ -251,6 +251,9 @@ export const MAX_GROUP_MEMBERS = 1000;
 const HISTORY_MESSAGES = 50;
 // Public rooms a partner lists, at most.
 export const MAX_LISTED_ROOMS = 200;
+// How long a host has to answer a join before a room list leaving its room out takes the joiner out: its answer, sent
+// at once, comes well within that unless it was lost.
+const JOIN_ANSWER_MS = 10 * 60 * 1000;
 // How far ahead of this instance's clock a partner's room list may be dated: past that, it isn't taken.
 const MAX_CLOCK_AHEAD_MS = 5 * 60 * 1000;
 // How long a partner's room it stopped listing is remembered, against a listing read before that.
@@ -773,8 +776,13 @@ export async function roomFrom(
         : [];
       if (!memberIds.length && !asking.length) {
         if (!existing || !newer) return null;
+        const gone = existing.members.map((member) => member.userId);
+        // What told them about it goes with it, in this transaction: a retry finds nothing newer to apply.
+        await tx.notification.deleteMany({
+          where: { userId: { in: gone }, type: "chat", group: { path: ["chatId"], equals: existing.id } },
+        });
         const { count } = await tx.chat.deleteMany({ where: newer });
-        return count ? { chatId: existing.id, removed: existing.members.map((member) => member.userId), peer } : null;
+        return count ? { chatId: existing.id, removed: gone, peer } : null;
       }
       const data = {
         name: (group.name ?? "Room").slice(0, 80),
@@ -803,6 +811,11 @@ export async function roomFrom(
       const before = existing?.members.map((member) => member.userId) ?? [];
       const removed = before.filter((id) => !memberIds.includes(id) && !asking.includes(id));
       await tx.chatMember.deleteMany({ where: { chatId, userId: { in: removed } } });
+      // What told them about it goes with them, in this transaction (chatGoneFor clears it again after, in turn with a
+      // notification being written): a retry finds nothing newer to apply, so it would be left.
+      await tx.notification.deleteMany({
+        where: { userId: { in: removed }, type: "chat", group: { path: ["chatId"], equals: chatId } },
+      });
       await tx.chatMember.createMany({
         data: memberIds.map((userId) => ({ chatId, userId })),
         skipDuplicates: true,
@@ -900,7 +913,10 @@ export async function readListedRooms(peer: Peer, read: (url: string) => Promise
   const asOf = body.updated ? new Date(body.updated) : new Date();
   // Dated past this instance's clock by more than clocks drift apart: not taken, as its date would outlast what it says.
   // Within that, its host's time, as it orders the host's room updates too.
-  if (Number.isNaN(asOf.getTime()) || asOf.getTime() > Date.now() + MAX_CLOCK_AHEAD_MS) return;
+  if (Number.isNaN(asOf.getTime())) throw new Error("Its room list has no date that can be read");
+  if (asOf.getTime() > Date.now() + MAX_CLOCK_AHEAD_MS) {
+    throw new Error(`Its room list is dated ${asOf.toISOString()}, past this instance's clock: not taken`);
+  }
   const listed = body.orderedItems
     .flatMap((item) => {
       const room = listedRoomSchema.safeParse(item);
@@ -922,13 +938,23 @@ export async function readListedRooms(peer: Peer, read: (url: string) => Promise
         where: { ...omitted, apId: { in: found } },
         data: { listed: false, hostUpdatedAt: asOf },
       });
-      // Exactly the ones this unlisted (their rows held now): one a newer update listed meanwhile isn't among them.
-      const withdrawn = await tx.remoteRoom.findMany({
-        where: { peerId: peer.id, apId: { in: found }, listed: false, hostUpdatedAt: asOf },
-        select: { apId: true },
+      // Every copy here of a room it leaves out, unlisted now or before (a join it left waiting then is settled by a later
+      // read), but none a newer update listed meanwhile: whoever's still waiting there goes. Only those who asked long
+      // enough before this list was asked for that their host's answer would have come: one that accepted them, its
+      // answer delayed a moment, keeps them.
+      const leftOut = await tx.chat.findMany({
+        where: { hostPeerId: peer.id, remoteApId: { notIn: [...ids] } },
+        select: { remoteApId: true },
       });
-      const withdrawnIds = withdrawn.map((room) => room.apId);
-      waitingOut.push(...(await waitingOutOf(tx, peer, withdrawnIds, askedAt)));
+      const leftOutIds = leftOut.flatMap((copy) => copy.remoteApId ?? []);
+      const relisted = new Set(
+        (
+          await tx.remoteRoom.findMany({ where: { apId: { in: leftOutIds }, listed: true }, select: { apId: true } })
+        ).map((room) => room.apId),
+      );
+      const answeredBy = new Date(askedAt.getTime() - JOIN_ANSWER_MS);
+      const settled = leftOutIds.filter((apId) => !relisted.has(apId));
+      waitingOut.push(...(await waitingOutOf(tx, peer, settled, answeredBy)));
     }
     // Unlisted, or gone, long enough that no read from before can still come: each by the clock it was marked by.
     await tx.remoteRoom.deleteMany({
@@ -972,7 +998,7 @@ async function waitingOutOf(
     const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${copy.id} FOR UPDATE`;
     if (!held.length) continue;
     const waiting = await tx.chatMember.findMany({
-      // Only those who asked before the list was: it can't say anything of a join after it.
+      // Only those who asked before `askedAt`: the list can't say anything of a join after it.
       where: { chatId: copy.id, joinAskedAt: { not: null, lt: askedAt } },
       select: { userId: true },
     });

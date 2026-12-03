@@ -704,13 +704,22 @@ describe("connected instances, on", () => {
       peerId: peer.id,
       orderKey: `${peer.origin}/api/ap/rooms/r3`,
     };
+    // The clock standing still, so only the clock read again can date what's queued after the switch past what's there.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date());
     try {
       // Its clock read from the database in use.
       await enqueueActivity({ ...row, activity: { type: "Create" } });
+      const first = await prisma.federationDelivery.findFirstOrThrow({ where: { peerId: peer.id } });
       // In the one switched to (the same one here: what's tested is the clock read again), something still waiting,
-      // dated ahead of the clock. The new client stays the one in use, as after a real switch.
+      // dated just after it. The new client stays the one in use, as after a real switch.
       await prisma.federationDelivery.create({
-        data: { ...row, actor: "instance", activity: { type: "Update" }, createdAt: new Date(Date.now() + 60_000) },
+        data: {
+          ...row,
+          actor: "instance",
+          activity: { type: "Update" },
+          createdAt: new Date(first.createdAt.getTime() + 1),
+        },
       });
       const url = getActiveDatabaseUrl();
       setActiveClient(new PrismaClient({ datasources: { db: { url } } }), url);
@@ -720,7 +729,12 @@ describe("connected instances, on", () => {
         orderBy: { createdAt: "asc" },
       });
       expect(rows.map((item) => (item.activity as { type: string }).type)).toEqual(["Create", "Update", "Announce"]);
+      // Each strictly after the one before: read again, not tied with what was there.
+      const times = rows.map((item) => item.createdAt.getTime());
+      expect(times[1]).toBeGreaterThan(times[0]);
+      expect(times[2]).toBeGreaterThan(times[1]);
     } finally {
+      vi.useRealTimers();
       await prisma.federationDelivery.deleteMany({ where: { peerId: peer.id } });
       await prisma.peer.delete({ where: { id: peer.id } });
       resetQueueClock();

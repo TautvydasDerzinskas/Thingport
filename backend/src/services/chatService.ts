@@ -988,10 +988,12 @@ async function joinHosted(viewer: Viewer, listing: Prisma.RemoteRoomGetPayload<{
       const [listed] = await tx.$queryRaw<{ peerId: string; name: string; description: string | null }[]>`
         SELECT "peerId", name, description FROM "RemoteRoom" WHERE id = ${listing.id} AND listed = true FOR SHARE`;
       if (listed?.peerId !== listing.peerId) throw new HttpError(404, "Room not found");
-      // Its copy held while they're put in it: an update taking it away waits, then finds them (roomFrom). Only the
-      // one held: one made after this looked is made again below, and that goes again against it (P2002).
+      // Its copy held while they're put in it, alone: an update taking it away waits, then finds them (roomFrom), and two
+      // joins at once go one after the other, so their Adds reach the host in the order they're dated (the host gives a
+      // room's last place to the first it gets). Only the one held: one made after this looked is made again below, and
+      // that goes again against it (P2002).
       const [held] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM "Chat" WHERE "remoteApId" = ${listing.apId} FOR SHARE`;
+        SELECT id FROM "Chat" WHERE "remoteApId" = ${listing.apId} FOR UPDATE`;
       const found = held ? await tx.chat.findUnique({ where: { id: held.id } }) : null;
       if (found && found.hostPeerId !== listing.peerId) throw new HttpError(404, "Room not found");
       const copy =

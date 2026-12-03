@@ -1429,6 +1429,8 @@ describe("a partner's person sharing a collection with people here", () => {
         listed: true,
         memberCount: 3,
       });
+      // And what it shares openly couldn't be read: said to its admin.
+      expect((await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } })).syncError).toBeTruthy();
     } finally {
       directory.fails = false;
       listedRooms.length = 0;

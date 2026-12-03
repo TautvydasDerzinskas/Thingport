@@ -74,7 +74,10 @@ export async function updateFederationSettings(patch: Partial<FederationSettings
 export async function isFederationLive(tx?: Prisma.TransactionClient): Promise<boolean> {
   if (tx) {
     // In the caller's transaction, as it is now: no second connection asked for while it holds one.
-    const row = await tx.setting.findUnique({ where: { key: SETTINGS_KEY } });
+    // Under a share lock on the setting's row: an admin turning connected instances off at the same moment comes first
+    // (and this sees it) or waits for what this transaction does.
+    const [row] = await tx.$queryRaw<{ value: Prisma.JsonValue }[]>`
+      SELECT value FROM "Setting" WHERE key = ${SETTINGS_KEY} FOR SHARE`;
     if ((row?.value as Partial<FederationSettings> | null)?.enabled !== true) return false;
     return (await holdSocialSettings(tx)).enabled;
   }
