@@ -21,7 +21,7 @@ import {
 } from "./layout";
 import { itemPlaces, mergeLoses, mergeObjects, rangeFilaments, SIDE_FILES, sideFilePlaces } from "./merge";
 import { overlappingGroups, solidsOverlap, type Fill } from "./overlap";
-import { mainFilament, plateTriangles, prusaCopyFor, writePrusaCopy } from "./prusaCopy";
+import { buildOffsets, mainFilament, plateTriangles, prusaCopyFor, writePrusaCopy } from "./prusaCopy";
 import type { ThreeMfCheckOptions, ThreeMfCheckResult, ThreeMfIssue, ThreeMfPrinter, ThreeMfRules } from "./types";
 import { placeTower, towerClear, towerSettings, type TowerPlate } from "./wipeTower";
 
@@ -534,7 +534,17 @@ export async function runThreeMfCheck(
   }
   // The site's slicer's own project goes as it is where nothing in it needed changing; anything else always goes as a
   // copy made for it.
-  if (prusaSite ? nativeFor && !issues.length : !changed) return done(printer);
+  // The site's slicer's own project goes as it is only where reading it moved nothing: objects standing beyond its one
+  // bed are moved onto it here, so the checks pass them, and would go off it there.
+  const inPlace = async () => {
+    const before = buildOffsets((await textOf(source, "3D/3dmodel.model")) ?? "");
+    const after = buildOffsets(rootXml);
+    return (
+      before.length === after.length &&
+      before.every(([x, y], i) => Math.abs(x - after[i][0]) < 1e-3 && Math.abs(y - after[i][1]) < 1e-3)
+    );
+  };
+  if (prusaSite ? nativeFor && !issues.length && (await inPlace()) : !changed) return done(printer);
   const settingsEntry = pkg.filesByKey["metadata/project_settings.config"];
   zip.file(settingsEntry?.relativePath ?? "Metadata/project_settings.config", JSON.stringify(settings, null, 4));
   if (prusaSite) {

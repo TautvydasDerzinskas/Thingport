@@ -86,7 +86,8 @@ const finishOf = (text: string) => FINISHES.find(([words]) => words.test(text))?
 
 /** The print presets' filament words for a filament, best first: none for a material the printer has no preset of. */
 // The materials a filament's name can say, the first it names taken where its type says none ("Workshop PLA Silk").
-const NAMED_MATERIAL = /\b(PA[0-9A-Z]*[\s-]*CF|PLA[\s-]*CF|PLA\+?|PETG|PCTG|PET|ABS|ASA|TPU|TPE|PA[0-9A-Z]*)\b/i;
+// Nylon only as its labels name it (PA, PA6, PA12, PAHT, each carbon-filled or not), not a word such as "Pastel".
+const NAMED_MATERIAL = /\b(PA(?:\d+|HT)?[\s-]*CF|PLA[\s-]*CF|PLA\+?|PETG|PCTG|PET|ABS|ASA|TPU|TPE|PA(?:\d+|HT)?)\b/i;
 
 function families(type: string, name: string): string[] {
   // AnkerMake's own filaments name their brand first ("AnkerMake PLA+ Silk").

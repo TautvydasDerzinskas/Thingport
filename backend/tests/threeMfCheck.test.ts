@@ -2501,9 +2501,11 @@ describe("3MF check for publishing", () => {
         brim_type: "no_brim",
       });
       // Thinner than the printer prints: the print preset's.
-      expect((await filesOf((await copyFor(await project("0.04"), { printer: M5C })).copy!)).config.layer_height).toBe(
-        "0.2",
-      );
+      const heightOf = async (height: string) =>
+        (await filesOf((await copyFor(await project(height), { printer: M5C })).copy!)).config.layer_height;
+      expect(await heightOf("0.04")).toBe("0.2");
+      // One it prints, however near a preset's: the designer's.
+      expect(await heightOf("0.203")).toBe("0.203");
     });
 
     it("says colours are lost only where a plate prints in several filaments", async () => {
@@ -2671,6 +2673,28 @@ describe("3MF check for publishing", () => {
       // Two extruders', the second's named and coloured bare after a quoted first: each at its own place.
       const mixed = await prusaWith('"Workshop PLA Basic";Workshop PLA Silk', '"#FF0000";#FFD700', 2, "0.4,0.4");
       expect((await filesOf(mixed.copy!)).config).toMatchObject(wanted);
+    });
+
+    it("makes a copy of the site's slicer's own project whose objects stand beyond its bed, as of any other", async () => {
+      const made = await copyFor(await bambuProject({ objects: [coin()], items: [{ object: 0, at: [110, 110] }] }), {
+        printer: M5C,
+      });
+      expect((await copyFor(made.copy!)).copy).toBeNull();
+      // Its coin 300 mm to the right, off eufyMake Studio's one bed: a copy, the coin on the bed.
+      const zip = await JSZip.loadAsync(made.copy!);
+      const model = await zip.file("3D/3dmodel.model")!.async("string");
+      zip.file(
+        "3D/3dmodel.model",
+        model.replace(
+          /(<item [^>]*transform="(?:\S+ ){9})(\S+)/,
+          (_, head: string, x: string) => `${head}${Number(x) + 300}`,
+        ),
+      );
+      const moved = await copyFor(await zip.generateAsync({ type: "uint8array" }));
+      expect(moved.issues).toEqual([]);
+      const [coinOn] = itemExtents((await filesOf(moved.copy!)).model);
+      expect(coinOn.minX).toBeGreaterThanOrEqual(0);
+      expect(coinOn.maxX).toBeLessThanOrEqual(220);
     });
 
     it("makes no copy where something is left for the slicer, the printer's own included", async () => {

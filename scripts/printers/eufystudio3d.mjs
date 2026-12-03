@@ -253,8 +253,10 @@ function fits(src, env, unreadable) {
   }
   try {
     return condition.test(env);
-  } catch {
-    // An unknown variable: not taken as compatible, as the slicer takes it.
+  } catch (error) {
+    // An unknown variable: not taken as compatible, as the slicer takes it. Anything else, a pattern that isn't one
+    // (`=~ /[/`), is a condition it can't read.
+    if (!String(error?.message).startsWith("unknown variable")) unreadable.add(text);
     return false;
   }
 }

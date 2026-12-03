@@ -387,6 +387,14 @@ describe("eufyMake Studio presets", () => {
     ]);
     expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["Other"]);
     expect(bundle.unreadable).toEqual(["z_offset >= -0.1"]);
+    // Nor a pattern that isn't one, which only fails once it's matched.
+    const badPattern = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = printer_notes =~ /[/",
+    ]);
+    expect(badPattern.unreadable).toEqual(["printer_notes =~ /[/"]);
     expect(catalogueProblems(bundle)).toContain("a condition it can't read: z_offset >= -0.1");
     // One naming a setting the printer hasn't is read, and only false, as the slicer takes it.
     const unknown = built([
@@ -551,6 +559,9 @@ describe("eufyMake Studio presets", () => {
       filament: "AnkerMake PLA+ Silk (Silk Gold)",
     });
     expect(pick({ type: "", name: "Bambu PETG HF" }).print).toBe("Normal - M5C 0.4mm - PETG");
+    // Nylon only as its labels name it: "Pastel" isn't one.
+    expect(pick({ type: "", name: "Pastel PETG" }).print).toBe("Normal - M5C 0.4mm - PETG");
+    expect(pick({ type: "", name: "Generic PA6-CF" }).print).toBe("Normal - M5C 0.4mm - PA-CF");
     // AnkerMake's own filaments, named with their brand first, as eufyMake Studio's projects have them.
     expect(
       pick({ type: "AnkerMake PLA+ Silk", name: "AnkerMake PLA+ Silk (Silk Gold)", colour: "#FFD700" }),

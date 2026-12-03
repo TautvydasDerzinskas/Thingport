@@ -56,6 +56,18 @@ export function plateBuild(rootXml: string, keep: Set<number> | null, origin: [n
   return xml.slice(0, at) + build;
 }
 
+/** Where each build item's origin lies across the bed (its transform's X and Y), in the build's order. */
+export function buildOffsets(rootXml: string): [number, number][] {
+  const xml = withoutComments(rootXml);
+  const at = xml.lastIndexOf("<build");
+  if (at < 0) return [];
+  return [...xml.slice(at).matchAll(ITEM_ELEMENT_RE)].flatMap(([, attrStr]): [number, number][] => {
+    if (!attrValue(attrStr, "objectid")) return [];
+    const m = parseTransform(attrValue(attrStr, "transform"));
+    return [[m[9], m[10]]];
+  });
+}
+
 const textAt = (value: unknown, index: number) => String(asArray(value)[index] ?? firstValue(value) ?? "");
 
 /** The settings the designer changed from the process preset they started from (`different_settings_to_system`'s
@@ -167,7 +179,7 @@ export async function writePrusaCopy(
   const config = { ...eufyConfig(presets), ...changes };
   const [min, max] = [Number(config.min_layer_height), Number(config.max_layer_height)];
   const printable = (height: number) => Number.isFinite(height) && !(height < min - 1e-9) && !(height > max + 1e-9);
-  if (printable(designerHeight) && Math.abs(designerHeight - presets.layerHeight) > 0.005)
+  if (printable(designerHeight) && Math.abs(designerHeight - presets.layerHeight) > 1e-6)
     config.layer_height = String(designerHeight);
 
   const objects = flat.objectMeta.map((obj) => {
