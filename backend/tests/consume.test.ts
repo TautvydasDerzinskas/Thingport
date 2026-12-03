@@ -292,7 +292,8 @@ describe("consume folder", () => {
       return result;
     });
     try {
-      expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+      // Kept for the next run, which the watcher comes back for.
+      expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [], kept: 1 });
     } finally {
       spy.mockRestore();
     }
@@ -302,16 +303,17 @@ describe("consume folder", () => {
 
   it("puts a changed file back beside a newer one, and back where it was when a stop left it aside", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
-    await setConsumeSettings({ mode: "separate" });
-    put("Twice.stl", STL);
+    await setConsumeSettings({ mode: "folder" });
+    put("Twice/part.stl", STL);
+    put("Twice/job.gcode.3mf", "sliced");
     const stat = fsp.stat;
     // Written to in place as it's taken aside, and a new one at its name.
     const spy = vi.spyOn(fsp, "stat").mockImplementation(async (...args: Parameters<typeof fsp.stat>) => {
       const caller = (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
-      if (caller.includes("removeAsFound")) {
+      if (caller.includes("removeAsFound") && String(args[0]).endsWith("job.gcode.3mf")) {
         spy.mockRestore();
         fs.appendFileSync(String(args[0]), "\n");
-        put("Twice.stl", `${STL}\n\n`);
+        put("Twice/job.gcode.3mf", "sliced again");
       }
       return stat(...args);
     });
@@ -320,8 +322,9 @@ describe("consume folder", () => {
     } finally {
       spy.mockRestore();
     }
-    expect(fs.readdirSync(dir).toSorted()).toEqual(["Twice (2).stl", "Twice.stl"]);
-    expect(fs.readFileSync(path.join(dir, "Twice.stl"), "utf8")).toBe(`${STL}\n\n`);
+    // Numbered as a second file of a name is, its compound extension whole.
+    expect(fs.readdirSync(path.join(dir, "Twice")).toSorted()).toEqual(["job (2).gcode.3mf", "job.gcode.3mf"]);
+    expect(fs.readFileSync(path.join(dir, "Twice/job.gcode.3mf"), "utf8")).toBe("sliced again");
 
     // What a stop left aside goes back to its path, and in.
     const other = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));

@@ -6,7 +6,7 @@ import { prisma } from "../db";
 import { CONSUME_DIR, IMPORT_MAX_BYTES, RENDERABLE_MODEL_EXTS, UPLOADABLE_EXTS } from "../config";
 import { HttpError, guessMimeFromPath } from "../utils/fileUtils";
 import { LEGACY } from "../files/kinds";
-import { isJunk, normalizeFileName } from "../files/names";
+import { isJunk, normalizeFileName, numberedName, type NormalName } from "../files/names";
 import { listZipEntries, readZipEntry } from "../utils/zipReader";
 import { normalizeZipEntryPath, resolveZipCategoryId } from "./zipService";
 import { createPrint, savedSources, type NewPlateInput } from "./printCreation";
@@ -149,7 +149,8 @@ const ASIDE_DIR = ".thingport-removing";
 /** Removes a file in the consume folder while `asFound` still says yes to its path, size and mtime (`sourceOf`), so one
  *  written over it meanwhile stays for the next run. It's taken aside by a rename first and looked at there, so what's
  *  looked at is what goes: a file written to its path after that is a new one, and stays. One that changed, or whose
- *  look fails, is put back, never over a newer file. */
+ *  look fails, is put back, never over a newer file. True only when it went and nothing new is at its path: what stays
+ *  is counted as kept, so the watcher comes back for it. */
 async function removeAsFound(
   root: string,
   abs: string,
@@ -181,15 +182,23 @@ async function removeAsFound(
     );
   }
   await pruneAside(root, aside);
-  return same;
+  if (!same) return false;
+  // A file written to its path since it was taken aside is a new one, kept for the next run like any other.
+  if (await taken(abs)) {
+    console.warn("Consume folder: left", rel, "for the next run: a new file arrived at its path");
+    return false;
+  }
+  return true;
 }
 
 /** Puts a file taken aside back at its path, or beside it numbered when a newer file has taken it: never over one. */
 async function putBack(aside: string, abs: string): Promise<void> {
   await fs.mkdir(path.dirname(abs), { recursive: true });
-  const { dir, name, ext } = path.parse(abs);
+  const dir = path.dirname(abs);
+  const name = path.basename(abs) as NormalName;
   for (let n = 1; n <= 1000; n++) {
-    const target = n === 1 ? abs : path.join(dir, `${name} (${n})${ext}`);
+    // Numbered as any second file of a name is, keeping a compound extension: "job (2).gcode.3mf".
+    const target = n === 1 ? abs : path.join(dir, numberedName(name, n));
     try {
       await fs.link(aside, target);
       await fs.rm(aside, { force: true });
