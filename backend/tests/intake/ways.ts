@@ -294,14 +294,14 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
     }
 
     case "add-file": {
+      // All of them in one request, as the model page sends them; one sent as `file` is the same file on its own.
       const id = await baseModel(app, account, seed);
+      let req = request(app).post(`/api/print/${id}/files`).set(auth(account));
       for (const file of await filesOf(tree, seed)) {
-        const res = await request(app)
-          .post(`/api/print/${id}/files`)
-          .set(auth(account))
-          .attach("file", file.bytes, { filename: path.basename(file.path) });
-        if (res.status !== 200) return answer(res);
+        req = req.attach("files", file.bytes, { filename: path.basename(file.path) });
       }
+      const res = await req;
+      if (res.status !== 200) return answer(res);
       return { models: await made() };
     }
 

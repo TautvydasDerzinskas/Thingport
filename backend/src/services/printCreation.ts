@@ -63,7 +63,13 @@ import { Prisma } from "@prisma/client";
 import type { CategorySource, Plate, Print, PrintFile } from "@prisma/client";
 import { enqueueAiCategorization } from "./aiCategorizationService";
 import { enqueueAiDescription } from "./aiDescriptionService";
-import { managedPrintFilePath, saveFileFromTempIn, stageSupportingFile, type StagedFile } from "./printFileService";
+import {
+  makePreparedPrint,
+  managedPrintFilePath,
+  saveFileFromTempIn,
+  stageSupportingFile,
+  type StagedFile,
+} from "./printFileService";
 import { importingQuietly } from "../utils/quietImport";
 import { authorIdByName } from "./authorService";
 import { afterLicenseChange, scheduleLicenseFill } from "./licenseService";
@@ -1445,17 +1451,7 @@ export async function sniffPlateAfter(plate: Plate): Promise<void> {
  *  only such files makes plates of them. */
 export function canBePlate(name: string): boolean {
   const kind = kindOfStored(name);
-  return kind === "mesh" || kind === "laser" || kind === "sliced" || name.toLowerCase().endsWith(".f3d");
-}
-
-/** Makes the file the model's prepared print, keeping the one before as a supporting file. */
-export async function makePreparedPrint(tx: Prisma.TransactionClient, printId: string, fileId: string): Promise<void> {
-  const print = await tx.print.findUniqueOrThrow({ where: { id: printId }, select: { preparedFileId: true } });
-  if (print.preparedFileId && print.preparedFileId !== fileId) {
-    await tx.printFile.update({ where: { id: print.preparedFileId }, data: { role: "SUPPORTING" } });
-  }
-  await tx.printFile.update({ where: { id: fileId }, data: { role: "PREPARED" } });
-  await tx.print.update({ where: { id: printId }, data: { preparedFileId: fileId } });
+  return kind === "laser" || kind === "sliced" || LEGACY.libraryPlate.has(path.extname(name).toLowerCase());
 }
 
 /** Puts the model's plates in this order; `plateIds` must be exactly its plates. */

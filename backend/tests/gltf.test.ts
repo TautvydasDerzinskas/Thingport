@@ -401,7 +401,10 @@ describe("uploading and consuming a .gltf", () => {
       include: { plates: true, files: true },
     });
     expect(print.plates.map((p) => p.filename)).toEqual(["scene.glb"]);
-    expect(print.files.filter((f) => f.role === "SUPPORTING").map((f) => f.filename)).toEqual(["license.txt"]);
+    // Kept apart from the LICENSE.txt Thingport writes beside the model's files.
+    expect(print.files.filter((f) => f.role === "SUPPORTING").map((f) => f.filename)).toEqual([
+      "LICENSE (original).txt",
+    ]);
 
     const file = await auth(request(app).get(`/api${res.body.prints[0].plates[0].url}`))
       .buffer(true)
@@ -444,7 +447,9 @@ describe("uploading and consuming a .gltf", () => {
       include: { plates: true, files: true, previewImages: true },
     });
     expect(laptop.plates.map((p) => p.filename)).toEqual(["scene.glb"]);
-    expect(laptop.files.filter((f) => f.role === "SUPPORTING").map((f) => f.filename)).toEqual(["license.txt"]);
+    expect(laptop.files.filter((f) => f.role === "SUPPORTING").map((f) => f.filename)).toEqual([
+      "LICENSE (original).txt",
+    ]);
     // The texture is in the .glb, not the gallery.
     expect(laptop.previewImages).toHaveLength(0);
     expect(fs.readdirSync(dir)).toEqual([]);

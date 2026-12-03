@@ -1,29 +1,26 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { Plate, Prisma, Print, PrintFile } from "@prisma/client";
+import type { Plate, Print, PrintFile } from "@prisma/client";
 import { prisma } from "../db";
-import { STORAGE } from "../config";
 import { createLogger } from "../logger";
 import { HttpError, mimeFromContentType } from "../utils/fileUtils";
-import { keptFileName, normalizeFileName, preservesFileExtension } from "../files/names";
+import { isJunk, normalizeFileName } from "../files/names";
 import { LEGACY, type FileRole } from "../files/kinds";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { assertLane, withModel, type Lane } from "../modelFiles/lane";
-import { abort, beginOp, commit, move } from "../modelFiles/journal";
 import { inspectPreparedPrint, isPreparedPrintFilename } from "./preparedPrint";
 import {
   addPlatesToPrint,
   canBePlate,
   fileToPlateIn,
-  makePreparedPrint,
   plateToFileIn,
   renamePlate,
   sniffPlateAfter,
   type ReadFacts,
 } from "./printCreation";
-import { managedPrintFilePath, saveFile } from "./printFileService";
-import { availableFilename, managedPlatePath, printFileStoragePathFor, pruneEmptyStorageDirs } from "./printService";
+import { managedPrintFilePath, renameFileRowIn, saveFile, setFileRoleIn } from "./printFileService";
+import { managedPlatePath } from "./printService";
 import { withGltfPacked, type UploadedFile } from "./uploadService";
 
 // A model's files changed one request at a time, as its page, the REST API and the MCP tools do it: an addition answers
@@ -74,7 +71,7 @@ function failure(name: string, error: unknown): AddedFile {
 
 /**
  * Adds files to one of the user's models, each on its own: a file that can't be saved is answered as such and the
- * others still go in. A .gltf is packed with the files it names first. With `opId`, the same request again (the same
+ * others still go in. A .gltf is packed with the files it names first, and junk (isJunk) is answered as left out. With `opId`, the same request again (the same
  * files in the same order) answers with what the first one saved instead of adding them twice.
  */
 export async function addModelFiles(
@@ -84,9 +81,17 @@ export async function addModelFiles(
   { opId }: { opId?: string } = {},
 ): Promise<AddedFile[]> {
   if (!(await prisma.print.count({ where: { id: printId, userId } }))) throw new HttpError(404, "Print not found");
-  const { files, glbs } = await withGltfPacked(uploads);
+  // What a computer leaves among files is left out, as an upload and the consume folder leave it.
+  const junk = uploads.filter((file) => isJunk(file.originalname));
+  const { files, glbs } = await withGltfPacked(uploads.filter((file) => !junk.includes(file)));
   try {
-    const results: AddedFile[] = [];
+    const results: AddedFile[] = junk.map((file) => ({
+      name: file.originalname,
+      ok: false,
+      status: 400,
+      error: "A file a computer leaves beside others, left out",
+      code: "junk",
+    }));
     for (const [at, file] of files.entries()) {
       const name = file.originalname;
       const keys = opId ? keysOf(userId, printId, opId, at) : undefined;
@@ -167,37 +172,9 @@ export async function renameModelFile(
 async function renameFileIn(lane: Lane, printId: string, fileId: string, name: string): Promise<ChangedFile> {
   assertLane(lane, printId);
   // Read again in the turn: a rename or role change may have gone first.
-  const { file: record } = await fileOf(printId, fileId);
-  if (!record) throw new HttpError(404, "File not found");
-  if (!preservesFileExtension(record.filename, name)) throw new HttpError(400, "Keep the file's original extension");
-  const target = keptFileName(normalizeFileName(name));
-  if (target === record.filename) return { id: record.id, filename: record.filename, kind: roleOf(record) };
-  const filename =
-    target.toLowerCase() === record.filename.toLowerCase()
-      ? target
-      : await availableFilename(printId, target, record.folder, { fileId: record.id });
-  const print = await prisma.print.findUniqueOrThrow({ where: { id: printId } });
-  const storagePath = await printFileStoragePathFor(print, { ...record, printFileId: record.id }, filename);
-  const from = managedPrintFilePath(record);
-  const to = path.join(STORAGE, storagePath);
-
-  const begun = await beginOp(lane, "rename-file", { printId, userId: print.userId });
-  if ("replay" in begun) throw new Error("A rename has no key to replay");
-  const { op } = begun;
-  try {
-    if (from !== to && (await move(op, from, to)) === "missing") {
-      throw new HttpError(409, "The file is missing from storage", "file_missing");
-    }
-  } catch (err) {
-    await abort(op);
-    throw err;
-  }
-  const renamed = await commit(
-    op,
-    (tx) => tx.printFile.update({ where: { id: record.id }, data: { filename, storagePath } }),
-    { reread: async () => prisma.printFile.findUniqueOrThrow({ where: { id: record.id } }) },
-  );
-  if (from !== to) await pruneEmptyStorageDirs(path.dirname(from)).catch(() => undefined);
+  const { file } = await fileOf(printId, fileId);
+  if (!file) throw new HttpError(404, "File not found");
+  const renamed = await renameFileRowIn(lane, file, name);
   return { id: renamed.id, filename: renamed.filename, kind: roleOf(renamed) };
 }
 
@@ -238,32 +215,9 @@ export async function setModelFileRole(
       return { id: plate.id, filename: plate.filename, kind: "plate" };
     }
     if (roleOf(record) === role) return { id: record.id, filename: record.filename, kind: role };
-    if (role === "supporting") {
-      // The slot empties; the file stays where it is.
-      const kept = await lane.tx(async (tx) => {
-        await tx.print.updateMany({
-          where: { id: printId, preparedFileId: record.id },
-          data: { preparedFileId: null },
-        });
-        return tx.printFile.update({ where: { id: record.id }, data: { role: "SUPPORTING" } });
-      });
-      return { id: kept.id, filename: kept.filename, kind: "supporting" };
-    }
     const metadata = record.metadata ?? (facts?.at === record.storagePath ? facts.metadata : null);
-    if (!isPreparedPrintFilename(record.filename) && !metadata) {
-      throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
-    }
-    const made = await lane.tx(async (tx) => {
-      if (!record.metadata && metadata) {
-        await tx.printFile.update({
-          where: { id: record.id },
-          data: { metadata: metadata as unknown as Prisma.InputJsonValue },
-        });
-      }
-      await makePreparedPrint(tx, printId, record.id);
-      return tx.printFile.findUniqueOrThrow({ where: { id: record.id } });
-    });
-    return { id: made.id, filename: made.filename, kind: "prepared" };
+    const made = await setFileRoleIn(lane, record, role === "prepared" ? "PREPARED" : "SUPPORTING", metadata);
+    return { id: made.id, filename: made.filename, kind: roleOf(made) };
   });
   // Its thumbnail and format once the turn has ended (Lane 4).
   if (plate) await sniffPlateAfter(plate);

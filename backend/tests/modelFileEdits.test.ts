@@ -106,7 +106,7 @@ describe("adding files", () => {
 
 describe("renaming a file", () => {
   it("renames a supporting file and moves it, keeping its extension, numbered apart from the plates", async () => {
-    const { print } = await makePrint(dir, owner.id, "Renames");
+    const { print, plate } = await makePrint(dir, owner.id, "Renames");
     const [notes] = (await add(print.id, [["notes.txt", "keep me"]])).body.results;
     const [spare] = (await add(print.id, [["spare.stl", "solid s\nendsolid s\n"]], { as: "supporting" })).body.results;
 
@@ -119,6 +119,10 @@ describe("renaming a file", () => {
 
     // The plate is called own.stl.
     expect((await patch(print.id, spare.id, { name: "own.stl" })).body.file.filename).toBe("own (2).stl");
+    // And the other way round: a plate named as a supporting file is, and a second file of a name.
+    expect((await patch(print.id, plate.id, { name: "own (2).stl" })).body.file.filename).toBe("own (2) (2).stl");
+    const [again] = (await add(print.id, [["Print notes.txt", "another"]])).body.results;
+    expect(again.filename).toBe("Print notes (2).txt");
     expect((await patch(print.id, notes.id, { name: "notes.md" })).status).toBe(400);
     expect((await patch(print.id, notes.id, { name: "  " })).status).toBe(400);
     expect((await patch(print.id, notes.id, {})).status).toBe(400);

@@ -4,17 +4,22 @@ import { createLogger } from "../logger";
 import { prisma } from "../db";
 import { STORAGE, IMPORT_MAX_BYTES } from "../config";
 import { HttpError, mimeFromContentType } from "../utils/fileUtils";
-import { keptFileName, normalizeFileName } from "../files/names";
+import { keptFileName, normalizeFileName, preservesFileExtension } from "../files/names";
 import { normalizeFolder } from "../utils/fileFolder";
 import { isPreparedPrintFilename, inspectPreparedPrint } from "./preparedPrint";
-import { availableFilename, pruneEmptyStorageDirs, renderPrintFileStoragePath } from "./printService";
+import {
+  availableFilename,
+  printFileStoragePathFor,
+  pruneEmptyStorageDirs,
+  renderPrintFileStoragePath,
+} from "./printService";
 import { reuseMarker, shareStoredCopy } from "./fileReuse";
 import { findStoredCopies } from "./storedContent";
 import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { fileState, type StorageSite } from "../modelFiles/storageFs";
 import { assertLane, raiseRevision, withModel, type Lane } from "../modelFiles/lane";
-import { abort, beginOp, commit, intend, place, removalOf, removeWithRows } from "../modelFiles/journal";
+import { abort, beginOp, commit, intend, move, place, removalOf, removeWithRows } from "../modelFiles/journal";
 import { stagingPath } from "../modelFiles/staging";
 import type { Prisma, Print, PrintFile } from "@prisma/client";
 
@@ -149,9 +154,9 @@ export type StagedFile = {
 export async function stageSupportingFile(
   tempPath: string,
   originalFilename: string,
-  { role: givenRole }: SaveFileOptions,
+  { role: givenRole, folder }: SaveFileOptions,
 ): Promise<StagedFile> {
-  const safeName = keptFileName(normalizeFileName(originalFilename || "supporting-file"));
+  const safeName = keptFileName(normalizeFileName(originalFilename || "supporting-file"), normalizeFolder(folder));
   const role = givenRole ?? (isPreparedPrintFilename(safeName) ? "PREPARED" : "SUPPORTING");
   // Before normalisation, not after: an oversized upload is refused without anything reading through it.
   if ((await fs.stat(tempPath)).size > IMPORT_MAX_BYTES) {
@@ -266,6 +271,86 @@ async function saveStagedFileIn(
   );
   if (replaced) await pruneEmptyStorageDirs(path.dirname(managedPrintFilePath(replaced))).catch(() => undefined);
   return saved;
+}
+
+/** Renames one of the model's supporting files or its prepared print in a turn of its lane, keeping its extension: its
+ *  file moves to where the new name puts it and its row changes in the same operation (Journal 1, 3). A name another of
+ *  the model's files in its folder has gets a number; one of Thingport's own is kept apart (keptFileName). */
+export async function renameFileRowIn(lane: Lane, record: PrintFile, name: string): Promise<PrintFile> {
+  assertLane(lane, record.printId);
+  const { printId } = record;
+  if (!preservesFileExtension(record.filename, name)) throw new HttpError(400, "Keep the file's original extension");
+  const target = keptFileName(normalizeFileName(name), record.folder);
+  if (target === record.filename) return record;
+  const filename =
+    target.toLowerCase() === record.filename.toLowerCase()
+      ? target
+      : await availableFilename(printId, target, record.folder, { fileId: record.id });
+  const print = await prisma.print.findUniqueOrThrow({ where: { id: printId } });
+  const storagePath = await printFileStoragePathFor(print, { ...record, printFileId: record.id }, filename);
+  const from = managedPrintFilePath(record);
+  const to = path.join(STORAGE, storagePath);
+
+  const begun = await beginOp(lane, "rename-file", { printId, userId: print.userId });
+  if ("replay" in begun) throw new Error("A rename has no key to replay");
+  const { op } = begun;
+  try {
+    if (from !== to && (await move(op, from, to)) === "missing") {
+      throw new HttpError(409, "The file is missing from storage", "file_missing");
+    }
+  } catch (err) {
+    await abort(op);
+    throw err;
+  }
+  const renamed = await commit(
+    op,
+    (tx) => tx.printFile.update({ where: { id: record.id }, data: { filename, storagePath } }),
+    { reread: async () => prisma.printFile.findUniqueOrThrow({ where: { id: record.id } }) },
+  );
+  if (from !== to) await pruneEmptyStorageDirs(path.dirname(from)).catch(() => undefined);
+  return renamed;
+}
+
+/** Makes one of the model's files beside its plates its prepared print, keeping the one before as a supporting file, or
+ *  its prepared print a supporting file, emptying the slot, in a turn of its lane. Only a sliced file can be the print:
+ *  one by its name, or one whose facts were read (`metadata`, kept on its row). Its file stays where it is. */
+export async function setFileRoleIn(
+  lane: Lane,
+  record: PrintFile,
+  role: "SUPPORTING" | "PREPARED",
+  metadata: unknown,
+): Promise<PrintFile> {
+  assertLane(lane, record.printId);
+  const { printId } = record;
+  if (role === "SUPPORTING") {
+    return lane.tx(async (tx) => {
+      await tx.print.updateMany({ where: { id: printId, preparedFileId: record.id }, data: { preparedFileId: null } });
+      return tx.printFile.update({ where: { id: record.id }, data: { role: "SUPPORTING" } });
+    });
+  }
+  if (!isPreparedPrintFilename(record.filename) && !metadata) {
+    throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
+  }
+  return lane.tx(async (tx) => {
+    if (!record.metadata && metadata) {
+      await tx.printFile.update({
+        where: { id: record.id },
+        data: { metadata: metadata as Prisma.InputJsonValue },
+      });
+    }
+    await makePreparedPrint(tx, printId, record.id);
+    return tx.printFile.findUniqueOrThrow({ where: { id: record.id } });
+  });
+}
+
+/** Makes the file the model's prepared print, keeping the one before as a supporting file. */
+export async function makePreparedPrint(tx: Prisma.TransactionClient, printId: string, fileId: string): Promise<void> {
+  const print = await tx.print.findUniqueOrThrow({ where: { id: printId }, select: { preparedFileId: true } });
+  if (print.preparedFileId && print.preparedFileId !== fileId) {
+    await tx.printFile.update({ where: { id: print.preparedFileId }, data: { role: "SUPPORTING" } });
+  }
+  await tx.printFile.update({ where: { id: fileId }, data: { role: "PREPARED" } });
+  await tx.print.update({ where: { id: printId }, data: { preparedFileId: fileId } });
 }
 
 export async function deleteSupportingFile(userId: string, printId: string, fileId: string): Promise<Print> {

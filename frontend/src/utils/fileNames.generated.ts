@@ -183,9 +183,10 @@ export const LICENSE_FILENAME = "LICENSE.txt";
 /** A model's own file of that name, which is kept as "LICENSE (original).txt" so Thingport's keeps its name (D4-O). */
 export const ORIGINAL_LICENSE_FILENAME = "LICENSE (original).txt" as NormalName;
 
-/** The name a file a model brings or is given is kept under: its own, except that Thingport's LICENSE.txt is never one
- *  of them. */
-export function keptFileName(name: NormalName): NormalName {
+/** The name a file a model brings or is given is kept under in `folder`: its own, except that Thingport's LICENSE.txt,
+ *  beside the model's files, is never one of them. */
+export function keptFileName(name: NormalName, folder?: string | null): NormalName {
+  if (folder) return name;
   return name.toLowerCase() === LICENSE_FILENAME.toLowerCase() ? ORIGINAL_LICENSE_FILENAME : name;
 }
 
