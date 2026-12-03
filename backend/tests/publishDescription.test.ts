@@ -48,17 +48,21 @@ describe("a description to publish", () => {
     expect(descriptionHtml("<code>a &amp; b</code>")).toBe("<p>a &amp;amp; b</p>");
   });
 
-  it("counts HTML's text as a browser reads it, a character reference as one character", () => {
+  it("counts HTML's text as a browser reads it, a character reference as what HTML reads it as", () => {
     expect(
       htmlTextLength('<p>Tom &amp; Jerry&#39;s <strong>day</strong> <img src="https://e.com/p.png" alt="x"></p>'),
     ).toBe(18);
     expect(htmlTextLength("<p>a\u{1F600}</p>")).toBe(3);
+    // One HTML doesn't know stays as written.
+    expect(htmlTextLength("<p>&bogus; &copy &#x1F600;</p>")).toBe(12);
   });
 
   it("holds a description to a length of text: whole blocks, then the next one's words that fit", () => {
     const text = "A **coin**.\n\nSecond paragraph is longer here.";
     expect(descriptionHtmlWithin(text, 1000)).toBe(descriptionHtml(text));
     expect(descriptionHtmlWithin(text, 20)).toBe("<p>A <strong>coin</strong>.</p>\n<p>Second…</p>");
+    // A tag inside a word leaves it whole.
+    expect(descriptionHtmlWithin("**M**3 screws and washers for mounting", 20)).toBe("<p>M3 screws and…</p>");
     // A list goes on as plain words.
     expect(descriptionHtmlWithin("Intro.\n\n- one\n- two\n- three", 16)).toBe("<p>Intro.</p>\n<p>one two…</p>");
     // A word longer than the room is cut where the room ends.
@@ -66,10 +70,15 @@ describe("a description to publish", () => {
     expect(descriptionHtmlWithin("Long words", 1)).toBe("");
   });
 
-  it("keeps the text it cuts escaped, a character reference whole and counted as one", () => {
+  it("keeps the text it cuts escaped, and counts a character reference as what HTML reads it as", () => {
     const held = descriptionHtmlWithin('Tom & Jerry\'s "big" day out', 20);
     expect(held).toBe("<p>Tom &amp; Jerry&#39;s &quot;big&quot;…</p>");
     expect(htmlTextLength(held)).toBe(20);
+    // A reference HTML doesn't know is as long as it's written, and stays text.
+    const unknown = descriptionHtmlWithin("&bogus; ".repeat(150), 1000);
+    expect(unknown.startsWith("<p>&amp;bogus; &amp;bogus;")).toBe(true);
+    expect(unknown.endsWith("&amp;bogus;…</p>")).toBe(true);
+    expect(htmlTextLength(unknown)).toBe(1000);
     expect(descriptionHtmlWithin("A <code><img/src=x onerror=alert(1)></code> and more words", 20)).toBe(
       "<p>A &lt;img/src=x…</p>",
     );

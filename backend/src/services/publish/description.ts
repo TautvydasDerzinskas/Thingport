@@ -1,4 +1,5 @@
 // A model's description, which Thingport keeps as Markdown, as HTML for a site whose editor writes HTML (MakerWorld's).
+import * as cheerio from "cheerio";
 import { Marked } from "marked";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -44,17 +45,17 @@ export function descriptionHtml(text: string): string {
   return text.trim() ? (markdown.parse(text, { async: false }) as string).trim() : "";
 }
 
-const TAG = /<[^>]*>/g;
-// In HTML's text, a character reference (one character to a browser) or one character.
-const PIECES = /&(?:#\d+|#x[\da-f]+|\w+);|[^]/giu;
-const pieceLength = (piece: string) => (piece.length > 2 ? 1 : piece.length);
+/** HTML's text as a browser reads it (its textContent): markup left out, character references read as HTML reads them,
+ *  so one it doesn't know stays as written. */
+const htmlText = (html: string) => cheerio.load(html, null, false).text();
 
-/** HTML's length as a site's editor counts it toward its limit: its text as a browser reads it, not its markup. */
+/** HTML's length as a site's editor counts it toward its limit: its text's, in UTF-16 units as a browser counts. */
 export function htmlTextLength(html: string): number {
-  let length = 0;
-  for (const [piece] of html.replace(TAG, "").matchAll(PIECES)) length += pieceLength(piece);
-  return length;
+  return htmlText(html).length;
 }
+
+// Tags that end a line, whose words stay apart once the tags are gone; any other tag sits inside a word or between two.
+const LINE_TAGS = /<\/?(?:p|div|li|ul|ol|h[1-6]|blockquote|pre|table|thead|tbody|tr|td|th|br|hr)\b[^>]*>/gi;
 
 /** A description as descriptionHtml writes it, held to `room` characters of text (htmlTextLength): its blocks from the
  *  start while they fit, then as many words of the next as do, plain and ending in an ellipsis. */
@@ -62,26 +63,25 @@ export function descriptionHtmlWithin(text: string, room: number): string {
   const whole = descriptionHtml(text);
   if (htmlTextLength(whole) <= room) return whole;
   let html = "";
+  let left = room;
   for (const token of markdown.lexer(text)) {
     const block = markdown.parser([token]);
-    const left = room - htmlTextLength(html);
-    if (htmlTextLength(block) <= left) {
+    const length = htmlTextLength(block);
+    if (length <= left) {
       html += block;
+      left -= length;
       continue;
     }
-    // The renderer's own text, escaped already: only its tags are taken out.
     let words = "";
-    let length = 0;
-    for (const [piece] of block.replace(TAG, " ").replace(/\s+/g, " ").trim().matchAll(PIECES)) {
-      if (length + pieceLength(piece) > left - 1) {
+    for (const char of htmlText(block.replace(LINE_TAGS, " ")).replace(/\s+/g, " ").trim()) {
+      if (words.length + char.length > left - 1) {
         // A word it would cut is left out, unless it's the only one.
-        if (piece !== " " && words.includes(" ")) words = words.replace(/\S*$/, "");
+        if (char !== " " && words.includes(" ")) words = words.replace(/\S*$/, "");
         break;
       }
-      words += piece;
-      length += pieceLength(piece);
+      words += char;
     }
-    if (words.trim()) html += `<p>${words.trimEnd()}…</p>`;
+    if (words.trim()) html += `<p>${escapeHtml(words.trimEnd())}…</p>`;
     break;
   }
   return html.trim();
