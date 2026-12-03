@@ -28,6 +28,8 @@ import { reconcileAtBoot } from "./modelFiles/journal";
 import { disposeOtherBoots } from "./modelFiles/staging";
 import { dropPendingRows } from "./services/printFileService";
 
+const RECONCILE_TRIES = 5;
+
 const app = createApp();
 
 // Nothing is claimed until what the last process left RUNNING is settled, or a job just claimed would be taken for one.
@@ -57,9 +59,23 @@ async function boot(): Promise<void> {
   // Before serving, and before the workers start: other boots' staging goes, and what their operations on models' files
   // left is settled (Journal 4) — a crash mid-save leaves nothing to clean by hand.
   await disposeOtherBoots().catch((err) => console.error("Failed to clear earlier boots' staging:", err));
-  await reconcileAtBoot({ dropPending: dropPendingRows })
-    .then((report) => console.log("Settled earlier operations on models' files:", report))
-    .catch((err) => console.error("Failed to settle earlier operations on models' files:", err));
+  // A few tries, as nothing else settles them before the next start; each settles what the last left, so a try cut off
+  // part-way is safe to repeat.
+  for (let attempt = 1; attempt <= RECONCILE_TRIES; attempt++) {
+    try {
+      console.log(
+        "Settled earlier operations on models' files:",
+        await reconcileAtBoot({ dropPending: dropPendingRows }),
+      );
+      break;
+    } catch (err) {
+      console.error(
+        `Failed to settle earlier operations on models' files (try ${attempt} of ${RECONCILE_TRIES}):`,
+        err,
+      );
+      if (attempt < RECONCILE_TRIES) await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+    }
+  }
   const server = app.listen(API_PORT, () => {
     console.log(`Thingport API listening on port ${API_PORT}`);
     startConsumeWatcher();

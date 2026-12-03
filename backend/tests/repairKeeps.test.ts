@@ -12,6 +12,7 @@ import { scanMissingFiles } from "../src/services/missingFilesService";
 import { currentModelRepairRun, modelRepairRunSettled } from "../src/services/modelRepairService";
 import { removeMissingPrintFiles } from "../src/services/printFileService";
 import { withModel } from "../src/modelFiles/lane";
+import { mismatchedFiles } from "../src/modelFiles/journal";
 import { checkLibraryInvariants, faults, pauseAt, useStorageKit, type KitUser } from "./harness";
 import { contentOf } from "./intake/files";
 import { disputeTransactions } from "./helpers/transactions";
@@ -131,12 +132,15 @@ describe("a repair swaps its files in one step", () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { plates: ["Part.stl", "Other.stl"] });
     lose(...model.plates);
+    const mismatchedBefore = mismatchedFiles();
 
     const replaced = await replaceModelFiles(owner.id, model.print.id, await download(["Part.stl"]));
 
     expect(replaced?.plates.map((plate) => plate.storagePath)).toEqual([model.plates[0].storagePath]);
     expect(fs.existsSync(at(model.plates[0].storagePath))).toBe(true);
     expect(await prisma.modelOperation.count({ where: { printId: model.print.id } })).toBe(0);
+    // The old plates' files were gone already: the new ones in their places aren't a file left alone (System health).
+    expect(mismatchedFiles()).toBe(mismatchedBefore);
     expect(await libraryOf(owner)).toEqual([]);
   });
 });
