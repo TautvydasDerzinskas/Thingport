@@ -158,6 +158,9 @@ describe("eufyMake Studio presets", () => {
     expect(savedValue("printer_model", '"M5C"')).toBe('"M5C"');
     expect(savedValue("anker_colour_id", '"10000001"')).toBe("10000001");
     expect(savedValue("printer_vendor", '"Anker"')).toBe('"Anker"');
+    // A preset's name that reads as a number stays its name; a number drops its zeros.
+    expect(savedValue("default_print_profile", "0.20")).toBe("0.20");
+    expect(savedValue("layer_height", "0.20")).toBe("0.2");
     expect(savedValue("filament_colour", '"#FFFFFF"')).toBe("#FFFFFF");
     const m5c04Settings = committed.configs.printer.presets["AnkerMake M5C 0.4 mm Nozzle"];
     expect(m5c04Settings.nozzle_diameter).toBe("0.4");
@@ -349,6 +352,22 @@ describe("eufyMake Studio presets", () => {
       ["N", ["F", "G"]],
       ["Thin", ["G"]],
     ]);
+    // A text list item by item: `"F";"G"` is F and G.
+    const listed = built([
+      ...PRINTER,
+      'default_filament_profile = "F";"G"',
+      "[print:First]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = default_filament_profile[0] == "F"',
+      "[print:Second]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = default_filament_profile[1] == "G"',
+      "[filament:F]",
+      "filament_type = PLA",
+      "[filament:G]",
+      "filament_type = PLA",
+    ]);
+    expect(listed.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["First", "Second"]);
   });
 
   it("reads a list of one empty name as naming no printer, and true-or-false settings as true or false", () => {
@@ -403,6 +422,18 @@ describe("eufyMake Studio presets", () => {
       "compatible_printers_condition = printer_notes =~ /[/",
     ]);
     expect(badPattern.unreadable).toEqual(["printer_notes =~ /[/"]);
+    // Even where an earlier operand decides it: the slicer refuses it as it reads it. One that only doesn't match is
+    // no more than a mismatch.
+    const decided = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = printer_technology == "FFF" or printer_notes =~ /[/',
+      "[print:Other]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = printer_notes =~ /nothing/",
+    ]);
+    expect(decided.unreadable).toEqual(['printer_technology == "FFF" or printer_notes =~ /[/']);
     expect(catalogueProblems(bundle)).toContain("a condition it can't read: z_offset >= -0.1");
     // Nor one naming a setting the bundle doesn't give, wherever it is in the condition: the slicer would read its
     // default, or take the preset for every printer for a name it doesn't know.
@@ -749,11 +780,16 @@ describe("eufyMake Studio presets", () => {
     });
     expect(pick({ type: "PLA", name: "PLA for PLA-CF parts" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
     expect(pick({ type: "PLA", name: "Generic PLA-CF" }).print).toBe("Normal - M5C 0.4mm - PLA-CF");
-    // A glass-filled one too, which has no print of its own.
+    // A glass-filled one too, which has no print of its own, and another material's filled one.
     expect(pick({ type: "PLA", name: "Generic PLA-GF" })).toMatchObject({
       print: "Normal - M5C 0.4mm - PLA+ Basic",
       nearest: true,
     });
+    expect(pick({ type: "PETG", name: "Generic PETG-CF" })).toMatchObject({
+      print: "Normal - M5C 0.4mm - PETG",
+      nearest: true,
+    });
+    expect(pick({ type: "PETG", name: "PETG for PETG-CF parts" }).nearest).toBe(false);
     // The first finish its name says, not one it's for.
     expect(pick({ type: "PLA", name: "Workshop PLA Matte for silk trim" })).toMatchObject({
       print: "Fast - M5C 0.4mm - PLA+ Matte",

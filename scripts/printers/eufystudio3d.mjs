@@ -107,9 +107,22 @@ const TEXT_LISTS = new Set([
   "post_process",
   "start_filament_gcode",
 ]);
-// Text that reads as a number, kept as written: a single text quotes and all, as the slicer reads it, and a list of one
-// (eufyMake Studio's filament ids) bare, as its projects save it.
-const TEXT = new Set(["printer_variant", "printer_model"]);
+// PrusaSlicer 2.5's single texts (PrintConfig.cpp's coString), kept as written, quotes and all: a number in one is a
+// name (`default_print_profile = 0.20`), not a value. A list of one that reads as a number (eufyMake Studio's filament
+// ids) is saved bare, as its projects save it.
+const TEXT = new Set([
+  "bed_custom_model",
+  "bed_custom_texture",
+  "default_print_profile",
+  "extrusion_axis",
+  "filament_vendor",
+  "output_filename_format",
+  "print_settings_id",
+  "printer_model",
+  "printer_settings_id",
+  "printer_variant",
+  "printer_vendor",
+]);
 const TEXT_ITEMS = new Set(["anker_colour_id", "anker_filament_id"]);
 // Every setting the slicer reads as a list of text, which it won't load written wrong: those, the colours, and the
 // names of the presets one goes with and of its parents.
@@ -291,16 +304,29 @@ function fits(src, env, unreadable) {
     return false;
   }
   // A setting the bundle doesn't give: the slicer reads its default, which isn't here, or takes the preset as compatible
-  // with everything for a name it doesn't know (Preset.cpp). Neither can be told here, so it's one it can't read.
-  if (condition.tokens.some((token) => token.kind === "id" && !Object.hasOwn(env, token.value))) {
+  // with everything for a name it doesn't know (Preset.cpp). Neither can be told here, so it's one it can't read. So is
+  // a pattern that isn't one (`=~ /[/`), which the slicer refuses as it reads the condition, even where an earlier
+  // operand decides it.
+  if (condition.tokens.some((token) => (token.kind === "id" ? !Object.hasOwn(env, token.value) : !pattern(token)))) {
     unreadable.add(text);
     return false;
   }
   try {
     return condition.test(env);
   } catch {
-    // A pattern that isn't one (`=~ /[/`), which only fails once it's matched.
+    // Anything else it can't evaluate.
     unreadable.add(text);
+    return false;
+  }
+}
+
+/** Whether a token is no pattern or one that compiles, as the condition matches it. */
+function pattern(token) {
+  if (token.kind !== "re") return true;
+  try {
+    new RegExp(`^(?:${token.value})$`, "s");
+    return true;
+  } catch {
     return false;
   }
 }
@@ -339,14 +365,21 @@ const BOOLEANS = new Set(
 );
 
 /** A preset's settings as a condition reads them: a true-or-false option's as true or false, numbers (a percent's and
- *  lists of them too) as numbers, the rest as text. The slicer types each by its option; a number and its text compare
+ *  lists of them too) as numbers, text lists item by item, the rest as text. The slicer types each by its option; a number and its text compare
  *  alike in a condition, a boolean and its 1 or 0 don't. */
 function settingsEnv(keys) {
   const env = {};
   for (const [key, raw] of Object.entries(keys)) {
-    // A single text as the slicer reads it, quotes kept and escapes decoded (one it can't decode is refused).
     const text = String(raw).trim();
-    const value = READ_AS_LISTS.has(key) ? unquote(text) : (settingText(text) ?? text);
+    // A text list as the slicer reads it, item by item (`"F";"G"` is F and G), one of one item too; one it can't read
+    // is refused bundle-wide.
+    if (READ_AS_LISTS.has(key)) {
+      const items = listItems(text);
+      env[key] = items?.length ? items : [unquote(text)];
+      continue;
+    }
+    // A single text quotes kept and escapes decoded (one it can't decode is refused bundle-wide).
+    const value = settingText(text) ?? text;
     const items = value.split(",").map((item) => item.trim().replace(/%$/, ""));
     if (BOOLEANS.has(key)) {
       const flags = items.map((item) => item === "1" || item === "true");
