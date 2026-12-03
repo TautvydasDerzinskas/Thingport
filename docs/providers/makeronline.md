@@ -43,12 +43,14 @@ on; one it can't slice stops the publish with its reason, before the model is ma
 
 It takes a title of up to 100 characters, a description, which it needs, tags of up to 20 characters, and original
 models and remixes, not reuploads; it asks whether AI helped make the model. The first picture is the cover, with up to
-20 of the model's pictures in all. Each print profile shows the picture picked for it, else its first plate's picture.
+20 of the model's pictures in all. Each print profile shows the picture picked for it, else its first plate's picture,
+and its title followed by the model's description, cut to the 1,000 characters MakerOnline's form allows.
 
 A draft holds only the first print profile picked: add the rest on MakerOnline as you finish it, from the run's link to
 its upload form. A private model is out at once, with every print profile. A public one goes through MakerOnline's
-review once every profile is added: until it's out, the run's link opens its page, which only you can see. Its page is
-among the model's links once it's out, and a model the review turns down is reported with its reviewer's note.
+review once every profile is added, which can take hours: until it's out, the run's link opens its page, which only you
+can see. Its page is among the model's links once it's out, and a model the review turns down is reported with its
+reviewer's note.
 
 ## Setup: your sign-in
 

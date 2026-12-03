@@ -9,6 +9,7 @@ import { printerTarget } from "../src/printers/targets";
 import { makeronlineTiming } from "../src/providers/makeronline/publish";
 import { normalizeMakeronlineToken, setUserMakeronlineToken } from "../src/providers/makeronline/session";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
+import { descriptionHtml, htmlTextLength } from "../src/services/publish/description";
 
 // Publishing to MakerOnline against its recorded answers: what its upload page (/upload) calls on its API. The real
 // site is never called: docs/PROVIDER_DEVELOPMENT.md's live check proves the calls.
@@ -552,7 +553,8 @@ describe("publishing a model to MakerOnline", () => {
       files: [],
       is_free: 1,
       print_title: "Kobra profile 1",
-      print_desc: "",
+      // Its title, then the model's description.
+      print_desc: "<p>Kobra profile 1</p><p>A <strong>coin</strong>.</p>",
     });
     expect(sent.images).toEqual([{ url: cover.url, thumbnail_url: thumbnailOf(cover.url), is_main: 1 }]);
     expect(sent.print_images).toEqual([{ url: plate.url, thumbnail_url: "", is_main: 1 }]);
@@ -599,7 +601,7 @@ describe("publishing a model to MakerOnline", () => {
     expect(second).toMatchObject({
       mold_id: MODEL_ID,
       print_title: "Kobra profile 2",
-      print_desc: "",
+      print_desc: "<p>Kobra profile 2</p><p>A <strong>coin</strong>.</p>",
       print_images: [{ url: picked.url, thumbnail_url: thumbnailOf(picked.url), is_main: 1 }],
     });
     expect((second.print_files as Record<string, unknown>[])[0]).toMatchObject({
@@ -854,6 +856,42 @@ describe("publishing a model to MakerOnline", () => {
     const res = await start(own.id, await answers(own.id, { visibility: "draft", ai_generated: true }));
     await settle(res.body.id);
     expect(made()[0].body.ai_help).toBe(1);
+  });
+
+  it("gives each profile its title and as much of the model's description as its form takes", async () => {
+    const own = await model();
+    const words = "A coin that fits a shopping cart's slot, with a keyring loop. ".repeat(4).trim();
+    const description = Array.from({ length: 8 }, (_, i) => `**Part ${i + 1}.** ${words}`).join("\n\n");
+    const res = await start(own.id, await answers(own.id, { visibility: "private", description }));
+    expect((await finish(res.body.id)).status).toBe("done");
+    const asMade = made()[0].body;
+    // The model's own description goes whole.
+    expect(asMade.desc).toBe(descriptionHtml(description));
+    for (const [i, sent] of [asMade, added()[0].body].entries()) {
+      const desc = String(sent.print_desc);
+      expect(desc.startsWith(`<p>Kobra profile ${i + 1}</p><p><strong>Part 1.</strong> A coin`)).toBe(true);
+      expect(desc.endsWith("…</p>")).toBe(true);
+      expect(htmlTextLength(desc)).toBeLessThanOrEqual(1000);
+      expect(htmlTextLength(desc)).toBeGreaterThan(900);
+    }
+  });
+
+  it("holds a profile's title to its 100 characters, which leaves its description the rest of the 1,000", async () => {
+    const own = await model();
+    const long = await answers(own.id, { visibility: "private" });
+    long.profiles[0].title = "x".repeat(101);
+    const refused = await start(own.id, long);
+    expect([refused.status, refused.body.code]).toEqual([400, "TITLE_LONG"]);
+    expect([made(), uploads]).toEqual([[], []]);
+
+    const body = await answers(own.id, { visibility: "private", description: "Words and more words. ".repeat(100) });
+    body.profiles[0].title = "x".repeat(100);
+    const res = await start(own.id, body);
+    expect((await finish(res.body.id)).status).toBe("done");
+    const desc = String(made()[0].body.print_desc);
+    expect(desc.startsWith(`<p>${"x".repeat(100)}</p><p>Words and more words.`)).toBe(true);
+    expect(htmlTextLength(desc)).toBeLessThanOrEqual(1000);
+    expect(htmlTextLength(desc)).toBeGreaterThan(950);
   });
 
   it("won't take a model without a description, as the site won't publish one", async () => {
