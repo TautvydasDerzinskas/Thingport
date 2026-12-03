@@ -621,7 +621,17 @@ export async function listMessages(
           })
         : [],
     ]);
-    const byId = new Map([...overlap, ...newer, ...earlier].map((message) => [message.id, message]));
+    // A whole page of what's newer: history said after its last waits for the next poll, which reads on from there and
+    // finds it, as the newest message given is where that poll starts.
+    const last = newer.length === POLL_PAGE_SIZE ? newer.at(-1)! : null;
+    const within = last
+      ? earlier.filter(
+          (message) =>
+            message.createdAt < last.createdAt ||
+            (message.createdAt.getTime() === last.createdAt.getTime() && message.id.localeCompare(last.id) <= 0),
+        )
+      : earlier;
+    const byId = new Map([...overlap, ...newer, ...within].map((message) => [message.id, message]));
     messages = [...byId.values()].toSorted(
       (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
     );

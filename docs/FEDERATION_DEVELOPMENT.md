@@ -243,11 +243,12 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   keeps it), so nobody waiting reads what's said in a room no longer public; one making it private that's older than a
   public listing kept here came late, and leaves them in. Should that update never come (given up on after a failure), a
   whole room list read that leaves the room out takes them out the same way, with what told them about it, once they've
-  waited 10 minutes for the host's answer (a later read does, should the first come sooner, under the listing's row lock
-  and then the copy's, as a room's update takes them, so one listed again meanwhile keeps them); an answer accepting
-  them, delayed a moment, so keeps them. A copy of a public room shows as public while its host lists it, but its
-  readers are only its members: nobody here reads it without joining, as its messages come only once someone here is in
-  it.
+  waited longer than the host's delivery keeps trying its answer, and an hour more (`DELIVERY_TRIED_FOR_MS`, about three
+  days; a later read does, should the first come sooner, under the listing's row lock and then the copy's, as a room's
+  update takes them, so one listed again meanwhile keeps them); an answer accepting them, however late it's delivered,
+  so keeps them, and nothing said in the room comes before that answer, as it waits behind it. A copy of a public room
+  shows as public while its host lists it, but its readers are only its members: nobody here reads it without joining,
+  as its messages come only once someone here is in it.
 - **Deleting** sends `Delete` of the Note to wherever it's kept; a partner may delete its own people's messages, and a
   room's host any in that room, which it passes on.
 - **Models** in a message go as `Link`s to their ids; only ones the sender shares on Explore may be sent, so the other

@@ -8,6 +8,8 @@ import { isFederationLive } from "./settings";
 
 // Retried this long after a failure, then given up: about three days in all.
 const BACKOFF_MS = [30, 120, 600, 1800, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 24 * 3600, 24 * 3600].map((s) => s * 1000);
+/** How long an activity is tried for before it's given up on (about three days), the same on every Thingport. */
+export const DELIVERY_TRIED_FOR_MS = BACKOFF_MS.reduce((sum, ms) => sum + ms, 0);
 const BATCH = 20;
 const TICK_MS = 5_000;
 const PURGE_EVERY_MS = 60 * 60 * 1000;

@@ -919,6 +919,49 @@ describe("public rooms on partners", () => {
     }
   });
 
+  it("starts the next poll from the last of a whole page of new messages, not from history said after it", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Busy room", is_public: false, member_ids: [local.id] });
+    const roomId = created.body.id;
+    try {
+      const start = Date.now() - 3_600_000;
+      const anchor = await prisma.chatMessage.create({
+        data: { chatId: roomId, senderId: admin.id, body: "Anchor", createdAt: new Date(start) },
+      });
+      // A whole page and one more since, and history said after them all that got here meanwhile.
+      await prisma.chatMessage.createMany({
+        data: Array.from({ length: 201 }, (_, n) => ({
+          chatId: roomId,
+          senderId: admin.id,
+          body: `Live ${n}`,
+          createdAt: new Date(start + (n + 1) * 1000),
+        })),
+      });
+      await prisma.chatMessage.create({
+        data: { chatId: roomId, body: "Late history", createdAt: new Date(start + 300_000), receivedAt: new Date() },
+      });
+      const first = await request(app)
+        .get(`/api/chats/${roomId}/messages`)
+        .query({ after: anchor.id, since: new Date(Date.now() - 60_000).toISOString() })
+        .set(auth(local));
+      const bodies = first.body.messages.map((message: { body: string }) => message.body);
+      // Up to the page's last: what's after it comes next time.
+      expect(bodies.at(-1)).toBe("Live 199");
+      expect(bodies).not.toContain("Late history");
+      const next = await request(app)
+        .get(`/api/chats/${roomId}/messages`)
+        .query({ after: first.body.messages.at(-1).id, since: first.body.now })
+        .set(auth(local));
+      expect(next.body.messages.map((message: { body: string }) => message.body)).toEqual(
+        expect.arrayContaining(["Live 200", "Late history"]),
+      );
+    } finally {
+      await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
+    }
+  });
+
   it("keeps a partner's room someone here is asking to join while an update would take it away", async () => {
     const linas = { id: localActor(), name: "Linas", preferredUsername: null, icon: null };
     const group = {
@@ -1707,7 +1750,7 @@ describe("public rooms on partners", () => {
       // Asked long enough ago that its host's answer would have come.
       await prisma.chatMember.updateMany({
         where: { chatId, userId: admin.id },
-        data: { joinAskedAt: new Date(Date.now() - 20 * 60_000) },
+        data: { joinAskedAt: new Date(Date.now() - 4 * 86_400_000) },
       });
       // Made private there, and its update given up on: the next whole list leaves it out.
       await readListedRooms(peer, async () => ({ updated: new Date().toISOString(), totalItems: 0, orderedItems: [] }));
@@ -2456,10 +2499,18 @@ describe("public rooms on partners", () => {
       await readListedRooms(peer, empty);
       expect(await prisma.remoteRoom.findUnique({ where: { apId: group.id } })).toMatchObject({ listed: false });
       expect(await prisma.chatMember.count({ where: { chatId, userId: admin.id } })).toBe(1);
-      // No answer came: overdue by the next whole list, which takes the admin out. Linas, in it, stays.
+      // Waiting 20 minutes: its host's answer may still be on its way, tried again after a failure.
       await prisma.chatMember.updateMany({
         where: { chatId, userId: admin.id },
         data: { joinAskedAt: new Date(Date.now() - 20 * 60_000) },
+      });
+      await readListedRooms(peer, empty);
+      expect(await prisma.chatMember.count({ where: { chatId, userId: admin.id } })).toBe(1);
+      // No answer once its delivery would have been given up on: the next whole list takes the admin out. Linas, in it,
+      // stays.
+      await prisma.chatMember.updateMany({
+        where: { chatId, userId: admin.id },
+        data: { joinAskedAt: new Date(Date.now() - 4 * 86_400_000) },
       });
       await readListedRooms(peer, empty);
       expect(await prisma.chatMember.count({ where: { chatId, userId: admin.id } })).toBe(0);
@@ -2533,7 +2584,7 @@ describe("public rooms on partners", () => {
       await readListedRooms(peer, async () => ({ updated: new Date().toISOString(), totalItems: 0, orderedItems: [] }));
       await prisma.chatMember.updateMany({
         where: { chatId, userId: admin.id },
-        data: { joinAskedAt: new Date(Date.now() - 20 * 60_000) },
+        data: { joinAskedAt: new Date(Date.now() - 4 * 86_400_000) },
       });
       // Listed again by an update of its host's newer than the next list, not saved yet as that list is read.
       const later = async () => ({
@@ -2952,34 +3003,38 @@ describe("public rooms on partners", () => {
     const gone = `${PARTNER}/api/ap/rooms/pg${Date.now()}`;
     // Each by its host's clock, apart: the read from before, then the withdrawal, then a reopening after it.
     const withdrawn = Date.now() - 10_000;
-    await roomFrom(actorOf(PARTNER), {
-      id: closed,
-      name: "Closed",
-      summary: null,
-      members: [],
-      public: false,
-      updated: new Date(withdrawn),
-    });
-    await deletionFrom(actorOf(PARTNER), gone);
-    await readListedRooms(peer, async () => ({
-      updated: new Date(withdrawn - 30_000).toISOString(),
-      orderedItems: [
-        { id: closed, type: "Group", name: "Closed" },
-        { id: gone, type: "Group", name: "Gone" },
-      ],
-    }));
-    expect(await prisma.remoteRoom.findUnique({ where: { apId: closed } })).toMatchObject({ listed: false });
-    expect(await prisma.remoteRoom.findUnique({ where: { apId: gone } })).toMatchObject({ listed: false });
-    // Made public again later: listed.
-    await roomFrom(actorOf(PARTNER), {
-      id: closed,
-      name: "Closed",
-      summary: null,
-      members: [],
-      public: true,
-      updated: new Date(withdrawn + 5_000),
-    });
-    expect(await prisma.remoteRoom.findUnique({ where: { apId: closed } })).toMatchObject({ listed: true });
+    try {
+      await roomFrom(actorOf(PARTNER), {
+        id: closed,
+        name: "Closed",
+        summary: null,
+        members: [],
+        public: false,
+        updated: new Date(withdrawn),
+      });
+      await deletionFrom(actorOf(PARTNER), gone);
+      await readListedRooms(peer, async () => ({
+        updated: new Date(withdrawn - 30_000).toISOString(),
+        orderedItems: [
+          { id: closed, type: "Group", name: "Closed" },
+          { id: gone, type: "Group", name: "Gone" },
+        ],
+      }));
+      expect(await prisma.remoteRoom.findUnique({ where: { apId: closed } })).toMatchObject({ listed: false });
+      expect(await prisma.remoteRoom.findUnique({ where: { apId: gone } })).toMatchObject({ listed: false });
+      // Made public again later: listed.
+      await roomFrom(actorOf(PARTNER), {
+        id: closed,
+        name: "Closed",
+        summary: null,
+        members: [],
+        public: true,
+        updated: new Date(withdrawn + 5_000),
+      });
+      expect(await prisma.remoteRoom.findUnique({ where: { apId: closed } })).toMatchObject({ listed: true });
+    } finally {
+      await prisma.remoteRoom.deleteMany({ where: { apId: { in: [closed, gone] } } });
+    }
   });
 
   it("tells partners a room stopped being public when another edit made it so just before", async () => {
@@ -3184,12 +3239,14 @@ describe("public rooms on partners", () => {
       data: { peerId: partnerId, apId: stale, name: "Stale", hostUpdatedAt: new Date(Date.now() - 60_000) },
     });
     const listedId = `${PARTNER}/api/ap/rooms/l${Date.now()}`;
+    // A room's address as rooms go, on another instance: only its origin keeps it out.
+    const foreign = `${OTHER}/api/ap/rooms/xforeign${Date.now()}`;
     try {
       await readListedRooms(peer, async () => ({
         updated: new Date().toISOString(),
         orderedItems: [
           { id: listedId, type: "Group", name: "Filament deals", "thingport:memberCount": 7 },
-          { id: `${OTHER}/api/ap/rooms/x`, type: "Group", name: "Not theirs" },
+          { id: foreign, type: "Group", name: "Not theirs" },
         ],
       }));
       expect(await prisma.remoteRoom.findUnique({ where: { apId: listedId } })).toMatchObject({
@@ -3197,9 +3254,9 @@ describe("public rooms on partners", () => {
         memberCount: 7,
       });
       expect(await prisma.remoteRoom.findUnique({ where: { apId: stale } })).toMatchObject({ listed: false });
-      expect(await prisma.remoteRoom.count({ where: { apId: `${OTHER}/api/ap/rooms/x` } })).toBe(0);
+      expect(await prisma.remoteRoom.count({ where: { apId: foreign } })).toBe(0);
     } finally {
-      await prisma.remoteRoom.deleteMany({ where: { apId: { in: [stale, listedId] } } });
+      await prisma.remoteRoom.deleteMany({ where: { apId: { in: [stale, listedId, foreign] } } });
     }
   });
 

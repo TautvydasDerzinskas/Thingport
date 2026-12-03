@@ -7,7 +7,7 @@ import { sharedPrintIds, sharedPrintOwners } from "../services/socialService";
 import { HttpError } from "../utils/fileUtils";
 import { paragraphOf } from "../utils/htmlEntities";
 import { originOf } from "./addresses";
-import { enqueueActivity, kickDelivery } from "./delivery";
+import { DELIVERY_TRIED_FOR_MS, enqueueActivity, kickDelivery } from "./delivery";
 import { avatarIcon } from "./publish";
 import { AP_PREFIX, getRuntime, INSTANCE, type Runtime } from "./runtime";
 import { isFederationLive } from "./settings";
@@ -251,9 +251,10 @@ export const MAX_GROUP_MEMBERS = 1000;
 const HISTORY_MESSAGES = 50;
 // Public rooms a partner lists, at most.
 export const MAX_LISTED_ROOMS = 200;
-// How long a host has to answer a join before a room list leaving its room out takes the joiner out: its answer, sent
-// at once, comes well within that unless it was lost.
-const JOIN_ANSWER_MS = 10 * 60 * 1000;
+// How long a host has to answer a join before a room list leaving its room out takes the joiner out: as long as its
+// delivery keeps trying, and an hour more. Its answer, however late, comes within that unless it was given up on; and
+// nothing said in the room after it comes before it, as that waits behind it.
+const JOIN_ANSWER_MS = DELIVERY_TRIED_FOR_MS + 60 * 60 * 1000;
 // How far ahead of this instance's clock a partner's room list may be dated: past that, it isn't taken.
 const MAX_CLOCK_AHEAD_MS = 5 * 60 * 1000;
 // How long a partner's room it stopped listing is remembered, against a listing read before that.

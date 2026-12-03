@@ -42,19 +42,6 @@ vi.mock("../src/federation/fetch", async (original) => ({
   ...(await original<typeof import("../src/federation/fetch")>()),
   federationFetch: (url: string, init?: RequestInit) => fetch(url.replace(PARTNER, partner.base), init),
 }));
-// Made as asked for, but failing the next `fails` times first: as while the Public URL can't be read for a moment.
-const { runtimeMaking } = vi.hoisted(() => ({ runtimeMaking: { fails: 0 } }));
-vi.mock("../src/federation/runtime", async (original) => {
-  const actual = await original<typeof import("../src/federation/runtime")>();
-  return {
-    ...actual,
-    getRuntime: () => {
-      if (runtimeMaking.fails <= 0) return actual.getRuntime();
-      runtimeMaking.fails -= 1;
-      return Promise.reject(new Error("Not now"));
-    },
-  };
-});
 
 const app = createApp();
 const ORIGIN = "http://192.0.2.80:8000";
@@ -1470,19 +1457,41 @@ describe("a partner's person sharing a collection with people here", () => {
 
   it("reads what the partner shares when what reads them couldn't be made for its room list, and its rooms next time", async () => {
     const room = `${PARTNER}/api/ap/rooms/rt${stamp}`;
+    // A sync under way already (one the partner's pairing started) is joined, not run: let it end first.
+    await syncPeer(partnerId);
     listedRooms.push({ id: room, type: "Group", name: "Nozzle talk" });
-    runtimeMaking.fails = 1;
+    // What reads them made afresh, and the Public URL it's made for unreadable the first time it's asked for: the room
+    // list, read first, can't be read. Made again for the directory after it.
+    resetRuntime();
+    const findSetting = prisma.setting.findUnique.bind(prisma.setting);
+    let failing = true;
+    const settings = vi.spyOn(prisma.setting, "findUnique").mockImplementation(((
+      args: Parameters<typeof findSetting>[0],
+    ) => {
+      if (failing && args.where.key === "public_url") {
+        failing = false;
+        return Promise.reject(new Error("Not now"));
+      }
+      return findSetting(args);
+    }) as unknown as typeof prisma.setting.findUnique);
+    const warn = vi.spyOn(console, "warn");
     try {
-      // The room list is asked for first, and what reads it can't be made: made again for the directory after it.
       const asked = directory.asked;
       await syncPeer(partnerId);
+      expect(failing).toBe(false);
+      expect(
+        warn.mock.calls.some(([text, why]) => String(text).includes("Couldn't read the rooms") && why === "Not now"),
+      ).toBe(true);
+      expect(await prisma.remoteRoom.count({ where: { apId: room } })).toBe(0);
+      // The directory read all the same.
       expect(directory.asked).toBeGreaterThan(asked);
       expect((await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } })).syncError).toBeNull();
       // And the next read lists the room.
       await syncPeer(partnerId);
       expect(await prisma.remoteRoom.findUnique({ where: { apId: room } })).toMatchObject({ listed: true });
     } finally {
-      runtimeMaking.fails = 0;
+      warn.mockRestore();
+      settings.mockRestore();
       listedRooms.length = 0;
       await prisma.remoteRoom.deleteMany({ where: { apId: room } });
       await prisma.peer.update({ where: { id: partnerId }, data: { syncError: null } });
