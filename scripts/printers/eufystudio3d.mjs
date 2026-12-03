@@ -266,8 +266,13 @@ function fits(src, env, unreadable) {
 function compatible(list, name, condition, env, unreadable) {
   // Only a blank setting is an empty list: `""` is one naming a printer called nothing, which no printer is.
   const text = String(list ?? "").trim();
-  const names = text ? (listItems(text) ?? []) : [];
-  return names.length ? names.includes(name) : fits(condition, env, unreadable);
+  const names = text ? listItems(text) : [];
+  // One it can't read (`"Other"x`), which the slicer won't load: noted, so the catalogue isn't written, and not taken.
+  if (!names) {
+    unreadable.lists.add(text);
+    return false;
+  }
+  return names.length ? names.includes(name) : fits(condition, env, unreadable.conditions);
 }
 
 // PrusaSlicer 2.5's options that are true or false (PrintConfig.cpp's coBool and coBools), saved as 1 and 0.
@@ -399,7 +404,8 @@ function appVersion(input) {
 export function buildPresets(dir) {
   const sections = readBundle(dir);
   const { resolve, missing, cycles } = resolver(sections);
-  const unreadable = new Set();
+  // What it couldn't read: conditions, and lists of names.
+  const unreadable = { conditions: new Set(), lists: new Set() };
   const vendor = sections.get("vendor:") ?? {};
 
   const printers = [];
@@ -496,7 +502,8 @@ export function buildPresets(dir) {
     },
     missing: [...missing].sort(),
     cycles: [...cycles].sort(),
-    unreadable: [...unreadable].sort(),
+    unreadable: [...unreadable.conditions].sort(),
+    unreadableLists: [...unreadable.lists].sort(),
   };
 }
 
@@ -509,6 +516,7 @@ export function catalogueProblems(built) {
   const problems = [];
   for (const preset of built.cycles ?? []) problems.push(`${preset} inherits from itself`);
   for (const condition of built.unreadable ?? []) problems.push(`a condition it can't read: ${condition}`);
+  for (const list of built.unreadableLists ?? []) problems.push(`a list of names it can't read: ${list}`);
   for (const [model, nozzles] of Object.entries(REQUIRED))
     for (const nozzle of nozzles) {
       // The one the backend picks (eufyPrinter): the first of the model's within a millionth of the nozzle.
@@ -578,9 +586,9 @@ function main() {
     process.exit(1);
   }
   const dir = bundleDir(path.resolve(input));
-  const { missing, cycles, unreadable, ...built } = buildPresets(dir);
+  const { missing, cycles, unreadable, unreadableLists, ...built } = buildPresets(dir);
   // A bundle missing what the backend needs leaves the catalogue as it is.
-  const problems = catalogueProblems({ ...built, cycles, unreadable });
+  const problems = catalogueProblems({ ...built, cycles, unreadable, unreadableLists });
   if (problems.length) {
     console.error(`Not written, the bundle lacks: ${problems.join("; ")}`);
     process.exit(1);

@@ -406,6 +406,30 @@ describe("eufyMake Studio presets", () => {
     expect(unknown.unreadable).toEqual([]);
   });
 
+  it("won't write a catalogue with a list of names it can't read, nor take what it lists", () => {
+    const bundle = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "[print:Other]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+      'compatible_prints = "Other"x',
+      "[filament:G]",
+      "filament_type = PLA",
+    ]);
+    // Not read as empty, which would take F for every print.
+    expect(
+      bundle.printers[0].prints.map((print: { name: string; filaments: string[] }) => [print.name, print.filaments]),
+    ).toEqual([
+      ["N", ["G"]],
+      ["Other", ["G"]],
+    ]);
+    expect(bundle.unreadableLists).toEqual(['"Other"x']);
+    expect(catalogueProblems(bundle)).toContain('a list of names it can\'t read: "Other"x');
+  });
+
   it("takes a blank default print for none", () => {
     const bundle = built([
       ...PRINTER,
