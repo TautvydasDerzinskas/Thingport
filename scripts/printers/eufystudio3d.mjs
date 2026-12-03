@@ -257,13 +257,14 @@ function compatible(list, name, condition, env) {
   return names.length ? names.includes(name) : fits(condition, env);
 }
 
-/** What a printer preset is to conditions (PresetBundle's placeholders for it). */
-function printerEnv(keys) {
+/** What a printer preset is to conditions (PresetBundle's placeholders for it), its name among them. */
+function printerEnv(keys, preset) {
   const nozzles = String(keys.nozzle_diameter ?? "0.4")
     .split(",")
     .map(Number)
     .filter(Number.isFinite);
   return {
+    printer_preset: preset,
     printer_notes: notesText(keys.printer_notes),
     printer_model: keys.printer_model ?? "",
     printer_variant: keys.printer_variant ?? "",
@@ -354,7 +355,7 @@ export function buildPresets(dir) {
   for (const preset of names(sections, "printer").sort()) {
     const keys = resolve("printer", preset);
     if ((keys.printer_technology ?? "FFF") !== "FFF") continue;
-    const env = printerEnv(keys);
+    const env = printerEnv(keys, preset);
     const fitting = printNames
       .filter((name) => {
         const print = resolve("print", name);
@@ -466,6 +467,9 @@ export function catalogueProblems(built) {
         const diameters = String(saved.nozzle_diameter ?? "").split(",");
         if (diameters.length !== 1 || Number(diameters[0]) !== Number(nozzle))
           problems.push(`${printer.preset} doesn't save nozzle_diameter ${nozzle} alone`);
+        // The heights a copy keeps the designer's within: without them every height would pass.
+        const [min, max] = [Number(saved.min_layer_height), Number(saved.max_layer_height)];
+        if (!(min > 0 && max >= min)) problems.push(`${printer.preset} doesn't save its min and max layer heights`);
       }
     }
   // The printer's nozzle alone: a copy takes a print's and a filament's settings over the printer's.

@@ -51,8 +51,12 @@ export function paragraphHtml(text: string): string {
   return text.trim() ? `<p>${escapeHtml(text.trim())}</p>` : "";
 }
 
-// A code block's line breaks while the text's own are tidied: its blank lines and spaces are what it says.
-const CODE_BREAK = "\uE000";
+// Where a code block goes while the text around it is tidied: its spaces, blank lines and edges are what it says. A
+// character reference that reads as the mark is text, so it's dropped.
+const CODE_MARK = "\uE000";
+const CODE_AT = /\uE000(\d+)\uE000/g;
+let codeBlocks: string[] = [];
+const decoded = (text: string) => decodeHTMLStrict(text).replaceAll(CODE_MARK, "");
 
 // The same as plain text: its paragraphs apart by a blank line, list items on lines of their own, a link's address
 // after its words, and nothing of Markdown's own marks or raw HTML. Code is as it was written, character references
@@ -74,7 +78,7 @@ const plainMarkdown = new Marked({
     blockquote({ tokens }) {
       return this.parser.parse(tokens);
     },
-    code: ({ text }) => `${text.replaceAll("\n", CODE_BREAK)}\n\n`,
+    code: ({ text }) => `${CODE_MARK}${codeBlocks.push(text) - 1}${CODE_MARK}\n\n`,
     list(token) {
       const start = typeof token.start === "number" ? token.start : 1;
       const items = token.items.map((item, i) => {
@@ -100,30 +104,36 @@ const plainMarkdown = new Marked({
     codespan: ({ text }) => text,
     // A picture's alt text, its words without their Markdown; one with none leaves nothing.
     image({ text, tokens }) {
-      return tokens ? this.parser.parseInline(tokens) : decodeHTMLStrict(text);
+      return tokens ? this.parser.parseInline(tokens) : decoded(text);
     },
     link(token) {
       // An autolink is its address as written, references and all; another link's destination is read as an address.
       if ("autolink" in token && token.autolink) return token.text;
       const label = this.parser.parseInline(token.tokens);
-      const href = decodeHTMLStrict(token.href);
+      const href = decoded(token.href);
       return SAFE_LINK.test(href) && label.trim() !== href ? `${label} (${href})` : label;
     },
     text(token) {
       if ("tokens" in token && token.tokens) return this.parser.parseInline(token.tokens);
       // Its character references as the model page shows them ("&amp;" an ampersand, "&copy;" ©); inside raw HTML
       // (`escaped`) as written, as the HTML version shows it.
-      return "escaped" in token && token.escaped ? token.text : decodeHTMLStrict(token.text);
+      return "escaped" in token && token.escaped ? token.text : decoded(token.text);
     },
   },
 });
 
 export function descriptionText(text: string): string {
   if (!text.trim()) return "";
-  const plain = plainMarkdown.parse(text.replaceAll(CODE_BREAK, ""), { async: false }) as string;
-  return plain
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
-    .replaceAll(CODE_BREAK, "\n");
+  codeBlocks = [];
+  try {
+    const plain = plainMarkdown.parse(text.replaceAll(CODE_MARK, ""), { async: false }) as string;
+    const blocks = codeBlocks;
+    return plain
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+      .replace(CODE_AT, (_, at: string) => blocks[Number(at)] ?? "");
+  } finally {
+    codeBlocks = [];
+  }
 }

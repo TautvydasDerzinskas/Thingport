@@ -159,6 +159,25 @@ describe("eufyMake Studio presets", () => {
     expect(catalogueProblems(twoNozzles)).toEqual([
       "AnkerMake M5C 0.4 mm Nozzle doesn't save nozzle_diameter 0.4 alone",
     ]);
+    // Without its layer heights' limits, a copy would keep any height the designer set.
+    const { max_layer_height: _max, ...unlimited } = m5c04Settings;
+    const limitless = (settings: object) => ({
+      ...committed,
+      configs: {
+        ...committed.configs,
+        printer: {
+          ...committed.configs.printer,
+          presets: { ...committed.configs.printer.presets, "AnkerMake M5C 0.4 mm Nozzle": settings },
+        },
+      },
+    });
+    expect(m5c04Settings).toMatchObject({ min_layer_height: "0.08", max_layer_height: "0.32" });
+    expect(catalogueProblems(limitless(unlimited))).toEqual([
+      "AnkerMake M5C 0.4 mm Nozzle doesn't save its min and max layer heights",
+    ]);
+    expect(catalogueProblems(limitless({ ...m5c04Settings, min_layer_height: "0.4" }))).toEqual([
+      "AnkerMake M5C 0.4 mm Nozzle doesn't save its min and max layer heights",
+    ]);
     expect(mendedColour("#0DODOD")).toBe("#0D0D0D");
     expect(mendedColour("#0d0d0dFF")).toBe("#0d0d0dFF");
     expect(mendedColour("#BOOK12")).toBe("#BOOK12");
@@ -248,6 +267,21 @@ describe("eufyMake Studio presets", () => {
     expect(printer.prints.map((print: { name: string }) => print.name)).toEqual(["N"]);
     expect(printer.prints[0].filaments).toEqual(["F", "H"]);
     expect(printer.defaultFilament).toBe("F");
+  });
+
+  it("reads a condition naming the printer's preset, as PrusaSlicer does", () => {
+    const bundle = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = printer_preset == "P"',
+      "[print:Other]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = printer_preset == "Q"',
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["N"]);
   });
 
   it("reads a filament's colour the bundle quotes", () => {
@@ -380,6 +414,10 @@ describe("eufyMake Studio presets", () => {
     // The type's finish over its name's.
     expect(pick({ type: "AnkerMake PLA+ Matte", name: "Matte PLA for silk trim" }).print).toBe(
       "Fast - M5C 0.4mm - PLA+ Matte",
+    );
+    // A Basic type is basic, whatever finish its name says.
+    expect(pick({ type: "AnkerMake PLA+ Basic", name: "Basic PLA for silk trim" }).print).toBe(
+      "Normal - M5C 0.4mm - PLA+ Basic",
     );
     // Nor a PLA whose type says more than PLA: a Matte named for PLA-CF parts is matte.
     expect(pick({ type: "AnkerMake PLA+ Matte", name: "Matte PLA for PLA-CF parts" }).print).toBe(

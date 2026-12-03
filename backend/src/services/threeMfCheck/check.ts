@@ -238,12 +238,13 @@ export async function runThreeMfCheck(
     prusaSite && format.kind === "prusa" ? prusaSettings(await textOf(source, "Metadata/Slic3r_PE.config")) : null;
   const native = prusaConfig ? eufyPrinterOf(String(prusaConfig.printer_settings_id ?? "")) : null;
   const nativeSummary = native ? printerSummary(native.id) : null;
-  const own =
-    format.kind === "bambu"
-      ? filePrinter(projectSettings(await textOf(source, "Metadata/project_settings.config")), rules)
-      : native && nativeSummary && takes(rules, nativeSummary)
-        ? { printer: native, system: true }
-        : null;
+  const bambuSettings =
+    format.kind === "bambu" ? projectSettings(await textOf(source, "Metadata/project_settings.config")) : null;
+  const own = bambuSettings
+    ? filePrinter(bambuSettings, rules)
+    : native && nativeSummary && takes(rules, nativeSummary)
+      ? { printer: native, system: true }
+      : null;
   const summary = options.printer ? printerSummary(options.printer.id) : null;
   const asked = summary && takes(rules, summary) ? options.printer : null;
   const chosen = asked ?? own?.printer ?? null;
@@ -517,6 +518,9 @@ export async function runThreeMfCheck(
     const copy = await writePrusaCopy(zip, {
       printer,
       colours: prusaConfig ? prusaList(String(prusaConfig.filament_colour ?? "")) : null,
+      names: prusaConfig
+        ? prusaList(String(prusaConfig.filament_settings_id ?? ""))
+        : asArray(bambuSettings?.filament_settings_id).map(String),
       plate: {
         index,
         origin: plate.origin,

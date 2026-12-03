@@ -2630,6 +2630,36 @@ describe("3MF check for publishing", () => {
       expect((await filesOf(m5.copy!)).config.filament_settings_id).toBe('"PETG (Transparent)"');
     });
 
+    it("picks the finish the project's own filament name says, not the one the printer's preset is named", async () => {
+      const silk = { filament_settings_id: ["Workshop PLA Silk", "Workshop PLA Silk"], filament_colour: ["#FFD700"] };
+      const bytes = await bambuProject({
+        objects: [coin()],
+        items: [{ object: 0, at: [128, 128] }],
+        settings: { ...P1S_SETTINGS, ...silk },
+      });
+      const wanted = {
+        print_settings_id: "Fast - M5C 0.4mm - PLA+ Silk",
+        filament_settings_id: '"AnkerMake PLA+ Silk (Silk Gold)"',
+      };
+      expect((await filesOf((await copyFor(bytes, { printer: M5C })).copy!)).config).toMatchObject(wanted);
+      // A PrusaSlicer project's too, made another printer's.
+      const m5 = await copyFor(await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] }), {
+        printer: { id: "ankermake-m5", nozzle: "0.4" },
+      });
+      const zip = await JSZip.loadAsync(m5.copy!);
+      const config = await zip.file("Metadata/Slic3r_PE.config")!.async("string");
+      zip.file(
+        "Metadata/Slic3r_PE.config",
+        config
+          .replace(/\n; filament_colour = [^\n]*/, "\n; filament_colour = #FFD700")
+          .replace(/\n; filament_type = [^\n]*/, "\n; filament_type = PLA")
+          .replace(/\n; filament_settings_id = [^\n]*/, '\n; filament_settings_id = "Workshop PLA Silk"'),
+      );
+      const prusa = await copyFor(await zip.generateAsync({ type: "uint8array" }), { printer: M5C });
+      expect(prusa.issues[0]).toMatchObject({ problem: "other-printer", fix: "retarget" });
+      expect((await filesOf(prusa.copy!)).config).toMatchObject(wanted);
+    });
+
     it("reads the project's model settings without their comments, as the check does", async () => {
       const bytes = await bambuProject({
         objects: [coin(), { name: "Token", mesh: box([-10, -10], [10, 10], 2), extruder: 2 }],

@@ -89,6 +89,12 @@ describe("a description to publish", () => {
     expect(descriptionText("Before\n\n\n\n```py\ns = '''a\n\n\n\nb'''\nt = 1  \nu = 2\n```\n\nAfter")).toBe(
       "Before\n\ns = '''a\n\n\n\nb'''\nt = 1  \nu = 2\n\nAfter",
     );
+    // Its edges too: the first line's indent where it starts the description or a list item (less the item's own),
+    // the last line's spaces.
+    expect(descriptionText("```\n    first()\n    second()  \n```")).toBe("    first()\n    second()  ");
+    expect(descriptionText("- ```\n    first()  \n  ```\n- b")).toBe("•   first()  \n• b");
+    // A reference reading as the mark a code block is held by while the text is tidied is left out.
+    expect(descriptionText("a &#xE000;0&#xE000; b\n\n```\nx\n```")).toBe("a 0 b\n\nx");
     // A numeric reference read once: "&#38;copy;" is the text "&copy;", "&#38;#38;" the text "&#38;".
     expect(descriptionText("&#38;copy; &#38;#38; &#x26;amp; a &#169; b")).toBe("&copy; &#38; &amp; a © b");
     // A picture's alt text without its Markdown, its references read.

@@ -111,6 +111,7 @@ export async function writePrusaCopy(
     printer,
     plate,
     colours = null,
+    names = null,
     when = new Date(),
   }: {
     printer: ThreeMfPrinter;
@@ -118,6 +119,9 @@ export async function writePrusaCopy(
     /** The filaments' colours as a PrusaSlicer project has them, where the project was one: its Bambu copy takes an
      *  extruder's own colour over its filament's, and loses a clear one's opacity. */
     colours?: string[] | null;
+    /** The filaments' preset names as the project has them: the copy for the printer names its own presets, and a
+     *  name can say a finish ("Workshop PLA Silk"). */
+    names?: string[] | null;
     when?: Date;
   },
 ): Promise<PrusaCopy> {
@@ -154,7 +158,7 @@ export async function writePrusaCopy(
   const designerHeight = Number(firstValue(settings.layer_height));
   const presets = chooseEufyPresets(target, {
     type: textAt(settings.filament_type, slot),
-    name: textAt(settings.filament_settings_id, slot),
+    name: names?.[slot] || textAt(settings.filament_settings_id, slot),
     colour: colours?.[slot] || textAt(settings.filament_colour, slot) || null,
     layerHeight: Number.isFinite(designerHeight) && designerHeight > 0 ? designerHeight : null,
   });

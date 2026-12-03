@@ -73,12 +73,14 @@ export function eufyApp(): { app: string; version: string | null } {
   return { app, version };
 }
 
-// A PLA's finish, by the words that name it, and the print presets' word for it.
+// A PLA's finish, by the words that name it, and the print presets' word for it. Basic last: a type that says it
+// ("AnkerMake PLA+ Basic") is one, whatever its name says.
 const FINISHES: [RegExp, string][] = [
   [/silk/, "F_PLA__Silk"],
   [/matte/, "F_PLA__Matte"],
   [/metal/, "F_PLA__Metallic"],
   [/glitter|sparkle|galaxy/, "F_PLA__Glitter"],
+  [/basic/, "F_PLA__Basic"],
 ];
 const finishOf = (text: string) => FINISHES.find(([words]) => words.test(text))?.[1] ?? null;
 
@@ -103,7 +105,7 @@ function families(type: string, name: string): string[] {
   if (material.startsWith("PLA")) {
     // The type's own finish first, then its name's: a "PLA+ Matte" named "for silk trim" is matte.
     const finish = finishOf(type.toLowerCase()) ?? finishOf(name.toLowerCase());
-    return [...(finish ? [finish] : []), "F_PLA__Basic"];
+    return [...new Set([finish ?? "F_PLA__Basic", "F_PLA__Basic"])];
   }
   return [];
 }
