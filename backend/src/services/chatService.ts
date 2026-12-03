@@ -397,12 +397,16 @@ async function chatOuts(viewer: Viewer, chats: ChatRow[]): Promise<ChatOut[]> {
   const directIds = chats.filter((chat) => chat.kind === "DIRECT").map((chat) => chat.id);
   const withRemote = chats.filter((chat) => chat._count.remoteMembers > 0).map((chat) => chat.id);
   const copies = chats.flatMap((chat) => (chat.hostPeer && chat.remoteApId ? [chat.remoteApId] : []));
-  // A room hosted elsewhere is public while its host lists it.
-  const listed = new Set(
+  // A room hosted elsewhere is public while its host lists it, and named as listed when that's newer than its copy
+  // (an update missed, the room list read since).
+  const listed = new Map(
     copies.length
       ? (
-          await prisma.remoteRoom.findMany({ where: { apId: { in: copies }, listed: true }, select: { apId: true } })
-        ).map((room) => room.apId)
+          await prisma.remoteRoom.findMany({
+            where: { apId: { in: copies }, listed: true },
+            select: { apId: true, name: true, description: true, hostUpdatedAt: true },
+          })
+        ).map((room) => [room.apId, room])
       : [],
   );
   const [unread, latest, others, remotes] = await Promise.all([
@@ -430,6 +434,8 @@ async function chatOuts(viewer: Viewer, chats: ChatRow[]): Promise<ChatOut[]> {
   return chats.map((chat) => {
     const own = chat.members[0];
     const room = chat.kind === "ROOM";
+    const listing = chat.hostPeer ? listed.get(chat.remoteApId ?? "") : undefined;
+    const fresher = listing && (!chat.hostUpdatedAt || listing.hostUpdatedAt > chat.hostUpdatedAt) ? listing : null;
     const otherId = otherOf.get(chat.id);
     const canRead = Boolean(own) || (room && chat.isPublic);
     const remoteHere = remotes.filter((row) => row.chatId === chat.id);
@@ -441,9 +447,9 @@ async function chatOuts(viewer: Viewer, chats: ChatRow[]): Promise<ChatOut[]> {
     return {
       id: chat.id,
       kind: room ? "room" : "direct",
-      name: room ? chat.name : null,
-      description: chat.description,
-      is_public: room && (chat.hostPeer ? listed.has(chat.remoteApId ?? "") : chat.isPublic),
+      name: room ? (fresher ? fresher.name : chat.name) : null,
+      description: fresher ? fresher.description : chat.description,
+      is_public: room && (chat.hostPeer ? Boolean(listing) : chat.isPublic),
       other: otherId ? (persons.get(otherId) ?? null) : remoteOther,
       member_count: chat.hostPeer
         ? Math.max(hosted.length, chat._count.members)
@@ -818,6 +824,16 @@ async function deleteOnce(viewer: Viewer, chatId: string, messageId: string): Pr
     involved,
     async (tx, wire) => {
       await rosterHeld(tx, chat, involved);
+      if (!moderates && chat.kind === "ROOM") {
+        // Its sender still in it, under the room's lock (a copy's too, as its host's update taking someone out holds
+        // it): someone taken out while this waited deletes nothing. An admin tidying a room hosted here needn't be in it.
+        if (chat.hostPeer) await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR NO KEY UPDATE`;
+        const still = await tx.chatMember.findUnique({
+          where: { chatId_userId: { chatId, userId: viewer.id } },
+          select: { userId: true },
+        });
+        if (!still) throw new HttpError(403, "Only its sender can delete it");
+      }
       await erase(tx, messageId);
       if (wire) await wire.messageDeleted(chatId, messageId, undefined, tx);
     },
