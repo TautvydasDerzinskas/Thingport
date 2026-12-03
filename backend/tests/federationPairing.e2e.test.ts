@@ -466,7 +466,7 @@ describe.skipIf(!DB_A || !DB_B)("two instances pairing", () => {
     });
     await until("A's public room has Rūta", async () => {
       const detail = await call(a, "GET", `/chats/${square.body.id}`);
-      return detail.body.members.some((member: { remote: unknown }) => member.remote) && detail.body;
+      return detail.body.members.some((member: { id: string }) => member.id === rutaThere.id) && detail.body;
     });
 
     // Alex shares a collection with Rūta alone: B is told, reads it from A, and keeps it for her, not for Bea.

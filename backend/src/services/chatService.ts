@@ -1263,12 +1263,14 @@ export async function updateRoom(admin: Viewer, chatId: string, patch: RoomPatch
         SELECT "isPublic" FROM "Chat" WHERE id = ${chatId} FOR UPDATE`;
       if (!locked) throw new HttpError(404, "Room not found");
       const wasPublic = locked.isPublic;
+      // Read under that lock: a partner whose first person was put in by an edit that went first is one to tell.
+      const partnersThen = await partnerIdsOf(chatId, tx);
       await tx.chat.update({
         where: { id: chatId },
         data: { ...roomText(patch), ...(patch.is_public !== undefined ? { isPublic: patch.is_public } : {}) },
       });
       if (patch.is_public ?? wasPublic) {
-        if (wire) await wire.roomChanged(chatId, formerPartners, tx, wasPublic);
+        if (wire) await wire.roomChanged(chatId, partnersThen, tx, wasPublic);
         return [];
       }
       // Partners' people are only added while connected instances are on.
@@ -1301,7 +1303,7 @@ export async function updateRoom(admin: Viewer, chatId: string, patch: RoomPatch
       });
       if (wire) {
         await assertRoomSize(tx, chatId);
-        await wire.roomChanged(chatId, formerPartners, tx, wasPublic);
+        await wire.roomChanged(chatId, partnersThen, tx, wasPublic);
         for (const peer of arriving) await wire.historyTo(chatId, peer, tx);
       }
       return leaving;
@@ -1605,6 +1607,9 @@ export async function messageDeletedThere(
 ): Promise<void> {
   const wire = options.hostedHere ? await federation() : null;
   await prisma.$transaction(async (tx) => {
+    // In a room hosted here, under its row's lock, as a partner's person coming in takes it: the history they're sent
+    // hasn't the message, or they're among those told it's gone.
+    if (options.hostedHere) await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR NO KEY UPDATE`;
     await erase(tx, messageId);
     if (wire) await wire.messageDeleted(chatId, messageId, options.peerId, tx);
   });

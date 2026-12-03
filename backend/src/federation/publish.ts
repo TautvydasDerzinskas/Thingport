@@ -273,8 +273,12 @@ async function people(runtime: Runtime, shared: { userId: string; at: Date }[]):
 
 /** Where a partner gets someone's avatar, versioned so a new one gets a new address: a drawn one by what's drawn. Null
  *  for none. */
-export async function avatarIcon(runtime: Pick<Runtime, "origin">, userId: string): Promise<string | null> {
-  const avatar = await resolveAvatar(userId).catch(() => null);
+export async function avatarIcon(
+  runtime: Pick<Runtime, "origin">,
+  userId: string,
+  options: Parameters<typeof resolveAvatar>[1] = {},
+): Promise<string | null> {
+  const avatar = await resolveAvatar(userId, options).catch(() => null);
   const version =
     avatar?.kind === "file"
       ? mtime(avatar.path)

@@ -158,7 +158,9 @@ export function kick(): void {
 /** One of this instance's people, as a Note names them. */
 export async function localPerson(runtime: Here, userId: string, db: Db = prisma): Promise<Record<string, unknown>> {
   const user = await db.user.findUnique({ where: { id: userId }, select: { displayName: true, username: true } });
-  const icon = await avatarIcon(runtime, userId);
+  // From what's kept here only, in the caller's transaction: it's read inside ones holding a room's lock (a message's,
+  // a join's history), which mustn't wait on Gravatar.
+  const icon = await avatarIcon(runtime, userId, { offline: true, db });
   return {
     id: personUrl(runtime, userId),
     type: "Person",
@@ -347,7 +349,20 @@ export async function roomChanged(
   tx?: Db,
   listedBefore = false,
 ): Promise<void> {
-  const db = tx ?? prisma;
+  if (!tx) {
+    // On its own (a partner forgotten, say): under the room's row lock, as a change to who's in it takes it, so the
+    // roster it reads and the time it's dated with come both before or both after such a change.
+    await prisma.$transaction(
+      async (own) => {
+        await own.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR UPDATE`;
+        await roomChanged(chatId, formerPeerIds, own, listedBefore);
+      },
+      { timeout: 30_000 },
+    );
+    kickDelivery();
+    return;
+  }
+  const db = tx;
   const runtime = await here(tx);
   const chat = await chatWithRemote(chatId, db);
   if (!chat || chat.kind !== "ROOM" || chat.hostPeerId) return;

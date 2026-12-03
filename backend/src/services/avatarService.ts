@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { User } from "@prisma/client";
+import type { Prisma, User } from "@prisma/client";
 import { prisma } from "../db";
 import { AUTH_SECRET, AVATARS } from "../config";
 import { HttpError } from "../utils/fileUtils";
@@ -68,8 +68,11 @@ export type ResolvedAvatar =
 const isWebAddress = (value: string) => /^https?:\/\//i.test(value);
 
 /** What a user's avatar address serves. Null for no such user. */
-export async function resolveAvatar(userId: string): Promise<ResolvedAvatar | null> {
-  const user = await prisma.user.findUnique({
+export async function resolveAvatar(
+  userId: string,
+  options: { offline?: boolean; db?: Pick<Prisma.TransactionClient, "user"> } = {},
+): Promise<ResolvedAvatar | null> {
+  const user = await (options.db ?? prisma).user.findUnique({
     where: { id: userId },
     select: { id: true, email: true, avatarUrl: true, avatarStyle: true },
   });
@@ -81,6 +84,13 @@ export async function resolveAvatar(userId: string): Promise<ResolvedAvatar | nu
   }
   const design = designOf(user);
   if (design) return { kind: "svg", svg: avatarSvg(design) };
+  // Offline (inside a transaction holding locks, say): no wait on the network. A Gravatar copy kept here, however old;
+  // the drawn one for someone known to have none; otherwise no picture.
+  if (options.offline) {
+    const { file, missing } = gravatarCache(user.email);
+    if ((await ageOf(file)) !== null) return { kind: "file", path: file };
+    return (await ageOf(missing)) !== null ? { kind: "svg", svg: avatarSvg(randomAvatarStyle(user.id)) } : null;
+  }
   const gravatar = await gravatarFile(user.email);
   if (gravatar) return { kind: "file", path: gravatar };
   return { kind: "svg", svg: avatarSvg(randomAvatarStyle(user.id)) };
