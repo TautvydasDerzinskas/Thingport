@@ -83,6 +83,8 @@ afterAll(async () => {
   clearFederationSettingsCache();
   invalidateAllowlist();
   resetRuntime();
+  // The client the database switch test left in use, once nothing here needs it.
+  await prisma.$disconnect();
 });
 
 describe("connected instances, off", () => {

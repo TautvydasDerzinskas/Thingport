@@ -463,7 +463,7 @@ async function sharedNow(messages: StoredMessage[], db: Db): Promise<Set<string>
   const shared = new Set<string>();
   for (const [senderId, ids] of bySender) {
     const kept = await db.print.findMany({
-      where: { id: { in: ids }, AND: [await sharedModelsWhere(senderId)] },
+      where: { id: { in: ids }, AND: [await sharedModelsWhere(senderId, db)] },
       select: { id: true },
     });
     for (const print of kept) shared.add(print.id);
@@ -482,8 +482,9 @@ async function openLinksNow(messages: StoredMessage[], db: Db): Promise<Set<stri
     where: { apId: { in: hrefs }, limited: false },
     select: { apId: true },
   });
-  const own = await localModelIds(hrefs);
-  const ownShared = await sharedPrintIds([...own.values()]);
+  // All in the caller's transaction: one waiting on a second connection could wait on the pool its own holds.
+  const own = await localModelIds(hrefs, db);
+  const ownShared = await sharedPrintIds([...own.values()], db);
   return new Set([
     ...theirs.map((model) => model.apId),
     ...[...own].filter(([, printId]) => ownShared.has(printId)).map(([href]) => href),
@@ -539,8 +540,8 @@ async function sendingPeer(actorId: URL): Promise<Peer | null> {
 
 /** This instance's own models among `hrefs` (a room's history bringing back what its people sent): each with its id
  *  here, for one still here. Only for showing it to who may read it anyway: a partner's link grants no one anything. */
-export async function localModelIds(hrefs: string[]): Promise<Map<string, string>> {
-  const publicUrl = hrefs.length ? await getPublicUrl() : "";
+export async function localModelIds(hrefs: string[], db: Db | typeof prisma = prisma): Promise<Map<string, string>> {
+  const publicUrl = hrefs.length ? await getPublicUrl(db) : "";
   if (!publicUrl) return new Map();
   const prefix = `${new URL(publicUrl).origin}${AP_PREFIX}/models/`;
   const named = hrefs.flatMap((href) => {
@@ -548,7 +549,7 @@ export async function localModelIds(hrefs: string[]): Promise<Map<string, string
     return /^[a-z0-9]{10,40}$/i.test(id) ? [[href, id] as const] : [];
   });
   if (!named.length) return new Map();
-  const kept = await prisma.print.findMany({ where: { id: { in: named.map(([, id]) => id) } }, select: { id: true } });
+  const kept = await db.print.findMany({ where: { id: { in: named.map(([, id]) => id) } }, select: { id: true } });
   const found = new Set(kept.map((print) => print.id));
   return new Map(named.filter(([, id]) => found.has(id)));
 }
@@ -709,7 +710,8 @@ export async function roomFrom(
   const locals = new Set(group.members.flatMap((member) => localUserId(runtime, member.id) ?? []));
   const users = await prisma.user.findMany({ where: { id: { in: [...locals] } }, select: { id: true } });
   const memberIds = users.map((user) => user.id);
-  const updated = group.updated ?? new Date();
+  // Never past this instance's clock: a host running ahead would hold off what comes after until that time came here.
+  const updated = new Date(Math.min((group.updated ?? new Date()).getTime(), Date.now()));
   // All of it or none, so a retry after a failure still applies it, while it's an ACTIVE partner: a block waits for it,
   // then drops its rooms' copies; one blocked already gets nothing written.
   return prisma.$transaction(
@@ -719,7 +721,7 @@ export async function roomFrom(
       // Paused, after the inbox let it through: sent again once it's resumed, so no one it takes out stays in the copy.
       if (host?.status === "PAUSED") throw new RetryLater("That partner is paused here");
       if (host?.status !== "ACTIVE") return null;
-      await listingFrom(tx, peer, group);
+      await listingFrom(tx, peer, { ...group, updated });
       // Its copy under its row's lock, as joining it here takes it: someone who asked meanwhile is seen, and keeps it.
       const [held] = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM "Chat" WHERE "remoteApId" = ${group.id} FOR UPDATE`;
@@ -864,9 +866,11 @@ const listedRoomsSchema = z.object({
  *  unless an update newer than this read came meanwhile, or it lists more than it sent. */
 export async function readListedRooms(peer: Peer, read: (url: string) => Promise<unknown>): Promise<void> {
   const body = listedRoomsSchema.parse(await read(`${peer.origin}${AP_PREFIX}/rooms`));
-  const asOf = body.updated ? new Date(body.updated) : new Date();
+  const dated = body.updated ? new Date(body.updated) : new Date();
   // Dated past this instance's clock by more than clocks drift apart: not taken, as its date would outlast what it says.
-  if (Number.isNaN(asOf.getTime()) || asOf.getTime() > Date.now() + MAX_CLOCK_AHEAD_MS) return;
+  // A little ahead: taken as of now here, as no time kept here may be past this instance's clock.
+  if (Number.isNaN(dated.getTime()) || dated.getTime() > Date.now() + MAX_CLOCK_AHEAD_MS) return;
+  const asOf = new Date(Math.min(dated.getTime(), Date.now()));
   const listed = body.orderedItems
     .flatMap((item) => {
       const room = listedRoomSchema.safeParse(item);

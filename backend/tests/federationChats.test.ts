@@ -1302,21 +1302,31 @@ describe("public rooms on partners", () => {
       .send({ name: "Show and tell", is_public: true });
     const roomId = created.body.id;
     const room = `${ORIGIN}/api/ap/rooms/${roomId}`;
-    const make = (name: string) =>
-      prisma.print.create({ data: { userId: admin.id, name, nameNormalized: name.toLowerCase() } });
-    const out = await make("Out there");
-    const kept = await make("Kept here");
-    const shown = `Shown ${Date.now()}`;
-    const collection = await prisma.collection.create({
-      data: {
-        userId: admin.id,
-        name: shown,
-        nameNormalized: shown.toLowerCase(),
-        visibility: "PUBLIC",
-        items: { create: [{ printId: out.id }] },
-      },
-    });
+    // Each as soon as it's made, so it goes whatever fails after.
+    const prints: string[] = [];
+    let collectionId: string | null = null;
     try {
+      const make = async (name: string) => {
+        const print = await prisma.print.create({
+          data: { userId: admin.id, name, nameNormalized: name.toLowerCase() },
+        });
+        prints.push(print.id);
+        return print;
+      };
+      const out = await make("Out there");
+      const kept = await make("Kept here");
+      const shown = `Shown ${Date.now()}`;
+      collectionId = (
+        await prisma.collection.create({
+          data: {
+            userId: admin.id,
+            name: shown,
+            nameNormalized: shown.toLowerCase(),
+            visibility: "PUBLIC",
+            items: { create: [{ printId: out.id }] },
+          },
+        })
+      ).id;
       // Said before anyone from a partner was in it: with a model shared on Explore and one only kept here, and with
       // nothing but that one.
       const say = (fields: { body?: string; print_ids: string[] }) =>
@@ -1334,8 +1344,8 @@ describe("public rooms on partners", () => {
       ).toEqual([["<p>Look</p>", ["Out there"]]]);
     } finally {
       await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
-      await prisma.collection.delete({ where: { id: collection.id } });
-      await prisma.print.deleteMany({ where: { id: { in: [out.id, kept.id] } } });
+      if (collectionId) await prisma.collection.delete({ where: { id: collectionId } });
+      await prisma.print.deleteMany({ where: { id: { in: prints } } });
     }
   });
 
@@ -1777,6 +1787,23 @@ describe("public rooms on partners", () => {
     expect(
       await joiningFrom(actorOf(OTHER), person(OTHER, "Tomas"), `${ORIGIN}/api/ap/models/abcdefghijkl`),
     ).toBeNull();
+  });
+
+  it("keeps no room update's time past this instance's clock, so a later one still applies", async () => {
+    const id = `${PARTNER}/api/ap/rooms/ft${Date.now()}`;
+    const group = { id, name: "Ahead", summary: null, members: [person(PARTNER, "Ruta")] };
+    try {
+      // From a host whose clock runs a day ahead: kept as of now here.
+      await roomFrom(actorOf(PARTNER), { ...group, public: true, updated: new Date(Date.now() + 86_400_000) });
+      const listed = await prisma.remoteRoom.findUniqueOrThrow({ where: { apId: id } });
+      expect(listed.hostUpdatedAt.getTime()).toBeLessThanOrEqual(Date.now());
+      // Its next update, made private a moment later: applied, not held off for a day.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await roomFrom(actorOf(PARTNER), { ...group, public: false, updated: new Date(Date.now() + 86_400_000) });
+      expect(await prisma.remoteRoom.findUnique({ where: { apId: id } })).toMatchObject({ listed: false });
+    } finally {
+      await prisma.remoteRoom.deleteMany({ where: { apId: id } });
+    }
   });
 
   it("shows a model of this instance's that a room's history brings back only to who may read it here", async () => {

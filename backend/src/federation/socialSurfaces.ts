@@ -133,7 +133,7 @@ export const SOCIAL_SURFACES: Record<string, FederationPlan> = {
   },
   "GET /chats/:id/messages": {
     kind: "federates",
-    how: "Partners' messages, kept here as they arrive (Create, or Announce from a room's host)",
+    how: "Partners' messages, kept here as they arrive (Create, or Announce from a room's host), and a room's history from its host (Add of each Note) when someone here comes into it",
   },
   "POST /chats/:id/messages": {
     kind: "federates",
