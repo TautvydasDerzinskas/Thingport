@@ -91,7 +91,32 @@ describe("a description to publish", () => {
 
   it("stays Markdown for a site that writes it, without the pictures it couldn't reach", () => {
     const text = "A **coin**.\n\n![photo](/api/print/p1/images/i1)\n\n![web](https://example.com/p.png) [link](/api/x)";
-    expect(descriptionMarkdown(text)).toBe("A **coin**.\n\n![web](https://example.com/p.png) [link](/api/x)");
+    expect(descriptionMarkdown(text)).toBe("A **coin**.\n\n![web](https://example.com/p.png) link");
     expect(descriptionMarkdown("  Plain words  ")).toBe("Plain words");
+  });
+
+  it("keeps a link's words where it leads somewhere only this instance opens", () => {
+    const text =
+      "[manual](/api/print/p1/files/f1), [site](https://e.com), [mail](mailto:a@b.c), [top](#setup), [**bold**](models/5)";
+    expect(descriptionMarkdown(text)).toBe(
+      "manual, [site](https://e.com), [mail](mailto:a@b.c), [top](#setup), **bold**",
+    );
+  });
+
+  it("takes out the picture itself, not the same words in code before it", () => {
+    expect(descriptionMarkdown("`![own](/api/x)` and ![own](/api/x)")).toBe("`![own](/api/x)` and");
+    expect(descriptionMarkdown("```\n![own](/api/x)\n```\n\n![own](/api/x)")).toBe("```\n![own](/api/x)\n```");
+  });
+
+  it("closes up only the lines a picture was on, never code's", () => {
+    expect(descriptionMarkdown("```\nA\n\n\nB\n```\n\n![p](/api/i)\n\nEnd")).toBe("```\nA\n\n\nB\n```\n\nEnd");
+    expect(descriptionMarkdown("Line one\n![a](/api/a)\nLine three")).toBe("Line one\nLine three");
+    expect(descriptionMarkdown("Before\n\n\n\nAfter ![a](/api/a)")).toBe("Before\n\n\n\nAfter");
+  });
+
+  it("finds a picture in a quote, a list or a table", () => {
+    expect(descriptionMarkdown("> quote\n> ![a](/api/a)\n> more")).toBe("> quote\n> more");
+    expect(descriptionMarkdown("- one\n  ![a](/api/a)\n- ![b](/api/b)\n- three")).toBe("- one\n- three");
+    expect(descriptionMarkdown("| a | b |\n|---|---|\n| x | ![c](/api/c) |")).toBe("| a | b |\n|---|---|\n| x |  |");
   });
 });

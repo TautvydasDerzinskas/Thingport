@@ -1,6 +1,6 @@
 // A model's description, which Thingport keeps as Markdown, as HTML for a site whose editor writes HTML (MakerWorld's).
 import * as cheerio from "cheerio";
-import { Marked } from "marked";
+import { Marked, type Token, type Tokens } from "marked";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
@@ -92,17 +92,69 @@ export function paragraphHtml(text: string): string {
   return text.trim() ? `<p>${escapeHtml(text.trim())}</p>` : "";
 }
 
-/** A description as Markdown, for a site whose editor writes Markdown (Thingiverse's): as it is, but for its pictures off
- *  the open web, which descriptionHtml leaves out too. */
+/** A description as Markdown, for a site whose editor writes Markdown (Thingiverse's): as it is, but for what only this
+ *  instance can open, as descriptionHtml leaves it out too: a picture off the open web goes, and a link to anywhere but
+ *  a web or mail address, or a heading on the page, keeps only its words. */
 export function descriptionMarkdown(text: string): string {
-  const unreachable: string[] = [];
-  markdown.walkTokens(markdown.lexer(text), (token) => {
-    if (token.type === "image" && !PUBLIC_IMAGE.test(token.href)) unreachable.push(token.raw);
+  return rewritten(markdown.lexer(text)).trim();
+}
+
+const KEPT_LINK = /^(?:https?:|mailto:|#)/i;
+const leftOut = (token: Token) => token.type === "image" && !PUBLIC_IMAGE.test(token.href);
+const rawOf = (tokens: Token[]) => tokens.map((token) => token.raw).join("");
+
+/** Pieces read end to end from one text (each one's `raw` is its own part of it), with what's left out gone; anything
+ *  else, code included, stays as written. A block left empty goes with the blank lines after it, and a picture on a
+ *  line of its own with its line break, so the lines around it stay one paragraph. */
+function rewritten(tokens: Token[]): string {
+  const parts = tokens.map(rewrite);
+  tokens.forEach((token, i) => {
+    const [before, after] = [tokens[i - 1], tokens[i + 1]];
+    if (token.raw.trim() && !parts[i].trim() && after?.type === "space") parts[i + 1] = "";
+    if (!leftOut(token)) return;
+    if (after?.type === "br" && (!before || before.type === "br")) parts[i + 1] = "";
+    else if (before?.type === "br" && !after) parts[i - 1] = "";
   });
-  if (!unreachable.length) return text.trim();
-  // The blank lines around one left out close up.
-  return unreachable
-    .reduce((out, raw) => out.replace(raw, ""), text)
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return parts.join("");
+}
+
+function rewrite(token: Token): string {
+  if (token.type === "image") return leftOut(token) ? "" : token.raw;
+  if (token.type === "link" && !KEPT_LINK.test(token.href)) return token.tokens ? rewritten(token.tokens) : token.text;
+  if (token.type === "list") {
+    const items = rawOf(token.items);
+    return token.raw.startsWith(items) ? token.items.map(rewrite).join("") + token.raw.slice(items.length) : token.raw;
+  }
+  if (token.type === "table") return tableRewritten(token as Tokens.Table);
+  if (!("tokens" in token) || !token.tokens) return token.raw;
+  const was = rawOf(token.tokens);
+  const now = rewritten(token.tokens);
+  if (now === was) return token.raw;
+  if (!now.trim()) return "";
+  // Its own markers (`**`, `# `, `- `) around the part its pieces were read from.
+  const at = token.raw.indexOf(was);
+  if (at >= 0) return token.raw.slice(0, at) + now + token.raw.slice(at + was.length);
+  // Read from lines without their `> ` or the item's indent, which go back on.
+  const end = token.raw.match(/\n*$/)?.[0] ?? "";
+  const lines = now.replace(/\n+$/, "").split("\n");
+  if (token.type === "blockquote") return lines.map((line) => (line ? `> ${line}` : ">")).join("\n") + end;
+  const start = token.type === "list_item" ? token.raw.indexOf(was.split("\n")[0]) : -1;
+  if (start <= 0) return token.raw;
+  const indent = " ".repeat(start);
+  return token.raw.slice(0, start) + lines.map((line, i) => (i && line ? indent + line : line)).join("\n") + end;
+}
+
+/** A table's cells, each found in its row in turn, as a cell's text is its row's part between two pipes. */
+function tableRewritten(table: Tokens.Table): string {
+  let raw = table.raw;
+  let from = 0;
+  for (const cell of [...table.header, ...table.rows.flat()]) {
+    const was = rawOf(cell.tokens);
+    const at = raw.indexOf(was, from);
+    if (at < 0) continue;
+    const now = rewritten(cell.tokens);
+    raw = raw.slice(0, at) + now + raw.slice(at + was.length);
+    from = at + now.length;
+  }
+  return raw;
 }
