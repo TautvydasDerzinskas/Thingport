@@ -122,8 +122,9 @@ export function paintStates(hex: string): number[] | null {
 const unread = (pending: number[]) => pending.reduce((sum, share) => sum + share, 0);
 
 /** How much of a triangle each extruder state a TriangleSelector paint string's pieces paint: the states paintStates
- *  reads, each piece of a split taking an equal share of what it was cut from (exact for a split in two or in four,
- *  near for one in three), and what's left unread of one cut off part way unpainted, 0. Null where paintStates is. */
+ *  reads, each piece of a split taking its share of what it was cut from (halves, quarters, or for one cut on two
+ *  sides a half and two quarters), and what's left unread of one cut off part way unpainted, 0. Null where paintStates
+ *  is. */
 export function paintShares(hex: string): Map<number, number> | null {
   const shares = new Map<number, number>();
   if (!hex) return shares;
@@ -136,14 +137,17 @@ export function paintShares(hex: string): Map<number, number> | null {
     return n;
   };
   const add = (state: number, share: number) => shares.set(state, (shares.get(state) ?? 0) + share);
-  // Read depth first, as written: a split piece's pieces, all as large, are read before the pieces beside it.
+  // Read depth first, as written: a split piece's pieces are read before the pieces beside it, its last first
+  // (TriangleSelector::serialize). Cut on two sides, its pieces are the corner's quarter, the quarter beside it and the
+  // half across (perform_split): the half comes first.
   const pending = [1];
   while (pending.length && pos < bits.length) {
     const share = pending.pop()!;
     const splitSides = read2();
     if (splitSides !== 0) {
       read2();
-      for (let k = 0; k <= splitSides; k++) pending.push(share / (splitSides + 1));
+      if (splitSides === 2) pending.push(share / 4, share / 4, share / 2);
+      else for (let k = 0; k <= splitSides; k++) pending.push(share / (splitSides + 1));
       continue;
     }
     let state = read2();

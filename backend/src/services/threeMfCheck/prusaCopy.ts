@@ -124,6 +124,7 @@ export async function writePrusaCopy(
     plate,
     colours = null,
     names = null,
+    types = null,
     when = new Date(),
   }: {
     printer: ThreeMfPrinter;
@@ -134,6 +135,8 @@ export async function writePrusaCopy(
     /** The filaments' preset names as the project has them: the copy for the printer names its own presets, and a
      *  name can say a finish ("Workshop PLA Silk"). */
     names?: string[] | null;
+    /** The filaments' types as a PrusaSlicer project has them, each at its own place: what the presets are picked by. */
+    types?: string[] | null;
     when?: Date;
   },
 ): Promise<PrusaCopy> {
@@ -169,7 +172,7 @@ export async function writePrusaCopy(
   const slot = Math.max(plate.filament - 1, 0);
   const designerHeight = Number(firstValue(settings.layer_height));
   const presets = chooseEufyPresets(target, {
-    type: textAt(settings.filament_type, slot),
+    type: types?.[slot] || textAt(settings.filament_type, slot),
     name: names?.[slot] || textAt(settings.filament_settings_id, slot),
     colour: colours?.[slot] || textAt(settings.filament_colour, slot) || null,
     layerHeight: Number.isFinite(designerHeight) && designerHeight > 0 ? designerHeight : null,

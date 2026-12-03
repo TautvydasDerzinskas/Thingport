@@ -2569,10 +2569,11 @@ describe("3MF check for publishing", () => {
     });
 
     it("shares a split triangle among the filaments its pieces are in, by how much each paints", () => {
+      // Cut on two sides: the half across is read first, then the two quarters (Bambu Studio's TriangleSelector).
       expect(paintShares("8442")).toEqual(
         new Map([
-          [1, 2 / 3],
-          [2, 1 / 3],
+          [1, 3 / 4],
+          [2, 1 / 4],
         ]),
       );
       expect(paintShares("C")).toBeNull();
@@ -2676,18 +2677,22 @@ describe("3MF check for publishing", () => {
       const m5 = await copyFor(await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] }), {
         printer: { id: "ankermake-m5", nozzle: "0.4" },
       });
-      const on = async (preset: string) => {
+      const on = async (preset: string, options = {}) => {
         const zip = await JSZip.loadAsync(m5.copy!);
         const config = await zip.file("Metadata/Slic3r_PE.config")!.async("string");
         zip.file(
           "Metadata/Slic3r_PE.config",
           config.replace(/\n; printer_settings_id = [^\n]*/, `\n; printer_settings_id = ${preset}`),
         );
-        return copyFor(await zip.generateAsync({ type: "uint8array" }));
+        return copyFor(await zip.generateAsync({ type: "uint8array" }), options);
       };
       const hotend = await on("AnkerMake M5 All Metal Hotend 0.4 mm Nozzle");
       expect(hotend).toMatchObject({ needsPrinter: true, copy: null });
       expect(hotend.issues).toEqual([{ check: "project", problem: "other-printer", plate: null, fix: "retarget" }]);
+      // So it stays once a printer is picked, the copy made for that one.
+      const picked = await on("AnkerMake M5 All Metal Hotend 0.4 mm Nozzle", { printer: M5C });
+      expect(picked.issues).toEqual([{ check: "project", problem: "other-printer", plate: null, fix: "retarget" }]);
+      expect(picked.copy).not.toBeNull();
       // A preset it hasn't is another slicer's.
       const other = await on("Original Prusa MK4");
       expect(other.issues).toEqual([{ check: "project", problem: "other-slicer", plate: null, fix: "convert" }]);
@@ -2710,14 +2715,14 @@ describe("3MF check for publishing", () => {
       const m5 = await copyFor(await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] }), {
         printer: { id: "ankermake-m5", nozzle: "0.4" },
       });
-      const prusaWith = async (names: string, colours: string, filament: number, nozzles = "0.4") => {
+      const prusaWith = async (names: string, colours: string, filament: number, nozzles = "0.4", types = "PLA") => {
         const zip = await JSZip.loadAsync(m5.copy!);
         const config = await zip.file("Metadata/Slic3r_PE.config")!.async("string");
         zip.file(
           "Metadata/Slic3r_PE.config",
           config
             .replace(/\n; filament_colour = [^\n]*/, `\n; filament_colour = ${colours}`)
-            .replace(/\n; filament_type = [^\n]*/, "\n; filament_type = PLA")
+            .replace(/\n; filament_type = [^\n]*/, `\n; filament_type = ${types}`)
             .replace(/\n; nozzle_diameter = [^\n]*/, `\n; nozzle_diameter = ${nozzles}`)
             .replace(/\n; filament_settings_id = [^\n]*/, `\n; filament_settings_id = ${names}`),
         );
@@ -2734,6 +2739,11 @@ describe("3MF check for publishing", () => {
       // Two extruders', the second's named and coloured bare after a quoted first: each at its own place.
       const mixed = await prusaWith('"Workshop PLA Basic";Workshop PLA Silk', '"#FF0000";#FFD700', 2, "0.4,0.4");
       expect((await filesOf(mixed.copy!)).config).toMatchObject(wanted);
+      // Its types too: the second's bare after a quoted first, the presets picked by it.
+      for (const types of ['"PLA";ABS', "PLA;ABS"]) {
+        const abs = await prusaWith('"Spool A";Spool B', '"#FF0000";#000000', 2, "0.4,0.4", types);
+        expect((await filesOf(abs.copy!)).config.print_settings_id).toBe("Normal - M5C 0.4mm - ABS");
+      }
     });
 
     it("makes a copy of the site's slicer's own project whose objects stand beyond its bed, as of any other", async () => {

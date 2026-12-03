@@ -250,6 +250,14 @@ function notesText(src, unreadable) {
   return text ?? "";
 }
 
+/** A condition as the catalogue keeps it, decoded: one the slicer won't load is noted, even where a list of names
+ *  decides instead, as the copies carry it. */
+function savedCondition(src, unreadable) {
+  const text = conditionText(src ?? "");
+  if (text === null) unreadable.conditions.add(String(src).trim());
+  return text ?? "";
+}
+
 function fits(src, env, unreadable) {
   const text = conditionText(src ?? "");
   // One the slicer won't load.
@@ -427,10 +435,12 @@ export function buildPresets(dir) {
   const { resolve, missing, cycles } = resolver(sections);
   // What it couldn't read: conditions, and the lists of names and notes the slicer won't load.
   const unreadable = { conditions: new Set(), values: new Set() };
-  // A text list the slicer won't load (`"PLA"x`), in any preset, which the copies would carry as it is.
+  // A text list the slicer won't load (`"PLA"x`), in any preset, which the copies would carry as it is; or parents it
+  // can't read, whose settings would be left out.
   for (const section of sections.values())
     for (const [key, value] of Object.entries(section))
-      if (TEXT_LISTS.has(key) && value.trim() && !listItems(value.trim())) unreadable.values.add(value.trim());
+      if ((TEXT_LISTS.has(key) || key === "inherits") && value.trim() && !listItems(value.trim()))
+        unreadable.values.add(value.trim());
   const vendor = sections.get("vendor:") ?? {};
 
   const printers = [];
@@ -465,8 +475,9 @@ export function buildPresets(dir) {
     for (const name of fitting) {
       const print = resolve("print", name);
       const notes = notesText(print.notes, unreadable);
-      // A filament's condition on prints reads the print's settings.
-      const printEnv = { ...env, ...settingsEnv(print), notes, layer_height: Number(print.layer_height) };
+      // A filament's condition on prints reads the print's settings alone, as PrusaSlicer evaluates it (Preset.cpp):
+      // a printer's setting there is one it can't read.
+      const printEnv = { ...settingsEnv(print), notes, layer_height: Number(print.layer_height) };
       const filamentsFor = filamentNames
         .filter((f) => {
           const filament = resolve("filament", f);
@@ -491,7 +502,7 @@ export function buildPresets(dir) {
         name,
         layerHeight: Number(print.layer_height),
         notes: notes.split(/\s+/).filter(Boolean),
-        condition: conditionText(print.compatible_printers_condition ?? "") ?? "",
+        condition: savedCondition(print.compatible_printers_condition, unreadable),
         filaments: filamentsFor,
       });
     }
@@ -510,8 +521,8 @@ export function buildPresets(dir) {
       {
         type: unquote(keys.filament_type ?? ""),
         colour: keys.filament_colour ?? null,
-        printersCondition: conditionText(keys.compatible_printers_condition ?? "") ?? "",
-        printsCondition: conditionText(keys.compatible_prints_condition ?? "") ?? "",
+        printersCondition: savedCondition(keys.compatible_printers_condition, unreadable),
+        printsCondition: savedCondition(keys.compatible_prints_condition, unreadable),
       },
     ]),
   );

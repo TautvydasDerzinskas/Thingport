@@ -93,7 +93,8 @@ const finishOf = (text: string) => FINISHES.find(([words]) => words.test(text))?
 /** The print presets' filament words for a filament, best first: none for a material the printer has no preset of. */
 // The materials a filament's name can say, the first it names taken where its type says none ("Workshop PLA Silk").
 // Nylon only as its labels name it (PA, PA6, PA12, PAHT, each carbon-filled or not), not a word such as "Pastel".
-const NAMED_MATERIAL = /\b(PA(?:\d+|HT)?[\s-]*CF|PLA[\s-]*CF|PLA\+?|PETG|PCTG|PET|ABS|ASA|TPU|TPE|PA(?:\d+|HT)?)\b/i;
+const NAMED_MATERIAL =
+  /\b(PA(?:\d+|HT)?[\s-]*CF|PLA[\s-]*[CG]F|(?:PETG|PCTG|PET|ABS|ASA)[\s-]*[CG]F|PLA\+?|PETG|PCTG|PET|ABS|ASA|TPU|TPE|PA(?:\d+|HT)?)\b/i;
 
 const NEAREST_MATERIAL: Record<string, string> = { PCTG: "PETG", PET: "PETG", ASA: "ABS", TPE: "TPU" };
 
@@ -109,8 +110,9 @@ function families(type: string, name: string): string[] {
   // The printers' only nylon is carbon filled (PA-CF, PA6-CF, PAHT-CF): plain PA has no preset.
   if (/^PA[0-9A-Z]*[\s-]*CF\b/.test(material)) return ["F_PA__CF"];
   if (material.startsWith("PA")) return [];
-  // Filled with carbon or glass where only PLA and nylon have prints of that: its own, then its plain material's.
-  const filled = /^(PETG|PCTG|PET|ABS|ASA)[\s-]*[CG]F\b/.exec(material);
+  // Filled with carbon or glass where only PLA and nylon have prints of that (a PLA-CF's taken above): its own, then
+  // its plain material's.
+  const filled = /^(PETG|PCTG|PET|ABS|ASA|PLA)[\s-]*[CG]F\b/.exec(material);
   if (filled) return [filled[0], ...families(filled[1], "")];
   // One the printers have no print of, then the nearest they have, whose settings aren't its own (an ASA on ABS's).
   const own = /^(PCTG|PET|ASA|TPE)\b/.exec(material)?.[1];
@@ -224,7 +226,8 @@ export function eufyConfig(choice: EufyChoice): Record<string, string> {
   };
   const print = printers.find((p) => p.preset === choice.printer)?.prints.find((p) => p.name === choice.print);
   const filament = filaments[choice.filament];
-  if (!print || !filament)
+  // A filament the print goes with, as the presets say: another's settings would print it with the wrong material's.
+  if (!print || !filament || !print.filaments.includes(choice.filament))
     throw new Error(`eufyMake Studio's ${choice.print} or ${choice.filament} isn't for ${choice.printer}`);
   return {
     ...appKeys,

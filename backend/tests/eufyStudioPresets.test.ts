@@ -521,6 +521,37 @@ describe("eufyMake Studio presets", () => {
     expect(fine.unreadableValues).toEqual([]);
   });
 
+  it("won't write a catalogue with parents it can't read, a printer's setting in a print condition, or a broken condition a list overrules", () => {
+    const parents = built([...PRINTER, 'inherits = "*Base*"x', "[print:N]", "layer_height = 0.2"]);
+    expect(parents.unreadableValues).toEqual(['"*Base*"x']);
+    // PrusaSlicer reads a filament's condition on prints against the print's settings alone.
+    const nozzle = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "perimeters = 3",
+      "[filament:F]",
+      "filament_type = PLA",
+      "compatible_prints_condition = nozzle_diameter[0] == 0.6",
+      "[filament:G]",
+      "filament_type = PLA",
+      "compatible_prints_condition = perimeters == 3",
+    ]);
+    expect(nozzle.unreadable).toEqual(["nozzle_diameter[0] == 0.6"]);
+    expect(nozzle.printers[0].prints[0].filaments).toEqual(["G"]);
+    // A list of printers decides, but the condition it carries goes into the copies too.
+    const listed = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "compatible_printers = P",
+      "compatible_printers_condition = printer_model == M5C \\",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(listed.unreadable).toEqual(["printer_model == M5C \\"]);
+  });
+
   it("takes a blank default print for none", () => {
     const bundle = built([
       ...PRINTER,
@@ -667,7 +698,9 @@ describe("eufyMake Studio presets", () => {
       print: "Fast - M5C 0.4mm - PLA+ Silk",
       filament: "AnkerMake PLA+ Silk (Silk Gold)",
     });
-    expect(pick({ type: "PLA-CF" }).print).toBe("Normal - M5C 0.4mm - PLA-CF");
+    expect(pick({ type: "PLA-CF" })).toMatchObject({ print: "Normal - M5C 0.4mm - PLA-CF", nearest: false });
+    // A glass-filled PLA has none: the plain PLA's, which isn't its own.
+    expect(pick({ type: "PLA-GF" })).toMatchObject({ print: "Normal - M5C 0.4mm - PLA+ Basic", nearest: true });
     expect(pick({ type: "", name: "Generic PLA-CF" }).print).toBe("Normal - M5C 0.4mm - PLA-CF");
     // No type: the material its name says, and the finish.
     expect(pick({ type: "", name: "Workshop PLA Silk", colour: "#FFD700" })).toMatchObject({
@@ -731,12 +764,32 @@ describe("eufyMake Studio presets", () => {
     // A filled one too: no PETG-CF print, so the plain PETG's, which isn't its own.
     expect(pick({ type: "PETG-CF" })).toMatchObject({ print: "Normal - M5C 0.4mm - PETG", nearest: true });
     expect(pick({ type: "ASA-GF" })).toMatchObject({ print: "Normal - M5C 0.4mm - ABS", nearest: true });
+    // As its name says where it has no type, the filler kept.
+    expect(pick({ type: "", name: "Generic PETG-CF" })).toMatchObject({
+      print: "Normal - M5C 0.4mm - PETG",
+      nearest: true,
+    });
+    expect(pick({ type: "", name: "Generic PETG" })).toMatchObject({
+      print: "Normal - M5C 0.4mm - PETG",
+      nearest: false,
+    });
     // A finish the nozzle has no print of goes on the plain PLA's, and says so; one it has doesn't.
     const m5c06 = eufyPrinter("ankermake-m5c", "0.6")!;
     expect(
       chooseEufyPresets(m5c06, { type: "AnkerMake PLA+ Matte", name: "", colour: null, layerHeight: 0.2 }),
     ).toMatchObject({ print: "Normal - M5C 0.6mm - PLA+ Basic", nearest: true });
     expect(pick({ type: "AnkerMake PLA+ Matte" }).nearest).toBe(false);
+  });
+
+  it("won't put a print together with a filament it doesn't go with", () => {
+    const choice = {
+      printer: "AnkerMake M5C 0.4 mm Nozzle",
+      print: "Normal - M5C 0.4mm - PETG",
+      layerHeight: 0.2,
+      nearest: false,
+    };
+    expect(() => eufyConfig({ ...choice, filament: "ABS (Black)" })).toThrow(/isn't for/);
+    expect(eufyConfig({ ...choice, filament: "PETG (Black)" }).filament_settings_id).toBe('"PETG (Black)"');
   });
 
   it("puts the presets' names and how they go together in the configuration", () => {

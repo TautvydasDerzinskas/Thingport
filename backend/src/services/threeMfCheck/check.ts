@@ -273,6 +273,8 @@ export async function runThreeMfCheck(
   const prusaConfig =
     prusaSite && format.kind === "prusa" ? prusaSettings(await textOf(source, "Metadata/Slic3r_PE.config")) : null;
   const native = prusaConfig ? eufyPrinterOf(String(prusaConfig.printer_settings_id ?? "")) : null;
+  // Its own slicer's preset for a printer the catalogue may not list (the M5's all-metal hotend): another printer's.
+  const studioPreset = prusaConfig ? isEufyPrinterPreset(String(prusaConfig.printer_settings_id ?? "")) : false;
   const nativeSummary = native ? printerSummary(native.id) : null;
   const bambuSettings =
     format.kind === "bambu" ? projectSettings(await textOf(source, "Metadata/project_settings.config")) : null;
@@ -286,10 +288,8 @@ export async function runThreeMfCheck(
   const chosen = asked ?? own?.printer ?? null;
   const target = chosen ? printerTarget(checkSlicer, chosen.id, chosen.nozzle) : null;
   if (!chosen || !target) {
-    // The site's slicer's own project for a printer it doesn't take is another printer's, one the catalogue doesn't list
-    // (the M5's all-metal hotend) too.
-    const otherSlicer =
-      format.kind === "prusa" && !native && !isEufyPrinterPreset(String(prusaConfig?.printer_settings_id ?? ""));
+    // The site's slicer's own project for a printer it doesn't take is another printer's.
+    const otherSlicer = format.kind === "prusa" && !native && !studioPreset;
     issues.push({
       check: "project",
       problem: otherSlicer ? "other-slicer" : "other-printer",
@@ -330,7 +330,7 @@ export async function runThreeMfCheck(
   if (prusaSite) {
     if (!nativeFor)
       issues.push(
-        native
+        native || studioPreset
           ? { check: "project", problem: "other-printer", plate: null, fix: "retarget" }
           : { check: "project", problem: "other-slicer", plate: null, fix: "convert" },
       );
@@ -572,6 +572,9 @@ export async function runThreeMfCheck(
       names: prusaConfig
         ? (prusaItems(prusaConfig.filament_settings_id) ?? prusaList(String(prusaConfig.filament_settings_id ?? "")))
         : asArray(bambuSettings?.filament_settings_id).map(String),
+      types: prusaConfig
+        ? (prusaItems(prusaConfig.filament_type) ?? prusaList(String(prusaConfig.filament_type ?? "")))
+        : null,
       plate: {
         index,
         origin: plate.origin,
