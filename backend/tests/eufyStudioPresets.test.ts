@@ -368,6 +368,17 @@ describe("eufyMake Studio presets", () => {
       "filament_type = PLA",
     ]);
     expect(listed.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["First", "Second"]);
+    // A single text that reads as a number is text: a preset named 0.20 isn't 0.2.
+    const named = built([
+      ...PRINTER,
+      "default_print_profile = 0.20",
+      "[print:0.20]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = default_print_profile == "0.20"',
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(named.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["0.20"]);
   });
 
   it("reads a list of one empty name as naming no printer, and true-or-false settings as true or false", () => {

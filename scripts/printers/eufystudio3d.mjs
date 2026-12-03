@@ -124,6 +124,7 @@ const TEXT = new Set([
   "printer_vendor",
 ]);
 const TEXT_ITEMS = new Set(["anker_colour_id", "anker_filament_id"]);
+const singleText = (key) => TEXT.has(key) || key.endsWith("_gcode") || key.endsWith("notes");
 // Every setting the slicer reads as a list of text, which it won't load written wrong: those, the colours, and the
 // names of the presets one goes with and of its parents.
 const READ_AS_LISTS = new Set([
@@ -187,7 +188,7 @@ export function savedValue(key, raw) {
     return items ? items.map(listItem).join(";") : listItem(value);
   }
   if (TEXT_ITEMS.has(key)) return unquote(value);
-  if (TEXT.has(key) || key.endsWith("_gcode") || key.endsWith("notes")) return value;
+  if (singleText(key)) return value;
   const items = value.split(",");
   if (items.every((item) => /^-?\d+\.\d+$/.test(item.trim())))
     return items.map((item) => String(Number(item.trim()))).join(",");
@@ -378,8 +379,13 @@ function settingsEnv(keys) {
       env[key] = items?.length ? items : [unquote(text)];
       continue;
     }
-    // A single text quotes kept and escapes decoded (one it can't decode is refused bundle-wide).
+    // A single text quotes kept and escapes decoded (one it can't decode is refused bundle-wide), text even where it
+    // reads as a number (`default_print_profile = 0.20` is "0.20").
     const value = settingText(text) ?? text;
+    if (singleText(key)) {
+      env[key] = value;
+      continue;
+    }
     const items = value.split(",").map((item) => item.trim().replace(/%$/, ""));
     if (BOOLEANS.has(key)) {
       const flags = items.map((item) => item === "1" || item === "true");

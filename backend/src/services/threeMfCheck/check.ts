@@ -29,7 +29,7 @@ import {
   sideFilePlaces,
 } from "./merge";
 import { overlappingGroups, solidsOverlap, type Fill } from "./overlap";
-import { buildOffsets, mainFilament, plateTriangles, prusaCopyFor, writePrusaCopy } from "./prusaCopy";
+import { buildOffsets, mainFilament, plateTriangles, prusaCopyBed, prusaCopyFor, writePrusaCopy } from "./prusaCopy";
 import type { ThreeMfCheckOptions, ThreeMfCheckResult, ThreeMfIssue, ThreeMfPrinter, ThreeMfRules } from "./types";
 import { placeTower, towerClear, towerSettings, type TowerPlate } from "./wipeTower";
 
@@ -386,6 +386,10 @@ export async function runThreeMfCheck(
   }
 
   const layout = await readLayout(pkg, target.recipe.bed);
+  // A site's slicer prints the copy on its own printer preset's bed, whatever the project says its bed is: the plates
+  // lie where the project has them, and what's on each is checked against that bed.
+  const copyBed = prusaSite ? prusaCopyBed(rules.slicer, printer) : null;
+  if (copyBed) Object.assign(layout, copyBed);
   // Objects whose meshes can't be placed are left out of every check, so they're said, and leave the copy to the slicer.
   const named = [...new Set(layout.unreadable.map(({ plate: p }) => p))].map((plate): ThreeMfIssue => ({
     check: "project",

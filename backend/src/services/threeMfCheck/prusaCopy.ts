@@ -4,6 +4,7 @@
 // copy per plate; and the printers it's for print one filament, so every part prints in the one most of it is in.
 
 import JSZip from "jszip";
+import { bedBoxOf, type BedBox } from "../../adapter/printer";
 import { readBambuModels, readBambuPackage } from "../../adapter/readers/bambuProject";
 import { asArray, firstValue, prusaObjectSettings, type Settings } from "../../adapter/settings";
 import { parseTransform, formatTransform } from "../../adapter/transform";
@@ -27,6 +28,17 @@ const PRUSA_3MF_VERSION = { "slic3rpe:Version3mf": "1" };
 /** Whether Thingport can make a copy for `slicer` and the printer: it has the slicer's presets for it. */
 export function prusaCopyFor(slicer: string, printer: ThreeMfPrinter): boolean {
   return slicer === "eufystudio3d" && eufyPrinter(printer.id, printer.nozzle) !== null;
+}
+
+/** The bed a copy for `slicer` prints on, whatever the project's: its printer preset's area and height, with no areas
+ *  kept clear, which PrusaSlicer has none of. Null where Thingport has no presets for it. */
+export function prusaCopyBed(
+  slicer: string,
+  printer: ThreeMfPrinter,
+): { bed: BedBox; height: number | null; exclude: [] } | null {
+  const own = slicer === "eufystudio3d" ? eufyPrinter(printer.id, printer.nozzle) : null;
+  const bed = own ? bedBoxOf(own.bed.split(",")) : null;
+  return own && bed ? { bed, height: own.height, exclude: [] } : null;
 }
 
 // A build item whole, its attributes read as the layout reads them (layout.ts ITEM_RE): quoted either way.

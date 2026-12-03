@@ -2817,6 +2817,24 @@ describe("3MF check for publishing", () => {
       expect(coinOn.maxX).toBeLessThanOrEqual(220);
     });
 
+    it("checks what's on the plate against the bed the copy prints on, not one the project says", async () => {
+      // OrcaSlicer's own project for the M5C, its bed made 300 mm square: the copy's is eufyMake Studio's 220 mm.
+      const bytes = await bambuProject({
+        objects: [coin()],
+        items: [{ object: 0, at: [250, 150] }],
+        app: "OrcaSlicer-2.3.0",
+        settings: {
+          ...P1S_SETTINGS,
+          printer_settings_id: "Anker M5C 0.4 nozzle",
+          printer_model: "Anker M5C",
+          printable_area: ["0x0", "300x0", "300x300", "0x300"],
+        },
+      });
+      const { issues, copy } = await copyFor(bytes, { printer: M5C });
+      expect(issues).toContainEqual({ check: "off-bed", problem: "off-bed", plate: 1, objects: ["Coin"], fix: null });
+      expect(copy).toBeNull();
+    });
+
     it("makes no copy where something is left for the slicer, the printer's own included", async () => {
       const spire = { name: "Spire", mesh: box([-5, -5], [5, 5], 400), extruder: 1 };
       const bytes = await bambuProject({ objects: [spire], items: [{ object: 0, at: [128, 128] }] });
