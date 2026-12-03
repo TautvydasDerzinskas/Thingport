@@ -147,37 +147,36 @@ export async function directory(page = 0): Promise<unknown> {
 
 const SNAPSHOT_LAG_MS = 60_000;
 
-/** The public rooms hosted here, for partners' people to join (federation/chats.ts): none while chats are off. */
-export async function publicRooms(): Promise<unknown> {
+/** The public rooms hosted here, for partners' people to join (federation/chats.ts). Null while chats are off: they can't
+ *  be listed for now, which isn't the same as there being none (a partner would take them all as gone). */
+export async function publicRooms(): Promise<unknown | null> {
   // As of a minute before it's read, in the host's time as its rooms' updates are, and a partner keeps whichever is
   // newer. A room's update is dated inside its change's transaction (at most 30 s, withPartners in chatService), so one
   // this read can't see yet is still the newer: a room made public or private meanwhile isn't undone by it.
   const asOf = new Date(Date.now() - SNAPSHOT_LAG_MS);
   const runtime = await getRuntime();
   const { enabled, chats } = await getSocialSettings();
+  if (!enabled || !chats) return null;
   const { MAX_LISTED_ROOMS, roomUrl } = await import("./chats");
   const where = { kind: "ROOM" as const, isPublic: true, hostPeerId: null };
   // Both from one snapshot: a room going between the two can't make a list cut short look whole.
-  const [rooms, total] =
-    enabled && chats
-      ? await prisma.$transaction(
-          [
-            prisma.chat.findMany({
-              where,
-              select: {
-                id: true,
-                name: true,
-                description: true,
-                _count: { select: { members: true, remoteMembers: true } },
-              },
-              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-              take: MAX_LISTED_ROOMS,
-            }),
-            prisma.chat.count({ where }),
-          ],
-          { isolationLevel: "RepeatableRead" },
-        )
-      : [[], 0];
+  const [rooms, total] = await prisma.$transaction(
+    [
+      prisma.chat.findMany({
+        where,
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          _count: { select: { members: true, remoteMembers: true } },
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: MAX_LISTED_ROOMS,
+      }),
+      prisma.chat.count({ where }),
+    ],
+    { isolationLevel: "RepeatableRead" },
+  );
   return {
     "@context": CONTEXT,
     id: `${runtime.origin}${AP_PREFIX}/rooms`,

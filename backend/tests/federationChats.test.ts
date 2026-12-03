@@ -1620,6 +1620,61 @@ describe("public rooms on partners", () => {
     }
   });
 
+  it("answers that its rooms can't be listed while chats are off, rather than with an empty list", async () => {
+    const saved = await getSocialSettings();
+    await setSocialSettings({ enabled: true, chats: false });
+    try {
+      // An empty list would read, on a partner, as every room here gone.
+      expect(await publicRooms()).toBeNull();
+    } finally {
+      await setSocialSettings(saved);
+    }
+  });
+
+  it("deletes neither a partner's room's copy nor its listing when the partner is paused while the deletion is applied", async () => {
+    const linas = { id: localActor(), name: "Linas", preferredUsername: null, icon: null };
+    const group = {
+      id: `${PARTNER}/api/ap/rooms/dp${Date.now()}`,
+      name: "Paused goodbye",
+      summary: null,
+      updated: new Date(),
+      members: [person(PARTNER, "Ruta"), linas],
+      public: true,
+    };
+    const chatId = (await roomFrom(actorOf(PARTNER), group))!.chatId;
+    // Paused, not saved yet when the deletion starts.
+    const pausing = holdOpen((tx) => tx.peer.update({ where: { id: partnerId }, data: { status: "PAUSED" } }));
+    let deleting: Promise<unknown> = Promise.resolve(null);
+    try {
+      await pausing.held;
+      deleting = deletionFrom(actorOf(PARTNER), group.id).then(
+        () => null,
+        (err: unknown) => err,
+      );
+      await pausing.waitedOn();
+      expect(await pausing.done()).toBeNull();
+      expect(await deleting).toBeInstanceOf(RetryLater);
+      expect(await prisma.chat.count({ where: { id: chatId } })).toBe(1);
+      expect(await prisma.remoteRoom.findUnique({ where: { apId: group.id } })).toMatchObject({
+        listed: true,
+        goneAt: null,
+      });
+    } finally {
+      await pausing.done();
+      await deleting;
+      await prisma.peer.update({ where: { id: partnerId }, data: { status: "ACTIVE" } });
+    }
+    try {
+      // Sent again once it's resumed: both go together.
+      expect(await deletionFrom(actorOf(PARTNER), group.id)).toMatchObject({ kind: "room", chatId });
+      expect(await prisma.chat.count({ where: { id: chatId } })).toBe(0);
+      expect(await prisma.remoteRoom.findUnique({ where: { apId: group.id } })).toMatchObject({ listed: false });
+    } finally {
+      await prisma.chat.deleteMany({ where: { id: chatId } });
+      await prisma.remoteRoom.deleteMany({ where: { apId: group.id } });
+    }
+  });
+
   it("shows a model of this instance's that a room's history brings back only to who may read it here", async () => {
     const linas = { id: localActor(), name: "Linas", preferredUsername: null, icon: null };
     const boss = { id: `${ORIGIN}/api/ap/actors/${admin.id}`, name: "Admin", preferredUsername: null, icon: null };

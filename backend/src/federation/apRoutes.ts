@@ -147,7 +147,10 @@ router.get(
   "/rooms",
   partnerOnly,
   asyncHandler(async (_req, res) => {
-    activityJson(res, await publicRooms());
+    const rooms = await publicRooms();
+    // Chats off for now: unavailable, not an empty list, so a partner reading it takes none of its rooms as gone.
+    if (rooms) activityJson(res, rooms);
+    else res.status(503).set("Retry-After", "3600").json({ error: "Chats are off" });
   }),
 );
 router.get(

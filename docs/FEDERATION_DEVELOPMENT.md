@@ -210,9 +210,11 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   forward by more than that meanwhile), and the newer of the two wins, by the times their sources gave them, not by when
   either saw the room: an update delayed past a newer read can still be applied over it, until a later whole read puts
   it right; a room it stops listing stays as an unlisted row for a day, also one not listed there yet, so a `/rooms`
-  read from before can't list it again; one it deletes is marked gone (`goneAt`, this instance's clock), which no
-  listing overrides, and forgotten a day later. An admin's edit or deletion reads whether the room was public under its
-  row lock, so two at once still tell partners when it stops being, or goes. `/rooms` lists at most 200, the oldest,
+  read from before can't list it again; one it deletes is marked gone (`goneAt`, this instance's clock), in one
+  transaction with its copy's removal under a share lock on the partner's row while it's ACTIVE, which no listing
+  overrides, and forgotten a day later. An admin's edit or deletion reads whether the room was public under its row
+  lock, so two at once still tell partners when it stops being, or goes. While chats are off here, `/rooms` answers 503,
+  not an empty list, so a partner reading it takes none of its rooms as gone. `/rooms` lists at most 200, the oldest,
   with `totalItems` counting them all, both read in one snapshot, so a partner connected later finds any other only by
   its next update; one cut short, or with an entry that has no address, unlists nothing, and no read unlists a room it
   sent the address of, though the rest of that entry couldn't be read. Someone here joining or leaving tells every

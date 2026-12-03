@@ -918,6 +918,19 @@ async function waitingOutOf(tx: Db, peer: Peer, apIds: string[]): Promise<{ chat
   return out;
 }
 
+/** A room a partner deleted, kept a day marked gone, also one not listed here yet: no listing brings it back, whatever its
+ *  host's clock said. Nothing for an address that isn't one of its rooms. */
+async function markGone(tx: Db, peer: Peer, objectId: string): Promise<void> {
+  const where = { apId: objectId, peerId: peer.id };
+  const gone = { listed: false, goneAt: new Date() };
+  if ((await tx.remoteRoom.updateMany({ where, data: gone })).count || !isRoomOf(peer, objectId)) return;
+  const { count } = await tx.remoteRoom.createMany({
+    data: [{ ...where, name: "", hostUpdatedAt: gone.goneAt, ...gone }],
+    skipDuplicates: true,
+  });
+  if (!count) await tx.remoteRoom.updateMany({ where, data: gone });
+}
+
 /** What a partner deleted: the copy of a room it hosts, or a message, if it was its to delete -- its own person's, or
  *  any in a room it hosts. Returns the message's chat (and whether the room's hosted here, for passing it on). */
 export async function deletionFrom(
@@ -930,23 +943,27 @@ export async function deletionFrom(
 > {
   const peer = await sendingPeer(actorId);
   if (!peer) return null;
-  // Kept a day, marked gone, also one not listed here yet: no listing brings it back, whatever its host's clock said.
-  await keepListings(peer, async (tx) => {
-    const where = { apId: objectId, peerId: peer.id };
-    const gone = { listed: false, goneAt: new Date() };
-    if ((await tx.remoteRoom.updateMany({ where, data: gone })).count || !isRoomOf(peer, objectId)) return;
-    const { count } = await tx.remoteRoom.createMany({
-      data: [{ ...where, name: "", hostUpdatedAt: gone.goneAt, ...gone }],
-      skipDuplicates: true,
-    });
-    if (!count) await tx.remoteRoom.updateMany({ where, data: gone });
-  });
-  const room = await prisma.chat.findUnique({ where: { remoteApId: objectId }, include: { members: true } });
-  if (room) {
-    if (room.hostPeerId !== peer.id) return null;
-    await prisma.chat.delete({ where: { id: room.id } });
-    return { kind: "room", chatId: room.id, members: room.members.map((member) => member.userId) };
-  }
+  // A room's gone mark and its copy's removal together, under a share lock on the partner's row while it's ACTIVE, as a
+  // room's update takes it: paused meanwhile, it's asked to send it again once it's resumed, with neither written.
+  const room = await prisma.$transaction(
+    async (tx) => {
+      const [host] = await tx.$queryRaw<{ status: string }[]>`
+        SELECT status FROM "Peer" WHERE id = ${peer.id} FOR SHARE`;
+      if (host?.status === "PAUSED") throw new RetryLater("That partner is paused here");
+      if (host?.status !== "ACTIVE") return "ignored" as const;
+      await markGone(tx, peer, objectId);
+      const [held] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Chat" WHERE "remoteApId" = ${objectId} FOR UPDATE`;
+      const copy = held ? await tx.chat.findUnique({ where: { id: held.id }, include: { members: true } }) : null;
+      if (!copy) return null;
+      if (copy.hostPeerId !== peer.id) return "ignored" as const;
+      await tx.chat.delete({ where: { id: copy.id } });
+      return { kind: "room" as const, chatId: copy.id, members: copy.members.map((member) => member.userId) };
+    },
+    { timeout: 30_000 },
+  );
+  if (room === "ignored") return null;
+  if (room) return room;
   const message = await prisma.chatMessage.findUnique({ where: { apId: objectId }, include: { chat: true } });
   if (!message) {
     // Its message may still be on the way (one tried again after a failure comes later): it's dropped when it comes.
