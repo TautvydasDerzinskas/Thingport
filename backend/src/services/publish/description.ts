@@ -83,7 +83,9 @@ const plainMarkdown = new Marked({
       const start = typeof token.start === "number" ? token.start : 1;
       const items = token.items.map((item, i) => {
         const mark = token.ordered ? `${start + i}. ` : item.task ? (item.checked ? "[x] " : "[ ] ") : "• ";
-        return mark + this.parser.parse(item.tokens).trim().replace(/\n+/g, "\n  ");
+        // Its blocks a line each, a nested list's included, which marked would run on after a tight item's words.
+        const blocks = item.tokens.map((block) => this.parser.parse([block]).trim()).filter(Boolean);
+        return mark + blocks.join("\n").replace(/\n+/g, "\n  ");
       });
       return `${items.join("\n")}\n\n`;
     },

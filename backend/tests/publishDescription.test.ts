@@ -93,6 +93,8 @@ describe("a description to publish", () => {
     // the last line's spaces.
     expect(descriptionText("```\n    first()\n    second()  \n```")).toBe("    first()\n    second()  ");
     expect(descriptionText("- ```\n    first()  \n  ```\n- b")).toBe("•   first()  \n• b");
+    // A nested list on lines of its own, under its item's words.
+    expect(descriptionText("- parent\n  - child\n- sibling")).toBe("• parent\n  • child\n• sibling");
     // A reference reading as the mark a code block is held by while the text is tidied is left out.
     expect(descriptionText("a &#xE000;0&#xE000; b\n\n```\nx\n```")).toBe("a 0 b\n\nx");
     // A numeric reference read once: "&#38;copy;" is the text "&copy;", "&#38;#38;" the text "&#38;".

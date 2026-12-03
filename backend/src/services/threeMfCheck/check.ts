@@ -58,6 +58,34 @@ function prusaSettings(text: string | null): Settings {
   return out;
 }
 
+/** A PrusaSlicer text list's items at their places, as the slicer reads them: a quoted one with its \n and \r read
+ *  (any other escaped character as itself), a bare one as written. prusaList keeps only the quoted ones of a list
+ *  that mixes them. Null for one it can't read. */
+function prusaItems(value: unknown): string[] | null {
+  const text = String(value ?? "");
+  const items: string[] = [];
+  let i = 0;
+  for (;;) {
+    while (text[i] === " " || text[i] === "\t") i++;
+    let item = "";
+    if (text[i] === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) {
+        if (text[i] !== "\\") item += text[i];
+        else if (++i < text.length) item += text[i] === "n" ? "\n" : text[i] === "r" ? "\r" : text[i];
+      }
+      if (i >= text.length) return null;
+      i++;
+    } else {
+      for (; i < text.length && text[i] !== ";"; i++) item += text[i];
+    }
+    items.push(item);
+    while (text[i] === " " || text[i] === "\t") i++;
+    if (i >= text.length) return items;
+    if (text[i] !== ";") return null;
+    if (++i >= text.length) return [...items, ""];
+  }
+}
+
 function projectSettings(text: string | null): Settings {
   try {
     const parsed: unknown = JSON.parse(text ?? "");
@@ -517,9 +545,12 @@ export async function runThreeMfCheck(
     if (!plate?.items.length) throw new Error(`Plate ${index + 1} of the project has nothing on it`);
     const copy = await writePrusaCopy(zip, {
       printer,
-      colours: prusaConfig ? prusaList(String(prusaConfig.filament_colour ?? "")) : null,
+      // Each filament's at its own place, a list mixing quoted and bare items too.
+      colours: prusaConfig
+        ? (prusaItems(prusaConfig.filament_colour) ?? prusaList(String(prusaConfig.filament_colour ?? "")))
+        : null,
       names: prusaConfig
-        ? prusaList(String(prusaConfig.filament_settings_id ?? ""))
+        ? (prusaItems(prusaConfig.filament_settings_id) ?? prusaList(String(prusaConfig.filament_settings_id ?? "")))
         : asArray(bambuSettings?.filament_settings_id).map(String),
       plate: {
         index,

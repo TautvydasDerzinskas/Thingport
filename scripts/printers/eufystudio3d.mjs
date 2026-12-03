@@ -257,13 +257,27 @@ function compatible(list, name, condition, env) {
   return names.length ? names.includes(name) : fits(condition, env);
 }
 
-/** What a printer preset is to conditions (PresetBundle's placeholders for it), its name among them. */
+/** A preset's settings as a condition reads them: numbers, a percent's and lists of them too, as numbers, the rest as
+ *  text. The slicer types each by its option; a number and its text compare alike in a condition. */
+function settingsEnv(keys) {
+  const env = {};
+  for (const [key, raw] of Object.entries(keys)) {
+    const value = unquote(String(raw).trim());
+    const items = value.split(",").map((item) => item.trim().replace(/%$/, ""));
+    const numbers = items.every((item) => /^-?(?:\d+\.?\d*|\.\d+)$/.test(item)) ? items.map(Number) : null;
+    env[key] = numbers ? (numbers.length > 1 ? numbers : numbers[0]) : value;
+  }
+  return env;
+}
+
+/** What a printer preset is to conditions: its settings, PresetBundle's placeholders for it, and its name. */
 function printerEnv(keys, preset) {
   const nozzles = String(keys.nozzle_diameter ?? "0.4")
     .split(",")
     .map(Number)
     .filter(Number.isFinite);
   return {
+    ...settingsEnv(keys),
     printer_preset: preset,
     printer_notes: notesText(keys.printer_notes),
     printer_model: keys.printer_model ?? "",
@@ -380,7 +394,8 @@ export function buildPresets(dir) {
     for (const name of fitting) {
       const print = resolve("print", name);
       const notes = notesText(print.notes);
-      const printEnv = { ...env, notes, layer_height: Number(print.layer_height) };
+      // A filament's condition on prints reads the print's settings.
+      const printEnv = { ...env, ...settingsEnv(print), notes, layer_height: Number(print.layer_height) };
       const filamentsFor = filamentNames
         .filter((f) => {
           const filament = resolve("filament", f);
@@ -471,7 +486,8 @@ export function catalogueProblems(built) {
           problems.push(`${printer.preset} doesn't save nozzle_diameter ${nozzle} alone`);
         // The heights a copy keeps the designer's within: without them every height would pass.
         const [min, max] = [Number(saved.min_layer_height), Number(saved.max_layer_height)];
-        if (!(min > 0 && max >= min)) problems.push(`${printer.preset} doesn't save its min and max layer heights`);
+        if (!(min > 0 && Number.isFinite(max) && max >= min))
+          problems.push(`${printer.preset} doesn't save its min and max layer heights`);
       }
     }
   // The printer's nozzle and layer heights alone: a copy takes a print's and a filament's settings over the printer's.

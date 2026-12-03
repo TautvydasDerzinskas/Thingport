@@ -209,6 +209,9 @@ describe("eufyMake Studio presets", () => {
     expect(catalogueProblems(limitless(unlimited))).toEqual([
       "AnkerMake M5C 0.4 mm Nozzle doesn't save its min and max layer heights",
     ]);
+    expect(catalogueProblems(limitless({ ...m5c04Settings, max_layer_height: "1e309" }))).toEqual([
+      "AnkerMake M5C 0.4 mm Nozzle doesn't save its min and max layer heights",
+    ]);
     expect(catalogueProblems(limitless({ ...m5c04Settings, min_layer_height: "0.4" }))).toEqual([
       "AnkerMake M5C 0.4 mm Nozzle doesn't save its min and max layer heights",
     ]);
@@ -303,6 +306,32 @@ describe("eufyMake Studio presets", () => {
     expect(printer.prints.map((print: { name: string }) => print.name)).toEqual(["N"]);
     expect(printer.prints[0].filaments).toEqual(["F", "H"]);
     expect(printer.defaultFilament).toBe("F");
+  });
+
+  it("reads conditions against the settings of the printer and the print they're on, as PrusaSlicer does", () => {
+    const bundle = built([
+      ...PRINTER,
+      "printer_vendor = Anker",
+      "[print:N]",
+      "layer_height = 0.2",
+      "perimeters = 3",
+      "fill_density = 15%",
+      "[print:Thin]",
+      "layer_height = 0.2",
+      "perimeters = 2",
+      "fill_density = 15%",
+      "[filament:F]",
+      "filament_type = PLA",
+      'compatible_printers_condition = printer_vendor == "Anker"',
+      "compatible_prints_condition = perimeters == 3 and fill_density < 20",
+      "[filament:G]",
+      "filament_type = PLA",
+    ]);
+    const prints = bundle.printers[0].prints.map((p: { name: string; filaments: string[] }) => [p.name, p.filaments]);
+    expect(prints).toEqual([
+      ["N", ["F", "G"]],
+      ["Thin", ["G"]],
+    ]);
   });
 
   it("takes a blank default print for none", () => {

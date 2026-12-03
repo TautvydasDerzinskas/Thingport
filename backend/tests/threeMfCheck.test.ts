@@ -2642,22 +2642,35 @@ describe("3MF check for publishing", () => {
         filament_settings_id: '"AnkerMake PLA+ Silk (Silk Gold)"',
       };
       expect((await filesOf((await copyFor(bytes, { printer: M5C })).copy!)).config).toMatchObject(wanted);
-      // A PrusaSlicer project's too, made another printer's.
+      // A PrusaSlicer project's too, made another printer's: its filaments named and coloured as given, the coin on
+      // the one given.
       const m5 = await copyFor(await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] }), {
         printer: { id: "ankermake-m5", nozzle: "0.4" },
       });
-      const zip = await JSZip.loadAsync(m5.copy!);
-      const config = await zip.file("Metadata/Slic3r_PE.config")!.async("string");
-      zip.file(
-        "Metadata/Slic3r_PE.config",
-        config
-          .replace(/\n; filament_colour = [^\n]*/, "\n; filament_colour = #FFD700")
-          .replace(/\n; filament_type = [^\n]*/, "\n; filament_type = PLA")
-          .replace(/\n; filament_settings_id = [^\n]*/, '\n; filament_settings_id = "Workshop PLA Silk"'),
-      );
-      const prusa = await copyFor(await zip.generateAsync({ type: "uint8array" }), { printer: M5C });
+      const prusaWith = async (names: string, colours: string, filament: number, nozzles = "0.4") => {
+        const zip = await JSZip.loadAsync(m5.copy!);
+        const config = await zip.file("Metadata/Slic3r_PE.config")!.async("string");
+        zip.file(
+          "Metadata/Slic3r_PE.config",
+          config
+            .replace(/\n; filament_colour = [^\n]*/, `\n; filament_colour = ${colours}`)
+            .replace(/\n; filament_type = [^\n]*/, "\n; filament_type = PLA")
+            .replace(/\n; nozzle_diameter = [^\n]*/, `\n; nozzle_diameter = ${nozzles}`)
+            .replace(/\n; filament_settings_id = [^\n]*/, `\n; filament_settings_id = ${names}`),
+        );
+        const objects = await zip.file("Metadata/Slic3r_PE_model.config")!.async("string");
+        zip.file(
+          "Metadata/Slic3r_PE_model.config",
+          objects.replaceAll('key="extruder" value="1"', `key="extruder" value="${filament}"`),
+        );
+        return copyFor(await zip.generateAsync({ type: "uint8array" }), { printer: M5C });
+      };
+      const prusa = await prusaWith('"Workshop PLA Silk"', "#FFD700", 1);
       expect(prusa.issues[0]).toMatchObject({ problem: "other-printer", fix: "retarget" });
       expect((await filesOf(prusa.copy!)).config).toMatchObject(wanted);
+      // Two extruders', the second's named and coloured bare after a quoted first: each at its own place.
+      const mixed = await prusaWith('"Workshop PLA Basic";Workshop PLA Silk', '"#FF0000";#FFD700', 2, "0.4,0.4");
+      expect((await filesOf(mixed.copy!)).config).toMatchObject(wanted);
     });
 
     it("reads the project's model settings without their comments, as the check does", async () => {
