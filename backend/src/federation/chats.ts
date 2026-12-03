@@ -184,7 +184,7 @@ export function cardOf(person: IncomingPerson): PersonCard {
 type StoredMessage = ChatMessage & { attachments: ChatAttachment[] };
 
 /** A message as a Note: one written here by one of its people, or one from elsewhere this instance passes on. */
-async function noteOf(runtime: Runtime, message: StoredMessage, context: string | null, to: string[], db: Db = prisma) {
+async function noteOf(runtime: Here, message: StoredMessage, context: string | null, to: string[], db: Db = prisma) {
   const card = message.remoteSenderCard as PersonCard | null;
   const attributedTo =
     message.senderId && !card
@@ -394,7 +394,9 @@ export async function roomChanged(
     // A partner with nobody in a room that isn't public only stops listing it: told no more than which room, and when.
     const object =
       theirs.length || chat.isPublic ? group : { id: group.id, type: "Group", updated: group.updated, attachment: [] };
-    await send(runtime, peer, group.id, { type: "Update", to: theirs.length ? theirs : [group.id], object }, tx);
+    // Addressed to the room: its partner's people are in its roster, and listing them again here could take the update
+    // past what an inbox takes.
+    await send(runtime, peer, group.id, { type: "Update", to: [group.id], object }, tx);
   }
 }
 
@@ -423,8 +425,10 @@ export async function roomJoined(chat: Chat, userId: string, tx?: Db): Promise<v
  *  copy, oldest first, after the update that put them in it. */
 export async function historyTo(chatId: string, peer: Peer, tx?: Db): Promise<void> {
   const db = tx ?? prisma;
-  const runtime = await live();
-  if (!runtime || !reachable(peer)) return;
+  // Queued with the update that put them in, though connected instances were turned off meanwhile: both go once
+  // they're back on.
+  const runtime = await here(tx);
+  if (!reachable(peer)) return;
   const messages = await db.chatMessage.findMany({
     where: { chatId, deletedAt: null },
     include: { attachments: true },
@@ -667,7 +671,8 @@ export async function roomFrom(
   actorId: URL,
   group: IncomingGroup,
 ): Promise<{ chatId: string; removed: string[]; peer: Peer } | null> {
-  const peer = await senderPeer(actorId);
+  // Paused too: checked again under its row's lock below.
+  const peer = await senderPeer(actorId, true);
   const runtime = await getRuntime();
   // Only a room's address on its own host: anything else would be kept as a listing.
   if (!peer || !isRoomOf(peer, group.id)) return null;
@@ -679,9 +684,11 @@ export async function roomFrom(
   // then drops its rooms' copies; one blocked already gets nothing written.
   return prisma.$transaction(
     async (tx) => {
-      const still = await tx.$queryRaw<unknown[]>`
-        SELECT 1 FROM "Peer" WHERE id = ${peer.id} AND status = 'ACTIVE' FOR SHARE`;
-      if (!still.length) return null;
+      const [host] = await tx.$queryRaw<{ status: string }[]>`
+        SELECT status FROM "Peer" WHERE id = ${peer.id} FOR SHARE`;
+      // Paused, after the inbox let it through: sent again once it's resumed, so no one it takes out stays in the copy.
+      if (host?.status === "PAUSED") throw new RetryLater("That partner is paused here");
+      if (host?.status !== "ACTIVE") return null;
       await listingFrom(tx, peer, group);
       // Its copy under its row's lock, as joining it here takes it: someone who asked meanwhile is seen, and keeps it.
       const [held] = await tx.$queryRaw<{ id: string }[]>`

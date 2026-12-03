@@ -1482,7 +1482,7 @@ describe("public rooms on partners", () => {
     }
   });
 
-  it("has a partner paused while its refusal or a room's history was on the way send it again", async () => {
+  it("has a partner paused while its refusal, a room's update or its history was on the way send it again", async () => {
     const linas = { id: localActor(), name: "Linas", preferredUsername: null, icon: null };
     const group = {
       id: `${PARTNER}/api/ap/rooms/pz${Date.now()}`,
@@ -1510,6 +1510,10 @@ describe("public rooms on partners", () => {
       try {
         await expect(joinRefusedFrom(actorOf(PARTNER), adminActor, group.id)).rejects.toBeInstanceOf(RetryLater);
         await expect(placeNote(actorOf(PARTNER), earlier, true, true)).rejects.toBeInstanceOf(RetryLater);
+        // Made private there: the one still waiting would go, once it's applied.
+        await expect(
+          roomFrom(actorOf(PARTNER), { ...group, public: false, updated: new Date() }),
+        ).rejects.toBeInstanceOf(RetryLater);
         expect(await prisma.chatMember.count({ where: { chatId, userId: admin.id } })).toBe(1);
       } finally {
         await prisma.peer.update({ where: { id: partnerId }, data: { status: "ACTIVE" } });
@@ -1517,9 +1521,48 @@ describe("public rooms on partners", () => {
       // Sent again once it's resumed: both take.
       expect(await joinRefusedFrom(actorOf(PARTNER), adminActor, group.id)).toEqual({ chatId, userId: admin.id });
       expect(await placeNote(actorOf(PARTNER), earlier, true, true)).toMatchObject({ chatId });
+      expect(await roomFrom(actorOf(PARTNER), { ...group, public: false, updated: new Date() })).toMatchObject({
+        chatId,
+      });
+      expect(await prisma.remoteRoom.findUnique({ where: { apId: group.id } })).toMatchObject({ listed: false });
     } finally {
       await prisma.chat.deleteMany({ where: { id: chatId } });
       await prisma.remoteRoom.deleteMany({ where: { apId: group.id } });
+    }
+  });
+
+  it("queues a joiner's history with the update that put them in, though connected instances went off meanwhile", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Late night", is_public: true });
+    const roomId = created.body.id;
+    const room = `${ORIGIN}/api/ap/rooms/${roomId}`;
+    try {
+      expect(
+        (await request(app).post(`/api/chats/${roomId}/messages`).set(auth(admin)).send({ body: "Said before" }))
+          .status,
+      ).toBe(200);
+      const tomas = person(OTHER, "Tomas");
+      const joining = (await joiningFrom(actorOf(OTHER), tomas, room))!;
+      const before = (await deliveries(OTHER)).length;
+      // Turned off while the join was being handled: both still queued, for once they're back on.
+      await updateFederationSettings({ enabled: false });
+      try {
+        await joinAskedThere({ ...joining, person: tomas, room });
+      } finally {
+        await updateFederationSettings({ enabled: true });
+      }
+      const sent = (await deliveries(OTHER)).slice(before);
+      const update = sent.find((item) => item.type === "Update" && item.object.id === room);
+      // Addressed to the room, its people only in the roster.
+      expect(update?.to).toEqual([room]);
+      expect((update!.object.attachment as { id: string }[]).map((member) => member.id)).toContain(tomas.id);
+      expect(
+        sent.filter((item) => item.type === "Add" && item.target === room).map((item) => item.object.content),
+      ).toEqual(["<p>Said before</p>"]);
+    } finally {
+      await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
     }
   });
 
@@ -1862,11 +1905,14 @@ describe("public rooms on partners", () => {
   });
 
   it("tells partners of a public room made private or deleted while connected instances are off", async () => {
+    // Each room as soon as it's made, so it goes whatever fails.
+    const made: string[] = [];
     await updateFederationSettings({ enabled: false });
     try {
       const make = async (name: string) => {
         const created = await request(app).post("/api/chats/rooms").set(auth(admin)).send({ name, is_public: true });
         expect(created.status).toBe(200);
+        made.push(created.body.id as string);
         return created.body.id as string;
       };
       const closing = await make("Closing soon");
@@ -1883,9 +1929,12 @@ describe("public rooms on partners", () => {
           (await deliveries(origin)).some((item) => item.type === "Delete" && (item.object as unknown) === gone),
         ).toBe(true);
       }
-      await request(app).delete(`/api/chats/rooms/${closing}`).set(auth(admin));
     } finally {
-      await updateFederationSettings({ enabled: true });
+      try {
+        await prisma.chat.deleteMany({ where: { id: { in: made } } });
+      } finally {
+        await updateFederationSettings({ enabled: true });
+      }
     }
   });
 
