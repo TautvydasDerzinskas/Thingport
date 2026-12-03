@@ -1,0 +1,176 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import request from "supertest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import { prisma } from "../src/db";
+import { STORAGE } from "../src/config";
+import { makePrint, register } from "./helpers/fileReuse";
+
+// A model's files one request at a time: POST /print/:id/files adds many, each where its kind says and answered on its
+// own; PATCH renames any of them or changes what it is to the model (D4-J, D4-L, D4-O).
+
+const app = createApp();
+let dir: string;
+let owner: { id: string; token: string };
+
+beforeAll(async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "model-file-edits-"));
+  owner = await register(app, "edits", "Edits");
+});
+
+afterAll(async () => {
+  await prisma.user.deleteMany({ where: { id: owner.id } });
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const auth = () => ({ Authorization: `Bearer ${owner.token}` });
+
+function add(printId: string, files: [name: string, contents: string][], fields: Record<string, string> = {}) {
+  let req = request(app).post(`/api/print/${printId}/files`).set(auth());
+  for (const [key, value] of Object.entries(fields)) req = req.field(key, value);
+  for (const [name, contents] of files) req = req.attach("files", Buffer.from(contents), name);
+  return req;
+}
+
+const patch = (printId: string, fileId: string, body: object) =>
+  request(app).patch(`/api/print/${printId}/files/${fileId}`).set(auth()).send(body);
+
+const stored = (storagePath: string) => fs.readFileSync(path.join(STORAGE, storagePath), "utf8");
+
+describe("adding files", () => {
+  it("puts each file where its kind says and answers each on its own", async () => {
+    const { print } = await makePrint(dir, owner.id, "Adds");
+    const res = await add(print.id, [
+      ["part.stl", "solid p\nendsolid p\n"],
+      ["guide.pdf", "%PDF-1.4"],
+      ["first.gcode", "; sliced\nG28\n"],
+      ["second.gcode", "; sliced\nG28 X\n"],
+    ]);
+    expect(res.status).toBe(200);
+    expect(res.body.results.map((r: { filename: string; kind: string }) => [r.filename, r.kind])).toEqual([
+      ["part.stl", "plate"],
+      ["guide.pdf", "supporting"],
+      ["first.gcode", "prepared"],
+      ["second.gcode", "supporting"],
+    ]);
+    expect(res.body.print.plates).toHaveLength(2);
+  });
+
+  it("answers the first error when every file fails, and the rest when only some do", async () => {
+    const { print } = await makePrint(dir, owner.id, "Fails");
+    const none = await add(print.id, [["guide.pdf", "%PDF-1.4"]], { as: "plate" });
+    expect(none.status).toBe(400);
+    expect(none.body.code).toBe("not_a_plate");
+    const some = await add(
+      print.id,
+      [
+        ["guide.pdf", "%PDF-1.4"],
+        ["part.stl", "solid p\nendsolid p\n"],
+      ],
+      { as: "plate" },
+    );
+    expect(some.status).toBe(200);
+    expect(some.body.results.map((r: { ok: boolean }) => r.ok)).toEqual([false, true]);
+  });
+
+  it("still takes one file sent as `file`, as earlier versions send it", async () => {
+    const { print } = await makePrint(dir, owner.id, "Single");
+    const res = await request(app)
+      .post(`/api/print/${print.id}/files`)
+      .set(auth())
+      .attach("file", Buffer.from("hello"), "notes.txt");
+    expect(res.status).toBe(200);
+    expect(res.body.print.supporting_files.map((f: { filename: string }) => f.filename)).toEqual(["notes.txt"]);
+  });
+
+  it("answers a request sent again with its op_id with what the first one saved", async () => {
+    const { print } = await makePrint(dir, owner.id, "Replay");
+    const files: [string, string][] = [
+      ["extra.stl", "solid e\nendsolid e\n"],
+      ["notes.txt", "notes"],
+    ];
+    const first = await add(print.id, files, { op_id: "replay-1" });
+    const again = await add(print.id, files, { op_id: "replay-1" });
+    expect(again.body.results.map((r: { id: string }) => r.id)).toEqual(
+      first.body.results.map((r: { id: string }) => r.id),
+    );
+    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(2);
+    expect(await prisma.printFile.count({ where: { printId: print.id, role: "SUPPORTING" } })).toBe(1);
+    // Another key is another request.
+    await add(print.id, files, { op_id: "replay-2" });
+    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(3);
+  });
+});
+
+describe("renaming a file", () => {
+  it("renames a supporting file and moves it, keeping its extension, numbered apart from the plates", async () => {
+    const { print } = await makePrint(dir, owner.id, "Renames");
+    const [notes] = (await add(print.id, [["notes.txt", "keep me"]])).body.results;
+    const [spare] = (await add(print.id, [["spare.stl", "solid s\nendsolid s\n"]], { as: "supporting" })).body.results;
+
+    const renamed = await patch(print.id, notes.id, { name: "Print notes.txt" });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.file).toEqual({ id: notes.id, filename: "Print notes.txt", kind: "supporting" });
+    const row = await prisma.printFile.findUniqueOrThrow({ where: { id: notes.id } });
+    expect(path.basename(row.storagePath)).toBe("Print notes.txt");
+    expect(stored(row.storagePath)).toBe("keep me");
+
+    // The plate is called own.stl.
+    expect((await patch(print.id, spare.id, { name: "own.stl" })).body.file.filename).toBe("own (2).stl");
+    expect((await patch(print.id, notes.id, { name: "notes.md" })).status).toBe(400);
+    expect((await patch(print.id, notes.id, { name: "  " })).status).toBe(400);
+    expect((await patch(print.id, notes.id, {})).status).toBe(400);
+  });
+
+  it("keeps a model's own LICENSE.txt apart from the one Thingport writes", async () => {
+    const { print } = await makePrint(dir, owner.id, "Licence");
+    const [notes] = (await add(print.id, [["terms.txt", "CC0"]])).body.results;
+    expect((await patch(print.id, notes.id, { name: "license.txt" })).body.file.filename).toBe(
+      "LICENSE (original).txt",
+    );
+  });
+});
+
+describe("changing what a file is", () => {
+  it("makes a plate a supporting file, moving its file, and never the model's only plate", async () => {
+    const { print, plate } = await makePrint(dir, owner.id, "Roles");
+    const [extra] = (await add(print.id, [["extra.stl", "solid x\nendsolid x\n"]])).body.results;
+    const made = await patch(print.id, extra.id, { role: "supporting" });
+    expect(made.status).toBe(200);
+    expect(made.body.file).toMatchObject({ filename: "extra.stl", kind: "supporting" });
+    const row = await prisma.printFile.findUniqueOrThrow({ where: { id: made.body.file.id } });
+    expect(stored(row.storagePath)).toBe("solid x\nendsolid x\n");
+    expect(await prisma.plate.count({ where: { id: extra.id } })).toBe(0);
+
+    const only = await patch(print.id, plate.id, { role: "supporting" });
+    expect(only.status).toBe(409);
+    expect(only.body.code).toBe("last_plate");
+  });
+
+  it("makes a supporting file the print only when it's sliced, and a plate only when it makes one", async () => {
+    const { print } = await makePrint(dir, owner.id, "Kinds");
+    const [guide, sliced] = (
+      await add(print.id, [
+        ["guide.pdf", "%PDF-1.4"],
+        ["job.gcode", "; sliced\nG28\n"],
+      ])
+    ).body.results;
+    expect((await patch(print.id, guide.id, { role: "prepared" })).body.code).toBe("not_sliced");
+    expect((await patch(print.id, guide.id, { role: "plate" })).body.code).toBe("not_a_plate");
+    // Kept beside the plates, the slot empties; asked for again, it fills.
+    expect((await patch(print.id, sliced.id, { role: "supporting" })).body.file.kind).toBe("supporting");
+    expect((await prisma.print.findUniqueOrThrow({ where: { id: print.id } })).preparedFileId).toBeNull();
+    expect((await patch(print.id, sliced.id, { role: "prepared" })).body.file.kind).toBe("prepared");
+    expect((await prisma.print.findUniqueOrThrow({ where: { id: print.id } })).preparedFileId).toBe(sliced.id);
+  });
+
+  it("renames and changes the role in one request, the name first", async () => {
+    const { print } = await makePrint(dir, owner.id, "Both");
+    const [spare] = (await add(print.id, [["spare.stl", "solid s\nendsolid s\n"]], { as: "supporting" })).body.results;
+    const res = await patch(print.id, spare.id, { name: "arm.stl", role: "plate" });
+    expect(res.body.file).toMatchObject({ filename: "arm.stl", kind: "plate" });
+    expect(res.body.print.plates.map((p: { filename: string }) => p.filename)).toEqual(["own.stl", "arm.stl"]);
+  });
+});

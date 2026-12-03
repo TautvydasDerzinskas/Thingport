@@ -4,8 +4,14 @@ import type { Plate, Print, PrintFile, PrintProfile, ProfileFilament } from "../
 
 const get = vi.fn<(id: string) => Promise<Print>>();
 const listFiles = vi.fn<(id: string) => Promise<PrintFile[]>>();
+const addFiles = vi.fn<(id: string, files: File[], options: object) => Promise<{ print: Print; results: object[] }>>();
 vi.mock("../api/prints", () => ({
-  printsApi: { get: (id: string) => get(id), listFiles: (id: string) => listFiles(id), fileUrl: (url: string) => url },
+  printsApi: {
+    get: (id: string) => get(id),
+    listFiles: (id: string) => listFiles(id),
+    addFiles: (id: string, sent: File[], options: object) => addFiles(id, sent, options),
+    fileUrl: (url: string) => url,
+  },
 }));
 vi.mock("../api/collections", () => ({ collectionsApi: {} }));
 vi.mock("../api/search", () => ({ searchApi: {} }));
@@ -109,5 +115,19 @@ describe("relatedFiles", () => {
       ["f1", "script", "Source"],
       ["f2", null, null],
     ]);
+  });
+});
+
+describe("addRelatedFiles", () => {
+  it("adds the files as supporting files, and fails with the name of one that couldn't be saved", async () => {
+    const print = { id: "m1", name: "Frog", plates: [], tags: [] } as unknown as Print;
+    addFiles.mockResolvedValue({ print, results: [{ name: "notes.txt", ok: true, id: "f1" }] });
+    const models = buildUserLibrary({ openModel: () => undefined }).models;
+
+    await models.addRelatedFiles("m1", [{ name: "notes.txt", data: "hi" }]);
+    expect(addFiles).toHaveBeenCalledWith("m1", [expect.any(File)], { as: "supporting" });
+
+    addFiles.mockResolvedValue({ print, results: [{ name: "big.zip", ok: false, status: 413, error: "Too big" }] });
+    await expect(models.addRelatedFiles("m1", [{ name: "big.zip", data: "x" }])).rejects.toThrow("big.zip: Too big");
   });
 });

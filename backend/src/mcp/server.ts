@@ -13,7 +13,13 @@ import { MCP_TOOLS, WithImages, type McpToolContext } from "./tools";
 
 // The tools that change a model's files or pictures, refused for a model a Thingport tool brought, which stays as the
 // tool needs it (services/toolsService.ts). edit_model may only favourite one, and delete_model is refused by printEditService.
-const CHANGES_MODEL_FILES = new Set(["add_model_files", "remove_model_file", "edit_model_images", "rename_model_file"]);
+const CHANGES_MODEL_FILES = new Set([
+  "add_model_files",
+  "remove_model_file",
+  "edit_model_images",
+  "rename_model_file",
+  "set_model_file_role",
+]);
 
 /** A server offering only the tools this token was given. One per request: /api/mcp is stateless. */
 export function buildMcpServer(ctx: McpToolContext, allowedTools: ReadonlySet<string>): McpServer {

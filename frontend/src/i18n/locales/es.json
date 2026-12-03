@@ -298,7 +298,7 @@
             },
             "add_model_files": {
               "title": "Añadir archivos a un modelo",
-              "description": "Añade placas o archivos adicionales a uno de tus modelos."
+              "description": "Añade placas, archivos adicionales o una impresión preparada a uno de tus modelos."
             },
             "remove_model_file": {
               "title": "Quitar un archivo del modelo",
@@ -306,7 +306,11 @@
             },
             "rename_model_file": {
               "title": "Renombrar un archivo del modelo",
-              "description": "Renombra una de las placas de un modelo."
+              "description": "Renombra cualquiera de los archivos de un modelo."
+            },
+            "set_model_file_role": {
+              "title": "Cambiar lo que es un archivo para su modelo",
+              "description": "Convierte un archivo en placa, en archivo adicional o en la impresión preparada del modelo."
             },
             "delete_model": {
               "title": "Borrar un modelo",

@@ -74,7 +74,8 @@ you turn them on:
 | `edit_model_images`      | Adds pictures to a model, removes some, or reorders them; the first is its cover.                          |
 | `add_model_files`        | Adds plates, supporting files or a sliced print to one of your models.                                     |
 | `remove_model_file`      | Deletes one of a model's files: a plate (not its only one), a supporting file or its sliced print.         |
-| `rename_model_file`      | Renames one of a model's plates.                                                                           |
+| `rename_model_file`      | Renames one of a model's files: a plate, a supporting file or its sliced print.                            |
+| `set_model_file_role`    | Makes one of a model's files a plate, a supporting file or its prepared print.                             |
 | `delete_model`           | Deletes a model with its files and pictures, as its page's **Delete** does.                                |
 | `create_category`        | Creates a category or folder, e.g. to file a model under with `edit_model`.                                |
 | `create_collection`      | Creates a new, empty collection.                                                                           |
@@ -84,10 +85,10 @@ you turn them on:
 | `save_tool`              | Creates one of your own [tools](tools.md), or replaces one it or you saved earlier.                        |
 | `upload_icon`            | Adds an image (an SVG, or a PNG, JPEG or WebP) to your icons, as the icon browser's **Upload** does.       |
 
-Only `import_model`, `upload_model`, `create_category`, `create_collection`, `add_to_collection` and `upload_icon` just
-add. The rest change or take away what's there, so they're marked as destructive and an assistant's app may ask you
+Only `import_model`, `upload_model`, `add_model_files`, `create_category`, `create_collection`, `add_to_collection` and
+`upload_icon` just add. The rest change or take away what's there, so they're marked as destructive and an assistant's app may ask you
 before calling them: `delete_model`, `edit_model_images` and `remove_model_file` delete models, pictures and files for
-good, `add_model_files` replaces a model's sliced print, `edit_model` and `rename_model_file` overwrite what they change,
+good, `edit_model`, `rename_model_file` and `set_model_file_role` overwrite what they change,
 `remove_from_collection` takes models out of a collection (not your library), and `save_widget` and `save_tool` replace
 a widget or a tool with the same folder name.
 
@@ -122,9 +123,14 @@ and the admin logs as an upload from the app does.
 `edit_model` changes only what the call gives, and checks a new title and category before changing anything. Tags are
 free text, so a new tag is made just by giving it. Its changes show up in the admin logs as edits from the app do.
 `add_model_files` and `edit_model_images` take base64 like `upload_model`, up to 24 MB a call. `add_model_files` sorts
-files the same way, except that a file that isn't 3D becomes a supporting file, and a sliced print (G-code, a sliced 3MF)
-replaces the model's own; if one file can't be stored, none of the call's files are kept (bar a sliced print already
-replaced).
+files the same way, except that a file that isn't 3D becomes a supporting file, and the first sliced print (G-code, a
+sliced 3MF) becomes the model's prepared print only when it has none; any other is kept as a supporting file, and
+`set_model_file_role` makes it the print, keeping the one before as a supporting file. A name another of the model's
+files has gets a number, and a `LICENSE.txt` is kept as `LICENSE (original).txt`, since Thingport writes its own. Each
+file is answered on its own, so one that can't be stored leaves the others added, and a call sent again with the same
+`op_id` answers with what the first one saved instead of adding the files twice. `set_model_file_role` keeps a model's
+only plate a plate, and makes a plate only of a 3D, laser or sliced file. A file that changes between plate and file
+gets a new id, which its answer gives.
 
 `get_model_file` hands a file over in the call up to 10 MB. `list_model_files` and `get_model_file` give each file an
 `api_path` on Thingport's own address and, with a public address set (below), a full `download_url`; either opens with

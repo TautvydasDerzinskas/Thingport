@@ -4,10 +4,10 @@ import { createLogger } from "../logger";
 import { prisma } from "../db";
 import { STORAGE, IMPORT_MAX_BYTES } from "../config";
 import { HttpError, mimeFromContentType } from "../utils/fileUtils";
-import { normalizeFileName } from "../files/names";
+import { keptFileName, normalizeFileName } from "../files/names";
 import { normalizeFolder } from "../utils/fileFolder";
 import { isPreparedPrintFilename, inspectPreparedPrint } from "./preparedPrint";
-import { pruneEmptyStorageDirs, renderPrintFileStoragePath } from "./printService";
+import { availableFilename, pruneEmptyStorageDirs, renderPrintFileStoragePath } from "./printService";
 import { reuseMarker, shareStoredCopy } from "./fileReuse";
 import { findStoredCopies } from "./storedContent";
 import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
@@ -57,10 +57,10 @@ export async function listSupportingFiles(printId: string): Promise<PrintFile[]>
 }
 
 /**
- * Saves an uploaded file onto a print, beside its plates where the storage structure puts them. The role comes
- * from the filename (a .3mf containing gcode becomes PREPARED) unless `role` is given, as for a copy of a file whose
- * role is already known; a new PREPARED file replaces the existing one. The file is staged before the model's turn
- * (Lane 4) and placed in it through the journal: files first, rows last (Journal 1).
+ * Saves an uploaded file onto a print, beside its plates where the storage structure puts them, named apart from the
+ * model's other files in its folder. The role comes from the filename unless `role` is given (SaveFileOptions). The
+ * file is staged before the model's turn (Lane 4) and placed in it through the journal: files first, rows last
+ * (Journal 1).
  */
 export async function saveFileFromTemp(
   userId: string,
@@ -70,6 +70,19 @@ export async function saveFileFromTemp(
   contentType: string | null | undefined,
   options: SaveFileOptions = {},
 ): Promise<Print> {
+  await saveFile(userId, printId, tempPath, originalFilename, contentType, options);
+  return prisma.print.findUniqueOrThrow({ where: { id: printId } });
+}
+
+/** saveFileFromTemp, answering with the file's row. */
+export async function saveFile(
+  userId: string,
+  printId: string,
+  tempPath: string,
+  originalFilename: string,
+  contentType: string | null | undefined,
+  options: SaveFileOptions = {},
+): Promise<PrintFile> {
   // Whose it is is checked before the lane (Lane 5), and again in the turn.
   await ownPrint(userId, printId);
   const staged = await stageSupportingFile(tempPath, originalFilename, options);
@@ -82,7 +95,15 @@ export async function saveFileFromTemp(
   }
 }
 
-export type SaveFileOptions = { role?: "SUPPORTING" | "PREPARED"; folder?: string | null };
+export type SaveFileOptions = {
+  /** Given for a copy of a file whose role is known, and then a prepared print replaces the model's. Otherwise a
+   *  sliced file takes the prepared slot only while it's empty, and is kept as a supporting file when it isn't
+   *  (D4-J): replacing the model's print is a choice of its own (modelFileEdits.setModelFileRole). */
+  role?: "SUPPORTING" | "PREPARED";
+  folder?: string | null;
+  /** The key a request named this save by: the same key again answers with the file the first one saved. */
+  clientKey?: string;
+};
 
 async function ownPrint(userId: string, printId: string): Promise<Print> {
   const print = await prisma.print.findFirst({ where: { id: printId, userId } });
@@ -104,7 +125,8 @@ export async function saveFileFromTempIn(
   await ownPrint(userId, printId);
   const staged = await stageSupportingFile(tempPath, originalFilename, options);
   try {
-    return await saveStagedFileIn(lane, userId, printId, staged, contentType, options);
+    await saveStagedFileIn(lane, userId, printId, staged, contentType, options);
+    return await prisma.print.findUniqueOrThrow({ where: { id: printId } });
   } finally {
     await staged.dispose();
   }
@@ -129,7 +151,7 @@ export async function stageSupportingFile(
   originalFilename: string,
   { role: givenRole }: SaveFileOptions,
 ): Promise<StagedFile> {
-  const safeName = normalizeFileName(originalFilename || "supporting-file");
+  const safeName = keptFileName(normalizeFileName(originalFilename || "supporting-file"));
   const role = givenRole ?? (isPreparedPrintFilename(safeName) ? "PREPARED" : "SUPPORTING");
   // Before normalisation, not after: an oversized upload is refused without anything reading through it.
   if ((await fs.stat(tempPath)).size > IMPORT_MAX_BYTES) {
@@ -175,22 +197,30 @@ async function saveStagedFileIn(
   printId: string,
   staged: StagedFile,
   contentType: string | null | undefined,
-  { role: givenRole, folder: givenFolder }: SaveFileOptions,
-): Promise<Print> {
+  { role: givenRole, folder: givenFolder, clientKey }: SaveFileOptions,
+): Promise<PrintFile> {
   const print = await ownPrint(userId, printId);
-  const { safeName } = staged;
-  let role: "SUPPORTING" | "PREPARED" = givenRole ?? (isPreparedPrintFilename(safeName) ? "PREPARED" : "SUPPORTING");
+  let role: "SUPPORTING" | "PREPARED" =
+    givenRole ?? (isPreparedPrintFilename(staged.safeName) ? "PREPARED" : "SUPPORTING");
   if (staged.metadata && !givenRole) role = "PREPARED";
-  const mime = mimeFromContentType(contentType, safeName);
+  // Only a role given replaces the model's print; one read from the name takes an empty slot (D4-J).
+  if (role === "PREPARED" && !givenRole && print.preparedFileId) role = "SUPPORTING";
+  const mime = mimeFromContentType(contentType, staged.safeName);
   const folder = normalizeFolder(givenFolder);
+  const safeName = await availableFilename(printId, staged.safeName, folder);
   const storagePath = await renderPrintFileStoragePath(print, safeName, folder);
   const replaced =
     role === "PREPARED" && print.preparedFileId
       ? await prisma.printFile.findUnique({ where: { id: print.preparedFileId } })
       : null;
 
-  const begun = await beginOp(lane, "add-files", { printId, userId });
-  if ("replay" in begun) throw new Error("A supporting file's save has no key to replay");
+  const begun = await beginOp(lane, "add-files", { printId, userId, clientKey });
+  if ("replay" in begun) {
+    const fileId = (begun.replay as { fileId?: string } | null)?.fileId;
+    const saved = fileId ? await prisma.printFile.findFirst({ where: { id: fileId, printId } }) : null;
+    if (!saved) throw new HttpError(409, "The file this request saved before has gone since", "operation_result_gone");
+    return saved;
+  }
   const { op } = begun;
   let placed: string;
   try {
@@ -202,7 +232,7 @@ async function saveStagedFileIn(
   }
   const marker = await reuseMarker(placed, staged.shared, staged.contentSha256);
   const placedPath = path.relative(STORAGE, placed);
-  await commit(
+  const saved = await commit(
     op,
     async (tx) => {
       const created = await tx.printFile.create({
@@ -235,7 +265,7 @@ async function saveStagedFileIn(
     },
   );
   if (replaced) await pruneEmptyStorageDirs(path.dirname(managedPrintFilePath(replaced))).catch(() => undefined);
-  return prisma.print.findUniqueOrThrow({ where: { id: printId } });
+  return saved;
 }
 
 export async function deleteSupportingFile(userId: string, printId: string, fileId: string): Promise<Print> {

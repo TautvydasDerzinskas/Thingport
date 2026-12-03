@@ -177,6 +177,18 @@ export function numberedFolderName(name: NormalName, n: number, maxLength = Infi
   return `${kept.length < name.length ? kept.replace(TRAILING, "") : kept}${suffix}` as NormalName;
 }
 
+/** The LICENSE.txt Thingport writes beside a model's files (services/licenseFile.ts). */
+export const LICENSE_FILENAME = "LICENSE.txt";
+
+/** A model's own file of that name, which is kept as "LICENSE (original).txt" so Thingport's keeps its name (D4-O). */
+export const ORIGINAL_LICENSE_FILENAME = "LICENSE (original).txt" as NormalName;
+
+/** The name a file a model brings or is given is kept under: its own, except that Thingport's LICENSE.txt is never one
+ *  of them. */
+export function keptFileName(name: NormalName): NormalName {
+  return name.toLowerCase() === LICENSE_FILENAME.toLowerCase() ? ORIGINAL_LICENSE_FILENAME : name;
+}
+
 /** A rename keeps the original format, including compound extensions and files without one. */
 export function preservesFileExtension(original: string, renamed: string): boolean {
   return (

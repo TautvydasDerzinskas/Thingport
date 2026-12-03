@@ -73,7 +73,9 @@ it shows thumbnails.
 
 The same token connects an AI assistant to your library over MCP, with the tools you allow in **Token permissions** (the cog next to the token). The tools that
 read are on for a new token, and so are `save_widget`, `save_tool` and `upload_icon`; the others that change your
-library, such as importing a model, stay off until you turn them on. See [Connect an AI assistant with MCP](mcp.md).
+library, such as importing a model, stay off until you turn them on. A token that could add files to a model when
+`set_model_file_role` arrived got it too, since making a sliced file the model's print moved there from adding files.
+See [Connect an AI assistant with MCP](mcp.md).
 
 ## What a token can and can't do
 

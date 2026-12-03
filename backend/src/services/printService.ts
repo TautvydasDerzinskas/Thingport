@@ -41,6 +41,7 @@ import {
   PATH_SEGMENT_MAX,
 } from "../modelFiles/template";
 import { printTemplateValues } from "../modelFiles/templateValues";
+import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { fileState, sameEntry } from "../modelFiles/storageFs";
 import { abort, beginOp, commit, move, type Op } from "../modelFiles/journal";
 import { createLogger } from "../logger";
@@ -136,10 +137,11 @@ async function freePrintFilePath(
   printFileId?: string,
   at?: string,
   taken?: ReadonlySet<string>,
+  plateId?: string,
 ): Promise<string> {
   const name = normalizeFileName(path.basename(relative));
   let candidate = relative;
-  for (let suffix = 2; taken?.has(candidate) || (await pathTaken(candidate, { printFileId, at })); suffix++) {
+  for (let suffix = 2; taken?.has(candidate) || (await pathTaken(candidate, { printFileId, plateId, at })); suffix++) {
     if (suffix > 1000) throw new HttpError(409, `Storage path already exists: ${relative}`);
     candidate = path.join(path.dirname(relative), numberedName(name, suffix, PATH_SEGMENT_MAX));
   }
@@ -161,6 +163,36 @@ export async function renderPrintFileStoragePath(
     undefined,
     taken,
   );
+}
+
+/** Where one of the model's files goes as a supporting or prepared file under `filename`: a renamed one, or a plate
+ *  that becomes one. Its own place again when that's where the name puts it, case aside (the move then goes through a
+ *  temporary name); else the next free place, its own file and row not counting as in the way. */
+export async function printFileStoragePathFor(
+  print: PrintLike,
+  file: { storagePath: string; folder: string | null; printFileId?: string; plateId?: string },
+  filename: string,
+): Promise<string> {
+  const template = validateStorageTemplate(await getStorageTemplate());
+  const values = await printTemplateValues(print, template);
+  const relative = renderFilePath(print, template, values, filename, null, file.folder);
+  if (relative.toLowerCase() === file.storagePath.toLowerCase()) return relative;
+  return freePrintFilePath(relative, file.printFileId, path.join(STORAGE, file.storagePath), undefined, file.plateId);
+}
+
+/** Where one of the model's supporting or prepared files goes as a plate under `filename` at `position`: its own place
+ *  again when the name puts it there, case aside, else a plate's next free place, its own file and row not in the way. */
+export async function plateStoragePathFor(
+  print: PrintLike,
+  file: { id: string; storagePath: string; folder: string | null },
+  filename: string,
+  position: number,
+): Promise<string> {
+  const template = validateStorageTemplate(await getStorageTemplate());
+  const values = await printTemplateValues(print, template);
+  const relative = renderFilePath(print, template, values, filename, position, file.folder);
+  if (relative.toLowerCase() === file.storagePath.toLowerCase()) return relative;
+  return freePlatePath(relative, print.id, { printFileId: file.id, at: path.join(STORAGE, file.storagePath) });
 }
 
 /** The model's pictures folder, chosen now if it has none yet: a model from before gets one the first time a
@@ -270,11 +302,36 @@ export async function availablePlateFilename(
   folder?: string | null,
   db: Prisma.TransactionClient = prisma,
 ): Promise<string> {
-  const siblings = await db.plate.findMany({
-    where: { printId, folder: folder ?? null, ...(excludePlateId ? { id: { not: excludePlateId } } : {}) },
-    select: { filename: true },
-  });
-  return freePlateFilename(desiredFilename, new Set(siblings.map((p) => p.filename.toLowerCase())));
+  return availableFilename(printId, desiredFilename, folder, { plateId: excludePlateId }, db);
+}
+
+/** `desiredFilename`, numbered apart from the model's other files in `folder`, its plates and the files beside them
+ *  alike, so a name says which one it is. Thingport's own LICENSE.txt isn't one of them, and `except` leaves out the
+ *  file being renamed. */
+export async function availableFilename(
+  printId: string,
+  desiredFilename: string,
+  folder: string | null | undefined,
+  except: { plateId?: string; fileId?: string } = {},
+  db: Prisma.TransactionClient = prisma,
+): Promise<string> {
+  const [plates, files] = await Promise.all([
+    db.plate.findMany({
+      where: { printId, folder: folder ?? null, ...(except.plateId ? { id: { not: except.plateId } } : {}) },
+      select: { filename: true },
+    }),
+    db.printFile.findMany({
+      where: {
+        printId,
+        folder: folder ?? null,
+        role: { not: "LICENSE" },
+        storagePath: { not: PENDING_STORAGE_PATH },
+        ...(except.fileId ? { id: { not: except.fileId } } : {}),
+      },
+      select: { filename: true },
+    }),
+  ]);
+  return freePlateFilename(desiredFilename, new Set([...plates, ...files].map((one) => one.filename.toLowerCase())));
 }
 
 /** `desiredFilename`, or "name (2).ext" and on where it's in `taken`, which holds lowercased names. */

@@ -605,6 +605,14 @@ export type PrintQuality = {
   files: FileQuality[];
 };
 
+/** What a file is to its model. */
+export type ModelFileRole = "plate" | "supporting" | "prepared";
+
+/** One added file's answer (printsApi.addFiles). */
+export type AddedFileResult =
+  | { name: string; ok: true; id: string; filename: string; kind: ModelFileRole }
+  | { name: string; ok: false; status: number; error: string; code?: string };
+
 export const printsApi = {
   fileUrl: (rel: string) => {
     if (!rel) return rel;
@@ -1029,6 +1037,40 @@ export const printsApi = {
     if (!res.ok) {
       throw new Error(await readErrorMessage(res, "Failed to add file"));
     }
+    return res.json();
+  },
+
+  /** Adds files to a model, each going where its kind says unless `as` says otherwise, and each answered on its own.
+   *  `opId`: the request's own key, so sending it again answers with what the first one saved. */
+  addFiles: async (
+    printId: string,
+    files: File[],
+    options: { as?: "plate" | "supporting"; opId?: string } = {},
+  ): Promise<{ print: Print; results: AddedFileResult[] }> => {
+    const body = new FormData();
+    if (options.opId) body.set("op_id", options.opId);
+    if (options.as) body.set("as", options.as);
+    for (const file of files) body.append("files", file, file.name);
+    const res = await fetch(`${apiBase()}/print/${printId}/files`, { method: "POST", headers: authHeaders(), body });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to add files"));
+    return res.json();
+  },
+
+  /** Renames one of a model's files or changes what it is to the model: a plate, a supporting file or its prepared
+   *  print. A file that changes between plate and file comes back with a new id. */
+  changeFile: async (
+    printId: string,
+    fileId: string,
+    change: { name?: string; role?: ModelFileRole },
+  ): Promise<{ print: Print; file: { id: string; filename: string; kind: ModelFileRole } }> => {
+    const res = await fetch(`${apiBase()}/print/${printId}/files/${fileId}`, {
+      method: "PATCH",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify(change),
+    });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to change the file"));
     return res.json();
   },
 

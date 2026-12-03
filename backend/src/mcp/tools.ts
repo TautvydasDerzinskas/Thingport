@@ -25,7 +25,7 @@ import {
 } from "../services/collectionService";
 import { getDashboardSummary } from "../services/dashboardService";
 import { printOutById } from "../services/printLoader";
-import { kindOfStored, type Kind } from "../files/kinds";
+import { kindOfStored, type FileRole, type Kind } from "../files/kinds";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import type { PrintProfileOut } from "../services/printProfileService";
 import { listPrints, PRINT_SORT_MODES, SELF_AUTHOR_ID, type PrintListPage } from "../services/printQuery";
@@ -47,7 +47,12 @@ import { listTools as listUserTools, saveOwnTool } from "../services/toolsServic
 import { parseToolManifest, toolLocalesSchema, validateToolManifest } from "../services/toolFormat";
 import { TOOL_GUIDE } from "../services/toolGuide";
 import { ICON_MAX_BYTES, listIcons as listUserIcons, saveIcon } from "../services/iconService";
-import { removePlate, renamePlate, resolvePlateFilePath } from "../services/printCreation";
+import { removePlate, resolvePlateFilePath } from "../services/printCreation";
+import {
+  addModelFiles as addModelFileEdits,
+  renameModelFile as renameModelFileEdit,
+  setModelFileRole,
+} from "../services/modelFileEdits";
 import {
   deletePreparedFile,
   deleteSupportingFile,
@@ -56,7 +61,6 @@ import {
 } from "../services/printFileService";
 import { notifyUpload } from "../services/modelNotifications";
 import {
-  addUploadedFiles,
   addUploadedPreviewImages,
   createUploadedModel,
   type FileKind,
@@ -992,12 +996,16 @@ const addModelFiles: McpToolDefinition = {
   name: "add_model_files",
   title: "Add files to a model",
   description:
-    "Add files to one of the user's models, as its page's Add files does: e.g. a fixed version of a part, or a " +
-    "variant. 3D files (STL, 3MF, STEP, OBJ) become plates, other files supporting files; a sliced print (G-code, " +
-    "a sliced 3MF) takes the place of the model's own. `kind` overrides that. " +
+    "Add files to one of the user's models, as its page's Add files does: e.g. a fixed version of a part, a variant, " +
+    "or its instructions. 3D files (STL, 3MF, STEP, OBJ) become plates and other files supporting files; the first " +
+    "sliced print (G-code, a sliced 3MF) becomes the model's prepared print only when it has none, and any other is " +
+    "kept as a supporting file (make one the print with set_model_file_role). `kind` says otherwise. A name another " +
+    "of the model's files has gets a number, and a LICENSE.txt is kept as 'LICENSE (original).txt'. Each file is " +
+    "answered on its own in `results`: one that fails leaves the others added. Sent again with the same `op_id`, the " +
+    "same files answer with what the first call saved instead of being added twice. " +
     `Files go as base64, up to ${MCP_UPLOAD_MAX_BYTES / MB} MB in all.`,
   readOnly: false,
-  destructive: true,
+  destructive: false,
   inputSchema: {
     model_id: z.string().min(1).describe("The model's id, from search_models or list_models."),
     files: z
@@ -1006,12 +1014,22 @@ const addModelFiles: McpToolDefinition = {
           kind: z
             .enum(["plate", "supporting"])
             .optional()
-            .describe("plate (a 3D file to print) or supporting (anything else), when the extension doesn't say."),
+            .describe(
+              "plate (a 3D, laser or sliced file to print) or supporting (kept beside the plates, never the print).",
+            ),
         }),
       )
       .min(1)
       .max(20)
       .describe("The files to add."),
+    op_id: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .regex(/^[\w.:-]+$/)
+      .optional()
+      .describe("A key of your own for this call (letters, digits, '.', ':', '_' or '-'), to retry it safely."),
   },
   async run(ctx, args) {
     const { userId } = ctx;
@@ -1019,10 +1037,16 @@ const addModelFiles: McpToolDefinition = {
     // Before decoding: a model that isn't there says so, not that a file is too big.
     if (!(await prisma.print.count({ where: { id: modelId, userId } }))) throw new HttpError(404, "Print not found");
     const { files } = decodeUploads(args.files as { name: string; base64: string; kind?: FileKind }[], []);
-    const added = await withTempFiles(files, (uploaded) => addUploadedFiles(userId, modelId, uploaded));
+    const results = await withTempFiles(files, (uploaded) =>
+      addModelFileEdits(
+        userId,
+        modelId,
+        uploaded.map(({ kind, ...file }) => ({ ...file, as: kind })),
+        { opId: args.op_id as string | undefined },
+      ),
+    );
     return {
-      plates_added: added.plates,
-      files_added: added.files,
+      results,
       files: (await modelFiles(userId, modelId)).map((file) => fileOut(ctx, file)),
     };
   },
@@ -1192,14 +1216,15 @@ const renameModelFile: McpToolDefinition = {
   name: "rename_model_file",
   title: "Rename a model file",
   description:
-    "Rename one of a model's plates (its 3D files), by its id from list_model_files. A name another plate has gets " +
-    "a number added; the extension should stay the same.",
+    "Rename one of a model's files (a plate, a supporting file or its prepared print), by its id from " +
+    "list_model_files. The extension stays the same; a name another of the model's files in that folder has gets " +
+    "a number added.",
   readOnly: false,
   destructive: true,
   idempotent: true,
   inputSchema: {
     model_id: z.string().min(1).describe("The model's id."),
-    file_id: z.string().min(1).describe("The plate's id, from list_model_files."),
+    file_id: z.string().min(1).describe("The file's id, from list_model_files."),
     name: z.string().trim().min(1).max(255).describe("Its new name with its extension, e.g. bracket-left.stl."),
   },
   async run(ctx, args) {
@@ -1207,10 +1232,42 @@ const renameModelFile: McpToolDefinition = {
     const modelId = args.model_id as string;
     const file = (await modelFiles(userId, modelId)).find((f) => f.id === args.file_id);
     if (!file) throw new HttpError(404, "File not found");
-    if (file.kind !== "plate") throw new HttpError(400, "Only a plate can be renamed");
-    const print = await prisma.print.findFirstOrThrow({ where: { id: modelId, userId } });
-    const name = await renamePlate(print, file.id, args.name as string);
-    return { id: file.id, name, previous_name: file.name };
+    const renamed = await renameModelFileEdit(userId, modelId, file.id, args.name as string);
+    return { id: renamed.id, name: renamed.filename, previous_name: file.name };
+  },
+};
+
+const setModelFileRoleTool: McpToolDefinition = {
+  name: "set_model_file_role",
+  title: "Change what a model file is",
+  description:
+    "Make one of a model's files, by its id from list_model_files, a plate (a 3D, laser or sliced file to print), " +
+    "a supporting file (kept beside the plates) or the model's prepared print (a sliced file ready to print as it " +
+    "is). Making a file the prepared print keeps the one before as a supporting file; a supporting file's role " +
+    "empties the print's place. A model's only plate stays a plate. A file that changes between plate and file " +
+    "gets a new id, which the answer gives.",
+  readOnly: false,
+  destructive: true,
+  idempotent: true,
+  inputSchema: {
+    model_id: z.string().min(1).describe("The model's id."),
+    file_id: z.string().min(1).describe("The file's id, from list_model_files."),
+    role: z.enum(["plate", "supporting", "prepared"]).describe("What the file is to be to the model."),
+  },
+  async run(ctx, args) {
+    const { userId } = ctx;
+    const modelId = args.model_id as string;
+    const before = (await modelFiles(userId, modelId)).find((f) => f.id === args.file_id);
+    if (!before) throw new HttpError(404, "File not found");
+    const changed = await setModelFileRole(userId, modelId, before.id, args.role as FileRole);
+    return {
+      id: changed.id,
+      name: changed.filename,
+      kind: changed.kind,
+      previous_id: before.id,
+      previous_kind: before.kind,
+      files: (await modelFiles(userId, modelId)).map((f) => fileOut(ctx, f)),
+    };
   },
 };
 
@@ -1608,6 +1665,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
   addModelFiles,
   removeModelFile,
   renameModelFile,
+  setModelFileRoleTool,
   deleteModel,
   createCategoryTool,
   createCollectionTool,

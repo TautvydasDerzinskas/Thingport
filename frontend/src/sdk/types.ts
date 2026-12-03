@@ -609,6 +609,17 @@ export interface SdkModels {
    */
   addFiles(id: string, files: SdkFileInput[]): Promise<SdkModel>;
   /**
+   * Adds files to a model as related files, kept beside its plates: a README, a guide, a script, a G-code. A name
+   * another of its files has gets a number, and none of them becomes a plate or the model's prepared print.
+   *
+   * @param id The model's id.
+   * @param files The files to add.
+   * @returns The model as it is now.
+   * @example
+   * await thingport.models.addRelatedFiles(model.id, [{ name: "settings.txt", data: "0.2 mm layers, 15% infill" }]);
+   */
+  addRelatedFiles(id: string, files: SdkFileInput[]): Promise<SdkModel>;
+  /**
    * Adds pictures (PNG, JPEG, WebP) to a model's gallery. The first becomes its cover in place of the render.
    *
    * @param id The model's id.

@@ -65,6 +65,9 @@ turning it on again writes them back.
 Every [ZIP download](downloads.md) carries each model's `LICENSE.txt` in its folder, whether or not the files are
 written on disk.
 
+A `LICENSE.txt` a model brings of its own, added to it or renamed to that, is kept as `LICENSE (original).txt`, so
+Thingport's own keeps its name and the creator's stays as they wrote it.
+
 ## Elsewhere
 
 - Copies keep the licence, from your own instance's Explore and from [connected instances](connected-instances.md).

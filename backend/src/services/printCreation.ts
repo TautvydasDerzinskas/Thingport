@@ -8,19 +8,31 @@ import { prisma } from "../db";
 import { removeModel } from "../modelFiles/removeModel";
 import { STORAGE, PARAMETRIC_SOURCE_EXTS } from "../config";
 import { assertLane, startDetached, withModel, type Lane } from "../modelFiles/lane";
-import { abort, beginOp, commit, intend, place, placeAll, removalOf, removeWithRows } from "../modelFiles/journal";
+import {
+  abort,
+  beginOp,
+  commit,
+  intend,
+  move,
+  place,
+  placeAll,
+  removalOf,
+  removeWithRows,
+} from "../modelFiles/journal";
+import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { stagingPath } from "../modelFiles/staging";
 import { newRowId } from "../modelFiles/newId";
 import type { PrintLike } from "../modelFiles/template";
 import { createLogger } from "../logger";
 import { HttpError, guessMimeFromPath, mimeFromContentType } from "../utils/fileUtils";
-import { LEGACY } from "../files/kinds";
+import { LEGACY, kindOfStored } from "../files/kinds";
 import { nameKey, normalizeFileName, preservesFileExtension } from "../files/names";
 import { normalizeFolder } from "../utils/fileFolder";
 import { normalizeTags } from "../utils/tagNormalization";
 import { fileState, fileStateSync, isMissingError, type StorageSite } from "../modelFiles/storageFs";
 import { inspectPreparedPrint, isPreparedPrintFilename } from "./preparedPrint";
 import {
+  availableFilename,
   availableModelName,
   availablePlateFilename,
   freePlateFilename,
@@ -28,6 +40,8 @@ import {
   managedPlatePath,
   newAssetHome,
   plateStoragePaths,
+  plateStoragePathFor,
+  printFileStoragePathFor,
   pruneEmptyStorageDirs,
   isWaitingAside,
   relocatePrint,
@@ -46,7 +60,7 @@ import { getPreviewMode } from "./settingsService";
 import { reuseMarker, sha256OfRegularFile, shareStoredCopy } from "./fileReuse";
 import { findStoredCopies } from "./storedContent";
 import { Prisma } from "@prisma/client";
-import type { CategorySource, Plate, Print } from "@prisma/client";
+import type { CategorySource, Plate, Print, PrintFile } from "@prisma/client";
 import { enqueueAiCategorization } from "./aiCategorizationService";
 import { enqueueAiDescription } from "./aiDescriptionService";
 import { managedPrintFilePath, saveFileFromTempIn, stageSupportingFile, type StagedFile } from "./printFileService";
@@ -1276,6 +1290,174 @@ export async function removePlateIn(
   if (row.position === 0) await refreshAutoPreparedMetadata(print.id);
 }
 
+/** Makes one of the model's plates a supporting file, or its prepared print (the one before kept as a supporting file),
+ *  in a turn of its lane: its file moves to where a file of that name goes, and its row becomes a file's in the same
+ *  operation (Journal 1, 3). The model's only plate, and a tool's, stay plates. Returns the file's row. */
+export async function plateToFileIn(
+  lane: Lane,
+  print: Print,
+  plateId: string,
+  role: "SUPPORTING" | "PREPARED",
+  facts: ReadFacts | null = null,
+): Promise<PrintFile> {
+  assertLane(lane, print.id);
+  const row = await prisma.plate.findFirst({ where: { id: plateId, printId: print.id } });
+  if (!row) throw new HttpError(404, "Plate not found");
+  if (row.sourcePath) throw new HttpError(409, "A tool's file stays one of its model's plates", "tool_plate");
+  if (role === "PREPARED" && !isPreparedPrintFilename(row.filename)) {
+    throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
+  }
+  const onlyPlate = () => new HttpError(409, "A model's only plate stays a plate", "last_plate");
+  if ((await prisma.plate.count({ where: { printId: print.id } })) <= 1) throw onlyPlate();
+  const filename = await availableFilename(print.id, row.filename, row.folder, { plateId: row.id });
+  const storagePath = await printFileStoragePathFor(print, { ...row, plateId: row.id }, filename);
+  const from = managedPlatePath(row);
+  const to = path.join(STORAGE, storagePath);
+  // Read before the turn (Lane 4), and taken while the file is still where they were read.
+  const metadata = role === "PREPARED" && facts?.at === row.storagePath ? facts.metadata : null;
+
+  const begun = await beginOp(lane, "file-role", { printId: print.id, userId: print.userId });
+  if ("replay" in begun) throw new Error("A role change has no key to replay");
+  const { op } = begun;
+  try {
+    if (from !== to && (await move(op, from, to)) === "missing") {
+      throw new HttpError(409, "The file is missing from storage", "file_missing");
+    }
+  } catch (err) {
+    await abort(op);
+    throw err;
+  }
+  const file = await commit(
+    op,
+    async (tx) => {
+      await lockPlateList(tx, print.id);
+      const plates = await tx.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
+      if (!plates.some((plate) => plate.id === row.id)) throw new HttpError(404, "Plate not found");
+      if (plates.length <= 1) throw onlyPlate();
+      await tx.plate.delete({ where: { id: row.id } });
+      await renumberPlates(
+        tx,
+        plates.filter((plate) => plate.id !== row.id).map((plate) => plate.id),
+      );
+      const made = await tx.printFile.create({
+        data: {
+          printId: print.id,
+          filename,
+          folder: row.folder,
+          mime: row.mime,
+          role,
+          storagePath,
+          size: row.size,
+          contentSha256: row.contentSha256,
+          metadata: (metadata as Prisma.InputJsonValue | null) ?? undefined,
+        },
+      });
+      if (role === "PREPARED") await makePreparedPrint(tx, print.id, made.id);
+      return made;
+    },
+    {
+      result: (made) => ({ fileId: made.id }),
+      reread: async (result) =>
+        prisma.printFile.findUniqueOrThrow({ where: { id: (result as { fileId: string }).fileId } }),
+    },
+  );
+  await pruneEmptyStorageDirs(path.dirname(from)).catch(() => undefined);
+  await deleteAdapted3mfs(row.id).catch((error: unknown) =>
+    log.warn("couldn't remove a plate's adapted copies once it became a file", { plate: row.id, error }),
+  );
+  await removePlatePictures(row.id, print.assetsPath);
+  if (row.position === 0) await refreshAutoPreparedMetadata(print.id);
+  return file;
+}
+
+/** Makes one of the model's supporting files, or its prepared print, a plate after its last, in a turn of its lane: its
+ *  file moves to a plate's place and its row becomes a plate's in the same operation (Journal 1, 3). Only a file that
+ *  makes a plate on its own can be one (canBePlate). The caller makes its thumbnail and format after the turn
+ *  (sniffPlateAfter). */
+export async function fileToPlateIn(lane: Lane, print: Print, fileId: string): Promise<Plate> {
+  assertLane(lane, print.id);
+  const row = await prisma.printFile.findFirst({
+    where: { id: fileId, printId: print.id, role: { in: ["SUPPORTING", "PREPARED"] } },
+  });
+  if (!row || row.storagePath === PENDING_STORAGE_PATH) throw new HttpError(404, "File not found");
+  if (!canBePlate(row.filename)) {
+    throw new HttpError(400, "Only a model, laser or sliced file can be a plate", "not_a_plate");
+  }
+  const filename = await availableFilename(print.id, row.filename, row.folder, { fileId: row.id });
+  const last = await prisma.plate.aggregate({ where: { printId: print.id }, _max: { position: true } });
+  const position = (last._max.position ?? -1) + 1;
+  const storagePath = await plateStoragePathFor(print, row, filename, position);
+  const from = managedPrintFilePath(row);
+  const to = path.join(STORAGE, storagePath);
+
+  const begun = await beginOp(lane, "file-role", { printId: print.id, userId: print.userId });
+  if ("replay" in begun) throw new Error("A role change has no key to replay");
+  const { op } = begun;
+  try {
+    if (from !== to && (await move(op, from, to)) === "missing") {
+      throw new HttpError(409, "The file is missing from storage", "file_missing");
+    }
+  } catch (err) {
+    await abort(op);
+    throw err;
+  }
+  const plate = await commit(
+    op,
+    async (tx) => {
+      await lockPlateList(tx, print.id);
+      const now = await tx.plate.aggregate({ where: { printId: print.id }, _max: { position: true } });
+      if ((now._max.position ?? -1) + 1 !== position) throw new PlateListChangedError();
+      // Its row goes first: the plate takes its place and its name. A prepared print's slot empties with it (SetNull).
+      await tx.printFile.delete({ where: { id: row.id } });
+      return tx.plate.create({
+        data: {
+          printId: print.id,
+          position,
+          filename,
+          folder: row.folder,
+          mime: row.mime || guessMimeFromPath(filename) || "application/octet-stream",
+          size: row.size,
+          storagePath,
+          contentSha256: row.contentSha256,
+        },
+      });
+    },
+    {
+      result: (made) => ({ plateId: made.id }),
+      reread: async (result) =>
+        prisma.plate.findUniqueOrThrow({ where: { id: (result as { plateId: string }).plateId } }),
+    },
+  );
+  await pruneEmptyStorageDirs(path.dirname(from)).catch(() => undefined);
+  if (position === 0) await refreshAutoPreparedMetadata(print.id);
+  return plate;
+}
+
+/** A sliced file's facts as read before a turn, at the place it was read from. */
+export type ReadFacts = { at: string; metadata: unknown };
+
+/** A plate's thumbnail and format, made once the turn that saved it has ended (Lane 4). Never throws. */
+export async function sniffPlateAfter(plate: Plate): Promise<void> {
+  await sniffPlate(undefined, plate, "current");
+}
+
+/** Whether a file makes a plate on its own: a model file, a laser file, a sliced file or an F3D design, as an upload of
+ *  only such files makes plates of them. */
+export function canBePlate(name: string): boolean {
+  const kind = kindOfStored(name);
+  return kind === "mesh" || kind === "laser" || kind === "sliced" || name.toLowerCase().endsWith(".f3d");
+}
+
+/** Makes the file the model's prepared print, keeping the one before as a supporting file. */
+export async function makePreparedPrint(tx: Prisma.TransactionClient, printId: string, fileId: string): Promise<void> {
+  const print = await tx.print.findUniqueOrThrow({ where: { id: printId }, select: { preparedFileId: true } });
+  if (print.preparedFileId && print.preparedFileId !== fileId) {
+    await tx.printFile.update({ where: { id: print.preparedFileId }, data: { role: "SUPPORTING" } });
+  }
+  await tx.printFile.update({ where: { id: fileId }, data: { role: "PREPARED" } });
+  await tx.print.update({ where: { id: printId }, data: { preparedFileId: fileId } });
+}
+
 /** Puts the model's plates in this order; `plateIds` must be exactly its plates. */
 export async function reorderPlates(printId: string, plateIds: string[]): Promise<void> {
   // In the model's turn: a rename's file paths are rendered from the positions it read, and the prepared print's facts
@@ -1339,11 +1521,15 @@ async function applyPlateRenames(print: Print, edits: PlateRename[]): Promise<Pl
           .map(({ plate }) => plate.id),
       );
       const takenByFolder = new Map<string | null, Set<string>>();
-      for (const plate of plates) {
-        if (movingNames.has(plate.id)) continue;
-        const taken = takenByFolder.get(plate.folder) ?? new Set<string>();
-        taken.add(plate.filename.toLowerCase());
-        takenByFolder.set(plate.folder, taken);
+      // The files beside the plates too: a name says which of the model's files it is.
+      const files = await tx.printFile.findMany({
+        where: { printId: print.id, role: { not: "LICENSE" }, storagePath: { not: PENDING_STORAGE_PATH } },
+        select: { filename: true, folder: true },
+      });
+      for (const one of [...plates.filter((plate) => !movingNames.has(plate.id)), ...files]) {
+        const taken = takenByFolder.get(one.folder) ?? new Set<string>();
+        taken.add(one.filename.toLowerCase());
+        takenByFolder.set(one.folder, taken);
       }
       const updated: Plate[] = [];
       for (const { plate, target } of planned) {

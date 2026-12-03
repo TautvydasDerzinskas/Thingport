@@ -293,7 +293,7 @@
             },
             "add_model_files": {
               "title": "Add files to a model",
-              "description": "Add plates or supporting files to one of your models."
+              "description": "Add plates, supporting files or a sliced print to one of your models."
             },
             "remove_model_file": {
               "title": "Remove a model file",
@@ -301,7 +301,11 @@
             },
             "rename_model_file": {
               "title": "Rename a model file",
-              "description": "Rename one of a model's plates."
+              "description": "Rename any of a model's files."
+            },
+            "set_model_file_role": {
+              "title": "Change what a file is to its model",
+              "description": "Make a file a plate, a supporting file or the model's prepared print."
             },
             "delete_model": {
               "title": "Delete a model",

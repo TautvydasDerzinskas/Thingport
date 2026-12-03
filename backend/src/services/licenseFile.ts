@@ -23,7 +23,9 @@ import { getLicenseFiles } from "./settingsService";
 
 const log = createLogger("license-file");
 
-export const LICENSE_FILENAME = "LICENSE.txt";
+import { LICENSE_FILENAME } from "../files/names";
+
+export { LICENSE_FILENAME };
 
 export type LicensedPrint = Pick<
   Print,

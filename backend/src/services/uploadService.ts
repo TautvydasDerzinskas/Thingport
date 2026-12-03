@@ -42,7 +42,7 @@ function isRenderable(file: UploadedFile): boolean {
 
 /** `files` with each .gltf packed, with the files it points at, into one .glb that takes its place. The files it
  *  used leave the list, for the caller to clean up with the rest; the .glbs are new temp files. */
-async function withGltfPacked<T extends UploadedFile>(files: T[]): Promise<{ files: T[]; glbs: string[] }> {
+export async function withGltfPacked<T extends UploadedFile>(files: T[]): Promise<{ files: T[]; glbs: string[] }> {
   if (!files.some((f) => isGltfName(f.originalname))) return { files, glbs: [] };
   const named = files.map((file) => ({ name: file.originalname, path: file.path, file }));
   // Staged on the storage disk, as the uploads they're packed from are (Staging 1).
@@ -107,8 +107,9 @@ async function createModelFrom(userId: string, meta: PrintMetaInput, files: Uplo
 
 export type FileKind = "plate" | "supporting";
 
-/** Adds files to one of the user's models: 3D files become plates, the rest supporting files (a sliced print takes
- *  the place of the model's own), unless `kind` says otherwise. All or nothing, bar a sliced print already replaced. */
+/** Adds files to one of the user's models, all or nothing, as Studio's save to the library does: 3D files become
+ *  plates and the rest supporting files unless `kind` says otherwise, and a sliced print takes the prepared slot only
+ *  while it's empty (D4-J). One request at a time, each file answered on its own, is modelFileEdits.addModelFiles. */
 export async function addUploadedFiles(
   userId: string,
   printId: string,

@@ -1,10 +1,12 @@
 import fs from "node:fs";
 import { Router, type Response } from "express";
+import { z } from "zod";
 import type { PrintFile } from "@prisma/client";
 import { prisma } from "../db";
 import { requireAuth } from "../auth";
 import { attachmentDisposition, inlineDisposition, HttpError } from "../utils/fileUtils";
 import { asyncHandler } from "../utils/asyncHandler";
+import { parseBody } from "../utils/validate";
 import { sendStored } from "../utils/sendStored";
 import { modelUpload } from "../uploadMiddleware";
 import {
@@ -13,8 +15,8 @@ import {
   listSupportingFiles,
   managedPrintFilePath,
   printFileStillNames,
-  saveFileFromTemp,
 } from "../services/printFileService";
+import { addModelFiles, renameModelFile, setModelFileRole, type ChangedFile } from "../services/modelFileEdits";
 import { toPrintFileOut } from "../dto";
 import { printOutById } from "../services/printLoader";
 import { readablePrintWhere } from "../services/socialService";
@@ -53,20 +55,77 @@ router.get(
   }),
 );
 
+const addSchema = z.object({
+  // The request's own key: the same request again answers with what the first one saved.
+  op_id: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .regex(/^[\w.:-]+$/)
+    .optional(),
+  as: z.enum(["plate", "supporting"]).optional(),
+});
+
+/** Adds files to one of the user's models (`files`, or one as `file`, as earlier versions sent it), each going where its
+ *  kind says (modelFileEdits.addModelFiles) and answered on its own in `results`. A request where every file failed
+ *  answers the first one's error. */
 router.post(
   "/print/:id/files",
-  modelUpload.single("file"),
+  modelUpload.fields([
+    { name: "files", maxCount: 50 },
+    { name: "file", maxCount: 1 },
+  ]),
   asyncHandler(async (req, res) => {
-    const file = req.file;
+    const sent = (req.files as Record<string, Express.Multer.File[]> | undefined) ?? {};
+    const files = [...(sent.files ?? []), ...(sent.file ?? [])];
     try {
-      if (!file) throw new HttpError(400, "No file uploaded");
+      if (!files.length) throw new HttpError(400, "No file uploaded");
+      const { op_id, as } = parseBody(addSchema, req.body);
       const print = await prisma.print.findFirst({ where: { id: req.params.id, userId: req.userId } });
       if (!print) throw new HttpError(404, "Print not found");
-      await saveFileFromTemp(req.userId!, print.id, file.path, file.originalname || "supporting-file", file.mimetype);
-      res.json({ print: await printOutById(req.userId!, print.id) });
+      const results = await addModelFiles(
+        req.userId!,
+        print.id,
+        files.map((file) => ({
+          path: file.path,
+          originalname: file.originalname || "supporting-file",
+          mimetype: file.mimetype,
+          as,
+        })),
+        { opId: op_id },
+      );
+      const failed = results.filter((result) => !result.ok);
+      if (failed.length === results.length && !failed[0].ok) {
+        throw new HttpError(failed[0].status, failed[0].error, failed[0].code);
+      }
+      res.json({ print: await printOutById(req.userId!, print.id), results });
     } finally {
-      if (file && fs.existsSync(file.path)) fs.rmSync(file.path, { force: true });
+      for (const file of files) if (fs.existsSync(file.path)) fs.rmSync(file.path, { force: true });
     }
+  }),
+);
+
+const changeSchema = z
+  .object({
+    name: z.string().trim().min(1).max(255).optional(),
+    role: z.enum(["plate", "supporting", "prepared"]).optional(),
+  })
+  .refine((body) => body.name !== undefined || body.role !== undefined, "Give a name, a role or both");
+
+/** Renames one of the model's files, a plate or one beside them, or changes what it is to the model (a plate, a
+ *  supporting file or its prepared print), or both: the name first. A file that changes between plate and file gets a
+ *  new id, which `file` gives. */
+router.patch(
+  "/print/:id/files/:fileId",
+  asyncHandler(async (req, res) => {
+    const { name, role } = parseBody(changeSchema, req.body);
+    let file: ChangedFile | undefined;
+    if (name !== undefined) file = await renameModelFile(req.userId!, req.params.id, req.params.fileId, name);
+    if (role !== undefined) {
+      file = await setModelFileRole(req.userId!, req.params.id, file?.id ?? req.params.fileId, role);
+    }
+    res.json({ print: await printOutById(req.userId!, req.params.id), file });
   }),
 );
 

@@ -442,6 +442,27 @@ Adds files to a model, each a plate.
 
 See [`SdkFileInput`](#sdkfileinput), [`SdkModel`](#sdkmodel).
 
+#### `models.addRelatedFiles(id, files)`
+
+```ts
+thingport.models.addRelatedFiles(id: string, files: SdkFileInput[]): Promise<SdkModel>
+```
+
+Adds files to a model as related files, kept beside its plates: a README, a guide, a script, a G-code. A name another of its files has gets a number, and none of them becomes a plate or the model's prepared print.
+
+| Parameter | What it is        |
+| --------- | ----------------- |
+| `id`      | The model's id.   |
+| `files`   | The files to add. |
+
+**Returns:** The model as it is now.
+
+See [`SdkFileInput`](#sdkfileinput), [`SdkModel`](#sdkmodel).
+
+```js
+await thingport.models.addRelatedFiles(model.id, [{ name: "settings.txt", data: "0.2 mm layers, 15% infill" }]);
+```
+
 #### `models.addImages(id, images)`
 
 ```ts
