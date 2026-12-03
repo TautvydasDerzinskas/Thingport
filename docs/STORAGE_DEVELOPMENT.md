@@ -255,6 +255,11 @@ The harness is in `backend/tests/harness/`; `harness.test.ts` and `kit.test.ts` 
 6. Don't park inside the claim and then wait on anything that takes it: every placement, move and move back does.
 7. Rows written by hand aren't for the invariants.
 
+The same invariants check a whole library with `npm run storage:check` (`backend/scripts/storageCheck.ts`). It's
+read-only and exits 1 on a violation. Run it from `backend/` with `DATABASE_URL` and `FILE_STORAGE` pointing at a
+scratch copy of a real library (`pg_dump` into a new database migrated to develop, and a copy of its storage folder),
+never at a live instance's. It's run at each phase end of a storage change.
+
 ## The cases table
 
 `backend/tests/intake/cases.ts` holds what every way in makes of the same files today: uploads, MCP, the consume
