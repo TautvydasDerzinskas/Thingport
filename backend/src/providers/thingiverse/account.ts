@@ -45,13 +45,13 @@ export async function thingiverseUserToken(userId: string): Promise<string | nul
   return token && !connection.rejectedAt ? token : null;
 }
 
-/** Marks the token Thingiverse turned down, while it's still the one stored. */
-export async function rejectThingiverseUserToken(userId: string, token: string): Promise<void> {
+/** Marks the token Thingiverse turned down, while it's still the one stored; false when it isn't the user's. */
+export async function rejectThingiverseUserToken(userId: string, token: string): Promise<boolean> {
   const connection = await readConnection<Secret>(userId, ID, SLOT);
+  if (connection?.secret?.token !== token) return false;
   // Compared whole in the same statement that marks it, so a sign-in saved since stays good.
-  if (connection?.secret?.token === token) {
-    await rejectConnection(userId, ID, SLOT, connection.secret as Prisma.InputJsonValue);
-  }
+  await rejectConnection(userId, ID, SLOT, connection.secret as Prisma.InputJsonValue);
+  return true;
 }
 
 async function start(userId: string, clientId: string): Promise<{ authorize_url: string }> {

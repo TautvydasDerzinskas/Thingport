@@ -7,6 +7,7 @@ import { browserFetch } from "../../utils/browserFetch";
 import { readCapped } from "../../utils/readCapped";
 import { fetchThingiverseThing, ThingiverseAuthError, ThingiverseRateLimitError } from "./api";
 import { thingiverseLicenseFrom, thingiverseLicenseFromPage } from "./license";
+import { rejectThingiverseUserToken } from "./account";
 import { thingiverseReadToken } from "./token";
 import { thingiverseThingUrl } from "./urls.generated";
 
@@ -26,8 +27,9 @@ export async function readThingiverseLicense(
       // A Thing answered without the field can't tell: read again later.
       return thing ? thingiverseLicenseFrom(thing) : null;
     } catch (err) {
-      // A token Thingiverse turned down: the public page needs none.
+      // A token Thingiverse turned down: marked so when it's the user's own, and the public page needs none.
       if (!(err instanceof ThingiverseAuthError)) throw err;
+      await rejectThingiverseUserToken(userId, token);
     }
   }
   const res = await browserFetch(thingiverseThingUrl(thingId), {

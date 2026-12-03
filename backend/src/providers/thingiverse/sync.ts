@@ -1,4 +1,4 @@
-import { thingiverseReadToken } from "./token";
+import { readingThingiverse, thingiverseReadToken } from "./token";
 import { syncLikesUsername } from "../names";
 import type { SyncProblem } from "../syncProblem";
 import type { ProviderSync } from "../types";
@@ -18,17 +18,19 @@ const DISCONNECTED: SyncProblem = {
 
 export const thingiverseSync: ProviderSync = {
   async fetchListing(sync) {
-    const token = (await thingiverseReadToken(sync.userId))?.token;
-    if (!token) throw new Error(DISCONNECTED.error);
-    const likesOf = syncLikesUsername(sync);
-    if (likesOf) {
-      if (!(await checkThingiverseUser(likesOf, token))) return null;
-      const { entries } = await fetchThingiverseUserLikes(likesOf, token);
+    const found = await thingiverseReadToken(sync.userId);
+    if (!found) throw new Error(DISCONNECTED.error);
+    return readingThingiverse(sync.userId, found.token, async (token) => {
+      const likesOf = syncLikesUsername(sync);
+      if (likesOf) {
+        if (!(await checkThingiverseUser(likesOf, token))) return null;
+        const { entries } = await fetchThingiverseUserLikes(likesOf, token);
+        return entries.map((e) => e.thingId);
+      }
+      if (!(await checkThingiverseCollection(sync.externalId, token))) return null;
+      const { entries } = await fetchThingiverseCollectionThings(sync.externalId, token);
       return entries.map((e) => e.thingId);
-    }
-    if (!(await checkThingiverseCollection(sync.externalId, token))) return null;
-    const { entries } = await fetchThingiverseCollectionThings(sync.externalId, token);
-    return entries.map((e) => e.thingId);
+    });
   },
   async connectionProblem(sync) {
     return (await thingiverseReadToken(sync.userId)) ? null : DISCONNECTED;

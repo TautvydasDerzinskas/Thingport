@@ -58,6 +58,13 @@ const noMotion = { "@media (prefers-reduced-motion: reduce)": { animation: "none
 
 type Props = { open: boolean; onClose: () => void; onUnauthorized?: () => void };
 
+/** The screen once the account's status comes in or changes: a sign-in started here goes on, else the account, or
+ *  setting the app up. */
+export function screenForStatus(current: Screen, signedIn: boolean): Screen {
+  if (current === "allow") return current;
+  return signedIn ? "done" : "app";
+}
+
 /** Connects the user's own Thingiverse account, through an app of their own: step one sets the app up, step two has
  *  Thingiverse ask them to allow it, and Thingport Grab, or a pasted address, brings the token back. */
 export default function ThingiverseAccountDialog({ open, onClose, onUnauthorized }: Props) {
@@ -76,6 +83,9 @@ export default function ThingiverseAccountDialog({ open, onClose, onUnauthorized
   const [error, setError] = React.useState<string | null>(null);
   // Grab's answer is a sign-in that was waiting and isn't any more: one already connected looks the same before it.
   const sawPending = React.useRef(false);
+
+  // It may open before the providers' state is known.
+  React.useEffect(() => setScreen((current) => screenForStatus(current, signedIn)), [signedIn]);
 
   const fail = (err: unknown) => {
     if (err instanceof UnauthorizedError) onUnauthorized?.();

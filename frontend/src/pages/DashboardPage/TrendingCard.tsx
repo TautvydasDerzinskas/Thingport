@@ -22,6 +22,8 @@ import { UnauthorizedError } from "../../api/client";
 import { dashboardApi, type TrendingModel, type TrendingProvider, type TrendingResult } from "../../api/dashboard";
 import { printProviderInfo } from "../../constants/importProviders";
 import ProviderBadge from "../../components/ProviderBadge";
+import type { ProviderState } from "../../api/providers";
+import { useProviders } from "../../hooks/useProviders";
 import { ACCOUNT_DIALOGS } from "../../providers/accountDialogs";
 import { MANIFESTS } from "../../providers/index.generated";
 import { ListRowSkeletons } from "../../components/ListSkeleton";
@@ -40,9 +42,27 @@ function loadTrending(provider: TrendingProvider): Promise<TrendingResult> {
   if (hit && Date.now() - hit.at < KEEP_MS) return hit.result;
   const result = dashboardApi.getTrending(provider);
   kept.set(provider, { at: Date.now(), result });
-  // A failure isn't kept, so trying again asks afresh.
-  result.catch(() => kept.delete(provider));
+  // A failure isn't kept, so trying again asks afresh; nor is a setup to do, which a sign-in made since answers.
+  result.then(
+    (value) => value.status === "needsSetup" && kept.delete(provider),
+    () => kept.delete(provider),
+  );
   return result;
+}
+
+type Results = Partial<Record<TrendingProvider, TrendingResult | "failed">>;
+
+/** Every provider's sign-ins, as one value that changes when any of them does. */
+export function signInsKey(providers: ProviderState[] | null): string {
+  return (providers ?? [])
+    .map((p) => `${p.id}:${Object.entries(p.slots).map(([slot, state]) => `${slot}=${state?.status}`)}`)
+    .join("|");
+}
+
+/** The results without the setups they asked for, to ask again; the same object when there are none. */
+export function withoutSetups(results: Results): Results {
+  const left = Object.entries(results).filter(([, result]) => result === "failed" || result?.status !== "needsSetup");
+  return left.length === Object.keys(results).length ? results : Object.fromEntries(left);
 }
 
 type Props = {
@@ -60,7 +80,14 @@ type Props = {
 export default function TrendingCard({ providers, count, showMore, view, isAdmin, onUnauthorized }: Props) {
   const { t } = useTranslation("app");
   const [picked, setPicked] = useState<TrendingProvider | null>(null);
-  const [results, setResults] = useState<Partial<Record<TrendingProvider, TrendingResult | "failed">>>({});
+  const [results, setResults] = useState<Results>({});
+  // Connecting an account opens Configuration over the dashboard, so the card stays: a sign-in made there asks again.
+  const signIns = signInsKey(useProviders());
+  const [seenSignIns, setSeenSignIns] = useState(signIns);
+  if (signIns !== seenSignIns) {
+    setSeenSignIns(signIns);
+    setResults(withoutSetups);
+  }
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   // A provider taken out in the settings falls back to the first left.
   const active = picked && providers.includes(picked) ? picked : providers[0];

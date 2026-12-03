@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 
 vi.mock("../src/providers/thingiverse/api", async (importOriginal) => ({
@@ -10,12 +10,16 @@ import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { fetchThingiverseMe, ThingiverseAuthError } from "../src/providers/thingiverse/api";
 import { rejectThingiverseUserToken } from "../src/providers/thingiverse/account";
+import { thingiverseBrowse } from "../src/providers/thingiverse/browse";
+import { thingiverseDetails, thingiverseImport } from "../src/providers/thingiverse/index";
+import { readThingiverseLicense } from "../src/providers/thingiverse/licenseReader";
 import { setThingiverseAccessToken, thingiverseReadToken } from "../src/providers/thingiverse/token";
 import { thingiverseSignInFrom } from "../src/providers/thingiverse/urls.generated";
 
 const app = createApp();
 const me = vi.mocked(fetchThingiverseMe);
 const TOKEN = "0123456789abcdef0123456789abcdef";
+const NEWER = "fedcba9876543210fedcba9876543210";
 const PATH = "/api/providers/thingiverse/connection/publish";
 
 async function register(name: string) {
@@ -41,6 +45,19 @@ describe("thingiverseSignInFrom", () => {
         `https://www.thingiverse.com/#redirect_uri=https%3A%2F%2Fwww.thingiverse.com%2F&state=thingport.abc&access_token=${TOKEN}`,
       ),
     ).toEqual({ token: TOKEN, state: "thingport.abc" });
+  });
+
+  it("falls back to the query when the fragment holds no token", () => {
+    expect(thingiverseSignInFrom(`https://www.thingiverse.com/?state=thingport.abc&access_token=${TOKEN}#top`)).toEqual(
+      {
+        token: TOKEN,
+        state: "thingport.abc",
+      },
+    );
+    expect(thingiverseSignInFrom(`https://www.thingiverse.com/?access_token=${TOKEN}`)).toEqual({
+      token: TOKEN,
+      state: null,
+    });
   });
 
   it("takes a token on its own, and nothing else", () => {
@@ -170,5 +187,66 @@ describe("a user's own Thingiverse sign-in", () => {
     expect((await request(app).patch("/api/providers/thingiverse/connection").set(user.headers).send({})).status).toBe(
       403,
     );
+  });
+
+  it("keeps the user's reads on the sign-in that works while a new one is started", async () => {
+    await request(app).patch(PATH).set(user.headers).send({ token: TOKEN });
+    await start(user.headers, "f0e1d2c3b4a5f6e7d8c9");
+    expect(await thingiverseReadToken(user.id)).toEqual({ token: TOKEN, own: true });
+    expect((await request(app).get(PATH).set(user.headers)).body).toEqual({
+      status: "connected",
+      account: "maker",
+      pending: true,
+    });
+  });
+
+  describe("when Thingiverse turns a sign-in down", () => {
+    const originalFetch = global.fetch;
+    const refused = () => new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
+    const status = async () => (await request(app).get(PATH).set(user.headers)).body.status as string;
+
+    afterEach(() => {
+      global.fetch = originalFetch;
+    });
+
+    it("marks the token it was read with, not one saved since", async () => {
+      await request(app).patch(PATH).set(user.headers).send({ token: TOKEN });
+      // The user connects again while the read is out.
+      global.fetch = vi.fn<typeof fetch>(async () => {
+        await request(app).patch(PATH).set(user.headers).send({ token: NEWER });
+        return refused();
+      });
+      await expect(thingiverseDetails.read(user.id, "123")).rejects.toThrow(/connect your account again/);
+      expect(await thingiverseReadToken(user.id)).toEqual({ token: NEWER, own: true });
+
+      const err = await thingiverseImport.mapError(user.id, new ThingiverseAuthError(), NEWER);
+      expect((err as Error).message).toMatch(/connect your account again/);
+      expect(await status()).toBe("expired");
+    });
+
+    it("leaves the user's own sign-in alone when it's the App Token, and keeps its words", async () => {
+      await request(app).patch(PATH).set(user.headers).send({ token: TOKEN });
+      await setThingiverseAccessToken("instance-token");
+      const err = await thingiverseImport.mapError(user.id, new ThingiverseAuthError(), "instance-token");
+      expect((err as Error).message).toBe(new ThingiverseAuthError().message);
+      expect(await status()).toBe("connected");
+    });
+
+    it("marks it from browsing and the licence re-read too", async () => {
+      await request(app).patch(PATH).set(user.headers).send({ token: TOKEN });
+      global.fetch = vi.fn<typeof fetch>(async () => refused());
+      await expect(thingiverseBrowse.card(user.id, { externalId: "42" } as never)).rejects.toThrow(
+        /connect your account again/,
+      );
+      expect(await status()).toBe("expired");
+
+      await request(app).patch(PATH).set(user.headers).send({ token: TOKEN });
+      // The public page, read once the API turns the token down.
+      global.fetch = vi.fn<typeof fetch>(async (input) =>
+        String(input).startsWith("https://api.thingiverse.com/") ? refused() : new Response("", { status: 404 }),
+      );
+      expect(await readThingiverseLicense(user.id, "123", { notes: null })).toBeNull();
+      expect(await status()).toBe("expired");
+    });
   });
 });

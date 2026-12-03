@@ -197,12 +197,12 @@ from the image servers of the sites you viewed them on, without saying which pag
 - If you're signed in to Pinshape in this browser, and have allowed the extension there: your Pinshape sign-in (its
   `remember_token` and `session` cookies), when you open a signed-in Pinshape page and it changed since last sent.
   Your Thingport instance uses it to download Pinshape models; its collections and likes are read without it.
-- When you connect your own Thingiverse account in Thingport (**Configuration → Providers → Your Thingiverse
-  account**): the sign-in Thingiverse puts in the address of the page it sends you back to once you allow your app
-  (its `access_token`), and the `state` your instance gave that sign-in. Only an address whose `state` your instance
-  made is read. Your instance keeps the sign-in only for the `state` it's waiting for, and the extension then closes
-  that tab. Your instance uses it to publish to Thingiverse as you, and to read Thingiverse while its admin has set no
-  App Token.
+- When you connect your own Thingiverse account in Thingport (**Configuration → Providers → Your Thingiverse account**):
+  the sign-in Thingiverse puts in the address of the page it sends you back to once you allow your app (its
+  `access_token`), and the `state` your instance gave that sign-in. Only an address whose `state` begins `thingport.`,
+  as every sign-in Thingport starts does, is read and sent to your instance, which keeps the sign-in only for the exact
+  `state` it's waiting for and turns any other away. Once it's kept, the extension closes that tab. Your instance uses
+  it to publish to Thingiverse as you, and to read Thingiverse while its admin has set no App Token.
 - On OwlCAD, once you've allowed it there: the geometry of a CAD project you import from its page, and of each one
   waiting on your Thingport instance to be imported. OwlCAD stores no file for a project -- its own editor builds one
   in the page -- so the extension opens the project in a tab of its own, exports it there and sends the bytes to your
