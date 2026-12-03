@@ -112,11 +112,22 @@ export default function ThingiverseAccountDialog({ open, onClose, onUnauthorized
     }
   }, [screen, slot?.pending, ended, t]);
 
+  // A refresh that failed after a change was saved leaves the account's state behind it: asked again until it comes.
+  const [behind, setBehind] = React.useState(false);
+  const refresh = React.useCallback(
+    () =>
+      refreshProviders().then(
+        () => setBehind(false),
+        () => setBehind(true),
+      ),
+    [],
+  );
+
   React.useEffect(() => {
-    if (!open || screen !== "allow") return;
-    const timer = window.setInterval(() => void refreshProviders().catch(() => undefined), POLL_MS);
+    if (!open || (screen !== "allow" && !behind)) return;
+    const timer = window.setInterval(() => void refresh(), POLL_MS);
     return () => window.clearInterval(timer);
-  }, [open, screen]);
+  }, [open, screen, behind, refresh]);
 
   const start = async () => {
     setBusy(true);
@@ -142,7 +153,7 @@ export default function ThingiverseAccountDialog({ open, onClose, onUnauthorized
     setError(null);
     try {
       await providersApi.saveConnection(ID, SLOT, { token: pasted.trim() });
-      await refreshProviders().catch(() => undefined);
+      await refresh();
       setScreen("done");
     } catch (err) {
       fail(err);
@@ -163,7 +174,7 @@ export default function ThingiverseAccountDialog({ open, onClose, onUnauthorized
     setBusy(true);
     try {
       await providersApi.saveConnection(ID, SLOT, { token: null });
-      await refreshProviders().catch(() => undefined);
+      await refresh();
       setScreen("app");
     } catch (err) {
       fail(err);
