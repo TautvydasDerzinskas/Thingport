@@ -58,6 +58,8 @@ export default function PartnerRoomsDialog({
 
   // Only the latest read counts: one started before another, or before the dialog closed, is dropped.
   const reads = React.useRef(0);
+  // Only the latest Open or Join opens a room: one the user went past, by starting another, doesn't.
+  const actions = React.useRef(0);
   const load = React.useCallback(() => {
     const read = ++reads.current;
     setFailed(false);
@@ -90,6 +92,7 @@ export default function PartnerRoomsDialog({
   // A join refused since the list was read leaves no room to open: the list is read again first, and that room then
   // shows Join. Can't be read: opened as before.
   const openJoined = async (room: PartnerRoom) => {
+    const action = ++actions.current;
     const read = ++reads.current;
     let fresh: PartnerRoom[] | null = null;
     try {
@@ -100,7 +103,7 @@ export default function PartnerRoomsDialog({
         return;
       }
     }
-    if (read !== reads.current || !stillOpen.current) return;
+    if (read !== reads.current || action !== actions.current || !stillOpen.current) return;
     if (!fresh) {
       if (room.chat_id) onOpen(room.chat_id);
       return;
@@ -112,11 +115,12 @@ export default function PartnerRoomsDialog({
 
   const join = async (room: PartnerRoom) => {
     if (joining) return;
+    const action = ++actions.current;
     setJoining(room.id);
     try {
       const chat = await chatsApi.joinPartnerRoom(room.id);
       putChat(chat);
-      if (stillOpen.current) onOpen(chat.id);
+      if (stillOpen.current && action === actions.current) onOpen(chat.id);
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
       else showToast({ message: err instanceof Error ? err.message : t("chats.actionFailed"), severity: "error" });

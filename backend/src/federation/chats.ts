@@ -849,17 +849,22 @@ export async function readListedRooms(peer: Peer, read: (url: string) => Promise
   const ids = new Set(sent.filter((id): id is string => typeof id === "string"));
   const complete =
     ids.size === sent.length && (body.totalItems ?? 0) <= ids.size && body.orderedItems.length <= MAX_LISTED_ROOMS;
+  const waitingOut: { chatId: string; userIds: string[] }[] = [];
   await keepListings(peer, async (tx) => {
     if (complete) {
+      const omitted = { peerId: peer.id, listed: true, apId: { notIn: [...ids] }, hostUpdatedAt: { lt: asOf } };
+      const found = (await tx.remoteRoom.findMany({ where: omitted, select: { apId: true } })).map((room) => room.apId);
       await tx.remoteRoom.updateMany({
-        where: {
-          peerId: peer.id,
-          listed: true,
-          apId: { notIn: [...ids] },
-          hostUpdatedAt: { lt: asOf },
-        },
+        where: { ...omitted, apId: { in: found } },
         data: { listed: false, hostUpdatedAt: asOf },
       });
+      // Exactly the ones this unlisted (their rows held now): one a newer update listed meanwhile isn't among them.
+      const withdrawn = await tx.remoteRoom.findMany({
+        where: { peerId: peer.id, apId: { in: found }, listed: false, hostUpdatedAt: asOf },
+        select: { apId: true },
+      });
+      const withdrawnIds = withdrawn.map((room) => room.apId);
+      waitingOut.push(...(await waitingOutOf(tx, peer, withdrawnIds)));
     }
     // Unlisted, or gone, long enough that no read from before can still come: each by the clock it was marked by.
     await tx.remoteRoom.deleteMany({
@@ -876,6 +881,41 @@ export async function readListedRooms(peer: Peer, read: (url: string) => Promise
       await listingFrom(tx, peer, { ...group, public: true }, room["thingport:memberCount"] ?? 0);
     }
   });
+  if (waitingOut.length) {
+    // In turn with a notification being written, as a refusal's are (chatGoneFor).
+    const { chatGoneFor } = await import("../services/chatService");
+    for (const out of waitingOut) await chatGoneFor(out.chatId, out.userIds);
+  }
+}
+
+/** Rooms a partner's whole list leaves out, though the update saying so may never have come (given up on after a
+ *  failure): whoever here is still waiting on that host goes from each copy, as that update would have taken them out,
+ *  so they read nothing said after it stopped being public; a copy with nobody left goes too. Under each copy's row lock,
+ *  as joining takes it. */
+async function waitingOutOf(tx: Db, peer: Peer, apIds: string[]): Promise<{ chatId: string; userIds: string[] }[]> {
+  if (!apIds.length) return [];
+  const copies = await tx.chat.findMany({
+    where: { remoteApId: { in: apIds }, hostPeerId: peer.id },
+    select: { id: true },
+  });
+  const out: { chatId: string; userIds: string[] }[] = [];
+  for (const copy of copies) {
+    const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${copy.id} FOR UPDATE`;
+    if (!held.length) continue;
+    const waiting = await tx.chatMember.findMany({
+      where: { chatId: copy.id, joinAskedAt: { not: null } },
+      select: { userId: true },
+    });
+    if (!waiting.length) continue;
+    const userIds = waiting.map((member) => member.userId);
+    await tx.chatMember.deleteMany({ where: { chatId: copy.id, userId: { in: userIds } } });
+    await tx.notification.deleteMany({
+      where: { userId: { in: userIds }, type: "chat", group: { path: ["chatId"], equals: copy.id } },
+    });
+    await tx.chat.deleteMany({ where: { id: copy.id, members: { none: {} } } });
+    out.push({ chatId: copy.id, userIds });
+  }
+  return out;
 }
 
 /** What a partner deleted: the copy of a room it hosts, or a message, if it was its to delete -- its own person's, or
