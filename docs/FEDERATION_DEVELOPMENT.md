@@ -190,21 +190,23 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   writer is still in the room (checked again under its row lock in the transaction that keeps them, as taking someone
   out takes it), and passes them on to its other partners as `Announce`, which they accept from the room's host whoever
   wrote. Leaving a room hosted elsewhere sends `Remove` of the person from the Group; its host takes them out and queues
-  the room's update in one transaction. A partner is sent what's left to send of a room's latest 50 messages (fewer,
-  when one has neither words nor a model it may carry) each time someone of its comes into it (queued with the update
-  that put them in, though connected instances went off meanwhile), also with others of its in it already (its last may
-  have left meanwhile, its copy gone with them), oldest first, as `Add` of each Note to the Group, after the update that
-  put them in, each with only the models its sender shares on Explore then (one said before partners were in the room
-  may carry others), and model links only while what they name is still shared openly (a partner's off any limited
-  collection in the index, one of this instance's on Explore): kept once each, at the time they were said and never
-  notified (history for a copy whose last one here left meanwhile is taken as answered, not held up waiting), with when
-  they got here (`ChatMessage.receivedAt`, stamped once saved, or by a retried delivery when that failed) so a poll of a
-  chat already open picks them up; one kept at when it came (below) isn't stamped, as a poll finds it by that time. One
-  whose writer's account is gone is sent without `attributedTo`, which is taken only as history from the room's host.
-  Whether history is unread goes by the time it's kept at, against when someone here asked to join: kept at or before
-  that, it isn't; after it, it is, as they'd have seen it then. That time is its host's `published`, or when it came if
-  that's ahead of this instance's clock, so a host's clock running slow or fast can put a message on the other side of
-  that moment from when it was really said.
+  the room's update in one transaction, to that partner too though nobody of its is left (for a private room, only its
+  withdrawal, after any roster still on its way). A partner is sent what's left to send of a room's latest 50 messages
+  (fewer, when one has neither words nor a model it may carry) each time someone of its comes into it (queued with the
+  update that put them in, though connected instances went off meanwhile), also with others of its in it already (its
+  last may have left meanwhile, its copy gone with them), oldest first, as `Add` of each Note to the Group, after the
+  update that put them in, each with only the models its sender shares on Explore then (one said before partners were in
+  the room may carry others), and model links only while what they name is still shared openly (a partner's off any
+  limited collection in the index, one of this instance's on Explore): kept once each, at the time they were said and
+  never notified (history for a copy whose last one here left meanwhile is taken as answered, not held up waiting), with
+  when they got here (`ChatMessage.receivedAt`, stamped once saved, or by a retried delivery when that failed) so a poll
+  of a chat already open picks them up (a stamp that takes longer than the poll's 5 s overlap to save can be missed
+  there until the chat is opened again); one kept at when it came (below) isn't stamped, as a poll finds it by that
+  time. One whose writer's account is gone is sent without `attributedTo`, which is taken only as history from the
+  room's host. Whether history is unread goes by the time it's kept at, against when someone here asked to join: kept at
+  or before that, it isn't; after it, it is, as they'd have seen it then. That time is its host's `published`, or when
+  it came if that's ahead of this instance's clock, so a host's clock running slow or fast can put a message on the
+  other side of that moment from when it was really said.
 - **Public rooms** are listed to every partner: the Group's `Update` goes to all of them, addressed to Public, and a
   partner with nobody in it keeps it as a `RemoteRoom` (name, description, member count: from `/rooms`, or from an
   update's roster sent whole, as one cut at 1000 or past what fits leaves the count as it was), not as a copy; who's in
@@ -243,12 +245,13 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   keeps it), so nobody waiting reads what's said in a room no longer public; one making it private that's older than a
   public listing kept here came late, and leaves them in. Should that update never come (given up on after a failure), a
   whole room list read that leaves the room out takes them out the same way, with what told them about it, once they've
-  waited longer than the host's delivery keeps trying its answer, and an hour more (`DELIVERY_TRIED_FOR_MS`, about three
-  days; a later read does, should the first come sooner, under the listing's row lock and then the copy's, as a room's
-  update takes them, so one listed again meanwhile keeps them); an answer accepting them, however late it's delivered,
-  so keeps them, and nothing said in the room comes before that answer, as it waits behind it. A copy of a public room
-  shows as public while its host lists it, but its readers are only its members: nobody here reads it without joining,
-  as its messages come only once someone here is in it.
+  waited longer than their asking's delivery, and then the host's answer's, may keep trying, and an hour more (twice
+  `DELIVERY_TRIED_FOR_MS`, about six days; a later read does, should the first come sooner, under the listing's row lock
+  and then the copy's, as a room's update takes them, so one listed again meanwhile keeps them); an answer accepting
+  them, however late it's delivered, so keeps them, and while that answer is still queued nothing said in the room after
+  it comes before it (once it's given up on, what's after it goes on). A copy of a public room shows as public while its
+  host lists it, but its readers are only its members: nobody here reads it without joining, as its messages come only
+  once someone here is in it.
 - **Deleting** sends `Delete` of the Note to wherever it's kept; a partner may delete its own people's messages, and a
   room's host any in that room, which it passes on.
 - **Models** in a message go as `Link`s to their ids; only ones the sender shares on Explore may be sent, so the other
@@ -273,12 +276,13 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   and a copy applies only a newer one, so a late retry can't put back someone taken out. What can't be handled yet is
   answered with an error (`RetryLater`), which Fedify turns into a 500 and the sender retries: anything while chats are
   off here, a room's message before the room, a partner's person asking to join while that partner is paused, and
-  anything from one paused after the inbox let it through: a message, a room's history or update, a refusal, someone
-  leaving, a deletion. A `Delete` for a message not here yet leaves a tombstone (in `FederationKv`, a week), and the
-  message is dropped when it comes. A room's update is addressed to the room (its people are in the roster, not listed
-  again in `to`) and fits a partner's inbox: no pictures, names cut as far as needed, at most 1000 members (500 in a
-  room with partners' people in it), and past the budget even then (a very long host name), only as many of this
-  instance's own people as fit, never leaving out a partner's.
+  anything from one paused after the inbox let it through (checked again under a share lock on its row where it's
+  applied): a message, a room's history or update, a refusal, someone leaving, a deletion. A `Delete` for a message not
+  here yet leaves a tombstone (in `FederationKv`, a week), and the message is dropped when it comes. A room's update is
+  addressed to the room (its people are in the roster, not listed again in `to`) and fits a partner's inbox: no
+  pictures, names cut as far as needed, at most 1000 members (500 in a room with partners' people in it), and past the
+  budget even then (a very long host name), only as many of this instance's own people as fit, never leaving out a
+  partner's.
 - Disconnecting or blocking a partner keeps chats with its people (each message keeps the sender as it came,
   `remoteSenderCard`) and drops the copies of its rooms (a room's update is applied in one transaction under a share
   lock on the partner's row, so a block waits for it, then drops what it wrote); once it's connected again and its

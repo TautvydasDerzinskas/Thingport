@@ -1569,6 +1569,15 @@ export async function messageArrived(
   let message: ChatMessage | null;
   try {
     message = await prisma.$transaction(async (tx) => {
+      // Its partner still ACTIVE, under a share lock on its row taken before the room's: one paused since placeNote looked
+      // has it sent again once it's resumed; one blocked or disconnected meanwhile gets nothing kept.
+      const [from] = await tx.$queryRaw<{ status: string }[]>`
+        SELECT status FROM "Peer" WHERE id = ${arrival.peerId} FOR SHARE`;
+      if (from?.status === "PAUSED") {
+        const { RetryLater } = await federation();
+        throw new RetryLater("That partner is paused here");
+      }
+      if (from?.status !== "ACTIVE") return null;
       // From a partner's person, in a room hosted here: under its row's lock, as taking them out takes it, and only while
       // they're still in it (placeNote looked before this, and they may have been taken out since).
       if (arrival.hostedHere && sender) {
