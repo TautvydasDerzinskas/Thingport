@@ -1,6 +1,6 @@
 # Thingport Grab privacy policy
 
-_Effective 14 November 2026._
+_Effective 3 December 2026._
 
 Thingport Grab is a browser extension that imports 3D-printing models from MakerWorld, Printables,
 Thingiverse and, once you allow them, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, VoxelShare and OwlCAD into **your own self-hosted Thingport instance**, and converts MakerWorld files for
@@ -197,6 +197,12 @@ from the image servers of the sites you viewed them on, without saying which pag
 - If you're signed in to Pinshape in this browser, and have allowed the extension there: your Pinshape sign-in (its
   `remember_token` and `session` cookies), when you open a signed-in Pinshape page and it changed since last sent.
   Your Thingport instance uses it to download Pinshape models; its collections and likes are read without it.
+- When you connect your own Thingiverse account in Thingport (**Configuration → Providers → Your Thingiverse
+  account**): the sign-in Thingiverse puts in the address of the page it sends you back to once you allow your app
+  (its `access_token`), and the `state` your instance gave that sign-in. Only an address whose `state` your instance
+  made is read. Your instance keeps the sign-in only for the `state` it's waiting for, and the extension then closes
+  that tab. Your instance uses it to publish to Thingiverse as you, and to read Thingiverse while its admin has set no
+  App Token.
 - On OwlCAD, once you've allowed it there: the geometry of a CAD project you import from its page, and of each one
   waiting on your Thingport instance to be imported. OwlCAD stores no file for a project -- its own editor builds one
   in the page -- so the extension opens the project in a tab of its own, exports it there and sends the bytes to your
@@ -339,7 +345,7 @@ from the image servers of the sites you viewed them on, without saying which pag
 
 **The extension reads, on supported pages only:** the model's title and main picture, MakerWorld's page data for the
 model, the model links listed on collection pages, on Thingiverse and MyMiniFactory your username from the page's
-header, on Cults3D, Pinshape, Toymakr3D and GrabCAD whether the page shows you signed in, on MyMiniFactory and
+header, on Thingiverse the address it sends you back to once you allow your own app for Thingport, for that sign-in, on Cults3D, Pinshape, Toymakr3D and GrabCAD whether the page shows you signed in, on MyMiniFactory and
 Cults3D whether a paid model's page offers you its download, and on Meshy the sign-in and device id cookies the page
 keeps, for the plan check above. On your Thingport instance, it reads only the address of
 the approval page it opens there while you pair it, for the code your instance puts in it. It doesn't read any other
