@@ -27,7 +27,7 @@ export function needsBrowserFetch(url: string): boolean {
 
 /** fetch with Chrome's TLS fingerprint. `timeoutMs` covers waiting for the response, not reading
  * the body, which only fails on silence (readCapped.ts). The caller's User-Agent is dropped: one that doesn't match the handshake is itself a
- * bot signal. */
+ * bot signal. A form's body carries files (Thingiverse's uploads). */
 export async function browserFetch(
   url: string,
   {
@@ -38,8 +38,8 @@ export async function browserFetch(
     signal,
     redirect = "follow",
   }: {
-    method?: "GET" | "POST";
-    body?: string;
+    method?: "GET" | "POST" | "PATCH";
+    body?: string | FormData;
     headers?: Record<string, string>;
     timeoutMs?: number;
     signal?: AbortSignal;

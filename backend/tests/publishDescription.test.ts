@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { descriptionHtml, descriptionHtmlWithin, htmlTextLength } from "../src/services/publish/description";
+import {
+  descriptionHtml,
+  descriptionHtmlWithin,
+  descriptionMarkdown,
+  htmlTextLength,
+} from "../src/services/publish/description";
 
 // A model's Markdown description as the HTML a site's editor takes.
 
@@ -82,5 +87,11 @@ describe("a description to publish", () => {
     expect(descriptionHtmlWithin("A <code><img/src=x onerror=alert(1)></code> and more words", 20)).toBe(
       "<p>A &lt;img/src=x…</p>",
     );
+  });
+
+  it("stays Markdown for a site that writes it, without the pictures it couldn't reach", () => {
+    const text = "A **coin**.\n\n![photo](/api/print/p1/images/i1)\n\n![web](https://example.com/p.png) [link](/api/x)";
+    expect(descriptionMarkdown(text)).toBe("A **coin**.\n\n![web](https://example.com/p.png) [link](/api/x)");
+    expect(descriptionMarkdown("  Plain words  ")).toBe("Plain words");
   });
 });

@@ -1,4 +1,4 @@
-# Publish to MakerWorld, Printables, Creality Cloud, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space and MakerOnline
+# Publish to MakerWorld, Printables, Thingiverse, Creality Cloud, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space and MakerOnline
 
 Share a model from your library without leaving Thingport. Pick **Publish to…** in the model's **⋮** menu, on its page
 or its card, choose the site, and a short wizard sends its details, pictures and files.
@@ -14,12 +14,16 @@ or its card, choose the site, and a short wizard sends its details, pictures and
     and Grab sends it; or right-click Printables and paste it. A publish starts only with a fresh one. It lasts about
     two hours: a publish already going that finds it run out waits, and Grab renews it in your browser while it's
     open.
-- **Pictures:** MakerWorld takes 3 to 16, Printables 1 to 100, Creality Cloud and NexPrint 1 to 9, QIDI Maker 1 to 10,
+  - **Thingiverse:** connect [your own Thingiverse account](../providers/thingiverse.md#your-own-thingiverse-account),
+    through an app of your own there. An admin's App Token, which imports can use, isn't enough: publishing goes as you.
+    The wizard's **Connect** opens the same dialog.
+- **Pictures:** MakerWorld takes 3 to 16, Printables 1 to 100, Thingiverse 1 to 20, Creality Cloud and NexPrint 1 to 9, QIDI Maker 1 to 10,
   VoxelShare 1 to 7, Snapmaker Space 1 to 16, MakerOnline 1 to 20.
   Real photos of prints suit them best.
 - **Files the site takes:**
   - **MakerWorld** takes print profiles: a Bambu Studio 3MF for each, which it slices to check.
   - **Printables** takes the model's files as they are, in their folders: model files, G-codes, supporting files.
+  - **Thingiverse** takes them as they are too, but keeps no folders.
   - **Creality Cloud** takes print profiles too: a Creality Print 3MF for one of Creality's printers for each, which it
     slices on upload. A Bambu Studio, OrcaSlicer or PrusaSlicer project goes as Creality Print's own for the printer you
     pick: Creality Cloud reads only those well.
@@ -42,11 +46,12 @@ It has four steps, and opens on the last one when nothing is missing.
 1. **Details:** the title, the description, the site's category, tags and licence, and whose the model is:
    - **Original**, your own design;
    - **Remix** of someone else's, naming the original's link (Printables and NexPrint ask what you changed in a field
-     of their own; on MakerWorld, say it in the description, or its moderators remove the remix);
+     of their own; on MakerWorld, say it in the description, or its moderators remove the remix). Thingiverse shows a
+     remix of a Thing as remixed from it, and credits any other original at the end of the description;
    - **Reupload** on Printables, Creality Cloud and NexPrint: someone else's model posted as it is, crediting its page.
 
    Printables also asks for a **summary** (up to 120 characters, started from your description) and whether the model
-   was **made with AI**, as MakerOnline does. VoxelShare, Snapmaker Space and MakerOnline need a **description**. VoxelShare keeps only the **tags** it has
+   was **made with AI**, as MakerOnline does. Thingiverse, VoxelShare, Snapmaker Space and MakerOnline need a **description**. VoxelShare keeps only the **tags** it has
    already: the others are left out. Snapmaker Space takes up to 20 tags, leaving out one shorter than two characters;
    MakerOnline takes tags of up to 20 characters.
 
@@ -63,17 +68,18 @@ It has four steps, and opens on the last one when nothing is missing.
      MakerWorld, Creality's on Creality Cloud, Elegoo's on NexPrint, QIDI's on QIDI Maker, Flashforge's on VoxelShare,
      the Snapmaker U1 on Snapmaker Space, Anycubic's that Anycubic Slicer Next has presets for on MakerOnline.
 
-   **Files** (Printables): tick the files to send, shown in their folders. One model file or print is needed.
+   **Files** (Printables, Thingiverse): tick the files to send, shown in their folders. One model file or print is needed.
 
 4. **Send:** choose how it goes:
-   - **Draft** (MakerWorld, Printables, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space, MakerOnline): left on the
-     site for you to finish there, with the first print profile where it takes print profiles.
+   - **Draft** (MakerWorld, Printables, Thingiverse, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space, MakerOnline):
+     left on the site for you to finish there, with the first print profile where it takes print profiles. On
+     Thingiverse it's an unpublished Thing.
    - **Private** (MakerWorld, Creality Cloud, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space, MakerOnline):
      published for you only. MakerWorld checks it in a few minutes and MakerOnline publishes it at once; NexPrint, QIDI
      Maker, VoxelShare and Snapmaker Space review it first as they do a public model; make it public there.
    - **Public:** for everyone. MakerWorld, Creality Cloud, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space and
      MakerOnline review it first, which takes longer and wants real photos of each print; Printables may hold it for
-     approval.
+     approval. Thingiverse publishes it at once.
 
 ## Several sites at once
 

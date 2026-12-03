@@ -6220,6 +6220,7 @@
       "title": "Publish to {{site}}",
       "help": "Sends the model to {{site}}: its details, pictures and print profiles, each 3MF as the site needs it. The model here doesn't change.",
       "loadFailed": "Couldn't load what publishing needs. Please try again.",
+      "connect": "Connect",
       "back": "Back",
       "next": "Next",
       "publish": "Publish",

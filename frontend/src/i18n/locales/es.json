@@ -6455,6 +6455,7 @@
       "title": "Publicar en {{site}}",
       "help": "Envía el modelo a {{site}}: sus datos, imágenes y perfiles de impresión, cada 3MF como lo necesita el sitio. El modelo aquí no cambia.",
       "loadFailed": "No se pudo cargar lo que necesita la publicación. Inténtalo de nuevo.",
+      "connect": "Conectar",
       "back": "Atrás",
       "next": "Siguiente",
       "publish": "Publicar",

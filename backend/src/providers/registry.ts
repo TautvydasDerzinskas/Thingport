@@ -430,6 +430,7 @@ export const PROVIDERS = {
   thingiverse: {
     starterCategories: thingiverseCategories,
     connection: { default: thingiverseConnection, publish: thingiverseAccountConnection },
+    publish: lazyPublisher(async () => (await import("./thingiverse/publish")).thingiversePublisher),
     authStopText: `${name("thingiverse")} turned the sign-in down — reconnect your Thingiverse account, or ask an admin to check the App Token, then retry`,
     sourcedImport: thingiverseImport,
     lists: thingiverseLists,

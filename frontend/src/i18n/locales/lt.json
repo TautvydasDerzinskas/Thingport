@@ -6593,6 +6593,7 @@
       "title": "Paskelbti {{site}}",
       "help": "Nusiunčia modelį į {{site}}: jo duomenis, nuotraukas ir spausdinimo profilius, kiekvieną 3MF taip, kaip jo reikia svetainei. Modelis čia nesikeičia.",
       "loadFailed": "Nepavyko įkelti, ko reikia paskelbimui. Bandykite dar kartą.",
+      "connect": "Prijungti",
       "back": "Atgal",
       "next": "Toliau",
       "publish": "Paskelbti",

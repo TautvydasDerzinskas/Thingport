@@ -91,3 +91,18 @@ export function descriptionHtmlWithin(text: string, room: number): string {
 export function paragraphHtml(text: string): string {
   return text.trim() ? `<p>${escapeHtml(text.trim())}</p>` : "";
 }
+
+/** A description as Markdown, for a site whose editor writes Markdown (Thingiverse's): as it is, but for its pictures off
+ *  the open web, which descriptionHtml leaves out too. */
+export function descriptionMarkdown(text: string): string {
+  const unreachable: string[] = [];
+  markdown.walkTokens(markdown.lexer(text), (token) => {
+    if (token.type === "image" && !PUBLIC_IMAGE.test(token.href)) unreachable.push(token.raw);
+  });
+  if (!unreachable.length) return text.trim();
+  // The blank lines around one left out close up.
+  return unreachable
+    .reduce((out, raw) => out.replace(raw, ""), text)
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}

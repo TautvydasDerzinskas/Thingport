@@ -6223,6 +6223,7 @@
       "title": "Auf {{site}} veröffentlichen",
       "help": "Sendet das Modell an {{site}}: seine Angaben, Bilder und Druckprofile, jedes 3MF so, wie die Plattform es braucht. Das Modell hier ändert sich nicht.",
       "loadFailed": "Was die Veröffentlichung braucht, konnte nicht geladen werden. Bitte versuche es erneut.",
+      "connect": "Verbinden",
       "back": "Zurück",
       "next": "Weiter",
       "publish": "Veröffentlichen",

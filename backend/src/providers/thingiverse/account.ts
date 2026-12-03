@@ -38,11 +38,18 @@ const schema = z.object({
   verify: z.boolean().optional(),
 });
 
-/** The user's token while Thingiverse hasn't turned it down; null without one. */
-export async function thingiverseUserToken(userId: string): Promise<string | null> {
+/** The user's token while Thingiverse hasn't turned it down, and whose account it is; null without one. */
+export async function thingiverseUserAccount(
+  userId: string,
+): Promise<{ token: string; account: string | null } | null> {
   const connection = await readConnection<Secret>(userId, ID, SLOT);
   const token = connection?.secret?.token;
-  return token && !connection.rejectedAt ? token : null;
+  return token && !connection.rejectedAt ? { token, account: connection.accountName } : null;
+}
+
+/** The user's token while Thingiverse hasn't turned it down; null without one. */
+export async function thingiverseUserToken(userId: string): Promise<string | null> {
+  return (await thingiverseUserAccount(userId))?.token ?? null;
 }
 
 /** Marks the token Thingiverse turned down, while it's still the one stored. */
