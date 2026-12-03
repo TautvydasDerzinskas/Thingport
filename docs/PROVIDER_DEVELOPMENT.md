@@ -407,9 +407,10 @@ designer's changes laid over them, a layer height only where the printer prints 
 preset's for the plate, and to the plate's for an object. Thingport has those for eufyMake Studio 3D alone:
 `backend/assets/slicers/eufystudio3d.json`, written by `npm run printers:eufystudio3d -- "<eufyMake Studio 3D.app>"`
 from the vendor bundle in its installer, and read by `printers/eufyStudioPresets.ts`, which picks a print preset for the
-filament at the nearest layer height and the filament preset nearest its colour. A material the printer has no print of
-(plain nylon, HIPS) goes on its everyday one, and the check says so (`no-material-preset`, fixed by `everyday-print`):
-the wizard tells the user its settings are lost.
+filament at the nearest layer height and the filament preset nearest its colour. A material or finish the printer has no
+print of goes on the nearest it has (an ASA on ABS's, a matte PLA on the plain PLA's), or its everyday one (plain nylon,
+HIPS), and the check says so (`no-material-preset`, fixed by `nearest-preset`): the wizard tells the user its settings
+are lost.
 `backend/tests/eufyStudioPresets.test.ts` pins the result against projects eufyMake Studio saved itself. When a new
 eufyMake Studio comes out, regenerate it and check it against a few of its projects. The script refuses a bundle that
 lacks a printer, nozzle or preset the copies need, and mends the bundle's known typos (a colour with the letter O for a

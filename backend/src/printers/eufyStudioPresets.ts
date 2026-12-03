@@ -89,6 +89,8 @@ const finishOf = (text: string) => FINISHES.find(([words]) => words.test(text))?
 // Nylon only as its labels name it (PA, PA6, PA12, PAHT, each carbon-filled or not), not a word such as "Pastel".
 const NAMED_MATERIAL = /\b(PA(?:\d+|HT)?[\s-]*CF|PLA[\s-]*CF|PLA\+?|PETG|PCTG|PET|ABS|ASA|TPU|TPE|PA(?:\d+|HT)?)\b/i;
 
+const NEAREST_MATERIAL: Record<string, string> = { PCTG: "PETG", PET: "PETG", ASA: "ABS", TPE: "TPU" };
+
 function families(type: string, name: string): string[] {
   // AnkerMake's own filaments name their brand first ("AnkerMake PLA+ Silk").
   const material = (type.trim() || (NAMED_MATERIAL.exec(name)?.[1] ?? "")).toUpperCase().replace(/^ANKERMAKE\s+/, "");
@@ -101,9 +103,12 @@ function families(type: string, name: string): string[] {
   // The printers' only nylon is carbon filled (PA-CF, PA6-CF, PAHT-CF): plain PA has no preset.
   if (/^PA[0-9A-Z]*[\s-]*CF\b/.test(material)) return ["F_PA__CF"];
   if (material.startsWith("PA")) return [];
-  if (/^(PETG|PCTG|PET)\b/.test(material) || material.startsWith("PETG")) return ["PETG"];
-  if (/^(ABS|ASA)/.test(material)) return ["ABS"];
-  if (/^(TPU|TPE)/.test(material)) return ["TPU"];
+  // One the printers have no print of, then the nearest they have, whose settings aren't its own (an ASA on ABS's).
+  const own = /^(PCTG|PET|ASA|TPE)\b/.exec(material)?.[1];
+  if (own) return [own, NEAREST_MATERIAL[own]];
+  if (material.startsWith("PETG")) return ["PETG"];
+  if (material.startsWith("ABS")) return ["ABS"];
+  if (material.startsWith("TPU")) return ["TPU"];
   if (material.startsWith("PLA")) {
     // The type's own finish first, then its name's: a "PLA+ Matte" named "for silk trim" is matte.
     const finish = finishOf(type.toLowerCase()) ?? finishOf(name.toLowerCase());
@@ -141,8 +146,9 @@ export type EufyChoice = {
   print: string;
   filament: string;
   layerHeight: number;
-  /** The printer's everyday print, for a material the project names that the printer has no print of. */
-  everyday: boolean;
+  /** Not a print for the filament's own material and finish: the nearest the printer has (ABS's for an ASA, the plain
+   *  PLA's for a matte one), or its everyday one for a material the project names that it has none near. */
+  nearest: boolean;
 };
 
 /**
@@ -153,12 +159,14 @@ export type EufyChoice = {
 export function chooseEufyPresets(printer: EufyPrinter, wanted: EufyFilamentWanted): EufyChoice {
   const wantedFamilies = families(wanted.type, wanted.name);
   let candidates: PrintEntry[] = [];
+  let at = 0;
   for (const family of wantedFamilies) {
     candidates = printer.prints.filter((p) => p.notes.includes(family));
     if (candidates.length) break;
+    at++;
   }
-  // Only a material the project names: one that names none is everyday's anyway.
-  const everyday = !candidates.length && Boolean(wanted.type.trim() || NAMED_MATERIAL.test(wanted.name));
+  // The everyday print only counts for a material the project names: one that names none is the everyday one's anyway.
+  const nearest = candidates.length ? at > 0 : Boolean(wanted.type.trim() || NAMED_MATERIAL.test(wanted.name));
   if (!candidates.length) {
     const fallback = printer.prints.find((p) => p.name === printer.defaultPrint);
     candidates = fallback ? [fallback] : printer.prints.filter((p) => p.notes.includes("F_PLA__Basic"));
@@ -187,7 +195,7 @@ export function chooseEufyPresets(printer: EufyPrinter, wanted: EufyFilamentWant
       Number(b === printer.defaultFilament) - Number(a === printer.defaultFilament) ||
       a.localeCompare(b),
   )[0];
-  return { printer: printer.preset, print: print.name, filament, layerHeight: print.layerHeight, everyday };
+  return { printer: printer.preset, print: print.name, filament, layerHeight: print.layerHeight, nearest };
 }
 
 /** One item of a text list as PrusaSlicer saves it: quoted where it's empty or has a space, a semicolon, a quote, a

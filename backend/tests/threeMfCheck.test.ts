@@ -2632,7 +2632,7 @@ describe("3MF check for publishing", () => {
       expect((await filesOf(m5.copy!)).config.filament_settings_id).toBe('"PETG (Transparent)"');
     });
 
-    it("says when the filament's material has no print on the printer, and puts it on the everyday one", async () => {
+    it("says when the filament's material has no print on the printer, and puts it on the nearest one", async () => {
       const project = (type: string) =>
         bambuProject({
           objects: [coin()],
@@ -2644,7 +2644,7 @@ describe("3MF check for publishing", () => {
         check: "project",
         problem: "no-material-preset",
         plate: 1,
-        fix: "everyday-print",
+        fix: "nearest-preset",
       });
       expect((await filesOf(hips.copy!)).config.print_settings_id).toBe("Normal - M5C 0.4mm - PLA+ Basic");
       const pla = await copyFor(await project("PLA"), { printer: M5C });

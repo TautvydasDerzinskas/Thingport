@@ -6680,7 +6680,7 @@
         "place-tower": "valymo bokštas perkeltas",
         "one-filament": "spausdinama viena gija, spalvos prarastos",
         "split-plates": "kiekviena plokštė siunčiama atskirai",
-        "everyday-print": "spausdinama įprastais nustatymais, medžiagos nustatymai prarasti"
+        "nearest-preset": "spausdinama artimiausiais nustatymais, medžiagos nustatymai prarasti"
       },
       "send": {
         "as": "Siųsti kaip",

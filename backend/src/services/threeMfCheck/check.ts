@@ -569,9 +569,10 @@ export async function runThreeMfCheck(
         filament: mainFilament(plate.items),
       },
     });
-    // A material the printer has no print of goes on its everyday one, which the user is told: its settings are lost.
-    if (copy.presets.everyday)
-      issues.push({ check: "project", problem: "no-material-preset", plate: index + 1, fix: "everyday-print" });
+    // A material or finish the printer has no print of goes on the nearest it has, which the user is told: its own
+    // settings are lost.
+    if (copy.presets.nearest)
+      issues.push({ check: "project", problem: "no-material-preset", plate: index + 1, fix: "nearest-preset" });
     return { result: { printer, needsPrinter: false, issues, plates }, zip: copy.zip };
   }
   return { result: { printer, needsPrinter: false, issues }, zip };

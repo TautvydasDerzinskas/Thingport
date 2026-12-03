@@ -477,6 +477,32 @@ describe("eufyMake Studio presets", () => {
     expect(catalogueProblems(lone)).toContain("a value it can't read: PRINTER_VENDOR \\");
   });
 
+  it("won't write a catalogue with a text list the slicer won't load, in any preset", () => {
+    const bundle = built([
+      ...PRINTER,
+      'default_filament_profile = "F"x',
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+      "[filament:*unused*]",
+      'filament_type = "PLA";"PETG"x',
+    ]);
+    expect(bundle.unreadableValues).toEqual(['"F"x', '"PLA";"PETG"x']);
+    expect(catalogueProblems(bundle)).toContain('a value it can\'t read: "F"x');
+    // A quoted list it reads, a bare one and a blank one are fine.
+    const fine = built([
+      ...PRINTER,
+      'default_filament_profile = "F"',
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA;PETG",
+      "filament_notes = ",
+    ]);
+    expect(fine.unreadableValues).toEqual([]);
+  });
+
   it("takes a blank default print for none", () => {
     const bundle = built([
       ...PRINTER,
@@ -608,7 +634,7 @@ describe("eufyMake Studio presets", () => {
       print: "Normal - M5C 0.4mm - PLA+ Basic",
       filament: "AnkerMake PLA+ Basic (Red)",
       layerHeight: 0.2,
-      everyday: false,
+      nearest: false,
     });
     expect(pick({ layerHeight: 0.12 }).print).toBe("Precision - M5C 0.4mm - PLA+ Basic");
     expect(pick({ layerHeight: 0.28 }).print).toBe("Fast - M5C 0.4mm - PLA+ Basic");
@@ -675,11 +701,21 @@ describe("eufyMake Studio presets", () => {
     expect(pick({ type: "TPU", layerHeight: 0.12 })).toMatchObject({
       print: "Normal - M5C 0.4mm - PLA+ Basic",
       filament: "AnkerMake PLA+ Basic (White)",
-      everyday: true,
+      nearest: true,
     });
-    expect(pick({ type: "", name: "Generic PA" }).everyday).toBe(true);
+    expect(pick({ type: "", name: "Generic PA" }).nearest).toBe(true);
     // Not for one naming no material.
-    expect(pick({ type: "", name: "Mystery spool" }).everyday).toBe(false);
+    expect(pick({ type: "", name: "Mystery spool" }).nearest).toBe(false);
+    // One near a material it has prints of goes on those, and says so too: an ASA isn't an ABS.
+    expect(pick({ type: "ASA" })).toMatchObject({ print: "Normal - M5C 0.4mm - ABS", nearest: true });
+    expect(pick({ type: "PCTG" })).toMatchObject({ print: "Normal - M5C 0.4mm - PETG", nearest: true });
+    expect(pick({ type: "ABS" })).toMatchObject({ print: "Normal - M5C 0.4mm - ABS", nearest: false });
+    // A finish the nozzle has no print of goes on the plain PLA's, and says so; one it has doesn't.
+    const m5c06 = eufyPrinter("ankermake-m5c", "0.6")!;
+    expect(
+      chooseEufyPresets(m5c06, { type: "AnkerMake PLA+ Matte", name: "", colour: null, layerHeight: 0.2 }),
+    ).toMatchObject({ print: "Normal - M5C 0.6mm - PLA+ Basic", nearest: true });
+    expect(pick({ type: "AnkerMake PLA+ Matte" }).nearest).toBe(false);
   });
 
   it("puts the presets' names and how they go together in the configuration", () => {

@@ -6555,7 +6555,7 @@
         "place-tower": "tour de purge déplacée",
         "one-filament": "imprimé en un seul filament, couleurs perdues",
         "split-plates": "chaque plateau envoyé séparément",
-        "everyday-print": "imprimé avec le profil standard, réglages du matériau perdus"
+        "nearest-preset": "imprimé avec le profil le plus proche, réglages du matériau perdus"
       },
       "send": {
         "as": "Envoyer en",

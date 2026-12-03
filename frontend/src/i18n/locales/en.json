@@ -6307,7 +6307,7 @@
         "place-tower": "wipe tower moved",
         "one-filament": "printed in one filament, colours lost",
         "split-plates": "each plate sent on its own",
-        "everyday-print": "printed on the everyday preset, material settings lost"
+        "nearest-preset": "printed on the nearest preset, material settings lost"
       },
       "send": {
         "as": "Send as",

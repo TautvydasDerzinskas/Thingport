@@ -6310,7 +6310,7 @@
         "place-tower": "Reinigungsturm verschoben",
         "one-filament": "in einem Filament gedruckt, Farben gehen verloren",
         "split-plates": "jede Platte einzeln gesendet",
-        "everyday-print": "mit dem Standard-Preset gedruckt, Materialeinstellungen gehen verloren"
+        "nearest-preset": "mit dem nächstliegenden Preset gedruckt, Materialeinstellungen gehen verloren"
       },
       "send": {
         "as": "Senden als",

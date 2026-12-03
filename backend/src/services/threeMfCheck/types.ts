@@ -60,7 +60,8 @@ export type ThreeMfProblem =
   | "tower-in-the-way"
   /** Objects past the bed's edge or height, or on an area of it nothing may print on. */
   | "off-bed"
-  /** A material the site's slicer has no print preset of on the printer (plain nylon, HIPS). */
+  /** A material or finish the site's slicer has no print preset of on the printer (ASA, plain nylon, a matte PLA on a
+   *  nozzle without one). */
   | "no-material-preset";
 
 export type ThreeMfFix =
@@ -80,8 +81,9 @@ export type ThreeMfFix =
   | "one-filament"
   /** Each plate sent as a project of its own. */
   | "split-plates"
-  /** The printer's everyday print and filament presets in place of the material's: its settings are lost. */
-  | "everyday-print";
+  /** The nearest print and filament presets the printer has in place of the material's own (ABS's for an ASA, else its
+   *  everyday ones): its settings are lost. */
+  | "nearest-preset";
 
 export type ThreeMfIssue = {
   check: ThreeMfCheckId;

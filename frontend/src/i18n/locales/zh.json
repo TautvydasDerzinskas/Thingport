@@ -6076,7 +6076,7 @@
         "place-tower": "擦料塔已移动",
         "one-filament": "以单一耗材打印，颜色丢失",
         "split-plates": "每个盘单独发送",
-        "everyday-print": "使用默认预设打印，耗材设置丢失"
+        "nearest-preset": "使用最接近的预设打印，耗材设置丢失"
       },
       "send": {
         "as": "发送方式",

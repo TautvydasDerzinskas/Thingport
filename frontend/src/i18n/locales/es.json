@@ -6542,7 +6542,7 @@
         "place-tower": "torre de purga movida",
         "one-filament": "impreso en un solo filamento, se pierden los colores",
         "split-plates": "cada placa enviada por separado",
-        "everyday-print": "impreso con el perfil estándar, se pierden los ajustes del material"
+        "nearest-preset": "impreso con el perfil más cercano, se pierden los ajustes del material"
       },
       "send": {
         "as": "Enviar como",

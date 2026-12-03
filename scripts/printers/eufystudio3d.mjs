@@ -422,6 +422,10 @@ export function buildPresets(dir) {
   const { resolve, missing, cycles } = resolver(sections);
   // What it couldn't read: conditions, and the lists of names and notes the slicer won't load.
   const unreadable = { conditions: new Set(), values: new Set() };
+  // A text list the slicer won't load (`"PLA"x`), in any preset, which the copies would carry as it is.
+  for (const section of sections.values())
+    for (const [key, value] of Object.entries(section))
+      if (TEXT_LISTS.has(key) && value.trim() && !listItems(value.trim())) unreadable.values.add(value.trim());
   const vendor = sections.get("vendor:") ?? {};
 
   const printers = [];
