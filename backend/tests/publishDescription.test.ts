@@ -117,13 +117,24 @@ describe("a description to publish", () => {
   it("finds a picture in a quote, a list or a table", () => {
     expect(descriptionMarkdown("> quote\n> ![a](/api/a)\n> more")).toBe("> quote\n> more");
     expect(descriptionMarkdown("- one\n  ![a](/api/a)\n- ![b](/api/b)\n- three")).toBe("- one\n- three");
+    expect(descriptionMarkdown("-\n  ![p](/api/i)\n  more\n- next")).toBe("-\n  more\n- next");
     expect(descriptionMarkdown("| a | b |\n|---|---|\n| x | ![c](/api/c) |")).toBe("| a | b |\n|---|---|\n| x |  |");
     expect(descriptionMarkdown("| a |\n|---|\n| x\\|y ![p](/api/i) |")).toBe("| a |\n|---|\n| x\\|y  |");
   });
 
-  it("leaves raw HTML out, as the model page does, but not code that shows it", () => {
+  it("keeps raw HTML's words as text, as the model page shows them, but no markup and not code that shows it", () => {
     const text =
       'A <b>coin</b> <img src="/api/print/p1/images/i1">\n\n<div>\n<img src="/api/x">\n</div>\n\n`<img src="/api/x">`';
     expect(descriptionMarkdown(text)).toBe('A coin \n\n`<img src="/api/x">`');
+    expect(descriptionMarkdown("<div>Print at 200°C.</div>\n\nEnjoy.")).toBe("Print at 200°C.\n\nEnjoy.");
+    expect(descriptionMarkdown("<p>a &amp; *b* &lt;x&gt;</p>\n<script>alert(1)</script>")).toBe(
+      "a \\& \\*b\\* \\<x\\>",
+    );
+    expect(descriptionMarkdown("<div>\n    indented\n</div>")).toBe("indented");
+  });
+
+  it("keeps the indent of code it starts with", () => {
+    expect(descriptionMarkdown("\n\n    G28\n    G1 X0\n\n")).toBe("    G28\n    G1 X0");
+    expect(descriptionMarkdown("   Three spaces")).toBe("Three spaces");
   });
 });

@@ -208,6 +208,8 @@ type State = {
   /** The account it started on, so a run that comes back to another sends nothing to a Thing that isn't its. */
   account?: string | null;
   thingId?: string;
+  /** Set as the call that makes its Thing goes: one cut short leaves it unknown whether Thingiverse made it. */
+  making?: boolean;
   /** Each picture's and file's id there, by its key ("picture:<id>", "plate:<id>", "file:<id>"), once it's up. */
   uploads?: Record<string, string>;
   cover?: boolean;
@@ -252,6 +254,8 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
 
   // Made unpublished first, as every new Thing is, so everything after has one to belong to. Not as a work in progress,
   // which a Thing still says once it's published.
+  // Asked again, it could make a second: the user looks on Thingiverse instead.
+  if (!state.thingId && state.making) throw new PublishFailure("made-unknown");
   if (!state.thingId) {
     // Thingiverse publishes none without one, and pictures from here don't go: one that's only those leaves it none.
     const description = descriptionOf(input);
@@ -260,6 +264,7 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
     const category = (await categoryRows(token)).find((c) => c.id === input.categoryId);
     if (!category) throw new PublishFailure("site-refused", "Thingiverse no longer has that category");
     const ancestor = ancestorOf(input);
+    state.making = true;
     await run.save({ state, step: "draft" });
     const made = await call(
       token,
@@ -274,10 +279,14 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
         ...(ancestor ? { is_remix: true, ancestors: [Number(ancestor)] } : {}),
       },
       run.cancelled,
-    );
+    ).catch((err: unknown) => {
+      // Sent, but its answer lost: whether it's there is unknown, so it isn't sent again.
+      throw err instanceof PublishFailure && err.retry ? new PublishFailure("made-unknown") : err;
+    });
     const id = text(isRecord(made) ? made.id : "");
     if (!id) throw new PublishFailure("site-refused", "Thingiverse made no Thing");
     state.thingId = id;
+    delete state.making;
     await run.save({ state });
   }
   const thingId = state.thingId;
@@ -326,22 +335,24 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
 
   if (input.visibility === "draft") return { url: editUrl, externalId: null, draft: true };
 
+  // Public once it took the call, as it reviews nothing first: the run's link and among the model's from now on, though
+  // the look below doesn't see it yet or the run stops, a Stop that came as the call went included.
+  const page = thingiverseThingUrl(thingId);
   if (!state.published) {
     await run.save({ step: "reviewing", status: "reviewing" });
     // A Stop that came as the call waited its turn stops it before the Thing goes public.
     await call(token, "POST", `${API}/things/${thingId}/publish`, null, run.cancelled);
     state.published = true;
+    // Before the save, which ends a run stopped meanwhile.
+    await run.published(page);
     await run.save({ state });
-  }
-  // Public once it took the call, as it reviews nothing first: the run's link and among the model's from now on, though
-  // the look below doesn't see it yet or the run stops.
-  await run.published(thingiverseThingUrl(thingId));
+  } else await run.published(page);
   // Out once it says it's published; until then it's looked at again, later on too.
   const until = Date.now() + thingiverseTiming.publishedWaitMs;
   for (;;) {
     const thing = await call(token, "GET", `${API}/things/${thingId}`);
     if (isRecord(thing) && (thing.is_published === true || Number(thing.is_published) === 1)) {
-      return { url: thingiverseThingUrl(thingId), externalId: thingId, draft: false };
+      return { url: page, externalId: thingId, draft: false };
     }
     if (Date.now() >= until || !(await run.wait(thingiverseTiming.pollMs))) {
       await run.save({ step: "reviewing", status: "reviewing" });

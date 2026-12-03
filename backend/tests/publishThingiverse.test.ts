@@ -433,6 +433,51 @@ describe("publishing a model to Thingiverse", () => {
     expect(links.map((l) => [l.provider, l.externalId])).toEqual([["thingiverse", `${THING}`]]);
   });
 
+  it("doesn't make its Thing again when the answer to making it was lost, but asks the user to look", async () => {
+    const printId = await model();
+    const id = (await start(printId, await answers(printId))).body.id;
+    const site = global.fetch;
+    global.fetch = vi.fn<typeof fetch>(async (input, init) => {
+      const res = await site(input, init);
+      // Made there, but its answer lost on the way.
+      if (init?.method === "POST" && new URL(String(input)).pathname === "/things")
+        return new Response("", { status: 502 });
+      return res;
+    }) as unknown as typeof fetch;
+    expect(await finish(id)).toMatchObject({ status: "failed", error: { code: "made-unknown" } });
+    expect(made()).toHaveLength(1);
+
+    // Nor when a run was cut short as it went, and comes back to it.
+    global.fetch = site;
+    const first = await prisma.publishJob.findUniqueOrThrow({ where: { id } });
+    const resumed = await prisma.publishJob.create({
+      data: {
+        userId,
+        printId,
+        provider: "thingiverse",
+        input: JSON.parse(JSON.stringify(first.input)),
+        state: { making: true },
+      },
+    });
+    calls.length = 0;
+    expect(await finish(resumed.id)).toMatchObject({ status: "failed", error: { code: "made-unknown" } });
+    expect(made()).toEqual([]);
+  });
+
+  it("keeps its page when a Stop came as Thingiverse took the publish call", async () => {
+    const printId = await model();
+    const page = `https://www.thingiverse.com/thing:${THING}`;
+    const id = (await start(printId, await answers(printId, { visibility: "public" }))).body.id;
+    const site = global.fetch;
+    global.fetch = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input).endsWith(`/things/${THING}/publish`)) await cancelPublishJob(userId, id);
+      return site(input, init);
+    }) as unknown as typeof fetch;
+    expect(await finish(id)).toMatchObject({ status: "cancelled", url: page });
+    const links = await prisma.printSiteLink.findMany({ where: { printId } });
+    expect(links.map((l) => [l.provider, l.externalId])).toEqual([["thingiverse", `${THING}`]]);
+  });
+
   it("makes no Thing for a description that's only pictures Thingiverse can't reach", async () => {
     const printId = await model();
     const res = await start(printId, await answers(printId, { description: "![render](/api/print/x/images/y)" }));

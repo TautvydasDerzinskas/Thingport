@@ -6624,6 +6624,7 @@
         "not-publishable": "El archivo de un perfil de impresión no puede ir a {{site}}: está laminado, no se puede leer o no tiene ajustes de impresión.",
         "license-not-offered": "{{site}} no ofrece esa licencia.",
         "no-description": "{{site}} necesita una descripción con texto: las imágenes de esta instancia de Thingport no se envían allí.",
+        "made-unknown": "Thingport no pudo saber si {{site}} creó el modelo: busca uno sin publicar en tu cuenta de {{site}} antes de publicarlo de nuevo.",
         "other-account": "Has iniciado sesión en otra cuenta de {{site}} distinta de aquella en la que se empezó: publícalo de nuevo para enviarlo allí.",
         "link-failed": "Está en {{site}}, pero su página no se pudo añadir a los enlaces del modelo.",
         "siteSaid": "{{site}} respondió: {{message}}"

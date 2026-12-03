@@ -94,13 +94,26 @@ export function paragraphHtml(text: string): string {
 
 /** A description as Markdown, for a site whose editor writes Markdown (Thingiverse's): as it is, but for what only this
  *  instance can open, as descriptionHtml leaves it out too: a picture off the open web goes, and a link to anywhere but
- *  a web or mail address, or a heading on the page, keeps only its words. Raw HTML goes too, which the model page
- *  doesn't show either. */
+ *  a web or mail address, or a heading on the page, keeps only its words. Raw HTML keeps only its words, as text: the
+ *  model page shows it as text, and the site would read it as markup. */
 export function descriptionMarkdown(text: string): string {
-  return rewritten(markdown.lexer(text)).trim();
+  // Blank lines at either end go, and the spaces before its first line, but for an indent that makes it code.
+  const out = rewritten(markdown.lexer(text))
+    .replace(/^(?:[ \t]*\n)+/, "")
+    .trimEnd();
+  return /^(?: {4}|\t)/.test(out) ? out : out.trimStart();
 }
 
 const KEPT_LINK = /^(?:https?:|mailto:|#)/i;
+/** Raw HTML's words, as a browser would show them, written so nothing in them reads as Markdown or HTML, and with no
+ *  line's indent left to make it code. */
+function htmlWords(html: string): string {
+  const $ = cheerio.load(html, null, false);
+  $("script, style").remove();
+  return $.text()
+    .replace(/^[ \t]+/gm, "")
+    .replace(/[\\`*_[\]~|<>&#!]/g, "\\$&");
+}
 const leftOut = (token: Token) => token.type === "image" && !PUBLIC_IMAGE.test(token.href);
 const rawOf = (tokens: Token[]) => tokens.map((token) => token.raw).join("");
 
@@ -111,7 +124,10 @@ function rewritten(tokens: Token[]): string {
   const parts = tokens.map(rewrite);
   tokens.forEach((token, i) => {
     const [before, after] = [tokens[i - 1], tokens[i + 1]];
-    if (token.raw.trim() && !parts[i].trim() && after?.type === "space") parts[i + 1] = "";
+    if (token.raw.trim() && !parts[i].trim()) {
+      parts[i] = "";
+      if (after?.type === "space") parts[i + 1] = "";
+    }
     if (!leftOut(token)) return;
     if (after?.type === "br" && (!before || before.type === "br")) parts[i + 1] = "";
     else if (before?.type === "br" && !after) parts[i - 1] = "";
@@ -121,7 +137,7 @@ function rewritten(tokens: Token[]): string {
 
 function rewrite(token: Token): string {
   if (token.type === "image") return leftOut(token) ? "" : token.raw;
-  if (token.type === "html") return "";
+  if (token.type === "html") return htmlWords(token.raw);
   if (token.type === "link" && !KEPT_LINK.test(token.href)) return token.tokens ? rewritten(token.tokens) : token.text;
   if (token.type === "list") {
     const items = rawOf(token.items);
@@ -140,10 +156,12 @@ function rewrite(token: Token): string {
   const end = token.raw.match(/\n*$/)?.[0] ?? "";
   const lines = now.replace(/\n+$/, "").split("\n");
   if (token.type === "blockquote") return lines.map((line) => (line ? `> ${line}` : ">")).join("\n") + end;
-  const start = token.type === "list_item" ? token.raw.indexOf(was.split("\n")[0]) : -1;
-  if (start <= 0) return token.raw;
-  const indent = " ".repeat(start);
-  return token.raw.slice(0, start) + lines.map((line, i) => (i && line ? indent + line : line)).join("\n") + end;
+  if (token.type !== "list_item") return token.raw;
+  // Its marker and the spaces after it, where its first line's text starts; one with that line empty indents by one more.
+  const marker = token.raw.match(/^ {0,3}(?:[-+*]|\d{1,9}[.)])(?: {1,4}(?=\S))?/)?.[0];
+  if (!marker || (lines[0] && !marker.endsWith(" "))) return token.raw;
+  const indent = " ".repeat(marker.endsWith(" ") ? marker.length : marker.length + 1);
+  return marker + lines.map((line, i) => (i && line ? indent + line : line)).join("\n") + end;
 }
 
 /** A table's cells, each found in its row in turn, as a cell's text is its row's part between two pipes: a pipe in it is
