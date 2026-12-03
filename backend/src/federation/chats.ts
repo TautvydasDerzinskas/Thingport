@@ -505,6 +505,14 @@ async function senderPeer(actorId: URL, alsoPaused = false): Promise<Peer | null
   return peer;
 }
 
+/** The partner `actorId` is, for what it sends while ACTIVE. Paused after the inbox let it through: asked to send it again
+ *  once it's resumed (RetryLater), not dropped. Anything else: null, ignored. */
+async function sendingPeer(actorId: URL): Promise<Peer | null> {
+  const peer = await senderPeer(actorId, true);
+  if (peer?.status === "PAUSED") throw new RetryLater("That partner is paused here");
+  return peer;
+}
+
 /** This instance's own models among `hrefs` (a room's history bringing back what its people sent): each with its id
  *  here, for one still here. Only for showing it to who may read it anyway: a partner's link grants no one anything. */
 export async function localModelIds(hrefs: string[]): Promise<Map<string, string>> {
@@ -576,9 +584,7 @@ export async function placeNote(
   relayed: boolean,
   history = false,
 ): Promise<(Arrival & { peer: Peer; hostedHere: boolean }) | null> {
-  // Paused after the inbox let it through: sent again once it's resumed, not dropped.
-  const peer = await senderPeer(actorId, true);
-  if (peer?.status === "PAUSED") throw new RetryLater("That partner is paused here");
+  const peer = await sendingPeer(actorId);
   const runtime = await getRuntime();
   if (!peer || !note.id) return null;
   // Only a room's history, from its host, may say nobody wrote it: one whose writer's account is gone there.
@@ -882,7 +888,7 @@ export async function deletionFrom(
   | { kind: "message"; chatId: string; messageId: string; peer: Peer; hostedHere: boolean }
   | null
 > {
-  const peer = await senderPeer(actorId);
+  const peer = await sendingPeer(actorId);
   if (!peer) return null;
   // Kept a day, marked gone, also one not listed here yet: no listing brings it back, whatever its host's clock said.
   await keepListings(peer, async (tx) => {
@@ -929,7 +935,7 @@ export async function deletionFrom(
 
 /** Someone on a partner leaving a room hosted here. Returns the room, for telling its partners. */
 export async function leavingFrom(actorId: URL, personId: string, targetId: string): Promise<string | null> {
-  const peer = await senderPeer(actorId);
+  const peer = await sendingPeer(actorId);
   const runtime = await getRuntime();
   const roomId = peer ? localRoomId(runtime, targetId) : null;
   if (!peer || !roomId) return null;
@@ -977,9 +983,7 @@ export async function joinRefusedFrom(
   personId: string,
   targetId: string,
 ): Promise<{ chatId: string; userId: string } | null> {
-  // Paused after the inbox let it through: sent again once it's resumed, not dropped.
-  const peer = await senderPeer(actorId, true);
-  if (peer?.status === "PAUSED") throw new RetryLater("That partner is paused here");
+  const peer = await sendingPeer(actorId);
   const runtime = await getRuntime();
   const userId = localUserId(runtime, personId);
   if (!peer || !userId) return null;

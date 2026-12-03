@@ -1482,7 +1482,7 @@ describe("public rooms on partners", () => {
     }
   });
 
-  it("has a partner paused while its refusal, a room's update or its history was on the way send it again", async () => {
+  it("has a partner paused while what it sent was on the way send it again", async () => {
     const linas = { id: localActor(), name: "Linas", preferredUsername: null, icon: null };
     const group = {
       id: `${PARTNER}/api/ap/rooms/pz${Date.now()}`,
@@ -1514,6 +1514,10 @@ describe("public rooms on partners", () => {
         await expect(
           roomFrom(actorOf(PARTNER), { ...group, public: false, updated: new Date() }),
         ).rejects.toBeInstanceOf(RetryLater);
+        await expect(deletionFrom(actorOf(PARTNER), group.id)).rejects.toBeInstanceOf(RetryLater);
+        await expect(
+          leavingFrom(actorOf(PARTNER), person(PARTNER, "Ruta").id, `${ORIGIN}/api/ap/rooms/somewhere`),
+        ).rejects.toBeInstanceOf(RetryLater);
         expect(await prisma.chatMember.count({ where: { chatId, userId: admin.id } })).toBe(1);
       } finally {
         await prisma.peer.update({ where: { id: partnerId }, data: { status: "ACTIVE" } });
@@ -1525,6 +1529,7 @@ describe("public rooms on partners", () => {
         chatId,
       });
       expect(await prisma.remoteRoom.findUnique({ where: { apId: group.id } })).toMatchObject({ listed: false });
+      expect(await deletionFrom(actorOf(PARTNER), group.id)).toMatchObject({ kind: "room", chatId });
     } finally {
       await prisma.chat.deleteMany({ where: { id: chatId } });
       await prisma.remoteRoom.deleteMany({ where: { apId: group.id } });
