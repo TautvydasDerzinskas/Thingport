@@ -334,6 +334,36 @@ describe("eufyMake Studio presets", () => {
     ]);
   });
 
+  it("reads a list of one empty name as naming no printer, and true-or-false settings as true or false", () => {
+    const bundle = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "support_material = 1",
+      "[print:Bare]",
+      "layer_height = 0.2",
+      "support_material = 0",
+      // A list naming a printer called nothing: P isn't it, so the condition every print meets doesn't count.
+      "[filament:Nowhere]",
+      "filament_type = PLA",
+      'compatible_printers = ""',
+      "compatible_printers_condition = nozzle_diameter[0] > 0",
+      // Blank: no list, its condition decides.
+      "[filament:Anywhere]",
+      "filament_type = PLA",
+      "compatible_printers = ",
+      "compatible_printers_condition = nozzle_diameter[0] > 0",
+      "[filament:Supported]",
+      "filament_type = PLA",
+      "compatible_prints_condition = support_material == true",
+    ]);
+    const prints = bundle.printers[0].prints.map((p: { name: string; filaments: string[] }) => [p.name, p.filaments]);
+    expect(prints).toEqual([
+      ["Bare", ["Anywhere"]],
+      ["N", ["Anywhere", "Supported"]],
+    ]);
+  });
+
   it("takes a blank default print for none", () => {
     const bundle = built([
       ...PRINTER,

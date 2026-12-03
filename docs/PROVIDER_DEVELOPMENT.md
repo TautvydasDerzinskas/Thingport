@@ -402,7 +402,8 @@ slicer; a site whose servers read only that slicer's own projects names its Appl
 
 A PrusaSlicer project holds every setting rather than naming presets to load, so the copy for such a site
 (`services/threeMfCheck/prusaCopy.ts`) carries all of the slicer's own presets' values for the printer, with the
-designer's changes laid over them. Thingport has those for eufyMake Studio 3D alone:
+designer's changes laid over them, a layer height only where the printer prints it: one it can't gives way to the print
+preset's for the plate, and to the plate's for an object. Thingport has those for eufyMake Studio 3D alone:
 `backend/assets/slicers/eufystudio3d.json`, written by `npm run printers:eufystudio3d -- "<eufyMake Studio 3D.app>"`
 from the vendor bundle in its installer, and read by `printers/eufyStudioPresets.ts`, which picks a print preset for the
 filament at the nearest layer height and the filament preset nearest its colour.

@@ -253,17 +253,44 @@ function fits(src, env) {
 /** Whether a preset is for a printer or a print (its compatible_printers or compatible_prints), as PrusaSlicer decides:
  *  by its list of their names where that has any, else by its condition. */
 function compatible(list, name, condition, env) {
-  const names = (listItems(String(list ?? "").trim()) ?? []).filter(Boolean);
+  // Only a blank setting is an empty list: `""` is one naming a printer called nothing, which no printer is.
+  const text = String(list ?? "").trim();
+  const names = text ? (listItems(text) ?? []) : [];
   return names.length ? names.includes(name) : fits(condition, env);
 }
 
-/** A preset's settings as a condition reads them: numbers, a percent's and lists of them too, as numbers, the rest as
- *  text. The slicer types each by its option; a number and its text compare alike in a condition. */
+// PrusaSlicer 2.5's options that are true or false (PrintConfig.cpp's coBool and coBools), saved as 1 and 0.
+const BOOLEANS = new Set(
+  `
+  avoid_crossing_perimeters clip_multipart_objects complete_objects cooling display_mirror_x display_mirror_y
+  dont_support_bridges ensure_vertical_shell_thickness external_perimeters_first extra_perimeters fan_always_on
+  filament_soluble gap_fill_enabled gcode_comments gcode_label_objects high_current_on_filament_swap
+  hollowing_enable infill_first infill_only_where_needed interface_shells ironing
+  only_retract_when_crossing_perimeters ooze_prevention overhangs pad_around_object pad_around_object_everywhere
+  pad_enable printhost_ssl_ignore_revoke remaining_times retract_layer_change silent_mode
+  single_extruder_multi_material single_extruder_multi_material_priming spiral_vase support_buildplate_only
+  support_material support_material_auto support_material_buildplate_only support_material_interface_contact_loops
+  support_material_synchronize_layers support_material_with_sheath supports_enable thick_bridges thin_walls
+  use_firmware_retraction use_relative_e_distances use_volumetric_e variable_layer_height wipe wipe_into_infill
+  wipe_into_objects wipe_tower wipe_tower_no_sparse_layers
+  `
+    .trim()
+    .split(/\s+/),
+);
+
+/** A preset's settings as a condition reads them: a true-or-false option's as true or false, numbers (a percent's and
+ *  lists of them too) as numbers, the rest as text. The slicer types each by its option; a number and its text compare
+ *  alike in a condition, a boolean and its 1 or 0 don't. */
 function settingsEnv(keys) {
   const env = {};
   for (const [key, raw] of Object.entries(keys)) {
     const value = unquote(String(raw).trim());
     const items = value.split(",").map((item) => item.trim().replace(/%$/, ""));
+    if (BOOLEANS.has(key)) {
+      const flags = items.map((item) => item === "1" || item === "true");
+      env[key] = flags.length > 1 ? flags : flags[0];
+      continue;
+    }
     const numbers = items.every((item) => /^-?(?:\d+\.?\d*|\.\d+)$/.test(item)) ? items.map(Number) : null;
     env[key] = numbers ? (numbers.length > 1 ? numbers : numbers[0]) : value;
   }

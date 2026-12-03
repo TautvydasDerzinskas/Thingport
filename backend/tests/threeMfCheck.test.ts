@@ -2673,6 +2673,14 @@ describe("3MF check for publishing", () => {
       expect((await filesOf(mixed.copy!)).config).toMatchObject(wanted);
     });
 
+    it("makes no copy where something is left for the slicer, the printer's own included", async () => {
+      const spire = { name: "Spire", mesh: box([-5, -5], [5, 5], 400), extruder: 1 };
+      const bytes = await bambuProject({ objects: [spire], items: [{ object: 0, at: [128, 128] }] });
+      const { issues, copy } = await copyFor(bytes, { printer: M5C });
+      expect(issues).toContainEqual({ check: "off-bed", problem: "off-bed", plate: 1, objects: ["Spire"], fix: null });
+      expect(copy).toBeNull();
+    });
+
     it("reads the project's model settings without their comments, as the check does", async () => {
       const bytes = await bambuProject({
         objects: [coin(), { name: "Token", mesh: box([-10, -10], [10, 10], 2), extruder: 2 }],
