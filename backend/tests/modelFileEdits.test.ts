@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { STORAGE } from "../src/config";
+import { createPrint } from "../src/services/printCreation";
 import { makePrint, register } from "./helpers/fileReuse";
 
 // A model's files one request at a time: POST /print/:id/files adds many, each where its kind says and answered on its
@@ -98,6 +99,12 @@ describe("adding files", () => {
     );
     expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(2);
     expect(await prisma.printFile.count({ where: { printId: print.id, role: "SUPPORTING" } })).toBe(1);
+    // The same key with other bytes is another file, refused.
+    const other = await add(print.id, [files[0], ["notes.txt", "other notes"]], { op_id: "replay-1" });
+    expect(other.body.results.map((r: { ok: boolean; code?: string }) => [r.ok, r.code])).toEqual([
+      [true, undefined],
+      [false, "operation_key_reused"],
+    ]);
     // Another key is another request.
     await add(print.id, files, { op_id: "replay-2" });
     expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(3);
@@ -151,6 +158,27 @@ describe("changing what a file is", () => {
     const only = await patch(print.id, plate.id, { role: "supporting" });
     expect(only.status).toBe(409);
     expect(only.body.code).toBe("last_plate");
+
+    // A print profile's plate keeps what's known of its profile, which a file can't.
+    const [profile] = (await add(print.id, [["profile.stl", "solid p\nendsolid p\n"]])).body.results;
+    await prisma.plate.update({ where: { id: profile.id }, data: { sourceInstanceId: "instance-1" } });
+    expect((await patch(print.id, profile.id, { role: "supporting" })).body.code).toBe("profile_plate");
+  });
+
+  it("keeps a new model's LICENSE.txt in a folder as it's named", async () => {
+    const source = path.join(dir, `licence-${Date.now()}.txt`);
+    fs.writeFileSync(source, "CC0");
+    const plate = path.join(dir, `plate-${Date.now()}.stl`);
+    fs.writeFileSync(plate, "solid n\nendsolid n\n");
+    const { print } = await createPrint(
+      owner.id,
+      { title: `Nested ${Date.now()}` },
+      "Nested",
+      [{ filename: "own.stl", tempFilePath: plate }],
+      { files: [{ tempFilePath: source, filename: "LICENSE.txt", folder: "docs" }] },
+    );
+    const files = await prisma.printFile.findMany({ where: { printId: print.id, role: "SUPPORTING" } });
+    expect(files.map((f) => [f.folder, f.filename])).toEqual([["docs", "LICENSE.txt"]]);
   });
 
   it("makes a supporting file the print only when it's sliced, and a plate only when it makes one", async () => {

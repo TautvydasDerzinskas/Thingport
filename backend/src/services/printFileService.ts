@@ -13,7 +13,7 @@ import {
   pruneEmptyStorageDirs,
   renderPrintFileStoragePath,
 } from "./printService";
-import { reuseMarker, shareStoredCopy } from "./fileReuse";
+import { reuseMarker, sha256OfRegularFile, shareStoredCopy } from "./fileReuse";
 import { findStoredCopies } from "./storedContent";
 import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
@@ -146,6 +146,9 @@ export type StagedFile = {
   contentSha256: string | null;
   shared: boolean;
   metadata: Record<string, unknown> | null;
+  /** Its hash when the save has a key, which a repeat of the key compares (null without one, or when sharing read it as
+   *  `contentSha256`). */
+  keyedSha256: string | null;
   dispose: () => Promise<void>;
 };
 
@@ -154,7 +157,7 @@ export type StagedFile = {
 export async function stageSupportingFile(
   tempPath: string,
   originalFilename: string,
-  { role: givenRole, folder }: SaveFileOptions,
+  { role: givenRole, folder, clientKey }: SaveFileOptions,
 ): Promise<StagedFile> {
   const safeName = keptFileName(normalizeFileName(originalFilename || "supporting-file"), normalizeFolder(folder));
   const role = givenRole ?? (isPreparedPrintFilename(safeName) ? "PREPARED" : "SUPPORTING");
@@ -179,6 +182,8 @@ export async function stageSupportingFile(
   if (role === "PREPARED" || safeName.toLowerCase().endsWith(".3mf")) {
     metadata = (await inspectPreparedPrint(file, safeName)) as Record<string, unknown> | null;
   }
+  // A keyed save's repeat is checked against what was sent: hashed here, before any turn (Lane 4).
+  const keyedSha256 = clientKey && !contentSha256 ? await sha256OfRegularFile(file) : null;
   return {
     safeName,
     file,
@@ -186,6 +191,7 @@ export async function stageSupportingFile(
     contentSha256,
     shared,
     metadata,
+    keyedSha256,
     dispose: async () => {
       await fs.rm(clone, { force: true }).catch(() => undefined);
       // The upload goes either way: placed, it was renamed; shared, the clone took its place.
@@ -221,7 +227,13 @@ async function saveStagedFileIn(
 
   const begun = await beginOp(lane, "add-files", { printId, userId, clientKey });
   if ("replay" in begun) {
-    const fileId = (begun.replay as { fileId?: string } | null)?.fileId;
+    const first = begun.replay as { fileId?: string; sha256?: string | null } | null;
+    // A key names one file: other bytes under it are another file, which a replay would report as saved.
+    const sha256 = staged.contentSha256 ?? staged.keyedSha256;
+    if (first?.sha256 && sha256 && first.sha256 !== sha256) {
+      throw new HttpError(409, "This request's key was already used for a different file", "operation_key_reused");
+    }
+    const fileId = first?.fileId;
     const saved = fileId ? await prisma.printFile.findFirst({ where: { id: fileId, printId } }) : null;
     if (!saved) throw new HttpError(409, "The file this request saved before has gone since", "operation_result_gone");
     return saved;
@@ -261,7 +273,7 @@ async function saveStagedFileIn(
       return created;
     },
     {
-      result: (created) => ({ fileId: created.id }),
+      result: (created) => ({ fileId: created.id, sha256: staged.contentSha256 ?? staged.keyedSha256 }),
       reread: async () => {
         const created = await prisma.printFile.findFirst({ where: { printId, storagePath: placedPath } });
         if (!created) throw new Error("The saved file's row is gone");

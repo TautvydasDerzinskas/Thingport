@@ -26,7 +26,7 @@ import type { PrintLike } from "../modelFiles/template";
 import { createLogger } from "../logger";
 import { HttpError, guessMimeFromPath, mimeFromContentType } from "../utils/fileUtils";
 import { LEGACY, kindOfStored } from "../files/kinds";
-import { nameKey, normalizeFileName, preservesFileExtension } from "../files/names";
+import { keptFileName, nameKey, normalizeFileName, preservesFileExtension } from "../files/names";
 import { normalizeFolder } from "../utils/fileFolder";
 import { normalizeTags } from "../utils/tagNormalization";
 import { fileState, fileStateSync, isMissingError, type StorageSite } from "../modelFiles/storageFs";
@@ -440,10 +440,12 @@ export async function keepGeneratorScriptsIn(
   // addProfiles), and storing it each time would leave the model holding "model.scad", "model (1).scad" and on.
   const keyOf = (filename: string, folder: string | null | undefined) =>
     nameKey(normalizeFolder(folder), normalizeFileName(filename));
+  // Plates too: a script named as one of them is stored numbered, and would be stored again each time.
   const stored = new Set(
-    (await prisma.printFile.findMany({ where: { printId }, select: { filename: true, folder: true } })).map((file) =>
-      keyOf(file.filename, file.folder),
-    ),
+    [
+      ...(await prisma.printFile.findMany({ where: { printId }, select: { filename: true, folder: true } })),
+      ...(await prisma.plate.findMany({ where: { printId }, select: { filename: true, folder: true } })),
+    ].map((file) => keyOf(file.filename, file.folder)),
   );
   for (const input of inputs) {
     if (!input.tempFilePath) {
@@ -542,11 +544,14 @@ export async function createPrint(
         continue;
       }
       // Plain text, which no mime table knows .scad for, so it is given rather than guessed.
-      const file = await stageSupportingFile(input.tempFilePath, input.filename, { role: "SUPPORTING" });
+      const file = await stageSupportingFile(input.tempFilePath, input.filename, {
+        role: "SUPPORTING",
+        folder: input.folder,
+      });
       kept.push({ staged: file, mime: "text/plain", folder: normalizeFolder(input.folder), role: "SUPPORTING" });
     }
     for (const file of files) {
-      const one = await stageSupportingFile(file.tempFilePath, file.filename, { role: file.role });
+      const one = await stageSupportingFile(file.tempFilePath, file.filename, { role: file.role, folder: file.folder });
       kept.push({ staged: one, mime: file.mime ?? null, folder: normalizeFolder(file.folder), role: file.role });
     }
     // The first plate's print facts, read from its staged file before the turn.
@@ -1310,12 +1315,17 @@ export async function plateToFileIn(
   const row = await prisma.plate.findFirst({ where: { id: plateId, printId: print.id } });
   if (!row) throw new HttpError(404, "Plate not found");
   if (row.sourcePath) throw new HttpError(409, "A tool's file stays one of its model's plates", "tool_plate");
+  // A print profile's plate carries what's known of the profile, which a file beside the plates can't hold.
+  if (row.sourceInstanceId) {
+    throw new HttpError(409, "A print profile's file stays one of its model's plates", "profile_plate");
+  }
   if (role === "PREPARED" && !isPreparedPrintFilename(row.filename)) {
     throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
   }
   const onlyPlate = () => new HttpError(409, "A model's only plate stays a plate", "last_plate");
   if ((await prisma.plate.count({ where: { printId: print.id } })) <= 1) throw onlyPlate();
-  const filename = await availableFilename(print.id, row.filename, row.folder, { plateId: row.id });
+  const kept = keptFileName(normalizeFileName(row.filename), row.folder);
+  const filename = await availableFilename(print.id, kept, row.folder, { plateId: row.id });
   const storagePath = await printFileStoragePathFor(print, { ...row, plateId: row.id }, filename);
   const from = managedPlatePath(row);
   const to = path.join(STORAGE, storagePath);

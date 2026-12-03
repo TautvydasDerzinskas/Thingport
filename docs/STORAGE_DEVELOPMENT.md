@@ -65,10 +65,10 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   file goes by its kind; a sliced one takes the prepared slot only while it's empty, and only a role given (a copy's,
   or `setModelFileRole`) replaces the print, the one before kept as a supporting file (D4-J). An addition answers each
   file on its own; with an `op_id` each file has a key (a plate's upload ID, a file's operation key), so the request
-  again answers with what the first one saved. A name is numbered apart from the model's plates and files in its folder
+  again answers with what the first one saved, and other bytes under a key are refused (409). A name is numbered apart from the model's plates and files in its folder
   (`availableFilename`) on an addition, a rename and a role change, and a `LICENSE.txt` of the model's own is kept as
   `LICENSE (original).txt` (`keptFileName`, D4-O). A rename, or a change between plate and file, moves the file and
-  switches its row in one journal operation; the model's only plate, and a tool's, stay plates. Pinned by
+  switches its row in one journal operation; the model's only plate, a tool's and a print profile's stay plates. Pinned by
   `tests/modelFileEdits.test.ts`, `tests/mcp.test.ts` and `tests/apiToken.test.ts` (the `set_model_file_role` grant).
 - **A tool's plate owns no file.** A plate with a `sourcePath` reads the tool's file there and only there; nothing places,
   moves or removes a file at its `storagePath`. Pinned by the tool cases in `tests/modelFiles/door.services.test.ts` and
@@ -196,7 +196,8 @@ which only writes, renames and records. The one exception is cover recovery (`re
 picture it picks inside its turn. It holds for plates and supporting files added on their own: `addPlatesToPrint` and
 `saveFileFromTemp` stage before the turn (an upload ID's file hashed there too), and a plate's thumbnail, format and
 check of a shared copy are made after it. A role change reads a sliced file's facts before its turn and makes a new
-plate's thumbnail after it. Those added inside
+plate's thumbnail after it; the model's print facts, read from its first plate when that changes, are read in it, as a
+plate's removal reads them. Those added inside
 another writer's turn (an upload into a model, an import's profile plates, a repair) are staged in it. A new model's
 files are staged, shared and read before its turn too. Known exceptions elsewhere: a copy's source turn sets its files
 aside by clone, or by copy where the disk can't clone; a repair's turn places the downloaded files. `assertNoLane` already stops downloads (`import/download.ts`),
