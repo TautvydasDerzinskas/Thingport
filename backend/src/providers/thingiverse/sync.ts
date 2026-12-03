@@ -1,4 +1,4 @@
-import { getThingiverseAccessToken } from "./token";
+import { thingiverseReadToken } from "./token";
 import { syncLikesUsername } from "../names";
 import type { SyncProblem } from "../syncProblem";
 import type { ProviderSync } from "../types";
@@ -9,15 +9,16 @@ import {
   fetchThingiverseUserLikes,
 } from "./api";
 
+// `error` is kept on held syncs, so it stays as it was.
 const DISCONNECTED: SyncProblem = {
   error: "Thingiverse isn't connected on this Thingport instance",
-  reason: "Thingiverse isn't connected on this Thingport instance.",
-  fix: "an admin connects it again",
+  reason: "Thingiverse isn't connected for you on this Thingport instance.",
+  fix: "you connect your Thingiverse account, or an admin adds an App Token",
 };
 
 export const thingiverseSync: ProviderSync = {
   async fetchListing(sync) {
-    const token = await getThingiverseAccessToken();
+    const token = (await thingiverseReadToken(sync.userId))?.token;
     if (!token) throw new Error(DISCONNECTED.error);
     const likesOf = syncLikesUsername(sync);
     if (likesOf) {
@@ -29,8 +30,8 @@ export const thingiverseSync: ProviderSync = {
     const { entries } = await fetchThingiverseCollectionThings(sync.externalId, token);
     return entries.map((e) => e.thingId);
   },
-  async connectionProblem() {
-    return (await getThingiverseAccessToken()) ? null : DISCONNECTED;
+  async connectionProblem(sync) {
+    return (await thingiverseReadToken(sync.userId)) ? null : DISCONNECTED;
   },
   problems: [DISCONNECTED],
 };

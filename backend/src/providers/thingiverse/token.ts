@@ -1,4 +1,5 @@
 import { prisma } from "../../db";
+import { thingiverseUserToken } from "./account";
 
 const THINGIVERSE_ACCESS_TOKEN_KEY = "thingiverse_access_token";
 
@@ -20,4 +21,12 @@ export async function setThingiverseAccessToken(value: string | null): Promise<v
     create: { key: THINGIVERSE_ACCESS_TOKEN_KEY, value: trimmed },
     update: { value: trimmed },
   });
+}
+
+/** What a user's reads go with: the instance's App Token, else their own sign-in (account.ts). `own` says which. */
+export async function thingiverseReadToken(userId: string): Promise<{ token: string; own: boolean } | null> {
+  const instance = await getThingiverseAccessToken();
+  if (instance) return { token: instance, own: false };
+  const own = await thingiverseUserToken(userId);
+  return own ? { token: own, own: true } : null;
 }

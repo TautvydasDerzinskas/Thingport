@@ -22,7 +22,7 @@ vi.mock("../src/providers/cults3d/api", () => ({
   fetchCults3dPopular: vi.fn<() => Promise<Model[]>>(async () => [model("c1")]),
 }));
 vi.mock("../src/providers/thingiverse/token", () => ({
-  getThingiverseAccessToken: vi.fn<() => Promise<string | null>>(async () => null),
+  thingiverseReadToken: vi.fn<(userId: string) => Promise<{ token: string; own: boolean } | null>>(async () => null),
 }));
 vi.mock("../src/providers/myminifactory/apiKey", () => ({
   getMyminifactoryApiKey: vi.fn<() => Promise<string | null>>(async () => null),
@@ -52,7 +52,8 @@ describe("trending lists", () => {
   it("says what to set up for a provider without its token, and reads it once one is added", async () => {
     expect(await getTrending("thingiverse", "u1")).toMatchObject({ status: "needsSetup", setup: "thingiverseToken" });
     expect(thingiverse.fetchThingiversePopular).not.toHaveBeenCalled();
-    vi.mocked(settings.getThingiverseAccessToken).mockResolvedValueOnce("token");
+    // The instance's App Token, or the user's own sign-in.
+    vi.mocked(settings.thingiverseReadToken).mockResolvedValueOnce({ token: "token", own: true });
     expect(await getTrending("thingiverse", "u1")).toMatchObject({
       status: "ok",
       kind: "popular",

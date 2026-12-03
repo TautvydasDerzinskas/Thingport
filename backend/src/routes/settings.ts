@@ -188,8 +188,18 @@ router.patch(
 type Slot = AuthSlot["slot"];
 
 async function slotStatus(provider: ProviderId, slot: Slot, userId: string) {
-  const { status, account = null, wanted } = await PROVIDER_BACKENDS[provider].connection[slot]!.status(userId);
-  return { status, account, ...(wanted === undefined ? {} : { wanted }) };
+  const {
+    status,
+    account = null,
+    wanted,
+    pending,
+  } = await PROVIDER_BACKENDS[provider].connection[slot]!.status(userId);
+  return {
+    status,
+    account,
+    ...(wanted === undefined ? {} : { wanted }),
+    ...(pending === undefined ? {} : { pending }),
+  };
 }
 
 /** Each credential's state, by slot. An instance's is shown to every user, never the credential itself. */

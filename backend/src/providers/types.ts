@@ -286,8 +286,11 @@ export type ConnectionStatus = "connected" | "expired" | "disconnected";
 /** One of the credentials the manifest lists under `auth`, as Configuration → Providers shows and changes it. */
 export type ConnectionSlot = {
   /** Expired: the provider has since turned it down. `account` names whose it is, where that's known. `wanted`: a run
-   *  is waiting for a fresh one, which Thingport Grab renews in the browser when it asks (Printables' publishing). */
-  status(userId: string): Promise<{ status: ConnectionStatus; account?: string | null; wanted?: boolean }>;
+   *  is waiting for a fresh one, which Thingport Grab renews in the browser when it asks (Printables' publishing).
+   *  `pending`: a sign-in started in Thingport waits for the site's answer (Thingiverse's own-app one). */
+  status(
+    userId: string,
+  ): Promise<{ status: ConnectionStatus; account?: string | null; wanted?: boolean; pending?: boolean }>;
   /** Saves the credential the body holds, checked with the provider when it says `verify`; an empty one forgets it.
    *  Answers what the legacy endpoint did. A 422 for one that isn't a sign-in or is turned down, a 503 when it can't
    *  be checked. */

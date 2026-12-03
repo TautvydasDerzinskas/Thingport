@@ -22,6 +22,7 @@ import { UnauthorizedError } from "../../api/client";
 import { dashboardApi, type TrendingModel, type TrendingProvider, type TrendingResult } from "../../api/dashboard";
 import { printProviderInfo } from "../../constants/importProviders";
 import ProviderBadge from "../../components/ProviderBadge";
+import { ACCOUNT_DIALOGS } from "../../providers/accountDialogs";
 import { MANIFESTS } from "../../providers/index.generated";
 import { ListRowSkeletons } from "../../components/ListSkeleton";
 import { openConfiguration } from "../../utils/configurationEvents";
@@ -376,8 +377,9 @@ function SetupNeeded({
 }) {
   const { t } = useTranslation("app");
   const navigate = useNavigate();
-  // A provider with an instance-wide token or key is read with it, an admin's to add; the others with the user's own.
-  const forAdmin = MANIFESTS[provider].auth.some((auth) => auth.scope === "instance");
+  // A provider with an instance-wide token or key is read with it, an admin's to add, unless each user can connect an
+  // account of their own instead (Thingiverse); the others with the user's own.
+  const forAdmin = MANIFESTS[provider].auth.some((auth) => auth.scope === "instance") && !ACCOUNT_DIALOGS[provider];
   return (
     <Stack alignItems="center" spacing={1.25} sx={{ py: 2, px: 1, textAlign: "center" }}>
       <Box

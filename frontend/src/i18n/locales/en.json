@@ -1227,7 +1227,7 @@
         "paid": "Paid",
         "setupTitle": "{{name}} needs setting up",
         "setup": {
-          "thingiverseToken": "Its list needs the instance's Thingiverse App Token, which an admin adds in the provider settings.",
+          "thingiverseToken": "Its list needs a Thingiverse sign-in: the instance's App Token, which an admin adds, or your own Thingiverse account.",
           "myminifactoryKey": "Its list needs the instance's MyMiniFactory API key, which an admin adds in the provider settings.",
           "cults3dKey": "Its list needs your Cults3D nickname and API key, added under Providers in Configuration."
         },
@@ -7854,12 +7854,48 @@
       },
       "status": {
         "adminOnly": "Only an admin of this Thingport instance can set this up.",
-        "disabledReason": "Thingiverse: the admin hasn't configured an API key yet"
+        "disabledReason": "Thingiverse: the admin hasn't configured an API key yet",
+        "ownAccount": "Connected as {{account}}, with your own account",
+        "notConnected": "Not connected: connect your own Thingiverse account from this menu, or ask an admin to add an App Token"
+      },
+      "account": {
+        "menu": "Your Thingiverse account",
+        "title": "Connect your Thingiverse account",
+        "guide": "Setup guide",
+        "steps": {
+          "app": "Your app",
+          "allow": "Allow"
+        },
+        "createApp": "Create an app with these settings at",
+        "name": "Name",
+        "nameValue": "Anything, such as Thingport",
+        "callback": "Callback URL",
+        "copy": "Copy the Callback URL",
+        "copied": "Callback URL copied",
+        "clientId": "Client ID",
+        "clientIdPlaceholder": "Shown on your app's page",
+        "next": "Next",
+        "allow": "Allow on Thingiverse",
+        "allowHint": "Thingiverse asks you to allow your app.",
+        "waiting": "Waiting for Thingport Grab…",
+        "noGrab": "No Grab? Paste the address you land on",
+        "pastePlaceholder": "https://www.thingiverse.com/#…access_token=…",
+        "save": "Save",
+        "back": "Back",
+        "connectedAs": "Connected as {{account}}",
+        "connectedNote": "Publishing to Thingiverse uses it, and so do imports while no admin App Token is set.",
+        "expired": "Thingiverse turned down your sign-in",
+        "expiredNote": "Allow your app on Thingiverse again to keep publishing and importing.",
+        "reconnect": "Connect again",
+        "disconnect": "Disconnect",
+        "disconnectTitle": "Disconnect your Thingiverse account?",
+        "disconnectMessage": "Thingport forgets your Thingiverse sign-in. You can also remove your app's access on thingiverse.com.",
+        "done": "Done"
       },
       "about": {
         "summary": "One of the oldest and largest libraries of user-made 3D printable designs, most of them free and openly licensed.",
-        "signIn": "One App Token for everyone, set by an admin.",
-        "grab": "Handy for importing from Thingiverse's pages, but not needed.",
+        "signIn": "One App Token for everyone, set by an admin, or your own Thingiverse account.",
+        "grab": "Handy for importing from Thingiverse's pages and for connecting your own account, but not needed.",
         "setup": [
           "Sign in at thingiverse.com and open thingiverse.com/apps/create.",
           "Create an app of a type without a redirect URL, such as Desktop app, and copy its App Token.",

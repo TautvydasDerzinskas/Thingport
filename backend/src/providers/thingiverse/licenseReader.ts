@@ -7,18 +7,19 @@ import { browserFetch } from "../../utils/browserFetch";
 import { readCapped } from "../../utils/readCapped";
 import { fetchThingiverseThing, ThingiverseAuthError, ThingiverseRateLimitError } from "./api";
 import { thingiverseLicenseFrom, thingiverseLicenseFromPage } from "./license";
-import { getThingiverseAccessToken } from "./token";
+import { thingiverseReadToken } from "./token";
 import { thingiverseThingUrl } from "./urls.generated";
 
-/** From the API with the instance's App Token, one request; without one, or with one it turns down, from the Thing's
- *  public page, which needs no token (Chrome's handshake gets it past Cloudflare). Null for a Thing that's gone or names no licence; undefined
- *  for a page without the Thing's data, which can't tell; a refusal is thrown. */
+/** From the API with the instance's App Token or the user's own sign-in, one request; without one, or with one it turns
+ *  down, from the Thing's public page, which needs no token (Chrome's handshake gets it past Cloudflare). Null for a
+ *  Thing that's gone or names no licence; undefined for a page without the Thing's data, which can't tell; a refusal is
+ *  thrown. */
 export async function readThingiverseLicense(
-  _userId: string,
+  userId: string,
   thingId: string,
   _stored: { notes: string | null },
 ): Promise<ProviderLicense | null | undefined> {
-  const token = await getThingiverseAccessToken();
+  const token = (await thingiverseReadToken(userId))?.token;
   if (token) {
     try {
       const thing = await fetchThingiverseThing(thingId, token);

@@ -1,0 +1,174 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import request from "supertest";
+
+vi.mock("../src/providers/thingiverse/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/providers/thingiverse/api")>()),
+  fetchThingiverseMe: vi.fn<typeof import("../src/providers/thingiverse/api").fetchThingiverseMe>(),
+}));
+
+import { createApp } from "../src/app";
+import { prisma } from "../src/db";
+import { fetchThingiverseMe, ThingiverseAuthError } from "../src/providers/thingiverse/api";
+import { rejectThingiverseUserToken } from "../src/providers/thingiverse/account";
+import { setThingiverseAccessToken, thingiverseReadToken } from "../src/providers/thingiverse/token";
+import { thingiverseSignInFrom } from "../src/providers/thingiverse/urls.generated";
+
+const app = createApp();
+const me = vi.mocked(fetchThingiverseMe);
+const TOKEN = "0123456789abcdef0123456789abcdef";
+const PATH = "/api/providers/thingiverse/connection/publish";
+
+async function register(name: string) {
+  const email = `thingiverse-account-${name}-${Date.now()}@example.com`;
+  const res = await request(app).post("/api/register").send({ displayName: name, email, password: "password123" });
+  if (res.status !== 200) throw new Error(`Failed to register: ${res.status} ${JSON.stringify(res.body)}`);
+  // The first user of an empty database is its admin.
+  await prisma.user.update({ where: { id: res.body.user.id }, data: { role: "MEMBER" } });
+  return { headers: { Authorization: `Bearer ${res.body.token}` }, id: res.body.user.id as string };
+}
+
+/** Starts a sign-in and gives back the state Thingiverse would answer with. */
+async function start(headers: Record<string, string>, clientId = "a1b2c3d4e5f6a7b8c9d0") {
+  const res = await request(app).patch(PATH).set(headers).send({ client_id: clientId });
+  expect(res.status).toBe(200);
+  return new URL(res.body.authorize_url as string);
+}
+
+describe("thingiverseSignInFrom", () => {
+  it("reads the token and state from the address Thingiverse sends the browser to", () => {
+    expect(
+      thingiverseSignInFrom(
+        `https://www.thingiverse.com/#redirect_uri=https%3A%2F%2Fwww.thingiverse.com%2F&state=thingport.abc&access_token=${TOKEN}`,
+      ),
+    ).toEqual({ token: TOKEN, state: "thingport.abc" });
+  });
+
+  it("takes a token on its own, and nothing else", () => {
+    expect(thingiverseSignInFrom(`  ${TOKEN} `)).toEqual({ token: TOKEN, state: null });
+    expect(thingiverseSignInFrom("https://www.thingiverse.com/")).toBeNull();
+    expect(thingiverseSignInFrom("https://www.thingiverse.com/#access_token=")).toBeNull();
+    expect(thingiverseSignInFrom("hello")).toBeNull();
+  });
+});
+
+describe("a user's own Thingiverse sign-in", () => {
+  let user: { headers: Record<string, string>; id: string };
+  let other: { headers: Record<string, string>; id: string };
+
+  beforeAll(async () => {
+    user = await register("user");
+    other = await register("other");
+  });
+
+  beforeEach(async () => {
+    me.mockReset();
+    me.mockResolvedValue({ username: "maker" });
+    await setThingiverseAccessToken(null);
+    for (const { headers } of [user, other]) await request(app).patch(PATH).set(headers).send({ token: null });
+  });
+
+  afterAll(async () => {
+    await setThingiverseAccessToken(null);
+  });
+
+  it("asks Thingiverse to allow the user's own app, coming back to thingiverse.com", async () => {
+    const url = await start(user.headers);
+    expect(url.origin + url.pathname).toBe("https://www.thingiverse.com/login/oauth/authorize");
+    expect(url.searchParams.get("client_id")).toBe("a1b2c3d4e5f6a7b8c9d0");
+    expect(url.searchParams.get("redirect_uri")).toBe("https://www.thingiverse.com/");
+    expect(url.searchParams.get("response_type")).toBe("token");
+    expect(url.searchParams.get("state")).toMatch(/^thingport\.[0-9a-f]{32}$/);
+    // Started isn't signed in.
+    expect((await request(app).get(PATH).set(user.headers)).body).toEqual({
+      status: "disconnected",
+      account: null,
+      pending: true,
+    });
+
+    const refused = await request(app).patch(PATH).set(user.headers).send({ client_id: "not one!" });
+    expect(refused.status).toBe(422);
+  });
+
+  it("takes the token Grab lifts only for the sign-in this user started", async () => {
+    const state = (await start(user.headers)).searchParams.get("state")!;
+
+    const wrong = await request(app).patch(PATH).set(user.headers).send({ access_token: TOKEN, state: "thingport.x" });
+    expect(wrong.status).toBe(422);
+    // Someone else's sign-in can't answer it either.
+    const elsewhere = await request(app).patch(PATH).set(other.headers).send({ access_token: TOKEN, state });
+    expect(elsewhere.status).toBe(422);
+    expect(me).not.toHaveBeenCalled();
+
+    const saved = await request(app).patch(PATH).set(user.headers).send({ access_token: TOKEN, state });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toEqual({ configured: true, account: "maker" });
+    expect(me).toHaveBeenCalledWith(TOKEN);
+    expect((await request(app).get(PATH).set(user.headers)).body).toEqual({
+      status: "connected",
+      account: "maker",
+      pending: false,
+    });
+
+    // Answered once: the same state doesn't sign in again.
+    const again = await request(app).patch(PATH).set(user.headers).send({ access_token: TOKEN, state });
+    expect(again.status).toBe(422);
+  });
+
+  it("takes a pasted address or token, and says when there's none in it", async () => {
+    const pasted = await request(app)
+      .patch(PATH)
+      .set(user.headers)
+      .send({ token: `https://www.thingiverse.com/#state=thingport.old&access_token=${TOKEN}` });
+    expect(pasted.body).toEqual({ configured: true, account: "maker" });
+
+    const bare = await request(app).patch(PATH).set(other.headers).send({ token: TOKEN });
+    expect(bare.status).toBe(200);
+
+    const none = await request(app).patch(PATH).set(user.headers).send({ token: "https://www.thingiverse.com/" });
+    expect(none.status).toBe(422);
+    // The one that works stays.
+    expect((await request(app).get(PATH).set(user.headers)).body.status).toBe("connected");
+  });
+
+  it("keeps no token Thingiverse turns down or can't be asked about", async () => {
+    me.mockRejectedValueOnce(new ThingiverseAuthError());
+    expect((await request(app).patch(PATH).set(user.headers).send({ token: TOKEN })).status).toBe(422);
+    me.mockRejectedValueOnce(new Error("Thingiverse answered HTTP 502"));
+    expect((await request(app).patch(PATH).set(user.headers).send({ token: TOKEN })).status).toBe(503);
+    expect((await request(app).get(PATH).set(user.headers)).body.status).toBe("disconnected");
+  });
+
+  it("forgets the sign-in", async () => {
+    await request(app).patch(PATH).set(user.headers).send({ token: TOKEN });
+    const forgotten = await request(app).patch(PATH).set(user.headers).send({ token: null });
+    expect(forgotten.body).toEqual({ configured: false });
+    expect((await request(app).get(PATH).set(user.headers)).body.status).toBe("disconnected");
+  });
+
+  it("is what the user's reads go with while the instance has no App Token, until Thingiverse turns it down", async () => {
+    expect(await thingiverseReadToken(user.id)).toBeNull();
+    await request(app).patch(PATH).set(user.headers).send({ token: TOKEN });
+    expect(await thingiverseReadToken(user.id)).toEqual({ token: TOKEN, own: true });
+    // Only the user's own.
+    expect(await thingiverseReadToken(other.id)).toBeNull();
+
+    await setThingiverseAccessToken("instance-token");
+    expect(await thingiverseReadToken(user.id)).toEqual({ token: "instance-token", own: false });
+    await setThingiverseAccessToken(null);
+
+    await rejectThingiverseUserToken(user.id, TOKEN);
+    expect(await thingiverseReadToken(user.id)).toBeNull();
+    expect((await request(app).get(PATH).set(user.headers)).body).toEqual({
+      status: "expired",
+      account: "maker",
+      pending: false,
+    });
+  });
+
+  it("lets every user save their own, unlike the instance's App Token", async () => {
+    expect((await request(app).patch(PATH).set(user.headers).send({ token: TOKEN })).status).toBe(200);
+    expect((await request(app).patch("/api/providers/thingiverse/connection").set(user.headers).send({})).status).toBe(
+      403,
+    );
+  });
+});
