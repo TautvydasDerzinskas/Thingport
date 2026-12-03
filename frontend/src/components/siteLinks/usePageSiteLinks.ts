@@ -28,8 +28,9 @@ export function withLinksAdded(print: Print, added: SiteLink[]): Print {
  *  favourite's or an edit's, can be older than an addition or the source's link and would undo it, so what it doesn't
  *  change stays as shown; an addition's can be older than the source's link, so the source stays. A removal that went
  *  through is taken from the model as it's shown, not from its answer, which can be older than an addition's too; and
- *  every answer after is read past it. An older answer's list joins the one shown only when it's newer than the last
- *  list taken whole (a newer answer's or a load's): one read before that has no link it lacks but ones removed since.
+ *  every answer after is read past it. An older addition's or source's answer is taken like a newer one when it's newer
+ *  than the last list taken whole (a newer answer's or a load's), as the answers between only kept the links shown;
+ *  one read before that has no link it lacks but ones removed since, and gives none.
  *  An answer for the model before, which can arrive after another has opened (the header's menu stays across models,
  *  and a copy can finish then), is dropped. */
 export function pageSiteLinks() {
@@ -54,6 +55,7 @@ export function pageSiteLinks() {
   };
   const elsewhere = (shown: Print | null, answer: Print) => shown !== null && shown.id !== answer.id;
   const sourceOf = (print: Print) => ({ source_provider: print.source_provider, source_url: print.source_url });
+  const linksOf = (print: Print) => ({ site_links: print.site_links, site_link_providers: print.site_link_providers });
   /** An answer newer than the model shown: its links, past those removed here, with the publish runs' it lacks. One it
    *  has is the model's for good: an answer after it that lacks it was read after it went. */
   const withPublished = (answer: Print) => {
@@ -90,30 +92,19 @@ export function pageSiteLinks() {
         ? { ...answer, ...source, site_links: shown.site_links, site_link_providers: shown.site_link_providers }
         : { ...read(answer), ...source };
     },
-    /** An addition's answer older than the model shown: its links joined to those shown (withLinksAdded), past those
-     *  removed here, as a later addition's answer can have shown one it lacks; nothing when read before the last list
-     *  taken whole. */
+    /** An addition's answer older than the model shown, which a rename's, say, overtook: its links, as a newer answer's
+     *  are, when it's newer than the last list taken whole; nothing when read before it. */
     linksFromOlder: (shown: Print | null, answer: Print) => {
-      if (!shown || elsewhere(shown, answer) || listBefore(answer)) return shown;
-      const links = read(answer).site_links ?? [];
-      confirm(links);
-      return withLinksAdded(shown, links);
+      if (!shown || elsewhere(shown, answer) || listBefore(answer) || !answer.site_links) return shown;
+      return { ...shown, ...linksOf(withPublished(answer)) };
     },
-    /** The source's link's answer older than the model shown: its source, and its links joined to those shown past
-     *  the ones it took out, as a later answer can have shown one it lacks (unless read before the last list taken
-     *  whole). */
+    /** The source's link's answer older than the model shown: its source, and its links as linksFromOlder takes them,
+     *  past the ones it took out. */
     sourceFromOlder: (shown: Print | null, answer: Print, gone: readonly string[] = []) => {
       if (!shown || elsewhere(shown, answer)) return shown;
       for (const id of gone) removed.add(id);
-      const links = listBefore(answer) ? [] : (read(answer).site_links ?? []);
-      confirm(links);
-      const joined = withLinksAdded(read(shown), links);
-      return {
-        ...shown,
-        ...sourceOf(answer),
-        site_links: joined.site_links,
-        site_link_providers: joined.site_link_providers,
-      };
+      const links = listBefore(answer) || !answer.site_links ? read(shown) : withPublished(answer);
+      return { ...shown, ...sourceOf(answer), ...linksOf(links) };
     },
     /** A publish run's links as it ended, joined to those shown (withLinksAdded), past those removed here. */
     withAddedLinks: (shown: Print | null, printId: string, added: SiteLink[]) => {

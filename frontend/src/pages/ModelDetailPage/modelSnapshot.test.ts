@@ -28,6 +28,18 @@ describe("the model page's snapshot", () => {
     expect(snapshot.get()?.view_count).toBe(1);
   });
 
+  it("drops a load at an equal revision sent before a change made on the page, as a publish run's links are", () => {
+    const snapshot = modelSnapshot();
+    snapshot.loaded(model(4), snapshot.mark());
+    const sent = snapshot.mark();
+    snapshot.edit((shown) => shown && { ...shown, site_links: [] });
+    snapshot.loaded(model(4, { view_count: 2 }), sent);
+    expect(snapshot.get()).toMatchObject({ site_links: [], view_count: 0 });
+    // One sent after it is taken.
+    snapshot.loaded(model(4, { view_count: 2 }), snapshot.mark());
+    expect(snapshot.get()?.view_count).toBe(2);
+  });
+
   it("drops a load at an equal revision when an answer landed while it was out: a slow load can't put back a star", () => {
     const snapshot = modelSnapshot();
     snapshot.loaded(model(2), snapshot.mark());

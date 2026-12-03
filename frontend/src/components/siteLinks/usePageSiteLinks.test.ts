@@ -113,7 +113,7 @@ describe("a model's links on its page", () => {
     expect(added).toMatchObject({ name: "Renamed", revision: 5 });
     expect(ids(added)).toEqual(["a", "b"]);
     // A later addition's answer showed "c" first: the older one's list, without it, takes nothing away.
-    const later = model(["a", "b", "c"], { revision: 5 });
+    const later = links.withLinks(added, model(["a", "b", "c"], { revision: 5 }));
     expect(ids(links.linksFromOlder(later, model(["a", "b"], { revision: 4 })))).toEqual(["a", "b", "c"]);
     const linked = links.sourceFromOlder(
       shown,
@@ -170,6 +170,17 @@ describe("a model's links on its page", () => {
     expect(ids(joined)).toEqual(["a", "p", "b"]);
     // Another tab removed it at 14: the next addition's answer, without it, is the list.
     expect(ids(links.withLinks(joined, model(["a", "b", "c"], { revision: 15 })))).toEqual(["a", "b", "c"]);
+  });
+
+  it("takes an older answer's omissions as well when it's newer than the last list taken whole", () => {
+    const links = pageSiteLinks();
+    const loaded = model(["a"], { revision: 10 });
+    links.loaded(loaded);
+    // Another tab removed "a" at 11; this page's addition of "b" answered at 12, after a rename's answer at 13.
+    const renamed = links.other(loaded, model(["a"], { name: "Renamed", revision: 13 }));
+    expect(ids(links.linksFromOlder(renamed, model(["b"], { revision: 12 })))).toEqual(["b"]);
+    const linked = links.sourceFromOlder(renamed, model(["b"], { revision: 12, source_provider: "printables" }));
+    expect(ids(linked)).toEqual(["b"]);
   });
 
   it("drops an answer for the model before", () => {

@@ -176,7 +176,9 @@ describe("a model's pages on other sites", () => {
     expect(added.body.print.revision).toBeGreaterThan(before);
     expect(added.body.print.revision).toBe(await revision());
     // A page it has already changes nothing.
-    expect((await add(model.id, "https://www.printables.com/model/111-a")).body.print.revision).toBe(await revision());
+    const kept = await revision();
+    expect((await add(model.id, "https://www.printables.com/model/111-a")).body.print.revision).toBe(kept);
+    expect(await revision()).toBe(kept);
 
     const removed = await remove(model.id, added.body.print.site_links[0].id as string);
     expect(removed.body.print.revision).toBeGreaterThan(added.body.print.revision);

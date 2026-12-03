@@ -19,8 +19,9 @@ export function olderThanShown(shown: Print | null, answer: Print): boolean {
  * or a file a later one changed.
  * - An action's answer is taken unless its revision is lower than the one shown. An older one gives only what `older`
  *   takes from it (its links, say), when given.
- * - A load of the model is dropped when it's older too, and also at an equal revision when an answer was taken while
- *   it was out: it was read before that answer's change, which a counter (a view, a download) needn't have raised.
+ * - A load of the model is dropped when it's older too, and also at an equal revision when an answer or a change made
+ *   on the page was taken while it was out: it was read before that change, which a counter (a view, a download), or a
+ *   publish run's links shown without a revision, needn't have raised.
  * - Another model's load replaces what's shown: the page shows the last model until the next one loads.
  * - Fields an edit took from a read of their own stay as shown in any answer below that read's revision: it was read
  *   before them. The rest of that answer is taken, so the revision shown stays the last answer's. Such an edit read
@@ -28,7 +29,8 @@ export function olderThanShown(shown: Print | null, answer: Print): boolean {
  */
 export function modelSnapshot() {
   let shown: Print | null = null;
-  // Answers taken so far: a load notes it when it's sent, and sees whether one landed while it was out.
+  // Answers and changes made on the page taken so far: a load notes it when it's sent, and sees whether one landed while
+  // it was out.
   let taken = 0;
   let seen: Required<Seen>[] = [];
   const listeners = new Set<() => void>();
@@ -79,6 +81,8 @@ export function modelSnapshot() {
     edit(update: (shown: Print | null) => Print | null, from?: Seen): void {
       const below = from?.revision !== undefined && shown?.revision !== undefined && from.revision < shown.revision;
       if (below && shown?.id === from.printId) return;
+      // A load out meanwhile was read before it, as a publish run's links, shown without a revision, are.
+      taken += 1;
       show(update(shown));
       if (from?.revision !== undefined && shown?.id === from.printId) seen.push({ ...from, revision: from.revision });
     },
