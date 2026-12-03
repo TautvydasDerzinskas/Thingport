@@ -1556,9 +1556,15 @@ export async function messageArrived(
   if (!body && !attachments.length) return;
   // Passed on with it, from a room hosted here: in the same transaction, so it's never kept and not passed on.
   const wire = arrival.hostedHere ? await federation() : null;
-  let message: ChatMessage;
+  let message: ChatMessage | null;
   try {
     message = await prisma.$transaction(async (tx) => {
+      // From a partner's person, in a room hosted here: under its row's lock, as taking them out takes it, and only while
+      // they're still in it (placeNote looked before this, and they may have been taken out since).
+      if (arrival.hostedHere && sender) {
+        await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR NO KEY UPDATE`;
+        if (!(await tx.chatRemoteMember.count({ where: { chatId, personId: sender.id } }))) return null;
+      }
       const created = await tx.chatMessage.create({
         data: {
           chatId,
@@ -1596,6 +1602,7 @@ export async function messageArrived(
     }
     return;
   }
+  if (!message) return;
   // History stamped once it's saved, however long that took: a poll that ran meanwhile finds it on the next one.
   // Its copy may have gone meanwhile with its last member here, the message with it: nothing to stamp, and nothing to
   // try again for.

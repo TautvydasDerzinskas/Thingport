@@ -464,6 +464,8 @@ async function sync(peerId: string): Promise<void> {
   // none. Its writes check the partner is still ACTIVE under a lock on its row, so none outlives its being forgotten.
   const { readListedRooms } = await import("./chats");
   await readListedRooms(peer, read).catch((err: unknown) => {
+    // No room list there (an older Thingport): nothing to warn of, and what it listed before stays as it was.
+    if (err instanceof FederationFetchError && err.status === 404) return;
     console.warn(`[federation] Couldn't read the rooms ${peer.origin} lists:`, (err as Error).message);
   });
   try {

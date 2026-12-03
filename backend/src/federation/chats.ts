@@ -748,7 +748,11 @@ export async function roomFrom(
       // Paused, after the inbox let it through: sent again once it's resumed, so no one it takes out stays in the copy.
       if (host?.status === "PAUSED") throw new RetryLater("That partner is paused here");
       if (host?.status !== "ACTIVE") return null;
-      await listingFrom(tx, peer, { ...group, updated });
+      // Its count only from a roster sent whole: its host cuts one at the cap, or past what fits once every name is cut
+      // to nothing, so one like that leaves the count its room list said.
+      const whole =
+        group.members.length < MAX_GROUP_MEMBERS && (!group.members.length || group.members.some((m) => m.name));
+      await listingFrom(tx, peer, { ...group, updated }, whole ? group.members.length : null);
       // Deleted there (marked gone, by a Delete that came first): no late update brings its copy back. Under the
       // listing's row lock, as a deletion takes it, so one at the same moment comes first or after.
       const [mark] = await tx.$queryRaw<{ goneAt: Date | null }[]>`
@@ -777,12 +781,14 @@ export async function roomFrom(
       if (!memberIds.length && !asking.length) {
         if (!existing || !newer) return null;
         const gone = existing.members.map((member) => member.userId);
+        const { count } = await tx.chat.deleteMany({ where: newer });
+        // Older than what's applied: nothing goes, what told them about it neither.
+        if (!count) return null;
         // What told them about it goes with it, in this transaction: a retry finds nothing newer to apply.
         await tx.notification.deleteMany({
           where: { userId: { in: gone }, type: "chat", group: { path: ["chatId"], equals: existing.id } },
         });
-        const { count } = await tx.chat.deleteMany({ where: newer });
-        return count ? { chatId: existing.id, removed: gone, peer } : null;
+        return { chatId: existing.id, removed: gone, peer };
       }
       const data = {
         name: (group.name ?? "Room").slice(0, 80),
@@ -845,13 +851,9 @@ async function keepListings(peer: Peer, write: (tx: Db) => Promise<void>): Promi
 }
 
 /** A room a partner hosts, as it lists it now: public, for this instance's people to join, or no longer. Only what's
- *  newer than what's kept. One no longer public is kept unlisted, with when: a listing read before can't bring it back. */
-async function listingFrom(
-  tx: Db,
-  peer: Peer,
-  group: IncomingGroup,
-  memberCount = group.members.length,
-): Promise<void> {
+ *  newer than what's kept. One no longer public is kept unlisted, with when: a listing read before can't bring it back.
+ *  `memberCount` null leaves the count kept (or its roster's length, for one new here). */
+async function listingFrom(tx: Db, peer: Peer, group: IncomingGroup, memberCount: number | null): Promise<void> {
   const updated = group.updated ?? new Date();
   const older = { apId: group.id, peerId: peer.id, goneAt: null, hostUpdatedAt: { lt: updated } };
   if (!group.public) {
@@ -878,12 +880,12 @@ async function listingFrom(
     listed: true,
     name: (group.name ?? "Room").slice(0, 80),
     description: group.summary?.slice(0, 300) || null,
-    memberCount,
+    ...(memberCount === null ? {} : { memberCount }),
     hostUpdatedAt: updated,
   };
   if ((await tx.remoteRoom.updateMany({ where: older, data })).count) return;
   const { count } = await tx.remoteRoom.createMany({
-    data: [{ peerId: peer.id, apId: group.id, ...data }],
+    data: [{ peerId: peer.id, apId: group.id, ...data, memberCount: memberCount ?? group.members.length }],
     skipDuplicates: true,
   });
   // Made by another listing at the same moment: this one goes over it if it's newer.
