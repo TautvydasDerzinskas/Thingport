@@ -58,12 +58,13 @@ const noMotion = { "@media (prefers-reduced-motion: reduce)": { animation: "none
 
 type Props = { open: boolean; onClose: () => void; onUnauthorized?: () => void };
 
-/** How a sign-in seen waiting ended, by the account's status since: answered, so the account shows; unanswered past
- *  its time, which an account connected before looks like otherwise; or not yet. */
+/** How a sign-in seen waiting ended, by the account's status since: answered, so the account shows, turned down by
+ *  Thingiverse already too where it's expired; unanswered past its time, which an account connected before looks like
+ *  otherwise; or not yet. */
 export function waitEnded(slot: SlotState | undefined): "answered" | "timedOut" | null {
   if (slot?.pending) return null;
   if (slot?.timedOut) return "timedOut";
-  return slot?.status === "connected" ? "answered" : null;
+  return slot?.status === "connected" || slot?.status === "expired" ? "answered" : null;
 }
 
 /** The screen once the account's status comes in or changes: a sign-in started here goes on, else the account, or
@@ -134,8 +135,10 @@ export default function ThingiverseAccountDialog({ open, onClose, onUnauthorized
     setError(null);
     try {
       const answer = await providersApi.saveConnection(ID, SLOT, { client_id: clientId.trim() });
+      // Without the page to allow it on, the next step has nothing to offer: this one stays, to try again.
+      if (typeof answer.authorize_url !== "string" || !answer.authorize_url) throw new Error(t("common:error"));
       sawPending.current = false;
-      setAuthorizeUrl(typeof answer.authorize_url === "string" ? answer.authorize_url : null);
+      setAuthorizeUrl(answer.authorize_url);
       setAllowed(false);
       // The sign-in seen waiting before the step opens tells Grab's answer from one already connected; a refresh that
       // fails shows its error here instead.

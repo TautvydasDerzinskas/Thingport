@@ -18,6 +18,8 @@ describe("waitEnded", () => {
     expect(waitEnded({ status: "connected", account: "maker", pending: false, timedOut: false })).toBe("answered");
     expect(waitEnded({ status: "connected", account: "maker", pending: false, timedOut: true })).toBe("timedOut");
     expect(waitEnded({ status: "disconnected", account: null, pending: false, timedOut: true })).toBe("timedOut");
+    // Answered, then turned down by Thingiverse before the dialog looked: the account shows it.
+    expect(waitEnded({ status: "expired", account: "maker", pending: false, timedOut: false })).toBe("answered");
   });
 
   it("isn't over while it waits, or before anything is connected", () => {
