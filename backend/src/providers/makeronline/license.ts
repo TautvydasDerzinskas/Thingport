@@ -14,6 +14,11 @@ const LICENSES: Record<string, string> = {
   8: "sdfl",
 };
 
+/** The licences its upload form offers, by Thingport licence id, in its order: each its number there (`license`). */
+export const MAKERONLINE_PUBLISH_LICENSES: Readonly<Record<string, number>> = Object.fromEntries(
+  Object.entries(LICENSES).map(([id, licence]) => [licence, Number(id)]),
+);
+
 function code(value: unknown): string | null {
   if (typeof value === "number" && Number.isInteger(value) && value >= 0) return String(value);
   return typeof value === "string" && /^\d+$/.test(value.trim()) ? value.trim() : null;
