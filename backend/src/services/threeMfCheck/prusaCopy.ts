@@ -70,6 +70,9 @@ export function buildOffsets(rootXml: string): [number, number][] {
 
 const textAt = (value: unknown, index: number) => String(asArray(value)[index] ?? firstValue(value) ?? "");
 
+// Bambu Studio's fuzzy skin by PrusaSlicer 2.5's, which has no all walls: its nearest, the outer ones of holes too.
+const FUZZY_SKIN: Record<string, string> = { none: "none", external: "external", all: "all", allwalls: "all" };
+
 /** The settings the designer changed from the process preset they started from (`different_settings_to_system`'s
  *  first slot), as PrusaSlicer names them: what the copy keeps over eufyMake Studio's print preset. */
 function designerChanges(settings: Settings): Record<string, string> {
@@ -77,7 +80,24 @@ function designerChanges(settings: Settings): Record<string, string> {
     .split(";")
     .map((key) => key.trim())
     .filter(Boolean);
-  return prusaObjectSettings(Object.fromEntries(changed.map((key) => [key, settings[key]])));
+  const picked: Settings = Object.fromEntries(changed.map((key) => [key, settings[key]]));
+  const out = prusaObjectSettings(picked);
+  const text = (key: string) =>
+    String(firstValue(picked[key]) ?? "")
+      .trim()
+      .toLowerCase();
+  // Besides those an object takes: supports only where painted or enforced ("normal(manual)"), and fuzzy skin.
+  const mode = /\((auto|manual)\)/.exec(text("support_type"))?.[1];
+  if (mode) out.support_material_auto = mode === "auto" ? "1" : "0";
+  if (Object.hasOwn(FUZZY_SKIN, text("fuzzy_skin"))) out.fuzzy_skin = FUZZY_SKIN[text("fuzzy_skin")];
+  for (const [key, prusaKey] of [
+    ["fuzzy_skin_thickness", "fuzzy_skin_thickness"],
+    ["fuzzy_skin_point_distance", "fuzzy_skin_point_dist"],
+  ]) {
+    const mm = Number(text(key));
+    if (text(key) !== "" && mm > 0) out[prusaKey] = String(mm);
+  }
+  return out;
 }
 
 /** How many of the items' triangles print in each filament, every instance's counted. */

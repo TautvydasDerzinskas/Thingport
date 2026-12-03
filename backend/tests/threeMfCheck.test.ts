@@ -2508,6 +2508,34 @@ describe("3MF check for publishing", () => {
       expect(await heightOf("0.203")).toBe("0.203");
     });
 
+    it("keeps the designer's support mode and fuzzy skin, which PrusaSlicer names its own way", async () => {
+      const configWith = async (changes: Record<string, string>) => {
+        const bytes = await bambuProject({
+          objects: [coin()],
+          items: [{ object: 0, at: [128, 128] }],
+          settings: {
+            ...P1S_SETTINGS,
+            ...changes,
+            different_settings_to_system: [Object.keys(changes).join(";"), "", ""],
+          },
+        });
+        return (await filesOf((await copyFor(bytes, { printer: M5C })).copy!)).config;
+      };
+      // Supports only where painted or enforced, not everywhere they'd help.
+      expect(await configWith({ enable_support: "1", support_type: "normal(manual)" })).toMatchObject({
+        support_material: "1",
+        support_material_auto: "0",
+      });
+      expect((await configWith({ enable_support: "1", support_type: "tree(auto)" })).support_material_auto).toBe("1");
+      // Bambu Studio's all walls is PrusaSlicer 2.5's all, the nearest it has.
+      expect(
+        await configWith({ fuzzy_skin: "allwalls", fuzzy_skin_thickness: "0.2", fuzzy_skin_point_distance: "0.5" }),
+      ).toMatchObject({ fuzzy_skin: "all", fuzzy_skin_thickness: "0.2", fuzzy_skin_point_dist: "0.5" });
+      expect((await configWith({ fuzzy_skin: "external" })).fuzzy_skin).toBe("external");
+      // Left as they were, the preset's.
+      expect(await configWith({ wall_loops: "3" })).toMatchObject({ fuzzy_skin: "none", support_material_auto: "1" });
+    });
+
     it("says colours are lost only where a plate prints in several filaments", async () => {
       const bytes = await bambuProject({
         objects: [coin(1), { name: "Token", mesh: box([-10, -10], [10, 10], 2), extruder: 2 }],

@@ -125,7 +125,9 @@ const plainMarkdown = new Marked({
     list(token) {
       const start = typeof token.start === "number" ? token.start : 1;
       const items = token.items.map((item, i) => {
-        const mark = token.ordered ? `${start + i}. ` : item.task ? (item.checked ? "[x] " : "[ ] ") : "• ";
+        // A task's box after its number, or in place of the bullet.
+        const task = item.task ? (item.checked ? "[x] " : "[ ] ") : "";
+        const mark = token.ordered ? `${start + i}. ${task}` : task || "• ";
         // Its blocks a line each, a nested list's included, which marked would run on after a tight item's words.
         const blocks = item.tokens.map((block) => this.parser.parse([block]).trim()).filter(Boolean);
         return mark + blocks.join("\n").replace(/\n+/g, "\n  ");

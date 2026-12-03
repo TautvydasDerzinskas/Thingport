@@ -107,8 +107,21 @@ const TEXT_LISTS = new Set([
   "post_process",
   "start_filament_gcode",
 ]);
-// Text that reads as a number, kept as written.
-const TEXT = new Set(["printer_variant", "anker_colour_id", "anker_filament_id", "printer_model"]);
+// Text that reads as a number, kept as written: a single text quotes and all, as the slicer reads it, and a list of one
+// (eufyMake Studio's filament ids) bare, as its projects save it.
+const TEXT = new Set(["printer_variant", "printer_model"]);
+const TEXT_ITEMS = new Set(["anker_colour_id", "anker_filament_id"]);
+// Every setting the slicer reads as a list of text, which it won't load written wrong: those, the colours, and the
+// names of the presets one goes with and of its parents.
+const READ_AS_LISTS = new Set([
+  ...TEXT_LISTS,
+  ...TEXT_ITEMS,
+  "filament_colour",
+  "extruder_colour",
+  "compatible_printers",
+  "compatible_prints",
+  "inherits",
+]);
 
 const unquote = (s) =>
   s.length >= 2 && s.startsWith('"') && s.endsWith('"') && !s.slice(1, -1).includes('";"') ? s.slice(1, -1) : s;
@@ -148,8 +161,8 @@ export function listItems(text) {
   }
 }
 
-/** A value as a project saves it: a text list quoted item by item, a quoted single text bare, a number without the
- *  trailing zeros PrusaSlicer's own writer drops ("0.0" is "0"). */
+/** A value as a project saves it: a text list quoted item by item, a single text as written (its quotes are part of
+ *  it), a number without the trailing zeros PrusaSlicer's own writer drops ("0.0" is "0"). */
 export function savedValue(key, raw) {
   const value = raw.trim();
   if (TEXT_LISTS.has(key)) {
@@ -160,7 +173,8 @@ export function savedValue(key, raw) {
     const items = listItems(value);
     return items ? items.map(listItem).join(";") : listItem(value);
   }
-  if (TEXT.has(key) || key.endsWith("_gcode") || key.endsWith("notes")) return unquote(value);
+  if (TEXT_ITEMS.has(key)) return unquote(value);
+  if (TEXT.has(key) || key.endsWith("_gcode") || key.endsWith("notes")) return value;
   const items = value.split(",");
   if (items.every((item) => /^-?\d+\.\d+$/.test(item.trim())))
     return items.map((item) => String(Number(item.trim()))).join(",");
@@ -435,12 +449,11 @@ export function buildPresets(dir) {
   const { resolve, missing, cycles } = resolver(sections);
   // What it couldn't read: conditions, and the lists of names and notes the slicer won't load.
   const unreadable = { conditions: new Set(), values: new Set() };
-  // A text list the slicer won't load (`"PLA"x`), in any preset, which the copies would carry as it is; or parents it
-  // can't read, whose settings would be left out.
+  // A text list the slicer won't load (`"PLA"x`, `"#FFFFFF"x`), in any preset, which the copies would carry as it is;
+  // or parents it can't read, whose settings would be left out.
   for (const section of sections.values())
     for (const [key, value] of Object.entries(section))
-      if ((TEXT_LISTS.has(key) || key === "inherits") && value.trim() && !listItems(value.trim()))
-        unreadable.values.add(value.trim());
+      if (READ_AS_LISTS.has(key) && value.trim() && !listItems(value.trim())) unreadable.values.add(value.trim());
   const vendor = sections.get("vendor:") ?? {};
 
   const printers = [];

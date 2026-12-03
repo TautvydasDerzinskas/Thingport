@@ -59,6 +59,8 @@ describe("a description to publish", () => {
       "A **shopping-cart** coin, *tiny* and `M3`.",
       "- fits carts\n- [ ] painted\n- [x] tested",
       "1. Print\n2. Use",
+      // Another list, as its marks differ; a task's box after its number.
+      "1) [x] tested\n2) [ ] painted",
       "| Part | Qty |\n| --- | --- |\n| Coin | 1 |",
       "> Quoted &amp; kept",
       "See [the guide](https://example.com/g) or <https://example.com/a>.",
@@ -71,6 +73,7 @@ describe("a description to publish", () => {
         "A shopping-cart coin, tiny and M3.",
         "• fits carts\n[ ] painted\n[x] tested",
         "1. Print\n2. Use",
+        "1. [x] tested\n2. [ ] painted",
         "Part | Qty\nCoin | 1",
         "Quoted & kept",
         "See the guide (https://example.com/g) or https://example.com/a.",

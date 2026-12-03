@@ -151,6 +151,12 @@ describe("eufyMake Studio presets", () => {
     // A bare item as written, its backslashes too.
     expect(listItems("C:\\new\\post.cmd")).toEqual(["C:\\new\\post.cmd"]);
     expect(savedValue("post_process", "C:\\new\\post.cmd")).toBe('"C:\\\\new\\\\post.cmd"');
+    // A single text keeps its quotes, which the slicer reads as part of it and a condition may look for; a list of one
+    // (a filament id) is saved bare, as eufyMake Studio's projects have it.
+    expect(savedValue("printer_notes", '"MARKER"')).toBe('"MARKER"');
+    expect(savedValue("start_gcode", '"G28"')).toBe('"G28"');
+    expect(savedValue("printer_model", '"M5C"')).toBe('"M5C"');
+    expect(savedValue("anker_colour_id", '"10000001"')).toBe("10000001");
     const m5c04Settings = committed.configs.printer.presets["AnkerMake M5C 0.4 mm Nozzle"];
     expect(m5c04Settings.nozzle_diameter).toBe("0.4");
     const { nozzle_diameter: _nozzle, ...noNozzle } = m5c04Settings;
@@ -505,8 +511,9 @@ describe("eufyMake Studio presets", () => {
       "filament_type = PLA",
       "[filament:*unused*]",
       'filament_type = "PLA";"PETG"x',
+      'filament_colour = "#FFFFFFCF"x',
     ]);
-    expect(bundle.unreadableValues).toEqual(['"F"x', '"PLA";"PETG"x']);
+    expect(bundle.unreadableValues).toEqual(['"#FFFFFFCF"x', '"F"x', '"PLA";"PETG"x']);
     expect(catalogueProblems(bundle)).toContain('a value it can\'t read: "F"x');
     // A quoted list it reads, a bare one and a blank one are fine.
     const fine = built([
@@ -517,6 +524,10 @@ describe("eufyMake Studio presets", () => {
       "[filament:F]",
       "filament_type = PLA;PETG",
       "filament_notes = ",
+      'filament_colour = "#FFFFFF"',
+      "[filament:G]",
+      "filament_type = PLA",
+      "filament_colour = #000000",
     ]);
     expect(fine.unreadableValues).toEqual([]);
   });
@@ -707,11 +718,17 @@ describe("eufyMake Studio presets", () => {
       print: "Fast - M5C 0.4mm - PLA+ Silk",
       filament: "AnkerMake PLA+ Silk (Silk Gold)",
     });
-    // The first material its name says, which a later one doesn't change.
+    // The first material its name says, which a later one doesn't change, with a plain PLA type too.
     expect(pick({ type: "", name: "Workshop PLA Silk for PLA-CF parts", colour: "#FFD700" })).toMatchObject({
       print: "Fast - M5C 0.4mm - PLA+ Silk",
       filament: "AnkerMake PLA+ Silk (Silk Gold)",
     });
+    expect(pick({ type: "PLA", name: "Workshop PLA Silk for PLA-CF parts", colour: "#FFD700" })).toMatchObject({
+      print: "Fast - M5C 0.4mm - PLA+ Silk",
+      nearest: false,
+    });
+    expect(pick({ type: "PLA", name: "PLA for PLA-CF parts" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
+    expect(pick({ type: "PLA", name: "Generic PLA-CF" }).print).toBe("Normal - M5C 0.4mm - PLA-CF");
     expect(pick({ type: "", name: "Bambu PETG HF" }).print).toBe("Normal - M5C 0.4mm - PETG");
     // Nylon only as its labels name it: "Pastel" isn't one.
     expect(pick({ type: "", name: "Pastel PETG" }).print).toBe("Normal - M5C 0.4mm - PETG");

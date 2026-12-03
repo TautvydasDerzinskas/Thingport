@@ -100,13 +100,16 @@ const NEAREST_MATERIAL: Record<string, string> = { PCTG: "PETG", PET: "PETG", AS
 
 function families(type: string, name: string): string[] {
   // AnkerMake's own filaments name their brand first ("AnkerMake PLA+ Silk").
-  const material = (type.trim() || (NAMED_MATERIAL.exec(name)?.[1] ?? "")).toUpperCase().replace(/^ANKERMAKE\s+/, "");
-  const words = `${type} ${name}`.toLowerCase();
-  // Its name says PLA-CF only where its type says no more than PLA: "PETG for PLA-CF parts" is a PETG, and a "PLA+
-  // Matte" named "for PLA-CF parts" a matte PLA. With no type it's the first material its name says, which a later one
-  // doesn't change ("PLA Silk for PLA-CF parts" is a silk PLA), or none.
-  const nameSays = material === "" || (type.trim() !== "" && /^PLA\+?$/.test(material));
-  if (/^PLA[\s-]*CF/.test(material) || (nameSays && /pla[\s-]*cf/.test(words))) return ["F_PLA__CF"];
+  const named = (NAMED_MATERIAL.exec(name)?.[1] ?? "").toUpperCase();
+  const material = (type.trim().toUpperCase() || named).replace(/^ANKERMAKE\s+/, "");
+  // Its name says PLA-CF only where its type says no more than PLA, and as the first material it names: "PETG for
+  // PLA-CF parts" is a PETG, a "PLA+ Matte" named "for PLA-CF parts" a matte PLA, and a PLA named "PLA Silk for PLA-CF
+  // parts" a silk one, as with no type. With no material anywhere, a name that says it.
+  const nameSays =
+    material === ""
+      ? /pla[\s-]*cf/.test(name.toLowerCase())
+      : type.trim() !== "" && /^PLA\+?$/.test(material) && /^PLA[\s-]*CF/.test(named);
+  if (/^PLA[\s-]*CF/.test(material) || nameSays) return ["F_PLA__CF"];
   // The printers' only nylon is carbon filled (PA-CF, PA6-CF, PAHT-CF): plain PA has no preset.
   if (/^PA[0-9A-Z]*[\s-]*CF\b/.test(material)) return ["F_PA__CF"];
   if (material.startsWith("PA")) return [];
