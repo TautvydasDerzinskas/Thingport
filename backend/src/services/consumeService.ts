@@ -142,29 +142,112 @@ async function currentSource(item: Item): Promise<string | null> {
   }
   return fileSource({ abs: item.path, rel: item.rel, size: stat.size, mtimeMs: stat.mtimeMs });
 }
-/** Removes a file in the consume folder while `asFound` still says yes to its path, size and mtime now (`sourceOf`),
- *  so one written over it meanwhile stays for the next run. A look that fails leaves it too. */
-async function removeAsFound(abs: string, rel: string, asFound: (now: string) => boolean): Promise<boolean> {
-  let stat: fsSync.Stats;
+/** Where a file of the consume folder waits while it's looked at before it goes, under the run's own folder and its
+ *  path: hidden, so no run takes it, and put back from there at the next start when a stop left it (putBackAside). */
+const ASIDE_DIR = ".thingport-removing";
+
+/** Removes a file in the consume folder while `asFound` still says yes to its path, size and mtime (`sourceOf`), so one
+ *  written over it meanwhile stays for the next run. It's taken aside by a rename first and looked at there, so what's
+ *  looked at is what goes: a file written to its path after that is a new one, and stays. One that changed, or whose
+ *  look fails, is put back, never over a newer file. */
+async function removeAsFound(
+  root: string,
+  abs: string,
+  rel: string,
+  asFound: (now: string) => boolean,
+): Promise<boolean> {
+  const aside = path.join(root, ASIDE_DIR, crypto.randomBytes(8).toString("hex"), ...rel.split("/"));
   try {
-    stat = await fs.stat(abs);
+    await fs.mkdir(path.dirname(aside), { recursive: true });
+    await fs.rename(abs, aside);
   } catch (err) {
-    if (isMissingError(err)) return true;
+    await pruneAside(root, aside);
+    if (isMissingError(err) && !fsSync.existsSync(abs)) return true;
     console.warn("Consume folder: left", rel, "for the next run:", err);
     return false;
   }
-  if (!asFound(sourceOf({ abs, rel, size: stat.size, mtimeMs: stat.mtimeMs }))) {
-    console.warn("Consume folder: left", rel, "for the next run: it changed while it was imported");
-    return false;
+  let same = false;
+  try {
+    const stat = await fs.stat(aside);
+    same = asFound(sourceOf({ abs, rel, size: stat.size, mtimeMs: stat.mtimeMs }));
+    if (!same) console.warn("Consume folder: left", rel, "for the next run: it changed while it was imported");
+  } catch (err) {
+    console.warn("Consume folder: left", rel, "for the next run:", err);
   }
-  await fs.rm(abs, { force: true });
-  return true;
+  if (same) await fs.rm(aside, { force: true });
+  else {
+    await putBack(aside, abs).catch((err) =>
+      console.warn("Consume folder: couldn't put", rel, "back; the next start does:", err),
+    );
+  }
+  await pruneAside(root, aside);
+  return same;
+}
+
+/** Puts a file taken aside back at its path, or beside it numbered when a newer file has taken it: never over one. */
+async function putBack(aside: string, abs: string): Promise<void> {
+  await fs.mkdir(path.dirname(abs), { recursive: true });
+  const { dir, name, ext } = path.parse(abs);
+  for (let n = 1; n <= 1000; n++) {
+    const target = n === 1 ? abs : path.join(dir, `${name} (${n})${ext}`);
+    try {
+      await fs.link(aside, target);
+      await fs.rm(aside, { force: true });
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === "EEXIST") continue;
+      if (!["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(code ?? "")) throw err;
+      // A share without hard links: renamed where nothing is, which leaves only a moment for another file to arrive.
+      if (fsSync.existsSync(target)) continue;
+      await fs.rename(aside, target);
+      return;
+    }
+  }
+  throw new Error(`No free name beside ${abs}`);
+}
+
+/** Removes the empty folders a file taken aside leaves, up to ASIDE_DIR itself. */
+async function pruneAside(root: string, aside: string): Promise<void> {
+  const top = path.join(root, ASIDE_DIR);
+  for (let at = path.dirname(aside); at.startsWith(top); at = path.dirname(at)) {
+    try {
+      await fs.rmdir(at);
+    } catch {
+      return;
+    }
+  }
+}
+
+/** Puts back every file a run took aside and didn't finish with, as a stop in the middle of a removal leaves it: one
+ *  that went in is recognised by its source and removed again, and any other is imported. */
+export async function putBackAside(root: string): Promise<void> {
+  const top = path.join(root, ASIDE_DIR);
+  let entries: fsSync.Dirent[];
+  try {
+    entries = await fs.readdir(top, { recursive: true, withFileTypes: true });
+  } catch (err) {
+    if (!isMissingError(err)) console.warn("Consume folder: couldn't look at", top, err);
+    return;
+  }
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const aside = path.join(entry.parentPath, entry.name);
+    // Under the run's folder, then the file's own path.
+    const [, ...rel] = path.relative(top, aside).split(path.sep);
+    try {
+      await putBack(aside, path.join(root, ...rel));
+      await pruneAside(root, aside);
+    } catch (err) {
+      console.warn("Consume folder: couldn't put", rel.join("/"), "back from", top, err);
+    }
+  }
 }
 
 /** Removes a consumed file once what it held is in. One of this run's own (a zip's entry, a packed scene) goes at once;
  *  a file in the consume folder only while it's still the one that was read (removeAsFound). */
-async function removeSource(item: Item): Promise<boolean> {
-  if (!item.own) return removeAsFound(item.path, item.rel, (now) => item.source.startsWith(`${now}:`));
+async function removeSource(root: string, item: Item): Promise<boolean> {
+  if (!item.own) return removeAsFound(root, item.path, item.rel, (now) => item.source.startsWith(`${now}:`));
   await fs.rm(item.path, { force: true });
   return true;
 }
@@ -265,6 +348,7 @@ async function expandZip(file: FoundFile): Promise<Item[]> {
 
 /** Imports everything currently in `dir` for its owner, then notifies them. */
 export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary | null> {
+  await putBackAside(dir);
   const files = await walk(dir);
   if (!files.length) return null;
   const userId = await getConsumeUserId();
@@ -283,7 +367,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
 
   /** Removes a source that went in; one it keeps for a later run is counted, so the watcher comes back for it. */
   const gone = async (item: Item) => {
-    if (!(await removeSource(item))) summary.kept += 1;
+    if (!(await removeSource(dir, item))) summary.kept += 1;
   };
   // Items whose save isn't settled, with the files such a packed scene was packed from and the zips of its entries:
   // kept for the next run, even when a scene that went in shares them. This run's own copies of them go at its end,
@@ -650,7 +734,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   // A zip goes only while it's still the one that was read: one written over it since is kept for the next run.
   for (const zip of zips) {
     if (held.has(zip.abs)) continue;
-    if (!(await removeAsFound(zip.abs, zip.rel, (now) => now === sourceOf(zip)))) summary.kept += 1;
+    if (!(await removeAsFound(dir, zip.abs, zip.rel, (now) => now === sourceOf(zip)))) summary.kept += 1;
   }
   // One left behind is collected at the next start, so it doesn't fail the run.
   for (const one of heldSources) {
@@ -725,6 +809,10 @@ export function startConsumeWatcher(dir = CONSUME_DIR): void {
   let leftover: string | null = null;
   let retryAt = Infinity;
   let retryAfter = RETRY_MIN_MS;
+  // What a stop left aside, back where it was before the first look.
+  if (consumeAvailable(dir)) {
+    void putBackAside(dir).catch((err) => console.warn("Consume folder: couldn't put back what a stop left", err));
+  }
   timer = setInterval(async () => {
     if (running || !consumeAvailable(dir)) return;
     running = true;

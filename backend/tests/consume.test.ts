@@ -276,6 +276,61 @@ describe("consume folder", () => {
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
+  it("removes only the file it looked at, so one written to its path while it's removed stays", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    put("Raced.stl", STL);
+    const stat = fsp.stat;
+    // The look before the removal: a slicer's export lands on the same name just then.
+    const spy = vi.spyOn(fsp, "stat").mockImplementation(async (...args: Parameters<typeof fsp.stat>) => {
+      const caller = (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
+      const result = await stat(...args);
+      if (caller.includes("removeAsFound")) {
+        spy.mockRestore();
+        put("Raced.stl", `${STL}\n`);
+      }
+      return result;
+    });
+    try {
+      expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fs.readFileSync(path.join(dir, "Raced.stl"), "utf8")).toBe(`${STL}\n`);
+    expect(fs.readdirSync(dir)).toEqual(["Raced.stl"]);
+  });
+
+  it("puts a changed file back beside a newer one, and back where it was when a stop left it aside", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    put("Twice.stl", STL);
+    const stat = fsp.stat;
+    // Written to in place as it's taken aside, and a new one at its name.
+    const spy = vi.spyOn(fsp, "stat").mockImplementation(async (...args: Parameters<typeof fsp.stat>) => {
+      const caller = (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
+      if (caller.includes("removeAsFound")) {
+        spy.mockRestore();
+        fs.appendFileSync(String(args[0]), "\n");
+        put("Twice.stl", `${STL}\n\n`);
+      }
+      return stat(...args);
+    });
+    try {
+      expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [], kept: 1 });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fs.readdirSync(dir).toSorted()).toEqual(["Twice (2).stl", "Twice.stl"]);
+    expect(fs.readFileSync(path.join(dir, "Twice.stl"), "utf8")).toBe(`${STL}\n\n`);
+
+    // What a stop left aside goes back to its path, and in.
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    dir = other;
+    put(".thingport-removing/0123456789abcdef/Left/Behind.stl", STL);
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("counts a model saved before its create answered with an error, rather than set its file aside", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });
