@@ -95,6 +95,20 @@ export async function rejectConnection(
   });
 }
 
+/** rejectConnection for the secret whose `field` still holds `value`, whatever else in it changed meanwhile. */
+export async function rejectConnectionHolding(
+  userId: string,
+  provider: ProviderId,
+  slot: UserSlot,
+  field: string,
+  value: string,
+): Promise<void> {
+  await prisma.providerConnection.updateMany({
+    where: { userId, provider, slot, secret: { path: [field], equals: value } },
+    data: { rejectedAt: new Date() },
+  });
+}
+
 /** `honoursExpiry`: past its expiry, the secret is expired too, where the site won't take it after. */
 export function connectionState(connection: Connection<unknown> | null, honoursExpiry = false): ConnectionState {
   if (!connection?.secret) return "disconnected";

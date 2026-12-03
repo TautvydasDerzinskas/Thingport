@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { screenForStatus } from "./AccountDialog";
+import { screenForStatus, waitEnded } from "./AccountDialog";
 
 describe("screenForStatus", () => {
   it("shows the account once its status says it's connected, or setting the app up once it says it isn't", () => {
@@ -10,5 +10,19 @@ describe("screenForStatus", () => {
   it("leaves a sign-in started in the dialog going", () => {
     expect(screenForStatus("allow", true)).toBe("allow");
     expect(screenForStatus("allow", false)).toBe("allow");
+  });
+});
+
+describe("waitEnded", () => {
+  it("tells a sign-in answered from one left unanswered past its time, though an older one is still connected", () => {
+    expect(waitEnded({ status: "connected", account: "maker", pending: false, timedOut: false })).toBe("answered");
+    expect(waitEnded({ status: "connected", account: "maker", pending: false, timedOut: true })).toBe("timedOut");
+    expect(waitEnded({ status: "disconnected", account: null, pending: false, timedOut: true })).toBe("timedOut");
+  });
+
+  it("isn't over while it waits, or before anything is connected", () => {
+    expect(waitEnded({ status: "connected", account: "maker", pending: true, timedOut: false })).toBeNull();
+    expect(waitEnded({ status: "disconnected", account: null, pending: false, timedOut: false })).toBeNull();
+    expect(waitEnded(undefined)).toBeNull();
   });
 });

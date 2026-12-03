@@ -7,7 +7,8 @@ export type SlotName = AuthSlot["slot"];
 
 /** One credential: expired once the provider turned it down. Never the credential itself. `pending`: a sign-in started
  *  in Thingport waits for the site's answer. */
-export type SlotState = { status: ConnectionStatus; account: string | null; pending?: boolean };
+/** `pending`: a sign-in started in Thingport waits for the site's answer; `timedOut`: one waited past its time. */
+export type SlotState = { status: ConnectionStatus; account: string | null; pending?: boolean; timedOut?: boolean };
 
 /** Whether an admin left a provider on, and how the user is connected to it, by the slots its manifest lists. */
 export type ProviderState = { id: ProviderId; enabled: boolean; slots: Partial<Record<SlotName, SlotState>> };

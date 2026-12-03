@@ -9,7 +9,7 @@ vi.mock("../src/providers/thingiverse/api", async (importOriginal) => ({
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { fetchThingiverseMe, ThingiverseAuthError } from "../src/providers/thingiverse/api";
-import { writeConnection } from "../src/providers/connections";
+import { readConnection, writeConnection } from "../src/providers/connections";
 import { rejectThingiverseUserToken } from "../src/providers/thingiverse/account";
 import { thingiverseBrowse } from "../src/providers/thingiverse/browse";
 import { thingiverseDetails, thingiverseImport } from "../src/providers/thingiverse/index";
@@ -101,6 +101,7 @@ describe("a user's own Thingiverse sign-in", () => {
       status: "disconnected",
       account: null,
       pending: true,
+      timedOut: false,
     });
 
     const refused = await request(app).patch(PATH).set(user.headers).send({ client_id: "not one!" });
@@ -125,6 +126,7 @@ describe("a user's own Thingiverse sign-in", () => {
       status: "connected",
       account: "maker",
       pending: false,
+      timedOut: false,
     });
 
     // Answered once: the same state doesn't sign in again.
@@ -180,6 +182,7 @@ describe("a user's own Thingiverse sign-in", () => {
       status: "expired",
       account: "maker",
       pending: false,
+      timedOut: false,
     });
   });
 
@@ -198,6 +201,7 @@ describe("a user's own Thingiverse sign-in", () => {
       status: "connected",
       account: "maker",
       pending: true,
+      timedOut: false,
     });
   });
 
@@ -221,6 +225,34 @@ describe("a user's own Thingiverse sign-in", () => {
     const first = await request(app).patch(PATH).set(user.headers).send({ access_token: TOKEN, state });
     expect(first.status).toBe(409);
     expect(await thingiverseReadToken(user.id)).toEqual({ token: NEWER, own: true });
+  });
+
+  it("says a sign-in started and left unanswered past its time timed out, the one before still in use", async () => {
+    await request(app).patch(PATH).set(user.headers).send({ token: TOKEN });
+    await start(user.headers);
+    const connection = await readConnection<{ pending: { at: number } }>(user.id, "thingiverse", "publish");
+    const secret = {
+      ...connection!.secret!,
+      pending: { ...connection!.secret!.pending, at: Date.now() - 31 * 60_000 },
+    };
+    await writeConnection(user.id, "thingiverse", { secret }, "publish");
+    expect((await request(app).get(PATH).set(user.headers)).body).toEqual({
+      status: "connected",
+      account: "maker",
+      pending: false,
+      timedOut: true,
+    });
+  });
+
+  it("marks a refused token turned down while a new sign-in is started", async () => {
+    await request(app).patch(PATH).set(user.headers).send({ token: TOKEN });
+    await start(user.headers);
+    await rejectThingiverseUserToken(user.id, TOKEN);
+    expect((await request(app).get(PATH).set(user.headers)).body.status).toBe("expired");
+    // Not one saved since.
+    await request(app).patch(PATH).set(user.headers).send({ token: NEWER });
+    await rejectThingiverseUserToken(user.id, TOKEN);
+    expect((await request(app).get(PATH).set(user.headers)).body.status).toBe("connected");
   });
 
   describe("when Thingiverse turns a sign-in down", () => {

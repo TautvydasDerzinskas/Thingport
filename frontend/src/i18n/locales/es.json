@@ -8216,6 +8216,7 @@
         "allow": "Permitir en Thingiverse",
         "allowHint": "Thingiverse te pide que permitas tu app.",
         "waiting": "Esperando a Thingport Grab…",
+        "timedOut": "Esa conexión no se respondió a tiempo. Vuelve a empezarla.",
         "noGrab": "¿Sin Grab? Pega la dirección a la que llegues",
         "pastePlaceholder": "https://www.thingiverse.com/#…access_token=…",
         "save": "Guardar",

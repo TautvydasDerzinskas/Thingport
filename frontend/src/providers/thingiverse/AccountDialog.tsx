@@ -26,7 +26,7 @@ import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { UnauthorizedError } from "../../api/client";
-import { providersApi } from "../../api/providers";
+import { providersApi, type SlotState } from "../../api/providers";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { ProviderLogo } from "../../components/Layout/ConfigurationDialog/providerLogos";
 import { useToast } from "../../components/ToastProvider";
@@ -57,6 +57,14 @@ const pop = keyframes`
 const noMotion = { "@media (prefers-reduced-motion: reduce)": { animation: "none" } };
 
 type Props = { open: boolean; onClose: () => void; onUnauthorized?: () => void };
+
+/** How a sign-in seen waiting ended, by the account's status since: answered, so the account shows; unanswered past
+ *  its time, which an account connected before looks like otherwise; or not yet. */
+export function waitEnded(slot: SlotState | undefined): "answered" | "timedOut" | null {
+  if (slot?.pending) return null;
+  if (slot?.timedOut) return "timedOut";
+  return slot?.status === "connected" ? "answered" : null;
+}
 
 /** The screen once the account's status comes in or changes: a sign-in started here goes on, else the account, or
  *  setting the app up. */
@@ -92,11 +100,17 @@ export default function ThingiverseAccountDialog({ open, onClose, onUnauthorized
     else setError(err instanceof Error && err.message ? err.message : t("common:error"));
   };
 
+  const ended = waitEnded(slot);
   React.useEffect(() => {
     if (screen !== "allow") return;
     if (slot?.pending) sawPending.current = true;
-    else if (sawPending.current && slot?.status === "connected") setScreen("done");
-  }, [screen, slot?.pending, slot?.status]);
+    else if (!sawPending.current || !ended) return;
+    else if (ended === "answered") setScreen("done");
+    else {
+      setError(t("thingiverse.account.timedOut"));
+      setScreen("app");
+    }
+  }, [screen, slot?.pending, ended, t]);
 
   React.useEffect(() => {
     if (!open || screen !== "allow") return;

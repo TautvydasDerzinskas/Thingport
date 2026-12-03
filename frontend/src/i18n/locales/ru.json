@@ -8518,6 +8518,7 @@
         "allow": "Разрешить на Thingiverse",
         "allowHint": "Thingiverse попросит разрешить ваше приложение.",
         "waiting": "Ждём Thingport Grab…",
+        "timedOut": "На этот вход не ответили вовремя. Начните его заново.",
         "noGrab": "Нет Grab? Вставьте адрес, на который попадёте",
         "pastePlaceholder": "https://www.thingiverse.com/#…access_token=…",
         "save": "Сохранить",

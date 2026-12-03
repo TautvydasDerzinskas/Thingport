@@ -193,12 +193,14 @@ async function slotStatus(provider: ProviderId, slot: Slot, userId: string) {
     account = null,
     wanted,
     pending,
+    timedOut,
   } = await PROVIDER_BACKENDS[provider].connection[slot]!.status(userId);
   return {
     status,
     account,
     ...(wanted === undefined ? {} : { wanted }),
     ...(pending === undefined ? {} : { pending }),
+    ...(timedOut === undefined ? {} : { timedOut }),
   };
 }
 

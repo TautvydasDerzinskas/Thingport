@@ -4,11 +4,10 @@
 // and Thingiverse sends the browser to the app's Callback URL, thingiverse.com itself, with the token in the address's
 // fragment. Thingport Grab lifts it from there, or the user pastes that address.
 import crypto from "node:crypto";
-import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { HttpError } from "../../utils/fileUtils";
 import { parseBody } from "../../utils/validate";
-import { readConnection, rejectConnection, replaceConnection, writeConnection } from "../connections";
+import { readConnection, rejectConnectionHolding, replaceConnection, writeConnection } from "../connections";
 import type { ConnectionSlot } from "../types";
 import { fetchThingiverseMe, ThingiverseAuthError } from "./api";
 import manifest from "./manifest.generated";
@@ -46,13 +45,10 @@ export async function thingiverseUserToken(userId: string): Promise<string | nul
   return token && !connection.rejectedAt ? token : null;
 }
 
-/** Marks the token Thingiverse turned down, while it's still the one stored. */
+/** Marks the token Thingiverse turned down, while it's still the one stored: compared in the statement that marks it,
+ *  so a sign-in saved since stays good, and one started since doesn't keep it from being marked. */
 export async function rejectThingiverseUserToken(userId: string, token: string): Promise<void> {
-  const connection = await readConnection<Secret>(userId, ID, SLOT);
-  // Compared whole in the same statement that marks it, so a sign-in saved since stays good.
-  if (connection?.secret?.token === token) {
-    await rejectConnection(userId, ID, SLOT, connection.secret as Prisma.InputJsonValue);
-  }
+  await rejectConnectionHolding(userId, ID, SLOT, "token", token);
 }
 
 async function start(userId: string, clientId: string): Promise<{ authorize_url: string }> {
@@ -102,10 +98,12 @@ export const thingiverseAccountConnection: ConnectionSlot = {
   async status(userId) {
     const connection = await readConnection<Secret>(userId, ID, SLOT);
     const started = connection?.secret?.pending;
-    // The app's sign-in dialog waits on it for Grab's answer.
+    // The app's sign-in dialog waits on it for Grab's answer, and tells one left unanswered from one answered.
     const pending = Boolean(started && Date.now() - started.at < PENDING_MS);
-    if (!connection?.secret?.token) return { status: "disconnected", account: null, pending };
-    return { status: connection.rejectedAt ? "expired" : "connected", account: connection.accountName, pending };
+    const timedOut = Boolean(started) && !pending;
+    if (!connection?.secret?.token) return { status: "disconnected", account: null, pending, timedOut };
+    const status = connection.rejectedAt ? "expired" : "connected";
+    return { status, account: connection.accountName, pending, timedOut };
   },
   async save(userId, raw) {
     const body = parseBody(schema, raw);
