@@ -23,7 +23,11 @@ async function main() {
   console.log(`Checking ${await prisma.print.count()} models of ${users.length} users in ${STORAGE}`);
   const found = await checkLibraryInvariants({ userIds: users.map((user) => user.id) });
   const byRule = new Map<string, Violation[]>();
-  for (const one of found) byRule.set(one.rule, [...(byRule.get(one.rule) ?? []), one]);
+  for (const one of found) {
+    const list = byRule.get(one.rule);
+    if (list) list.push(one);
+    else byRule.set(one.rule, [one]);
+  }
   for (const [rule, list] of [...byRule].toSorted(([a], [b]) => a.localeCompare(b))) {
     console.log(`\n${rule}: ${list.length}`);
     for (const one of all ? list : list.slice(0, SHOWN)) {
