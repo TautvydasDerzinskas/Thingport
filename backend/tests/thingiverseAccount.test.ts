@@ -9,6 +9,7 @@ vi.mock("../src/providers/thingiverse/api", async (importOriginal) => ({
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { fetchThingiverseMe, ThingiverseAuthError } from "../src/providers/thingiverse/api";
+import { writeConnection } from "../src/providers/connections";
 import { rejectThingiverseUserToken } from "../src/providers/thingiverse/account";
 import { thingiverseBrowse } from "../src/providers/thingiverse/browse";
 import { thingiverseDetails, thingiverseImport } from "../src/providers/thingiverse/index";
@@ -232,12 +233,21 @@ describe("a user's own Thingiverse sign-in", () => {
       expect(await status()).toBe("connected");
     });
 
-    it("marks it from browsing and the licence re-read too", async () => {
+    it("marks it from browsing, its likes included, and the licence re-read too", async () => {
       await request(app).patch(PATH).set(user.headers).send({ token: TOKEN });
       global.fetch = vi.fn<typeof fetch>(async () => refused());
       await expect(thingiverseBrowse.card(user.id, { externalId: "42" } as never)).rejects.toThrow(
         /connect your account again/,
       );
+      expect(await status()).toBe("expired");
+
+      await writeConnection(user.id, "thingiverse", { accountName: "maker" });
+      // Its collections read, then its likes turn the sign-in down.
+      global.fetch = vi.fn<typeof fetch>(async (input) =>
+        String(input).includes("/collections") ? new Response("[]", { status: 200 }) : refused(),
+      );
+      await request(app).patch(PATH).set(user.headers).send({ token: TOKEN });
+      await expect(thingiverseBrowse.cards(user.id)).rejects.toThrow(/connect your account again/);
       expect(await status()).toBe("expired");
 
       await request(app).patch(PATH).set(user.headers).send({ token: TOKEN });

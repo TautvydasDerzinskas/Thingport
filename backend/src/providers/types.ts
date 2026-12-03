@@ -262,6 +262,9 @@ export type ProviderTrending = {
   fetch(userId: string, limit: number, region: RegionId | null): Promise<TrendingModel[] | TrendingSetup>;
   /** Read with each user's own key, so one user's list isn't kept for the others. */
   perUser?: boolean;
+  /** The setup the user still has to do, asked before a list kept from another user's read is shown them; null for
+   *  none. For a provider whose list is kept for everyone, but read with what each user sets up. */
+  setup?(userId: string): Promise<TrendingSetup | null>;
   /** Which of its sites' lists the user sees, for a provider with regions that have one of their own (the manifest's
    *  `regions[].trending`): null for the main site's. Each site's is kept apart. */
   region?(userId: string): Promise<RegionId | null>;

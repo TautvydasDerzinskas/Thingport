@@ -51,9 +51,12 @@ export const thingiverseBrowse: ProviderBrowse = {
     return reading(userId, async (token) => {
       const username = (await readConnection(userId, manifest.id))?.accountName;
       if (!username) throw new HttpError(409, "Tell Thingport your Thingiverse username first");
-      // Its likes sync like a collection; a failed count costs only them.
+      // Its likes sync like a collection; a failed count costs only them, unless it's the sign-in turned down.
       const [likes, collections] = await Promise.all([
-        likesCard(username, token).catch(() => null),
+        likesCard(username, token).catch((err: unknown) => {
+          if (err instanceof ThingiverseAuthError) throw err;
+          return null;
+        }),
         listThingiverseUserCollections(username, token),
       ]);
       return [...(likes ? [likes] : []), ...collections];

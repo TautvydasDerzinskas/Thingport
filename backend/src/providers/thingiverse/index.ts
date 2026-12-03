@@ -109,6 +109,8 @@ export const thingiverseTrending: ProviderTrending = {
     if (!found) return "thingiverseToken";
     return readingThingiverse(userId, found.token, (token) => fetchThingiversePopular(limit, token));
   },
+  // Kept for everyone, but a user with neither is asked to connect.
+  setup: async (userId) => ((await thingiverseReadToken(userId)) ? null : "thingiverseToken"),
 };
 
 /** Anyone's Likes, or a collection, read with the instance's App Token, else the user's own sign-in. */

@@ -62,6 +62,12 @@ describe("trending lists", () => {
     });
   });
 
+  it("asks a user without a Thingiverse sign-in to connect, even while another user's list is kept", async () => {
+    vi.mocked(settings.thingiverseReadToken).mockResolvedValueOnce({ token: "token", own: true });
+    expect(await getTrending("thingiverse", "u1")).toMatchObject({ status: "ok", models: [{ id: "t1" }] });
+    expect(await getTrending("thingiverse", "u2")).toMatchObject({ status: "needsSetup", setup: "thingiverseToken" });
+  });
+
   it("reads Cults3D with each user's own key, and never shares it between users", async () => {
     expect(await getTrending("cults3d", "no-key")).toMatchObject({ status: "needsSetup", setup: "cults3dKey" });
     expect(await getTrending("cults3d", "with-key")).toMatchObject({ status: "ok", models: [{ id: "c1" }] });
