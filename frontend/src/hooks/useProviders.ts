@@ -34,13 +34,33 @@ function load(): Promise<ProviderState[]> {
   return answer;
 }
 
-/** Asks again, after a connection changed, or where it may have changed elsewhere (Thingport Grab sends sign-ins). */
-export async function refreshProviders(): Promise<void> {
-  cached = null;
-  const answer = load();
-  const ask = asked;
-  const providers = await answer;
-  if (ask === asked) publish(providers);
+let refreshing: Promise<void> | null = null;
+let queued: Promise<void> | null = null;
+
+async function refresh(): Promise<void> {
+  try {
+    cached = null;
+    const answer = load();
+    const ask = asked;
+    const providers = await answer;
+    if (ask === asked) publish(providers);
+  } finally {
+    refreshing = null;
+  }
+}
+
+/** Asks again, after a connection changed, or where it may have changed elsewhere (Thingport Grab sends sign-ins). One
+ *  at a time: asked while one is out, it asks once more after it, for everyone who asked meanwhile, so each gets an
+ *  answer from after their ask and a slow answer isn't cut short by the next. */
+export function refreshProviders(): Promise<void> {
+  if (!refreshing) return (refreshing = refresh());
+  queued ??= refreshing
+    .catch(() => undefined)
+    .then(() => {
+      queued = null;
+      return refreshProviders();
+    });
+  return queued;
 }
 
 /** After an admin turns one on or off: everyone using the hook sees it at once. */

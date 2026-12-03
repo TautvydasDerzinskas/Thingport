@@ -16,15 +16,23 @@ function Shown() {
 }
 
 describe("refreshProviders", () => {
-  it("keeps the newest ask's answer when an older one comes in after it", async () => {
-    let answerOlder: (providers: ProviderState[]) => void = () => undefined;
+  it("asks one at a time, shows each answer, and asks once more for what was asked meanwhile", async () => {
+    let answerFirst: (providers: ProviderState[]) => void = () => undefined;
     vi.mocked(providersApi.list)
-      .mockImplementationOnce(() => new Promise((resolve) => (answerOlder = resolve)))
-      .mockImplementationOnce(async () => state("newer"));
-    const older = refreshProviders();
-    await refreshProviders();
-    answerOlder(state("older"));
-    await older;
-    expect(renderToStaticMarkup(<Shown />)).toContain("newer");
+      .mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve)))
+      .mockImplementationOnce(async () => state("second"));
+    const first = refreshProviders();
+    const second = refreshProviders();
+    const third = refreshProviders();
+    expect(providersApi.list).toHaveBeenCalledTimes(1);
+
+    // A slow answer is still shown.
+    answerFirst(state("first"));
+    await first;
+    expect(renderToStaticMarkup(<Shown />)).toContain("first");
+
+    await Promise.all([second, third]);
+    expect(providersApi.list).toHaveBeenCalledTimes(2);
+    expect(renderToStaticMarkup(<Shown />)).toContain("second");
   });
 });
