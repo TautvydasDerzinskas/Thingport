@@ -183,6 +183,16 @@ describe("a model's links on its page", () => {
     expect(ids(linked)).toEqual(["b"]);
   });
 
+  it("keeps a publish run's link on a load that lacks it, as it's kept on an answer", () => {
+    const links = pageSiteLinks();
+    links.withAddedLinks(model(["a"], { revision: 3 }), "m", [link("p")]);
+    // Read before the run saved its link, newer than the model shown for another change.
+    expect(ids(links.loaded(model(["a", "b"], { revision: 4 })))).toEqual(["a", "b", "p"]);
+    // Not one removed on the page.
+    links.remove("p");
+    expect(ids(links.loaded(model(["a", "b"], { revision: 5 })))).toEqual(["a", "b"]);
+  });
+
   it("drops an answer for the model before", () => {
     const links = pageSiteLinks();
     const shown = model(["a"], { id: "next" });

@@ -21,6 +21,9 @@ export function withLinksAdded(print: Print, added: SiteLink[]): Print {
   return { ...print, site_links: siteLinks, site_link_providers: siteLinks.map((page) => page.provider) };
 }
 
+/** A model's links and the sites they name, to set on another copy of it. */
+const linksOf = (print: Print) => ({ site_links: print.site_links, site_link_providers: print.site_link_providers });
+
 /** A model's links on its page, its source among them. Only what changes them sets them: an addition the links, the
  *  source's link the source and the links (it takes the page it links out of them, by the ids it names), a removal one
  *  link. Each raises the model's revision, so an answer newer than the model shown has every link saved before it; a
@@ -55,7 +58,6 @@ export function pageSiteLinks() {
   };
   const elsewhere = (shown: Print | null, answer: Print) => shown !== null && shown.id !== answer.id;
   const sourceOf = (print: Print) => ({ source_provider: print.source_provider, source_url: print.source_url });
-  const linksOf = (print: Print) => ({ site_links: print.site_links, site_link_providers: print.site_link_providers });
   /** An answer newer than the model shown: its links, past those removed here, with the publish runs' it lacks. One it
    *  has is the model's for good: an answer after it that lacks it was read after it went. */
   const withPublished = (answer: Print) => {
@@ -114,11 +116,9 @@ export function pageSiteLinks() {
       for (const page of fresh) if (!have.has(page.id)) published.set(page.id, { printId, page });
       return withLinksAdded(shown, fresh);
     },
-    /** A load the page showed: its links are a list taken whole, and a publish run's link it has is the model's. */
-    loaded: (print: Print) => {
-      confirm(print.site_links ?? []);
-      takeList(print);
-    },
+    /** A load the page showed: its links are a list taken whole, and a publish run's link it has is the model's. What
+     *  it gives is the load with the publish runs' links it lacks, as a newer answer's are (withPublished). */
+    loaded: (print: Print) => withPublished(print),
     /** Takes a removal that went through; what it gives drops the link from the model as it's shown. */
     remove: (linkId: string) => {
       removed.add(linkId);
@@ -157,7 +157,10 @@ export function usePageSiteLinks(snapshot: ModelSnapshot) {
   /** A load of the model, sent at `mark` (modelSnapshot). */
   const load = useCallback(
     (answer: Print, mark: number) => {
-      if (snapshot.loaded(answer, mark)) links.loaded(answer);
+      if (!snapshot.loaded(answer, mark)) return;
+      const shown = links.loaded(answer);
+      // A publish run's links it lacks, put back on it: it may have been read before they were saved.
+      if (shown !== answer) snapshot.edit((now) => (now?.id === answer.id ? { ...now, ...linksOf(shown) } : now));
     },
     [links, snapshot],
   );
