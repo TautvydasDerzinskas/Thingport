@@ -122,7 +122,9 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   outside Thingport later keeps its row, see the moves below). A new model is one operation (`createPrint`): its
   files are placed by `placeAll`, which journals every placement in one write before the first rename, and its row,
   plates and files are written in the commit, so no model is listed before its files are in. A copy, a partner's copy and Migrate's library importer save their supporting files and prepared print in that
-  create too.
+  create too. A plate's first generated thumbnail is placed through the journal and committed with its
+  `thumbGenerated` flag (`saveGeneratedPlateThumbnail`), so a save that fails or is cut off takes it back instead of
+  leaving a file later renders would take for the owner's; a redraw of our own render is written over it in place.
 - **Journal 2 and 3: written before, decided by one row.** Each operation (an addition, a move of the model's files, a
   removal) has one `ModelOperation` row. Each entry is written before the storage change it describes: a placement's
   candidates, each move as it's planned (before its rename, after the moves planned before it), every removal. The
@@ -166,7 +168,8 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
 
 Journal 1 to 9 and Staging 1 to 6 are pinned by `tests/modelFiles/journal.test.ts`, `journalMoves.test.ts` (moves,
 removals, plates), `journalMutation.test.ts` (the identity check taken out), `staging.test.ts`, `removeModel.test.ts`,
-the door's move cases, and the sharing cases in `tests/fileReuseKinds.test.ts`; the claim by `lane.test.ts`.
+the door's move cases, the sharing cases in `tests/fileReuseKinds.test.ts` and the first-thumbnail cases in
+`tests/previewImageThumb.test.ts`; the claim by `lane.test.ts`.
 
 Lane 4 (no network and no long file work in a turn) holds for pictures: they're decoded and encoded before their turn,
 which only writes, renames and records. The one exception is cover recovery (`resumeCoverWork`), which encodes the

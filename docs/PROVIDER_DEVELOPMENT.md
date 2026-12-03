@@ -362,11 +362,11 @@ a LICENSE.txt can go beside its files (`services/licenseService.ts`, `licenseFil
 
 A site that takes 3MFs as print profiles (MakerWorld) says what it needs of one in `publishThreeMf` on its `PROVIDERS`
 entry (`ThreeMfRules`, `services/threeMfCheck/types.ts`): the slicer it opens uploads in, the brand its profiles are for
-(and `printers`, where it takes only some of the brand's: Snapmaker Space the U1; `nozzles`, where it takes only some
-sizes: eufyMake no 0.25 mm, so a profile for one gets no copy), and the checks that find what it would turn down;
-`project` and `sliced` run whether it lists them or not. The check reads and writes Bambu Studio's layout
-(`reads: "bambu"`); a PrusaSlicer project is still checked, converted to that layout. A site whose slicer reads
-PrusaSlicer's (eufyMake Studio) names a stand-in in
+(and `printers`, where it takes only some of the brand's: Snapmaker Space the U1, MakerOnline those Anycubic Slicer Next
+has presets for, as no copy can be made for another; `nozzles`, where it takes only some sizes: eufyMake no 0.25 mm, so
+a profile for one gets no copy), and the checks that find what it would turn down; `project` and `sliced` run whether it
+lists them or not. The check reads and writes Bambu Studio's layout (`reads: "bambu"`); a PrusaSlicer project is still
+checked, converted to that layout. A site whose slicer reads PrusaSlicer's (eufyMake Studio) names a stand-in in
 `checkAs`, a slicer reading Bambu Studio's that has the brand's printers (OrcaSlicer for AnkerMake's), whose project the
 checks read; see [A slicer reading PrusaSlicer's layout](#a-slicer-reading-prusaslicers-layout). `checkThreeMf` runs the
 checks on a file, and `fixThreeMf` writes the copy to upload in its place to a path no file has yet. Use that path only
