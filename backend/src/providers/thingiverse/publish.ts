@@ -241,6 +241,9 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
   // Made unpublished first, as every new Thing is, so everything after has one to belong to. Not as a work in progress,
   // which a Thing still says once it's published.
   if (!state.thingId) {
+    // Thingiverse publishes none without one, and pictures from here don't go: one that's only those leaves it none.
+    const description = descriptionOf(input);
+    if (!description) throw new PublishFailure("no-description");
     // It's made with its category's name; only a change takes the id.
     const category = (await categoryRows(token)).find((c) => c.id === input.categoryId);
     if (!category) throw new PublishFailure("site-refused", "Thingiverse no longer has that category");
@@ -254,7 +257,7 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
         name: input.title,
         license,
         category: category.name,
-        description: descriptionOf(input),
+        description,
         tags: input.tags,
         ...(ancestor ? { is_remix: true, ancestors: [Number(ancestor)] } : {}),
       },
@@ -271,35 +274,38 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
   await run.drafted(editUrl);
 
   // Each picture and file, kept as it goes up: a run cut short doesn't send it again. Thingiverse keeps no folders.
-  state.uploads ??= {};
-  // Each file is found only when it goes up: one sent already may since have gone from here.
+  const uploads = (state.uploads ??= {});
+  // Each file is found only when it goes up: one sent already may since have gone from here, and is left out before
+  // its row is looked for.
   const sources: { key: string; file: () => string; name: string }[] = [
     ...input.pictures.map((id, i) => ({
       key: `picture:${id}`,
       file: () => previewImagePath(id, print.assetsPath),
       name: `picture-${i + 1}.jpg`,
     })),
-    ...input.files.map((f) => {
-      const plate = f.kind === "plate" ? print.plates.find((p) => p.id === f.id) : undefined;
-      const row = plate ?? (f.kind === "plate" ? undefined : print.files.find((p) => p.id === f.id));
-      if (!row) throw new PublishFailure("profile-gone");
-      return {
-        key: `${f.kind}:${f.id}`,
-        // A plate through the file door; a supporting file is read where its row says, as its download is.
-        file: () => (plate ? plateFileToPublish(plate) : managedPrintFilePath(row)),
-        name: row.filename,
-      };
-    }),
+    ...input.files
+      .filter((f) => !uploads[`${f.kind}:${f.id}`])
+      .map((f) => {
+        const plate = f.kind === "plate" ? print.plates.find((p) => p.id === f.id) : undefined;
+        const row = plate ?? (f.kind === "plate" ? undefined : print.files.find((p) => p.id === f.id));
+        if (!row) throw new PublishFailure("profile-gone");
+        return {
+          key: `${f.kind}:${f.id}`,
+          // A plate through the file door; a supporting file is read where its row says, as its download is.
+          file: () => (plate ? plateFileToPublish(plate) : managedPrintFilePath(row)),
+          name: row.filename,
+        };
+      }),
   ];
   for (const source of sources) {
-    if (state.uploads[source.key]) continue;
+    if (uploads[source.key]) continue;
     await run.save({ step: "uploading" });
-    state.uploads[source.key] = await upload(run, token, thingId, source.file(), source.name);
+    uploads[source.key] = await upload(run, token, thingId, source.file(), source.name);
     await run.save({ state });
   }
 
   // The first picture picked is its cover.
-  const cover = input.pictures.length ? state.uploads[`picture:${input.pictures[0]}`] : undefined;
+  const cover = input.pictures.length ? uploads[`picture:${input.pictures[0]}`] : undefined;
   if (cover && !state.cover) {
     await call(token, "PATCH", `${API}/things/${thingId}/images/${cover}`, { rank: 0, featured: true }, run.cancelled);
     state.cover = true;

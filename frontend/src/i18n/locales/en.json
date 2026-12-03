@@ -6386,6 +6386,7 @@
         "profile-gone": "A print profile's file is gone.",
         "not-publishable": "A print profile's file can't go to {{site}}: it's sliced, unreadable or has no print settings.",
         "license-not-offered": "{{site}} doesn't offer that licence.",
+        "no-description": "{{site}} needs words in the description: pictures from this Thingport instance don't go there.",
         "other-account": "You're signed in to another {{site}} account than the one this was started on: publish it again to send it there.",
         "link-failed": "It's on {{site}}, but its page couldn't be added to the model's links.",
         "siteSaid": "{{site}} said: {{message}}"

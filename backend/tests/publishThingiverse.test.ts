@@ -399,4 +399,23 @@ describe("publishing a model to Thingiverse", () => {
     expect(await finish(id)).toMatchObject({ status: "failed", error: { code: "other-account" } });
     expect(calls).toEqual([]);
   });
+
+  it("makes no Thing for a description that's only pictures Thingiverse can't reach", async () => {
+    const printId = await model();
+    const res = await start(printId, await answers(printId, { description: "![render](/api/print/x/images/y)" }));
+    expect(res.status).toBe(202);
+    expect(await finish(res.body.id)).toMatchObject({ status: "failed", error: { code: "no-description" } });
+    expect(made()).toEqual([]);
+  });
+
+  it("goes on past a file that went up before it was removed here", async () => {
+    const printId = await model();
+    isPublished = 0;
+    const id = (await start(printId, await answers(printId, { visibility: "public" }))).body.id;
+    expect(await finish(id)).toMatchObject({ status: "reviewing" });
+    await prisma.plate.deleteMany({ where: { printId } });
+    isPublished = 1;
+    expect(await finish(id)).toMatchObject({ status: "done", url: `https://www.thingiverse.com/thing:${THING}` });
+    expect(at("POST", `/things/${THING}/files`)).toHaveLength(2);
+  });
 });
