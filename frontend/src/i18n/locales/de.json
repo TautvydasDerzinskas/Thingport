@@ -6299,7 +6299,8 @@
         "off-bed": "Objekte außerhalb des Druckbetts",
         "several-filaments": "druckt mit mehreren Filamenten",
         "several-plates": "hat mehrere Platten",
-        "no-material-preset": "kein Preset für sein Material"
+        "no-material-preset": "kein Preset für sein Material",
+        "height-ranges": "hat Einstellungen für einen Höhenbereich"
       },
       "fix": {
         "convert": "in {{slicer}} umgewandelt",
@@ -6310,7 +6311,8 @@
         "place-tower": "Reinigungsturm verschoben",
         "one-filament": "in einem Filament gedruckt, Farben gehen verloren",
         "split-plates": "jede Platte einzeln gesendet",
-        "nearest-preset": "mit dem nächstliegenden Preset gedruckt, Materialeinstellungen gehen verloren"
+        "nearest-preset": "mit dem nächstliegenden Preset gedruckt, Materialeinstellungen gehen verloren",
+        "drop-height-ranges": "Einstellungen für Höhenbereiche gehen verloren"
       },
       "send": {
         "as": "Senden als",

@@ -6544,7 +6544,8 @@
         "off-bed": "des objets hors du plateau",
         "several-filaments": "s'imprime en plusieurs filaments",
         "several-plates": "a plusieurs plateaux",
-        "no-material-preset": "aucun profil pour son matériau"
+        "no-material-preset": "aucun profil pour son matériau",
+        "height-ranges": "a des réglages pour une plage de hauteurs"
       },
       "fix": {
         "convert": "converti en {{slicer}}",
@@ -6555,7 +6556,8 @@
         "place-tower": "tour de purge déplacée",
         "one-filament": "imprimé en un seul filament, couleurs perdues",
         "split-plates": "chaque plateau envoyé séparément",
-        "nearest-preset": "imprimé avec le profil le plus proche, réglages du matériau perdus"
+        "nearest-preset": "imprimé avec le profil le plus proche, réglages du matériau perdus",
+        "drop-height-ranges": "réglages par plage de hauteurs perdus"
       },
       "send": {
         "as": "Envoyer en",

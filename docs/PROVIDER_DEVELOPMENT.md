@@ -410,10 +410,13 @@ from the vendor bundle in its installer, and read by `printers/eufyStudioPresets
 filament at the nearest layer height and the filament preset nearest its colour. A material or finish the printer has no
 print of goes on the nearest it has (an ASA on ABS's, a matte PLA on the plain PLA's), or its everyday one (plain nylon,
 HIPS), and the check says so (`no-material-preset`, fixed by `nearest-preset`): the wizard tells the user its settings
-are lost.
+are lost. So it does for an object's settings for some of its heights (Bambu Studio's layer ranges, `height-ranges`,
+fixed by `drop-height-ranges`), which PrusaSlicer's layout doesn't keep; a range changing only the filament goes with
+the colours.
 `backend/tests/eufyStudioPresets.test.ts` pins the result against projects eufyMake Studio saved itself. When a new
 eufyMake Studio comes out, regenerate it and check it against a few of its projects. The script refuses a bundle that
-lacks a printer, nozzle or preset the copies need, and mends the bundle's known typos (a colour with the letter O for a
+lacks a printer, nozzle or preset the copies need, or has a condition naming a setting the bundle doesn't give (the
+slicer would read its default), and mends the bundle's known typos (a colour with the letter O for a
 zero, a default print for another nozzle).
 
 PrusaSlicer has one bed, so a project of several plates goes as a copy per plate (`several-plates`, the check's

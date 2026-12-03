@@ -6065,7 +6065,8 @@
         "off-bed": "对象超出热床",
         "several-filaments": "使用多种耗材打印",
         "several-plates": "包含多个盘",
-        "no-material-preset": "没有适合其耗材的预设"
+        "no-material-preset": "没有适合其耗材的预设",
+        "height-ranges": "含有高度范围设置"
       },
       "fix": {
         "convert": "已转换为 {{slicer}}",
@@ -6076,7 +6077,8 @@
         "place-tower": "擦料塔已移动",
         "one-filament": "以单一耗材打印，颜色丢失",
         "split-plates": "每个盘单独发送",
-        "nearest-preset": "使用最接近的预设打印，耗材设置丢失"
+        "nearest-preset": "使用最接近的预设打印，耗材设置丢失",
+        "drop-height-ranges": "高度范围设置丢失"
       },
       "send": {
         "as": "发送方式",

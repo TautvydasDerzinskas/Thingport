@@ -267,12 +267,17 @@ function fits(src, env, unreadable) {
     unreadable.add(text);
     return false;
   }
+  // A setting the bundle doesn't give: the slicer reads its default, which isn't here, or takes the preset as compatible
+  // with everything for a name it doesn't know (Preset.cpp). Neither can be told here, so it's one it can't read.
+  if (condition.tokens.some((token) => token.kind === "id" && !Object.hasOwn(env, token.value))) {
+    unreadable.add(text);
+    return false;
+  }
   try {
     return condition.test(env);
-  } catch (error) {
-    // An unknown variable: not taken as compatible, as the slicer takes it. Anything else, a pattern that isn't one
-    // (`=~ /[/`), is a condition it can't read.
-    if (!String(error?.message).startsWith("unknown variable")) unreadable.add(text);
+  } catch {
+    // A pattern that isn't one (`=~ /[/`), which only fails once it's matched.
+    unreadable.add(text);
     return false;
   }
 }

@@ -396,14 +396,32 @@ describe("eufyMake Studio presets", () => {
     ]);
     expect(badPattern.unreadable).toEqual(["printer_notes =~ /[/"]);
     expect(catalogueProblems(bundle)).toContain("a condition it can't read: z_offset >= -0.1");
-    // One naming a setting the printer hasn't is read, and only false, as the slicer takes it.
+    // Nor one naming a setting the bundle doesn't give, wherever it is in the condition: the slicer would read its
+    // default, or take the preset for every printer for a name it doesn't know.
     const unknown = built([
       ...PRINTER,
       "[print:N]",
       "layer_height = 0.2",
-      "compatible_printers_condition = nowhere == 1",
+      'compatible_printers_condition = printer_model == "M3" and nowhere == 1',
     ]);
-    expect(unknown.unreadable).toEqual([]);
+    expect(unknown.unreadable).toEqual(['printer_model == "M3" and nowhere == 1']);
+    // One the print gives is read: support_material saved as 0 or 1.
+    const supports = (saved: string[]) =>
+      built([
+        ...PRINTER,
+        "[print:N]",
+        "layer_height = 0.2",
+        ...saved,
+        "[filament:F]",
+        "filament_type = PLA",
+        "compatible_prints_condition = not support_material",
+      ]);
+    expect(supports(["support_material = 0"]).printers[0].prints[0].filaments).toEqual(["F"]);
+    const excluded = supports(["support_material = 1"]).printers;
+    expect(
+      excluded.flatMap((p: { prints: { filaments: string[] }[] }) => p.prints.flatMap((print) => print.filaments)),
+    ).toEqual([]);
+    expect(supports([]).unreadable).toEqual(["not support_material"]);
   });
 
   it("won't write a catalogue with a list of names it can't read, nor take what it lists", () => {
@@ -710,6 +728,9 @@ describe("eufyMake Studio presets", () => {
     expect(pick({ type: "ASA" })).toMatchObject({ print: "Normal - M5C 0.4mm - ABS", nearest: true });
     expect(pick({ type: "PCTG" })).toMatchObject({ print: "Normal - M5C 0.4mm - PETG", nearest: true });
     expect(pick({ type: "ABS" })).toMatchObject({ print: "Normal - M5C 0.4mm - ABS", nearest: false });
+    // A filled one too: no PETG-CF print, so the plain PETG's, which isn't its own.
+    expect(pick({ type: "PETG-CF" })).toMatchObject({ print: "Normal - M5C 0.4mm - PETG", nearest: true });
+    expect(pick({ type: "ASA-GF" })).toMatchObject({ print: "Normal - M5C 0.4mm - ABS", nearest: true });
     // A finish the nozzle has no print of goes on the plain PLA's, and says so; one it has doesn't.
     const m5c06 = eufyPrinter("ankermake-m5c", "0.6")!;
     expect(

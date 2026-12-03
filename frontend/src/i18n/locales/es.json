@@ -6531,7 +6531,8 @@
         "off-bed": "objetos fuera de la cama",
         "several-filaments": "se imprime con varios filamentos",
         "several-plates": "tiene varias placas",
-        "no-material-preset": "sin perfil para su material"
+        "no-material-preset": "sin perfil para su material",
+        "height-ranges": "tiene ajustes para un rango de alturas"
       },
       "fix": {
         "convert": "convertido a {{slicer}}",
@@ -6542,7 +6543,8 @@
         "place-tower": "torre de purga movida",
         "one-filament": "impreso en un solo filamento, se pierden los colores",
         "split-plates": "cada placa enviada por separado",
-        "nearest-preset": "impreso con el perfil más cercano, se pierden los ajustes del material"
+        "nearest-preset": "impreso con el perfil más cercano, se pierden los ajustes del material",
+        "drop-height-ranges": "se pierden los ajustes por rango de alturas"
       },
       "send": {
         "as": "Enviar como",

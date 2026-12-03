@@ -7,7 +7,7 @@ import { parseModelSettings, parsePlates, readBambuPackage } from "../../adapter
 import { prusaList } from "../../adapter/readers/prusaProject";
 import { asArray, extractBambuSettings, firstValue, type Settings } from "../../adapter/settings";
 import { printerForName, printerSummary } from "../../printers/catalogue";
-import { eufyPrinterOf } from "../../printers/eufyStudioPresets";
+import { eufyPrinterOf, isEufyPrinterPreset } from "../../printers/eufyStudioPresets";
 import { printerTarget } from "../../printers/targets";
 import { convexHull, hullMeetsBox, plateFootprint } from "./footprint";
 import {
@@ -19,7 +19,15 @@ import {
   type LayoutItem,
   type LayoutPlate,
 } from "./layout";
-import { itemPlaces, mergeLoses, mergeObjects, rangeFilaments, SIDE_FILES, sideFilePlaces } from "./merge";
+import {
+  itemPlaces,
+  mergeLoses,
+  mergeObjects,
+  rangeFilaments,
+  rangeSettingPlaces,
+  SIDE_FILES,
+  sideFilePlaces,
+} from "./merge";
 import { overlappingGroups, solidsOverlap, type Fill } from "./overlap";
 import { buildOffsets, mainFilament, plateTriangles, prusaCopyFor, writePrusaCopy } from "./prusaCopy";
 import type { ThreeMfCheckOptions, ThreeMfCheckResult, ThreeMfIssue, ThreeMfPrinter, ThreeMfRules } from "./types";
@@ -278,8 +286,10 @@ export async function runThreeMfCheck(
   const chosen = asked ?? own?.printer ?? null;
   const target = chosen ? printerTarget(checkSlicer, chosen.id, chosen.nozzle) : null;
   if (!chosen || !target) {
-    // The site's slicer's own project for a printer it doesn't take is another printer's.
-    const otherSlicer = format.kind === "prusa" && !native;
+    // The site's slicer's own project for a printer it doesn't take is another printer's, one the catalogue doesn't list
+    // (the M5's all-metal hotend) too.
+    const otherSlicer =
+      format.kind === "prusa" && !native && !isEufyPrinterPreset(String(prusaConfig?.printer_settings_id ?? ""));
     issues.push({
       check: "project",
       problem: otherSlicer ? "other-slicer" : "other-printer",
@@ -573,6 +583,11 @@ export async function runThreeMfCheck(
     // settings are lost.
     if (copy.presets.nearest)
       issues.push({ check: "project", problem: "no-material-preset", plate: index + 1, fix: "nearest-preset" });
+    // PrusaSlicer's layout keeps no layer ranges of Bambu Studio's: a range changing more than the filament (a wall
+    // count, a layer height, for some heights) is lost, which the user is told too.
+    const rangeSettings = rangeSettingPlaces(sideFiles);
+    if (layout.plates[index]?.items.some((item) => rangeSettings.has(placeOf(item) ?? 0)))
+      issues.push({ check: "project", problem: "height-ranges", plate: index + 1, fix: "drop-height-ranges" });
     return { result: { printer, needsPrinter: false, issues, plates }, zip: copy.zip };
   }
   return { result: { printer, needsPrinter: false, issues }, zip };

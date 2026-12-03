@@ -6296,7 +6296,8 @@
         "off-bed": "objects off the bed",
         "several-filaments": "prints in several filaments",
         "several-plates": "has several plates",
-        "no-material-preset": "no preset for its material"
+        "no-material-preset": "no preset for its material",
+        "height-ranges": "has settings for a range of heights"
       },
       "fix": {
         "convert": "converted to {{slicer}}",
@@ -6307,7 +6308,8 @@
         "place-tower": "wipe tower moved",
         "one-filament": "printed in one filament, colours lost",
         "split-plates": "each plate sent on its own",
-        "nearest-preset": "printed on the nearest preset, material settings lost"
+        "nearest-preset": "printed on the nearest preset, material settings lost",
+        "drop-height-ranges": "height range settings lost"
       },
       "send": {
         "as": "Send as",

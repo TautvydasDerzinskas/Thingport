@@ -2651,6 +2651,48 @@ describe("3MF check for publishing", () => {
       expect(pla.issues.map((issue) => issue.problem)).not.toContain("no-material-preset");
     });
 
+    it("says when the copy leaves out settings an object has for some heights, but not a range that only changes filament", async () => {
+      const project = (options: string) =>
+        bambuProject({
+          objects: [coin()],
+          items: [{ object: 0, at: [128, 128] }],
+          files: {
+            "Metadata/layer_config_ranges.xml": `<objects><object id="1"><range min_z="0" max_z="1">${options}</range></object></objects>`,
+          },
+        });
+      const walls = await copyFor(await project('<option opt_key="wall_loops">4</option>'), { printer: M5C });
+      expect(walls.issues).toContainEqual({
+        check: "project",
+        problem: "height-ranges",
+        plate: 1,
+        fix: "drop-height-ranges",
+      });
+      expect(walls.copy).not.toBeNull();
+      const filament = await copyFor(await project('<option opt_key="extruder">1</option>'), { printer: M5C });
+      expect(filament.issues.map((issue) => issue.problem)).not.toContain("height-ranges");
+    });
+
+    it("takes a project of eufyMake Studio's on a printer the site doesn't take as another printer's, not another slicer's", async () => {
+      const m5 = await copyFor(await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] }), {
+        printer: { id: "ankermake-m5", nozzle: "0.4" },
+      });
+      const on = async (preset: string) => {
+        const zip = await JSZip.loadAsync(m5.copy!);
+        const config = await zip.file("Metadata/Slic3r_PE.config")!.async("string");
+        zip.file(
+          "Metadata/Slic3r_PE.config",
+          config.replace(/\n; printer_settings_id = [^\n]*/, `\n; printer_settings_id = ${preset}`),
+        );
+        return copyFor(await zip.generateAsync({ type: "uint8array" }));
+      };
+      const hotend = await on("AnkerMake M5 All Metal Hotend 0.4 mm Nozzle");
+      expect(hotend).toMatchObject({ needsPrinter: true, copy: null });
+      expect(hotend.issues).toEqual([{ check: "project", problem: "other-printer", plate: null, fix: "retarget" }]);
+      // A preset it hasn't is another slicer's.
+      const other = await on("Original Prusa MK4");
+      expect(other.issues).toEqual([{ check: "project", problem: "other-slicer", plate: null, fix: "convert" }]);
+    });
+
     it("picks the finish the project's own filament name says, not the one the printer's preset is named", async () => {
       const silk = { filament_settings_id: ["Workshop PLA Silk", "Workshop PLA Silk"], filament_colour: ["#FFD700"] };
       const bytes = await bambuProject({

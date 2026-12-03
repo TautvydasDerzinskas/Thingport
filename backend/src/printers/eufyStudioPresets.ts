@@ -67,6 +67,12 @@ export function eufyPrinterOf(printerPreset: string): { id: string; nozzle: stri
   return found && id ? { id, nozzle: found.nozzle } : null;
 }
 
+/** Whether eufyMake Studio has the printer preset, for a printer the catalogue lists or not (the M5's all-metal hotend):
+ *  a project on one is its own slicer's, for another printer. */
+export function isEufyPrinterPreset(printerPreset: string): boolean {
+  return presets().printers.some((p) => p.preset === printerPreset);
+}
+
 /** The app and version its projects are saved as. */
 export function eufyApp(): { app: string; version: string | null } {
   const { app, version } = presets();
@@ -103,6 +109,9 @@ function families(type: string, name: string): string[] {
   // The printers' only nylon is carbon filled (PA-CF, PA6-CF, PAHT-CF): plain PA has no preset.
   if (/^PA[0-9A-Z]*[\s-]*CF\b/.test(material)) return ["F_PA__CF"];
   if (material.startsWith("PA")) return [];
+  // Filled with carbon or glass where only PLA and nylon have prints of that: its own, then its plain material's.
+  const filled = /^(PETG|PCTG|PET|ABS|ASA)[\s-]*[CG]F\b/.exec(material);
+  if (filled) return [filled[0], ...families(filled[1], "")];
   // One the printers have no print of, then the nearest they have, whose settings aren't its own (an ASA on ABS's).
   const own = /^(PCTG|PET|ASA|TPE)\b/.exec(material)?.[1];
   if (own) return [own, NEAREST_MATERIAL[own]];

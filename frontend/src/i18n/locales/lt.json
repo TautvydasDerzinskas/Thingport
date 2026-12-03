@@ -6669,7 +6669,8 @@
         "off-bed": "objektai už pagrindo ribų",
         "several-filaments": "spausdinama keliomis gijomis",
         "several-plates": "turi kelias plokštes",
-        "no-material-preset": "nėra nustatymų jo medžiagai"
+        "no-material-preset": "nėra nustatymų jo medžiagai",
+        "height-ranges": "turi nustatymų aukščių intervalui"
       },
       "fix": {
         "convert": "paversta {{slicer}} projektu",
@@ -6680,7 +6681,8 @@
         "place-tower": "valymo bokštas perkeltas",
         "one-filament": "spausdinama viena gija, spalvos prarastos",
         "split-plates": "kiekviena plokštė siunčiama atskirai",
-        "nearest-preset": "spausdinama artimiausiais nustatymais, medžiagos nustatymai prarasti"
+        "nearest-preset": "spausdinama artimiausiais nustatymais, medžiagos nustatymai prarasti",
+        "drop-height-ranges": "aukščių intervalų nustatymai prarasti"
       },
       "send": {
         "as": "Siųsti kaip",

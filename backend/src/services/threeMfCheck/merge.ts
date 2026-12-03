@@ -99,6 +99,20 @@ export function rangeFilaments(files: Record<string, string>): Map<number, numbe
   return out;
 }
 
+/** The build places whose layer ranges change more than the filament for some heights (a wall count, a layer height). */
+export function rangeSettingPlaces(files: Record<string, string>): Set<number> {
+  const out = new Set<number>();
+  for (const [name, file] of Object.entries(files)) {
+    if (name.toLowerCase() !== "metadata/layer_config_ranges.xml") continue;
+    for (const m of withoutComments(file).matchAll(SETTINGS_OBJECT_RE)) {
+      const place = Number(attrValue(m[1], "id"));
+      if ([...m[2].matchAll(OPTION_RE)].some((option) => attrValue(option[1], "opt_key") !== "extruder"))
+        out.add(place);
+    }
+  }
+  return out;
+}
+
 /** Each item's place in the build, as the side files number objects. */
 export function itemPlaces(rootXml: string): (item: LayoutItem) => number | undefined {
   const places = buildPlaces(rootXml);
