@@ -1261,6 +1261,16 @@ describe("3MF check for publishing", () => {
     expect((await fixed(await one({ enable_support: "0", support_filament: "2" }))).issues).toEqual([]);
     // "8Z" isn't all hex: the slicer drops it, and the block prints in its own filament alone.
     expect((await fixed(await one({}, "8Z"))).issues).toEqual([]);
+    // Paint in a filament past the project's two prints in the block's own, beside a coin in it: one filament.
+    const past = await bambuProject({
+      objects: [{ name: "Block", mesh: box([-10, -10], [10, 10], 2), extruder: 1, paint: "6C" }, coin(1)],
+      items: [
+        { object: 0, at: [60, 60] },
+        { object: 1, at: [160, 160] },
+      ],
+      settings,
+    });
+    expect((await fixed(past)).issues).toEqual([]);
   });
 
   it("says which objects it can't read, and leaves out build items in comments", async () => {
@@ -2534,6 +2544,17 @@ describe("3MF check for publishing", () => {
       expect((await configWith({ fuzzy_skin: "external" })).fuzzy_skin).toBe("external");
       // Left as they were, the preset's.
       expect(await configWith({ wall_loops: "3" })).toMatchObject({ fuzzy_skin: "none", support_material_auto: "1" });
+    });
+
+    it("prints paint past the project's filaments in the part's own, as Bambu Studio does", async () => {
+      // On filament 2, all of it painted 9 of a project of two.
+      const bytes = await bambuProject({
+        objects: [{ ...coin(2), paint: "6C" }],
+        items: [{ object: 0, at: [128, 128] }],
+        settings: { ...P1S_SETTINGS, filament_type: ["PETG", "PETG"], filament_colour: ["#FFFFFF", "#000000"] },
+      });
+      const { copy } = await copyFor(bytes, { printer: M5C });
+      expect((await filesOf(copy!)).config.filament_settings_id).toBe('"PETG (Black)"');
     });
 
     it("says colours are lost only where a plate prints in several filaments", async () => {

@@ -392,10 +392,12 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
       parts.push(placed);
       // The part's own filament only where some of it isn't painted another.
       const own = found.length === 1 ? objectFilament : usable(part?.extruder ?? objectFilament);
+      // Bambu Studio reads paint only in the filaments it has: one past them prints in the part's own.
+      const paintedIn = (state: number) => (state > 0 && state <= filamentCount ? state : own);
       if (placed.mesh.unpainted) filaments.add(own);
-      for (const state of placed.mesh.painted) filaments.add(state);
+      for (const state of placed.mesh.painted) filaments.add(paintedIn(state));
       for (const [state, count] of placed.mesh.shares) {
-        const filament = state > 0 ? state : own;
+        const filament = paintedIn(state);
         filamentTriangles.set(filament, (filamentTriangles.get(filament) ?? 0) + count);
       }
     });

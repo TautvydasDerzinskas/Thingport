@@ -178,7 +178,8 @@ export function savedValue(key, raw) {
   const items = value.split(",");
   if (items.every((item) => /^-?\d+\.\d+$/.test(item.trim())))
     return items.map((item) => String(Number(item.trim()))).join(",");
-  return unquote(value);
+  // Any other single text (`printer_vendor = "Anker"`) keeps its quotes too.
+  return READ_AS_LISTS.has(key) ? unquote(value) : value;
 }
 
 function walk(dir) {
@@ -343,7 +344,9 @@ const BOOLEANS = new Set(
 function settingsEnv(keys) {
   const env = {};
   for (const [key, raw] of Object.entries(keys)) {
-    const value = unquote(String(raw).trim());
+    // A single text as the slicer reads it, quotes kept and escapes decoded (one it can't decode is refused).
+    const text = String(raw).trim();
+    const value = READ_AS_LISTS.has(key) ? unquote(text) : (settingText(text) ?? text);
     const items = value.split(",").map((item) => item.trim().replace(/%$/, ""));
     if (BOOLEANS.has(key)) {
       const flags = items.map((item) => item === "1" || item === "true");
@@ -449,11 +452,17 @@ export function buildPresets(dir) {
   const { resolve, missing, cycles } = resolver(sections);
   // What it couldn't read: conditions, and the lists of names and notes the slicer won't load.
   const unreadable = { conditions: new Set(), values: new Set() };
-  // A text list the slicer won't load (`"PLA"x`, `"#FFFFFF"x`), in any preset, which the copies would carry as it is;
-  // or parents it can't read, whose settings would be left out.
+  // A text list the slicer won't load (`"PLA"x`, `"#FFFFFF"x`) or a text ending in a lone backslash, in any preset,
+  // which the copies would carry as it is; or parents it can't read, whose settings would be left out. A condition
+  // that can't be read is noted as one.
   for (const section of sections.values())
-    for (const [key, value] of Object.entries(section))
-      if (READ_AS_LISTS.has(key) && value.trim() && !listItems(value.trim())) unreadable.values.add(value.trim());
+    for (const [key, value] of Object.entries(section)) {
+      const text = value.trim();
+      const unloadable = READ_AS_LISTS.has(key)
+        ? text !== "" && !listItems(text)
+        : !key.endsWith("_condition") && settingText(text) === null;
+      if (unloadable) unreadable.values.add(text);
+    }
   const vendor = sections.get("vendor:") ?? {};
 
   const printers = [];

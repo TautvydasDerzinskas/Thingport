@@ -89,6 +89,15 @@ const FINISHES: [RegExp, string][] = [
   [/basic/, "F_PLA__Basic"],
 ];
 const finishOf = (text: string) => FINISHES.find(([words]) => words.test(text))?.[1] ?? null;
+// A name's finish is the first it says: "PLA Matte for silk trim" is matte.
+function firstFinishOf(text: string): string | null {
+  let first: [number, string] | null = null;
+  for (const [words, finish] of FINISHES) {
+    const at = text.search(words);
+    if (at >= 0 && (!first || at < first[0])) first = [at, finish];
+  }
+  return first?.[1] ?? null;
+}
 
 /** The print presets' filament words for a filament, best first: none for a material the printer has no preset of. */
 // The materials a filament's name can say, the first it names taken where its type says none ("Workshop PLA Silk").
@@ -101,15 +110,16 @@ const NEAREST_MATERIAL: Record<string, string> = { PCTG: "PETG", PET: "PETG", AS
 function families(type: string, name: string): string[] {
   // AnkerMake's own filaments name their brand first ("AnkerMake PLA+ Silk").
   const named = (NAMED_MATERIAL.exec(name)?.[1] ?? "").toUpperCase();
-  const material = (type.trim().toUpperCase() || named).replace(/^ANKERMAKE\s+/, "");
-  // Its name says PLA-CF only where its type says no more than PLA, and as the first material it names: "PETG for
-  // PLA-CF parts" is a PETG, a "PLA+ Matte" named "for PLA-CF parts" a matte PLA, and a PLA named "PLA Silk for PLA-CF
-  // parts" a silk one, as with no type. With no material anywhere, a name that says it.
-  const nameSays =
-    material === ""
-      ? /pla[\s-]*cf/.test(name.toLowerCase())
-      : type.trim() !== "" && /^PLA\+?$/.test(material) && /^PLA[\s-]*CF/.test(named);
-  if (/^PLA[\s-]*CF/.test(material) || nameSays) return ["F_PLA__CF"];
+  const typed = type
+    .trim()
+    .toUpperCase()
+    .replace(/^ANKERMAKE\s+/, "");
+  // A type that says no more than PLA takes a filled PLA its name says first ("Generic PLA-GF"), not one it says later:
+  // a PLA named "PLA Silk for PLA-CF parts" is a silk one, as with no type. "PETG for PLA-CF parts" is a PETG, and a
+  // "PLA+ Matte" named "for PLA-CF parts" a matte PLA. With no material anywhere, a name that says PLA-CF.
+  const material = /^PLA\+?$/.test(typed) && /^PLA[\s-]*[CG]F/.test(named) ? named : typed || named;
+  if (/^PLA[\s-]*CF/.test(material) || (material === "" && /pla[\s-]*cf/.test(name.toLowerCase())))
+    return ["F_PLA__CF"];
   // The printers' only nylon is carbon filled (PA-CF, PA6-CF, PAHT-CF): plain PA has no preset.
   if (/^PA[0-9A-Z]*[\s-]*CF\b/.test(material)) return ["F_PA__CF"];
   if (material.startsWith("PA")) return [];
@@ -125,7 +135,7 @@ function families(type: string, name: string): string[] {
   if (material.startsWith("TPU")) return ["TPU"];
   if (material.startsWith("PLA")) {
     // The type's own finish first, then its name's: a "PLA+ Matte" named "for silk trim" is matte.
-    const finish = finishOf(type.toLowerCase()) ?? finishOf(name.toLowerCase());
+    const finish = finishOf(type.toLowerCase()) ?? firstFinishOf(name.toLowerCase());
     return [...new Set([finish ?? "F_PLA__Basic", "F_PLA__Basic"])];
   }
   return [];

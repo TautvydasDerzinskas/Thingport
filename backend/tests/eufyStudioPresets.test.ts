@@ -157,6 +157,8 @@ describe("eufyMake Studio presets", () => {
     expect(savedValue("start_gcode", '"G28"')).toBe('"G28"');
     expect(savedValue("printer_model", '"M5C"')).toBe('"M5C"');
     expect(savedValue("anker_colour_id", '"10000001"')).toBe("10000001");
+    expect(savedValue("printer_vendor", '"Anker"')).toBe('"Anker"');
+    expect(savedValue("filament_colour", '"#FFFFFF"')).toBe("#FFFFFF");
     const m5c04Settings = committed.configs.printer.presets["AnkerMake M5C 0.4 mm Nozzle"];
     expect(m5c04Settings.nozzle_diameter).toBe("0.4");
     const { nozzle_diameter: _nozzle, ...noNozzle } = m5c04Settings;
@@ -478,6 +480,8 @@ describe("eufyMake Studio presets", () => {
     ]);
     expect(lone.printers.flatMap((printer: { prints: unknown[] }) => printer.prints)).toEqual([]);
     expect(lone.unreadable).toEqual(["printer_model =~ /M5C/ \\"]);
+    // Noted once, as a condition.
+    expect(lone.unreadableValues).toEqual([]);
   });
 
   it("keeps a condition's own quotes, and reads notes' escapes as the slicer reads them", () => {
@@ -499,6 +503,22 @@ describe("eufyMake Studio presets", () => {
     // Notes the slicer won't load: the catalogue isn't written.
     const lone = built([...PRINTER, "printer_notes = PRINTER_VENDOR \\", "[print:N]", "layer_height = 0.2"]);
     expect(catalogueProblems(lone)).toContain("a value it can't read: PRINTER_VENDOR \\");
+    // Nor any other single text, which keeps its quotes and has its escapes read like them.
+    const vendor = (value: string, condition: string) =>
+      built([
+        ...PRINTER,
+        `printer_vendor = ${value}`,
+        "[print:N]",
+        "layer_height = 0.2",
+        `compatible_printers_condition = ${condition}`,
+        "[filament:F]",
+        "filament_type = PLA",
+      ]);
+    const quoted = vendor('"Anker"', 'printer_vendor =~ /"Anker"/');
+    expect(quoted.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["N"]);
+    expect(vendor("Anker", 'printer_vendor == "Anker"').printers[0].prints).toHaveLength(1);
+    expect(vendor("An\\nker", "printer_vendor =~ /An\\nker/").printers[0].prints).toHaveLength(1);
+    expect(vendor("Anker \\", "1").unreadableValues).toEqual(["Anker \\"]);
   });
 
   it("won't write a catalogue with a text list the slicer won't load, in any preset", () => {
@@ -729,6 +749,16 @@ describe("eufyMake Studio presets", () => {
     });
     expect(pick({ type: "PLA", name: "PLA for PLA-CF parts" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
     expect(pick({ type: "PLA", name: "Generic PLA-CF" }).print).toBe("Normal - M5C 0.4mm - PLA-CF");
+    // A glass-filled one too, which has no print of its own.
+    expect(pick({ type: "PLA", name: "Generic PLA-GF" })).toMatchObject({
+      print: "Normal - M5C 0.4mm - PLA+ Basic",
+      nearest: true,
+    });
+    // The first finish its name says, not one it's for.
+    expect(pick({ type: "PLA", name: "Workshop PLA Matte for silk trim" })).toMatchObject({
+      print: "Fast - M5C 0.4mm - PLA+ Matte",
+      nearest: false,
+    });
     expect(pick({ type: "", name: "Bambu PETG HF" }).print).toBe("Normal - M5C 0.4mm - PETG");
     // Nylon only as its labels name it: "Pastel" isn't one.
     expect(pick({ type: "", name: "Pastel PETG" }).print).toBe("Normal - M5C 0.4mm - PETG");
