@@ -125,10 +125,12 @@ export default function PartnerRoomsDialog({
   };
 
   const instances = [...new Map((rooms ?? []).map((room) => [room.instance.origin, room.instance])).values()];
+  // The instance picked, while it still lists rooms: one gone from a list read again shows them all.
+  const picked = instances.some((item) => item.origin === instance) ? instance : ALL;
   const term = query.trim().toLocaleLowerCase();
   const shown = (rooms ?? []).filter(
     (room) =>
-      (instance === ALL || room.instance.origin === instance) &&
+      (picked === ALL || room.instance.origin === picked) &&
       (!term || `${room.name} ${room.description ?? ""}`.toLocaleLowerCase().includes(term)),
   );
   const groups = instances
@@ -230,7 +232,7 @@ export default function PartnerRoomsDialog({
             {instances.length > 1 && (
               <Segmented
                 label={t("chats.filterByInstance")}
-                value={instance}
+                value={picked}
                 onChange={setInstance}
                 options={[
                   { value: ALL, label: t("chats.allInstances") },

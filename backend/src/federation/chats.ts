@@ -391,7 +391,9 @@ export async function roomChanged(
     const theirs = chat.remoteMembers
       .filter(({ person }) => person.peerId === peer.id)
       .map(({ person }) => person.apId);
-    const object = theirs.length || chat.isPublic ? group : { ...group, attachment: [] };
+    // A partner with nobody in a room that isn't public only stops listing it: told no more than which room, and when.
+    const object =
+      theirs.length || chat.isPublic ? group : { id: group.id, type: "Group", updated: group.updated, attachment: [] };
     await send(runtime, peer, group.id, { type: "Update", to: theirs.length ? theirs : [group.id], object }, tx);
   }
 }
@@ -570,7 +572,9 @@ export async function placeNote(
   relayed: boolean,
   history = false,
 ): Promise<(Arrival & { peer: Peer; hostedHere: boolean }) | null> {
-  const peer = await senderPeer(actorId);
+  // Paused after the inbox let it through: sent again once it's resumed, not dropped.
+  const peer = await senderPeer(actorId, true);
+  if (peer?.status === "PAUSED") throw new RetryLater("That partner is paused here");
   const runtime = await getRuntime();
   if (!peer || !note.id) return null;
   // Only a room's history, from its host, may say nobody wrote it: one whose writer's account is gone there.
@@ -966,7 +970,9 @@ export async function joinRefusedFrom(
   personId: string,
   targetId: string,
 ): Promise<{ chatId: string; userId: string } | null> {
-  const peer = await senderPeer(actorId);
+  // Paused after the inbox let it through: sent again once it's resumed, not dropped.
+  const peer = await senderPeer(actorId, true);
+  if (peer?.status === "PAUSED") throw new RetryLater("That partner is paused here");
   const runtime = await getRuntime();
   const userId = localUserId(runtime, personId);
   if (!peer || !userId) return null;

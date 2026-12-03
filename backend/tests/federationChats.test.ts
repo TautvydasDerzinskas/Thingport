@@ -205,10 +205,17 @@ describe("direct messages with partners' people", () => {
     expect(
       await placeNote(actorOf(PARTNER), note({ to: [localActor(), `${ORIGIN}/api/ap/actors/${admin.id}`] }), false),
     ).toBeNull();
-    // Not a partner now.
-    await prisma.peer.update({ where: { id: partnerId }, data: { status: "PAUSED" } });
+    // Not a partner now: nothing taken.
+    await prisma.peer.update({ where: { id: partnerId }, data: { status: "BLOCKED" } });
     try {
       expect(await placeNote(actorOf(PARTNER), note({ to }), false)).toBeNull();
+    } finally {
+      await prisma.peer.update({ where: { id: partnerId }, data: { status: "ACTIVE" } });
+    }
+    // Paused, after the inbox let it through: sent again once it's resumed.
+    await prisma.peer.update({ where: { id: partnerId }, data: { status: "PAUSED" } });
+    try {
+      await expect(placeNote(actorOf(PARTNER), note({ to }), false)).rejects.toBeInstanceOf(RetryLater);
     } finally {
       await prisma.peer.update({ where: { id: partnerId }, data: { status: "ACTIVE" } });
     }
@@ -559,30 +566,40 @@ describe("public rooms on partners", () => {
       .send({ name: "Benchy club", is_public: true });
     expect(created.status).toBe(200);
     const room = `${ORIGIN}/api/ap/rooms/${created.body.id}`;
-    for (const origin of [PARTNER, OTHER]) {
-      const [listed] = await updatesOf(origin, room);
-      expect(listed.object.to).toEqual([PUBLIC]);
-    }
-    // Read with the directory, too, for a partner that missed it.
-    const collection = (await publicRooms()) as { orderedItems: Record<string, unknown>[] };
-    expect(collection.orderedItems).toContainEqual(
-      expect.objectContaining({ id: room, name: "Benchy club", "thingport:memberCount": 1 }),
-    );
+    try {
+      for (const origin of [PARTNER, OTHER]) {
+        const [listed] = await updatesOf(origin, room);
+        expect(listed.object.to).toEqual([PUBLIC]);
+      }
+      // Read with the directory, too, for a partner that missed it.
+      const collection = (await publicRooms()) as { orderedItems: Record<string, unknown>[] };
+      expect(collection.orderedItems).toContainEqual(
+        expect.objectContaining({ id: room, name: "Benchy club", "thingport:memberCount": 1 }),
+      );
 
-    // Made private: every partner told, so they stop listing it, and not who's in it.
-    expect(
-      (await request(app).patch(`/api/chats/rooms/${created.body.id}`).set(auth(admin)).send({ is_public: false }))
-        .status,
-    ).toBe(200);
-    for (const origin of [PARTNER, OTHER]) {
-      const last = (await updatesOf(origin, room)).at(-1)!;
-      expect(last.object.to).toBeUndefined();
-      expect(last.object.attachment).toEqual([]);
+      // Made private, and renamed in the same edit: every partner told, so they stop listing it, and neither who's in
+      // it nor what it's called now.
+      expect(
+        (
+          await request(app)
+            .patch(`/api/chats/rooms/${created.body.id}`)
+            .set(auth(admin))
+            .send({ is_public: false, name: "Secret plans", description: "Hush" })
+        ).status,
+      ).toBe(200);
+      for (const origin of [PARTNER, OTHER]) {
+        const last = (await updatesOf(origin, room)).at(-1)!;
+        expect(last.object.to).toBeUndefined();
+        expect(last.object.attachment).toEqual([]);
+        expect(last.object).not.toHaveProperty("name");
+        expect(last.object).not.toHaveProperty("summary");
+      }
+      expect(
+        ((await publicRooms()) as { orderedItems: { id: string }[] }).orderedItems.map((item) => item.id),
+      ).not.toContain(room);
+    } finally {
+      await request(app).delete(`/api/chats/rooms/${created.body.id}`).set(auth(admin));
     }
-    expect(
-      ((await publicRooms()) as { orderedItems: { id: string }[] }).orderedItems.map((item) => item.id),
-    ).not.toContain(room);
-    await request(app).delete(`/api/chats/rooms/${created.body.id}`).set(auth(admin));
   });
 
   it("adds a partner's person who asks to join, sending who's in it and what was said lately; refuses once private", async () => {
@@ -1462,6 +1479,47 @@ describe("public rooms on partners", () => {
       await making.done();
       await joining;
       await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
+    }
+  });
+
+  it("has a partner paused while its refusal or a room's history was on the way send it again", async () => {
+    const linas = { id: localActor(), name: "Linas", preferredUsername: null, icon: null };
+    const group = {
+      id: `${PARTNER}/api/ap/rooms/pz${Date.now()}`,
+      name: "Paused host",
+      summary: null,
+      updated: new Date(),
+      members: [person(PARTNER, "Ruta"), linas],
+      public: true,
+    };
+    const chatId = (await roomFrom(actorOf(PARTNER), group))!.chatId;
+    const adminActor = `${ORIGIN}/api/ap/actors/${admin.id}`;
+    const earlier = note({
+      to: [group.id],
+      context: group.id,
+      text: "From before",
+      published: new Date(Date.now() - 60_000),
+    });
+    try {
+      const listing = await prisma.remoteRoom.findUniqueOrThrow({ where: { apId: group.id } });
+      expect((await request(app).post(`/api/chats/partner-rooms/${listing.id}/join`).set(auth(admin))).status).toBe(
+        200,
+      );
+      // Paused after the inbox let them through: answered with a retry, nothing dropped.
+      await prisma.peer.update({ where: { id: partnerId }, data: { status: "PAUSED" } });
+      try {
+        await expect(joinRefusedFrom(actorOf(PARTNER), adminActor, group.id)).rejects.toBeInstanceOf(RetryLater);
+        await expect(placeNote(actorOf(PARTNER), earlier, true, true)).rejects.toBeInstanceOf(RetryLater);
+        expect(await prisma.chatMember.count({ where: { chatId, userId: admin.id } })).toBe(1);
+      } finally {
+        await prisma.peer.update({ where: { id: partnerId }, data: { status: "ACTIVE" } });
+      }
+      // Sent again once it's resumed: both take.
+      expect(await joinRefusedFrom(actorOf(PARTNER), adminActor, group.id)).toEqual({ chatId, userId: admin.id });
+      expect(await placeNote(actorOf(PARTNER), earlier, true, true)).toMatchObject({ chatId });
+    } finally {
+      await prisma.chat.deleteMany({ where: { id: chatId } });
+      await prisma.remoteRoom.deleteMany({ where: { apId: group.id } });
     }
   });
 
