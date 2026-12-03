@@ -21,7 +21,7 @@ const SHOWN = 10;
 async function main() {
   const users = await prisma.user.findMany({ select: { id: true }, orderBy: { id: "asc" } });
   console.log(`Checking ${await prisma.print.count()} models of ${users.length} users in ${STORAGE}`);
-  const found = await checkLibraryInvariants({ userIds: users.map((user) => user.id) });
+  const found = await checkLibraryInvariants({ userIds: users.map((user) => user.id), everyOperation: true });
   const byRule = new Map<string, Violation[]>();
   for (const one of found) {
     const list = byRule.get(one.rule);
