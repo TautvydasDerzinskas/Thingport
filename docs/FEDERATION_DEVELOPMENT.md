@@ -193,13 +193,14 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   update that put them in, though connected instances went off meanwhile), also with others of its in it already (its
   last may have left meanwhile, its copy gone with them), oldest first, as `Add` of each Note to the Group, after the
   update that put them in, each with only the models its sender shares on Explore then (one said before partners were in
-  the room may carry others): kept once each, at the time they were said and never notified, with when they got here
-  (`ChatMessage.receivedAt`, stamped once saved, or by a retried delivery when that failed) so a poll of a chat already
-  open picks them up. One whose writer's account is gone is sent without `attributedTo`, which is taken only as history
-  from the room's host. Whether history is unread goes by the time it's kept at, against when someone here asked to
-  join: kept at or before that, it isn't; after it, it is, as they'd have seen it then. That time is its host's
-  `published`, or when it came if that's ahead of this instance's clock, so a host's clock running slow or fast can put
-  a message on the other side of that moment from when it was really said.
+  the room may carry others), and model links only while what they name is still shared openly (a partner's off any
+  limited collection in the index, one of this instance's on Explore): kept once each, at the time they were said and
+  never notified, with when they got here (`ChatMessage.receivedAt`, stamped once saved, or by a retried delivery when
+  that failed) so a poll of a chat already open picks them up. One whose writer's account is gone is sent without
+  `attributedTo`, which is taken only as history from the room's host. Whether history is unread goes by the time it's
+  kept at, against when someone here asked to join: kept at or before that, it isn't; after it, it is, as they'd have
+  seen it then. That time is its host's `published`, or when it came if that's ahead of this instance's clock, so a
+  host's clock running slow or fast can put a message on the other side of that moment from when it was really said.
 - **Public rooms** are listed to every partner: the Group's `Update` goes to all of them, addressed to Public, and a
   partner with nobody in it keeps it as a `RemoteRoom` (name, description, member count), not as a copy; who's in a
   private room only reaches partners with people in it. Made private or deleted, every partner is told (queued while
@@ -213,27 +214,29 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   read from before can't list it again; one it deletes is marked gone (`goneAt`, this instance's clock), in one
   transaction with its copy's removal under a share lock on the partner's row while it's ACTIVE, which no listing
   overrides, and forgotten a day later. An admin's edit or deletion reads whether the room was public under its row
-  lock, so two at once still tell partners when it stops being, or goes. While chats are off here, `/rooms` answers 503,
-  not an empty list, so a partner reading it takes none of its rooms as gone. `/rooms` lists at most 200, the oldest,
-  with `totalItems` counting them all, both read in one snapshot, so a partner connected later finds any other only by
-  its next update; one cut short, or with an entry that has no address, unlists nothing, and no read unlists a room it
-  sent the address of, though the rest of that entry couldn't be read. Someone here joining or leaving tells every
-  partner, for its member count, under the room's row lock: two at once are both counted, a room made private meanwhile
-  isn't joined, and one made public meanwhile is told of a leave. Listings are written only while the partner is ACTIVE,
-  under a share lock on its row, so a block waits for them and then forgets them. Its people join from **Rooms on
-  partners**: they're in the copy at once (made then if nobody there is in it) with `ChatMember.joinAskedAt` set, and
-  the host is sent `Add` of the person to the Group (also through `/chats/:id/join` on the copy, by anyone while it's
-  listed). That's done under share locks on the listing, which must still be there, and on the copy, so a room's update
-  waits for it and finds them asking. The host checks the room is public under its row lock, and the partner still
-  ACTIVE under a share lock on its row, so an admin making the room private or blocking the partner at the same moment
-  comes first or after, adds them and answers with the room's update and its history, or refuses with `Reject` of that
-  `Add` (no longer public, or full), or `Delete` of a room that's gone. Until the host's answer names them, an update
-  that doesn't name them leaves them in while the room is public; one making it private, or a `Reject`, takes them out
-  (under the copy's row lock, as the last one here leaving takes it too, so someone who came in meanwhile keeps it), so
-  nobody waiting reads what's said in a room no longer public. Should that update never come (given up on after a
-  failure), the next whole room list read that leaves the room out takes them out the same way, with what told them
-  about it. A copy of a public room shows as public while its host lists it, but its readers are only its members:
-  nobody here reads it without joining, as its messages come only once someone here is in it.
+  lock, so two at once still tell partners when it stops being, or goes. A room list dated more than 5 minutes past this
+  instance's clock isn't taken. While chats are off here, `/rooms` answers 503, not an empty list, so a partner reading
+  it takes none of its rooms as gone. `/rooms` lists at most 200, the oldest, with `totalItems` counting them all, both
+  read in one snapshot, so a partner connected later finds any other only by its next update; one cut short, or with an
+  entry that has no address, unlists nothing, and no read unlists a room it sent the address of, though the rest of that
+  entry couldn't be read. Someone here joining or leaving tells every partner, for its member count, under the room's
+  row lock: two at once are both counted, a room made private meanwhile isn't joined, and one made public meanwhile is
+  told of a leave. Listings are written only while the partner is ACTIVE, under a share lock on its row, so a block
+  waits for them and then forgets them. Its people join from **Rooms on partners**: they're in the copy at once (made
+  then if nobody there is in it) with `ChatMember.joinAskedAt` set, and the host is sent `Add` of the person to the
+  Group (also through `/chats/:id/join` on the copy, by anyone while it's listed). That's done under share locks on the
+  listing, which must still be there, and on the copy, so a room's update waits for it and finds them asking. The host
+  checks the room is public under its row lock, and the partner still ACTIVE under a share lock on its row, so an admin
+  making the room private or blocking the partner at the same moment comes first or after, adds them and answers with
+  the room's update and its history, or refuses with `Reject` of that `Add` (no longer public, or full), or `Delete` of
+  a room that's gone. Until the host's answer names them, an update that doesn't name them leaves them in while the room
+  is public; one making it private, or a `Reject`, takes them out (under the copy's row lock, as the last one here
+  leaving takes it too, so someone who came in meanwhile keeps it), so nobody waiting reads what's said in a room no
+  longer public; one making it private that's older than a public listing kept here came late, and leaves them in.
+  Should that update never come (given up on after a failure), the next whole room list read that leaves the room out
+  takes them out the same way, with what told them about it. A copy of a public room shows as public while its host
+  lists it, but its readers are only its members: nobody here reads it without joining, as its messages come only once
+  someone here is in it.
 - **Deleting** sends `Delete` of the Note to wherever it's kept; a partner may delete its own people's messages, and a
   room's host any in that room, which it passes on.
 - **Models** in a message go as `Link`s to their ids; only ones the sender shares on Explore may be sent, so the other

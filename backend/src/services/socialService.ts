@@ -69,6 +69,16 @@ async function sharedPrintWhere(): Promise<Prisma.PrintWhereInput> {
   return { OR: [IN_PUBLIC_COLLECTION, ...(await publicDesigns())] };
 }
 
+/** Which of `printIds` their owners share on Explore now, as `sharedPrintWhere` decides. */
+export async function sharedPrintIds(printIds: string[]): Promise<Set<string>> {
+  if (!printIds.length) return new Set();
+  const kept = await prisma.print.findMany({
+    where: { id: { in: printIds }, AND: [await sharedPrintWhere()] },
+    select: { id: true },
+  });
+  return new Set(kept.map((print) => print.id));
+}
+
 /** Everyone who shares, with when they last did -- filed something in a public collection, made one public or
  *  renamed it, or added one of their own models once those are public -- the latest first. What partner instances
  *  are told this instance's people share (federation/publish.ts). */

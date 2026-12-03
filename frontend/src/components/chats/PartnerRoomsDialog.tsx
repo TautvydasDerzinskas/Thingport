@@ -120,9 +120,16 @@ export default function PartnerRoomsDialog({
     try {
       const chat = await chatsApi.joinPartnerRoom(room.id);
       putChat(chat);
-      // Gone past by a later Open (or the dialog closed): joined all the same, and free to join another.
+      // Gone past by a later Open (or the dialog closed): joined all the same, so its row says so, and a list read started
+      // before can't undo that; free to join another.
       if (stillOpen.current && action === actions.current) onOpen(chat.id);
-      else setJoining(null);
+      else {
+        reads.current += 1;
+        setRooms(
+          (current) => current?.map((item) => (item.id === room.id ? { ...item, chat_id: chat.id } : item)) ?? current,
+        );
+        setJoining(null);
+      }
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
       else showToast({ message: err instanceof Error ? err.message : t("chats.actionFailed"), severity: "error" });

@@ -946,17 +946,18 @@ async function joinHosted(viewer: Viewer, listing: Prisma.RemoteRoomGetPayload<{
         await tx.chatMember.create({ data: { chatId: copy.id, userId: viewer.id, joinAskedAt: new Date() } });
         await wire!.roomJoined(copy, viewer.id, tx);
       }
-      return copy.id;
+      // What they're shown, read here: a refusal coming at once may take them out before it could be read after.
+      return tx.chat.findUniqueOrThrow({ where: { id: copy.id }, include: CHAT_INCLUDE(viewer.id) });
     });
-  let chatId: string;
+  let joined: ChatRow;
   try {
-    chatId = await join();
+    joined = await join();
   } catch (err) {
     // Its copy made at the same moment, by someone else here joining or its host's update: this goes again, against it.
     if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
-    chatId = await join();
+    joined = await join();
   }
-  return (await chatOuts(viewer, [await visibleChat(viewer, chatId)]))[0];
+  return (await chatOuts(viewer, [joined]))[0];
 }
 
 /** Someone on a partner asking to join a public room hosted here: added, and their instance sent who's in it now and

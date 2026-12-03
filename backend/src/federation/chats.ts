@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import { z } from "zod";
 import { prisma } from "../db";
 import { getPublicUrl, getSocialSettings } from "../services/settingsService";
-import { sharedModelsWhere } from "../services/socialService";
+import { sharedModelsWhere, sharedPrintIds } from "../services/socialService";
 import { HttpError } from "../utils/fileUtils";
 import { paragraphOf } from "../utils/htmlEntities";
 import { originOf } from "./addresses";
@@ -245,6 +245,8 @@ export const MAX_GROUP_MEMBERS = 1000;
 const HISTORY_MESSAGES = 50;
 // Public rooms a partner lists, at most.
 export const MAX_LISTED_ROOMS = 200;
+// How far ahead of this instance's clock a partner's room list may be dated: past that, it isn't taken.
+const MAX_CLOCK_AHEAD_MS = 5 * 60 * 1000;
 // How long a partner's room it stopped listing is remembered, against a listing read before that.
 const UNLISTED_KEPT_MS = 24 * 60 * 60 * 1000;
 
@@ -437,10 +439,13 @@ export async function historyTo(chatId: string, peer: Peer, tx?: Db): Promise<vo
   });
   const room = roomUrl(runtime, chatId);
   const shared = await sharedNow(messages, db);
+  const open = await openLinksNow(messages, db);
   for (const message of messages.toReversed()) {
     // Only models partners' people may open, as in a message sent with them in it: said before they came, it may carry
-    // others, left out, its words going all the same.
-    const attachments = message.attachments.filter((item) => !item.printId || shared.has(item.printId));
+    // others, left out, its words going all the same. A link, too, only while what it names is still shared openly.
+    const attachments = message.attachments.filter((item) =>
+      item.printId ? shared.has(item.printId) : Boolean(item.remoteModelApId && open.has(item.remoteModelApId)),
+    );
     if (!message.body.trim() && !attachments.length) continue;
     const note = await noteOf(runtime, { ...message, attachments }, room, [room], db);
     await send(runtime, peer, room, { type: "Add", to: [room], object: note, target: room }, tx);
@@ -464,6 +469,25 @@ async function sharedNow(messages: StoredMessage[], db: Db): Promise<Set<string>
     for (const print of kept) shared.add(print.id);
   }
   return shared;
+}
+
+/** The model links these messages carry that are still shared openly: a partner's that its index has off any limited
+ *  collection, or one of this instance's own its owner shares on Explore. Nothing for one the index doesn't have. */
+async function openLinksNow(messages: StoredMessage[], db: Db): Promise<Set<string>> {
+  const hrefs = [
+    ...new Set(messages.flatMap((message) => message.attachments.flatMap((item) => item.remoteModelApId ?? []))),
+  ];
+  if (!hrefs.length) return new Set();
+  const theirs = await db.remoteModel.findMany({
+    where: { apId: { in: hrefs }, limited: false },
+    select: { apId: true },
+  });
+  const own = await localModelIds(hrefs);
+  const ownShared = await sharedPrintIds([...own.values()]);
+  return new Set([
+    ...theirs.map((model) => model.apId),
+    ...[...own].filter(([, printId]) => ownShared.has(printId)).map(([href]) => href),
+  ]);
 }
 
 /** A partner's person can't join a room hosted here (it's not public now, or full): their instance takes them out of
@@ -708,7 +732,12 @@ export async function roomFrom(
       // Who asked to join it and hasn't been answered yet: an update sent before their host had their asking leaves
       // them in, while it's public. One no longer public takes them out: what's said in it isn't theirs to read, and
       // they'll be refused.
-      const asking = group.public
+      // A private one older than a public listing kept here (made private, then public again) came late: it leaves them.
+      const listing = group.public
+        ? null
+        : await tx.remoteRoom.findUnique({ where: { apId: group.id }, select: { listed: true, hostUpdatedAt: true } });
+      const stillPublic = group.public || Boolean(listing?.listed && listing.hostUpdatedAt > updated);
+      const asking = stillPublic
         ? (existing?.members.filter((member) => member.joinAskedAt).map((member) => member.userId) ?? [])
         : [];
       if (!memberIds.length && !asking.length) {
@@ -836,7 +865,8 @@ const listedRoomsSchema = z.object({
 export async function readListedRooms(peer: Peer, read: (url: string) => Promise<unknown>): Promise<void> {
   const body = listedRoomsSchema.parse(await read(`${peer.origin}${AP_PREFIX}/rooms`));
   const asOf = body.updated ? new Date(body.updated) : new Date();
-  if (Number.isNaN(asOf.getTime())) return;
+  // Dated past this instance's clock by more than clocks drift apart: not taken, as its date would outlast what it says.
+  if (Number.isNaN(asOf.getTime()) || asOf.getTime() > Date.now() + MAX_CLOCK_AHEAD_MS) return;
   const listed = body.orderedItems
     .flatMap((item) => {
       const room = listedRoomSchema.safeParse(item);
@@ -1026,10 +1056,13 @@ export async function joiningFrom(
   const peer = await senderPeer(actorId, true);
   const runtime = await getRuntime();
   if (!peer || originOf(person.id) !== peer.origin || originOf(targetId) !== runtime.origin) return null;
+  // Not a room's address at all: nothing to answer (a Delete would name something else of this instance's).
   const roomId = localRoomId(runtime, targetId);
-  const room = roomId
-    ? await prisma.chat.findFirst({ where: { id: roomId, kind: "ROOM", hostPeerId: null }, select: { id: true } })
-    : null;
+  if (!roomId) return null;
+  const room = await prisma.chat.findFirst({
+    where: { id: roomId, kind: "ROOM", hostPeerId: null },
+    select: { id: true },
+  });
   return { peer, chatId: room?.id ?? null };
 }
 
