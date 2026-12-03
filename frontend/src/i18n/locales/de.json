@@ -6298,7 +6298,8 @@
         "tower-in-the-way": "Reinigungsturm im Weg",
         "off-bed": "Objekte außerhalb des Druckbetts",
         "several-filaments": "druckt mit mehreren Filamenten",
-        "several-plates": "hat mehrere Platten"
+        "several-plates": "hat mehrere Platten",
+        "no-material-preset": "kein Preset für sein Material"
       },
       "fix": {
         "convert": "in {{slicer}} umgewandelt",
@@ -6308,7 +6309,8 @@
         "merge-objects": "Objekte zusammengefügt",
         "place-tower": "Reinigungsturm verschoben",
         "one-filament": "in einem Filament gedruckt, Farben gehen verloren",
-        "split-plates": "jede Platte einzeln gesendet"
+        "split-plates": "jede Platte einzeln gesendet",
+        "everyday-print": "mit dem Standard-Preset gedruckt, Materialeinstellungen gehen verloren"
       },
       "send": {
         "as": "Senden als",

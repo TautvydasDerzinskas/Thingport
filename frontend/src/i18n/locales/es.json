@@ -6530,7 +6530,8 @@
         "tower-in-the-way": "la torre de purga estorba",
         "off-bed": "objetos fuera de la cama",
         "several-filaments": "se imprime con varios filamentos",
-        "several-plates": "tiene varias placas"
+        "several-plates": "tiene varias placas",
+        "no-material-preset": "sin perfil para su material"
       },
       "fix": {
         "convert": "convertido a {{slicer}}",
@@ -6540,7 +6541,8 @@
         "merge-objects": "objetos unidos en uno",
         "place-tower": "torre de purga movida",
         "one-filament": "impreso en un solo filamento, se pierden los colores",
-        "split-plates": "cada placa enviada por separado"
+        "split-plates": "cada placa enviada por separado",
+        "everyday-print": "impreso con el perfil estándar, se pierden los ajustes del material"
       },
       "send": {
         "as": "Enviar como",

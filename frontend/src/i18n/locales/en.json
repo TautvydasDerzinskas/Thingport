@@ -6295,7 +6295,8 @@
         "tower-in-the-way": "wipe tower in the way",
         "off-bed": "objects off the bed",
         "several-filaments": "prints in several filaments",
-        "several-plates": "has several plates"
+        "several-plates": "has several plates",
+        "no-material-preset": "no preset for its material"
       },
       "fix": {
         "convert": "converted to {{slicer}}",
@@ -6305,7 +6306,8 @@
         "merge-objects": "objects merged into one",
         "place-tower": "wipe tower moved",
         "one-filament": "printed in one filament, colours lost",
-        "split-plates": "each plate sent on its own"
+        "split-plates": "each plate sent on its own",
+        "everyday-print": "printed on the everyday preset, material settings lost"
       },
       "send": {
         "as": "Send as",

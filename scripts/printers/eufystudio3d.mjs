@@ -235,14 +235,20 @@ const names = (sections, kind) =>
     .map((key) => key.slice(kind.length + 1))
     .filter((name) => !isAbstract(name));
 
-/** A condition as PrusaSlicer reads the setting (unescape_string_cstyle): `\n` and `\r` a line break, a backslash
- *  before anything else that thing (`\+` is `+`, `\\` one backslash); null for one ending in a lone backslash. */
-function conditionText(src) {
-  const text = unquote(src.trim());
+/** A text setting as PrusaSlicer reads it (unescape_string_cstyle): `\n` and `\r` a line break, a backslash before
+ *  anything else that thing (`\+` is `+`, `\\` one backslash), and its quotes kept; null for one ending in a lone
+ *  backslash, which the slicer won't load. */
+function settingText(text) {
   if (/(?:^|[^\\])(?:\\\\)*\\$/.test(text)) return null;
   return text.replace(/\\([\s\S])/g, (_, c) => ({ n: "\n", r: "\r" })[c] ?? c);
 }
-const notesText = (src) => unquote(src ?? "").replace(/\\n/g, "\n");
+const conditionText = (src) => settingText(src.trim());
+/** Notes, read the same way: those the slicer won't load are noted, so the catalogue isn't written. */
+function notesText(src, unreadable) {
+  const text = settingText(src ?? "");
+  if (text === null) unreadable.values.add(src);
+  return text ?? "";
+}
 
 function fits(src, env, unreadable) {
   const text = conditionText(src ?? "");
@@ -279,7 +285,7 @@ function compatible(list, name, condition, env, unreadable) {
   const names = text ? listItems(text) : [];
   // One it can't read (`"Other"x`), which the slicer won't load: noted, so the catalogue isn't written, and not taken.
   if (!names) {
-    unreadable.lists.add(text);
+    unreadable.values.add(text);
     return false;
   }
   return names.length ? names.includes(name) : fits(condition, env, unreadable.conditions);
@@ -324,7 +330,7 @@ function settingsEnv(keys) {
 }
 
 /** What a printer preset is to conditions: its settings, PresetBundle's placeholders for it, and its name. */
-function printerEnv(keys, preset) {
+function printerEnv(keys, preset, unreadable) {
   const nozzles = String(keys.nozzle_diameter ?? "0.4")
     .split(",")
     .map(Number)
@@ -332,7 +338,7 @@ function printerEnv(keys, preset) {
   return {
     ...settingsEnv(keys),
     printer_preset: preset,
-    printer_notes: notesText(keys.printer_notes),
+    printer_notes: notesText(keys.printer_notes, unreadable),
     printer_model: keys.printer_model ?? "",
     printer_variant: keys.printer_variant ?? "",
     nozzle_diameter: nozzles.length ? nozzles : [0.4],
@@ -414,8 +420,8 @@ function appVersion(input) {
 export function buildPresets(dir) {
   const sections = readBundle(dir);
   const { resolve, missing, cycles } = resolver(sections);
-  // What it couldn't read: conditions, and lists of names.
-  const unreadable = { conditions: new Set(), lists: new Set() };
+  // What it couldn't read: conditions, and the lists of names and notes the slicer won't load.
+  const unreadable = { conditions: new Set(), values: new Set() };
   const vendor = sections.get("vendor:") ?? {};
 
   const printers = [];
@@ -426,7 +432,7 @@ export function buildPresets(dir) {
   for (const preset of names(sections, "printer").sort()) {
     const keys = resolve("printer", preset);
     if ((keys.printer_technology ?? "FFF") !== "FFF") continue;
-    const env = printerEnv(keys, preset);
+    const env = printerEnv(keys, preset, unreadable);
     const fitting = printNames
       .filter((name) => {
         const print = resolve("print", name);
@@ -449,7 +455,7 @@ export function buildPresets(dir) {
     };
     for (const name of fitting) {
       const print = resolve("print", name);
-      const notes = notesText(print.notes);
+      const notes = notesText(print.notes, unreadable);
       // A filament's condition on prints reads the print's settings.
       const printEnv = { ...env, ...settingsEnv(print), notes, layer_height: Number(print.layer_height) };
       const filamentsFor = filamentNames
@@ -513,7 +519,7 @@ export function buildPresets(dir) {
     missing: [...missing].sort(),
     cycles: [...cycles].sort(),
     unreadable: [...unreadable.conditions].sort(),
-    unreadableLists: [...unreadable.lists].sort(),
+    unreadableValues: [...unreadable.values].sort(),
   };
 }
 
@@ -526,7 +532,7 @@ export function catalogueProblems(built) {
   const problems = [];
   for (const preset of built.cycles ?? []) problems.push(`${preset} inherits from itself`);
   for (const condition of built.unreadable ?? []) problems.push(`a condition it can't read: ${condition}`);
-  for (const list of built.unreadableLists ?? []) problems.push(`a list of names it can't read: ${list}`);
+  for (const value of built.unreadableValues ?? []) problems.push(`a value it can't read: ${value}`);
   for (const [model, nozzles] of Object.entries(REQUIRED))
     for (const nozzle of nozzles) {
       // The one the backend picks (eufyPrinter): the first of the model's within a millionth of the nozzle.
@@ -596,9 +602,9 @@ function main() {
     process.exit(1);
   }
   const dir = bundleDir(path.resolve(input));
-  const { missing, cycles, unreadable, unreadableLists, ...built } = buildPresets(dir);
+  const { missing, cycles, unreadable, unreadableValues, ...built } = buildPresets(dir);
   // A bundle missing what the backend needs leaves the catalogue as it is.
-  const problems = catalogueProblems({ ...built, cycles, unreadable, unreadableLists });
+  const problems = catalogueProblems({ ...built, cycles, unreadable, unreadableValues });
   if (problems.length) {
     console.error(`Not written, the bundle lacks: ${problems.join("; ")}`);
     process.exit(1);

@@ -59,7 +59,9 @@ export type ThreeMfProblem =
   /** The wipe tower would print into an object or past the bed's edge. */
   | "tower-in-the-way"
   /** Objects past the bed's edge or height, or on an area of it nothing may print on. */
-  | "off-bed";
+  | "off-bed"
+  /** A material the site's slicer has no print preset of on the printer (plain nylon, HIPS). */
+  | "no-material-preset";
 
 export type ThreeMfFix =
   /** The project written as the slicer's, for the printer. */
@@ -77,7 +79,9 @@ export type ThreeMfFix =
   /** Every part printed in the filament most of the model is in: its colours are lost. */
   | "one-filament"
   /** Each plate sent as a project of its own. */
-  | "split-plates";
+  | "split-plates"
+  /** The printer's everyday print and filament presets in place of the material's: its settings are lost. */
+  | "everyday-print";
 
 export type ThreeMfIssue = {
   check: ThreeMfCheckId;

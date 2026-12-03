@@ -6543,7 +6543,8 @@
         "tower-in-the-way": "la tour de purge gêne",
         "off-bed": "des objets hors du plateau",
         "several-filaments": "s'imprime en plusieurs filaments",
-        "several-plates": "a plusieurs plateaux"
+        "several-plates": "a plusieurs plateaux",
+        "no-material-preset": "aucun profil pour son matériau"
       },
       "fix": {
         "convert": "converti en {{slicer}}",
@@ -6553,7 +6554,8 @@
         "merge-objects": "objets réunis en un",
         "place-tower": "tour de purge déplacée",
         "one-filament": "imprimé en un seul filament, couleurs perdues",
-        "split-plates": "chaque plateau envoyé séparément"
+        "split-plates": "chaque plateau envoyé séparément",
+        "everyday-print": "imprimé avec le profil standard, réglages du matériau perdus"
       },
       "send": {
         "as": "Envoyer en",

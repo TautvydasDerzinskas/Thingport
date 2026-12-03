@@ -2632,6 +2632,25 @@ describe("3MF check for publishing", () => {
       expect((await filesOf(m5.copy!)).config.filament_settings_id).toBe('"PETG (Transparent)"');
     });
 
+    it("says when the filament's material has no print on the printer, and puts it on the everyday one", async () => {
+      const project = (type: string) =>
+        bambuProject({
+          objects: [coin()],
+          items: [{ object: 0, at: [128, 128] }],
+          settings: { ...P1S_SETTINGS, filament_type: [type, type], filament_settings_id: [`Generic ${type}`, ""] },
+        });
+      const hips = await copyFor(await project("HIPS"), { printer: M5C });
+      expect(hips.issues).toContainEqual({
+        check: "project",
+        problem: "no-material-preset",
+        plate: 1,
+        fix: "everyday-print",
+      });
+      expect((await filesOf(hips.copy!)).config.print_settings_id).toBe("Normal - M5C 0.4mm - PLA+ Basic");
+      const pla = await copyFor(await project("PLA"), { printer: M5C });
+      expect(pla.issues.map((issue) => issue.problem)).not.toContain("no-material-preset");
+    });
+
     it("picks the finish the project's own filament name says, not the one the printer's preset is named", async () => {
       const silk = { filament_settings_id: ["Workshop PLA Silk", "Workshop PLA Silk"], filament_colour: ["#FFD700"] };
       const bytes = await bambuProject({

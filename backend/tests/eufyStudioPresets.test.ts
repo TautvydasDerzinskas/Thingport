@@ -426,8 +426,8 @@ describe("eufyMake Studio presets", () => {
       ["N", ["G"]],
       ["Other", ["G"]],
     ]);
-    expect(bundle.unreadableLists).toEqual(['"Other"x']);
-    expect(catalogueProblems(bundle)).toContain('a list of names it can\'t read: "Other"x');
+    expect(bundle.unreadableValues).toEqual(['"Other"x']);
+    expect(catalogueProblems(bundle)).toContain('a value it can\'t read: "Other"x');
   });
 
   it("reads a condition's escapes as the slicer reads the setting, and won't write one ending in a lone backslash", () => {
@@ -454,6 +454,27 @@ describe("eufyMake Studio presets", () => {
     ]);
     expect(lone.printers.flatMap((printer: { prints: unknown[] }) => printer.prints)).toEqual([]);
     expect(lone.unreadable).toEqual(["printer_model =~ /M5C/ \\"]);
+  });
+
+  it("keeps a condition's own quotes, and reads notes' escapes as the slicer reads them", () => {
+    const bundle = built([
+      ...PRINTER,
+      "printer_notes = L1\\rL2",
+      "[print:N]",
+      "layer_height = 0.2",
+      // Quotes at both ends that are the expression's, not the setting's.
+      'compatible_printers_condition = "P" == printer_preset and printer_preset == "P"',
+      "[print:R]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = printer_notes =~ /L1\\\\rL2/",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.unreadable).toEqual([]);
+    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["N", "R"]);
+    // Notes the slicer won't load: the catalogue isn't written.
+    const lone = built([...PRINTER, "printer_notes = PRINTER_VENDOR \\", "[print:N]", "layer_height = 0.2"]);
+    expect(catalogueProblems(lone)).toContain("a value it can't read: PRINTER_VENDOR \\");
   });
 
   it("takes a blank default print for none", () => {
@@ -587,6 +608,7 @@ describe("eufyMake Studio presets", () => {
       print: "Normal - M5C 0.4mm - PLA+ Basic",
       filament: "AnkerMake PLA+ Basic (Red)",
       layerHeight: 0.2,
+      everyday: false,
     });
     expect(pick({ layerHeight: 0.12 }).print).toBe("Precision - M5C 0.4mm - PLA+ Basic");
     expect(pick({ layerHeight: 0.28 }).print).toBe("Fast - M5C 0.4mm - PLA+ Basic");
@@ -649,11 +671,15 @@ describe("eufyMake Studio presets", () => {
       print: "Normal - M5C 0.4mm - PETG",
       filament: "PETG (White)",
     });
-    // A material it has no print for: its everyday one.
+    // A material it has no print for: its everyday one, which it says.
     expect(pick({ type: "TPU", layerHeight: 0.12 })).toMatchObject({
       print: "Normal - M5C 0.4mm - PLA+ Basic",
       filament: "AnkerMake PLA+ Basic (White)",
+      everyday: true,
     });
+    expect(pick({ type: "", name: "Generic PA" }).everyday).toBe(true);
+    // Not for one naming no material.
+    expect(pick({ type: "", name: "Mystery spool" }).everyday).toBe(false);
   });
 
   it("puts the presets' names and how they go together in the configuration", () => {

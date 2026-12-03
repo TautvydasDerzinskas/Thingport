@@ -136,7 +136,14 @@ export type EufyFilamentWanted = {
   layerHeight: number | null;
 };
 
-export type EufyChoice = { printer: string; print: string; filament: string; layerHeight: number };
+export type EufyChoice = {
+  printer: string;
+  print: string;
+  filament: string;
+  layerHeight: number;
+  /** The printer's everyday print, for a material the project names that the printer has no print of. */
+  everyday: boolean;
+};
 
 /**
  * The print and filament presets for a project's filament on the printer: a print for that material at the height
@@ -150,6 +157,8 @@ export function chooseEufyPresets(printer: EufyPrinter, wanted: EufyFilamentWant
     candidates = printer.prints.filter((p) => p.notes.includes(family));
     if (candidates.length) break;
   }
+  // Only a material the project names: one that names none is everyday's anyway.
+  const everyday = !candidates.length && Boolean(wanted.type.trim() || NAMED_MATERIAL.test(wanted.name));
   if (!candidates.length) {
     const fallback = printer.prints.find((p) => p.name === printer.defaultPrint);
     candidates = fallback ? [fallback] : printer.prints.filter((p) => p.notes.includes("F_PLA__Basic"));
@@ -178,7 +187,7 @@ export function chooseEufyPresets(printer: EufyPrinter, wanted: EufyFilamentWant
       Number(b === printer.defaultFilament) - Number(a === printer.defaultFilament) ||
       a.localeCompare(b),
   )[0];
-  return { printer: printer.preset, print: print.name, filament, layerHeight: print.layerHeight };
+  return { printer: printer.preset, print: print.name, filament, layerHeight: print.layerHeight, everyday };
 }
 
 /** One item of a text list as PrusaSlicer saves it: quoted where it's empty or has a space, a semicolon, a quote, a

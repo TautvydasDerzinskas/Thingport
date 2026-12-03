@@ -6668,7 +6668,8 @@
         "tower-in-the-way": "valymo bokštas trukdo",
         "off-bed": "objektai už pagrindo ribų",
         "several-filaments": "spausdinama keliomis gijomis",
-        "several-plates": "turi kelias plokštes"
+        "several-plates": "turi kelias plokštes",
+        "no-material-preset": "nėra nustatymų jo medžiagai"
       },
       "fix": {
         "convert": "paversta {{slicer}} projektu",
@@ -6678,7 +6679,8 @@
         "merge-objects": "objektai sujungti į vieną",
         "place-tower": "valymo bokštas perkeltas",
         "one-filament": "spausdinama viena gija, spalvos prarastos",
-        "split-plates": "kiekviena plokštė siunčiama atskirai"
+        "split-plates": "kiekviena plokštė siunčiama atskirai",
+        "everyday-print": "spausdinama įprastais nustatymais, medžiagos nustatymai prarasti"
       },
       "send": {
         "as": "Siųsti kaip",
