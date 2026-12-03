@@ -876,6 +876,24 @@ describe("publishing a model to MakerOnline", () => {
     }
   });
 
+  it("holds a profile's title to its 100 characters, which leaves its description the rest of the 1,000", async () => {
+    const own = await model();
+    const long = await answers(own.id, { visibility: "private" });
+    long.profiles[0].title = "x".repeat(101);
+    const refused = await start(own.id, long);
+    expect([refused.status, refused.body.code]).toEqual([400, "TITLE_LONG"]);
+    expect([made(), uploads]).toEqual([[], []]);
+
+    const body = await answers(own.id, { visibility: "private", description: "Words and more words. ".repeat(100) });
+    body.profiles[0].title = "x".repeat(100);
+    const res = await start(own.id, body);
+    expect((await finish(res.body.id)).status).toBe("done");
+    const desc = String(made()[0].body.print_desc);
+    expect(desc.startsWith(`<p>${"x".repeat(100)}</p><p>Words and more words.`)).toBe(true);
+    expect(htmlTextLength(desc)).toBeLessThanOrEqual(1000);
+    expect(htmlTextLength(desc)).toBeGreaterThan(950);
+  });
+
   it("won't take a model without a description, as the site won't publish one", async () => {
     const own = await model();
     const res = await start(own.id, await answers(own.id, { description: "  " }));
