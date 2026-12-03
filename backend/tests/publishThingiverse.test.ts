@@ -1,9 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import sharp from "sharp";
+import fs from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { thingiverseTiming } from "../src/providers/thingiverse/publish";
+import { withModel } from "../src/modelFiles/lane";
+import { resolvePlateFilePath } from "../src/services/printCreation";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
 
 // Publishing to Thingiverse against its recorded answers: its official API as the user's own app's sign-in has it,
@@ -394,10 +398,27 @@ describe("publishing a model to Thingiverse", () => {
     expect(posted).toEqual([]);
   });
 
+  it("sends a file from where it is now, though it moved as the run went", async () => {
+    const printId = await model();
+    // As the picture goes up, the model's file moves in a turn of its lane (a relocation, say), its row with it.
+    onFileForm = () =>
+      withModel(printId, "move", async () => {
+        const plate = await prisma.plate.findFirstOrThrow({ where: { printId } });
+        const from = resolvePlateFilePath(plate);
+        if (!from) throw new Error("No plate file to move");
+        const storagePath = join(dirname(plate.storagePath), `moved-${basename(plate.storagePath)}`);
+        await fs.promises.rename(from, join(dirname(from), basename(storagePath)));
+        await prisma.plate.update({ where: { id: plate.id }, data: { storagePath } });
+      });
+    const id = (await start(printId, await answers(printId))).body.id;
+    expect(await finish(id)).toMatchObject({ status: "done" });
+    expect(posted.map((p) => p.file)).toEqual(["picture-1.jpg", `coin-${stamp}.stl`]);
+  });
+
   it("sends nothing more once the user signed in to another account part way through", async () => {
     const printId = await model();
-    const id = (await start(printId, await answers(printId, { visibility: "public" }))).body.id;
     isPublished = 0;
+    const id = (await start(printId, await answers(printId, { visibility: "public" }))).body.id;
     expect(await finish(id)).toMatchObject({ status: "reviewing" });
     account = "SomeoneElse";
     expect((await connect()).status).toBe(200);

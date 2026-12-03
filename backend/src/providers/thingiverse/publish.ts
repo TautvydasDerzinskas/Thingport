@@ -301,12 +301,16 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
 
   // Each picture and file, kept as it goes up: a run cut short doesn't send it again. Thingiverse keeps no folders.
   const uploads = (state.uploads ??= {});
-  // Each file is found only when it goes up: one sent already may since have gone from here, and is left out before
-  // its row is looked for.
-  const sources: { key: string; file: () => string; name: string }[] = [
+  // One sent already may since have gone from here, and is left out before its row is looked for; where each is read
+  // again as it goes up, as the model's files may have moved since.
+  const sources: { key: string; file: () => Promise<string>; name: string }[] = [
     ...input.pictures.map((id, i) => ({
       key: `picture:${id}`,
-      file: () => previewImagePath(id, print.assetsPath),
+      file: async () => {
+        const now = await prisma.print.findUnique({ where: { id: run.printId }, select: { assetsPath: true } });
+        if (!now) throw new PublishFailure("model-gone");
+        return previewImagePath(id, now.assetsPath);
+      },
       name: `picture-${i + 1}.jpg`,
     })),
     ...input.files
@@ -318,7 +322,23 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
         return {
           key: `${f.kind}:${f.id}`,
           // A plate through the file door; a supporting file is read where its row says, as its download is.
-          file: () => (plate ? plateFileToPublish(plate) : managedPrintFilePath(row)),
+          file: async () => {
+            const where = { id: f.id, printId: run.printId };
+            if (plate) {
+              const now = await prisma.plate.findFirst({
+                where,
+                select: { filename: true, storagePath: true, sourcePath: true },
+              });
+              if (!now) throw new PublishFailure("profile-gone");
+              return plateFileToPublish(now);
+            }
+            const now = await prisma.printFile.findFirst({
+              where: { ...where, storagePath: { not: PENDING_STORAGE_PATH } },
+              select: { storagePath: true },
+            });
+            if (!now) throw new PublishFailure("profile-gone");
+            return managedPrintFilePath(now);
+          },
           name: row.filename,
         };
       }),
@@ -326,7 +346,7 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
   for (const source of sources) {
     if (uploads[source.key]) continue;
     await run.save({ step: "uploading" });
-    uploads[source.key] = await upload(run, token, thingId, source.file(), source.name);
+    uploads[source.key] = await upload(run, token, thingId, await source.file(), source.name);
     await run.save({ state });
   }
 

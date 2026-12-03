@@ -47,7 +47,8 @@ It has four steps, and opens on the last one when nothing is missing.
    - **Original**, your own design;
    - **Remix** of someone else's, naming the original's link (Printables and NexPrint ask what you changed in a field
      of their own; on MakerWorld, say it in the description, or its moderators remove the remix). Thingiverse shows a
-     remix of a Thing as remixed from it, and credits any other original at the end of the description;
+     remix of a Thing as remixed from it, and credits any other original at the end of the description, unless its
+     link is in the description already;
    - **Reupload** on Printables, Creality Cloud and NexPrint: someone else's model posted as it is, crediting its page.
 
    Printables also asks for a **summary** (up to 120 characters, started from your description) and whether the model
@@ -79,7 +80,7 @@ It has four steps, and opens on the last one when nothing is missing.
      Maker, VoxelShare and Snapmaker Space review it first as they do a public model; make it public there.
    - **Public:** for everyone. MakerWorld, Creality Cloud, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space and
      MakerOnline review it first, which takes longer and wants real photos of each print; Printables may hold it for
-     approval. Thingiverse publishes it at once.
+     approval. Thingiverse has no review: Thingport publishes it there and waits for Thingiverse to show it as published.
 
 ## Several sites at once
 
