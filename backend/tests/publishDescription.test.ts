@@ -82,6 +82,12 @@ describe("a description to publish", () => {
     );
     // Code as it was written, references in it too.
     expect(descriptionText("Run `a<b &lt; c`:\n\n```\nx &lt; y &amp;\n```")).toBe("Run a<b &lt; c:\n\nx &lt; y &amp;");
+    // A code block's blank lines and spaces are part of it; the paragraphs round it still one blank line apart.
+    expect(descriptionText("Before\n\n\n\n```py\ns = '''a\n\n\n\nb'''\nt = 1  \nu = 2\n```\n\nAfter")).toBe(
+      "Before\n\ns = '''a\n\n\n\nb'''\nt = 1  \nu = 2\n\nAfter",
+    );
+    // A numeric reference read once: "&#38;copy;" is the text "&copy;", "&#38;#38;" the text "&#38;".
+    expect(descriptionText("&#38;copy; &#38;#38; &#x26;amp; a &#169; b")).toBe("&copy; &#38; &amp; a © b");
     // A picture's alt text without its Markdown, its references read.
     expect(descriptionText("![**Coin** &amp; *x*](https://example.com/p.png)")).toBe("Coin & x");
     // Raw HTML's text as it was written, as the HTML version shows it.

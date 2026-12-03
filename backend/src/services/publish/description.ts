@@ -51,6 +51,9 @@ export function paragraphHtml(text: string): string {
   return text.trim() ? `<p>${escapeHtml(text.trim())}</p>` : "";
 }
 
+// A code block's line breaks while the text's own are tidied: its blank lines and spaces are what it says.
+const CODE_BREAK = "\uE000";
+
 // The same as plain text: its paragraphs apart by a blank line, list items on lines of their own, a link's address
 // after its words, and nothing of Markdown's own marks or raw HTML. Code is as it was written, character references
 // in it too, as Markdown keeps them there.
@@ -71,7 +74,7 @@ const plainMarkdown = new Marked({
     blockquote({ tokens }) {
       return this.parser.parse(tokens);
     },
-    code: ({ text }) => `${text}\n\n`,
+    code: ({ text }) => `${text.replaceAll("\n", CODE_BREAK)}\n\n`,
     list(token) {
       const start = typeof token.start === "number" ? token.start : 1;
       const items = token.items.map((item, i) => {
@@ -114,9 +117,10 @@ const plainMarkdown = new Marked({
 
 export function descriptionText(text: string): string {
   if (!text.trim()) return "";
-  const plain = plainMarkdown.parse(text, { async: false }) as string;
+  const plain = plainMarkdown.parse(text.replaceAll(CODE_BREAK, ""), { async: false }) as string;
   return plain
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
-    .trim();
+    .trim()
+    .replaceAll(CODE_BREAK, "\n");
 }

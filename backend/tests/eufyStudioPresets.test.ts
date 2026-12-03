@@ -67,6 +67,25 @@ describe("eufyMake Studio presets", () => {
       "no settings for AnkerMake M5 0.2 mm Nozzle",
     ]);
 
+    // A print or a filament that sets the nozzle: a copy would take it over the printer's.
+    const nozzled = {
+      ...committed,
+      configs: {
+        ...committed.configs,
+        print: {
+          ...committed.configs.print,
+          presets: {
+            ...committed.configs.print.presets,
+            "Normal - M5C 0.4mm - PLA+ Basic": {
+              ...committed.configs.print.presets["Normal - M5C 0.4mm - PLA+ Basic"],
+              nozzle_diameter: "0.6",
+            },
+          },
+        },
+      },
+    };
+    expect(catalogueProblems(nozzled)).toEqual(["print Normal - M5C 0.4mm - PLA+ Basic saves nozzle_diameter"]);
+
     const m5c04 = committed.printers.findIndex((p: { preset: string }) => p.preset === "AnkerMake M5C 0.4 mm Nozzle");
     const printers = committed.printers.map((p: object, i: number) =>
       i === m5c04 ? { ...p, defaultPrint: "Gone" } : p,
@@ -86,6 +105,9 @@ describe("eufyMake Studio presets", () => {
     expect(listItems('a;"open')).toBeNull();
     // Only \n and \r are escapes: PrusaSlicer reads a quoted \t as a t.
     expect(listItems('find;"a\\tb";r;note')).toEqual(["find", "atb", "r", "note"]);
+    // A bare item as written, its backslashes too.
+    expect(listItems("C:\\new\\post.cmd")).toEqual(["C:\\new\\post.cmd"]);
+    expect(savedValue("post_process", "C:\\new\\post.cmd")).toBe('"C:\\\\new\\\\post.cmd"');
     const m5c04Settings = committed.configs.printer.presets["AnkerMake M5C 0.4 mm Nozzle"];
     expect(m5c04Settings.nozzle_diameter).toBe("0.4");
     const { nozzle_diameter: _nozzle, ...noNozzle } = m5c04Settings;
@@ -208,6 +230,26 @@ describe("eufyMake Studio presets", () => {
     expect(printer.prints.map((print: { name: string }) => print.name)).toEqual(["N"]);
     expect(printer.prints[0].filaments).toEqual(["F", "H"]);
     expect(printer.defaultFilament).toBe("F");
+  });
+
+  it("takes what a preset inherits from a parent it names in quotes", () => {
+    const bundle = built([
+      "[printer:*Base*]",
+      "printer_model = M5C",
+      "nozzle_diameter = 0.4",
+      "start_gcode = G28",
+      "[printer:P]",
+      'inherits = "*Base*"',
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.missing).toEqual([]);
+    expect(bundle.printers.map((p: { preset: string }) => p.preset)).toEqual(["P"]);
+    expect({ ...bundle.configs.printer.common, ...bundle.configs.printer.presets.P }).toMatchObject({
+      start_gcode: "G28",
+    });
   });
 
   it("replaces the catalogue only with a whole new one", () => {

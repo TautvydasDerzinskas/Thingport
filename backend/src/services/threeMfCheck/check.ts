@@ -280,12 +280,14 @@ export async function runThreeMfCheck(
   let changed = Boolean(plan);
   // Every file but the site's slicer's own project for the printer goes as one made for it: its preset that printer's
   // with the nozzle, and the nozzle it's set to print with that one too, which a designer can change from its preset's.
-  const fileNozzle = Number(String(prusaConfig?.nozzle_diameter ?? "").split(",")[0]);
+  // One nozzle, that one: the printers print with one.
+  const fileNozzles = String(prusaConfig?.nozzle_diameter ?? "").split(",");
   const nativeFor =
     native &&
     native.id === printer.id &&
     Number(native.nozzle) === Number(printer.nozzle) &&
-    fileNozzle === Number(printer.nozzle);
+    fileNozzles.length === 1 &&
+    Number(fileNozzles[0]) === Number(printer.nozzle);
   if (prusaSite) {
     if (!nativeFor)
       issues.push(

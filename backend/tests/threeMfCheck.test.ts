@@ -2690,6 +2690,14 @@ describe("3MF check for publishing", () => {
       const changed = await copyFor(await zip.generateAsync({ type: "uint8array" }), { printer: M5C });
       expect(changed.issues).toEqual([{ check: "project", problem: "other-printer", plate: null, fix: "retarget" }]);
       expect((await filesOf(changed.copy!)).config.nozzle_diameter).toBe("0.4");
+      // Two nozzles, the first the printer's: remade with the one.
+      zip.file(
+        "Metadata/Slic3r_PE.config",
+        config.replace("\n; nozzle_diameter = 0.4\n", "\n; nozzle_diameter = 0.4,0.6\n"),
+      );
+      const two = await copyFor(await zip.generateAsync({ type: "uint8array" }), { printer: M5C });
+      expect(two.issues).toEqual([{ check: "project", problem: "other-printer", plate: null, fix: "retarget" }]);
+      expect((await filesOf(two.copy!)).config.nozzle_diameter).toBe("0.4");
     });
 
     it("makes the copy for the nozzle picked, one the stand-in slicer has no preset of too", async () => {

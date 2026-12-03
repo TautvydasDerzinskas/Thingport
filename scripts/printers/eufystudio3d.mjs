@@ -121,8 +121,8 @@ function listItem(text) {
 }
 
 /** A text list's items as PrusaSlicer reads them (unescape_strings_cstyle): between its semicolons, blanks before
- *  each left out, an item in quotes taken whole with its escapes read; null for one it can't read. A bare item's
- *  written line breaks (`\n`) are line breaks, as the bundle writes them. */
+ *  each left out, an item in quotes taken whole with its escapes read, a bare one as written; null for one it can't
+ *  read. */
 export function listItems(text) {
   const items = [];
   let i = 0;
@@ -139,7 +139,6 @@ export function listItems(text) {
       i++;
     } else {
       for (; i < text.length && text[i] !== ";"; i++) item += text[i];
-      item = item.replace(/\\n/g, "\n");
     }
     items.push(item);
     while (text[i] === " " || text[i] === "\t") i++;
@@ -159,7 +158,7 @@ export function savedValue(key, raw) {
     if (!value) return "";
     if (value.startsWith('"')) return value;
     const items = listItems(value);
-    return items ? items.map(listItem).join(";") : listItem(value.replace(/\\n/g, "\n"));
+    return items ? items.map(listItem).join(";") : listItem(value);
   }
   if (TEXT.has(key) || key.endsWith("_gcode") || key.endsWith("notes")) return unquote(value);
   const items = value.split(",");
@@ -211,10 +210,9 @@ function resolver(sections) {
       return {};
     }
     const merged = {};
-    for (const parent of (own.inherits ?? "")
-      .split(";")
-      .map((p) => p.trim())
-      .filter(Boolean)) {
+    // A list of names, as PrusaSlicer reads it: bare, or quoted.
+    const inherits = own.inherits ?? "";
+    for (const parent of (listItems(inherits.trim()) ?? inherits.split(";")).map((p) => p.trim()).filter(Boolean)) {
       if (!seen.has(parent)) Object.assign(merged, resolve(kind, parent, new Set(seen).add(name)));
     }
     for (const [k, v] of Object.entries(own)) if (k !== "inherits") merged[k] = v;
@@ -456,6 +454,11 @@ export function catalogueProblems(built) {
           problems.push(`${printer.preset} doesn't save nozzle_diameter ${nozzle} alone`);
       }
     }
+  // The printer's nozzle alone: a copy takes a print's and a filament's settings over the printer's.
+  for (const kind of ["print", "filament"])
+    for (const [name, own] of Object.entries(built.configs[kind].presets))
+      if ("nozzle_diameter" in { ...built.configs[kind].common, ...own })
+        problems.push(`${kind} ${name} saves nozzle_diameter`);
   for (const printer of built.printers)
     for (const print of printer.prints) {
       if (!(print.name in built.configs.print.presets)) problems.push(`no settings for print ${print.name}`);
