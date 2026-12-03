@@ -85,6 +85,17 @@ describe("a model's links on its page", () => {
     expect(ids(links.withLinks(published, model(["a", "b"])))).toEqual(["a", "b"]);
   });
 
+  it("takes a newer answer's links, so a link removed elsewhere meanwhile goes", () => {
+    const links = pageSiteLinks();
+    // Another tab linked "a" as the source, which took it out; this page's addition of "b" answered after it.
+    expect(ids(links.withLinks(model(["a"]), model(["b"])))).toEqual(["b"]);
+    expect(ids(links.withSource(model(["a", "c"]), model(["c"], { source_provider: "printables" })))).toEqual(["c"]);
+    // A publish run's link a newer answer has is the model's like any other: one after it that lacks it drops it.
+    const published = links.withAddedLinks(model(["a"]), "m", [link("p")]);
+    const confirmed = links.withLinks(published, model(["a", "p"]));
+    expect(ids(links.withLinks(confirmed, model(["a", "q"])))).toEqual(["a", "q"]);
+  });
+
   it("takes a removal from the model as it's shown, so a link added while it was on its way stays", () => {
     const links = pageSiteLinks();
     // C's addition answered first, while A's removal was still on its way.
@@ -158,9 +169,9 @@ describe("a model's links on its page", () => {
   it("takes out only the links the source's link names, so one of its site added meanwhile stays", () => {
     const links = pageSiteLinks();
     // "c", on the source's site too, was added by a publish run while the link was on its way.
-    const shown = model(["a", "b", "c"]);
+    const shown = links.withAddedLinks(model(["a", "b"]), "m", [link("c")]);
     const sourced = links.withSource(shown, model(["b", "d"], { source_provider: "printables" }), ["a"]);
-    expect(ids(sourced)).toEqual(["b", "c", "d"]);
-    expect(ids(links.withAddedLinks(sourced, "m", [link("c")]))).toEqual(["b", "c", "d"]);
+    expect(ids(sourced)).toEqual(["b", "d", "c"]);
+    expect(ids(links.withAddedLinks(sourced, "m", [link("c")]))).toEqual(["b", "d", "c"]);
   });
 });

@@ -21,40 +21,45 @@ export function withLinksAdded(print: Print, added: SiteLink[]): Print {
   return { ...print, site_links: siteLinks, site_link_providers: siteLinks.map((page) => page.provider) };
 }
 
-/** A model's links on its page, its source among them. Only what changes them sets them: an addition joins its links
- *  to those shown (a publish run's, shown without a revision, can be newer than its answer), the source's link sets
- *  the source and the links (it takes the page it links out of them, by the ids it names), a removal one link. Any
- *  other
- *  answer, a favourite's or an edit's, can be older than an addition or the source's link and would undo it, so what
- *  it doesn't change stays as shown; an addition's can be older than the source's link, so the source stays. A
- *  removal that went through is taken from the model as it's shown, not from its answer, which can be older than an
- *  addition's too; and every answer after is read past it. An answer for the model before, which can arrive after
- *  another has opened (the header's menu stays across models, and a copy can finish then), is dropped. */
+/** A model's links on its page, its source among them. Only what changes them sets them: an addition the links, the
+ *  source's link the source and the links (it takes the page it links out of them, by the ids it names), a removal one
+ *  link. Each raises the model's revision, so an answer newer than the model shown has every link saved before it; a
+ *  publish run's, shown without a revision, are kept over one that lacks them until one has them. Any other answer, a
+ *  favourite's or an edit's, can be older than an addition or the source's link and would undo it, so what it doesn't
+ *  change stays as shown; an addition's can be older than the source's link, so the source stays. A removal that went
+ *  through is taken from the model as it's shown, not from its answer, which can be older than an addition's too; and
+ *  every answer after is read past it. An answer for the model before, which can arrive after another has opened (the
+ *  header's menu stays across models, and a copy can finish then), is dropped. */
 export function pageSiteLinks() {
   const removed = new Set<string>();
+  /** A publish run's links, shown without a revision: a newer answer may have been read before they were saved. */
+  const published = new Map<string, SiteLink>();
   const read = (print: Print) => withoutRemovedLinks(print, removed);
   const elsewhere = (shown: Print | null, answer: Print) => shown !== null && shown.id !== answer.id;
   const sourceOf = (print: Print) => ({ source_provider: print.source_provider, source_url: print.source_url });
-  /** The source's link's answer: its source, and its links joined to those shown, past those removed here. `gone`: the
-   *  links it took out (the page now its source); one it lacks for another reason, added meanwhile, say, stays. */
-  const withSource = (shown: Print | null, answer: Print, gone: readonly string[] = []) => {
-    if (elsewhere(shown, answer)) return shown;
-    // The page it took for the source leaves the links for good: a publish run's list from before can't bring it back.
-    for (const id of gone) removed.add(id);
+  /** An answer newer than the model shown: its links, past those removed here, with the publish runs' it lacks. One it
+   *  has is the model's for good: an answer after it that lacks it was read after it went. */
+  const withPublished = (answer: Print) => {
     const own = read(answer);
-    if (!shown?.site_links) return own;
-    const joined = withLinksAdded(read(shown), own.site_links ?? []);
-    return { ...own, site_links: joined.site_links, site_link_providers: joined.site_link_providers };
+    if (!own.site_links) return own;
+    for (const page of own.site_links) published.delete(page.id);
+    return withLinksAdded(
+      own,
+      [...published.values()].filter((page) => !removed.has(page.id)),
+    );
   };
   return {
-    withSource,
-    /** An addition's answer: its links and those shown it lacks, past those removed here, and the source shown. An
-     *  addition takes no link away, and a removal on the page is in `removed`. */
+    /** The source's link's answer: its source and its links. `gone`: the links it took out (the page now its source). */
+    withSource: (shown: Print | null, answer: Print, gone: readonly string[] = []) => {
+      if (elsewhere(shown, answer)) return shown;
+      // The page it took for the source leaves the links for good: a publish run's list from before can't bring it back.
+      for (const id of gone) removed.add(id);
+      return withPublished(answer);
+    },
+    /** An addition's answer: its links, and the source shown. */
     withLinks: (shown: Print | null, answer: Print) => {
       if (elsewhere(shown, answer)) return shown;
-      if (!shown) return read(answer);
-      const own = read(answer);
-      return { ...(shown.site_links ? withLinksAdded(own, read(shown).site_links ?? []) : own), ...sourceOf(shown) };
+      return shown ? { ...withPublished(answer), ...sourceOf(shown) } : withPublished(answer);
     },
     /** Any other answer: the links and the source shown stay. */
     other: (shown: Print | null, answer: Print) => {
@@ -71,26 +76,26 @@ export function pageSiteLinks() {
       if (!shown || elsewhere(shown, answer)) return shown;
       return withLinksAdded(shown, read(answer).site_links ?? []);
     },
-    /** The source's link's answer older than the model shown: its source and its links only. */
+    /** The source's link's answer older than the model shown: its source, and its links joined to those shown past
+     *  the ones it took out, as a later answer can have shown one it lacks. */
     sourceFromOlder: (shown: Print | null, answer: Print, gone: readonly string[] = []) => {
       if (!shown || elsewhere(shown, answer)) return shown;
-      const taken = withSource(shown, answer, gone);
-      return (
-        taken && {
-          ...shown,
-          ...sourceOf(answer),
-          site_links: taken.site_links,
-          site_link_providers: taken.site_link_providers,
-        }
-      );
+      for (const id of gone) removed.add(id);
+      const joined = withLinksAdded(read(shown), read(answer).site_links ?? []);
+      return {
+        ...shown,
+        ...sourceOf(answer),
+        site_links: joined.site_links,
+        site_link_providers: joined.site_link_providers,
+      };
     },
     /** A publish run's links as it ended, joined to those shown (withLinksAdded), past those removed here. */
     withAddedLinks: (shown: Print | null, printId: string, added: SiteLink[]) => {
       if (!shown || shown.id !== printId) return shown;
-      return withLinksAdded(
-        shown,
-        added.filter((page) => !removed.has(page.id)),
-      );
+      const have = new Set((shown.site_links ?? []).map((page) => page.id));
+      const fresh = added.filter((page) => !removed.has(page.id));
+      for (const page of fresh) if (!have.has(page.id)) published.set(page.id, page);
+      return withLinksAdded(shown, fresh);
     },
     /** Takes a removal that went through; what it gives drops the link from the model as it's shown. */
     remove: (linkId: string) => {
