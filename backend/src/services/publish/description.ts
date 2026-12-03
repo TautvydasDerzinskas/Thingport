@@ -44,6 +44,49 @@ export function descriptionHtml(text: string): string {
   return text.trim() ? (markdown.parse(text, { async: false }) as string).trim() : "";
 }
 
+const TAG = /<[^>]*>/g;
+// In HTML's text, a character reference (one character to a browser) or one character.
+const PIECES = /&(?:#\d+|#x[\da-f]+|\w+);|[^]/giu;
+const pieceLength = (piece: string) => (piece.length > 2 ? 1 : piece.length);
+
+/** HTML's length as a site's editor counts it toward its limit: its text as a browser reads it, not its markup. */
+export function htmlTextLength(html: string): number {
+  let length = 0;
+  for (const [piece] of html.replace(TAG, "").matchAll(PIECES)) length += pieceLength(piece);
+  return length;
+}
+
+/** A description as descriptionHtml writes it, held to `room` characters of text (htmlTextLength): its blocks from the
+ *  start while they fit, then as many words of the next as do, plain and ending in an ellipsis. */
+export function descriptionHtmlWithin(text: string, room: number): string {
+  const whole = descriptionHtml(text);
+  if (htmlTextLength(whole) <= room) return whole;
+  let html = "";
+  for (const token of markdown.lexer(text)) {
+    const block = markdown.parser([token]);
+    const left = room - htmlTextLength(html);
+    if (htmlTextLength(block) <= left) {
+      html += block;
+      continue;
+    }
+    // The renderer's own text, escaped already: only its tags are taken out.
+    let words = "";
+    let length = 0;
+    for (const [piece] of block.replace(TAG, " ").replace(/\s+/g, " ").trim().matchAll(PIECES)) {
+      if (length + pieceLength(piece) > left - 1) {
+        // A word it would cut is left out, unless it's the only one.
+        if (piece !== " " && words.includes(" ")) words = words.replace(/\S*$/, "");
+        break;
+      }
+      words += piece;
+      length += pieceLength(piece);
+    }
+    if (words.trim()) html += `<p>${words.trimEnd()}…</p>`;
+    break;
+  }
+  return html.trim();
+}
+
 /** A line of plain text (a title) as a paragraph of HTML, nothing in it read as Markdown. */
 export function paragraphHtml(text: string): string {
   return text.trim() ? `<p>${escapeHtml(text.trim())}</p>` : "";

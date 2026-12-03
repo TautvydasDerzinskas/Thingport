@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { descriptionHtml } from "../src/services/publish/description";
+import { descriptionHtml, descriptionHtmlWithin, htmlTextLength } from "../src/services/publish/description";
 
 // A model's Markdown description as the HTML a site's editor takes.
 
@@ -46,5 +46,32 @@ describe("a description to publish", () => {
     expect(descriptionHtml("A &amp; B &lt;img&gt; &#38;")).toBe("<p>A &amp; B &lt;img&gt; &amp;</p>");
     // Not inside raw HTML, which is shown as it was written.
     expect(descriptionHtml("<code>a &amp; b</code>")).toBe("<p>a &amp;amp; b</p>");
+  });
+
+  it("counts HTML's text as a browser reads it, a character reference as one character", () => {
+    expect(
+      htmlTextLength('<p>Tom &amp; Jerry&#39;s <strong>day</strong> <img src="https://e.com/p.png" alt="x"></p>'),
+    ).toBe(18);
+    expect(htmlTextLength("<p>a\u{1F600}</p>")).toBe(3);
+  });
+
+  it("holds a description to a length of text: whole blocks, then the next one's words that fit", () => {
+    const text = "A **coin**.\n\nSecond paragraph is longer here.";
+    expect(descriptionHtmlWithin(text, 1000)).toBe(descriptionHtml(text));
+    expect(descriptionHtmlWithin(text, 20)).toBe("<p>A <strong>coin</strong>.</p>\n<p>Second…</p>");
+    // A list goes on as plain words.
+    expect(descriptionHtmlWithin("Intro.\n\n- one\n- two\n- three", 16)).toBe("<p>Intro.</p>\n<p>one two…</p>");
+    // A word longer than the room is cut where the room ends.
+    expect(descriptionHtmlWithin("Supercalifragilistic", 6)).toBe("<p>Super…</p>");
+    expect(descriptionHtmlWithin("Long words", 1)).toBe("");
+  });
+
+  it("keeps the text it cuts escaped, a character reference whole and counted as one", () => {
+    const held = descriptionHtmlWithin('Tom & Jerry\'s "big" day out', 20);
+    expect(held).toBe("<p>Tom &amp; Jerry&#39;s &quot;big&quot;…</p>");
+    expect(htmlTextLength(held)).toBe(20);
+    expect(descriptionHtmlWithin("A <code><img/src=x onerror=alert(1)></code> and more words", 20)).toBe(
+      "<p>A &lt;img/src=x…</p>",
+    );
   });
 });
