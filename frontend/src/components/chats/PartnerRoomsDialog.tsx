@@ -60,12 +60,23 @@ export default function PartnerRoomsDialog({
   const reads = React.useRef(0);
   // Only the latest Open or Join opens a room: one the user went past, by starting another, doesn't.
   const actions = React.useRef(0);
+  // Rooms joined while it's open, with the newest read by then: a read started before a join finished may not have it
+  // yet, so that room still shows joined; one started after says as the server does (a refusal since, say).
+  const joined = React.useRef(new Map<string, { chatId: string; read: number }>());
+  const withJoined = React.useCallback(
+    (found: PartnerRoom[], read: number) =>
+      found.map((item) => {
+        const mine = joined.current.get(item.id);
+        return !item.chat_id && mine && read <= mine.read ? { ...item, chat_id: mine.chatId } : item;
+      }),
+    [],
+  );
   const load = React.useCallback(() => {
     const read = ++reads.current;
     setFailed(false);
     chatsApi.partnerRooms().then(
       (found) => {
-        if (read === reads.current) setRooms(found);
+        if (read === reads.current) setRooms(withJoined(found, read));
       },
       (err) => {
         if (read !== reads.current) return;
@@ -73,7 +84,7 @@ export default function PartnerRoomsDialog({
         else setFailed(true);
       },
     );
-  }, [onUnauthorized]);
+  }, [onUnauthorized, withJoined]);
   React.useEffect(() => {
     load();
     return () => {
@@ -108,8 +119,9 @@ export default function PartnerRoomsDialog({
       if (room.chat_id) onOpen(room.chat_id);
       return;
     }
-    setRooms(fresh);
-    const chatId = fresh.find((item) => item.id === room.id)?.chat_id;
+    const listed = withJoined(fresh, read);
+    setRooms(listed);
+    const chatId = listed.find((item) => item.id === room.id)?.chat_id;
     if (chatId) onOpen(chatId);
   };
 
@@ -120,11 +132,11 @@ export default function PartnerRoomsDialog({
     try {
       const chat = await chatsApi.joinPartnerRoom(room.id);
       putChat(chat);
-      // Gone past by a later Open (or the dialog closed): joined all the same, so its row says so, and a list read started
-      // before can't undo that; free to join another.
+      // Joined all the same when a later Open went past it (or the dialog closed): its row says so, also over a list read
+      // started before (an Open's, which still opens its room), and Join is free again.
+      joined.current.set(room.id, { chatId: chat.id, read: reads.current });
       if (stillOpen.current && action === actions.current) onOpen(chat.id);
       else {
-        reads.current += 1;
         setRooms(
           (current) => current?.map((item) => (item.id === room.id ? { ...item, chat_id: chat.id } : item)) ?? current,
         );

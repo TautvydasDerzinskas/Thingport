@@ -290,7 +290,7 @@ const peersIn = (chat: ChatWithRemote): Peer[] => {
  *  without it. */
 export async function messageDeleted(chatId: string, messageId: string, exceptPeerId?: string, tx?: Db): Promise<void> {
   const db = tx ?? prisma;
-  const runtime = await here();
+  const runtime = await here(tx);
   const chat = await chatWithRemote(chatId, db);
   const message = await db.chatMessage.findUnique({ where: { id: messageId }, select: { apId: true, senderId: true } });
   if (!chat || !message) return;
@@ -348,7 +348,7 @@ export async function roomChanged(
   listedBefore = false,
 ): Promise<void> {
   const db = tx ?? prisma;
-  const runtime = await here();
+  const runtime = await here(tx);
   const chat = await chatWithRemote(chatId, db);
   if (!chat || chat.kind !== "ROOM" || chat.hostPeerId) return;
   const locals = await db.chatMember.findMany({
@@ -404,7 +404,7 @@ export async function roomChanged(
 
 /** A room hosted here deleted: its partners drop their copies. */
 export async function roomDeleted(chatId: string, peerIds: string[], tx?: Db): Promise<void> {
-  const runtime = await here();
+  const runtime = await here(tx);
   if (!peerIds.length) return;
   for (const peer of await (tx ?? prisma).peer.findMany({ where: { id: { in: peerIds }, status: REACHABLE } })) {
     const room = roomUrl(runtime, chatId);
@@ -506,7 +506,7 @@ export async function roomGoneFor(peer: Peer, room: string): Promise<void> {
 
 /** Someone here left a room hosted elsewhere: its host takes them out. */
 export async function roomLeft(chat: Chat, userId: string, tx?: Db): Promise<void> {
-  const runtime = await here();
+  const runtime = await here(tx);
   if (!chat.hostPeerId || !chat.remoteApId) return;
   const host = await (tx ?? prisma).peer.findUnique({ where: { id: chat.hostPeerId } });
   if (!reachable(host)) return;
@@ -710,8 +710,9 @@ export async function roomFrom(
   const locals = new Set(group.members.flatMap((member) => localUserId(runtime, member.id) ?? []));
   const users = await prisma.user.findMany({ where: { id: { in: [...locals] } }, select: { id: true } });
   const memberIds = users.map((user) => user.id);
-  // Never past this instance's clock: a host running ahead would hold off what comes after until that time came here.
-  const updated = new Date(Math.min((group.updated ?? new Date()).getTime(), Date.now()));
+  // Its host's time, which orders its updates and room lists; one far past this instance's clock is capped, as it would
+  // otherwise hold off what comes after (should that clock be put back) until that time came here.
+  const updated = new Date(Math.min((group.updated ?? new Date()).getTime(), Date.now() + MAX_CLOCK_AHEAD_MS));
   // All of it or none, so a retry after a failure still applies it, while it's an ACTIVE partner: a block waits for it,
   // then drops its rooms' copies; one blocked already gets nothing written.
   return prisma.$transaction(
@@ -866,11 +867,10 @@ const listedRoomsSchema = z.object({
  *  unless an update newer than this read came meanwhile, or it lists more than it sent. */
 export async function readListedRooms(peer: Peer, read: (url: string) => Promise<unknown>): Promise<void> {
   const body = listedRoomsSchema.parse(await read(`${peer.origin}${AP_PREFIX}/rooms`));
-  const dated = body.updated ? new Date(body.updated) : new Date();
+  const asOf = body.updated ? new Date(body.updated) : new Date();
   // Dated past this instance's clock by more than clocks drift apart: not taken, as its date would outlast what it says.
-  // A little ahead: taken as of now here, as no time kept here may be past this instance's clock.
-  if (Number.isNaN(dated.getTime()) || dated.getTime() > Date.now() + MAX_CLOCK_AHEAD_MS) return;
-  const asOf = new Date(Math.min(dated.getTime(), Date.now()));
+  // Within that, its host's time, as it orders the host's room updates too.
+  if (Number.isNaN(asOf.getTime()) || asOf.getTime() > Date.now() + MAX_CLOCK_AHEAD_MS) return;
   const listed = body.orderedItems
     .flatMap((item) => {
       const room = listedRoomSchema.safeParse(item);

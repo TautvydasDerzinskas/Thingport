@@ -1789,17 +1789,37 @@ describe("public rooms on partners", () => {
     ).toBeNull();
   });
 
-  it("keeps no room update's time past this instance's clock, so a later one still applies", async () => {
+  it("keeps no room update's time far past this instance's clock, so a later one still applies", async () => {
     const id = `${PARTNER}/api/ap/rooms/ft${Date.now()}`;
     const group = { id, name: "Ahead", summary: null, members: [person(PARTNER, "Ruta")] };
     try {
-      // From a host whose clock runs a day ahead: kept as of now here.
+      // From a host whose clock runs a day ahead: kept as no later than clocks drift apart past this one.
       await roomFrom(actorOf(PARTNER), { ...group, public: true, updated: new Date(Date.now() + 86_400_000) });
       const listed = await prisma.remoteRoom.findUniqueOrThrow({ where: { apId: id } });
-      expect(listed.hostUpdatedAt.getTime()).toBeLessThanOrEqual(Date.now());
+      expect(listed.hostUpdatedAt.getTime()).toBeLessThanOrEqual(Date.now() + 5 * 60 * 1000);
       // Its next update, made private a moment later: applied, not held off for a day.
       await new Promise((resolve) => setTimeout(resolve, 5));
       await roomFrom(actorOf(PARTNER), { ...group, public: false, updated: new Date(Date.now() + 86_400_000) });
+      expect(await prisma.remoteRoom.findUnique({ where: { apId: id } })).toMatchObject({ listed: false });
+    } finally {
+      await prisma.remoteRoom.deleteMany({ where: { apId: id } });
+    }
+  });
+
+  it("orders a partner's room update and room list by its host's times, though its clock runs a little ahead", async () => {
+    const peer = await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } });
+    const ahead = (ms: number) => new Date(Date.now() + ms);
+    const id = `${PARTNER}/api/ap/rooms/oh${Date.now()}`;
+    const group = { id, name: "Two minutes ahead", summary: null, members: [person(PARTNER, "Ruta")] };
+    try {
+      await roomFrom(actorOf(PARTNER), { ...group, public: true, updated: ahead(60_000) });
+      // Made private at its 120 s; a list it dated 110 s, read while it was still public, comes after.
+      await roomFrom(actorOf(PARTNER), { ...group, public: false, updated: ahead(120_000) });
+      await readListedRooms(peer, async () => ({
+        updated: ahead(110_000).toISOString(),
+        orderedItems: [{ id, type: "Group", name: "Two minutes ahead" }],
+      }));
+      // Older by its host's clock, so it doesn't list the room again.
       expect(await prisma.remoteRoom.findUnique({ where: { apId: id } })).toMatchObject({ listed: false });
     } finally {
       await prisma.remoteRoom.deleteMany({ where: { apId: id } });
