@@ -558,6 +558,14 @@ async function sendingPeer(actorId: URL): Promise<Peer | null> {
   return peer;
 }
 
+/** Whether `peer` is still ACTIVE, under a share lock on its row taken before any room's: a block or pause waits for what
+ *  this applies. One paused after the inbox let it through has it sent again once it's resumed. */
+async function stillActive(tx: Db, peer: Peer): Promise<boolean> {
+  const [host] = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM "Peer" WHERE id = ${peer.id} FOR SHARE`;
+  if (host?.status === "PAUSED") throw new RetryLater("That partner is paused here");
+  return host?.status === "ACTIVE";
+}
+
 /** This instance's own models among `hrefs` (a room's history bringing back what its people sent): each with its id
  *  here, for one still here. Only for showing it to who may read it anyway: a partner's link grants no one anything. */
 export async function localModelIds(hrefs: string[], db: Db | typeof prisma = prisma): Promise<Map<string, string>> {
@@ -743,11 +751,8 @@ export async function roomFrom(
   // then drops its rooms' copies; one blocked already gets nothing written.
   return prisma.$transaction(
     async (tx) => {
-      const [host] = await tx.$queryRaw<{ status: string }[]>`
-        SELECT status FROM "Peer" WHERE id = ${peer.id} FOR SHARE`;
       // Paused, after the inbox let it through: sent again once it's resumed, so no one it takes out stays in the copy.
-      if (host?.status === "PAUSED") throw new RetryLater("That partner is paused here");
-      if (host?.status !== "ACTIVE") return null;
+      if (!(await stillActive(tx, peer))) return null;
       // Its count only from a roster sent whole: its host cuts one at the cap, or past what fits once every name is cut
       // to nothing, so one like that leaves the count its room list said.
       const whole =
@@ -912,9 +917,10 @@ export async function readListedRooms(peer: Peer, read: (url: string) => Promise
   // Before it's asked for: someone here joining after can't be taken out by what it says (its host answers them).
   const askedAt = new Date();
   const body = listedRoomsSchema.parse(await read(`${peer.origin}${AP_PREFIX}/rooms`));
-  const asOf = body.updated ? new Date(body.updated) : new Date();
+  const asOf = new Date(body.updated || NaN);
   // Dated past this instance's clock by more than clocks drift apart: not taken, as its date would outlast what it says.
   // Within that, its host's time, as it orders the host's room updates too.
+  // Undated: nothing to order it against what's kept, so none of it is taken.
   if (Number.isNaN(asOf.getTime())) throw new Error("Its room list has no date that can be read");
   if (asOf.getTime() > Date.now() + MAX_CLOCK_AHEAD_MS) {
     throw new Error(`Its room list is dated ${asOf.toISOString()}, past this instance's clock: not taken`);
@@ -941,22 +947,25 @@ export async function readListedRooms(peer: Peer, read: (url: string) => Promise
         data: { listed: false, hostUpdatedAt: asOf },
       });
       // Every copy here of a room it leaves out, unlisted now or before (a join it left waiting then is settled by a later
-      // read), but none a newer update listed meanwhile: whoever's still waiting there goes. Only those who asked long
-      // enough before this list was asked for that their host's answer would have come: one that accepted them, its
-      // answer delayed a moment, keeps them.
+      // read), with someone still waiting there: they go. Only those who asked long enough before this list was asked
+      // for that their host's answer would have come: one that accepted them, its answer delayed a moment, keeps them.
+      const answeredBy = new Date(askedAt.getTime() - JOIN_ANSWER_MS);
       const leftOut = await tx.chat.findMany({
-        where: { hostPeerId: peer.id, remoteApId: { notIn: [...ids] } },
+        where: {
+          hostPeerId: peer.id,
+          remoteApId: { notIn: [...ids] },
+          members: { some: { joinAskedAt: { not: null, lt: answeredBy } } },
+        },
         select: { remoteApId: true },
       });
-      const leftOutIds = leftOut.flatMap((copy) => copy.remoteApId ?? []);
-      const relisted = new Set(
-        (
-          await tx.remoteRoom.findMany({ where: { apId: { in: leftOutIds }, listed: true }, select: { apId: true } })
-        ).map((room) => room.apId),
+      waitingOut.push(
+        ...(await waitingOutOf(
+          tx,
+          peer,
+          leftOut.flatMap((copy) => copy.remoteApId ?? []),
+          answeredBy,
+        )),
       );
-      const answeredBy = new Date(askedAt.getTime() - JOIN_ANSWER_MS);
-      const settled = leftOutIds.filter((apId) => !relisted.has(apId));
-      waitingOut.push(...(await waitingOutOf(tx, peer, settled, answeredBy)));
     }
     // Unlisted, or gone, long enough that no read from before can still come: each by the clock it was marked by.
     await tx.remoteRoom.deleteMany({
@@ -982,23 +991,22 @@ export async function readListedRooms(peer: Peer, read: (url: string) => Promise
 
 /** Rooms a partner's whole list leaves out, though the update saying so may never have come (given up on after a
  *  failure): whoever here is still waiting on that host goes from each copy, as that update would have taken them out,
- *  so they read nothing said after it stopped being public; a copy with nobody left goes too. Under each copy's row lock,
- *  as joining takes it. */
+ *  so they read nothing said after it stopped being public; a copy with nobody left goes too. Under each listing's row
+ *  lock, then its copy's, as a room's update takes them: one a newer update listed meanwhile keeps them. */
 async function waitingOutOf(
   tx: Db,
   peer: Peer,
   apIds: string[],
   askedAt: Date,
 ): Promise<{ chatId: string; userIds: string[] }[]> {
-  if (!apIds.length) return [];
-  const copies = await tx.chat.findMany({
-    where: { remoteApId: { in: apIds }, hostPeerId: peer.id },
-    select: { id: true },
-  });
   const out: { chatId: string; userIds: string[] }[] = [];
-  for (const copy of copies) {
-    const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${copy.id} FOR UPDATE`;
-    if (!held.length) continue;
+  for (const apId of apIds) {
+    const [listing] = await tx.$queryRaw<{ listed: boolean }[]>`
+      SELECT listed FROM "RemoteRoom" WHERE "apId" = ${apId} FOR UPDATE`;
+    if (listing?.listed) continue;
+    const [copy] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "Chat" WHERE "remoteApId" = ${apId} AND "hostPeerId" = ${peer.id} FOR UPDATE`;
+    if (!copy) continue;
     const waiting = await tx.chatMember.findMany({
       // Only those who asked before `askedAt`: the list can't say anything of a join after it.
       where: { chatId: copy.id, joinAskedAt: { not: null, lt: askedAt } },
@@ -1098,6 +1106,7 @@ export async function leavingFrom(actorId: URL, personId: string, targetId: stri
   // take it): a retry after a failure does both, and one after they're done finds nothing to do.
   const left = await prisma.$transaction(
     async (tx) => {
+      if (!(await stillActive(tx, peer))) return null;
       const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${roomId} FOR UPDATE`;
       if (!held.length) return null;
       const { count } = await tx.chatRemoteMember.deleteMany({
@@ -1148,6 +1157,7 @@ export async function joinRefusedFrom(
   const copy = await prisma.chat.findUnique({ where: { remoteApId: targetId } });
   if (!copy || copy.hostPeerId !== peer.id) return null;
   return prisma.$transaction(async (tx) => {
+    if (!(await stillActive(tx, peer))) return null;
     // Under the copy's lock, as a join here holds it: someone who came in meanwhile is seen, and keeps it.
     const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${copy.id} FOR UPDATE`;
     if (!held.length) return null;
