@@ -7,6 +7,7 @@ import { withModel } from "../../src/modelFiles/lane";
 import { stagingPath } from "../../src/modelFiles/staging";
 import { setPrintTags, updatePrintMeta } from "../../src/services/printEditService";
 import { saveFileFromTemp } from "../../src/services/printFileService";
+import { addSiteLink } from "../../src/services/siteLinkService";
 import { pauseAt, track, useStorageKit } from "../harness";
 
 // Print.revision: it rises with every change to a model, and GET /print/:id reads the model in one snapshot, so the
@@ -66,8 +67,9 @@ describe("a model's revision", () => {
     const answer = track(Promise.resolve(request(app).get(`/api/print/${model.print.id}`).set(owner.auth)));
     try {
       await reading.reachedBy(answer);
-      // Saved after the row was read and before its files are.
+      // Saved after the row was read and before its files and links are.
       await saveFileFromTemp(owner.id, model.print.id, await staged(), "guide.pdf", "application/pdf");
+      await addSiteLink(owner.id, model.print.id, "https://www.printables.com/model/123456-snapshot");
     } finally {
       reading.release();
     }
@@ -76,8 +78,10 @@ describe("a model's revision", () => {
     const before = (await answer).body;
     expect(before.revision).toBeGreaterThanOrEqual(revision);
     expect(before.supporting_files).toEqual([]);
+    expect(before.site_links).toEqual([]);
     const after = (await request(app).get(`/api/print/${model.print.id}`).set(owner.auth).expect(200)).body;
     expect(after.revision).toBeGreaterThan(before.revision);
     expect(after.supporting_files.map((file: { filename: string }) => file.filename)).toEqual(["guide.pdf"]);
+    expect(after.site_links).toHaveLength(1);
   });
 });

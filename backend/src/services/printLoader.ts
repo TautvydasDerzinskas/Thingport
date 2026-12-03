@@ -6,7 +6,7 @@ import { aiCategoryPaths, aiSuggestionOut, aiSuggestionsShown } from "./aiCatego
 import { aiDescriptionOut } from "./aiDescriptionService";
 import { printProfilesOut, profileFillRunning } from "./printProfileService";
 import { licenseFillRunning, licensePending, licenseReadFailed } from "./licenseService";
-import { siteLinkProvidersOf, siteLinksOf } from "./siteLinkService";
+import { siteLinkProvidersOf, siteLinksOf, type SiteLinkOut } from "./siteLinkService";
 import {
   Prisma,
   type Author,
@@ -24,6 +24,8 @@ export type FullPrint = {
   files: PrintFile[];
   preparedFile: PrintFile | null;
   previewImages: PreviewImage[];
+  /** Its site links, read with its revision: a change to them raises it. */
+  siteLinks: SiteLinkOut[];
 };
 
 /** `scope` widens which models may be loaded, from the user's own (as services/socialService.ts readablePrintWhere). */
@@ -48,7 +50,8 @@ export async function loadFullPrint(
       const preparedFile = print.preparedFileId
         ? (files.find((file) => file.id === print.preparedFileId) ?? null)
         : null;
-      return { print, plates, files, preparedFile, previewImages };
+      const siteLinks = await siteLinksOf(printId, tx);
+      return { print, plates, files, preparedFile, previewImages, siteLinks };
     },
     // Waits for a connection as long as a plain read would, rather than failing an action's answer after its commit.
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 10_000 },
@@ -79,7 +82,7 @@ export async function printOutById(
     await aiDescriptionOut(full.print),
   );
   const profiles = await printProfilesOut(full.print, full.plates, filling);
-  const siteLinks = await siteLinksOf(full.print.id);
+  const { siteLinks } = full;
   const withProfiles = Object.keys(profiles.profiles).length
     ? {
         plates: out.plates.map((plate) => ({ ...plate, profile: profiles.profiles[plate.id] ?? null })),

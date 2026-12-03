@@ -48,6 +48,10 @@ export function pageSiteLinks() {
   const listBefore = (answer: Print) =>
     listAt?.id === answer.id && answer.revision !== undefined && answer.revision < listAt.revision;
   const read = (print: Print) => withoutRemovedLinks(print, removed);
+  /** A publish run's links an answer taken has: saved, so the model's like any other. */
+  const confirm = (links: readonly SiteLink[]) => {
+    for (const page of links) published.delete(page.id);
+  };
   const elsewhere = (shown: Print | null, answer: Print) => shown !== null && shown.id !== answer.id;
   const sourceOf = (print: Print) => ({ source_provider: print.source_provider, source_url: print.source_url });
   /** An answer newer than the model shown: its links, past those removed here, with the publish runs' it lacks. One it
@@ -56,7 +60,7 @@ export function pageSiteLinks() {
     const own = read(answer);
     if (!own.site_links) return own;
     takeList(answer);
-    for (const page of own.site_links) published.delete(page.id);
+    confirm(own.site_links);
     return withLinksAdded(
       own,
       [...published.values()]
@@ -91,7 +95,9 @@ export function pageSiteLinks() {
      *  taken whole. */
     linksFromOlder: (shown: Print | null, answer: Print) => {
       if (!shown || elsewhere(shown, answer) || listBefore(answer)) return shown;
-      return withLinksAdded(shown, read(answer).site_links ?? []);
+      const links = read(answer).site_links ?? [];
+      confirm(links);
+      return withLinksAdded(shown, links);
     },
     /** The source's link's answer older than the model shown: its source, and its links joined to those shown past
      *  the ones it took out, as a later answer can have shown one it lacks (unless read before the last list taken
@@ -99,7 +105,9 @@ export function pageSiteLinks() {
     sourceFromOlder: (shown: Print | null, answer: Print, gone: readonly string[] = []) => {
       if (!shown || elsewhere(shown, answer)) return shown;
       for (const id of gone) removed.add(id);
-      const joined = listBefore(answer) ? read(shown) : withLinksAdded(read(shown), read(answer).site_links ?? []);
+      const links = listBefore(answer) ? [] : (read(answer).site_links ?? []);
+      confirm(links);
+      const joined = withLinksAdded(read(shown), links);
       return {
         ...shown,
         ...sourceOf(answer),
@@ -117,7 +125,7 @@ export function pageSiteLinks() {
     },
     /** A load the page showed: its links are a list taken whole, and a publish run's link it has is the model's. */
     loaded: (print: Print) => {
-      for (const page of print.site_links ?? []) published.delete(page.id);
+      confirm(print.site_links ?? []);
       takeList(print);
     },
     /** Takes a removal that went through; what it gives drops the link from the model as it's shown. */

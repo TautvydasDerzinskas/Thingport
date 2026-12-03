@@ -161,6 +161,17 @@ describe("a model's links on its page", () => {
     ]);
   });
 
+  it("takes a publish run's link an older answer has as saved, so a removal after it stays", () => {
+    const links = pageSiteLinks();
+    const published = links.withAddedLinks(model(["a"], { revision: 10 }), "m", [link("p")]);
+    // A rename at 13 keeps the list; the addition's answer at 12, which has the run's link, comes after it.
+    const renamed = links.other(published, model(["a"], { name: "Renamed", revision: 13 }));
+    const joined = links.linksFromOlder(renamed, model(["a", "p", "b"], { revision: 12 }));
+    expect(ids(joined)).toEqual(["a", "p", "b"]);
+    // Another tab removed it at 14: the next addition's answer, without it, is the list.
+    expect(ids(links.withLinks(joined, model(["a", "b", "c"], { revision: 15 })))).toEqual(["a", "b", "c"]);
+  });
+
   it("drops an answer for the model before", () => {
     const links = pageSiteLinks();
     const shown = model(["a"], { id: "next" });

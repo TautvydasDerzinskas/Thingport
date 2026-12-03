@@ -54,8 +54,8 @@ export function siteModelOf(raw: string): { provider: ProviderId; externalId: st
   };
 }
 
-export async function siteLinksOf(printId: string): Promise<SiteLinkOut[]> {
-  const links = await prisma.printSiteLink.findMany({
+export async function siteLinksOf(printId: string, db: Prisma.TransactionClient = prisma): Promise<SiteLinkOut[]> {
+  const links = await db.printSiteLink.findMany({
     where: { printId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
