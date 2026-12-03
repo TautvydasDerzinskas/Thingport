@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 // A licence read that never ends gives up quickly here. config.ts reads it on load, so it's hoisted.
 vi.hoisted(() => {
@@ -320,10 +320,13 @@ describe("a model's licence", () => {
     const admin = { Authorization: `Bearer ${adminToken}` };
     const save = (enabled: boolean) => request(app).post("/api/settings/license-files").set(admin).send({ enabled });
     const written = async () => (await licenseFiles(printId)).length === 1;
+    // Its row goes in the removal's commit, and the file just after it (Journal 5).
+    const removed = async () => !(await written()) && !fs.existsSync(path.join(STORAGE, file.storagePath));
+    // Left off, every later test here would find no LICENSE.txt.
+    onTestFinished(() => setLicenseFiles(true));
 
     expect((await save(false)).body).toEqual({ enabled: false });
-    await until(async () => !(await written()));
-    expect(fs.existsSync(path.join(STORAGE, file.storagePath))).toBe(false);
+    await until(removed);
     // Zips still carry it.
     const print = await prisma.print.findUniqueOrThrow({
       where: { id: printId },

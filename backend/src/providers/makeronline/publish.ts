@@ -12,7 +12,12 @@ import { readMetadata } from "../../adapter/xml";
 import { prisma } from "../../db";
 import { createLogger } from "../../logger";
 import { previewImagePath } from "../../services/previewImageService";
-import { descriptionHtml } from "../../services/publish/description";
+import {
+  descriptionHtml,
+  descriptionHtmlWithin,
+  htmlTextLength,
+  paragraphHtml,
+} from "../../services/publish/description";
 import { plateFileToPublish } from "../../services/publish/files";
 import {
   PublishFailure,
@@ -58,6 +63,8 @@ const FDM = 1;
 const PICTURE_TYPES: Record<string, string> = { jpeg: "jpg", png: "png" };
 // Characters a profile's file name may have.
 const FILE_NAME_MAX = 150;
+// Characters of text a profile's description may have, as its form counts them.
+const PROFILE_DESC_MAX = 1000;
 // The most of a 3MF's settings, and of a plate's picture, read out of it: one bigger is left unread.
 const SETTINGS_LIMIT = 8 * 1024 * 1024;
 const PLATE_PICTURE_LIMIT = 8 * 1024 * 1024;
@@ -524,16 +531,18 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     }
   }
 
-  /** A profile as its form sends one: its pictures those picked for it, else its plate's, else the model's cover. */
+  /** A profile as its form sends one: its pictures those picked for it, else its plate's, else the model's cover; its
+   *  description its title and then as much of the model's as its form takes. */
   const profileFields = (profile: PublishInput["profiles"][number]) => {
     const picked = profile.pictures.map((id) => state.profilePictures![id]).filter(Boolean);
     const plate = state.sent![profile.plateId].picture;
     const shown = picked.length ? picked : [plate ?? state.pictures![input.pictures[0]]];
+    const title = paragraphHtml(profile.title);
     return {
       print_files: [state.read![profile.plateId]],
       print_images: shown.map(pictureField),
       print_title: profile.title,
-      print_desc: "",
+      print_desc: title + descriptionHtmlWithin(input.description, PROFILE_DESC_MAX - htmlTextLength(title)),
     };
   };
   const [first, ...rest] = sending;

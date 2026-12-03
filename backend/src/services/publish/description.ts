@@ -1,5 +1,6 @@
 // A model's description, which Thingport keeps as Markdown, as HTML for a site whose editor writes HTML (MakerWorld's),
 // or as plain text for one whose description is a box of text (eufyMake's).
+import * as cheerio from "cheerio";
 import { decodeHTMLStrict } from "entities";
 import { Marked, type Tokens } from "marked";
 
@@ -44,6 +45,48 @@ const markdown = new Marked({
 
 export function descriptionHtml(text: string): string {
   return text.trim() ? (markdown.parse(text, { async: false }) as string).trim() : "";
+}
+
+/** HTML's text as a browser reads it (its textContent): markup left out, character references read as HTML reads them,
+ *  so one it doesn't know stays as written. */
+const htmlText = (html: string) => cheerio.load(html, null, false).text();
+
+/** HTML's length as a site's editor counts it toward its limit: its text's, in UTF-16 units as a browser counts. */
+export function htmlTextLength(html: string): number {
+  return htmlText(html).length;
+}
+
+// Tags that end a line, whose words stay apart once the tags are gone; any other tag sits inside a word or between two.
+const LINE_TAGS = /<\/?(?:p|div|li|ul|ol|h[1-6]|blockquote|pre|table|thead|tbody|tr|td|th|br|hr)\b[^>]*>/gi;
+
+/** A description as descriptionHtml writes it, held to `room` characters of text (htmlTextLength): its blocks from the
+ *  start while they fit, then as many words of the next as do, plain and ending in an ellipsis. */
+export function descriptionHtmlWithin(text: string, room: number): string {
+  const whole = descriptionHtml(text);
+  if (htmlTextLength(whole) <= room) return whole;
+  let html = "";
+  let left = room;
+  for (const token of markdown.lexer(text)) {
+    const block = markdown.parser([token]);
+    const length = htmlTextLength(block);
+    if (length <= left) {
+      html += block;
+      left -= length;
+      continue;
+    }
+    let words = "";
+    for (const char of htmlText(block.replace(LINE_TAGS, " ")).replace(/\s+/g, " ").trim()) {
+      if (words.length + char.length > left - 1) {
+        // A word it would cut is left out, unless it's the only one.
+        if (char !== " " && words.includes(" ")) words = words.replace(/\S*$/, "");
+        break;
+      }
+      words += char;
+    }
+    if (words.trim()) html += `<p>${escapeHtml(words.trimEnd())}…</p>`;
+    break;
+  }
+  return html.trim();
 }
 
 /** A line of plain text (a title) as a paragraph of HTML, nothing in it read as Markdown. */
