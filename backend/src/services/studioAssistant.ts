@@ -362,13 +362,16 @@ function messageOut(message: StudioMessage) {
 /** The conversation about a design, and the run going on or just finished. */
 export async function assistantThread(userId: string, designId: string) {
   await getStudioDesign(userId, designId);
+  // The run as it is before the messages are read: one that keeps its answer and ends meanwhile is answered as still
+  // running, and the next look finds both. Read after, it would say finished over messages without its answer.
+  const current = runs.get(designId);
+  const run = current ? runOut(current) : null;
   const messages = await prisma.studioMessage.findMany({
     where: { designId },
     orderBy: { createdAt: "desc" },
     take: 100,
   });
-  const run = runs.get(designId);
-  return { messages: messages.toReversed().map(messageOut), run: run ? runOut(run) : null };
+  return { messages: messages.toReversed().map(messageOut), run };
 }
 
 /** What a run ends with as the conversation's next prompts read it: its answer, and what it did. */

@@ -1,5 +1,5 @@
 import http from "node:http";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import sharp from "sharp";
 import Ajv2020 from "ajv/dist/2020";
@@ -252,6 +252,35 @@ describe("Studio's assistant", () => {
       ai_connection_ids: [],
       default_ai_connection_id: null,
     });
+  });
+
+  it("answers a run that ends while the conversation is read as still running, not finished without its answer", async () => {
+    await offer("openai", await startAi());
+    const designId = await newDesign(person.token);
+    script = () => openAi([], "Nothing to change.");
+    const findMany = prisma.studioMessage.findMany.bind(prisma.studioMessage);
+    // The thread's read of the messages finishes before the run keeps its answer and ends.
+    const spy = vi.spyOn(prisma.studioMessage, "findMany").mockImplementation((async (
+      args: Parameters<typeof findMany>[0],
+    ) => {
+      const caller = (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
+      const read = await findMany(args);
+      if (caller.includes("assistantThread")) {
+        spy.mockRestore();
+        while (!(await prisma.studioMessage.count({ where: { designId, role: "assistant" } }))) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return read;
+    }) as never);
+    try {
+      const thread = await ask(person.token, designId, "Anything to do?");
+      expect(thread.run.status).toBe("done");
+      expect(thread.messages.map((message: { role: string }) => message.role)).toEqual(["user", "assistant"]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("makes a change through the commands with an OpenAI-style AI, and remembers it for the next prompt", async () => {
