@@ -24,6 +24,8 @@ export default {
       fields: [{ name: "access_token" }],
       legacyEndpoint: { path: "thingiverse", method: "POST" },
     },
+    // Each user's own: a token from their own Thingiverse app, which publishing needs and imports fall back to.
+    { slot: "publish", scope: "user", fields: [{ name: "token", secret: true }] },
   ],
   modelNoun: "things",
   helpers: { grab: "optional", flaresolverr: "recommended" },

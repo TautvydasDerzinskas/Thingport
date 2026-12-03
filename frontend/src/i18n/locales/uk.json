@@ -2021,7 +2021,7 @@
         "paid": "Платно",
         "setupTitle": "{{name}} потрібно налаштувати",
         "setup": {
-          "thingiverseToken": "Для списку потрібен токен застосунку Thingiverse екземпляра, який адміністратор додає в налаштуваннях провайдера.",
+          "thingiverseToken": "Для списку потрібен вхід у Thingiverse: токен застосунку екземпляра, який додає адміністратор, або ваш власний обліковий запис Thingiverse.",
           "myminifactoryKey": "Для списку потрібен API-ключ MyMiniFactory екземпляра, який адміністратор додає в налаштуваннях провайдера.",
           "cults3dKey": "Для списку потрібні нікнейм та API-ключ Cults3D, додані в розділі «Провайдери» конфігурації."
         },
@@ -8502,12 +8502,49 @@
       },
       "status": {
         "adminOnly": "Налаштувати це може лише адміністратор цього примірника Thingport.",
-        "disabledReason": "Thingiverse: адміністратор ще не налаштував API-ключ"
+        "disabledReason": "Thingiverse: адміністратор ще не налаштував API-ключ",
+        "ownAccount": "Підключено як {{account}}, через ваш обліковий запис",
+        "notConnected": "Не підключено: підключіть свій обліковий запис Thingiverse у цьому меню або попросіть адміністратора додати App Token"
+      },
+      "account": {
+        "menu": "Ваш обліковий запис Thingiverse",
+        "title": "Підключіть свій обліковий запис Thingiverse",
+        "guide": "Інструкція з налаштування",
+        "steps": {
+          "app": "Ваш застосунок",
+          "allow": "Дозвіл"
+        },
+        "createApp": "Створіть застосунок із цими налаштуваннями на",
+        "name": "Назва",
+        "nameValue": "Будь-яка, наприклад Thingport",
+        "callback": "Callback URL",
+        "copy": "Скопіювати Callback URL",
+        "copied": "Callback URL скопійовано",
+        "clientId": "Client ID",
+        "clientIdPlaceholder": "Указано на сторінці вашого застосунку",
+        "next": "Далі",
+        "allow": "Дозволити на Thingiverse",
+        "allowHint": "Thingiverse попросить дозволити ваш застосунок.",
+        "waiting": "Чекаємо на Thingport Grab…",
+        "timedOut": "На цей вхід не відповіли вчасно. Почніть його знову.",
+        "noGrab": "Немає Grab? Вставте адресу, на яку потрапите",
+        "pastePlaceholder": "https://www.thingiverse.com/#…access_token=…",
+        "save": "Зберегти",
+        "back": "Назад",
+        "connectedAs": "Підключено як {{account}}",
+        "connectedNote": "Він потрібен для публікації на Thingiverse, а для імпорту — поки адміністратор не задав App Token.",
+        "expired": "Thingiverse відхилив ваш вхід",
+        "expiredNote": "Знову дозвольте свій застосунок на Thingiverse, щоб і далі публікувати та імпортувати.",
+        "reconnect": "Підключити знову",
+        "disconnect": "Відключити",
+        "disconnectTitle": "Відключити ваш обліковий запис Thingiverse?",
+        "disconnectMessage": "Thingport забуде ваш вхід у Thingiverse. Доступ застосунку можна також прибрати на thingiverse.com.",
+        "done": "Готово"
       },
       "about": {
         "summary": "Одна з найстаріших і найбільших бібліотек створених користувачами 3D-моделей для друку; більшість із них безкоштовні та мають відкриті ліцензії.",
-        "signIn": "Один App Token для всіх, його встановлює адміністратор.",
-        "grab": "Зручний для імпорту зі сторінок Thingiverse, але не обов’язковий.",
+        "signIn": "Один App Token для всіх, його встановлює адміністратор, або ваш власний обліковий запис Thingiverse.",
+        "grab": "Зручний для імпорту зі сторінок Thingiverse і для підключення власного облікового запису, але не обов’язковий.",
         "setup": [
           "Увійдіть на thingiverse.com і відкрийте thingiverse.com/apps/create.",
           "Створіть застосунок без URL переспрямування, наприклад Desktop app, і скопіюйте його App Token.",

@@ -5,8 +5,10 @@ import { type AuthSlot, isProviderId, type ProviderId } from "../providers/index
 export type ConnectionStatus = "connected" | "expired" | "disconnected";
 export type SlotName = AuthSlot["slot"];
 
-/** One credential: expired once the provider turned it down. Never the credential itself. */
-export type SlotState = { status: ConnectionStatus; account: string | null };
+/** One credential: expired once the provider turned it down. Never the credential itself. `pending`: a sign-in started
+ *  in Thingport waits for the site's answer. */
+/** `pending`: a sign-in started in Thingport waits for the site's answer; `timedOut`: one waited past its time. */
+export type SlotState = { status: ConnectionStatus; account: string | null; pending?: boolean; timedOut?: boolean };
 
 /** Whether an admin left a provider on, and how the user is connected to it, by the slots its manifest lists. */
 export type ProviderState = { id: ProviderId; enabled: boolean; slots: Partial<Record<SlotName, SlotState>> };
@@ -24,12 +26,12 @@ export const providersApi = {
     return providers.filter((p): p is ProviderState => isProviderId(p.id));
   },
 
-  /** Checked with the provider before it's saved; null fields forget the credential. */
+  /** Checked with the provider before it's saved; null fields forget the credential. Answers what the provider said. */
   saveConnection: async (
     provider: ProviderId,
     slot: SlotName,
     values: Record<string, string | null>,
-  ): Promise<void> => {
+  ): Promise<Record<string, unknown>> => {
     const res = await fetch(`${apiBase()}/providers/${provider}/connection/${slot}`, {
       method: "PATCH",
       headers: authHeaders({ "Content-Type": "application/json" }),
@@ -41,5 +43,6 @@ export const providersApi = {
       // 422 is the provider's own no. A proxy's 403, or a 503 when it couldn't be asked, says nothing of the credential.
       throw res.status === 422 ? new ConnectionRefusedError(message) : new Error(message);
     }
+    return (await res.json().catch(() => ({}))) as Record<string, unknown>;
   },
 };

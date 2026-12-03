@@ -7,26 +7,29 @@ import { browserFetch } from "../../utils/browserFetch";
 import { readCapped } from "../../utils/readCapped";
 import { fetchThingiverseThing, ThingiverseAuthError, ThingiverseRateLimitError } from "./api";
 import { thingiverseLicenseFrom, thingiverseLicenseFromPage } from "./license";
-import { getThingiverseAccessToken } from "./token";
+import { rejectThingiverseUserToken } from "./account";
+import { thingiverseReadToken } from "./token";
 import { thingiverseThingUrl } from "./urls.generated";
 
-/** From the API with the instance's App Token, one request; without one, or with one it turns down, from the Thing's
- *  public page, which needs no token (Chrome's handshake gets it past Cloudflare). Null for a Thing that's gone or names no licence; undefined
- *  for a page without the Thing's data, which can't tell; a refusal is thrown. */
+/** From the API with the instance's App Token or the user's own sign-in, one request; without one, or with one it turns
+ *  down, from the Thing's public page, which needs no token (Chrome's handshake gets it past Cloudflare). Null for a
+ *  Thing that's gone or names no licence; undefined for a page without the Thing's data, which can't tell; a refusal is
+ *  thrown. */
 export async function readThingiverseLicense(
-  _userId: string,
+  userId: string,
   thingId: string,
   _stored: { notes: string | null },
 ): Promise<ProviderLicense | null | undefined> {
-  const token = await getThingiverseAccessToken();
-  if (token) {
+  const found = await thingiverseReadToken(userId);
+  if (found) {
     try {
-      const thing = await fetchThingiverseThing(thingId, token);
+      const thing = await fetchThingiverseThing(thingId, found.token);
       // A Thing answered without the field can't tell: read again later.
       return thing ? thingiverseLicenseFrom(thing) : null;
     } catch (err) {
-      // A token Thingiverse turned down: the public page needs none.
+      // A token Thingiverse turned down: marked so when it's the user's own, and the public page needs none.
       if (!(err instanceof ThingiverseAuthError)) throw err;
+      if (found.own) await rejectThingiverseUserToken(userId, found.token);
     }
   }
   const res = await browserFetch(thingiverseThingUrl(thingId), {
