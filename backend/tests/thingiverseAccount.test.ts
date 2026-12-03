@@ -14,6 +14,7 @@ import { rejectThingiverseUserToken } from "../src/providers/thingiverse/account
 import { thingiverseBrowse } from "../src/providers/thingiverse/browse";
 import { thingiverseDetails, thingiverseImport } from "../src/providers/thingiverse/index";
 import { readThingiverseLicense } from "../src/providers/thingiverse/licenseReader";
+import { thingiverseSync } from "../src/providers/thingiverse/sync";
 import { setThingiverseAccessToken, thingiverseReadToken } from "../src/providers/thingiverse/token";
 import { thingiverseSignInFrom } from "../src/providers/thingiverse/urls.generated";
 
@@ -215,6 +216,14 @@ describe("a user's own Thingiverse sign-in", () => {
     expect((await request(app).patch(PATH).set(user.headers).send({ token: NEWER })).status).toBe(409);
     expect((await request(app).get(PATH).set(user.headers)).body.status).toBe("disconnected");
 
+    // Forgotten again while one is pasted in from signed out: the same empty sign-in, but written since.
+    me.mockImplementationOnce(async () => {
+      await request(app).patch(PATH).set(user.headers).send({ token: null });
+      return { username: "maker" };
+    });
+    expect((await request(app).patch(PATH).set(user.headers).send({ token: TOKEN })).status).toBe(409);
+    expect((await request(app).get(PATH).set(user.headers)).body.status).toBe("disconnected");
+
     // Grab answering one sign-in twice keeps it once; the other answer finds it answered.
     const state = (await start(user.headers)).searchParams.get("state")!;
     me.mockImplementationOnce(async () => {
@@ -296,6 +305,25 @@ describe("a user's own Thingiverse sign-in", () => {
         own: false,
       });
       expect((older as Error).message).toBe(new ThingiverseAuthError().message);
+    });
+
+    it("holds the user's syncs at once when it's their own, and leaves an App Token's refusal an error", async () => {
+      await request(app).patch(PATH).set(user.headers).send({ token: TOKEN });
+      global.fetch = vi.fn<typeof fetch>(async () => refused());
+      const sync = {
+        userId: user.id,
+        provider: "thingiverse",
+        externalId: "42",
+        sourceUrl: "https://www.thingiverse.com/maker/collections/42",
+      } as never;
+      const own = await thingiverseSync.fetchListing(sync).catch((err: unknown) => err);
+      expect(thingiverseSync.rejected?.is(own)).toBe(true);
+      expect(await status()).toBe("expired");
+
+      await setThingiverseAccessToken("instance-token");
+      const instance = await thingiverseSync.fetchListing(sync).catch((err: unknown) => err);
+      expect(instance).toBeInstanceOf(ThingiverseAuthError);
+      expect(thingiverseSync.rejected?.is(instance)).toBe(false);
     });
 
     it("marks it from browsing, its likes included, and the licence re-read too", async () => {

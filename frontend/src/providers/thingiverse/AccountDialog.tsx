@@ -159,12 +159,16 @@ export default function ThingiverseAccountDialog({ open, onClose, onUnauthorized
       destructive: true,
     });
     if (!ok) return;
+    // Busy until it's done, so a sign-in can't start under it and be sent back to the first step.
+    setBusy(true);
     try {
       await providersApi.saveConnection(ID, SLOT, { token: null });
       await refreshProviders().catch(() => undefined);
       setScreen("app");
     } catch (err) {
       fail(err);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -378,14 +382,14 @@ export default function ThingiverseAccountDialog({ open, onClose, onUnauthorized
           </Button>
         )}
         {screen === "done" && signedIn && (
-          <Button color="error" onClick={() => void disconnect()}>
+          <Button color="error" onClick={() => void disconnect()} disabled={busy}>
             {t("thingiverse.account.disconnect")}
           </Button>
         )}
         <Box sx={{ flex: 1 }} />
         {screen === "done" ? (
           <>
-            <Button onClick={reconnect} variant={expired ? "contained" : "text"}>
+            <Button onClick={reconnect} variant={expired ? "contained" : "text"} disabled={busy}>
               {t("thingiverse.account.reconnect")}
             </Button>
             {!expired && (

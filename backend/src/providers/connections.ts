@@ -24,19 +24,21 @@ const key = (userId: string, provider: ProviderId, slot: UserSlot) => ({
   userId_provider_slot: { userId, provider, slot },
 });
 
+/** `updatedAt`: when it was last written, which replaceConnection checks. */
 export async function readConnection<S>(
   userId: string,
   provider: ProviderId,
   slot: UserSlot = "default",
-): Promise<Connection<S> | null> {
+): Promise<(Connection<S> & { updatedAt: Date }) | null> {
   const row = await prisma.providerConnection.findUnique({ where: key(userId, provider, slot) });
   if (!row) return null;
-  const { secret, expiresAt, rejectedAt, accountId, accountName } = row;
-  return { secret: (secret as S | null) ?? null, expiresAt, rejectedAt, accountId, accountName };
+  const { secret, expiresAt, rejectedAt, accountId, accountName, updatedAt } = row;
+  return { secret: (secret as S | null) ?? null, expiresAt, rejectedAt, accountId, accountName, updatedAt };
 }
 
 function dataOf<S>(fields: Partial<Connection<S>>) {
-  const { secret, ...rest } = fields;
+  // A read connection spread in brings its `updatedAt`, which only the database sets.
+  const { secret, updatedAt: _written, ...rest } = fields as Partial<Connection<S>> & { updatedAt?: Date };
   return {
     ...rest,
     ...(secret === undefined ? {} : { secret: secret === null ? Prisma.DbNull : (secret as Prisma.InputJsonValue) }),
@@ -58,19 +60,21 @@ export async function writeConnection<S>(
   });
 }
 
-/** writeConnection's write, made only while the stored secret is still `expected` (null for none), compared in the
- *  statement that writes it; false, writing nothing, when it changed meanwhile. */
+/** writeConnection's write, made only while the connection is still as `read` found it (null for none): unwritten
+ *  since, which every write, even one that changes nothing (a second disconnect), shows in its `updatedAt`. Compared in
+ *  the statement that writes it; false, writing nothing, when it was written meanwhile. */
 export async function replaceConnection<S>(
   userId: string,
   provider: ProviderId,
   fields: Partial<Connection<S>>,
-  expected: S | null,
+  read: { updatedAt: Date } | null,
   slot: UserSlot = "default",
 ): Promise<boolean> {
   const data = dataOf(fields);
-  const secret = expected === null ? { equals: Prisma.AnyNull } : { equals: expected as Prisma.InputJsonValue };
-  const { count } = await prisma.providerConnection.updateMany({ where: { userId, provider, slot, secret }, data });
-  if (count || expected !== null) return count > 0;
+  if (read) {
+    const where = { userId, provider, slot, updatedAt: read.updatedAt };
+    return (await prisma.providerConnection.updateMany({ where, data })).count > 0;
+  }
   try {
     await prisma.providerConnection.create({ data: { userId, provider, slot, ...data } });
     return true;
