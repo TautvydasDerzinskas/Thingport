@@ -13,6 +13,13 @@ vi.mock("../src/config", async (original) => ({
   },
 }));
 
+// The test database is shared with the other test files, whose operations in flight (or made unsettled on purpose)
+// would turn storage to a warning here. journal.test.ts checks that count's warning.
+vi.mock("../src/modelFiles/journal", async (original) => ({
+  ...(await original<typeof import("../src/modelFiles/journal")>()),
+  unsettledOperations: async () => 0,
+}));
+
 const app = createApp();
 let admin: string;
 let member: string;
