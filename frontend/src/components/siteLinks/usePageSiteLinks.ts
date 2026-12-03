@@ -21,9 +21,10 @@ export function withLinksAdded(print: Print, added: SiteLink[]): Print {
   return { ...print, site_links: siteLinks, site_link_providers: siteLinks.map((page) => page.provider) };
 }
 
-/** A model's links on its page, its source among them. Only what changes them sets them: an addition the links, the
- *  source's link the source and the links (it takes the page it links out of them, by the ids it names), a removal one
- *  link. Any other
+/** A model's links on its page, its source among them. Only what changes them sets them: an addition joins its links
+ *  to those shown (a publish run's, shown without a revision, can be newer than its answer), the source's link sets
+ *  the source and the links (it takes the page it links out of them, by the ids it names), a removal one link. Any
+ *  other
  *  answer, a favourite's or an edit's, can be older than an addition or the source's link and would undo it, so what
  *  it doesn't change stays as shown; an addition's can be older than the source's link, so the source stays. A
  *  removal that went through is taken from the model as it's shown, not from its answer, which can be older than an
@@ -47,10 +48,13 @@ export function pageSiteLinks() {
   };
   return {
     withSource,
-    /** An addition's answer: its links, past those removed here, and the source shown. */
+    /** An addition's answer: its links and those shown it lacks, past those removed here, and the source shown. An
+     *  addition takes no link away, and a removal on the page is in `removed`. */
     withLinks: (shown: Print | null, answer: Print) => {
       if (elsewhere(shown, answer)) return shown;
-      return shown ? { ...read(answer), ...sourceOf(shown) } : read(answer);
+      if (!shown) return read(answer);
+      const own = read(answer);
+      return { ...(shown.site_links ? withLinksAdded(own, read(shown).site_links ?? []) : own), ...sourceOf(shown) };
     },
     /** Any other answer: the links and the source shown stay. */
     other: (shown: Print | null, answer: Print) => {

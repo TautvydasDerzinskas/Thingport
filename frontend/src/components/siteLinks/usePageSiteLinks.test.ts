@@ -74,6 +74,17 @@ describe("a model's links on its page", () => {
     expect(links.withLinks(null, model(["c"], source))).toMatchObject(source);
   });
 
+  it("keeps a publish run's link when a newer addition's answer was read before it was saved", () => {
+    const links = pageSiteLinks();
+    // B's addition answers after a publish run's C was shown, from a read made before C was saved.
+    const published = links.withAddedLinks(model(["a"]), "m", [link("c")]);
+    const added = links.withLinks(published, model(["a", "b"], { is_favorite: true }));
+    expect([ids(added), added?.is_favorite]).toEqual([["a", "b", "c"], true]);
+    // A link removed on the page stays out.
+    links.remove("c");
+    expect(ids(links.withLinks(published, model(["a", "b"])))).toEqual(["a", "b"]);
+  });
+
   it("takes a removal from the model as it's shown, so a link added while it was on its way stays", () => {
     const links = pageSiteLinks();
     // C's addition answered first, while A's removal was still on its way.
