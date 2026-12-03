@@ -1976,12 +1976,21 @@ describe("public rooms on partners", () => {
   });
 
   it("reads a room's roster on its own under the room's lock, after a change to who's in it under way", async () => {
+    // Made with Rūta in it (a public room takes no one at its making), then public: every partner's update names her.
     const created = await request(app)
       .post("/api/chats/rooms")
       .set(auth(admin))
-      .send({ name: "Refreshed", is_public: true, remote_member_ids: [rutaId] });
+      .send({ name: "Refreshed", is_public: false, remote_member_ids: [rutaId] });
     const roomId = created.body.id;
     const room = `${ORIGIN}/api/ap/rooms/${roomId}`;
+    expect(
+      (await request(app).patch(`/api/chats/rooms/${roomId}`).set(auth(admin)).send({ is_public: true })).status,
+    ).toBe(200);
+    const named = (await updatesOf(OTHER, room)).at(-1)!;
+    expect((named.object.attachment as { id: string }[]).map((member) => member.id)).toContain(
+      person(PARTNER, "Ruta").id,
+    );
+    const before = (await updatesOf(OTHER, room)).length;
     // Rūta taken out under the room's lock, not saved yet when a refresh of its roster (a partner forgotten) starts.
     const removing = holdOpen(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${roomId} FOR UPDATE`;
@@ -1997,7 +2006,8 @@ describe("public rooms on partners", () => {
       await removing.waitedOn();
       expect(await removing.done()).toBeNull();
       expect(await refreshing).toBeNull();
-      // Read after she was out: the update it sends doesn't put her back.
+      // Read after she was out: the new update it sends doesn't put her back.
+      expect((await updatesOf(OTHER, room)).length).toBeGreaterThan(before);
       const last = (await updatesOf(OTHER, room)).at(-1)!;
       expect((last.object.attachment as { id: string }[]).map((member) => member.id)).not.toContain(
         person(PARTNER, "Ruta").id,
@@ -2211,6 +2221,22 @@ describe("public rooms on partners", () => {
       await prisma.chat.deleteMany({ where: { id: chatId } });
       await prisma.remoteRoom.deleteMany({ where: { apId: group.id } });
     }
+  });
+
+  it("lists no partner's room whose address a host wouldn't answer a join to", async () => {
+    // Not an id as a host makes them: its host would drop a join to it, leaving the joiner waiting for nothing.
+    const odd = `${PARTNER}/api/ap/rooms/workshop`;
+    expect(
+      await roomFrom(actorOf(PARTNER), {
+        id: odd,
+        name: "Workshop",
+        summary: null,
+        members: [],
+        public: true,
+        updated: new Date(),
+      }),
+    ).toBeNull();
+    expect(await prisma.remoteRoom.count({ where: { apId: odd } })).toBe(0);
   });
 
   it("shows a model of this instance's that a room's history brings back only to who may read it here", async () => {

@@ -1,5 +1,6 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { getSocialSettings } from "../services/settingsService";
+import { getSocialSettings, holdSocialSettings } from "../services/settingsService";
 
 /** What the last check found about who can reach this instance:
  *  - `local`: its Public URL leads back here and is on a private network or VPN.
@@ -70,7 +71,13 @@ export async function updateFederationSettings(patch: Partial<FederationSettings
 }
 
 /** On, and live: it builds on social features, so it's quiet while they're off too. */
-export async function isFederationLive(): Promise<boolean> {
+export async function isFederationLive(tx?: Prisma.TransactionClient): Promise<boolean> {
+  if (tx) {
+    // In the caller's transaction, as it is now: no second connection asked for while it holds one.
+    const row = await tx.setting.findUnique({ where: { key: SETTINGS_KEY } });
+    if ((row?.value as Partial<FederationSettings> | null)?.enabled !== true) return false;
+    return (await holdSocialSettings(tx)).enabled;
+  }
   const settings = await getFederationSettings();
   if (!settings.enabled) return false;
   return (await getSocialSettings()).enabled;

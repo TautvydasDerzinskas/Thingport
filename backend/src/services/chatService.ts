@@ -1285,7 +1285,7 @@ export async function updateRoom(admin: Viewer, chatId: string, patch: RoomPatch
       }
       // Partners' people are only added while connected instances are on.
       const { isFederationLive } = await import("../federation/settings");
-      if (addedRemote.length && !(await isFederationLive())) {
+      if (addedRemote.length && !(await isFederationLive(tx))) {
         throw new HttpError(409, "Connected instances are off", "federation_off");
       }
       const leaving = (
@@ -1579,7 +1579,9 @@ export async function messageArrived(
     return;
   }
   // History stamped once it's saved, however long that took: a poll that ran meanwhile finds it on the next one.
-  if (saidAt) await prisma.chatMessage.update({ where: { id: message.id }, data: { receivedAt: new Date() } });
+  // Its copy may have gone meanwhile with its last member here, the message with it: nothing to stamp, and nothing to
+  // try again for.
+  if (saidAt) await prisma.chatMessage.updateMany({ where: { id: message.id }, data: { receivedAt: new Date() } });
   wire?.kick();
   const chat = arrival.earlier ? null : await prisma.chat.findUnique({ where: { id: chatId } });
   if (chat)

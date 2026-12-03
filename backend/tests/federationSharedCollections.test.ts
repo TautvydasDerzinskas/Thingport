@@ -1420,7 +1420,7 @@ describe("a partner's person sharing a collection with people here", () => {
   });
 
   it("reads the rooms the partner lists when what it shares openly can't be read", async () => {
-    const room = `${PARTNER}/api/ap/rooms/r-${stamp}`;
+    const room = `${PARTNER}/api/ap/rooms/r${stamp}`;
     listedRooms.push({ id: room, type: "Group", name: "Spool swap", "thingport:memberCount": 3 });
     directory.fails = true;
     try {
@@ -1438,7 +1438,7 @@ describe("a partner's person sharing a collection with people here", () => {
   });
 
   it("reads what the partner shares when what reads them couldn't be made for its room list, and its rooms next time", async () => {
-    const room = `${PARTNER}/api/ap/rooms/rt-${stamp}`;
+    const room = `${PARTNER}/api/ap/rooms/rt${stamp}`;
     listedRooms.push({ id: room, type: "Group", name: "Nozzle talk" });
     runtimeMaking.fails = 1;
     try {
