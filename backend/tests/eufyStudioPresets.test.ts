@@ -430,6 +430,32 @@ describe("eufyMake Studio presets", () => {
     expect(catalogueProblems(bundle)).toContain('a list of names it can\'t read: "Other"x');
   });
 
+  it("reads a condition's escapes as the slicer reads the setting, and won't write one ending in a lone backslash", () => {
+    const bundle = built([
+      ...PRINTER,
+      "printer_notes = L1\\nL2",
+      // `\\n` is `\n` to the pattern, a line break; `\+` is `+`.
+      "[print:N]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = printer_notes =~ /L1\\\\nL2/ and printer_model =~ /M5C\\+?/",
+      "[print:Other]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["N", "Other"]);
+    expect(bundle.printers[0].prints[0].condition).toBe("printer_notes =~ /L1\\nL2/ and printer_model =~ /M5C+?/");
+    expect(bundle.unreadable).toEqual([]);
+    const lone = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = printer_model =~ /M5C/ \\",
+    ]);
+    expect(lone.printers.flatMap((printer: { prints: unknown[] }) => printer.prints)).toEqual([]);
+    expect(lone.unreadable).toEqual(["printer_model =~ /M5C/ \\"]);
+  });
+
   it("takes a blank default print for none", () => {
     const bundle = built([
       ...PRINTER,
@@ -579,6 +605,11 @@ describe("eufyMake Studio presets", () => {
     expect(pick({ type: "", name: "Generic PLA-CF" }).print).toBe("Normal - M5C 0.4mm - PLA-CF");
     // No type: the material its name says, and the finish.
     expect(pick({ type: "", name: "Workshop PLA Silk", colour: "#FFD700" })).toMatchObject({
+      print: "Fast - M5C 0.4mm - PLA+ Silk",
+      filament: "AnkerMake PLA+ Silk (Silk Gold)",
+    });
+    // The first material its name says, which a later one doesn't change.
+    expect(pick({ type: "", name: "Workshop PLA Silk for PLA-CF parts", colour: "#FFD700" })).toMatchObject({
       print: "Fast - M5C 0.4mm - PLA+ Silk",
       filament: "AnkerMake PLA+ Silk (Silk Gold)",
     });

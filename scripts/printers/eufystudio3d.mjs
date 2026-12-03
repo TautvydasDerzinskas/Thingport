@@ -235,12 +235,22 @@ const names = (sections, kind) =>
     .map((key) => key.slice(kind.length + 1))
     .filter((name) => !isAbstract(name));
 
-// A condition's `\+` reads as `+`: PrusaSlicer drops a backslash before anything it doesn't escape.
-const conditionText = (src) => unquote(src.trim()).replace(/\\([^nrt\\"])/g, "$1");
+/** A condition as PrusaSlicer reads the setting (unescape_string_cstyle): `\n` and `\r` a line break, a backslash
+ *  before anything else that thing (`\+` is `+`, `\\` one backslash); null for one ending in a lone backslash. */
+function conditionText(src) {
+  const text = unquote(src.trim());
+  if (/(?:^|[^\\])(?:\\\\)*\\$/.test(text)) return null;
+  return text.replace(/\\([\s\S])/g, (_, c) => ({ n: "\n", r: "\r" })[c] ?? c);
+}
 const notesText = (src) => unquote(src ?? "").replace(/\\n/g, "\n");
 
 function fits(src, env, unreadable) {
   const text = conditionText(src ?? "");
+  // One the slicer won't load.
+  if (text === null) {
+    unreadable.add(String(src).trim());
+    return false;
+  }
   if (!text) return true;
   let condition;
   try {
@@ -466,7 +476,7 @@ export function buildPresets(dir) {
         name,
         layerHeight: Number(print.layer_height),
         notes: notes.split(/\s+/).filter(Boolean),
-        condition: conditionText(print.compatible_printers_condition ?? ""),
+        condition: conditionText(print.compatible_printers_condition ?? "") ?? "",
         filaments: filamentsFor,
       });
     }
@@ -485,8 +495,8 @@ export function buildPresets(dir) {
       {
         type: unquote(keys.filament_type ?? ""),
         colour: keys.filament_colour ?? null,
-        printersCondition: conditionText(keys.compatible_printers_condition ?? ""),
-        printsCondition: conditionText(keys.compatible_prints_condition ?? ""),
+        printersCondition: conditionText(keys.compatible_printers_condition ?? "") ?? "",
+        printsCondition: conditionText(keys.compatible_prints_condition ?? "") ?? "",
       },
     ]),
   );
