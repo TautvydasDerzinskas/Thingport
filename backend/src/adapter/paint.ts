@@ -118,6 +118,9 @@ export function paintStates(hex: string): number[] | null {
   return [...states];
 }
 
+// What's left of a triangle in the pieces not read yet.
+const unread = (pending: number[]) => pending.reduce((sum, share) => sum + share, 0);
+
 /** How much of a triangle each extruder state a TriangleSelector paint string's pieces paint: the states paintStates
  *  reads, each piece of a split taking an equal share of what it was cut from (exact for a split in two or in four,
  *  near for one in three), and what's left unread of one cut off part way unpainted, 0. Null where paintStates is. */
@@ -133,7 +136,6 @@ export function paintShares(hex: string): Map<number, number> | null {
     return n;
   };
   const add = (state: number, share: number) => shares.set(state, (shares.get(state) ?? 0) + share);
-  const unread = (pending: number[]) => pending.reduce((sum, share) => sum + share, 0);
   // Read depth first, as written: a split piece's pieces, all as large, are read before the pieces beside it.
   const pending = [1];
   while (pending.length && pos < bits.length) {
