@@ -1826,6 +1826,154 @@ describe("public rooms on partners", () => {
     }
   });
 
+  it("sends a message said as a partner's first person comes in either in their history or to them as it's said", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Just in time", is_public: true });
+    const roomId = created.body.id;
+    const room = `${ORIGIN}/api/ap/rooms/${roomId}`;
+    // Rūta coming in, under the room's lock as a join takes it, not saved yet when the message is.
+    const coming = holdOpen(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${roomId} FOR UPDATE`;
+      await tx.chatRemoteMember.create({ data: { chatId: roomId, personId: rutaId } });
+    });
+    let posting: Promise<unknown> = Promise.resolve(0);
+    try {
+      await coming.held;
+      posting = request(app)
+        .post(`/api/chats/${roomId}/messages`)
+        .set(auth(admin))
+        .send({ body: "Made it" })
+        .then(
+          (res) => res.status,
+          (err: unknown) => err,
+        );
+      await coming.waitedOn();
+      expect(await coming.done()).toBeNull();
+      expect(await posting).toBe(200);
+      // Saved after she was in: not in a history read before it, so it goes to her instance as it's said.
+      expect(
+        (await deliveries(PARTNER)).some(
+          (item) => item.type === "Create" && item.object.context === room && item.object.content === "<p>Made it</p>",
+        ),
+      ).toBe(true);
+    } finally {
+      await coming.done();
+      await posting;
+      await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
+    }
+  });
+
+  it("tells a partner whose first person came in as a message was deleted that it's gone", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Said and unsaid", is_public: true });
+    const roomId = created.body.id;
+    try {
+      const said = await request(app).post(`/api/chats/${roomId}/messages`).set(auth(admin)).send({ body: "Oops" });
+      const messageId = said.body.id as string;
+      // Rūta coming in, her history read with "Oops" in it, not saved yet when it's deleted.
+      const coming = holdOpen(async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${roomId} FOR UPDATE`;
+        await tx.chatRemoteMember.create({ data: { chatId: roomId, personId: rutaId } });
+      });
+      let deleting: Promise<unknown> = Promise.resolve(0);
+      try {
+        await coming.held;
+        deleting = request(app)
+          .delete(`/api/chats/${roomId}/messages/${messageId}`)
+          .set(auth(admin))
+          .then(
+            (res) => res.status,
+            (err: unknown) => err,
+          );
+        await coming.waitedOn();
+        expect(await coming.done()).toBeNull();
+        expect(await deleting).toBeLessThan(300);
+        // Deleted after she was in: her instance is told, so the history it got doesn't keep it.
+        expect(
+          (await deliveries(PARTNER)).some(
+            (item) => item.type === "Delete" && (item.object as unknown) === `${ORIGIN}/api/ap/messages/${messageId}`,
+          ),
+        ).toBe(true);
+      } finally {
+        await coming.done();
+        await deleting;
+      }
+    } finally {
+      await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
+    }
+  });
+
+  it("takes a room's history for a copy whose last one here left as answered, not to be sent again", async () => {
+    // The copy went with its last member, its history still on the way: holding it up would hold up what's after it.
+    const gone = `${PARTNER}/api/ap/rooms/hl${Date.now()}`;
+    const late = note({ to: [gone], context: gone, text: "Too late", published: new Date(Date.now() - 60_000) });
+    expect(await placeNote(actorOf(PARTNER), late, true, true)).toBeNull();
+    // A live message for a room not here yet still waits for its update.
+    await expect(placeNote(actorOf(PARTNER), note({ to: [gone], context: gone }), true)).rejects.toBeInstanceOf(
+      RetryLater,
+    );
+  });
+
+  it("brings back no copy of a partner's room deleted there by an update that comes after the deletion", async () => {
+    const linas = { id: localActor(), name: "Linas", preferredUsername: null, icon: null };
+    const group = {
+      id: `${PARTNER}/api/ap/rooms/dl${Date.now()}`,
+      name: "Deleted there",
+      summary: null,
+      updated: new Date(Date.now() - 60_000),
+      members: [person(PARTNER, "Ruta"), linas],
+      public: true,
+    };
+    try {
+      await roomFrom(actorOf(PARTNER), group);
+      expect(await deletionFrom(actorOf(PARTNER), group.id)).toMatchObject({ kind: "room" });
+      // An update queued before the deletion, come after it: kept away.
+      expect(await roomFrom(actorOf(PARTNER), { ...group, updated: new Date() })).toBeNull();
+      expect(await prisma.chat.count({ where: { remoteApId: group.id } })).toBe(0);
+    } finally {
+      await prisma.chat.deleteMany({ where: { remoteApId: group.id } });
+      await prisma.remoteRoom.deleteMany({ where: { apId: group.id } });
+    }
+  });
+
+  it("names the copy of a partner's room joined as it's listed when it's joined, renamed meanwhile", async () => {
+    const group = {
+      id: `${PARTNER}/api/ap/rooms/rn${Date.now()}`,
+      name: "Resin",
+      summary: null,
+      updated: new Date(Date.now() - 60_000),
+      members: [person(PARTNER, "Ruta")],
+      public: true,
+    };
+    await roomFrom(actorOf(PARTNER), group);
+    const listing = await prisma.remoteRoom.findUniqueOrThrow({ where: { apId: group.id } });
+    // Renamed there and its listing written here, not saved yet when Linas joins.
+    const renaming = holdOpen((tx) => tx.remoteRoom.update({ where: { id: listing.id }, data: { name: "Resin Lab" } }));
+    let joining: Promise<unknown> = Promise.resolve(null);
+    try {
+      await renaming.held;
+      joining = request(app)
+        .post(`/api/chats/partner-rooms/${listing.id}/join`)
+        .set(auth(local))
+        .then(
+          (res) => res.body,
+          (err: unknown) => err,
+        );
+      await renaming.waitedOn();
+      expect(await renaming.done()).toBeNull();
+      expect(await joining).toMatchObject({ name: "Resin Lab" });
+    } finally {
+      await renaming.done();
+      await joining;
+      await prisma.chat.deleteMany({ where: { remoteApId: group.id } });
+      await prisma.remoteRoom.deleteMany({ where: { apId: group.id } });
+    }
+  });
+
   it("shows a model of this instance's that a room's history brings back only to who may read it here", async () => {
     const linas = { id: localActor(), name: "Linas", preferredUsername: null, icon: null };
     const boss = { id: `${ORIGIN}/api/ap/actors/${admin.id}`, name: "Admin", preferredUsername: null, icon: null };
@@ -1928,15 +2076,19 @@ describe("public rooms on partners", () => {
       public: true,
     };
     const chatId = (await roomFrom(actorOf(PARTNER), group))!.chatId;
-    const joined = await request(app).post(`/api/chats/${chatId}/join`).set(auth(local));
-    expect(joined.status).toBe(200);
-    expect(joined.body).toMatchObject({ id: chatId, joined: true });
-    expect(
-      (await deliveries(PARTNER)).some(
-        (item) => item.type === "Add" && item.target === group.id && item.object.id === localActor(),
-      ),
-    ).toBe(true);
-    await prisma.chat.delete({ where: { id: chatId } });
+    try {
+      const joined = await request(app).post(`/api/chats/${chatId}/join`).set(auth(local));
+      expect(joined.status).toBe(200);
+      expect(joined.body).toMatchObject({ id: chatId, joined: true });
+      expect(
+        (await deliveries(PARTNER)).some(
+          (item) => item.type === "Add" && item.target === group.id && item.object.id === localActor(),
+        ),
+      ).toBe(true);
+    } finally {
+      await prisma.chat.deleteMany({ where: { remoteApId: group.id } });
+      await prisma.remoteRoom.deleteMany({ where: { apId: group.id } });
+    }
   });
 
   it("doesn't join a partner's room unlisted while the join is under way", async () => {

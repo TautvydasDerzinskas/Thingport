@@ -631,8 +631,14 @@ export async function placeNote(
     }
     // The copy of a room that partner hosts: whoever it says wrote, as its host passes it on.
     const copy = await prisma.chat.findUnique({ where: { remoteApId: note.context } });
-    // Its room's update not here yet (one tried again after a failure can come later): this waits for it.
-    if (!copy && originOf(note.context) === peer.origin) throw new RetryLater("That room isn't here yet");
+    if (!copy && originOf(note.context) === peer.origin) {
+      // A room's history comes after the update that made its copy, in the order they were sent: with no copy, nobody
+      // here is in it any more (the last left meanwhile), so it's taken as answered rather than holding up what's
+      // after it.
+      if (history) return null;
+      // Its room's update not here yet (one tried again after a failure can come later): this waits for it.
+      throw new RetryLater("That room isn't here yet");
+    }
     if (!copy || copy.hostPeerId !== peer.id) return null;
     // Its host's own people kept as known here, pictures and all; anyone else's, as the message names them.
     const sender = !author
@@ -723,6 +729,11 @@ export async function roomFrom(
       if (host?.status === "PAUSED") throw new RetryLater("That partner is paused here");
       if (host?.status !== "ACTIVE") return null;
       await listingFrom(tx, peer, { ...group, updated });
+      // Deleted there (marked gone, by a Delete that came first): no late update brings its copy back. Under the
+      // listing's row lock, as a deletion takes it, so one at the same moment comes first or after.
+      const [mark] = await tx.$queryRaw<{ goneAt: Date | null }[]>`
+        SELECT "goneAt" FROM "RemoteRoom" WHERE "apId" = ${group.id} FOR UPDATE`;
+      if (mark?.goneAt) return null;
       // Its copy under its row's lock, as joining it here takes it: someone who asked meanwhile is seen, and keeps it.
       const [held] = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM "Chat" WHERE "remoteApId" = ${group.id} FOR UPDATE`;

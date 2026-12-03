@@ -676,6 +676,9 @@ async function memberOf(viewer: Viewer, chatId: string): Promise<ChatRow> {
   return chat;
 }
 
+/** Partners' people came into a room hosted here, or left it, since a change read who's in it. */
+class RosterChanged extends Error {}
+
 /** A message: text, models from the sender's own library (whoever can read the chat can then open them), or both. */
 export async function postMessage(
   viewer: Viewer,
@@ -689,6 +692,18 @@ export async function postMessage(
   if (body.length > MESSAGE_MAX_LENGTH)
     throw new HttpError(400, `A message is at most ${MESSAGE_MAX_LENGTH} characters`);
   if (wanted.length > MAX_ATTACHMENTS) throw new HttpError(400, `A message carries at most ${MAX_ATTACHMENTS} models`);
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await postOnce(viewer, chatId, body, wanted);
+    } catch (err) {
+      // Partners' people came into the room, or left it, while this was being saved: read it again.
+      if (err instanceof RosterChanged && attempt < 3) continue;
+      throw err;
+    }
+  }
+}
+
+async function postOnce(viewer: Viewer, chatId: string, body: string, wanted: string[]): Promise<ChatMessageOut> {
   const chat = await memberOf(viewer, chatId);
   const elsewhere = Boolean(chat.hostPeer) || chat._count.remoteMembers > 0;
   if (chat.kind === "DIRECT" && chat._count.members < 2 && !chat._count.remoteMembers) {
@@ -716,6 +731,7 @@ export async function postMessage(
   }
   const nameOf = new Map(models.map((model) => [model.id, model.title || model.name]));
   const message = await withPartners(elsewhere, async (tx, wire) => {
+    await rosterHeld(tx, chat, elsewhere);
     const created = await tx.chatMessage.create({
       data: {
         chatId,
@@ -738,6 +754,17 @@ export async function postMessage(
   return (await messageOuts([message], viewer.id))[0];
 }
 
+/** In a room hosted here, its row held from here to the commit, as a partner's person coming in takes it: a message
+ *  saved before they're in is in the history they're sent, and one saved after goes to their instance as it's said (or,
+ *  deleted, its deletion does). Partners' people came or went since `elsewhere` was read: RosterChanged, read again.
+ *  The lock is the one the room's own update takes, as saving a message updates it too. */
+async function rosterHeld(tx: Prisma.TransactionClient, chat: ChatRow, elsewhere: boolean): Promise<void> {
+  if (chat.kind !== "ROOM" || chat.hostPeer) return;
+  await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${chat.id} FOR NO KEY UPDATE`;
+  const remote = await tx.chatRemoteMember.count({ where: { chatId: chat.id } });
+  if (remote > 0 !== elsewhere) throw new RosterChanged();
+}
+
 /** A chat with partners' people is written in only while their instance is connected: what's sent meanwhile would be
  *  read here only. */
 async function assertPartnerThere(chat: ChatRow): Promise<void> {
@@ -756,6 +783,18 @@ async function assertPartnerThere(chat: ChatRow): Promise<void> {
 
 /** Their own message, or for an admin any message in a room. Its text goes; that there was one stays. */
 export async function deleteMessage(viewer: Viewer, chatId: string, messageId: string): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await deleteOnce(viewer, chatId, messageId);
+    } catch (err) {
+      // Partners' people came into the room as this was saved: deleted again, with them told (their history had it).
+      if (err instanceof RosterChanged && attempt < 3) continue;
+      throw err;
+    }
+  }
+}
+
+async function deleteOnce(viewer: Viewer, chatId: string, messageId: string): Promise<void> {
   const chat = await visibleChat(viewer, chatId);
   const message = await prisma.chatMessage.findFirst({ where: { id: messageId, chatId } });
   if (!message) throw new HttpError(404, "Message not found");
@@ -764,9 +803,11 @@ export async function deleteMessage(viewer: Viewer, chatId: string, messageId: s
   const moderates = chat.kind === "ROOM" && viewer.isAdmin && !chat.hostPeer;
   if (!own && !moderates) throw new HttpError(403, "Only its sender can delete it");
   if (message.deletedAt) return;
+  const involved = Boolean(chat.hostPeer) || chat._count.remoteMembers > 0;
   await withPartners(
-    Boolean(chat.hostPeer) || chat._count.remoteMembers > 0,
+    involved,
     async (tx, wire) => {
+      await rosterHeld(tx, chat, involved);
       await erase(tx, messageId);
       if (wire) await wire.messageDeleted(chatId, messageId, undefined, tx);
     },
@@ -918,8 +959,8 @@ async function joinHosted(viewer: Viewer, listing: Prisma.RemoteRoomGetPayload<{
       }
       if (host?.status !== "ACTIVE") throw new HttpError(404, "Room not found");
       // Still listed by that host, and kept so until this is saved: an update unlisting it waits for it.
-      const [listed] = await tx.$queryRaw<{ peerId: string }[]>`
-        SELECT "peerId" FROM "RemoteRoom" WHERE id = ${listing.id} AND listed = true FOR SHARE`;
+      const [listed] = await tx.$queryRaw<{ peerId: string; name: string; description: string | null }[]>`
+        SELECT "peerId", name, description FROM "RemoteRoom" WHERE id = ${listing.id} AND listed = true FOR SHARE`;
       if (listed?.peerId !== listing.peerId) throw new HttpError(404, "Room not found");
       // Its copy held while they're put in it: an update taking it away waits, then finds them (roomFrom). Only the
       // one held: one made after this looked is made again below, and that goes again against it (P2002).
@@ -934,8 +975,9 @@ async function joinHosted(viewer: Viewer, listing: Prisma.RemoteRoomGetPayload<{
             kind: "ROOM",
             remoteApId: listing.apId,
             hostPeerId: listing.peerId,
-            name: listing.name,
-            description: listing.description,
+            // As it's listed now, under that lock: renamed since it was read, the copy has the new name.
+            name: listed.name,
+            description: listed.description,
             hostMembers: [],
           },
         }));
