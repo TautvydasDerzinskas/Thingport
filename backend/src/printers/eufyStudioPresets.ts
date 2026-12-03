@@ -85,12 +85,12 @@ const FINISHES: [RegExp, string][] = [
 const finishOf = (text: string) => FINISHES.find(([words]) => words.test(text))?.[1] ?? null;
 
 /** The print presets' filament words for a filament, best first: none for a material the printer has no preset of. */
+// The materials a filament's name can say, the first it names taken where its type says none ("Workshop PLA Silk").
+const NAMED_MATERIAL = /\b(PA[0-9A-Z]*[\s-]*CF|PLA[\s-]*CF|PLA\+?|PETG|PCTG|PET|ABS|ASA|TPU|TPE|PA[0-9A-Z]*)\b/i;
+
 function families(type: string, name: string): string[] {
   // AnkerMake's own filaments name their brand first ("AnkerMake PLA+ Silk").
-  const material = type
-    .trim()
-    .toUpperCase()
-    .replace(/^ANKERMAKE\s+/, "");
+  const material = (type.trim() || (NAMED_MATERIAL.exec(name)?.[1] ?? "")).toUpperCase().replace(/^ANKERMAKE\s+/, "");
   const words = `${type} ${name}`.toLowerCase();
   // Its name says PLA-CF only where its type says no more than PLA, or nothing: "PETG for PLA-CF parts" is a PETG, and
   // a "PLA+ Matte" named "for PLA-CF parts" a matte PLA.

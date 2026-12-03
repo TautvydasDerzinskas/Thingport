@@ -105,19 +105,28 @@ describe("eufyMake Studio presets", () => {
     expect(catalogueProblems(limited("filament", "PETG (White)", "min_layer_height"))).toEqual([
       "filament PETG (White) saves min_layer_height",
     ]);
+    // Nor a layer height, which would take the place of the designer's.
+    expect(catalogueProblems(limited("filament", "PETG (White)", "layer_height"))).toEqual([
+      "filament PETG (White) saves layer_height",
+    ]);
     // A print without a height it prints at.
-    const flat = committed.printers.map((p: { preset: string; prints: { name: string }[] }) =>
-      p.preset === "AnkerMake M5C 0.4 mm Nozzle"
-        ? {
-            ...p,
-            prints: p.prints.map((print) =>
-              print.name === "Normal - M5C 0.4mm - PLA+ Basic" ? { ...print, layerHeight: 0 } : print,
-            ),
-          }
-        : p,
-    );
-    expect(catalogueProblems({ ...committed, printers: flat })).toEqual([
+    const atHeight = (layerHeight: number) =>
+      committed.printers.map((p: { preset: string; prints: { name: string }[] }) =>
+        p.preset === "AnkerMake M5C 0.4 mm Nozzle"
+          ? {
+              ...p,
+              prints: p.prints.map((print) =>
+                print.name === "Normal - M5C 0.4mm - PLA+ Basic" ? { ...print, layerHeight } : print,
+              ),
+            }
+          : p,
+      );
+    expect(catalogueProblems({ ...committed, printers: atHeight(0) })).toEqual([
       "print Normal - M5C 0.4mm - PLA+ Basic has no layer height",
+    ]);
+    // Nor one higher than its printer prints, which a copy of a project giving no height would keep.
+    expect(catalogueProblems({ ...committed, printers: atHeight(0.5) })).toEqual([
+      "print Normal - M5C 0.4mm - PLA+ Basic is 0.5 mm high, outside AnkerMake M5C 0.4 mm Nozzle's 0.08-0.32",
     ]);
 
     const m5c04 = committed.printers.findIndex((p: { preset: string }) => p.preset === "AnkerMake M5C 0.4 mm Nozzle");
@@ -364,6 +373,31 @@ describe("eufyMake Studio presets", () => {
     ]);
   });
 
+  it("won't write a catalogue with a condition it can't read, rather than leave out the presets it names", () => {
+    const bundle = built([
+      ...PRINTER,
+      "z_offset = 0",
+      "[print:N]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = z_offset >= -0.1",
+      "[print:Other]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["Other"]);
+    expect(bundle.unreadable).toEqual(["z_offset >= -0.1"]);
+    expect(catalogueProblems(bundle)).toContain("a condition it can't read: z_offset >= -0.1");
+    // One naming a setting the printer hasn't is read, and only false, as the slicer takes it.
+    const unknown = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = nowhere == 1",
+    ]);
+    expect(unknown.unreadable).toEqual([]);
+  });
+
   it("takes a blank default print for none", () => {
     const bundle = built([
       ...PRINTER,
@@ -511,6 +545,12 @@ describe("eufyMake Studio presets", () => {
     });
     expect(pick({ type: "PLA-CF" }).print).toBe("Normal - M5C 0.4mm - PLA-CF");
     expect(pick({ type: "", name: "Generic PLA-CF" }).print).toBe("Normal - M5C 0.4mm - PLA-CF");
+    // No type: the material its name says, and the finish.
+    expect(pick({ type: "", name: "Workshop PLA Silk", colour: "#FFD700" })).toMatchObject({
+      print: "Fast - M5C 0.4mm - PLA+ Silk",
+      filament: "AnkerMake PLA+ Silk (Silk Gold)",
+    });
+    expect(pick({ type: "", name: "Bambu PETG HF" }).print).toBe("Normal - M5C 0.4mm - PETG");
     // AnkerMake's own filaments, named with their brand first, as eufyMake Studio's projects have them.
     expect(
       pick({ type: "AnkerMake PLA+ Silk", name: "AnkerMake PLA+ Silk (Silk Gold)", colour: "#FFD700" }),

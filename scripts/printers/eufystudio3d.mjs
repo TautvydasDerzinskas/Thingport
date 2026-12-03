@@ -239,11 +239,20 @@ const names = (sections, kind) =>
 const conditionText = (src) => unquote(src.trim()).replace(/\\([^nrt\\"])/g, "$1");
 const notesText = (src) => unquote(src ?? "").replace(/\\n/g, "\n");
 
-function fits(src, env) {
+function fits(src, env, unreadable) {
   const text = conditionText(src ?? "");
   if (!text) return true;
+  let condition;
   try {
-    return new Condition(text).test(env);
+    condition = new Condition(text);
+  } catch {
+    // One this parser can't read (a signed number, say), which the slicer may: noted, so the catalogue isn't written
+    // without the presets it would take.
+    unreadable.add(text);
+    return false;
+  }
+  try {
+    return condition.test(env);
   } catch {
     // An unknown variable: not taken as compatible, as the slicer takes it.
     return false;
@@ -252,11 +261,11 @@ function fits(src, env) {
 
 /** Whether a preset is for a printer or a print (its compatible_printers or compatible_prints), as PrusaSlicer decides:
  *  by its list of their names where that has any, else by its condition. */
-function compatible(list, name, condition, env) {
+function compatible(list, name, condition, env, unreadable) {
   // Only a blank setting is an empty list: `""` is one naming a printer called nothing, which no printer is.
   const text = String(list ?? "").trim();
   const names = text ? (listItems(text) ?? []) : [];
-  return names.length ? names.includes(name) : fits(condition, env);
+  return names.length ? names.includes(name) : fits(condition, env, unreadable);
 }
 
 // PrusaSlicer 2.5's options that are true or false (PrintConfig.cpp's coBool and coBools), saved as 1 and 0.
@@ -388,6 +397,7 @@ function appVersion(input) {
 export function buildPresets(dir) {
   const sections = readBundle(dir);
   const { resolve, missing, cycles } = resolver(sections);
+  const unreadable = new Set();
   const vendor = sections.get("vendor:") ?? {};
 
   const printers = [];
@@ -403,7 +413,8 @@ export function buildPresets(dir) {
       .filter((name) => {
         const print = resolve("print", name);
         return (
-          print.layer_height && compatible(print.compatible_printers, preset, print.compatible_printers_condition, env)
+          print.layer_height &&
+          compatible(print.compatible_printers, preset, print.compatible_printers_condition, env, unreadable)
         );
       })
       .sort();
@@ -427,8 +438,8 @@ export function buildPresets(dir) {
         .filter((f) => {
           const filament = resolve("filament", f);
           return (
-            compatible(filament.compatible_printers, preset, filament.compatible_printers_condition, env) &&
-            compatible(filament.compatible_prints, name, filament.compatible_prints_condition, printEnv)
+            compatible(filament.compatible_printers, preset, filament.compatible_printers_condition, env, unreadable) &&
+            compatible(filament.compatible_prints, name, filament.compatible_prints_condition, printEnv, unreadable)
           );
         })
         .sort();
@@ -483,6 +494,7 @@ export function buildPresets(dir) {
     },
     missing: [...missing].sort(),
     cycles: [...cycles].sort(),
+    unreadable: [...unreadable].sort(),
   };
 }
 
@@ -494,6 +506,7 @@ const REQUIRED = { M5: ["0.2", "0.4", "0.6", "0.8"], M5C: ["0.2", "0.4", "0.6", 
 export function catalogueProblems(built) {
   const problems = [];
   for (const preset of built.cycles ?? []) problems.push(`${preset} inherits from itself`);
+  for (const condition of built.unreadable ?? []) problems.push(`a condition it can't read: ${condition}`);
   for (const [model, nozzles] of Object.entries(REQUIRED))
     for (const nozzle of nozzles) {
       // The one the backend picks (eufyPrinter): the first of the model's within a millionth of the nozzle.
@@ -517,20 +530,30 @@ export function catalogueProblems(built) {
           problems.push(`${printer.preset} doesn't save its min and max layer heights`);
       }
     }
-  // The printer's nozzle and layer heights alone: a copy takes a print's and a filament's settings over the printer's.
+  // The printer's nozzle and layer heights alone, and the print's layer height: a copy takes a print's settings over
+  // the printer's, and a filament's over both.
+  const alsoRefused = { print: [], filament: ["layer_height"] };
   for (const kind of ["print", "filament"])
-    for (const [name, own] of Object.entries(built.configs[kind].presets))
-      for (const key of ["nozzle_diameter", "min_layer_height", "max_layer_height"])
-        if (key in { ...built.configs[kind].common, ...own }) problems.push(`${kind} ${name} saves ${key}`);
-  for (const printer of built.printers)
+    for (const [name, settings] of Object.entries(built.configs[kind].presets))
+      for (const key of ["nozzle_diameter", "min_layer_height", "max_layer_height", ...alsoRefused[kind]])
+        if (key in { ...built.configs[kind].common, ...settings }) problems.push(`${kind} ${name} saves ${key}`);
+  for (const printer of built.printers) {
+    // Each print at a height its printer prints, which a copy keeps where the project gives none it can.
+    const saved = { ...built.configs.printer.common, ...built.configs.printer.presets[printer.preset] };
+    const [min, max] = [Number(saved.min_layer_height), Number(saved.max_layer_height)];
+    // Limits it doesn't save are a problem of their own, above, for the printers copies are made for.
+    const limited = min > 0 && Number.isFinite(max) && max >= min;
     for (const print of printer.prints) {
       if (!(Number.isFinite(print.layerHeight) && print.layerHeight > 0))
         problems.push(`print ${print.name} has no layer height`);
+      else if (limited && (print.layerHeight < min - 1e-9 || print.layerHeight > max + 1e-9))
+        problems.push(`print ${print.name} is ${print.layerHeight} mm high, outside ${printer.preset}'s ${min}-${max}`);
       if (!(print.name in built.configs.print.presets)) problems.push(`no settings for print ${print.name}`);
       for (const f of print.filaments)
         if (!(f in built.filaments) || !(f in built.configs.filament.presets))
           problems.push(`no settings for filament ${f}`);
     }
+  }
   return [...new Set(problems)];
 }
 
@@ -553,9 +576,9 @@ function main() {
     process.exit(1);
   }
   const dir = bundleDir(path.resolve(input));
-  const { missing, cycles, ...built } = buildPresets(dir);
+  const { missing, cycles, unreadable, ...built } = buildPresets(dir);
   // A bundle missing what the backend needs leaves the catalogue as it is.
-  const problems = catalogueProblems({ ...built, cycles });
+  const problems = catalogueProblems({ ...built, cycles, unreadable });
   if (problems.length) {
     console.error(`Not written, the bundle lacks: ${problems.join("; ")}`);
     process.exit(1);
