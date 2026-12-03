@@ -303,7 +303,9 @@ export function mendedColour(value) {
 /** The print a printer starts with: its own default, or where that's a print it can't use (the M5C's 0.8 mm nozzle
  *  names the 0.2 mm one's), the same print for its own nozzle, if it has one. */
 export function defaultPrintFor(named, nozzle, prints) {
-  if (!named || prints.includes(named)) return named ?? null;
+  // A blank one, PrusaSlicer's default, names none.
+  if (!named?.trim()) return null;
+  if (prints.includes(named)) return named;
   const own = named.replace(/\d+(?:\.\d+)?mm/, `${nozzle}mm`);
   return prints.includes(own) ? own : named;
 }
@@ -472,13 +474,15 @@ export function catalogueProblems(built) {
         if (!(min > 0 && max >= min)) problems.push(`${printer.preset} doesn't save its min and max layer heights`);
       }
     }
-  // The printer's nozzle alone: a copy takes a print's and a filament's settings over the printer's.
+  // The printer's nozzle and layer heights alone: a copy takes a print's and a filament's settings over the printer's.
   for (const kind of ["print", "filament"])
     for (const [name, own] of Object.entries(built.configs[kind].presets))
-      if ("nozzle_diameter" in { ...built.configs[kind].common, ...own })
-        problems.push(`${kind} ${name} saves nozzle_diameter`);
+      for (const key of ["nozzle_diameter", "min_layer_height", "max_layer_height"])
+        if (key in { ...built.configs[kind].common, ...own }) problems.push(`${kind} ${name} saves ${key}`);
   for (const printer of built.printers)
     for (const print of printer.prints) {
+      if (!(Number.isFinite(print.layerHeight) && print.layerHeight > 0))
+        problems.push(`print ${print.name} has no layer height`);
       if (!(print.name in built.configs.print.presets)) problems.push(`no settings for print ${print.name}`);
       for (const f of print.filaments)
         if (!(f in built.filaments) || !(f in built.configs.filament.presets))

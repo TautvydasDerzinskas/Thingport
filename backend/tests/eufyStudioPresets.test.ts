@@ -85,6 +85,40 @@ describe("eufyMake Studio presets", () => {
       },
     };
     expect(catalogueProblems(nozzled)).toEqual(["print Normal - M5C 0.4mm - PLA+ Basic saves nozzle_diameter"]);
+    // Nor its layer heights' limits, which would take the place of the printer's.
+    const limited = (kind: "print" | "filament", name: string, key: string) => ({
+      ...committed,
+      configs: {
+        ...committed.configs,
+        [kind]: {
+          ...committed.configs[kind],
+          presets: {
+            ...committed.configs[kind].presets,
+            [name]: { ...committed.configs[kind].presets[name], [key]: "0.4" },
+          },
+        },
+      },
+    });
+    expect(catalogueProblems(limited("print", "Normal - M5C 0.4mm - PLA+ Basic", "max_layer_height"))).toEqual([
+      "print Normal - M5C 0.4mm - PLA+ Basic saves max_layer_height",
+    ]);
+    expect(catalogueProblems(limited("filament", "PETG (White)", "min_layer_height"))).toEqual([
+      "filament PETG (White) saves min_layer_height",
+    ]);
+    // A print without a height it prints at.
+    const flat = committed.printers.map((p: { preset: string; prints: { name: string }[] }) =>
+      p.preset === "AnkerMake M5C 0.4 mm Nozzle"
+        ? {
+            ...p,
+            prints: p.prints.map((print) =>
+              print.name === "Normal - M5C 0.4mm - PLA+ Basic" ? { ...print, layerHeight: 0 } : print,
+            ),
+          }
+        : p,
+    );
+    expect(catalogueProblems({ ...committed, printers: flat })).toEqual([
+      "print Normal - M5C 0.4mm - PLA+ Basic has no layer height",
+    ]);
 
     const m5c04 = committed.printers.findIndex((p: { preset: string }) => p.preset === "AnkerMake M5C 0.4 mm Nozzle");
     const printers = committed.printers.map((p: object, i: number) =>
@@ -187,6 +221,8 @@ describe("eufyMake Studio presets", () => {
     expect(defaultPrintFor("Normal - M5C 0.4mm - PLA+ Basic", "0.4", ["Normal - M5C 0.4mm - PLA+ Basic"])).toBe(
       "Normal - M5C 0.4mm - PLA+ Basic",
     );
+    // A blank one, PrusaSlicer's default, names none.
+    expect(defaultPrintFor("", "0.4", ["Normal - M5C 0.4mm - PLA+ Basic"])).toBeNull();
   });
 
   it("writes the configuration as eufyMake Studio does: what wrote it, a blank line, then each setting by name", () => {
@@ -267,6 +303,18 @@ describe("eufyMake Studio presets", () => {
     expect(printer.prints.map((print: { name: string }) => print.name)).toEqual(["N"]);
     expect(printer.prints[0].filaments).toEqual(["F", "H"]);
     expect(printer.defaultFilament).toBe("F");
+  });
+
+  it("takes a blank default print for none", () => {
+    const bundle = built([
+      ...PRINTER,
+      "default_print_profile =",
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers[0].defaultPrint).toBeNull();
   });
 
   it("reads a condition naming the printer's preset, as PrusaSlicer does", () => {
