@@ -400,6 +400,39 @@ describe("publishing a model to Thingiverse", () => {
     expect(calls).toEqual([]);
   });
 
+  it("tries again when the connection drops as an answer comes in", async () => {
+    const printId = await model();
+    const id = (await start(printId, await answers(printId))).body.id;
+    let dropped = 0;
+    const site = global.fetch;
+    global.fetch = vi.fn<typeof fetch>(async (input, init) => {
+      if (init?.method === "PATCH" && String(input).includes("/images/") && !dropped++) {
+        const cut = new ReadableStream({ start: (controller) => controller.error(new Error("connection reset")) });
+        return new Response(cut, { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return site(input, init);
+    }) as unknown as typeof fetch;
+    await kickPublishRunner();
+    expect(await finish(id)).toMatchObject({ status: "done" });
+    expect(dropped).toBe(2);
+    expect(made()).toHaveLength(1);
+  });
+
+  it("keeps its page as the run's link once Thingiverse took the publish call, though the run then stops", async () => {
+    const printId = await model();
+    isPublished = 0;
+    const page = `https://www.thingiverse.com/thing:${THING}`;
+    const id = (await start(printId, await answers(printId, { visibility: "public" }))).body.id;
+    expect(await finish(id)).toMatchObject({ status: "reviewing", url: page });
+    await cancelPublishJob(userId, id);
+    expect((await request(app).get(`/api/publish-jobs/${id}`).set(auth())).body).toMatchObject({
+      status: "cancelled",
+      url: page,
+    });
+    const links = await prisma.printSiteLink.findMany({ where: { printId } });
+    expect(links.map((l) => [l.provider, l.externalId])).toEqual([["thingiverse", `${THING}`]]);
+  });
+
   it("makes no Thing for a description that's only pictures Thingiverse can't reach", async () => {
     const printId = await model();
     const res = await start(printId, await answers(printId, { description: "![render](/api/print/x/images/y)" }));

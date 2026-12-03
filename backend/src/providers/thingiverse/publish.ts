@@ -92,7 +92,19 @@ async function call(
     await res.body?.cancel().catch(() => undefined);
     throw new PublishFailure("site-unreachable", null, true);
   }
-  const data: unknown = await res.json().catch(() => null);
+  let read: string;
+  try {
+    read = await res.text();
+  } catch {
+    // Cut off as its answer came in: as out of reach as one that never came.
+    throw new PublishFailure("site-unreachable", null, true);
+  }
+  let data: unknown = null;
+  try {
+    data = JSON.parse(read);
+  } catch {
+    // Not JSON: said below.
+  }
   if (res.status === 401) throw new SignInRefused(token);
   // A denial without its JSON is Cloudflare's, which says nothing of the sign-in.
   if (res.status === 403 && data === null) throw new PublishFailure("site-unreachable", null, true);
@@ -321,6 +333,9 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
     state.published = true;
     await run.save({ state });
   }
+  // Public once it took the call, as it reviews nothing first: the run's link and among the model's from now on, though
+  // the look below doesn't see it yet or the run stops.
+  await run.published(thingiverseThingUrl(thingId));
   // Out once it says it's published; until then it's looked at again, later on too.
   const until = Date.now() + thingiverseTiming.publishedWaitMs;
   for (;;) {

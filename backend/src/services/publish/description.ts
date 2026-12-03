@@ -94,7 +94,8 @@ export function paragraphHtml(text: string): string {
 
 /** A description as Markdown, for a site whose editor writes Markdown (Thingiverse's): as it is, but for what only this
  *  instance can open, as descriptionHtml leaves it out too: a picture off the open web goes, and a link to anywhere but
- *  a web or mail address, or a heading on the page, keeps only its words. */
+ *  a web or mail address, or a heading on the page, keeps only its words. Raw HTML goes too, which the model page
+ *  doesn't show either. */
 export function descriptionMarkdown(text: string): string {
   return rewritten(markdown.lexer(text)).trim();
 }
@@ -120,6 +121,7 @@ function rewritten(tokens: Token[]): string {
 
 function rewrite(token: Token): string {
   if (token.type === "image") return leftOut(token) ? "" : token.raw;
+  if (token.type === "html") return "";
   if (token.type === "link" && !KEPT_LINK.test(token.href)) return token.tokens ? rewritten(token.tokens) : token.text;
   if (token.type === "list") {
     const items = rawOf(token.items);
@@ -144,15 +146,17 @@ function rewrite(token: Token): string {
   return token.raw.slice(0, start) + lines.map((line, i) => (i && line ? indent + line : line)).join("\n") + end;
 }
 
-/** A table's cells, each found in its row in turn, as a cell's text is its row's part between two pipes. */
+/** A table's cells, each found in its row in turn, as a cell's text is its row's part between two pipes: a pipe in it is
+ *  written `\|` there, and read as a plain one. */
 function tableRewritten(table: Tokens.Table): string {
+  const escaped = (text: string) => text.replace(/\|/g, "\\|");
   let raw = table.raw;
   let from = 0;
   for (const cell of [...table.header, ...table.rows.flat()]) {
-    const was = rawOf(cell.tokens);
+    const was = escaped(rawOf(cell.tokens));
     const at = raw.indexOf(was, from);
     if (at < 0) continue;
-    const now = rewritten(cell.tokens);
+    const now = escaped(rewritten(cell.tokens));
     raw = raw.slice(0, at) + now + raw.slice(at + was.length);
     from = at + now.length;
   }

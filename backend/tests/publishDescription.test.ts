@@ -118,5 +118,12 @@ describe("a description to publish", () => {
     expect(descriptionMarkdown("> quote\n> ![a](/api/a)\n> more")).toBe("> quote\n> more");
     expect(descriptionMarkdown("- one\n  ![a](/api/a)\n- ![b](/api/b)\n- three")).toBe("- one\n- three");
     expect(descriptionMarkdown("| a | b |\n|---|---|\n| x | ![c](/api/c) |")).toBe("| a | b |\n|---|---|\n| x |  |");
+    expect(descriptionMarkdown("| a |\n|---|\n| x\\|y ![p](/api/i) |")).toBe("| a |\n|---|\n| x\\|y  |");
+  });
+
+  it("leaves raw HTML out, as the model page does, but not code that shows it", () => {
+    const text =
+      'A <b>coin</b> <img src="/api/print/p1/images/i1">\n\n<div>\n<img src="/api/x">\n</div>\n\n`<img src="/api/x">`';
+    expect(descriptionMarkdown(text)).toBe('A coin \n\n`<img src="/api/x">`');
   });
 });
