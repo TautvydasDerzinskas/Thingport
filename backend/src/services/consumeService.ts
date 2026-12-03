@@ -162,7 +162,7 @@ async function removeAsFound(
     await fs.rename(abs, aside);
   } catch (err) {
     await pruneAside(root, aside);
-    if (isMissingError(err) && !fsSync.existsSync(abs)) return true;
+    if (isMissingError(err) && !(await taken(abs))) return true;
     console.warn("Consume folder: left", rel, "for the next run:", err);
     return false;
   }
@@ -199,12 +199,22 @@ async function putBack(aside: string, abs: string): Promise<void> {
       if (code === "EEXIST") continue;
       if (!["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(code ?? "")) throw err;
       // A share without hard links: renamed where nothing is, which leaves only a moment for another file to arrive.
-      if (fsSync.existsSync(target)) continue;
+      if (await taken(target)) continue;
       await fs.rename(aside, target);
       return;
     }
   }
   throw new Error(`No free name beside ${abs}`);
+}
+
+/** Whether anything is at `abs`. A look that fails counts as something there, so nothing is put over it. */
+async function taken(abs: string): Promise<boolean> {
+  try {
+    await fs.lstat(abs);
+    return true;
+  } catch (err) {
+    return !isMissingError(err);
+  }
 }
 
 /** Removes the empty folders a file taken aside leaves, up to ASIDE_DIR itself. */
