@@ -939,8 +939,9 @@ router.post(
   "/print/:id/link-source",
   asyncHandler(async (req, res) => {
     const body = parseBody(linkSourceSchema, req.body);
-    await linkPrintToSource(req.userId!, req.params.id, body.url);
-    res.json({ print: await printOutById(req.userId!, req.params.id) });
+    const removed = await linkPrintToSource(req.userId!, req.params.id, body.url);
+    // The site links it took out, so the model page drops just those from the links it shows.
+    res.json({ print: await printOutById(req.userId!, req.params.id), removed_site_links: removed });
   }),
 );
 

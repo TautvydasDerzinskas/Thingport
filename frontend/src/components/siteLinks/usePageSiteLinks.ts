@@ -22,7 +22,8 @@ export function withLinksAdded(print: Print, added: SiteLink[]): Print {
 }
 
 /** A model's links on its page, its source among them. Only what changes them sets them: an addition the links, the
- *  source's link the source and the links (it takes the page it links out of them), a removal one link. Any other
+ *  source's link the source and the links (it takes the page it links out of them, by the ids it names), a removal one
+ *  link. Any other
  *  answer, a favourite's or an edit's, can be older than an addition or the source's link and would undo it, so what
  *  it doesn't change stays as shown; an addition's can be older than the source's link, so the source stays. A
  *  removal that went through is taken from the model as it's shown, not from its answer, which can be older than an
@@ -33,15 +34,16 @@ export function pageSiteLinks() {
   const read = (print: Print) => withoutRemovedLinks(print, removed);
   const elsewhere = (shown: Print | null, answer: Print) => shown !== null && shown.id !== answer.id;
   const sourceOf = (print: Print) => ({ source_provider: print.source_provider, source_url: print.source_url });
-  /** The source's link's answer: its source and its links, past those removed here. */
-  const withSource = (shown: Print | null, answer: Print) => {
+  /** The source's link's answer: its source, and its links joined to those shown, past those removed here. `gone`: the
+   *  links it took out (the page now its source); one it lacks for another reason, added meanwhile, say, stays. */
+  const withSource = (shown: Print | null, answer: Print, gone: readonly string[] = []) => {
     if (elsewhere(shown, answer)) return shown;
     // The page it took for the source leaves the links for good: a publish run's list from before can't bring it back.
-    const kept = new Set((answer.site_links ?? []).map((page) => page.id));
-    for (const page of shown?.site_links ?? []) {
-      if (page.provider === answer.source_provider && !kept.has(page.id)) removed.add(page.id);
-    }
-    return read(answer);
+    for (const id of gone) removed.add(id);
+    const own = read(answer);
+    if (!shown?.site_links) return own;
+    const joined = withLinksAdded(read(shown), own.site_links ?? []);
+    return { ...own, site_links: joined.site_links, site_link_providers: joined.site_link_providers };
   };
   return {
     withSource,
@@ -66,9 +68,9 @@ export function pageSiteLinks() {
       return withLinksAdded(shown, read(answer).site_links ?? []);
     },
     /** The source's link's answer older than the model shown: its source and its links only. */
-    sourceFromOlder: (shown: Print | null, answer: Print) => {
+    sourceFromOlder: (shown: Print | null, answer: Print, gone: readonly string[] = []) => {
       if (!shown || elsewhere(shown, answer)) return shown;
-      const taken = withSource(shown, answer);
+      const taken = withSource(shown, answer, gone);
       return (
         taken && {
           ...shown,
@@ -105,9 +107,14 @@ export function usePageSiteLinks(snapshot: ModelSnapshot) {
     (answer: Print) => snapshot.answer(answer, links.withLinks, links.linksFromOlder),
     [links, snapshot],
   );
-  /** The source's link's answer. */
+  /** The source's link's answer, with the ids of the links it took out. */
   const updateSource = useCallback(
-    (answer: Print) => snapshot.answer(answer, links.withSource, links.sourceFromOlder),
+    (answer: Print, gone: readonly string[] = []) =>
+      snapshot.answer(
+        answer,
+        (shown, next) => links.withSource(shown, next, gone),
+        (shown, next) => links.sourceFromOlder(shown, next, gone),
+      ),
     [links, snapshot],
   );
   /** A publish run's links as it ended. */

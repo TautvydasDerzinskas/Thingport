@@ -61,7 +61,7 @@ describe("a model's links on its page", () => {
     const links = pageSiteLinks();
     const source = { source_provider: "printables", source_url: "https://www.printables.com/model/1" };
     // Linking the source took page A out of the links.
-    const linked = links.withSource(model(["a", "b"]), model(["b"], source));
+    const linked = links.withSource(model(["a", "b"]), model(["b"], source), ["a"]);
     expect([ids(linked), linked?.source_url]).toEqual([["b"], source.source_url]);
     // C's addition was built before the source was linked, and answered after it.
     const added = links.withLinks(linked, model(["b", "c"], { source_provider: null, source_url: null }));
@@ -101,6 +101,7 @@ describe("a model's links on its page", () => {
         source_provider: "printables",
         source_url: "https://www.printables.com/model/a",
       }),
+      ["a"],
     );
     expect(linked).toMatchObject({ name: "Renamed", source_url: "https://www.printables.com/model/a" });
     expect(ids(linked)).toEqual([]);
@@ -138,8 +139,17 @@ describe("a model's links on its page", () => {
   it("keeps a page that became the model's source out of a publish run's links from before", () => {
     const links = pageSiteLinks();
     // "a" is linked as the source: it leaves the links.
-    const sourced = links.withSource(model(["a", "b"]), model(["b"], { source_provider: "printables" }));
+    const sourced = links.withSource(model(["a", "b"]), model(["b"], { source_provider: "printables" }), ["a"]);
     expect(ids(sourced)).toEqual(["b"]);
     expect(ids(links.withAddedLinks(sourced, "m", [link("a"), link("b")]))).toEqual(["b"]);
+  });
+
+  it("takes out only the links the source's link names, so one of its site added meanwhile stays", () => {
+    const links = pageSiteLinks();
+    // "c", on the source's site too, was added by a publish run while the link was on its way.
+    const shown = model(["a", "b", "c"]);
+    const sourced = links.withSource(shown, model(["b", "d"], { source_provider: "printables" }), ["a"]);
+    expect(ids(sourced)).toEqual(["b", "c", "d"]);
+    expect(ids(links.withAddedLinks(sourced, "m", [link("c")]))).toEqual(["b", "c", "d"]);
   });
 });

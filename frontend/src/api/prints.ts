@@ -1121,7 +1121,8 @@ export const printsApi = {
     return ((await res.json()) as { print: Print }).print;
   },
 
-  linkSource: async (id: string, url: string): Promise<Print> => {
+  /** The linked model, and the ids of the site links the link took out (the page now its source). */
+  linkSource: async (id: string, url: string): Promise<{ print: Print; removedSiteLinks: string[] }> => {
     const res = await fetch(`${apiBase()}/print/${id}/link-source`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
@@ -1129,7 +1130,8 @@ export const printsApi = {
     });
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) throw new Error(await readErrorMessage(res, "Linking this model failed"));
-    return ((await res.json()) as { print: Print }).print;
+    const body = (await res.json()) as { print: Print; removed_site_links?: string[] };
+    return { print: body.print, removedSiteLinks: body.removed_site_links ?? [] };
   },
 
   delete: async (id: string) => {

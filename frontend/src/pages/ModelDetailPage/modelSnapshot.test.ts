@@ -74,6 +74,9 @@ describe("the model page's snapshot", () => {
       fields,
       revision: 12,
     });
+    // A read below the revision shown is older than what's shown: dropped, and nothing kept for it.
+    snapshot.edit((shown) => shown && { ...shown, license: null }, { printId: "m", fields, revision: 9 });
+    expect(snapshot.get()?.license).toEqual(license);
     // A star read before the licence was, by the time it lands.
     snapshot.answer(model(11, { is_favorite: true, license: null, license_pending: true }));
     expect(snapshot.get()).toMatchObject({ revision: 11, is_favorite: true, license, license_pending: false });

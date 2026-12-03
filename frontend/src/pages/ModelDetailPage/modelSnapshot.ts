@@ -23,7 +23,8 @@ export function olderThanShown(shown: Print | null, answer: Print): boolean {
  *   it was out: it was read before that answer's change, which a counter (a view, a download) needn't have raised.
  * - Another model's load replaces what's shown: the page shows the last model until the next one loads.
  * - Fields an edit took from a read of their own stay as shown in any answer below that read's revision: it was read
- *   before them. The rest of that answer is taken, so the revision shown stays the last answer's.
+ *   before them. The rest of that answer is taken, so the revision shown stays the last answer's. Such an edit read
+ *   below the revision shown is dropped: what's shown was read after it.
  */
 export function modelSnapshot() {
   let shown: Print | null = null;
@@ -75,6 +76,8 @@ export function modelSnapshot() {
     },
     /** A change made on the page itself, from what's shown. `from`: the fields it took from a read of their own. */
     edit(update: (shown: Print | null) => Print | null, from?: Seen): void {
+      const below = from?.revision !== undefined && shown?.revision !== undefined && from.revision < shown.revision;
+      if (below && shown?.id === from.printId) return;
       show(update(shown));
       if (from?.revision !== undefined && shown?.id === from.printId) seen.push({ ...from, revision: from.revision });
     },

@@ -69,7 +69,7 @@ export type ModelActionsOptions = {
   onLinksUpdated?: (print: Print) => void;
   /** Linking its source's answer, which sets the source and can take a page out of its links; onLinksUpdated's
    *  otherwise. */
-  onSourceLinked?: (print: Print) => void;
+  onSourceLinked?: (print: Print, removedSiteLinks: string[]) => void;
   /** A publish run's links as it ended, to join to those shown; onLinksUpdated's otherwise. */
   onLinksAdded?: (printId: string, links: SiteLink[]) => void;
   /** Only for a real collection; adds "Remove from collection". */
@@ -727,7 +727,7 @@ export function useModelActions({
         <LinkSourceDialog
           print={print}
           onClose={closeDialog("link")}
-          onLinked={(updated) => onSourceLinked?.(updated)}
+          onLinked={(updated, removedSiteLinks) => onSourceLinked?.(updated, removedSiteLinks)}
           onUnauthorized={onUnauthorized}
         />
       )}
