@@ -255,7 +255,8 @@ async function pruneAside(root: string, aside: string): Promise<void> {
 
 /** Puts back every file a run took aside and didn't finish with, as a stop in the middle of a removal leaves it. One a
  *  model was saved from, still in the library, is removed instead, by its source under its own path: put back beside a
- *  newer file of its name, it would be another source and go in twice. Any other is imported by the next run. */
+ *  newer file of its name, it would be another source and go in twice. A zip some of whose entries were saved goes back
+ *  to its path, or to Not imported when a newer one has it. Any other is imported by the next run. */
 export async function putBackAside(root: string): Promise<void> {
   const top = path.join(root, ASIDE_DIR);
   let entries: fsSync.Dirent[];
@@ -274,9 +275,21 @@ export async function putBackAside(root: string): Promise<void> {
     const [, ...rel] = path.relative(top, aside).split(path.sep);
     try {
       const stat = await fs.stat(aside);
-      const source = await fileSource({ abs: aside, rel: rel.join("/"), size: stat.size, mtimeMs: stat.mtimeMs });
-      if (saved.has(source) || saved.has(`picture:${source}`)) await fs.rm(aside, { force: true });
-      else await putBack(aside, path.join(root, ...rel));
+      const found = { abs: aside, rel: rel.join("/"), size: stat.size, mtimeMs: stat.mtimeMs };
+      const home = path.join(root, ...rel);
+      if (extOf(found.rel) === ".zip") {
+        // Its entries are saved under its own path, size and mtime: put back at its path they're known, but beside a
+        // newer zip of its name they wouldn't be. One with any entry saved then waits in Not imported, whole.
+        const zip = `${sourceOf(found)}!`;
+        const someSaved = [...saved.keys()].some((key) => key.startsWith(zip) || key.startsWith(`picture:${zip}`));
+        if (someSaved && (await taken(home))) {
+          await moveFile(aside, await freePath(path.join(root, NOT_IMPORTED_DIR, ...rel)));
+        } else await putBack(aside, home);
+      } else {
+        const source = await fileSource(found);
+        if (saved.has(source) || saved.has(`picture:${source}`)) await fs.rm(aside, { force: true });
+        else await putBack(aside, home);
+      }
       await pruneAside(root, aside);
     } catch (err) {
       console.warn("Consume folder: couldn't put", rel.join("/"), "back from", top, err);

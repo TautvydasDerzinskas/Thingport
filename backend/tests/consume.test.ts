@@ -362,6 +362,27 @@ describe("consume folder", () => {
     // The first and the newer one: the one left aside wasn't saved again under another name.
     expect(await prisma.print.count({ where: { userId, name: { startsWith: "Saved" } } })).toBe(2);
     expect(fs.readdirSync(dir)).toEqual([]);
+
+    // A zip whose entries were saved, left aside by a stop, a newer zip at its name: it waits in Not imported.
+    const bundle = async (stl: string) => {
+      const zip = new JSZip();
+      zip.file("Recovered clip.stl", stl);
+      return zip.generateAsync({ type: "nodebuffer" });
+    };
+    put("Bundle.zip", await bundle(STL));
+    const rmZip = vi.spyOn(fsp, "rm").mockImplementation(async (...args: Parameters<typeof fsp.rm>) => {
+      if (String(args[0]).includes(".thingport-removing")) return;
+      return rm(...args);
+    });
+    try {
+      expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    } finally {
+      rmZip.mockRestore();
+    }
+    put("Bundle.zip", await bundle(`${STL}\n`));
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1 });
+    expect(await prisma.print.count({ where: { userId, name: { startsWith: "Recovered clip" } } })).toBe(2);
+    expect(fs.readdirSync(path.join(dir, NOT_IMPORTED_DIR))).toEqual(["Bundle.zip"]);
   });
 
   it("counts a model saved before its create answered with an error, rather than set its file aside", async () => {
