@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { faults, pauseAt, track } from "./harness/lifecycle";
-import { disputeTransactions } from "./helpers/transactions";
+import { pauseAt, track } from "./harness/lifecycle";
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import request from "supertest";
@@ -326,53 +326,35 @@ describe("consume folder", () => {
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
-  it("removes its own copy of a zip's entry whose save hasn't settled, keeping the zip for the next run", async () => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
-    await setConsumeSettings({ mode: "separate" });
-    const zip = new JSZip();
-    zip.file("Unplaced.stl", STL);
-    put("Unplaced.zip", await zip.generateAsync({ type: "nodebuffer" }));
-    const staged = async () => fs.readdirSync(await bootStaging()).filter((name) => name.startsWith("consume-"));
-    const before = await staged();
-    // Its placing fails, so the entry's copy is still staged, and its operation reads as still running.
-    faults.at("rename:journal.place", 1, "ENOSPC");
-    const findUnique = prisma.modelOperation.findUnique;
-    const running = vi.spyOn(prisma.modelOperation, "findUnique").mockImplementation(((...args: unknown[]) => {
-      const caller = (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
-      if (caller.includes("createOutcome")) return Promise.resolve({ status: "RUNNING", printId: null });
-      return Reflect.apply(findUnique, prisma.modelOperation, args);
-    }) as never);
-    try {
-      expect(await consumeFolder(dir)).toMatchObject({ models: 0, failed: [], kept: 1 });
-    } finally {
-      running.mockRestore();
-    }
-    expect(fs.readdirSync(dir)).toEqual(["Unplaced.zip"]);
-    expect(await staged()).toEqual(before);
-  });
-
-  it("keeps a zip whose entry's save hasn't settled, rather than remove it or set it aside, and imports it next time", async () => {
+  it("keeps a zip whose entry's save hasn't settled, without its own copy of the entry, and imports it next time", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });
     const zip = new JSZip();
     zip.file("Pending.stl", STL);
     put("Pending.zip", await zip.generateAsync({ type: "nodebuffer" }));
-    // The create fails, and its operation reads as still running: its outcome isn't known yet.
-    const failing = disputeTransactions({ caller: "commit", outcome: "fails" });
+    const staged = async () => fs.readdirSync(await bootStaging()).filter((name) => name.startsWith("consume-"));
+    const before = await staged();
+    // Its copy for the create fails on a full disk, and its operation reads as still running: its outcome isn't known
+    // yet. Matched by caller, as another test's model, rendered meanwhile, places files and commits too.
+    const callerOf = () => (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
+    const copyFile = fsp.copyFile;
+    const full = vi.spyOn(fsp, "copyFile").mockImplementation(((...args: unknown[]) => {
+      if (!callerOf().includes("checkedCopy")) return Reflect.apply(copyFile, fsp, args);
+      return Promise.reject(Object.assign(new Error("ENOSPC"), { code: "ENOSPC" }));
+    }) as never);
     const findUnique = prisma.modelOperation.findUnique;
     const running = vi.spyOn(prisma.modelOperation, "findUnique").mockImplementation(((...args: unknown[]) => {
-      const caller = (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
-      if (caller.includes("createOutcome")) return Promise.resolve({ status: "RUNNING", printId: null });
+      if (callerOf().includes("createOutcome")) return Promise.resolve({ status: "RUNNING", printId: null });
       return Reflect.apply(findUnique, prisma.modelOperation, args);
     }) as never);
     try {
       expect(await consumeFolder(dir)).toMatchObject({ models: 0, failed: [], kept: 1 });
-      expect(failing.unconsumed()).toEqual([]);
     } finally {
-      failing.mockRestore();
+      full.mockRestore();
       running.mockRestore();
     }
     expect(fs.readdirSync(dir)).toEqual(["Pending.zip"]);
+    expect(await staged()).toEqual(before);
 
     expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [], kept: 0 });
     expect(await printsNamed("Pending")).toHaveLength(1);

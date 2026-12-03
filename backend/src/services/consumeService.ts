@@ -285,19 +285,19 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   const gone = async (item: Item) => {
     if (!(await removeSource(item))) summary.kept += 1;
   };
-  // Zips with an entry whose save isn't settled: kept, with the files of such a packed scene, for the next run. This
-  // run's own copies of them go: the next run makes its own, and a staged file's maker removes it (stagingPath).
+  // Items whose save isn't settled, with the files such a packed scene was packed from and the zips of its entries:
+  // kept for the next run, even when a scene that went in shares them. This run's own copies of them go at its end,
+  // as another scene may use them until then: the next run makes its own, and a staged file's maker removes it.
   const held = new Set<string>();
-  const hold = async (items: Item[]) => {
+  const heldSources = new Set<Item>();
+  const hold = (items: Item[]) => {
     for (const item of items) {
       summary.kept += 1;
-      const members = packedFrom.get(item) ?? [];
-      packedFrom.delete(item);
-      for (const one of [item, ...members]) {
-        if (!one.own) continue;
-        if (one.own.archive) held.add(one.own.archive);
-        await fs.rm(one.path, { force: true });
+      for (const one of [item, ...(packedFrom.get(item) ?? [])]) {
+        heldSources.add(one);
+        if (one.own?.archive) held.add(one.own.archive);
       }
+      packedFrom.delete(item);
     }
   };
 
@@ -308,7 +308,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       await fs.rm(item.path, { force: true });
       // A file another scene still needs stays for it, and a copy goes aside with this one, so the .gltf set aside
       // has its files even when the other scene goes in and its sources are cleared. Set aside once, however many fail.
-      const stillUsed = new Set([...packedFrom.values()].flat());
+      const stillUsed = new Set([...[...packedFrom.values()].flat(), ...heldSources]);
       for (const source of sources) {
         if (copiedAside.has(source)) {
           if (!stillUsed.has(source)) await gone(source);
@@ -502,7 +502,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         counted(outcome.saved);
       } else if (outcome === "unsettled") {
         console.warn("Consume folder: left", item.rel, "for the next run: its save hasn't settled", err);
-        await hold([item]);
+        hold([item]);
       } else {
         console.error("Consume folder: import failed for", item.rel, err);
         await notImported(item);
@@ -560,7 +560,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       const outcome = await createOutcome(key);
       if (outcome === "unsettled") {
         console.warn("Consume folder: left", folders.join("/"), "for the next run: its save hasn't settled", err);
-        await hold(group);
+        hold(group);
         return;
       }
       if (outcome === "none") {
@@ -644,11 +644,20 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   }
 
   // What's left here went in: the .glbs that didn't were set aside with their files.
-  for (const sources of packedFrom.values()) for (const source of sources) await gone(source);
+  for (const sources of packedFrom.values()) {
+    for (const source of sources) if (!heldSources.has(source)) await gone(source);
+  }
   // A zip goes only while it's still the one that was read: one written over it since is kept for the next run.
   for (const zip of zips) {
     if (held.has(zip.abs)) continue;
     if (!(await removeAsFound(zip.abs, zip.rel, (now) => now === sourceOf(zip)))) summary.kept += 1;
+  }
+  // One left behind is collected at the next start, so it doesn't fail the run.
+  for (const one of heldSources) {
+    if (!one.own) continue;
+    await fs
+      .rm(one.path, { force: true })
+      .catch((err) => console.warn("Consume folder: couldn't remove", one.path, err));
   }
   await removeEmptyFolders(dir, files);
 
