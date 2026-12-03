@@ -142,26 +142,29 @@ async function currentSource(item: Item): Promise<string | null> {
   }
   return fileSource({ abs: item.path, rel: item.rel, size: stat.size, mtimeMs: stat.mtimeMs });
 }
-/** Removes a consumed file once what it held is in. One of this run's own (a zip's entry, a packed scene) goes at once;
- *  a file in the consume folder only while it's still the one that was read, so one written over it meanwhile stays
- *  for the next run. A look that fails leaves it too. */
-async function removeSource(item: Item): Promise<boolean> {
-  if (!item.own) {
-    let stat: fsSync.Stats;
-    try {
-      stat = await fs.stat(item.path);
-    } catch (err) {
-      if (isMissingError(err)) return true;
-      console.warn("Consume folder: left", item.rel, "for the next run:", err);
-      return false;
-    }
-    if (
-      !item.source.startsWith(`${sourceOf({ abs: item.path, rel: item.rel, size: stat.size, mtimeMs: stat.mtimeMs })}:`)
-    ) {
-      console.warn("Consume folder: left", item.rel, "for the next run: it changed while it was imported");
-      return false;
-    }
+/** Removes a file in the consume folder while `asFound` still says yes to its path, size and mtime now (`sourceOf`),
+ *  so one written over it meanwhile stays for the next run. A look that fails leaves it too. */
+async function removeAsFound(abs: string, rel: string, asFound: (now: string) => boolean): Promise<boolean> {
+  let stat: fsSync.Stats;
+  try {
+    stat = await fs.stat(abs);
+  } catch (err) {
+    if (isMissingError(err)) return true;
+    console.warn("Consume folder: left", rel, "for the next run:", err);
+    return false;
   }
+  if (!asFound(sourceOf({ abs, rel, size: stat.size, mtimeMs: stat.mtimeMs }))) {
+    console.warn("Consume folder: left", rel, "for the next run: it changed while it was imported");
+    return false;
+  }
+  await fs.rm(abs, { force: true });
+  return true;
+}
+
+/** Removes a consumed file once what it held is in. One of this run's own (a zip's entry, a packed scene) goes at once;
+ *  a file in the consume folder only while it's still the one that was read (removeAsFound). */
+async function removeSource(item: Item): Promise<boolean> {
+  if (!item.own) return removeAsFound(item.path, item.rel, (now) => item.source.startsWith(`${now}:`));
   await fs.rm(item.path, { force: true });
   return true;
 }
@@ -282,14 +285,19 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   const gone = async (item: Item) => {
     if (!(await removeSource(item))) summary.kept += 1;
   };
-  // Zips with an entry whose save isn't settled: kept, with the files of such a packed scene, for the next run.
+  // Zips with an entry whose save isn't settled: kept, with the files of such a packed scene, for the next run. This
+  // run's own copies of them go: the next run makes its own, and a staged file's maker removes it (stagingPath).
   const held = new Set<string>();
-  const hold = (items: Item[]) => {
+  const hold = async (items: Item[]) => {
     for (const item of items) {
       summary.kept += 1;
       const members = packedFrom.get(item) ?? [];
       packedFrom.delete(item);
-      for (const one of [item, ...members]) if (one.own?.archive) held.add(one.own.archive);
+      for (const one of [item, ...members]) {
+        if (!one.own) continue;
+        if (one.own.archive) held.add(one.own.archive);
+        await fs.rm(one.path, { force: true });
+      }
     }
   };
 
@@ -494,7 +502,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         counted(outcome.saved);
       } else if (outcome === "unsettled") {
         console.warn("Consume folder: left", item.rel, "for the next run: its save hasn't settled", err);
-        hold([item]);
+        await hold([item]);
       } else {
         console.error("Consume folder: import failed for", item.rel, err);
         await notImported(item);
@@ -552,7 +560,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       const outcome = await createOutcome(key);
       if (outcome === "unsettled") {
         console.warn("Consume folder: left", folders.join("/"), "for the next run: its save hasn't settled", err);
-        hold(group);
+        await hold(group);
         return;
       }
       if (outcome === "none") {
@@ -637,7 +645,11 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
 
   // What's left here went in: the .glbs that didn't were set aside with their files.
   for (const sources of packedFrom.values()) for (const source of sources) await gone(source);
-  for (const zip of zips) if (!held.has(zip.abs)) await fs.rm(zip.abs, { force: true });
+  // A zip goes only while it's still the one that was read: one written over it since is kept for the next run.
+  for (const zip of zips) {
+    if (held.has(zip.abs)) continue;
+    if (!(await removeAsFound(zip.abs, zip.rel, (now) => now === sourceOf(zip)))) summary.kept += 1;
+  }
   await removeEmptyFolders(dir, files);
 
   if (summary.models || summary.failed.length) {

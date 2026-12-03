@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { pauseAt, track } from "./harness/lifecycle";
+import { faults, pauseAt, track } from "./harness/lifecycle";
 import { disputeTransactions } from "./helpers/transactions";
 import fs from "node:fs";
 import os from "node:os";
@@ -11,6 +11,7 @@ import { createApp } from "../src/app";
 import { IMPORT_MAX_BYTES } from "../src/config";
 import { createPrint } from "../src/services/printCreation";
 import { prisma } from "../src/db";
+import { bootStaging } from "../src/modelFiles/staging";
 import { previewImagePath } from "../src/services/previewImageService";
 import { plateThumbPath } from "../src/services/printService";
 import { plateAssetHome, printAssetHome } from "../src/services/modelAssets";
@@ -298,6 +299,56 @@ describe("consume folder", () => {
     }
     expect(await printsNamed("Answered")).toHaveLength(1);
     expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("keeps a zip written over while its entries were imported, and imports what it holds now next time", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    const zipOf = async (name: string) => {
+      const zip = new JSZip();
+      zip.file(name, STL);
+      return zip.generateAsync({ type: "nodebuffer" });
+    };
+    put("Swapped.zip", await zipOf("Before.stl"));
+    const committing = pauseAt("commit:journal");
+    const run = track(consumeFolder(dir));
+    try {
+      await committing.reachedBy(run);
+      put("Swapped.zip", await zipOf("Replacement.stl"));
+    } finally {
+      committing.release();
+    }
+    expect(await run).toMatchObject({ models: 1, failed: [], kept: 1 });
+    expect(fs.readdirSync(dir)).toEqual(["Swapped.zip"]);
+
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [], kept: 0 });
+    expect(await printsNamed("Replacement")).toHaveLength(1);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("removes its own copy of a zip's entry whose save hasn't settled, keeping the zip for the next run", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    const zip = new JSZip();
+    zip.file("Unplaced.stl", STL);
+    put("Unplaced.zip", await zip.generateAsync({ type: "nodebuffer" }));
+    const staged = async () => fs.readdirSync(await bootStaging()).filter((name) => name.startsWith("consume-"));
+    const before = await staged();
+    // Its placing fails, so the entry's copy is still staged, and its operation reads as still running.
+    faults.at("rename:journal.place", 1, "ENOSPC");
+    const findUnique = prisma.modelOperation.findUnique;
+    const running = vi.spyOn(prisma.modelOperation, "findUnique").mockImplementation(((...args: unknown[]) => {
+      const caller = (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
+      if (caller.includes("createOutcome")) return Promise.resolve({ status: "RUNNING", printId: null });
+      return Reflect.apply(findUnique, prisma.modelOperation, args);
+    }) as never);
+    try {
+      expect(await consumeFolder(dir)).toMatchObject({ models: 0, failed: [], kept: 1 });
+    } finally {
+      running.mockRestore();
+    }
+    expect(fs.readdirSync(dir)).toEqual(["Unplaced.zip"]);
+    expect(await staged()).toEqual(before);
   });
 
   it("keeps a zip whose entry's save hasn't settled, rather than remove it or set it aside, and imports it next time", async () => {

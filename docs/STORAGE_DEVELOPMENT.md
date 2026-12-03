@@ -241,10 +241,11 @@ regression or a bug in what it does, is a finding as usual.
   sources) answers a repeat with the model the first made, so a run cut off after the commit doesn't save it twice;
   a link cut off after its model was saved is marked done at the next start. The start settles them in up to five
   tries before it serves.
-- **The consume folder** removes a file it imported only while it's still the one it read (path, size and mtime), so
-  one written over it meanwhile stays for the next run. A create that answers with an error is looked up by its key:
-  saved, its files go as if it had answered; not settled yet, they stay for the next run, with the zip or the packed
-  scene's files they came from; only one never saved sets them aside in Not imported. The watcher looks at files a run
+- **The consume folder** removes a file it imported, a zip among them, only while it's still the one it read (path,
+  size and mtime), so one written over it meanwhile stays for the next run. A create that answers with an error is
+  looked up by its key: saved, its files go as if it had answered; not settled yet, they stay for the next run, with
+  the zip or the packed scene's files they came from, and the run's own staged copies of them go; only one never saved
+  sets them aside in Not imported. The watcher looks at files a run
   kept again after a minute, twice as long each time they're still kept, up to 15 minutes.
 
 ## How to write a storage test
