@@ -239,8 +239,9 @@ regression or a bug in what it does, is a finding as usual.
   move that didn't commit is put back, one that did keeps its files, and a new model cut off before its commit leaves
   nothing. A create with a key (an import job's link `item:<id>`, a zip job's `job:<id>:<n>`, a consumed model's
   sources) answers a repeat with the model the first made, so a run cut off after the commit doesn't save it twice;
-  a link cut off after its model was saved is marked done at the next start. The start settles them in up to five
-  tries before it serves.
+  a link cut off after its model was saved is marked done at the next start. The start tries the settling pass up to
+  five times, only when it fails with an error, before it serves; an operation it can't settle stays unknown, settled at
+  the start of the model's next turn or at the next start.
 - **The consume folder** removes a file it imported, a zip among them, only while it's still the one it read (path,
   size and mtime), so one written over it meanwhile stays for the next run. A create that answers with an error is
   looked up by its key: saved, its files go as if it had answered; not settled yet, they stay for the next run, with
