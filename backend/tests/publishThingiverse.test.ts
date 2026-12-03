@@ -157,6 +157,12 @@ async function finish(jobId: string) {
 const connect = () =>
   request(app).patch("/api/providers/thingiverse/connection/publish").set(auth()).send({ token: TOKEN });
 const made = () => calls.filter((c) => c.method === "POST" && c.path === "/things");
+/** Stops the model's run that's going: a hook set before the run starts finds it so, as its start sets it going. */
+const stopRunOf = async (printId: string) =>
+  cancelPublishJob(
+    userId,
+    (await prisma.publishJob.findFirstOrThrow({ where: { printId, status: { in: ["running", "reviewing"] } } })).id,
+  );
 const at = (method: string, path: string | RegExp) =>
   calls.filter((c) => c.method === method && (typeof path === "string" ? c.path === path : path.test(c.path)));
 
@@ -343,7 +349,6 @@ describe("publishing a model to Thingiverse", () => {
 
   it("tries again while Thingiverse is out of reach, sending nothing twice", async () => {
     const printId = await model();
-    const id = (await start(printId, await answers(printId))).body.id;
     // Out of reach as the model file is finalized: the picture, sent already, isn't sent again.
     let finalizes = 0;
     const site = global.fetch;
@@ -351,6 +356,7 @@ describe("publishing a model to Thingiverse", () => {
       if (String(input).endsWith("/finalize") && ++finalizes === 2) outOfReach = 1;
       return site(input, init);
     }) as unknown as typeof fetch;
+    const id = (await start(printId, await answers(printId))).body.id;
     // The first try fails and is put back; the next one goes on.
     await kickPublishRunner();
     expect(await finish(id)).toMatchObject({ status: "done" });
@@ -402,7 +408,6 @@ describe("publishing a model to Thingiverse", () => {
 
   it("tries again when the connection drops as an answer comes in", async () => {
     const printId = await model();
-    const id = (await start(printId, await answers(printId))).body.id;
     let dropped = 0;
     const site = global.fetch;
     global.fetch = vi.fn<typeof fetch>(async (input, init) => {
@@ -412,6 +417,7 @@ describe("publishing a model to Thingiverse", () => {
       }
       return site(input, init);
     }) as unknown as typeof fetch;
+    const id = (await start(printId, await answers(printId))).body.id;
     await kickPublishRunner();
     expect(await finish(id)).toMatchObject({ status: "done" });
     expect(dropped).toBe(2);
@@ -435,7 +441,6 @@ describe("publishing a model to Thingiverse", () => {
 
   it("doesn't make its Thing again when the answer to making it was lost, but asks the user to look", async () => {
     const printId = await model();
-    const id = (await start(printId, await answers(printId))).body.id;
     const site = global.fetch;
     global.fetch = vi.fn<typeof fetch>(async (input, init) => {
       const res = await site(input, init);
@@ -444,6 +449,7 @@ describe("publishing a model to Thingiverse", () => {
         return new Response("", { status: 502 });
       return res;
     }) as unknown as typeof fetch;
+    const id = (await start(printId, await answers(printId))).body.id;
     expect(await finish(id)).toMatchObject({ status: "failed", error: { code: "made-unknown" } });
     expect(made()).toHaveLength(1);
 
@@ -466,12 +472,12 @@ describe("publishing a model to Thingiverse", () => {
 
   it("keeps its draft as the run's link when a Stop came as Thingiverse made it", async () => {
     const printId = await model();
-    const id = (await start(printId, await answers(printId))).body.id;
     const site = global.fetch;
     global.fetch = vi.fn<typeof fetch>(async (input, init) => {
-      if (init?.method === "POST" && new URL(String(input)).pathname === "/things") await cancelPublishJob(userId, id);
+      if (init?.method === "POST" && new URL(String(input)).pathname === "/things") await stopRunOf(printId);
       return site(input, init);
     }) as unknown as typeof fetch;
+    const id = (await start(printId, await answers(printId))).body.id;
     expect(await finish(id)).toMatchObject({
       status: "cancelled",
       url: `https://www.thingiverse.com/thing:${THING}/edit`,
@@ -506,12 +512,12 @@ describe("publishing a model to Thingiverse", () => {
   it("keeps its page when a Stop came as Thingiverse took the publish call", async () => {
     const printId = await model();
     const page = `https://www.thingiverse.com/thing:${THING}`;
-    const id = (await start(printId, await answers(printId, { visibility: "public" }))).body.id;
     const site = global.fetch;
     global.fetch = vi.fn<typeof fetch>(async (input, init) => {
-      if (String(input).endsWith(`/things/${THING}/publish`)) await cancelPublishJob(userId, id);
+      if (String(input).endsWith(`/things/${THING}/publish`)) await stopRunOf(printId);
       return site(input, init);
     }) as unknown as typeof fetch;
+    const id = (await start(printId, await answers(printId, { visibility: "public" }))).body.id;
     expect(await finish(id)).toMatchObject({ status: "cancelled", url: page });
     const links = await prisma.printSiteLink.findMany({ where: { printId } });
     expect(links.map((l) => [l.provider, l.externalId])).toEqual([["thingiverse", `${THING}`]]);

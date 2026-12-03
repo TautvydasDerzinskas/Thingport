@@ -1,6 +1,6 @@
 // A model's description, which Thingport keeps as Markdown, as HTML for a site whose editor writes HTML (MakerWorld's).
 import * as cheerio from "cheerio";
-import { Marked, type Token, type Tokens } from "marked";
+import { type Links, Marked, type Token, type Tokens } from "marked";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
@@ -97,14 +97,18 @@ export function paragraphHtml(text: string): string {
  *  a web or mail address, or a heading on the page, keeps only its words. Raw HTML keeps only its words, as text: the
  *  model page shows it as text, and the site would read it as markup. */
 export function descriptionMarkdown(text: string): string {
+  const tokens = markdown.lexer(text);
+  references = tokens.links;
   // Blank lines at either end go, and the spaces before its first line, but for an indent that makes it code.
-  const out = rewritten(markdown.lexer(text))
+  const out = rewritten(tokens)
     .replace(/^(?:[ \t]*\n)+/, "")
     .trimEnd();
   return /^(?: {4}|\t)/.test(out) ? out : out.trimStart();
 }
 
 const KEPT_LINK = /^(?:https?:|mailto:|#)/i;
+/** The description's link definitions (`[pic]: /api/...`), which a link's label read again resolves its pictures by. */
+let references: Links = {};
 /** Raw HTML's words, as a browser would show them, written so nothing in them reads as Markdown or HTML, and with no
  *  line's indent left to make it code. */
 function htmlWords(html: string): string {
@@ -163,15 +167,15 @@ function rewrite(token: Token): string {
   }
   if (token.type !== "list_item") return token.raw;
   // Its marker and the spaces or tab after it, where its first line's text starts, counted in columns as a tab reaches
-  // the next of every four; one with that line empty indents by one more.
-  const marker = token.raw.match(/^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]+(?=\S))?/)?.[0];
-  if (!marker) return token.raw;
-  const column = [...marker].reduce((col, char) => (char === "\t" ? col + 4 - (col % 4) : col + 1), 0);
-  const spaced = /[ \t]$/.test(marker);
-  const width = column - marker.replace(/[ \t]+$/, "").length;
-  // Five or more after it make the first line code, which isn't rebuilt here.
-  if ((lines[0] && !spaced) || width > 4) return token.raw;
-  const indent = " ".repeat(spaced ? column : column + 1);
+  // the next of every four. One with that line empty, or with five or more after the marker (code, kept in its first
+  // line's text), starts one past the marker.
+  const [, bullet, gap] = /^( {0,3}(?:[-+*]|\d{1,9}[.)]))([ \t]*)/.exec(token.raw) ?? [];
+  if (!bullet) return token.raw;
+  const columns = (text: string) => [...text].reduce((col, char) => (char === "\t" ? col + 4 - (col % 4) : col + 1), 0);
+  const width = columns(bullet + gap) - bullet.length;
+  if (lines[0] && !width) return token.raw;
+  const marker = !lines[0] ? bullet : width > 4 ? `${bullet} ` : bullet + gap;
+  const indent = " ".repeat(columns(marker) + (lines[0] ? 0 : 1));
   return marker + lines.map((line, i) => (i && line ? indent + line : line)).join("\n") + end;
 }
 
@@ -190,7 +194,9 @@ function labelOf(raw: string): { rewritten: string; end: number } | null {
       i = close < 0 ? i + run.length - 1 : close + run.length - 1;
     } else if (char === "[") depth++;
     else if (char === "]" && !--depth) {
-      return { rewritten: rewritten(markdown.Lexer.lexInline(raw.slice(1, i), markdown.defaults)), end: i };
+      const lexer = new markdown.Lexer(markdown.defaults);
+      lexer.tokens.links = references;
+      return { rewritten: rewritten(lexer.inlineTokens(raw.slice(1, i))), end: i };
     }
   }
   return null;

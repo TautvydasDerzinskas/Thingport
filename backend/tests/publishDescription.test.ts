@@ -103,6 +103,13 @@ describe("a description to publish", () => {
     );
   });
 
+  it("finds a picture a link's label names by a definition", () => {
+    expect(descriptionMarkdown("[![p][pic]](/api/x) words\n\n[pic]: /api/i")).toBe("words\n\n[pic]: /api/i");
+    expect(descriptionMarkdown("[\\[x\\] ![p][pic]](https://e.com)\n\n[pic]: /api/i")).toBe(
+      "[\\[x\\] ](https://e.com)\n\n[pic]: /api/i",
+    );
+  });
+
   it("keeps the escapes in a link's label as it takes a picture out of it", () => {
     expect(descriptionMarkdown("[\\[part\\] ![p](/api/i)](https://example.com)")).toBe(
       "[\\[part\\] ](https://example.com)",
@@ -126,6 +133,7 @@ describe("a description to publish", () => {
     expect(descriptionMarkdown("- one\n  ![a](/api/a)\n- ![b](/api/b)\n- three")).toBe("- one\n- three");
     expect(descriptionMarkdown("-\n  ![p](/api/i)\n  more\n- next")).toBe("-\n  more\n- next");
     expect(descriptionMarkdown("-\tone\n\t![p](/api/i)\n\tmore")).toBe("-\tone\n    more");
+    expect(descriptionMarkdown("-     G28\n\n  ![p](/api/i)\n  more")).toBe("-     G28\n\n  more");
     expect(descriptionMarkdown("| a | b |\n|---|---|\n| x | ![c](/api/c) |")).toBe("| a | b |\n|---|---|\n| x |  |");
     expect(descriptionMarkdown("| a |\n|---|\n| x\\|y ![p](/api/i) |")).toBe("| a |\n|---|\n| x\\|y  |");
   });
