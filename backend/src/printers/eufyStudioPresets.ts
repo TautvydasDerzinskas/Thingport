@@ -73,6 +73,15 @@ export function eufyApp(): { app: string; version: string | null } {
   return { app, version };
 }
 
+// A PLA's finish, by the words that name it, and the print presets' word for it.
+const FINISHES: [RegExp, string][] = [
+  [/silk/, "F_PLA__Silk"],
+  [/matte/, "F_PLA__Matte"],
+  [/metal/, "F_PLA__Metallic"],
+  [/glitter|sparkle|galaxy/, "F_PLA__Glitter"],
+];
+const finishOf = (text: string) => FINISHES.find(([words]) => words.test(text))?.[1] ?? null;
+
 /** The print presets' filament words for a filament, best first: none for a material the printer has no preset of. */
 function families(type: string, name: string): string[] {
   // AnkerMake's own filaments name their brand first ("AnkerMake PLA+ Silk").
@@ -90,15 +99,8 @@ function families(type: string, name: string): string[] {
   if (/^(ABS|ASA)/.test(material)) return ["ABS"];
   if (/^(TPU|TPE)/.test(material)) return ["TPU"];
   if (material.startsWith("PLA")) {
-    const finish = words.includes("silk")
-      ? "F_PLA__Silk"
-      : words.includes("matte")
-        ? "F_PLA__Matte"
-        : /metal/.test(words)
-          ? "F_PLA__Metallic"
-          : /glitter|sparkle|galaxy/.test(words)
-            ? "F_PLA__Glitter"
-            : null;
+    // The type's own finish first, then its name's: a "PLA+ Matte" named "for silk trim" is matte.
+    const finish = finishOf(type.toLowerCase()) ?? finishOf(name.toLowerCase());
     return [...(finish ? [finish] : []), "F_PLA__Basic"];
   }
   return [];

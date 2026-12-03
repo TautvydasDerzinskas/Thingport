@@ -138,6 +138,24 @@ describe("eufyMake Studio presets", () => {
         },
       },
     };
+    // The printer the backend picks for a nozzle is the one checked: the first within a millionth of it.
+    const odd = "Odd M5C 0.4 mm Nozzle";
+    const oddEntry = { ...committed.printers[m5c04], preset: odd, nozzle: "0.4000001" };
+    const withOdd = {
+      ...committed,
+      printers: [oddEntry, ...committed.printers],
+      configs: {
+        ...committed.configs,
+        printer: {
+          ...committed.configs.printer,
+          presets: {
+            ...committed.configs.printer.presets,
+            [odd]: { ...m5c04Settings, nozzle_diameter: "0.4000001,0.6" },
+          },
+        },
+      },
+    };
+    expect(catalogueProblems(withOdd)).toEqual([`${odd} doesn't save nozzle_diameter 0.4 alone`]);
     expect(catalogueProblems(twoNozzles)).toEqual([
       "AnkerMake M5C 0.4 mm Nozzle doesn't save nozzle_diameter 0.4 alone",
     ]);
@@ -232,6 +250,21 @@ describe("eufyMake Studio presets", () => {
     expect(printer.defaultFilament).toBe("F");
   });
 
+  it("reads a filament's colour the bundle quotes", () => {
+    const bundle = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PETG",
+      'filament_colour = "#FFFFFFCF"',
+    ]);
+    expect(bundle.filaments.F.colour).toBe("#FFFFFFCF");
+    expect({ ...bundle.configs.filament.common, ...bundle.configs.filament.presets.F }.filament_colour).toBe(
+      "#FFFFFFCF",
+    );
+  });
+
   it("takes what a preset inherits from a parent it names in quotes", () => {
     const bundle = built([
       "[printer:*Base*]",
@@ -260,10 +293,10 @@ describe("eufyMake Studio presets", () => {
       writeWhole(file, "new");
       expect(fs.readFileSync(file, "utf8")).toBe("new");
       expect(fs.readdirSync(dir)).toEqual(["catalogue.json"]);
-      // One it can't put in place (a folder in the way) leaves nothing of its own behind.
+      // One it can't put in place (a folder in the way, EISDIR, or EPERM on Windows) leaves nothing of its own behind.
       const blocked = path.join(dir, "blocked");
       fs.mkdirSync(path.join(blocked, "inside"), { recursive: true });
-      expect(() => writeWhole(blocked, "new")).toThrow(/EISDIR/);
+      expect(() => writeWhole(blocked, "new")).toThrow(/EISDIR|EPERM|EACCES/);
       expect(fs.readdirSync(dir).toSorted()).toEqual(["blocked", "catalogue.json"]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -302,6 +335,10 @@ describe("eufyMake Studio presets", () => {
       print: "Fast - M5C 0.4mm - PLA+ Silk",
       filament: "AnkerMake PLA+ Silk (Silk Gold)",
     });
+    // The type's finish over its name's.
+    expect(pick({ type: "AnkerMake PLA+ Matte", name: "Matte PLA for silk trim" }).print).toBe(
+      "Fast - M5C 0.4mm - PLA+ Matte",
+    );
     // A name saying PLA-CF doesn't make another material one.
     expect(pick({ type: "PETG", name: "PETG for PLA-CF parts" }).print).toBe("Normal - M5C 0.4mm - PETG");
     expect(pick({ type: "PETG (for PLA-CF parts)" }).print).toBe("Normal - M5C 0.4mm - PETG");

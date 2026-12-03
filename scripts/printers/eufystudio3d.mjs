@@ -384,10 +384,12 @@ export function buildPresets(dir) {
       prints[name] = print;
       for (const f of filamentsFor) {
         const filament = resolve("filament", f);
+        // Its colour as PrusaSlicer reads it, the list's first item, which the bundle may quote.
+        const colour = filament.filament_colour;
         filaments[f] =
-          filament.filament_colour === undefined
+          colour === undefined
             ? filament
-            : { ...filament, filament_colour: mendedColour(filament.filament_colour) };
+            : { ...filament, filament_colour: mendedColour(listItems(colour.trim())?.[0] ?? colour) };
       }
       entry.prints.push({
         name,
@@ -440,7 +442,10 @@ export function catalogueProblems(built) {
   const problems = [];
   for (const [model, nozzles] of Object.entries(REQUIRED))
     for (const nozzle of nozzles) {
-      const printer = built.printers.find((p) => p.model === model && Number(p.nozzle) === Number(nozzle));
+      // The one the backend picks (eufyPrinter): the first of the model's within a millionth of the nozzle.
+      const printer = built.printers.find(
+        (p) => p.model === model && Math.abs(Number(p.nozzle) - Number(nozzle)) < 1e-6,
+      );
       if (!printer) problems.push(`no ${model} ${nozzle} mm printer with prints`);
       else if (!(printer.preset in built.configs.printer.presets)) problems.push(`no settings for ${printer.preset}`);
       else if (printer.defaultPrint !== null && !printer.prints.some((print) => print.name === printer.defaultPrint))

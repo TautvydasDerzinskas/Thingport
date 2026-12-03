@@ -74,6 +74,9 @@ describe("a description to publish", () => {
       ].join("\n\n"),
     );
     expect(descriptionText("Line one\nline two")).toBe("Line one\nline two");
+    // An autolink as written; another link's destination read as an address.
+    expect(descriptionText("<https://example.com/?a=1&amp;b=2>")).toBe("https://example.com/?a=1&amp;b=2");
+    expect(descriptionText("[parts](https://example.com/?a=1&amp;b=2)")).toBe("parts (https://example.com/?a=1&b=2)");
     // A link to no web or mail address keeps only its words.
     expect(descriptionText("[js](javascript:alert(1)) and A &lt;b&gt;")).toBe("js and A <b>");
     // Every named reference, as the model page shows it; one that isn't one, or isn't ended, as written.

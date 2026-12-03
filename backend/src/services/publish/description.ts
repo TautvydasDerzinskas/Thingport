@@ -102,8 +102,11 @@ const plainMarkdown = new Marked({
     image({ text, tokens }) {
       return tokens ? this.parser.parseInline(tokens) : decodeHTMLStrict(text);
     },
-    link({ href, tokens }) {
-      const label = this.parser.parseInline(tokens);
+    link(token) {
+      // An autolink is its address as written, references and all; another link's destination is read as an address.
+      if ("autolink" in token && token.autolink) return token.text;
+      const label = this.parser.parseInline(token.tokens);
+      const href = decodeHTMLStrict(token.href);
       return SAFE_LINK.test(href) && label.trim() !== href ? `${label} (${href})` : label;
     },
     text(token) {
