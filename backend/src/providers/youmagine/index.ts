@@ -94,7 +94,7 @@ export const youmagineImport: SourcedImport<YoumagineSession, YoumagineModelReso
       }
       for (const file of wanted) {
         const url = await resolveYoumagineDownload(file.download!, session);
-        const name = withoutUploadNumber(file.name);
+        const name = withoutUploadNumber(normalizeFileName(file.name));
         // Null when it didn't download at all, as against a zip with nothing in it worth importing: one missing file
         // fails the import, rather than leave the design in the library without it, looking whole.
         const got = await kit.downloadSignedFile({ url, name }, isYoumagineFileHost, RATE_LIMITED);

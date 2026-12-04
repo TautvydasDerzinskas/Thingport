@@ -49,6 +49,7 @@ const MODEL_URL = `https://youmagine.com/designs/${SLUG}`;
 const WISHLIST_URL = "https://youmagine.com/wishlists";
 // The recorded wishlist's designs, both paid.
 const WISHED = ["3fb31511-dd22-41ee-baf8-032517d514eb", "c584b174-1bb0-46b2-92ae-1b296bb66c2b"];
+const LAST_PAGE_DESIGN = "last-page-design";
 const FILES_HOST = "ym-uploads.nyc3.digitaloceanspaces.com";
 const DOWNLOADS: Record<string, string> = {
   "11e58877-4943-4cbd-9ced-d0e53dbbeee4": "/k8x2/element enduro rear shock mount.stl",
@@ -122,6 +123,11 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
       if (scenario === "zip-name") {
         return answer(html(body.replaceAll(">element enduro rear shock mount.stl<", ">shock mounts.zip.<")), call);
       }
+      // Its first file's name with an upload number behind a control character, which normalising takes off.
+      if (scenario === "control-name") {
+        const named = body.replaceAll(">element enduro rear shock mount.stl<", ">\u0007606eab52836de_shock mount.stl<");
+        return answer(html(named), call);
+      }
       return answer(html(body), call);
     }
     if (path === "/wishlists") {
@@ -130,7 +136,10 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
       const pager = state.pages
         ? `<nav class="pagy"><a href="/wishlists?page=${state.pages}">${state.pages}</a></nav></body>`
         : "</body>";
-      return answer(html(page.replace("</body>", pager)), call);
+      // The last page has a design of its own, so only a read that reaches it finds that one.
+      const last = state.pages && url.searchParams.get("page") === String(state.pages);
+      const body = last ? page.replaceAll(WISHED[0], LAST_PAGE_DESIGN) : page;
+      return answer(html(body.replace("</body>", pager)), call);
     }
     if (path === "/profile") {
       if (!signedIn(call)) return toSignIn();
@@ -230,6 +239,18 @@ describe("YouMagine specifics", () => {
     ]);
   });
 
+  it("takes the upload number off a file's name once the name is normalised", async () => {
+    await connect(ctx.userId);
+    ctx.stub("control-name");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const plates = await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
+    expect(plates.map((plate) => plate.filename)).toEqual([
+      "shock mount.stl",
+      "element enduro rear shock mount (countersunk).stl",
+    ]);
+  });
+
   it("refuses a paid design the user hasn't bought, saying its price", async () => {
     await connect(ctx.userId);
     const stub = ctx.stub("ok");
@@ -285,9 +306,9 @@ describe("YouMagine specifics", () => {
     expect(res.body.truncated).toBe(true);
     await expect(fetchListing(sync)).rejects.toThrow(/runs past the 50 pages/);
 
-    // Up to the last page it reads, it's read whole.
+    // Up to the last page it reads, it's read whole: the last page's own design is found.
     ctx.install(handlerFor("ok", { pages: 50 }));
-    expect(await fetchListing(sync)).toEqual(WISHED);
+    expect(await fetchListing(sync)).toEqual([...WISHED, LAST_PAGE_DESIGN]);
   });
 
   it("shows the user's wishlist in the Browse tab, and asks for a sign-in without one", async () => {
