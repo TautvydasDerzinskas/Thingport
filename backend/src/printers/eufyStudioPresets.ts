@@ -111,19 +111,33 @@ const OTHER_MATERIAL =
 
 const NEAREST_MATERIAL: Record<string, string> = { PCTG: "PETG", PET: "PETG", ASA: "ABS", TPE: "TPU" };
 
+/** The first material a name says, one the printers have no print of too: "HIPS support for PLA-CF" is a HIPS. */
+function namedMaterial(name: string): string {
+  const known = NAMED_MATERIAL.exec(name);
+  const other = OTHER_MATERIAL.exec(name);
+  return (other && (!known || other.index < known.index) ? other[0] : (known?.[1] ?? "")).toUpperCase();
+}
+
+/** What a type or name says a filament is, not what it's for: "Workshop spool for PLA-CF parts" says no material. */
+const designation = (text: string) => text.toLowerCase().split(/\bfor\b/)[0];
+
 function families(type: string, name: string): string[] {
   // AnkerMake's own filaments name their brand first ("AnkerMake PLA+ Silk").
-  const named = (NAMED_MATERIAL.exec(name)?.[1] ?? "").toUpperCase();
+  const named = namedMaterial(name);
   const typed = type
     .trim()
     .toUpperCase()
     .replace(/^ANKERMAKE\s+/, "");
   // A type that says no more than a plain material takes the filled one of it its name says first ("Generic PLA-GF",
   // "Generic PETG-CF", "Generic PA-CF"), not one it says later: a PLA named "PLA Silk for PLA-CF parts" is a silk one,
-  // as with no type. "PETG for PLA-CF parts" is a PETG, and a "PLA+ Matte" named "for PLA-CF parts" a matte PLA. With
-  // no material anywhere, a name that says PLA-CF.
+  // as with no type. "PETG for PLA-CF parts" is a PETG, and a "PLA+ Matte" named "for PLA-CF parts" a matte PLA, and a
+  // PLA named "Workshop spool for PLA-CF parts" a plain one: what it's for isn't what it is. With no material anywhere,
+  // a name that says PLA-CF.
   const plain = /^(PLA|PETG|PCTG|PET|ABS|ASA|PA(?:\d+|HT)?)\+?$/.exec(typed)?.[1];
-  const material = plain && new RegExp(`^${plain}[\\s-]*[CG]F`).test(named) ? named : typed || named;
+  // A nylon type takes any filled nylon its name says first: a PA named "Generic PA6-CF" is a PA6-CF.
+  const filledOf = plain?.startsWith("PA") ? "PA(?:\\d+|HT)?" : plain;
+  const filled = namedMaterial(designation(name));
+  const material = plain && new RegExp(`^${filledOf}[\\s-]*[CG]F`).test(filled) ? filled : typed || named;
   if (/^PLA[\s-]*CF/.test(material) || (material === "" && /pla[\s-]*cf/.test(name.toLowerCase())))
     return ["F_PLA__CF"];
   // The printers' only nylon is carbon filled (PA-CF, PA6-CF, PAHT-CF): plain PA has no preset.
@@ -131,8 +145,8 @@ function families(type: string, name: string): string[] {
   if (material.startsWith("PA")) return [];
   // Filled with carbon or glass where only PLA and nylon have prints of that (a PLA-CF's taken above): its own, then
   // its plain material's.
-  const filled = /^(PETG|PCTG|PET|ABS|ASA|PLA)[\s-]*[CG]F\b/.exec(material);
-  if (filled) return [filled[0], ...families(filled[1], "")];
+  const fibre = /^(PETG|PCTG|PET|ABS|ASA|PLA)[\s-]*[CG]F\b/.exec(material);
+  if (fibre) return [fibre[0], ...families(fibre[1], "")];
   // One the printers have no print of, then the nearest they have, whose settings aren't its own (an ASA on ABS's).
   const own = /^(PCTG|PET|ASA|TPE)\b/.exec(material)?.[1];
   if (own) return [own, NEAREST_MATERIAL[own]];
@@ -140,8 +154,9 @@ function families(type: string, name: string): string[] {
   if (material.startsWith("ABS")) return ["ABS"];
   if (material.startsWith("TPU")) return ["TPU"];
   if (material.startsWith("PLA")) {
-    // The type's own finish first, then its name's: a "PLA+ Matte" named "for silk trim" is matte.
-    const finish = finishOf(type.toLowerCase()) ?? firstFinishOf(name.toLowerCase());
+    // The type's own finish first, then its name's: a "PLA+ Matte" named "for silk trim" is matte. Each from what it
+    // is, not what it's for: "Generic PLA for metal parts" is a plain PLA, as is a type "PLA (for silk trim)".
+    const finish = finishOf(designation(type)) ?? firstFinishOf(designation(name));
     return [...new Set([finish ?? "F_PLA__Basic", "F_PLA__Basic"])];
   }
   return [];
@@ -205,11 +220,10 @@ export function chooseEufyPresets(printer: EufyPrinter, wanted: EufyFilamentWant
   }
   if (!candidates.length) candidates = printer.prints;
   const height = wanted.layerHeight;
-  // As near within a rounding error: 0.2 and 0.16 are both 0.02 from 0.18, which floating point puts apart.
-  const nearer = (a: PrintEntry, b: PrintEntry) => {
-    const by = height === null ? 0 : Math.abs(a.layerHeight - height) - Math.abs(b.layerHeight - height);
-    return Math.abs(by) < 1e-6 ? 0 : by;
-  };
+  // As near within a rounding error: 0.2 and 0.16 are both 0.02 from 0.18, which floating point puts apart. Each
+  // print's distance rounded once, to a millionth of a millimetre, so the order is one whatever the list's.
+  const off = (p: PrintEntry) => (height === null ? 0 : Math.round(Math.abs(p.layerHeight - height) * 1e6));
+  const nearer = (a: PrintEntry, b: PrintEntry) => off(a) - off(b);
   const print = candidates.toSorted(
     (a, b) => nearer(a, b) || quality(a) - quality(b) || a.name.localeCompare(b.name),
   )[0];
@@ -228,6 +242,23 @@ export function chooseEufyPresets(printer: EufyPrinter, wanted: EufyFilamentWant
       a.localeCompare(b),
   )[0];
   return { printer: printer.preset, print: print.name, filament, layerHeight: print.layerHeight, nearest };
+}
+
+/** A single text as PrusaSlicer saves it (escape_string_cstyle): its backslashes and line breaks escaped. */
+export function prusaText(text: string): string {
+  return text.replace(/[\\\r\n]/g, (c) => (c === "\\" ? "\\\\" : c === "\r" ? "\\r" : "\\n"));
+}
+
+/** A single text as PrusaSlicer reads it (unescape_string_cstyle): `\n` and `\r` a line break, a backslash before
+ *  anything else that thing; null for one ending in a lone backslash, which it won't load. */
+export function prusaTextValue(text: string): string | null {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== "\\") out += text[i];
+    else if (++i >= text.length) return null;
+    else out += text[i] === "n" ? "\n" : text[i] === "r" ? "\r" : text[i];
+  }
+  return out;
 }
 
 /** One item of a text list as PrusaSlicer saves it: quoted where it's empty or has a space, a semicolon, a quote, a
@@ -255,8 +286,9 @@ export function eufyConfig(choice: EufyChoice): Record<string, string> {
     ...layer("printer", choice.printer),
     ...layer("print", choice.print),
     ...layer("filament", choice.filament),
-    printer_settings_id: choice.printer,
-    print_settings_id: choice.print,
+    // Single texts, escaped as the slicer saves them so it reads the names back as they are.
+    printer_settings_id: prusaText(choice.printer),
+    print_settings_id: prusaText(choice.print),
     filament_settings_id: prusaListItem(choice.filament),
     // Which printers the print and filament presets go with, and which prints the filament does, as the presets say.
     compatible_printers_condition_cummulative: [print.condition, filament.printersCondition]

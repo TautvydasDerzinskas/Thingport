@@ -7,7 +7,7 @@ import { parseModelSettings, parsePlates, readBambuPackage } from "../../adapter
 import { prusaList } from "../../adapter/readers/prusaProject";
 import { asArray, extractBambuSettings, firstValue, type Settings } from "../../adapter/settings";
 import { printerForName, printerSummary } from "../../printers/catalogue";
-import { eufyPrinterOf, isEufyPrinterPreset } from "../../printers/eufyStudioPresets";
+import { eufyPrinterOf, isEufyPrinterPreset, prusaTextValue } from "../../printers/eufyStudioPresets";
 import { printerTarget } from "../../printers/targets";
 import { convexHull, hullMeetsBox, plateFootprint } from "./footprint";
 import {
@@ -40,6 +40,9 @@ const EDGE = 0.05;
 function entryNamed(zip: JSZip, name: string): JSZip.JSZipObject | null {
   return Object.values(zip.files).find((file) => !file.dir && file.name.toLowerCase() === name.toLowerCase()) ?? null;
 }
+
+// A PrusaSlicer project's layer ranges, its objects numbered from 1 in its order of them.
+const PRUSA_RANGES = "Metadata/Prusa_Slicer_layer_config_ranges.xml";
 
 async function textOf(zip: JSZip, name: string): Promise<string | null> {
   return (await entryNamed(zip, name)?.async("string")) ?? null;
@@ -272,9 +275,11 @@ export async function runThreeMfCheck(
   // (eufyMake Studio's) is for the printer its preset is.
   const prusaConfig =
     prusaSite && format.kind === "prusa" ? prusaSettings(await textOf(source, "Metadata/Slic3r_PE.config")) : null;
-  const native = prusaConfig ? eufyPrinterOf(String(prusaConfig.printer_settings_id ?? "")) : null;
+  // Its preset's name as the slicer reads it, escapes and all (`M5\ 0.4` is M5 0.4).
+  const presetName = prusaConfig ? prusaTextValue(String(prusaConfig.printer_settings_id ?? "")) : null;
+  const native = presetName === null ? null : eufyPrinterOf(presetName);
   // Its own slicer's preset for a printer the catalogue may not list (the M5's all-metal hotend): another printer's.
-  const studioPreset = prusaConfig ? isEufyPrinterPreset(String(prusaConfig.printer_settings_id ?? "")) : false;
+  const studioPreset = presetName !== null && isEufyPrinterPreset(presetName);
   const nativeSummary = native ? printerSummary(native.id) : null;
   const bambuSettings =
     format.kind === "bambu" ? projectSettings(await textOf(source, "Metadata/project_settings.config")) : null;
@@ -546,10 +551,9 @@ export async function runThreeMfCheck(
     for (const [name, text] of Object.entries(merged.sideFiles)) zip.file(name, text);
     changed = true;
   }
-  // The site's slicer's own project goes as it is where nothing in it needed changing; anything else always goes as a
-  // copy made for it.
-  // The site's slicer's own project goes as it is only where reading it moved nothing: objects standing beyond its one
-  // bed are moved onto it here, so the checks pass them, and would go off it there.
+  // The site's slicer's own project goes as it is only where it's for the printer and nozzle it's checked for
+  // (nativeFor), nothing in it needs changing, and reading it moved nothing: objects standing beyond its one bed are
+  // moved onto it here, so the checks pass them, and would go off it there. Anything else goes as a copy made for it.
   const inPlace = async () => {
     const before = buildOffsets((await textOf(source, "3D/3dmodel.model")) ?? "");
     const after = buildOffsets(rootXml);
@@ -575,7 +579,8 @@ export async function runThreeMfCheck(
         : null,
       names: prusaConfig
         ? (prusaItems(prusaConfig.filament_settings_id) ?? prusaList(String(prusaConfig.filament_settings_id ?? "")))
-        : asArray(bambuSettings?.filament_settings_id).map(String),
+        : // As the project's settings have them, an older one's nested process settings over its own.
+          asArray(extractBambuSettings(bambuSettings).filament_settings_id).map(String),
       types: prusaConfig
         ? (prusaItems(prusaConfig.filament_type) ?? prusaList(String(prusaConfig.filament_type ?? "")))
         : null,
@@ -591,9 +596,14 @@ export async function runThreeMfCheck(
     if (copy.presets.nearest)
       issues.push({ check: "project", problem: "no-material-preset", plate: index + 1, fix: "nearest-preset" });
     // PrusaSlicer's layout keeps no layer ranges of Bambu Studio's: a range changing more than the filament (a wall
-    // count, a layer height, for some heights) is lost, which the user is told too.
+    // count, a layer height, for some heights) is lost, which the user is told too. A PrusaSlicer project's own, which
+    // the adapter doesn't carry across, as well: on its one bed, whatever object it's for.
     const rangeSettings = rangeSettingPlaces(sideFiles);
-    if (layout.plates[index]?.items.some((item) => rangeSettings.has(placeOf(item) ?? 0)))
+    const prusaRanges = format.kind === "prusa" ? await textOf(source, PRUSA_RANGES) : null;
+    if (
+      (prusaRanges !== null && rangeSettingPlaces({ [PRUSA_RANGES]: prusaRanges }).size > 0) ||
+      layout.plates[index]?.items.some((item) => rangeSettings.has(placeOf(item) ?? 0))
+    )
       issues.push({ check: "project", problem: "height-ranges", plate: index + 1, fix: "drop-height-ranges" });
     return { result: { printer, needsPrinter: false, issues, plates }, zip: copy.zip };
   }

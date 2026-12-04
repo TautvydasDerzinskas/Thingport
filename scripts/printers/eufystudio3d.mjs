@@ -125,6 +125,8 @@ const TEXT = new Set([
 ]);
 const TEXT_ITEMS = new Set(["anker_colour_id", "anker_filament_id"]);
 const singleText = (key) => TEXT.has(key) || key.endsWith("_gcode") || key.endsWith("notes");
+// PrusaSlicer 2.5's lists of points (coPoints), which a condition reads point by point: this parser doesn't.
+const POINT_LISTS = new Set(["bed_shape", "extruder_offset", "thumbnails"]);
 // Every setting the slicer reads as a list of text, which it won't load written wrong: those, the colours, and the
 // names of the presets one goes with and of its parents.
 const READ_AS_LISTS = new Set([
@@ -148,13 +150,14 @@ function listItem(text) {
 }
 
 /** A text list's items as PrusaSlicer reads them (unescape_strings_cstyle): between its semicolons, blanks before
- *  each left out, an item in quotes taken whole with its escapes read, a bare one as written; null for one it can't
- *  read. */
+ *  each left out, an item in quotes taken whole with its escapes read, a bare one as written, and only blanks left
+ *  none (a blank list has no items); null for one it can't read. */
 export function listItems(text) {
   const items = [];
   let i = 0;
   for (;;) {
     while (text[i] === " " || text[i] === "\t") i++;
+    if (i >= text.length) return items;
     let item = "";
     if (text[i] === '"') {
       for (i++; i < text.length && text[i] !== '"'; i++) {
@@ -218,9 +221,11 @@ function readBundle(dir) {
       const line = raw.trim();
       if (!line || line.startsWith("#") || line.startsWith(";")) continue;
       if (/^\[.*\]$/.test(line)) {
-        // Every section ends the one before; one that isn't a preset's is read as nothing.
-        const head = /^\[([a-z_]+)(?::(.+))?\]$/.exec(line);
-        current = head ? `${head[1]}:${head[2] ?? ""}` : null;
+        // Every section ends the one before; one that isn't a preset's is read as nothing. Its name trimmed, as the
+        // slicer's ini reader trims it (`[printer:*Base ]` is *Base).
+        // A preset's is its kind, a colon and its name (`[printer:P]`); a bare one (`[vendor]`, `[printer]`) none's.
+        const head = /^([a-z_]+)(?::(.+))?$/.exec(line.slice(1, -1).trim());
+        current = head ? (head[2] === undefined ? head[1] : `${head[1]}:${head[2]}`) : null;
         if (current && !sections.has(current)) sections.set(current, {});
         continue;
       }
@@ -231,7 +236,8 @@ function readBundle(dir) {
   return sections;
 }
 
-const isAbstract = (name) => name.startsWith("*") && name.endsWith("*");
+// PrusaSlicer drops every preset whose name starts with "*" once the others have inherited from it.
+const isAbstract = (name) => name.startsWith("*") && name.length > 1;
 
 function resolver(sections) {
   const cache = new Map();
@@ -251,9 +257,11 @@ function resolver(sections) {
       return {};
     }
     const merged = {};
-    // A list of names, as PrusaSlicer reads it: bare, or quoted.
+    // A list of names, as PrusaSlicer reads it: bare, or quoted, each looked up as it reads it (`"*Base "` keeps its
+    // space). One it can't read is refused bundle-wide.
     const inherits = own.inherits ?? "";
-    for (const parent of (listItems(inherits.trim()) ?? inherits.split(";")).map((p) => p.trim()).filter(Boolean)) {
+    const parents = listItems(inherits.trim()) ?? inherits.split(";").map((p) => p.trim());
+    for (const parent of parents.filter(Boolean)) {
       Object.assign(merged, resolve(kind, parent, new Set(path).add(key)));
     }
     for (const [k, v] of Object.entries(own)) if (k !== "inherits") merged[k] = v;
@@ -288,6 +296,16 @@ function notesText(src, unreadable) {
 
 /** A condition as the catalogue keeps it, decoded: one the slicer won't load is noted, even where a list of names
  *  decides instead, as the copies carry it. */
+/** The settings a condition reads, each once: none for one it can't read, which is reported as that. */
+function conditionReads(text) {
+  try {
+    const ids = new Condition(String(text ?? "")).tokens.filter((t) => t.kind === "id").map((t) => t.value);
+    return [...new Set(ids)].sort();
+  } catch {
+    return [];
+  }
+}
+
 function savedCondition(src, unreadable) {
   const text = conditionText(src ?? "");
   if (text === null) unreadable.conditions.add(String(src).trim());
@@ -315,8 +333,11 @@ function fits(src, env, unreadable) {
   // with everything for a name it doesn't know (Preset.cpp). Neither can be told here, so it's one it can't read, as is
   // one given as a percent of another, which the slicer works out from that one (left out of `env`). So is
   // a pattern that isn't one (`=~ /[/`), which the slicer refuses as it reads the condition, even where an earlier
-  // operand decides it.
-  if (condition.tokens.some((token) => (token.kind === "id" ? !Object.hasOwn(env, token.value) : !pattern(token)))) {
+  // operand decides it. And a list with no items, which it won't index ("Indexing an empty vector variable"), and a
+  // list of points (`bed_shape[0]`), which isn't read here as the slicer reads it.
+  const unknown = (name) =>
+    POINT_LISTS.has(name) || !Object.hasOwn(env, name) || (Array.isArray(env[name]) && !env[name].length);
+  if (condition.tokens.some((token) => (token.kind === "id" ? unknown(token.value) : !pattern(token)))) {
     unreadable.add(text);
     return false;
   }
@@ -398,6 +419,8 @@ const FLOAT_OR_PERCENT = new Set(
 
 /** Whether text is a number in a form the slicer reads one: decimal, signed or not, `1.5e1` too, but not `0xDC`. */
 const isNumber = (text) => /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) && Number.isFinite(Number(text));
+// A setting's number as PrusaSlicer reads it, NaN for one it won't ("0x1").
+const decimal = (value) => (isNumber(String(value ?? "").trim()) ? Number(value) : NaN);
 
 /** A preset's settings as a condition reads them: a true-or-false option's as true or false, numbers (a percent's and
  *  lists of them too) as numbers, text lists item by item, the rest as text. The slicer types each by its option; a number and its text compare
@@ -409,8 +432,8 @@ function settingsEnv(keys) {
     // A text list as the slicer reads it, item by item (`"F";"G"` is F and G), one of one item too; one it can't read
     // is refused bundle-wide.
     if (READ_AS_LISTS.has(key)) {
-      const items = listItems(text);
-      env[key] = items?.length ? items : [unquote(text)];
+      // A blank one has no items, as the slicer holds it: a condition reading it is refused (fits).
+      env[key] = listItems(text) ?? [unquote(text)];
       continue;
     }
     // A single text quotes kept and escapes decoded (one it can't decode is refused bundle-wide), text even where it
@@ -542,25 +565,72 @@ export function buildPresets(dir) {
           : !key.endsWith("_condition") && settingText(text) === null;
         if (unloadable) unreadable.values.add(text);
       }
-  const vendor = sections.get("vendor:") ?? {};
+  const vendor = sections.get("vendor") ?? {};
 
   const printers = [];
   // By preset name, which can be any text (`__proto__` too): dictionaries with nothing inherited.
   const prints = Object.create(null);
   const filaments = Object.create(null);
+  // Each filament's colour as the slicer reads it, which the backend picks by; the settings keep it as a list.
+  const colours = Object.create(null);
+  // The printers that would take other presets once their default print is mended.
+  const defaultMismatches = new Set();
+  // The printer models the vendor declares, each with its variants, as PrusaSlicer reads them (VendorProfile): one with
+  // no variants isn't declared.
+  const declared = new Map();
+  for (const [name, section] of sections)
+    if (name.startsWith("printer_model:")) {
+      const variants = listItems(String(section.variants ?? "")) ?? [];
+      if (variants.length) declared.set(name.slice("printer_model:".length), variants);
+    }
+  // The printers PrusaSlicer skips as system presets (PresetBundle.cpp): not of a declared model, or not in a variant
+  // declared for it, each matched as text (a 0.40 isn't the 0.4 declared).
+  const undeclared = new Set();
   const printNames = names(sections, "print");
   const filamentNames = names(sections, "filament");
   for (const preset of names(sections, "printer").sort()) {
     const keys = resolve("printer", preset);
     if ((keys.printer_technology ?? "FFF") !== "FFF") continue;
     const env = printerEnv(keys, preset, unreadable);
-    const fitting = printNames
-      .filter((name) => {
-        const print = resolve("print", name);
-        // One with no layer height too, which catalogueProblems reports: the slicer would print it at its default.
-        return compatible(print.compatible_printers, preset, print.compatible_printers_condition, env, unreadable);
-      })
-      .sort();
+    const [model, variant] = [keys.printer_model, keys.printer_variant].map((v) => settingText(String(v ?? "").trim()));
+    if (!model || !variant || !declared.get(model)?.includes(variant)) undeclared.add(preset);
+    // The prints it takes by the printer's settings `penv`, each with the filaments that go with both.
+    const takenWith = (penv) =>
+      printNames
+        .filter((name) => {
+          const print = resolve("print", name);
+          // One with no layer height too, which catalogueProblems reports: the slicer would print it at its default.
+          return compatible(print.compatible_printers, preset, print.compatible_printers_condition, penv, unreadable);
+        })
+        .sort()
+        .map((name) => {
+          const print = resolve("print", name);
+          const notes = notesText(print.notes, unreadable);
+          // A filament's condition on prints reads the print's settings alone, as PrusaSlicer evaluates it
+          // (Preset.cpp): a printer's setting there is one it can't read.
+          // A height it doesn't save is none to a condition, which then can't be read: not NaN, which compares as
+          // false. Decimal, as the slicer reads it: a blank one is none, not the 0 JavaScript would make it.
+          const { layer_height: _height, ...printSettings } = settingsEnv(print);
+          const height = decimal(print.layer_height);
+          const printEnv = { ...printSettings, notes, ...(Number.isFinite(height) ? { layer_height: height } : {}) };
+          const filamentsFor = filamentNames
+            .filter((f) => {
+              const filament = resolve("filament", f);
+              return (
+                compatible(
+                  filament.compatible_printers,
+                  preset,
+                  filament.compatible_printers_condition,
+                  penv,
+                  unreadable,
+                ) &&
+                compatible(filament.compatible_prints, name, filament.compatible_prints_condition, printEnv, unreadable)
+              );
+            })
+            .sort();
+          return { name, print, notes, height, filaments: filamentsFor };
+        })
+        .filter((taken) => taken.filaments.length);
     const entry = {
       preset,
       // As the slicer reads it, which the backend looks printers up by; the settings keep it as written.
@@ -575,48 +645,46 @@ export function buildPresets(dir) {
       defaultFilament: listItems(keys.default_filament_profile?.trim() ?? "")?.[0] || null,
       prints: [],
     };
-    for (const name of fitting) {
-      const print = resolve("print", name);
-      const notes = notesText(print.notes, unreadable);
-      // A filament's condition on prints reads the print's settings alone, as PrusaSlicer evaluates it (Preset.cpp):
-      // a printer's setting there is one it can't read.
-      // A height it doesn't save is none to a condition, which then can't be read: not NaN, which compares as false.
-      const { layer_height: _height, ...printSettings } = settingsEnv(print);
-      const height = Number(print.layer_height);
-      const printEnv = { ...printSettings, notes, ...(Number.isFinite(height) ? { layer_height: height } : {}) };
-      const filamentsFor = filamentNames
-        .filter((f) => {
-          const filament = resolve("filament", f);
-          return (
-            compatible(filament.compatible_printers, preset, filament.compatible_printers_condition, env, unreadable) &&
-            compatible(filament.compatible_prints, name, filament.compatible_prints_condition, printEnv, unreadable)
-          );
-        })
-        .sort();
-      if (!filamentsFor.length) continue;
+    for (const { name, print, notes, height, filaments: filamentsFor } of takenWith(env)) {
       prints[name] = print;
       for (const f of filamentsFor) {
         const filament = resolve("filament", f);
-        // Its colour as PrusaSlicer reads it, the list's first item, which the bundle may quote.
+        // Its colour as PrusaSlicer reads it, the list's first item, which the bundle may quote; saved as a list of
+        // that one (`""` is one blank colour, which a blank list isn't). A blank list stays one, and one it can't read
+        // as it is, which is refused.
         const colour = filament.filament_colour;
+        const items = colour === undefined ? [] : listItems(colour.trim());
+        const first = items === null ? mendedColour(colour) : items.length ? mendedColour(items[0]) : colour;
+        colours[f] = first ?? null;
         filaments[f] =
-          colour === undefined
-            ? filament
-            : { ...filament, filament_colour: mendedColour(listItems(colour.trim())?.[0] ?? colour) };
+          first === undefined ? filament : { ...filament, filament_colour: items?.length ? listItem(first) : first };
       }
       entry.prints.push({
         name,
-        layerHeight: Number(print.layer_height),
+        layerHeight: height,
         notes: notes.split(/\s+/).filter(Boolean),
         condition: decidedCondition(print.compatible_printers, print.compatible_printers_condition, unreadable),
         filaments: filamentsFor,
       });
     }
+    const named = entry.defaultPrint;
     entry.defaultPrint = defaultPrintFor(
-      entry.defaultPrint,
+      named,
       entry.nozzle,
       entry.prints.map((print) => print.name),
     );
+    // Mended, the default is the printer's as the copy saves it, by which it must take the same presets: a condition
+    // naming the default, the one it had or the mended one, would go the other way there. A blank one, none, is saved
+    // as it is.
+    if (entry.defaultPrint !== null && entry.defaultPrint !== named) {
+      const mended = printerEnv(
+        { ...keys, default_print_profile: escapedText(entry.defaultPrint) },
+        preset,
+        unreadable,
+      );
+      const pairs = (taken) => JSON.stringify(taken.map((t) => [t.name, t.filaments]));
+      if (pairs(takenWith(mended)) !== pairs(entry.prints)) defaultMismatches.add(preset);
+    }
     // Saved escaped again, as the slicer writes it.
     const config =
       entry.defaultPrint === null ? keys : { ...keys, default_print_profile: escapedText(entry.defaultPrint) };
@@ -628,7 +696,7 @@ export function buildPresets(dir) {
       name,
       {
         type: unquote(keys.filament_type ?? ""),
-        colour: keys.filament_colour ?? null,
+        colour: colours[name],
         printersCondition: decidedCondition(keys.compatible_printers, keys.compatible_printers_condition, unreadable),
         printsCondition: decidedCondition(keys.compatible_prints, keys.compatible_prints_condition, unreadable),
       },
@@ -648,6 +716,8 @@ export function buildPresets(dir) {
     cycles: [...cycles].sort(),
     unreadable: [...unreadable.conditions].sort(),
     unreadableValues: [...unreadable.values].sort(),
+    defaultMismatches: [...defaultMismatches].sort(),
+    undeclared: [...undeclared].sort(),
   };
 }
 
@@ -682,6 +752,15 @@ export function catalogueProblems(built) {
   for (const preset of built.cycles ?? []) problems.push(`${preset} inherits from itself`);
   for (const condition of built.unreadable ?? []) problems.push(`a condition it can't read: ${condition}`);
   for (const value of built.unreadableValues ?? []) problems.push(`a value it can't read: ${value}`);
+  for (const preset of built.defaultMismatches ?? [])
+    problems.push(`${preset} takes other presets once its default print is mended`);
+  // A copy can save the designer's layer height and other settings over its print's: a filament's condition on prints
+  // may read the print's notes alone, which a copy keeps, or the filament it names could be one the print doesn't take.
+  for (const [name, filament] of Object.entries(built.filaments ?? {})) {
+    const others = conditionReads(filament.printsCondition).filter((variable) => variable !== "notes");
+    if (others.length)
+      problems.push(`filament ${name}'s condition on prints reads ${others.join(", ")}, which a copy may change`);
+  }
   for (const [model, nozzles] of Object.entries(REQUIRED))
     for (const nozzle of nozzles) {
       // The one the backend picks (eufyPrinter): the first of the model's within a millionth of the nozzle.
@@ -703,8 +782,14 @@ export function catalogueProblems(built) {
         const diameters = String(saved.nozzle_diameter ?? "").split(",");
         if (diameters.length !== 1 || Number(diameters[0]) !== Number(nozzle))
           problems.push(`${printer.preset} doesn't save nozzle_diameter ${nozzle} alone`);
+        // Its variant, which names the nozzle as eufyMake Studio's printers are told apart by, the same one.
+        if (decimal(settingText(String(saved.printer_variant ?? "").trim())) !== Number(nozzle))
+          problems.push(`${printer.preset} doesn't save printer_variant ${nozzle}`);
+        // One the slicer loads: of a model, and in a variant of it, that the bundle declares.
+        if ((built.undeclared ?? []).includes(printer.preset))
+          problems.push(`${printer.preset} isn't of a model and variant the bundle declares`);
         // The heights a copy keeps the designer's within: without them every height would pass.
-        const [min, max] = [Number(saved.min_layer_height), Number(saved.max_layer_height)];
+        const [min, max] = [decimal(saved.min_layer_height), decimal(saved.max_layer_height)];
         if (!(min > 0 && Number.isFinite(max) && max >= min))
           problems.push(`${printer.preset} doesn't save its min and max layer heights`);
         // The bed and height what's on a plate is checked against, and the copy prints on.
@@ -712,10 +797,12 @@ export function catalogueProblems(built) {
           problems.push(`${printer.preset} doesn't save its bed_shape and max_print_height`);
       }
     }
-  // The printer's nozzle, layer heights, bed and who and which it is (PrusaSlicer 2.5 keeps those to a printer preset)
-  // alone, and the print's layer height: a copy takes a print's settings over the printer's, and a filament's over both.
+  // The printer's technology, nozzle, layer heights, bed, who and which it is and its default presets (PrusaSlicer 2.5
+  // keeps those to a printer preset) alone, and the print's layer height: a copy takes a print's settings over the
+  // printer's, and a filament's over both.
   const alsoRefused = { print: [], filament: ["layer_height"] };
   const printerOnly = [
+    "printer_technology",
     "nozzle_diameter",
     "min_layer_height",
     "max_layer_height",
@@ -724,6 +811,8 @@ export function catalogueProblems(built) {
     "printer_vendor",
     "printer_model",
     "printer_variant",
+    "default_print_profile",
+    "default_filament_profile",
   ];
   for (const kind of ["print", "filament"])
     for (const [name, settings] of Object.entries(built.configs[kind].presets))
@@ -732,7 +821,7 @@ export function catalogueProblems(built) {
   for (const printer of built.printers) {
     // Each print at a height its printer prints, which a copy keeps where the project gives none it can.
     const saved = { ...built.configs.printer.common, ...built.configs.printer.presets[printer.preset] };
-    const [min, max] = [Number(saved.min_layer_height), Number(saved.max_layer_height)];
+    const [min, max] = [decimal(saved.min_layer_height), decimal(saved.max_layer_height)];
     // Limits it doesn't save are a problem of their own, above, for the printers copies are made for.
     const limited = min > 0 && Number.isFinite(max) && max >= min;
     for (const print of printer.prints) {
@@ -768,9 +857,9 @@ function main() {
     process.exit(1);
   }
   const dir = bundleDir(path.resolve(input));
-  const { missing, cycles, unreadable, unreadableValues, ...built } = buildPresets(dir);
+  const { missing, cycles, unreadable, unreadableValues, defaultMismatches, undeclared, ...built } = buildPresets(dir);
   // A bundle missing what the backend needs leaves the catalogue as it is.
-  const problems = catalogueProblems({ ...built, cycles, unreadable, unreadableValues });
+  const problems = catalogueProblems({ ...built, cycles, unreadable, unreadableValues, defaultMismatches, undeclared });
   if (problems.length) {
     console.error(`Not written, the bundle lacks: ${problems.join("; ")}`);
     process.exit(1);

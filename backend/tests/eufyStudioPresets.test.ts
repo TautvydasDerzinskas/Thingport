@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   chooseEufyPresets,
   eufyConfig,
@@ -9,6 +9,8 @@ import {
   eufyPrinterOf,
   prusaConfigText,
   prusaListItem,
+  prusaText,
+  prusaTextValue,
 } from "../src/printers/eufyStudioPresets";
 // The generator's own parts, which the committed presets are made with.
 import {
@@ -116,8 +118,16 @@ describe("eufyMake Studio presets", () => {
     expect(catalogueProblems(limited("filament", "PETG (White)", "max_print_height"))).toEqual([
       "filament PETG (White) saves max_print_height",
     ]);
-    // Nor which printer it is, which would make an M5C's copy say it's for an M5.
-    for (const key of ["printer_vendor", "printer_model", "printer_variant"]) {
+    // Nor which printer it is, which would make an M5C's copy say it's for an M5, nor what kind (SLA).
+    // Nor the printer's default presets, which the copy names as the printer's.
+    for (const key of [
+      "printer_vendor",
+      "printer_model",
+      "printer_variant",
+      "printer_technology",
+      "default_print_profile",
+      "default_filament_profile",
+    ]) {
       expect(catalogueProblems(limited("print", "Normal - M5C 0.4mm - PLA+ Basic", key))).toEqual([
         `print Normal - M5C 0.4mm - PLA+ Basic saves ${key}`,
       ]);
@@ -210,6 +220,10 @@ describe("eufyMake Studio presets", () => {
     expect(listItems('find;"a\\tb";r;note')).toEqual(["find", "atb", "r", "note"]);
     // A bare item as written, its backslashes too.
     expect(listItems("C:\\new\\post.cmd")).toEqual(["C:\\new\\post.cmd"]);
+    // A blank list has no items, so it's saved blank, not as one empty item; `""` and a final semicolon do name one.
+    expect([listItems(""), listItems(" \t"), listItems("a; ")]).toEqual([[], [], ["a"]]);
+    expect([listItems('""'), listItems("a;")]).toEqual([[""], ["a", ""]]);
+    expect(savedValue("extruder_colour", "")).toBe("");
     expect(savedValue("post_process", "C:\\new\\post.cmd")).toBe('"C:\\\\new\\\\post.cmd"');
     // A single text keeps its quotes, which the slicer reads as part of it and a condition may look for; a list of one
     // (a filament id) is saved bare, as eufyMake Studio's projects have it.
@@ -299,6 +313,32 @@ describe("eufyMake Studio presets", () => {
     expect(catalogueProblems(limitless({ ...m5c04Settings, min_layer_height: "0.4" }))).toEqual([
       "AnkerMake M5C 0.4 mm Nozzle doesn't save its min and max layer heights",
     ]);
+    // A variant naming another nozzle than the one it saves.
+    expect(catalogueProblems(limitless({ ...m5c04Settings, printer_variant: "0.6" }))).toEqual([
+      "AnkerMake M5C 0.4 mm Nozzle doesn't save printer_variant 0.4",
+    ]);
+    // One the slicer skips: of a model, or in a variant, the bundle doesn't declare.
+    expect(catalogueProblems({ ...committed, undeclared: ["AnkerMake M5C 0.4 mm Nozzle"] })).toEqual([
+      "AnkerMake M5C 0.4 mm Nozzle isn't of a model and variant the bundle declares",
+    ]);
+    // A filament whose condition on prints reads more than the print's notes: a copy may save other values of those.
+    const petg = committed.filaments["PETG (White)"];
+    const heightBound = {
+      ...committed,
+      filaments: {
+        ...committed.filaments,
+        "PETG (White)": { ...petg, printsCondition: `layer_height == 0.2 and ${petg.printsCondition}` },
+      },
+    };
+    expect(petg.printsCondition).toMatch(/notes/);
+    expect(catalogueProblems(heightBound)).toEqual([
+      "filament PETG (White)'s condition on prints reads layer_height, which a copy may change",
+    ]);
+    // A limit the slicer reads as no number (it takes 0x1 for 0, not 1).
+    for (const limits of [{ max_layer_height: "0x1" }, { min_layer_height: "0x1" }])
+      expect(catalogueProblems(limitless({ ...m5c04Settings, ...limits }))).toEqual([
+        "AnkerMake M5C 0.4 mm Nozzle doesn't save its min and max layer heights",
+      ]);
     expect(mendedColour("#0DODOD")).toBe("#0D0D0D");
     expect(mendedColour("#0d0d0dFF")).toBe("#0d0d0dFF");
     expect(mendedColour("#BOOK12")).toBe("#BOOK12");
@@ -310,6 +350,41 @@ describe("eufyMake Studio presets", () => {
     );
     // A blank one, PrusaSlicer's default, names none.
     expect(defaultPrintFor("", "0.4", ["Normal - M5C 0.4mm - PLA+ Basic"])).toBeNull();
+  });
+
+  it("saves the presets' names escaped as single texts, so the slicer reads them back as they are", async () => {
+    expect(prusaText("PLA\\new\r\n")).toBe("PLA\\\\new\\r\\n");
+    expect(prusaTextValue(prusaText("PLA\\new\r\n"))).toBe("PLA\\new\r\n");
+    expect(prusaTextValue("M5\\ 0.4")).toBe("M5 0.4");
+    expect(prusaTextValue("M5\\")).toBeNull();
+    // A catalogue naming its print and printer with a backslash: the copy names them escaped.
+    const file = path.resolve(__dirname, "../assets/slicers/eufystudio3d.json");
+    const renamed = fs
+      .readFileSync(file, "utf8")
+      .replaceAll('"Normal - M5C 0.4mm - PLA+ Basic"', JSON.stringify("Normal\\new M5C 0.4mm"))
+      .replaceAll('"AnkerMake M5C 0.4 mm Nozzle"', JSON.stringify("AnkerMake\\M5C 0.4"));
+    const read = fs.readFileSync;
+    const spy = vi
+      .spyOn(fs, "readFileSync")
+      .mockImplementation(((p: fs.PathOrFileDescriptor, ...rest: unknown[]) =>
+        p === file ? renamed : (read as (...a: unknown[]) => unknown)(p, ...rest)) as typeof fs.readFileSync);
+    try {
+      vi.resetModules();
+      const fresh = await import("../src/printers/eufyStudioPresets");
+      const config = fresh.eufyConfig({
+        printer: "AnkerMake\\M5C 0.4",
+        print: "Normal\\new M5C 0.4mm",
+        filament: "AnkerMake PLA+ Basic (Black)",
+        layerHeight: 0.2,
+      });
+      expect([config.printer_settings_id, config.print_settings_id]).toEqual([
+        "AnkerMake\\\\M5C 0.4",
+        "Normal\\\\new M5C 0.4mm",
+      ]);
+    } finally {
+      spy.mockRestore();
+      vi.resetModules();
+    }
   });
 
   it("writes the configuration as eufyMake Studio does: what wrote it, a blank line, then each setting by name", () => {
@@ -355,6 +430,27 @@ describe("eufyMake Studio presets", () => {
     }
   }
   const PRINTER = ["[printer:P]", "printer_model = M5C", "nozzle_diameter = 0.4"];
+
+  it("notes a printer of a model or variant the bundle doesn't declare, each read as text as PrusaSlicer reads them", () => {
+    const undeclared = (models: string[], ...printer: string[]) =>
+      built([
+        ...models,
+        ...PRINTER,
+        ...printer,
+        "[print:N]",
+        "layer_height = 0.2",
+        "[filament:F]",
+        "filament_type = PLA",
+      ]).undeclared;
+    const declaredM5C = ["[printer_model:M5C]", "variants = 0.4; 0.6"];
+    expect(undeclared(declaredM5C, "printer_variant = 0.4")).toEqual([]);
+    expect(undeclared(declaredM5C, "printer_variant = 0.6")).toEqual([]);
+    expect(undeclared(declaredM5C, "printer_variant = 0.40")).toEqual(["P"]);
+    expect(undeclared(declaredM5C)).toEqual(["P"]);
+    expect(undeclared(["[printer_model:M5]", "variants = 0.4"], "printer_variant = 0.4")).toEqual(["P"]);
+    // A model with no variants isn't one.
+    expect(undeclared(["[printer_model:M5C]", "variants ="], "printer_variant = 0.4")).toEqual(["P"]);
+  });
 
   it("saves no colour for a filament the bundle gives none", () => {
     const bundle = built([...PRINTER, "[print:N]", "layer_height = 0.2", "[filament:F]", "filament_type = PLA"]);
@@ -609,6 +705,28 @@ describe("eufyMake Studio presets", () => {
       excluded.flatMap((p: { prints: { filaments: string[] }[] }) => p.prints.flatMap((print) => print.filaments)),
     ).toEqual([]);
     expect(supports([]).unreadable).toEqual(["not support_material"]);
+    // Nor one reading a list with no items, which the slicer won't index: noted, not taken as a mismatch.
+    const blankList = (saved: string) =>
+      built([
+        ...PRINTER,
+        "[print:N]",
+        "layer_height = 0.2",
+        saved,
+        "[filament:F]",
+        "filament_type = PLA",
+        'compatible_prints_condition = post_process[0] == ""',
+      ]);
+    expect(blankList("post_process = ").unreadable).toEqual(['post_process[0] == ""']);
+    expect(blankList('post_process = ""').printers[0].prints[0].filaments).toEqual(["F"]);
+    // Nor one reading a list of points, which the slicer reads point by point (bed_shape[0] is 0x0).
+    const points = built([
+      ...PRINTER,
+      "bed_shape = 0x0,220x0,220x220,0x220",
+      "[print:N]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = bed_shape[0] != bed_shape[1]",
+    ]);
+    expect(points.unreadable).toEqual(["bed_shape[0] != bed_shape[1]"]);
   });
 
   it("won't write a catalogue with a list of names it can't read, nor take what it lists", () => {
@@ -680,6 +798,8 @@ describe("eufyMake Studio presets", () => {
       ]);
     expect(catalogueProblems(conditioned([]))).toContain("a condition it can't read: layer_height == 0.3");
     expect(conditioned(["layer_height = 0.3"]).printers[0].prints[0].filaments).toEqual(["F"]);
+    // A blank one is none too, not a height of 0.
+    expect(conditioned(["layer_height = "]).unreadable).toEqual(["layer_height == 0.3"]);
   });
 
   it("carries no condition for a preset its list says it's for, as the slicer reads none then", () => {
@@ -821,6 +941,44 @@ describe("eufyMake Studio presets", () => {
     expect(listed.printers[0].prints[0].condition).toBe("");
   });
 
+  it("won't write a catalogue whose mended default print leaves a printer without the presets it took", () => {
+    const bundle = (condition: string) =>
+      built([
+        "[printer:P]",
+        "printer_model = M5C",
+        "nozzle_diameter = 0.8",
+        "default_print_profile = N 0.2mm",
+        "[print:N 0.8mm]",
+        "layer_height = 0.2",
+        `compatible_printers_condition = ${condition}`,
+        "[filament:F]",
+        "filament_type = PLA",
+      ]);
+    // Its print goes with the default it names, which is mended to that print: the copy saves the mended one.
+    const named = bundle('default_print_profile == "N 0.2mm"');
+    expect(named.printers[0].defaultPrint).toBe("N 0.8mm");
+    expect(named.defaultMismatches).toEqual(["P"]);
+    expect(catalogueProblems(named)).toContain("P takes other presets once its default print is mended");
+    // One that goes with its nozzle still does.
+    expect(bundle("nozzle_diameter[0] == 0.8").defaultMismatches).toEqual([]);
+    // Nor one it wouldn't take by the default it named, which it would by the mended one.
+    const gained = built([
+      "[printer:P]",
+      "printer_model = M5C",
+      "nozzle_diameter = 0.8",
+      "default_print_profile = N 0.2mm",
+      "[print:N 0.8mm]",
+      "layer_height = 0.2",
+      "[print:PETG 0.8mm]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = default_print_profile == "N 0.8mm"',
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(gained.printers[0].prints.map((p: { name: string }) => p.name)).toEqual(["N 0.8mm"]);
+    expect(gained.defaultMismatches).toEqual(["P"]);
+  });
+
   it("takes a blank default print for none", () => {
     const bundle = built([
       ...PRINTER,
@@ -861,6 +1019,29 @@ describe("eufyMake Studio presets", () => {
     expect({ ...bundle.configs.filament.common, ...bundle.configs.filament.presets.F }.filament_colour).toBe(
       "#FFFFFFCF",
     );
+    // A quoted blank one is one blank colour, saved as one; a blank list stays none.
+    const colourOf = (line: string) => {
+      const b = built([...PRINTER, "[print:N]", "layer_height = 0.2", "[filament:F]", "filament_type = PLA", line]);
+      return [b.filaments.F.colour, { ...b.configs.filament.common, ...b.configs.filament.presets.F }.filament_colour];
+    };
+    expect(colourOf('filament_colour = ""')).toEqual(["", '""']);
+    expect(colourOf("filament_colour = ")).toEqual(["", ""]);
+  });
+
+  it("takes only a section named with its kind, a colon and a name for a preset", () => {
+    // A bare [printer] is none, as the slicer reads presets by their "printer:" prefix; [vendor] is still read.
+    const bundle = built([
+      "[printer]",
+      "printer_model = M5C",
+      "nozzle_diameter = 0.4",
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers.map((p: { preset: string }) => p.preset)).toEqual(["P"]);
+    expect(bundle.configVersion).toBe("1");
   });
 
   it("reads nothing of a section that isn't a preset's into the preset before it", () => {
@@ -905,6 +1086,29 @@ describe("eufyMake Studio presets", () => {
     expect([orphan.cycles, orphan.missing]).toEqual([[], ["printer:*Gone*"]]);
   });
 
+  it("offers no preset whose name starts with *, as the slicer drops those, but takes what others inherit from one", () => {
+    const bundle = built([
+      ...PRINTER,
+      "[print:*Prototype]",
+      "layer_height = 0.16",
+      "infill_density = 30%",
+      "[print:N]",
+      "inherits = *Prototype",
+      "layer_height = 0.2",
+      "[filament:*Base]",
+      "filament_type = PLA",
+      "[filament:F]",
+      "inherits = *Base",
+    ]);
+    expect(bundle.missing).toEqual([]);
+    expect(bundle.printers[0].prints.map((p: { name: string; filaments: string[] }) => [p.name, p.filaments])).toEqual([
+      ["N", ["F"]],
+    ]);
+    expect({ ...bundle.configs.print.common, ...bundle.configs.print.presets.N }).toMatchObject({
+      infill_density: "30%",
+    });
+  });
+
   it("takes what a preset inherits from a parent it names in quotes", () => {
     const bundle = built([
       "[printer:*Base*]",
@@ -923,6 +1127,26 @@ describe("eufyMake Studio presets", () => {
     expect({ ...bundle.configs.printer.common, ...bundle.configs.printer.presets.P }).toMatchObject({
       start_gcode: "G28",
     });
+    // Each name as the slicer reads it, its spaces kept, against sections named as its ini reader trims them.
+    const spaced = (inherits: string) =>
+      built([
+        "[printer:*Base ]",
+        "start_gcode = G28",
+        "[printer:P]",
+        "printer_model = M5C",
+        "nozzle_diameter = 0.4",
+        `inherits = ${inherits}`,
+        "[print:N]",
+        "layer_height = 0.2",
+        "[filament:F]",
+        "filament_type = PLA",
+      ]);
+    const kept = spaced('"*Base "');
+    expect(kept.missing).toEqual(["printer:*Base "]);
+    expect({ ...kept.configs.printer.common, ...kept.configs.printer.presets.P }).not.toHaveProperty("start_gcode");
+    const bare = spaced("*Base");
+    expect(bare.missing).toEqual([]);
+    expect({ ...bare.configs.printer.common, ...bare.configs.printer.presets.P }).toMatchObject({ start_gcode: "G28" });
   });
 
   it("replaces the catalogue only with a whole new one", () => {
@@ -986,6 +1210,11 @@ describe("eufyMake Studio presets", () => {
       nearest: false,
     });
     expect(pick({ type: "PLA", name: "PLA for PLA-CF parts" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
+    // Nor one it's only for, with no material before it: a plain PLA, on its own print.
+    expect(pick({ type: "PLA", name: "Workshop spool for PLA-CF parts" })).toMatchObject({
+      print: "Normal - M5C 0.4mm - PLA+ Basic",
+      nearest: false,
+    });
     expect(pick({ type: "PLA", name: "Generic PLA-CF" }).print).toBe("Normal - M5C 0.4mm - PLA-CF");
     // A glass-filled one too, which has no print of its own, and another material's filled one.
     expect(pick({ type: "PLA", name: "Generic PLA-GF" })).toMatchObject({
@@ -1003,6 +1232,18 @@ describe("eufyMake Studio presets", () => {
       nearest: false,
     });
     expect(pick({ type: "PA", name: "PA for PA-CF parts" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
+    // Any carbon-filled nylon it names first: a PA6-CF too.
+    expect(pick({ type: "PA", name: "Generic PA6-CF" })).toMatchObject({
+      print: "Normal - M5C 0.4mm - PA-CF",
+      nearest: false,
+    });
+    expect(pick({ type: "PA", name: "PA for PA6-CF parts" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
+    // A finish from what it is, not what it's for, in its name or its type.
+    expect(pick({ type: "PLA", name: "Generic PLA for metal parts" })).toMatchObject({
+      print: "Normal - M5C 0.4mm - PLA+ Basic",
+      nearest: false,
+    });
+    expect(pick({ type: "PLA (for silk trim)", name: "Generic PLA" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
     // The first finish its name says, not one it's for.
     expect(pick({ type: "PLA", name: "Workshop PLA Matte for silk trim" })).toMatchObject({
       print: "Fast - M5C 0.4mm - PLA+ Matte",
@@ -1051,7 +1292,11 @@ describe("eufyMake Studio presets", () => {
       nearest: true,
     });
     expect(pick({ type: "", name: "Generic PA" }).nearest).toBe(true);
-    // Nor for one whose name says a material the printers have no print of.
+    // Nor for one whose name says a material the printers have no print of, before one it's for.
+    expect(pick({ type: "", name: "HIPS support for PLA-CF" })).toMatchObject({
+      print: "Normal - M5C 0.4mm - PLA+ Basic",
+      nearest: true,
+    });
     expect(pick({ type: "", name: "Generic HIPS" })).toMatchObject({
       print: "Normal - M5C 0.4mm - PLA+ Basic",
       nearest: true,
@@ -1080,6 +1325,35 @@ describe("eufyMake Studio presets", () => {
       chooseEufyPresets(m5c06, { type: "AnkerMake PLA+ Matte", name: "", colour: null, layerHeight: 0.2 }),
     ).toMatchObject({ print: "Normal - M5C 0.6mm - PLA+ Basic", nearest: true });
     expect(pick({ type: "AnkerMake PLA+ Matte" }).nearest).toBe(false);
+  });
+
+  it("picks the print at the nearest height whatever order the printer lists them in", () => {
+    // A millionth of a millimetre apart: each pair near alike, the outer two not, which would make the order a cycle
+    // were near alike a tie.
+    const print = (name: string, layerHeight: number, quality: string) => ({
+      name,
+      layerHeight,
+      notes: ["F_PLA__Basic", quality],
+      condition: "",
+      filaments: ["AnkerMake PLA+ Basic (Black)"],
+    });
+    const prints = [print("A", 0.2, "P_FAST"), print("B", 0.2000008, "P_PRECISION"), print("C", 0.2000016, "P_NORMAL")];
+    const orders = [
+      [0, 1, 2],
+      [0, 2, 1],
+      [1, 0, 2],
+      [1, 2, 0],
+      [2, 0, 1],
+      [2, 1, 0],
+    ];
+    const picked = orders.map(
+      (order) =>
+        chooseEufyPresets(
+          { ...m5c(), prints: order.map((i) => prints[i]) },
+          { type: "PLA", name: "Generic PLA", colour: null, layerHeight: 0.2 },
+        ).print,
+    );
+    expect(new Set(picked)).toEqual(new Set(["A"]));
   });
 
   it("won't put a print together with a filament it doesn't go with", () => {

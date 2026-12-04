@@ -116,8 +116,8 @@ const plainMarkdown = new Marked({
   gfm: true,
   breaks: true,
   renderer: {
-    // A block's words, a line of text's tags alone (its words are its text's).
-    html: ({ text, block }) => (block ? `${htmlShown(text)}\n\n` : ""),
+    // A block's words; of a line of text's tags (its words are its text's), a break.
+    html: ({ text, block }) => (block ? `${htmlShown(text)}\n\n` : /^<br\s*\/?>$/i.test(text.trim()) ? "\n" : ""),
     space: () => "",
     hr: () => "\n",
     br: () => "\n",
@@ -232,7 +232,9 @@ function htmlShown(html: string): string {
   $("script, style").remove();
   $("br").replaceWith("\n");
   $(HTML_BLOCKS).before("\n\n").after("\n\n");
+  // A reference reading as the mark a code block is held by is text, so it's dropped (as `decoded` drops it).
   return $.text()
+    .replaceAll(CODE_MARK, "")
     .replace(/^[ \t]+/gm, "")
     .replace(/\n{3,}/g, "\n\n");
 }

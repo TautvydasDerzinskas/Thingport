@@ -99,13 +99,20 @@ export function rangeFilaments(files: Record<string, string>): Map<number, numbe
   return out;
 }
 
-/** The build places whose layer ranges change more than the filament for some heights (a wall count, a layer height). */
+const RANGE_FILES = new Set(["metadata/layer_config_ranges.xml", "metadata/prusa_slicer_layer_config_ranges.xml"]);
+
+/** The places whose layer ranges change more than the filament for some heights (a wall count, a layer height): Bambu
+ *  Studio's build places, or a PrusaSlicer project's objects in its own file of them, written alike. */
 export function rangeSettingPlaces(files: Record<string, string>): Set<number> {
   const out = new Set<number>();
+  // Read as rangeFilaments reads them: a place's first entry, and only a place that's one.
+  const seen = new Set<number>();
   for (const [name, file] of Object.entries(files)) {
-    if (name.toLowerCase() !== "metadata/layer_config_ranges.xml") continue;
+    if (!RANGE_FILES.has(name.toLowerCase())) continue;
     for (const m of withoutComments(file).matchAll(SETTINGS_OBJECT_RE)) {
       const place = Number(attrValue(m[1], "id"));
+      if (!Number.isInteger(place) || place <= 0 || seen.has(place)) continue;
+      seen.add(place);
       if ([...m[2].matchAll(OPTION_RE)].some((option) => attrValue(option[1], "opt_key") !== "extruder"))
         out.add(place);
     }

@@ -107,12 +107,15 @@ describe("a description to publish", () => {
     expect(descriptionText("- parent\n  - child\n- sibling")).toBe("• parent\n  • child\n• sibling");
     // A reference reading as the mark a code block is held by while the text is tidied is left out.
     expect(descriptionText("a &#xE000;0&#xE000; b\n\n```\nx\n```")).toBe("a 0 b\n\nx");
+    expect(descriptionText("<p>a &#xE000;0&#xE000; b</p>\n\n```\nx\n```")).toBe("a 0 b\n\nx");
     // A numeric reference read once: "&#38;copy;" is the text "&copy;", "&#38;#38;" the text "&#38;".
     expect(descriptionText("&#38;copy; &#38;#38; &#x26;amp; a &#169; b")).toBe("&copy; &#38; &amp; a © b");
     // A picture's alt text without its Markdown, its references read.
     expect(descriptionText("![**Coin** &amp; *x*](https://example.com/p.png)")).toBe("Coin & x");
     // Raw HTML's text as it was written, as the HTML version shows it.
     expect(descriptionText("A <code>a &amp; b</code>")).toBe("A a &amp; b");
+    // A break tag in a line of text breaks it.
+    expect(descriptionText("Sand<br>Paint and<br />dry")).toBe("Sand\nPaint and\ndry");
     // An HTML block's words as a browser shows them, its blocks and lines apart, and no script.
     expect(descriptionText("<div>Print at 200&deg;C.</div>\n\nEnjoy.")).toBe("Print at 200°C.\n\nEnjoy.");
     expect(descriptionText("<p>Sand</p><p>Paint<br>dry</p>\n<script>alert(1)</script>")).toBe("Sand\n\nPaint\ndry");
