@@ -8648,6 +8648,37 @@
       "sync": {
         "notConnected": "Connect VoxelShare in Configuration > Providers, or visit it with Thingport Grab, to see your collections and likes here."
       }
+    },
+    "redpah": {
+      "connect": {
+        "steps": [
+          "Easiest: with Thingport Grab, just open redpah.com while signed in. It connects your account, and sends a new sign-in whenever you sign in there again.",
+          "Or by hand: sign in at redpah.com and open your browser's developer tools (F12).",
+          "Under Application (Chrome, Edge) or Storage (Firefox) → Local Storage → redpah.com, copy the value of redpah_auth_token and paste it below: a number, a | and a long run of letters and digits."
+        ],
+        "placeholder": "The redpah_auth_token value"
+      },
+      "status": {
+        "notConnected": "Connect your account to read your Redpah likes and import the models you bought. Its free models import without it.",
+        "expired": "Sign-in expired. Sign in on redpah.com with Thingport Grab, or connect Redpah again in Configuration → Providers.",
+        "expiredStatus": "Sign-in expired",
+        "disabledReason": "Redpah: connect your account in Configuration → Providers"
+      },
+      "about": {
+        "summary": "A 3D print file marketplace with a red elephant for a logo: free and paid models sold by their designers, from jewelry and art to household fixes and toys.",
+        "signIn": "None for free models; your sign-in adds your likes and the models you bought.",
+        "grab": "Sends your sign-in as you visit redpah.com, and marks the paid models you haven't bought.",
+        "setup": [
+          "Import any free model's link; no sign-in is needed.",
+          "For your likes and bought models: install Thingport Grab, enable it on Redpah and open redpah.com signed in."
+        ]
+      },
+      "admin": {
+        "description": "Models and each user's likes. Free models import without a sign-in; likes and bought models need the user's own. A paid model imports only once bought."
+      },
+      "sync": {
+        "notConnected": "Connect Redpah in Configuration > Providers, or visit it with Thingport Grab, to see your likes here."
+      }
     }
   }
 }

@@ -12085,5 +12085,57 @@
       "name": "Generative 3D Model",
       "parent": "113"
     }
+  ],
+  "redpah": [
+    {
+      "id": "2",
+      "name": "Jewelry",
+      "parent": null
+    },
+    {
+      "id": "3",
+      "name": "Art",
+      "parent": null
+    },
+    {
+      "id": "13",
+      "name": "Household",
+      "parent": null
+    },
+    {
+      "id": "5",
+      "name": "DIY",
+      "parent": null
+    },
+    {
+      "id": "10",
+      "name": "Hobby",
+      "parent": null
+    },
+    {
+      "id": "4",
+      "name": "Tools",
+      "parent": null
+    },
+    {
+      "id": "14",
+      "name": "Automotive",
+      "parent": null
+    },
+    {
+      "id": "15",
+      "name": "Parts",
+      "parent": null
+    },
+    {
+      "id": "16",
+      "name": "Toys",
+      "parent": null
+    },
+    {
+      "id": "11",
+      "name": "Other",
+      "parent": null
+    }
   ]
 }

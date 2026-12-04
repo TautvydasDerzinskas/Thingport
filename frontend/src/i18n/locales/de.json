@@ -8654,6 +8654,37 @@
       "sync": {
         "notConnected": "Verbinde VoxelShare unter Konfiguration > Plattformen oder besuche es mit Thingport Grab, um hier deine Sammlungen und „Gefällt mir“ zu sehen."
       }
+    },
+    "redpah": {
+      "connect": {
+        "steps": [
+          "Am einfachsten: Öffne mit Thingport Grab einfach redpah.com, während du angemeldet bist. Grab verbindet dein Konto und sendet eine neue Anmeldung, sobald du dich dort erneut anmeldest.",
+          "Oder von Hand: Melde dich bei redpah.com an und öffne die Entwicklertools deines Browsers (F12).",
+          "Kopiere unter „Application“ (Chrome, Edge) bzw. „Storage“ (Firefox) → „Local Storage“ → redpah.com den Wert von redpah_auth_token und füge ihn unten ein: eine Zahl, ein | und eine lange Folge aus Buchstaben und Ziffern."
+        ],
+        "placeholder": "Der Wert von redpah_auth_token"
+      },
+      "status": {
+        "notConnected": "Verbinde dein Konto, um deine „Gefällt mir“ von Redpah zu lesen und deine gekauften Modelle zu importieren. Die kostenlosen Modelle lassen sich auch ohne Anmeldung importieren.",
+        "expired": "Anmeldung abgelaufen. Melde dich mit Thingport Grab auf redpah.com an oder verbinde Redpah unter Konfiguration → Plattformen erneut.",
+        "expiredStatus": "Anmeldung abgelaufen",
+        "disabledReason": "Redpah: Verbinde dein Konto unter Konfiguration → Plattformen"
+      },
+      "about": {
+        "summary": "Ein Marktplatz für 3D-Druckdateien mit einem roten Elefanten im Logo: kostenlose und kostenpflichtige Modelle ihrer Designer, von Schmuck und Kunst bis zu Reparaturen im Haushalt und Spielzeug.",
+        "signIn": "Für kostenlose Modelle keine; deine Anmeldung ergänzt deine „Gefällt mir“ und gekauften Modelle.",
+        "grab": "Sendet deine Anmeldung, wenn du redpah.com besuchst, und markiert kostenpflichtige Modelle, die du nicht gekauft hast.",
+        "setup": [
+          "Importiere den Link eines beliebigen kostenlosen Modells; eine Anmeldung ist nicht nötig.",
+          "Für deine „Gefällt mir“ und gekauften Modelle: Installiere Thingport Grab, erlaube es auf Redpah und öffne redpah.com angemeldet."
+        ]
+      },
+      "admin": {
+        "description": "Modelle und die „Gefällt mir“ der Benutzer. Kostenlose Modelle lassen sich ohne Anmeldung importieren; für „Gefällt mir“ und gekaufte Modelle braucht jeder Benutzer seine eigene. Ein kostenpflichtiges Modell lässt sich erst nach dem Kauf importieren."
+      },
+      "sync": {
+        "notConnected": "Verbinde Redpah unter Konfiguration > Plattformen oder besuche es mit Thingport Grab, um hier deine „Gefällt mir“ zu sehen."
+      }
     }
   }
 }

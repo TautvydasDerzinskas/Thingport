@@ -1,0 +1,49 @@
+import { type SyncProblem, SyncHeldError } from "../syncProblem";
+import type { ProviderSync } from "../types";
+import { HttpError } from "../../utils/fileUtils";
+import { REDPAH_LIKES_KEY, REDPAH_LIKES_NAME, RedpahAuthError, fetchRedpahLikes } from "./api";
+import { getRedpahConnection, getUserRedpahAuth, markRedpahSessionRejected } from "./session";
+
+const LIKES_DISCONNECTED: SyncProblem = {
+  error: "Redpah isn't connected",
+  reason: "Redpah shows likes to their owner only, and it isn't connected.",
+  fix: "you open redpah.com with Thingport Grab, or connect it",
+};
+const EXPIRED: SyncProblem = {
+  error: "Redpah sign-in ran out",
+  reason: "Redpah turned your sign-in down.",
+  fix: "you open redpah.com signed in with Thingport Grab, or connect it again",
+};
+
+// The likes are Redpah's only list, and need the sign-in.
+const signInOnly = (externalId: string) => externalId === REDPAH_LIKES_KEY;
+
+export const redpahSync: ProviderSync = {
+  async fetchListing(sync) {
+    const auth = await getUserRedpahAuth(sync.userId);
+    if (!auth) throw new SyncHeldError(LIKES_DISCONNECTED);
+    // All of them, not the import dialog's first 600, or likes past those would never be found.
+    return (await fetchRedpahLikes(auth, Number.POSITIVE_INFINITY)).entries.map((e) => e.productId);
+  },
+  async connectionProblem(sync) {
+    const connection = await getRedpahConnection(sync.userId);
+    return connection === "disconnected" ? LIKES_DISCONNECTED : connection === "expired" ? EXPIRED : null;
+  },
+  signInOnly,
+  rejected: {
+    is: (err) => err instanceof RedpahAuthError,
+    mark: (userId) => markRedpahSessionRejected(userId),
+    problem: EXPIRED,
+  },
+  problems: [LIKES_DISCONNECTED, EXPIRED],
+  // Its likes page names no user, so a sync reads whoever's sign-in Thingport has: there has to be one.
+  async assertCanSync(userId, source) {
+    if (signInOnly(source.externalId) && !(await getUserRedpahAuth(userId))) {
+      throw new HttpError(
+        400,
+        "Redpah shows likes to their owner only: connect Redpah first, or visit it with Thingport Grab",
+      );
+    }
+  },
+  listName: (source) => (signInOnly(source.externalId) ? REDPAH_LIKES_NAME : null),
+};

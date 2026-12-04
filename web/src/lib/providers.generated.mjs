@@ -200,6 +200,15 @@ export const PROVIDER_DOCS = [
     description:
       "Import models from VoxelShare and its China site with their print profiles for Flashforge printers, anyone's public collections, and your own collections and likes with your sign-in.",
   },
+  {
+    slug: "providers/redpah",
+    source: "docs/providers/redpah.md",
+    group: "Providers",
+    title: "Redpah",
+    nav: "Redpah",
+    description:
+      "Import Redpah's free models without signing in, and your likes and the models you bought with your own sign-in.",
+  },
 ];
 
 /** What each provider's page shows besides its Markdown and the comparison table, from its manifest and docs.ts: a
@@ -742,6 +751,29 @@ export const PROVIDER_PAGES = [
       categories: true,
     },
   },
+  {
+    docsSlug: "redpah",
+    accent: "#B5262D",
+    highlight: {
+      title: "Free models with no sign-in at all",
+      text: "Redpah hands its free models' files to anyone, so a link imports straight away. Connect it only to sync your likes or bring in the models you bought.",
+      link: "providers/redpah#what-needs-a-sign-in",
+    },
+    facts: {
+      signIn: "userOptional",
+      grab: "recommended",
+      grabSite: "optional",
+      flaresolverr: "none",
+      collections: false,
+      likes: true,
+      sync: true,
+      profiles: false,
+      slicers: [],
+      adaptedCopies: false,
+      trending: "popular",
+      categories: true,
+    },
+  },
 ];
 
 /** The comparison table of docs/PROVIDER_SETUP.md, for the foot of each provider's page: the columns' headings, a row
@@ -1048,6 +1080,19 @@ export const PROVIDER_COMPARISON = {
         { yes: true },
         { yes: true },
         { yes: true },
+      ],
+    },
+    {
+      docsSlug: "redpah",
+      name: "Redpah",
+      cells: [
+        { text: "Only for likes and bought models" },
+        { need: "recommended" },
+        { need: "none" },
+        { yes: false },
+        { yes: true },
+        { yes: true },
+        { yes: false },
       ],
     },
   ],

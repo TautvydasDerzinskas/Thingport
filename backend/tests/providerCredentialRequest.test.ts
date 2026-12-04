@@ -20,6 +20,7 @@ describe("provider credential destinations", () => {
     ["nexprint-api", "https://www.nexprint.com/gateway/api/v1/model/1"],
     ["thangs-api", "https://thangs.com/api/models/1"],
     ["eufymake-api", "https://aiot-wapi-eu.ankermake.com/web/modelbase/list"],
+    ["redpah-api", "https://api.redpah.com/api/me"],
     ["cults3d-api", "https://cults3d.com/graphql"],
     ["cgtrader-session", "https://www.cgtrader.com/items/1/free-downloads/1"],
     ["grabcad-session", "https://grabcad.com/community/api/v1/models/1"],

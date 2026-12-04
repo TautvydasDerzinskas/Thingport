@@ -295,6 +295,13 @@ const SITE: LicenseDef[] = [
   site("myminifactory-store", "Digital File Store License", "MyMiniFactory Digital File Store License", [], {
     url: "https://www.myminifactory.com/object-licensing",
   }),
+  // Redpah's own, which its sellers keep their commercial rights under; its upload form's default.
+  site("redpah", "Redpah License", "Redpah License", [], {
+    url: "https://redpah.com/license",
+    text:
+      "Print it for your own use, or as a gift, but not for resale, promotion or marketing. Edit it for personal use " +
+      "only; never pass the file on. The seller keeps every other right.",
+  }),
 ];
 
 const PUBLIC: LicenseDef[] = [

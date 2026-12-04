@@ -8315,6 +8315,37 @@
       "sync": {
         "notConnected": "在“配置 > 模型网站”中连接 VoxelShare，或在装有 Thingport Grab 的浏览器中访问它，即可在这里看到你的合集和点赞。"
       }
+    },
+    "redpah": {
+      "connect": {
+        "steps": [
+          "最简单的方法：装好 Thingport Grab 后，在已登录状态下打开 redpah.com 即可。它会连接你的账号，并在你每次重新登录该网站时发送新的登录信息。",
+          "或手动操作：登录 redpah.com，然后打开浏览器的开发者工具（F12）。",
+          "在 Chrome、Edge 的应用（Application）或 Firefox 的存储（Storage）→ 本地存储（Local Storage）→ redpah.com 中，复制 redpah_auth_token 的值，粘贴到下方：它由一个数字、一个 | 和一长串字母与数字组成。"
+        ],
+        "placeholder": "redpah_auth_token 的值"
+      },
+      "status": {
+        "notConnected": "连接账号后即可读取你在 Redpah 上的点赞，并导入你购买的模型。无需连接也能导入其免费模型。",
+        "expired": "登录信息已过期。请在装有 Thingport Grab 的浏览器中登录 redpah.com，或在“配置 → 模型网站”中重新连接 Redpah。",
+        "expiredStatus": "登录信息已过期",
+        "disabledReason": "Redpah：请在“配置 → 模型网站”中连接你的账号"
+      },
+      "about": {
+        "summary": "以一头红色大象为标志的 3D 打印文件市场：设计师出售或免费提供的模型，从首饰和艺术品到家居修补和玩具。",
+        "signIn": "免费模型无需登录；登录后可加入你的点赞和已购模型。",
+        "grab": "在你访问 redpah.com 时发送你的登录信息，并标出你尚未购买的付费模型。",
+        "setup": [
+          "导入任意免费模型的链接，无需登录。",
+          "如需点赞和已购模型：安装 Thingport Grab，在 Redpah 上启用它，并在已登录状态下打开 redpah.com。"
+        ]
+      },
+      "admin": {
+        "description": "模型及每个用户的点赞。免费模型无需登录即可导入；点赞和已购模型需要用户自己的登录信息。付费模型须购买后才能导入。"
+      },
+      "sync": {
+        "notConnected": "在“配置 > 模型网站”中连接 Redpah，或在装有 Thingport Grab 的浏览器中访问它，即可在这里看到你的点赞。"
+      }
     }
   }
 }

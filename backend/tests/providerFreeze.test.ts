@@ -45,6 +45,7 @@ describe("provider-module freeze", () => {
         "https://3dexport.com/3d-model-elephant-a001-667112",
         "https://www.qidimaker.com/en/models/detail/2077275848848752642",
         "https://www.voxelshare.com/en/models/8242660-flexi-mechanical-dragon",
+        "https://redpah.com/product/4259/schuko-eu-mains-plug-relay-2x-nc-no",
       ].map((url) => identifySourceModel(url)?.provider),
     ).toEqual([
       "makerworld",
@@ -69,6 +70,7 @@ describe("provider-module freeze", () => {
       "threedexport",
       "qidimaker",
       "voxelshare",
+      "redpah",
     ]);
   });
 
@@ -97,6 +99,7 @@ describe("provider-module freeze", () => {
       "threedexport",
       "qidimaker",
       "voxelshare",
+      "redpah",
     ]);
   });
 
@@ -124,6 +127,7 @@ describe("provider-module freeze", () => {
       "threedexport",
       "qidimaker",
       "voxelshare",
+      "redpah",
     ]);
   });
 
@@ -152,6 +156,7 @@ describe("provider-module freeze", () => {
       "threedexport",
       "qidimaker",
       "voxelshare",
+      "redpah",
     ]);
   });
 
@@ -179,6 +184,7 @@ describe("provider-module freeze", () => {
       "threedexport",
       "qidimaker",
       "voxelshare",
+      "redpah",
     ]);
   });
 
@@ -232,6 +238,7 @@ describe("provider-module freeze", () => {
         "threedexport_session",
         "qidimaker_session",
         "voxelshare_session",
+        "redpah_session",
       ].toSorted(),
     );
     // The dashboard's provider failure is a route-local literal, not a *_CODE constant.
@@ -356,6 +363,7 @@ describe("provider-module freeze", () => {
           "threedexport_cat_ids",
           "qidimaker_cat_ids",
           "voxelshare_cat_ids",
+          "redpah_cat_ids",
         ].toSorted(),
       );
     } finally {
