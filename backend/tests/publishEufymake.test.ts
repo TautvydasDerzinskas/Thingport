@@ -462,6 +462,29 @@ describe("publishing a model to eufyMake", () => {
     expect(models[0].private_flag).toBe(1);
   });
 
+  it("keeps the page of a public model made as the run was stopped", async () => {
+    const own = await model(await project3mf());
+    duringCreate = async () => {
+      const running = await prisma.publishJob.findFirst({ where: { userId, status: "running" } });
+      if (running) await cancelPublishJob(userId, running.id);
+    };
+    const job = await settle((await start(own.id, await answers(own.id))).body.id);
+    expect([job.status, job.url]).toEqual(["cancelled", PAGE]);
+    expect(made()).toHaveLength(1);
+  });
+
+  it("makes no model again where its list has a row it can't read by its small cover", async () => {
+    const own = await model(await project3mf());
+    lose = "create";
+    // The model the lost answer made isn't listed yet; another row has no small cover to tell it by.
+    duringCreate = async () => {
+      models = [{ model_id: "0".repeat(32) } as (typeof models)[number]];
+    };
+    const job = await settle((await start(own.id, await answers(own.id))).body.id);
+    expect(job).toMatchObject({ status: "failed", error: { code: "site-refused" } });
+    expect(made()).toHaveLength(1);
+  });
+
   it("says a private model the site wouldn't lock is public, links to it, and tries the lock again", async () => {
     const own = await model(await project3mf());
     refuseLock = 1;

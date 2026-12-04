@@ -86,7 +86,8 @@ It has four steps, and opens on the last one when nothing is missing.
      eufyMake): published for you only. MakerWorld checks it in a few minutes and MakerOnline publishes it at once;
      NexPrint, QIDI Maker, VoxelShare and Snapmaker Space review it first as they do a public model; make it public
      there. eufyMake makes every model public, so Thingport locks it straight after: for that moment it can be seen. If
-     eufyMake won't lock it, the run says it's public and links to it, and tries again; lock or delete it there.
+     eufyMake won't lock it, the run says it's public and links to it, and tries again (not once eufyMake turned your
+     sign-in down); lock or delete it there.
    - **Public:** for everyone. MakerWorld, Creality Cloud, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space and
      MakerOnline review it first (eufyMake doesn't), which takes longer and wants real photos of each print; Printables
      may hold it for approval. Thingiverse has no review: Thingport publishes it there and waits for Thingiverse to show

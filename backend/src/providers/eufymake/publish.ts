@@ -348,14 +348,16 @@ async function ownModel(
     });
     if (!isRecord(answer.data) || !Array.isArray(answer.data.models)) break;
     const items: unknown[] = answer.data.models;
-    const found = items.filter(isRecord).find((item) => text(item.cover_tiny_key) === coverTiny);
+    // A row is read by its small cover: one without one may be the one looked for.
+    const readable = (item: unknown): item is Record<string, unknown> =>
+      isRecord(item) && typeof item.cover_tiny_key === "string";
+    const found = items.filter(readable).find((item) => text(item.cover_tiny_key) === coverTiny);
     if (found) {
       const id = modelIdOf(found.model_id);
       if (id) return id;
       break;
     }
-    // A row it can't read may be the one looked for.
-    if (!items.every(isRecord)) break;
+    if (!items.every(readable)) break;
     if (items.length < PAGE_SIZE) return null;
   }
   throw new PublishFailure(
@@ -527,9 +529,10 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     });
     state.locked = true;
   }
-  await run.save({ state });
+  // Its page is the run's before the save a Stop ends it on: a stopped run keeps it.
   const url = eufymakeModelUrl(modelId);
   await run.published(url);
+  await run.save({ state });
   return { url, externalId: modelId, draft: false };
 }
 
