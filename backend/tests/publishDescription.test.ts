@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { descriptionHtml, descriptionText } from "../src/services/publish/description";
+import {
+  descriptionHtml,
+  descriptionHtmlWithin,
+  descriptionMarkdown,
+  descriptionText,
+  htmlTextLength,
+} from "../src/services/publish/description";
 
 // A model's Markdown description as the HTML a site's editor takes, or as the plain text a site without one does.
 
@@ -54,6 +60,8 @@ describe("a description to publish", () => {
       "A **shopping-cart** coin, *tiny* and `M3`.",
       "- fits carts\n- [ ] painted\n- [x] tested",
       "1. Print\n2. Use",
+      // Another list, as its marks differ; a task's box after its number.
+      "1) [x] tested\n2) [ ] painted",
       "| Part | Qty |\n| --- | --- |\n| Coin | 1 |",
       "> Quoted &amp; kept",
       "See [the guide](https://example.com/g) or <https://example.com/a>.",
@@ -66,6 +74,7 @@ describe("a description to publish", () => {
         "A shopping-cart coin, tiny and M3.",
         "• fits carts\n[ ] painted\n[x] tested",
         "1. Print\n2. Use",
+        "1. [x] tested\n2. [ ] painted",
         "Part | Qty\nCoin | 1",
         "Quoted & kept",
         "See the guide (https://example.com/g) or https://example.com/a.",
@@ -74,6 +83,9 @@ describe("a description to publish", () => {
       ].join("\n\n"),
     );
     expect(descriptionText("Line one\nline two")).toBe("Line one\nline two");
+    // An autolink as written; another link's destination read as an address.
+    expect(descriptionText("<https://example.com/?a=1&amp;b=2>")).toBe("https://example.com/?a=1&amp;b=2");
+    expect(descriptionText("[parts](https://example.com/?a=1&amp;b=2)")).toBe("parts (https://example.com/?a=1&b=2)");
     // A link to no web or mail address keeps only its words.
     expect(descriptionText("[js](javascript:alert(1)) and A &lt;b&gt;")).toBe("js and A <b>");
     // Every named reference, as the model page shows it; one that isn't one, or isn't ended, as written.
@@ -82,10 +94,145 @@ describe("a description to publish", () => {
     );
     // Code as it was written, references in it too.
     expect(descriptionText("Run `a<b &lt; c`:\n\n```\nx &lt; y &amp;\n```")).toBe("Run a<b &lt; c:\n\nx &lt; y &amp;");
+    // A code block's blank lines and spaces are part of it; the paragraphs round it still one blank line apart.
+    expect(descriptionText("Before\n\n\n\n```py\ns = '''a\n\n\n\nb'''\nt = 1  \nu = 2\n```\n\nAfter")).toBe(
+      "Before\n\ns = '''a\n\n\n\nb'''\nt = 1  \nu = 2\n\nAfter",
+    );
+    // Its edges too: the first line's indent where it starts the description or a list item (less the item's own),
+    // the last line's spaces.
+    expect(descriptionText("```\n    first()\n    second()  \n```")).toBe("    first()\n    second()  ");
+    expect(descriptionText("- ```\n    first()  \n  ```\n- b")).toBe("•   first()  \n• b");
+    // A nested list on lines of its own, under its item's words.
+    expect(descriptionText("- parent\n  - child\n- sibling")).toBe("• parent\n  • child\n• sibling");
+    // A reference reading as the mark a code block is held by while the text is tidied is left out.
+    expect(descriptionText("a &#xE000;0&#xE000; b\n\n```\nx\n```")).toBe("a 0 b\n\nx");
+    // A numeric reference read once: "&#38;copy;" is the text "&copy;", "&#38;#38;" the text "&#38;".
+    expect(descriptionText("&#38;copy; &#38;#38; &#x26;amp; a &#169; b")).toBe("&copy; &#38; &amp; a © b");
     // A picture's alt text without its Markdown, its references read.
     expect(descriptionText("![**Coin** &amp; *x*](https://example.com/p.png)")).toBe("Coin & x");
     // Raw HTML's text as it was written, as the HTML version shows it.
     expect(descriptionText("A <code>a &amp; b</code>")).toBe("A a &amp; b");
     expect(descriptionText("  ")).toBe("");
+  });
+
+  it("counts HTML's text as a browser reads it, a character reference as what HTML reads it as", () => {
+    expect(
+      htmlTextLength('<p>Tom &amp; Jerry&#39;s <strong>day</strong> <img src="https://e.com/p.png" alt="x"></p>'),
+    ).toBe(18);
+    expect(htmlTextLength("<p>a\u{1F600}</p>")).toBe(3);
+    // One HTML doesn't know stays as written.
+    expect(htmlTextLength("<p>&bogus; &copy &#x1F600;</p>")).toBe(12);
+  });
+
+  it("holds a description to a length of text: whole blocks, then the next one's words that fit", () => {
+    const text = "A **coin**.\n\nSecond paragraph is longer here.";
+    expect(descriptionHtmlWithin(text, 1000)).toBe(descriptionHtml(text));
+    expect(descriptionHtmlWithin(text, 20)).toBe("<p>A <strong>coin</strong>.</p>\n<p>Second…</p>");
+    // A tag inside a word leaves it whole.
+    expect(descriptionHtmlWithin("**M**3 screws and washers for mounting", 20)).toBe("<p>M3 screws and…</p>");
+    // A list goes on as plain words.
+    expect(descriptionHtmlWithin("Intro.\n\n- one\n- two\n- three", 16)).toBe("<p>Intro.</p>\n<p>one two…</p>");
+    // A word longer than the room is cut where the room ends.
+    expect(descriptionHtmlWithin("Supercalifragilistic", 6)).toBe("<p>Super…</p>");
+    expect(descriptionHtmlWithin("Long words", 1)).toBe("");
+  });
+
+  it("keeps the text it cuts escaped, and counts a character reference as what HTML reads it as", () => {
+    const held = descriptionHtmlWithin('Tom & Jerry\'s "big" day out', 20);
+    expect(held).toBe("<p>Tom &amp; Jerry&#39;s &quot;big&quot;…</p>");
+    expect(htmlTextLength(held)).toBe(20);
+    // A reference HTML doesn't know is as long as it's written, and stays text.
+    const unknown = descriptionHtmlWithin("&bogus; ".repeat(150), 1000);
+    expect(unknown.startsWith("<p>&amp;bogus; &amp;bogus;")).toBe(true);
+    expect(unknown.endsWith("&amp;bogus;…</p>")).toBe(true);
+    expect(htmlTextLength(unknown)).toBe(1000);
+    expect(descriptionHtmlWithin("A <code><img/src=x onerror=alert(1)></code> and more words", 20)).toBe(
+      "<p>A &lt;img/src=x…</p>",
+    );
+  });
+
+  it("stays Markdown for a site that writes it, without the pictures it couldn't reach", () => {
+    const text = "A **coin**.\n\n![photo](/api/print/p1/images/i1)\n\n![web](https://example.com/p.png) [link](/api/x)";
+    expect(descriptionMarkdown(text)).toBe("A **coin**.\n\n![web](https://example.com/p.png) link");
+    expect(descriptionMarkdown("  Plain words  ")).toBe("Plain words");
+  });
+
+  it("keeps a link's words where it leads somewhere only this instance opens", () => {
+    const text =
+      "[manual](/api/print/p1/files/f1), [site](https://e.com), [mail](mailto:a@b.c), [top](#setup), [**bold**](models/5)";
+    expect(descriptionMarkdown(text)).toBe(
+      "manual, [site](https://e.com), [mail](mailto:a@b.c), [top](#setup), **bold**",
+    );
+  });
+
+  it("leaves nothing of a description that's only pictures by definitions", () => {
+    expect(descriptionMarkdown("![p][pic]\n\n[pic]: /api/i")).toBe("");
+    expect(descriptionMarkdown("[pic]: /api/i\n\n![p][pic]\n")).toBe("");
+    // With words left, the definition stays, though it shows nothing.
+    expect(descriptionMarkdown("Words ![p][pic]\n\n[pic]: /api/i")).toBe("Words \n\n[pic]: /api/i");
+  });
+
+  it("finds a picture a link's label names by a definition", () => {
+    expect(descriptionMarkdown("[![p][pic]](/api/x) words\n\n[pic]: /api/i")).toBe("words\n\n[pic]: /api/i");
+    expect(descriptionMarkdown("[\\[x\\] ![p][pic]](https://e.com)\n\n[pic]: /api/i")).toBe(
+      "[\\[x\\] ](https://e.com)\n\n[pic]: /api/i",
+    );
+  });
+
+  it("keeps the escapes in a link's label as it takes a picture out of it", () => {
+    expect(descriptionMarkdown("[\\[part\\] ![p](/api/i)](https://example.com)")).toBe(
+      "[\\[part\\] ](https://example.com)",
+    );
+    expect(descriptionMarkdown("[\\[manual\\] `]`](/api/x)")).toBe("\\[manual\\] `]`");
+  });
+
+  it("takes out the picture itself, not the same words in code before it", () => {
+    expect(descriptionMarkdown("`![own](/api/x)` and ![own](/api/x)")).toBe("`![own](/api/x)` and");
+    expect(descriptionMarkdown("```\n![own](/api/x)\n```\n\n![own](/api/x)")).toBe("```\n![own](/api/x)\n```");
+  });
+
+  it("closes up only the lines a picture was on, never code's", () => {
+    expect(descriptionMarkdown("```\nA\n\n\nB\n```\n\n![p](/api/i)\n\nEnd")).toBe("```\nA\n\n\nB\n```\n\nEnd");
+    expect(descriptionMarkdown("Line one\n![a](/api/a)\nLine three")).toBe("Line one\nLine three");
+    expect(descriptionMarkdown("Before\n\n\n\nAfter ![a](/api/a)")).toBe("Before\n\n\n\nAfter");
+  });
+
+  it("finds a picture in a quote, a list or a table", () => {
+    expect(descriptionMarkdown("> quote\n> ![a](/api/a)\n> more")).toBe("> quote\n> more");
+    expect(descriptionMarkdown("- one\n  ![a](/api/a)\n- ![b](/api/b)\n- three")).toBe("- one\n- three");
+    expect(descriptionMarkdown("-\n  ![p](/api/i)\n  more\n- next")).toBe("-\n  more\n- next");
+    expect(descriptionMarkdown("-\tone\n\t![p](/api/i)\n\tmore")).toBe("-\tone\n    more");
+    expect(descriptionMarkdown("-     G28\n\n  ![p](/api/i)\n  more")).toBe("-     G28\n\n  more");
+    expect(descriptionMarkdown("| a | b |\n|---|---|\n| x | ![c](/api/c) |")).toBe("| a | b |\n|---|---|\n| x |  |");
+    expect(descriptionMarkdown("| a |\n|---|\n| x\\|y ![p](/api/i) |")).toBe("| a |\n|---|\n| x\\|y  |");
+  });
+
+  it("keeps raw HTML's words as text, as the model page shows them, but no markup and not code that shows it", () => {
+    const text =
+      'A <b>coin</b> <img src="/api/print/p1/images/i1">\n\n<div>\n<img src="/api/x">\n</div>\n\n`<img src="/api/x">`';
+    expect(descriptionMarkdown(text)).toBe('A coin \n\n`<img src="/api/x">`');
+    expect(descriptionMarkdown("<div>Print at 200°C.</div>\n\nEnjoy.")).toBe("Print at 200°C.\n\nEnjoy.");
+    expect(descriptionMarkdown("<p>a &amp; *b* &lt;x&gt;</p>\n<script>alert(1)</script>")).toBe(
+      "a \\& \\*b\\* \\<x\\>",
+    );
+    expect(descriptionMarkdown("<div>\n    indented\n</div>")).toBe("indented");
+  });
+
+  it("keeps raw HTML's blocks and lines apart, and none of its words starts a list, a rule or a heading", () => {
+    expect(descriptionMarkdown("<p>Sand</p><p>Paint</p>")).toBe("Sand\n\nPaint");
+    expect(descriptionMarkdown("<ul><li>one</li><li>two</li></ul>")).toBe("one\n\ntwo");
+    // A tag in a line leaves a space, as a new line would end a heading or a table's row.
+    expect(descriptionMarkdown("Sand<br>Paint and a <b>coin</b>.")).toBe("Sand Paint and a coin.");
+    expect(descriptionMarkdown("# Title<br>more")).toBe("# Title more");
+    expect(descriptionMarkdown("| a | b |\n| - | - |\n| x<br>y | z |")).toBe("| a | b |\n| - | - |\n| x y | z |");
+    expect(descriptionMarkdown("<div>---</div>")).toBe("\\---");
+    expect(descriptionMarkdown("<div>- one\n+ two\n1. three\n2) four\n===</div>")).toBe(
+      "\\- one\n\\+ two\n1\\. three\n2\\) four\n\\===",
+    );
+  });
+
+  it("keeps the indent of code it starts with", () => {
+    expect(descriptionMarkdown("\n\n    G28\n    G1 X0\n\n")).toBe("    G28\n    G1 X0");
+    expect(descriptionMarkdown("   Three spaces")).toBe("Three spaces");
   });
 });

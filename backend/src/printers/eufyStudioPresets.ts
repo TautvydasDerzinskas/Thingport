@@ -67,32 +67,78 @@ export function eufyPrinterOf(printerPreset: string): { id: string; nozzle: stri
   return found && id ? { id, nozzle: found.nozzle } : null;
 }
 
+/** Whether eufyMake Studio has the printer preset, for a printer the catalogue lists or not (the M5's all-metal hotend):
+ *  a project on one is its own slicer's, for another printer. */
+export function isEufyPrinterPreset(printerPreset: string): boolean {
+  return presets().printers.some((p) => p.preset === printerPreset);
+}
+
 /** The app and version its projects are saved as. */
 export function eufyApp(): { app: string; version: string | null } {
   const { app, version } = presets();
   return { app, version };
 }
 
+// A PLA's finish, by the words that name it, and the print presets' word for it. Basic last: a type that says it
+// ("AnkerMake PLA+ Basic") is one, whatever its name says.
+const FINISHES: [RegExp, string][] = [
+  [/silk/, "F_PLA__Silk"],
+  [/matte/, "F_PLA__Matte"],
+  [/metal/, "F_PLA__Metallic"],
+  [/glitter|sparkle|galaxy/, "F_PLA__Glitter"],
+  [/basic/, "F_PLA__Basic"],
+];
+const finishOf = (text: string) => FINISHES.find(([words]) => words.test(text))?.[1] ?? null;
+// A name's finish is the first it says: "PLA Matte for silk trim" is matte.
+function firstFinishOf(text: string): string | null {
+  let first: [number, string] | null = null;
+  for (const [words, finish] of FINISHES) {
+    const at = text.search(words);
+    if (at >= 0 && (!first || at < first[0])) first = [at, finish];
+  }
+  return first?.[1] ?? null;
+}
+
 /** The print presets' filament words for a filament, best first: none for a material the printer has no preset of. */
+// The materials a filament's name can say, the first it names taken where its type says none ("Workshop PLA Silk").
+// Nylon only as its labels name it (PA, PA6, PA12, PAHT, each carbon-filled or not), not a word such as "Pastel".
+const NAMED_MATERIAL =
+  /\b(PA(?:\d+|HT)?[\s-]*CF|PLA[\s-]*[CG]F|(?:PETG|PCTG|PET|ABS|ASA)[\s-]*[CG]F|PLA\+?|PETG|PCTG|PET|ABS|ASA|TPU|TPE|PA(?:\d+|HT)?)\b/i;
+
+const NEAREST_MATERIAL: Record<string, string> = { PCTG: "PETG", PET: "PETG", ASA: "ABS", TPE: "TPU" };
+
 function families(type: string, name: string): string[] {
-  const material = type.trim().toUpperCase();
-  const words = `${type} ${name}`.toLowerCase();
-  if (/pla[\s-]*cf/.test(words)) return ["F_PLA__CF"];
-  if (material.startsWith("PA")) return ["F_PA__CF"];
-  if (/^(PETG|PCTG|PET)\b/.test(material) || material.startsWith("PETG")) return ["PETG"];
-  if (/^(ABS|ASA)/.test(material)) return ["ABS"];
-  if (/^(TPU|TPE)/.test(material)) return ["TPU"];
+  // AnkerMake's own filaments name their brand first ("AnkerMake PLA+ Silk").
+  const named = (NAMED_MATERIAL.exec(name)?.[1] ?? "").toUpperCase();
+  const typed = type
+    .trim()
+    .toUpperCase()
+    .replace(/^ANKERMAKE\s+/, "");
+  // A type that says no more than a plain material takes the filled one of it its name says first ("Generic PLA-GF",
+  // "Generic PETG-CF", "Generic PA-CF"), not one it says later: a PLA named "PLA Silk for PLA-CF parts" is a silk one,
+  // as with no type. "PETG for PLA-CF parts" is a PETG, and a "PLA+ Matte" named "for PLA-CF parts" a matte PLA. With
+  // no material anywhere, a name that says PLA-CF.
+  const plain = /^(PLA|PETG|PCTG|PET|ABS|ASA|PA(?:\d+|HT)?)\+?$/.exec(typed)?.[1];
+  const material = plain && new RegExp(`^${plain}[\\s-]*[CG]F`).test(named) ? named : typed || named;
+  if (/^PLA[\s-]*CF/.test(material) || (material === "" && /pla[\s-]*cf/.test(name.toLowerCase())))
+    return ["F_PLA__CF"];
+  // The printers' only nylon is carbon filled (PA-CF, PA6-CF, PAHT-CF): plain PA has no preset.
+  if (/^PA[0-9A-Z]*[\s-]*CF\b/.test(material)) return ["F_PA__CF"];
+  if (material.startsWith("PA")) return [];
+  // Filled with carbon or glass where only PLA and nylon have prints of that (a PLA-CF's taken above): its own, then
+  // its plain material's.
+  const filled = /^(PETG|PCTG|PET|ABS|ASA|PLA)[\s-]*[CG]F\b/.exec(material);
+  if (filled) return [filled[0], ...families(filled[1], "")];
+  // One the printers have no print of, then the nearest they have, whose settings aren't its own (an ASA on ABS's).
+  const own = /^(PCTG|PET|ASA|TPE)\b/.exec(material)?.[1];
+  if (own) return [own, NEAREST_MATERIAL[own]];
+  if (material.startsWith("PETG")) return ["PETG"];
+  if (material.startsWith("ABS")) return ["ABS"];
+  if (material.startsWith("TPU")) return ["TPU"];
   if (material.startsWith("PLA")) {
-    const finish = words.includes("silk")
-      ? "F_PLA__Silk"
-      : words.includes("matte")
-        ? "F_PLA__Matte"
-        : /metal/.test(words)
-          ? "F_PLA__Metallic"
-          : /glitter|sparkle|galaxy/.test(words)
-            ? "F_PLA__Glitter"
-            : null;
-    return [...(finish ? [finish] : []), "F_PLA__Basic"];
+    // The type's own finish first, then its name's: a "PLA+ Matte" named "for silk trim" is matte.
+    const finish = finishOf(type.toLowerCase()) ?? firstFinishOf(name.toLowerCase());
+    return [...new Set([finish ?? "F_PLA__Basic", "F_PLA__Basic"])];
   }
   return [];
 }
@@ -121,7 +167,15 @@ export type EufyFilamentWanted = {
   layerHeight: number | null;
 };
 
-export type EufyChoice = { printer: string; print: string; filament: string; layerHeight: number };
+export type EufyChoice = {
+  printer: string;
+  print: string;
+  filament: string;
+  layerHeight: number;
+  /** Not a print for the filament's own material and finish: the nearest the printer has (ABS's for an ASA, the plain
+   *  PLA's for a matte one), or its everyday one for a material the project names that it has none near. */
+  nearest: boolean;
+};
 
 /**
  * The print and filament presets for a project's filament on the printer: a print for that material at the height
@@ -131,10 +185,14 @@ export type EufyChoice = { printer: string; print: string; filament: string; lay
 export function chooseEufyPresets(printer: EufyPrinter, wanted: EufyFilamentWanted): EufyChoice {
   const wantedFamilies = families(wanted.type, wanted.name);
   let candidates: PrintEntry[] = [];
+  let at = 0;
   for (const family of wantedFamilies) {
     candidates = printer.prints.filter((p) => p.notes.includes(family));
     if (candidates.length) break;
+    at++;
   }
+  // The everyday print only counts for a material the project names: one that names none is the everyday one's anyway.
+  const nearest = candidates.length ? at > 0 : Boolean(wanted.type.trim() || NAMED_MATERIAL.test(wanted.name));
   if (!candidates.length) {
     const fallback = printer.prints.find((p) => p.name === printer.defaultPrint);
     candidates = fallback ? [fallback] : printer.prints.filter((p) => p.notes.includes("F_PLA__Basic"));
@@ -163,7 +221,7 @@ export function chooseEufyPresets(printer: EufyPrinter, wanted: EufyFilamentWant
       Number(b === printer.defaultFilament) - Number(a === printer.defaultFilament) ||
       a.localeCompare(b),
   )[0];
-  return { printer: printer.preset, print: print.name, filament, layerHeight: print.layerHeight };
+  return { printer: printer.preset, print: print.name, filament, layerHeight: print.layerHeight, nearest };
 }
 
 /** One item of a text list as PrusaSlicer saves it: quoted where it's empty or has a space, a semicolon, a quote, a
@@ -183,7 +241,8 @@ export function eufyConfig(choice: EufyChoice): Record<string, string> {
   };
   const print = printers.find((p) => p.preset === choice.printer)?.prints.find((p) => p.name === choice.print);
   const filament = filaments[choice.filament];
-  if (!print || !filament)
+  // A filament the print goes with, as the presets say: another's settings would print it with the wrong material's.
+  if (!print || !filament || !print.filaments.includes(choice.filament))
     throw new Error(`eufyMake Studio's ${choice.print} or ${choice.filament} isn't for ${choice.printer}`);
   return {
     ...appKeys,

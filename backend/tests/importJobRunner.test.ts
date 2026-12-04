@@ -280,7 +280,7 @@ describe("runListImportJob, of Thingiverse Likes", () => {
     await setThingiverseAccessToken(null);
   });
 
-  it("fails clearly when no App Token is configured, without touching the job's other bookkeeping", async () => {
+  it("fails clearly with no App Token and no own sign-in, without touching the job's other bookkeeping", async () => {
     const job = await createJob(userId, "COLLECTION", {
       sourceUrl: "https://www.thingiverse.com/someuser/likes",
       provider: "thingiverse",
@@ -291,7 +291,7 @@ describe("runListImportJob, of Thingiverse Likes", () => {
 
     const finished = await getJob(job.id, userId);
     expect(finished?.status).toBe("ERROR");
-    expect(finished?.errorMessage).toMatch(/isn't configured/i);
+    expect(finished?.errorMessage).toMatch(/isn't set up for you yet/i);
   });
 
   it("imports every liked Thing into the user's 'Thingiverse likes (@user)' collection, one at a time with pacing", async () => {
@@ -447,7 +447,7 @@ describe("runListImportJob, of a Thingiverse collection", () => {
     expect(finished?.sourceLabel).toBe("Thingiverse Collection 40781575");
   });
 
-  it("fails clearly when no App Token is configured", async () => {
+  it("fails clearly with no App Token and no own sign-in", async () => {
     const job = await createJob(userId, "COLLECTION", {
       sourceUrl: "https://www.thingiverse.com/someone/collections/1/things",
       provider: "thingiverse",
@@ -458,7 +458,7 @@ describe("runListImportJob, of a Thingiverse collection", () => {
 
     const finished = await getJob(job.id, userId);
     expect(finished?.status).toBe("ERROR");
-    expect(finished?.errorMessage).toMatch(/isn't configured/i);
+    expect(finished?.errorMessage).toMatch(/isn't set up for you yet/i);
     expect(fetchThingiverseCollectionTitle).not.toHaveBeenCalled();
   });
 });

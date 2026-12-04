@@ -106,7 +106,7 @@ how lists are read. When a new site resembles one of these, copy that provider's
 
 | Approach                                          | Providers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Official API with an instance key                 | Thingiverse (an admin's App Token), MyMiniFactory (an admin's API key as `?key=`)                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Official API with an instance key                 | Thingiverse (an admin's App Token, else the user's own OAuth token), MyMiniFactory (an admin's API key as `?key=`)                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Official API with the user's key                  | Cults3D's GraphQL API (nickname + API key) for models, likes, printlists and orders, though never files                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Public GraphQL API, no sign-in                    | Printables (`api.printables.com` answers unauthenticated, unlike the Cloudflare-gated site)                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | The site's own private API (what its pages call)  | Snapmaker, MakerOnline, Creality Cloud, NexPrint, Thangs, eufyMake, Makerables, GrabCAD, Meshy, QIDI Maker, VoxelShare. Most wrap answers in a `code` of their own, so check that, not the HTTP status; GrabCAD's answers with plain statuses, a visitor's `/members/me` with a 204. Creality Cloud refuses any call without its full set of `__cxy_*` headers; QIDI Maker any without its `X-*` ones, a timestamp within a minute of its clock (each answer gives its time) and a nonce it hasn't seen among them |
@@ -156,7 +156,7 @@ guards its pages but not the API its provider reads, so it only sends the browse
 | Provider       | What's kept                                                                     | How it stays valid                                                                                                                                                                                                                 |
 | -------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Printables     | Only for publishing (`publish` slot): its two-hour `auth.access_token` cookie   | **Only the browser renews it**, by Printables' own session: Grab sends each new one, and while a publish run waits (the slot's `wanted`), renews it on printables.com and sends it. Private lists and likes come from Grab (below) |
-| Thingiverse    | An admin's App Token (instance)                                                 | Set once in Settings, and checked by `instanceHealth`                                                                                                                                                                              |
+| Thingiverse    | An admin's App Token, else each user's own OAuth token (`publish` slot)         | Set once in Settings, checked by `instanceHealth`; the user's is an implicit grant to their own app, which Grab lifts from the callback's `#access_token=` for a `state` that user started (`account.ts`), or pasted               |
 | MyMiniFactory  | An admin's API key, plus each user's `PHPSESSID` for paid models                | The user's session is pasted, or sent by Grab                                                                                                                                                                                      |
 | MakerWorld     | The user's cookie                                                               | Grab sends it. A turned-down cookie is marked rejected until a new or re-verified one arrives                                                                                                                                      |
 | Snapmaker      | A day-long access token                                                         | **Only Grab renews it.** Refresh tokens are single-use and sign the old holder out, so the backend never refreshes                                                                                                                 |
@@ -362,11 +362,12 @@ a LICENSE.txt can go beside its files (`services/licenseService.ts`, `licenseFil
 
 A site that takes 3MFs as print profiles (MakerWorld) says what it needs of one in `publishThreeMf` on its `PROVIDERS`
 entry (`ThreeMfRules`, `services/threeMfCheck/types.ts`): the slicer it opens uploads in, the brand its profiles are for
-(and `printers`, where it takes only some of the brand's: Snapmaker Space the U1; `nozzles`, where it takes only some
-sizes: eufyMake no 0.25 mm, so a profile for one gets no copy), and the checks that find what it would turn down;
-`project` and `sliced` run whether it lists them or not. The check reads and writes Bambu Studio's layout
-(`reads: "bambu"`); a PrusaSlicer project is still checked, converted to that layout. A site whose slicer reads
-PrusaSlicer's (eufyMake Studio) names a stand-in in
+(and `printers`, where it takes only some of the brand's: Snapmaker Space the U1, MakerOnline those Anycubic Slicer Next
+has presets for, as no copy can be made for another; `nozzles`, where it takes only some sizes: eufyMake no 0.25 mm, so
+a profile with a 0.25 mm nozzle picked gets no copy until another is, whatever nozzle the project was made with), and
+the checks that find what it would turn down; `project` and `sliced` run whether it
+lists them or not. The check reads and writes Bambu Studio's layout (`reads: "bambu"`); a PrusaSlicer project is still
+checked, converted to that layout. A site whose slicer reads PrusaSlicer's (eufyMake Studio) names a stand-in in
 `checkAs`, a slicer reading Bambu Studio's that has the brand's printers (OrcaSlicer for AnkerMake's), whose project the
 checks read; see [A slicer reading PrusaSlicer's layout](#a-slicer-reading-prusaslicers-layout). `checkThreeMf` runs the
 checks on a file, and `fixThreeMf` writes the copy to upload in its place to a path no file has yet. Use that path only
@@ -402,13 +403,22 @@ slicer; a site whose servers read only that slicer's own projects names its Appl
 
 A PrusaSlicer project holds every setting rather than naming presets to load, so the copy for such a site
 (`services/threeMfCheck/prusaCopy.ts`) carries all of the slicer's own presets' values for the printer, with the
-designer's changes laid over them. Thingport has those for eufyMake Studio 3D alone:
+designer's changes laid over them (support mode, fuzzy skin, ironing mode and seam too), a layer height only where the
+printer prints it: one it can't gives way to the print preset's for the plate, and to the plate's for an object. What's
+on the plate is checked against the printer preset's bed and height, not ones the project sets. Thingport has those for
+eufyMake Studio 3D alone:
 `backend/assets/slicers/eufystudio3d.json`, written by `npm run printers:eufystudio3d -- "<eufyMake Studio 3D.app>"`
 from the vendor bundle in its installer, and read by `printers/eufyStudioPresets.ts`, which picks a print preset for the
-filament at the nearest layer height and the filament preset nearest its colour.
+filament at the nearest layer height and the filament preset nearest its colour. A material or finish the printer has no
+print of goes on the nearest it has (an ASA on ABS's, a matte PLA on the plain PLA's), or its everyday one (plain nylon,
+HIPS), and the check says so (`no-material-preset`, fixed by `nearest-preset`): the wizard tells the user its settings
+are lost. So it does for an object's settings for some of its heights (Bambu Studio's layer ranges, `height-ranges`,
+fixed by `drop-height-ranges`), which PrusaSlicer's layout doesn't keep; a range changing only the filament goes with
+the colours.
 `backend/tests/eufyStudioPresets.test.ts` pins the result against projects eufyMake Studio saved itself. When a new
 eufyMake Studio comes out, regenerate it and check it against a few of its projects. The script refuses a bundle that
-lacks a printer, nozzle or preset the copies need, and mends the bundle's known typos (a colour with the letter O for a
+lacks a printer, nozzle or preset the copies need, or has a condition naming a setting the bundle doesn't give (the
+slicer would read its default), and mends the bundle's known typos (a colour with the letter O for a
 zero, a default print for another nozzle).
 
 PrusaSlicer has one bed, so a project of several plates goes as a copy per plate (`several-plates`, the check's

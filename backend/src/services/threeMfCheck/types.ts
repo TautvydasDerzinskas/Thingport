@@ -59,7 +59,12 @@ export type ThreeMfProblem =
   /** The wipe tower would print into an object or past the bed's edge. */
   | "tower-in-the-way"
   /** Objects past the bed's edge or height, or on an area of it nothing may print on. */
-  | "off-bed";
+  | "off-bed"
+  /** A material or finish the site's slicer has no print preset of on the printer (ASA, plain nylon, a matte PLA on a
+   *  nozzle without one). */
+  | "no-material-preset"
+  /** Settings for some heights of an object (layer ranges), which the site's slicer's layout doesn't keep. */
+  | "height-ranges";
 
 export type ThreeMfFix =
   /** The project written as the slicer's, for the printer. */
@@ -77,7 +82,12 @@ export type ThreeMfFix =
   /** Every part printed in the filament most of the model is in: its colours are lost. */
   | "one-filament"
   /** Each plate sent as a project of its own. */
-  | "split-plates";
+  | "split-plates"
+  /** The nearest print and filament presets the printer has in place of the material's own (ABS's for an ASA, else its
+   *  everyday ones): its settings are lost. */
+  | "nearest-preset"
+  /** The layer ranges' settings left out: the objects print with their own at every height. */
+  | "drop-height-ranges";
 
 export type ThreeMfIssue = {
   check: ThreeMfCheckId;

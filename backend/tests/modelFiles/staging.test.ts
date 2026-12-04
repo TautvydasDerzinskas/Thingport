@@ -24,6 +24,7 @@ const TMPDIR_LEFT: Record<string, string> = {
   "providers/makerworld/publish.ts": "files published out to a site",
   "providers/crealitycloud/publish.ts": "files published out to a site",
   "providers/eufymake/publish.ts": "files published out to a site",
+  "providers/makeronline/publish.ts": "files published out to a site",
   "providers/nexprint/publish.ts": "files published out to a site",
   "providers/qidimaker/publish.ts": "files published out to a site",
   "providers/snapmaker/publish.ts": "files published out to a site",

@@ -46,6 +46,21 @@ export default {
     categoryIds: "number",
     trending: { kind: "trending", moreUrl: "https://www.makeronline.com/", rank: 4 },
     adapted3mfs: ["bambu"],
+    // As its upload page (/upload) takes a model: each tag up to 20 characters, a description, 1 to 20 pictures and one
+    // for each print profile, and whether AI helped make it.
+    publish: {
+      titleMax: 100,
+      content: "profiles",
+      profileTitleMax: 100,
+      profilePictures: 1,
+      tagMax: 20,
+      descriptionRequired: true,
+      minPictures: 1,
+      maxPictures: 20,
+      sources: ["original", "remix"],
+      aiGenerated: true,
+      visibilities: ["draft", "private", "public"],
+    },
   },
   examples: {
     model: "https://www.makeronline.com/en/model/Example-Model/123456.html",

@@ -18,6 +18,7 @@ import LinkOffIcon from "@mui/icons-material/LinkOff";
 import ContentPasteIcon from "@mui/icons-material/ContentPaste";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import PublishIcon from "@mui/icons-material/Publish";
+import AccountCircleOutlinedIcon from "@mui/icons-material/AccountCircleOutlined";
 import { UnauthorizedError } from "../../../api/client";
 import { providersApi, type ProviderState } from "../../../api/providers";
 import { useConfirm } from "../../ConfirmProvider";
@@ -34,6 +35,7 @@ import {
   sitesOnInstance,
 } from "../../../providers/overrides";
 import { useProviderAbout } from "../../providerAbout/ProviderAboutProvider";
+import { ACCOUNT_DIALOGS } from "../../../providers/accountDialogs";
 import Segmented from "../../controls/Segmented";
 
 const PROVIDERS: { id: ProviderId; name: string }[] = [
@@ -57,9 +59,14 @@ const takesModels = (id: ProviderId) => "publish" in MANIFESTS[id].capabilities;
 /** The sign-in publishing to it uses: its own publish one where it has that (Printables'), else its main one. */
 const publishSlot = (id: ProviderId) => (authOf(id).some((auth) => auth.slot === "publish") ? "publish" : "default");
 
+/** The account of their own a user connects in a dialog of its own (Thingiverse's), beside what the tile connects. */
+const ownSlot = (id: ProviderId) => ACCOUNT_DIALOGS[id]?.slot;
 /** The user's other credentials, besides those the tile connects (Cults3D's browser sign-in). */
 const extraAuths = (id: ProviderId) =>
-  authOf(id).filter((auth) => auth.slot !== "default" && auth.scope === "user" && !isRegionSlot(id, auth.slot));
+  authOf(id).filter(
+    (auth) =>
+      auth.slot !== "default" && auth.scope === "user" && !isRegionSlot(id, auth.slot) && auth.slot !== ownSlot(id),
+  );
 const forget = (auth: AuthSlot) => Object.fromEntries(auth.fields.map((field) => [field.name, null]));
 
 type Props = {
@@ -75,6 +82,7 @@ export default function ProvidersPanel({ isAdmin, onUnauthorized }: Props) {
   const providers = useProviders();
   const [menu, setMenu] = React.useState<{ id: ProviderId; top: number; left: number } | null>(null);
   const [connecting, setConnecting] = React.useState<{ id: ProviderId; auth: AuthSlot } | null>(null);
+  const [accountOf, setAccountOf] = React.useState<ProviderId | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
 
@@ -90,12 +98,21 @@ export default function ProvidersPanel({ isAdmin, onUnauthorized }: Props) {
     const state = stateOf(id);
     return state ? signInStatus(state) : undefined;
   };
-  /** Null until known, so a non-admin doesn't briefly see a shared one locked. */
-  const isConnected = (id: ProviderId): boolean | null => {
+  /** What its tile connects. Null until known, so a non-admin doesn't briefly see a shared one locked. */
+  const siteConnected = (id: ProviderId): boolean | null => {
     if (isComingSoon(id)) return false;
     if (!defaultAuth(id)) return true;
     const status = statusOf(id);
     return status ? status !== "disconnected" : null;
+  };
+  const ownConnected = (id: ProviderId) => {
+    const slot = ownSlot(id);
+    return Boolean(slot && stateOf(id)?.slots[slot]?.status === "connected");
+  };
+  /** Its tile's sign-in, or the user's own account where it has one. */
+  const isConnected = (id: ProviderId): boolean | null => {
+    const site = siteConnected(id);
+    return site === null ? null : site || ownConnected(id);
   };
   // No site's sign-in left that works, and one was turned down.
   const isExpired = (id: ProviderId) => statusOf(id) === "expired";
@@ -117,6 +134,10 @@ export default function ProvidersPanel({ isAdmin, onUnauthorized }: Props) {
   /** "Connected", and for a provider with several sites, through which. */
   const connectedText = (id: ProviderId) => {
     const state = stateOf(id);
+    const own = ownSlot(id);
+    if (state && own && !siteConnected(id) && ownConnected(id)) {
+      return t(`providers:${id}.status.ownAccount`, { account: state.slots[own]?.account ?? "" });
+    }
     if (!state || !regionsOf(id).length) return t("providers.connected");
     const sites = siteAuths(id).filter((auth) => state.slots[auth.slot]?.status === "connected");
     // Narrow, so English stays "International, China" and Chinese lists its own way: 国际、中国.
@@ -169,7 +190,11 @@ export default function ProvidersPanel({ isAdmin, onUnauthorized }: Props) {
   const activate = (id: ProviderId) => {
     if (isComingSoon(id)) return;
     const locked = lockedReason(id);
-    if (locked) {
+    if (locked && ACCOUNT_DIALOGS[id]) {
+      // What they can connect themselves.
+      setConnecting(null);
+      setAccountOf(id);
+    } else if (locked) {
       setConnecting(null);
       setNotice(locked);
     } else if (isConnected(id) === false || isExpired(id)) {
@@ -207,12 +232,16 @@ export default function ProvidersPanel({ isAdmin, onUnauthorized }: Props) {
 
   const menuId = menu?.id;
   const menuConnected = menuId ? Boolean(isConnected(menuId)) : false;
+  // What its Connect or Disconnect is for: the tile's sign-in, not the user's own account.
+  const menuSiteConnected = menuId ? Boolean(siteConnected(menuId)) : false;
   // Still connected, so it can be disconnected, but offered a fresh connect first.
   const menuExpired = menuId ? isExpired(menuId) : false;
   const menuLocked = menuId ? lockedReason(menuId) : null;
   const menuMissing = menuId ? missingOf(menuId) : undefined;
   // Another of its sites to connect, besides the one it's connected through.
   const menuMoreSites = menuId && menuConnected && !menuExpired ? unconnectedSites(menuId) : [];
+
+  const AccountDialog = accountOf ? ACCOUNT_DIALOGS[accountOf]?.Dialog : undefined;
 
   return (
     <>
@@ -228,7 +257,15 @@ export default function ProvidersPanel({ isAdmin, onUnauthorized }: Props) {
             ? null
             : publishReady
               ? t("providers.publishOn")
-              : t(publishSlot(id) === "publish" ? "providers.publishGrab" : "providers.publishConnect", { site: name });
+              : // A sign-in Grab sends (Printables'), unless the user connects their own account in a dialog (Thingiverse).
+                t(
+                  publishSlot(id) === "publish" && !ACCOUNT_DIALOGS[id]
+                    ? "providers.publishGrab"
+                    : "providers.publishConnect",
+                  {
+                    site: name,
+                  },
+                );
           const tileExpired = isExpired(id);
           const missing = missingOf(id);
           const status = connected === null ? null : connected && !tileExpired && !missing;
@@ -238,7 +275,7 @@ export default function ProvidersPanel({ isAdmin, onUnauthorized }: Props) {
               ? missing.tooltip
               : tileExpired
                 ? expiredOf(id).tooltip
-                : isShared(id) && locked && !connected
+                : isShared(id) && locked && !connected && !ACCOUNT_DIALOGS[id]
                   ? locked
                   : connected
                     ? connectedText(id)
@@ -290,6 +327,19 @@ export default function ProvidersPanel({ isAdmin, onUnauthorized }: Props) {
         )}
         {menuId && <AboutMenuItem id={menuId} onClick={() => setMenu(null)} />}
         {menuId && !isComingSoon(menuId) && <Divider />}
+        {menuId && ACCOUNT_DIALOGS[menuId] && (
+          <MenuItem
+            onClick={() => {
+              setMenu(null);
+              setAccountOf(menuId);
+            }}
+          >
+            <ListItemIcon>
+              <AccountCircleOutlinedIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>{t(`providers:${menuId}.account.menu`)}</ListItemText>
+          </MenuItem>
+        )}
         {menuId && menuExpired && (
           <MenuItem
             onClick={() => {
@@ -340,14 +390,14 @@ export default function ProvidersPanel({ isAdmin, onUnauthorized }: Props) {
             disabled={Boolean(menuLocked)}
             onClick={() => {
               setMenu(null);
-              if (menuConnected) void disconnect(menuId);
+              if (menuSiteConnected) void disconnect(menuId);
               else startConnect(menuId);
             }}
           >
             <ListItemIcon>
-              {menuConnected ? <LinkOffIcon fontSize="small" /> : <LinkIcon fontSize="small" />}
+              {menuSiteConnected ? <LinkOffIcon fontSize="small" /> : <LinkIcon fontSize="small" />}
             </ListItemIcon>
-            <ListItemText>{menuConnected ? t("providers.disconnect") : t("providers.connect")}</ListItemText>
+            <ListItemText>{menuSiteConnected ? t("providers.disconnect") : t("providers.connect")}</ListItemText>
           </MenuItem>
         )}
         {/* Coming soon is already said in the header. */}
@@ -372,6 +422,8 @@ export default function ProvidersPanel({ isAdmin, onUnauthorized }: Props) {
           {notice}
         </Alert>
       )}
+
+      {AccountDialog && <AccountDialog open onClose={() => setAccountOf(null)} onUnauthorized={onUnauthorized} />}
 
       {connecting && (
         <ConnectBox

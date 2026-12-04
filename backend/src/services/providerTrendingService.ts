@@ -48,12 +48,17 @@ async function regionOf(provider: TrendingProvider, userId: string): Promise<Reg
 /** A provider's list, from the cache when it's fresh. Setup is checked every time, so adding a token shows at once.
  *  Each of its sites' lists is kept apart. */
 export async function getTrending(provider: TrendingProvider, userId: string): Promise<TrendingResult> {
-  const { kind, fetch, perUser, ...main } = source(provider);
+  const { kind, fetch, perUser, setup, ...main } = source(provider);
   const region = await regionOf(provider, userId);
   const moreUrl = region?.trending?.moreUrl ?? main.moreUrl;
   const key = region ? `${provider}:${region.id}` : provider;
   const cached = perUser ? null : cache.get(key);
-  if (cached) return { status: "ok", kind, moreUrl, models: cached };
+  if (cached) {
+    const missing = await setup?.(userId);
+    return missing
+      ? { status: "needsSetup", setup: missing, moreUrl }
+      : { status: "ok", kind, moreUrl, models: cached };
+  }
   const models = await fetch(userId, TRENDING_MAX, region?.id ?? null);
   if (typeof models === "string") return { status: "needsSetup", setup: models, moreUrl };
   if (!perUser) cache.set(key, models);

@@ -2,7 +2,7 @@
 // filaments they use, and their bounds on their plate. Read from the meshes, as nothing smaller says where an object
 // ends.
 
-import { paintStates } from "../../adapter/paint";
+import { paintShares } from "../../adapter/paint";
 import { bedBoxOf, plateColumns, plateOrigin, type BedBox } from "../../adapter/printer";
 import type { BambuPackage } from "../../adapter/readers/bambuProject";
 import { asArray, firstValue, type Settings } from "../../adapter/settings";
@@ -20,7 +20,8 @@ export type Mesh = {
   triangles: Uint32Array;
   painted: Set<number>;
   unpainted: boolean;
-  /** How many of its triangles each paint state has, 0 the unpainted: a split triangle shared among its pieces'. */
+  /** How many of its triangles each paint state has, 0 the unpainted: a split triangle shared among its pieces' by
+   *  how much each paints. */
   shares: Map<number, number>;
   /** A vertex has a coordinate that isn't a number, so where it prints can't be told. */
   unreadable: boolean;
@@ -131,7 +132,7 @@ function vertexIndex(value: string | null, count: number): number | null {
 /** A vertex's coordinate, or NaN where it has none: a missing one isn't 0. */
 const coordinate = (value: string | null) => (value === null || value.trim() === "" ? Number.NaN : Number(value));
 
-function readMesh(body: string, paints: Map<string, number[] | null>): Mesh {
+function readMesh(body: string, paints: Map<string, Map<number, number> | null>): Mesh {
   const positions: number[] = [];
   const triangles: number[] = [];
   const painted = new Set<number>();
@@ -162,22 +163,22 @@ function readMesh(body: string, paints: Map<string, number[] | null>): Mesh {
       share(0, 1);
       continue;
     }
-    // Every filament a split triangle's pieces are in, which the tower is sized by.
-    let states = paints.get(paint);
-    if (states === undefined) {
-      states = paintStates(paint);
-      paints.set(paint, states);
+    // Every filament a split triangle's pieces are in, which the tower is sized by, and how much of it each paints.
+    let shared = paints.get(paint);
+    if (shared === undefined) {
+      shared = paintShares(paint);
+      paints.set(paint, shared);
     }
     // One the slicer can't read through it drops, leaving the triangle unpainted.
-    if (!states) {
+    if (!shared) {
       unpainted = true;
       share(0, 1);
       continue;
     }
-    for (const state of states) {
+    for (const [state, part] of shared) {
       if (state > 0) painted.add(state);
       else unpainted = true;
-      share(state, 1 / states.length);
+      share(state, part);
     }
   }
   return {
@@ -191,7 +192,7 @@ function readMesh(body: string, paints: Map<string, number[] | null>): Mesh {
   };
 }
 
-function readObjects(file: string, paints: Map<string, number[] | null>): Map<string, FileObject> {
+function readObjects(file: string, paints: Map<string, Map<number, number> | null>): Map<string, FileObject> {
   const objects = new Map<string, FileObject>();
   const xml = file.includes("<!--") ? withoutComments(file) : file;
   const re = new RegExp(OBJECT_RE.source, OBJECT_RE.flags);
@@ -317,10 +318,12 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
   const bed = bedBoxOf(settings.printable_area) ?? fallbackBed ?? DEFAULT_BED;
   const heightValue = Number(firstValue(settings.printable_height));
   const exclude = excludedAreas(settings.bed_exclude_area);
-  const filamentCount = asArray(settings.filament_settings_id).length || Infinity;
+  // As many as its colours, which Bambu Studio counts its filaments by (and the paint it reads).
+  const filamentCount =
+    asArray(settings.filament_colour).length || asArray(settings.filament_settings_id).length || Infinity;
   const unreadable: Layout["unreadable"] = [];
 
-  const paints = new Map<string, number[] | null>();
+  const paints = new Map<string, Map<number, number> | null>();
   const files = new Map<string, Map<string, FileObject>>();
   const rootKey = pathKey(pkg.root.relativePath);
   const objectsIn = async (key: string) => {
@@ -391,10 +394,12 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
       parts.push(placed);
       // The part's own filament only where some of it isn't painted another.
       const own = found.length === 1 ? objectFilament : usable(part?.extruder ?? objectFilament);
+      // Bambu Studio reads paint only in the filaments it has: one past them prints in the part's own.
+      const paintedIn = (state: number) => (state > 0 && state <= filamentCount ? state : own);
       if (placed.mesh.unpainted) filaments.add(own);
-      for (const state of placed.mesh.painted) filaments.add(state);
+      for (const state of placed.mesh.painted) filaments.add(paintedIn(state));
       for (const [state, count] of placed.mesh.shares) {
-        const filament = state > 0 ? state : own;
+        const filament = paintedIn(state);
         filamentTriangles.set(filament, (filamentTriangles.get(filament) ?? 0) + count);
       }
     });

@@ -1274,7 +1274,7 @@
         "paid": "De pago",
         "setupTitle": "{{name}} necesita configuración",
         "setup": {
-          "thingiverseToken": "Su lista necesita el App Token de Thingiverse de la instancia, que un administrador añade en los ajustes de proveedores.",
+          "thingiverseToken": "Su lista necesita un acceso a Thingiverse: el App Token de la instancia, que añade un administrador, o tu propia cuenta de Thingiverse.",
           "myminifactoryKey": "Su lista necesita la clave API de MyMiniFactory de la instancia, que un administrador añade en los ajustes de proveedores.",
           "cults3dKey": "Su lista necesita tu apodo y clave API de Cults3D, que se añaden en Proveedores de la Configuración."
         },
@@ -6455,6 +6455,7 @@
       "title": "Publicar en {{site}}",
       "help": "Envía el modelo a {{site}}: sus datos, imágenes y perfiles de impresión, cada 3MF como lo necesita el sitio. El modelo aquí no cambia.",
       "loadFailed": "No se pudo cargar lo que necesita la publicación. Inténtalo de nuevo.",
+      "connect": "Conectar",
       "back": "Atrás",
       "next": "Siguiente",
       "publish": "Publicar",
@@ -6530,7 +6531,9 @@
         "tower-in-the-way": "la torre de purga estorba",
         "off-bed": "objetos fuera de la cama",
         "several-filaments": "se imprime con varios filamentos",
-        "several-plates": "tiene varias placas"
+        "several-plates": "tiene varias placas",
+        "no-material-preset": "sin perfil para su material",
+        "height-ranges": "tiene ajustes para un rango de alturas"
       },
       "fix": {
         "convert": "convertido a {{slicer}}",
@@ -6540,7 +6543,9 @@
         "merge-objects": "objetos unidos en uno",
         "place-tower": "torre de purga movida",
         "one-filament": "impreso en un solo filamento, se pierden los colores",
-        "split-plates": "cada placa enviada por separado"
+        "split-plates": "cada placa enviada por separado",
+        "nearest-preset": "impreso con el perfil más cercano, se pierden los ajustes del material",
+        "drop-height-ranges": "se pierden los ajustes por rango de alturas"
       },
       "send": {
         "as": "Enviar como",
@@ -6626,6 +6631,8 @@
         "profile-gone": "El archivo de un perfil de impresión ya no existe.",
         "not-publishable": "El archivo de un perfil de impresión no puede ir a {{site}}: está laminado, no se puede leer o no tiene ajustes de impresión.",
         "license-not-offered": "{{site}} no ofrece esa licencia.",
+        "no-description": "{{site}} necesita una descripción con texto: las imágenes de esta instancia de Thingport no se envían allí.",
+        "made-unknown": "Thingport no pudo saber si {{site}} creó el modelo: busca uno sin publicar en tu cuenta de {{site}} antes de publicarlo de nuevo.",
         "other-account": "Has iniciado sesión en otra cuenta de {{site}} distinta de aquella en la que se empezó: publícalo de nuevo para enviarlo allí.",
         "link-failed": "Está en {{site}}, pero su página no se pudo añadir a los enlaces del modelo.",
         "siteSaid": "{{site}} respondió: {{message}}"
@@ -8196,12 +8203,49 @@
       },
       "status": {
         "adminOnly": "Solo un administrador de esta instancia de Thingport puede configurar esto.",
-        "disabledReason": "Thingiverse: el administrador aún no ha configurado una clave de API"
+        "disabledReason": "Thingiverse: el administrador aún no ha configurado una clave de API",
+        "ownAccount": "Conectado como {{account}}, con tu propia cuenta",
+        "notConnected": "No conectado: conecta tu propia cuenta de Thingiverse desde este menú o pide a un administrador que añada un App Token"
+      },
+      "account": {
+        "menu": "Tu cuenta de Thingiverse",
+        "title": "Conecta tu cuenta de Thingiverse",
+        "guide": "Guía de configuración",
+        "steps": {
+          "app": "Tu app",
+          "allow": "Permitir"
+        },
+        "createApp": "Crea una app con estos ajustes en",
+        "name": "Nombre",
+        "nameValue": "Cualquiera, por ejemplo Thingport",
+        "callback": "Callback URL",
+        "copy": "Copiar la Callback URL",
+        "copied": "Callback URL copiada",
+        "clientId": "Client ID",
+        "clientIdPlaceholder": "Aparece en la página de tu app",
+        "next": "Siguiente",
+        "allow": "Permitir en Thingiverse",
+        "allowHint": "Thingiverse te pide que permitas tu app.",
+        "waiting": "Esperando a Thingport Grab…",
+        "timedOut": "Esa conexión no se respondió a tiempo. Vuelve a empezarla.",
+        "noGrab": "¿Sin Grab? Pega la dirección a la que llegues",
+        "pastePlaceholder": "https://www.thingiverse.com/#…access_token=…",
+        "save": "Guardar",
+        "back": "Atrás",
+        "connectedAs": "Conectado como {{account}}",
+        "connectedNote": "Se usa para publicar en Thingiverse, y para importar mientras ningún administrador haya puesto un App Token.",
+        "expired": "Thingiverse rechazó tu inicio de sesión",
+        "expiredNote": "Vuelve a permitir tu app en Thingiverse para seguir publicando e importando.",
+        "reconnect": "Conectar de nuevo",
+        "disconnect": "Desconectar",
+        "disconnectTitle": "¿Desconectar tu cuenta de Thingiverse?",
+        "disconnectMessage": "Thingport olvida tu inicio de sesión de Thingiverse. También puedes quitar el acceso de tu app en thingiverse.com.",
+        "done": "Listo"
       },
       "about": {
         "summary": "Una de las bibliotecas más antiguas y grandes de diseños imprimibles en 3D creados por usuarios, la mayoría gratuitos y con licencia abierta.",
-        "signIn": "Un único token de aplicación para todos, configurado por un administrador.",
-        "grab": "Práctico para importar desde las páginas de Thingiverse, pero no necesario.",
+        "signIn": "Un único token de aplicación para todos, configurado por un administrador, o tu propia cuenta de Thingiverse.",
+        "grab": "Práctico para importar desde las páginas de Thingiverse y para conectar tu propia cuenta, pero no necesario.",
         "setup": [
           "Inicia sesión en thingiverse.com y abre thingiverse.com/apps/create.",
           "Crea una aplicación de un tipo sin URL de redirección, como Desktop app, y copia su App Token.",

@@ -3,12 +3,13 @@
 Anycubic's model platform, with print profiles, designer contests and free and paid models. Its details and public
 collections need nothing, but its files are handed only to its own pages, so they always come through Thingport Grab.
 
-| At a glance    |                                                                                                |
-| -------------- | ---------------------------------------------------------------------------------------------- |
-| Sign-in        | None to read; your own sign-in for your likes and private collections                          |
-| Thingport Grab | **Required** -- every MakerOnline file is downloaded by Grab, in a makeronline.com page        |
-| FlareSolverr   | Not used                                                                                       |
-| Imports        | Models with print profiles, collections, your likes, [synced](../guides/synced-collections.md) |
+| At a glance    |                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------- |
+| Sign-in        | None to read; your own sign-in for your likes, private collections and publishing                 |
+| Thingport Grab | **Required** -- every MakerOnline file is downloaded by Grab, in a makeronline.com page           |
+| FlareSolverr   | Not used                                                                                          |
+| Imports        | Models with print profiles, collections, your likes, [synced](../guides/synced-collections.md)    |
+| Publishing     | [Your models](../features/publishing.md) as drafts, private or public, as Anycubic print profiles |
 
 ## How it works
 
@@ -31,9 +32,29 @@ Its print profiles are Anycubic Slicer Next projects; other slicers open them as
 [adapted 3MFs](../features/adapted-3mf.md), and Grab's **Download adapted**, under a model's Download, saves one made for
 yours. Like the site's own Download, it needs your MakerOnline sign-in.
 
+## Publishing
+
+[Publish your models](../features/publishing.md) to makeronline.com with the sign-in imports use: Thingport sends them
+itself, with no Grab needed, as MakerOnline asks for its anti-bot token only to download. Each 3MF goes as a print
+profile for an Anycubic printer Anycubic Slicer Next has presets for (the Kobra S1, Kobra 3, the Kobra 2 family and
+others): a Bambu Studio, OrcaSlicer or PrusaSlicer project is made an Anycubic Slicer Next one for the printer you pick,
+sent with its first plate's picture. MakerOnline slices each profile as it's sent, and lists the other Kobras it prints
+on; one it can't slice stops the publish with its reason, before the model is made.
+
+It takes a title of up to 100 characters, a description, which it needs, tags of up to 20 characters, and original
+models and remixes, not reuploads; it asks whether AI helped make the model. The first picture is the cover, with up to
+20 of the model's pictures in all. Each print profile shows the picture picked for it, else its first plate's picture,
+and its title followed by the model's description, cut to the 1,000 characters MakerOnline's form allows.
+
+A draft holds only the first print profile picked: add the rest on MakerOnline as you finish it, from the run's link to
+its upload form. A private model is out at once, with every print profile. A public one goes through MakerOnline's
+review once every profile is added, which can take hours: until it's out, the run's link opens its page, which only you
+can see. Its page is among the model's links once it's out, and a model the review turns down is reported with its
+reviewer's note.
+
 ## Setup: your sign-in
 
-Per-user (**Configuration → Providers → MakerOnline**), only for your likes and private collections. Opening
+Per-user (**Configuration → Providers → MakerOnline**), only for your likes, private collections and publishing. Opening
 makeronline.com signed in, with Grab allowed there, connects it. By hand:
 
 1. Sign in at [makeronline.com](https://www.makeronline.com).

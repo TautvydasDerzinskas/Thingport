@@ -1,14 +1,15 @@
 # <img src="../assets/providers/thingiverse.svg" alt="" width="36" height="36" align="absmiddle"> Thingiverse
 
 One of the oldest and largest libraries of user-made 3D printable designs, most of them openly licensed. Thingport reads
-it through an App Token an admin sets once for the whole instance.
+it through an App Token an admin sets once for the whole instance, or through each user's own Thingiverse account.
 
-| At a glance    |                                                                                            |
-| -------------- | ------------------------------------------------------------------------------------------ |
-| Sign-in        | One App Token for everyone, set by an admin                                                |
-| Thingport Grab | Optional -- imports straight from Thingiverse pages                                        |
-| FlareSolverr   | **Recommended** -- without it, imports fail whenever Cloudflare challenges the server      |
-| Imports        | Models, collections, anyone's likes, [synced collections](../guides/synced-collections.md) |
+| At a glance    |                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------- |
+| Sign-in        | One App Token for everyone, set by an admin, or [your own account](#your-own-thingiverse-account) |
+| Thingport Grab | Optional -- imports straight from Thingiverse pages, and connects your own account                |
+| FlareSolverr   | **Recommended** -- without it, imports fail whenever Cloudflare challenges the server             |
+| Imports        | Models, collections, anyone's likes, [synced collections](../guides/synced-collections.md)        |
+| Publishing     | Files and pictures, as a draft or public, with [your own account](#your-own-thingiverse-account)  |
 
 ## What comes in
 
@@ -19,7 +20,8 @@ it through an App Token an admin sets once for the whole instance.
 
 Instance-wide and admin-configured (**Configuration → Providers → Thingiverse**, or **Administration → Providers →
 Thingiverse App Token**): one token serves every user's Thingiverse imports. Other users see Thingiverse as connected
-once an admin has set it up.
+once an admin has set it up. Without one, each user can connect [their own account](#your-own-thingiverse-account)
+instead.
 
 1. Sign in to Thingiverse, then go to [thingiverse.com/apps/create](https://www.thingiverse.com/apps/create).
 2. Register a new app. The name and description don't matter; pick an Application Type that doesn't ask for a redirect
@@ -31,12 +33,43 @@ once an admin has set it up.
 Treat the token like a password. If it's ever exposed, revoke it from your Thingiverse account's Apps page and make a
 new one.
 
+## Your own Thingiverse account
+
+Each user can connect their own Thingiverse account. [Publishing](../features/publishing.md) to Thingiverse needs it,
+and while an admin has set no App Token, your imports use it too, so you can import from Thingiverse without asking an
+admin. Only your own imports and publishing use it, nobody else's. Its tile's corner badge turns from grey to coloured
+once publishing works.
+
+Thingiverse hands a sign-in only to an app, so you register one of your own first. It takes a minute, once:
+
+1. Sign in to Thingiverse, go to [thingiverse.com/developers/my-apps](https://www.thingiverse.com/developers/my-apps)
+   and create an app. Any name and description will do. Set its **Callback URL** to exactly
+   `https://www.thingiverse.com/`.
+2. Right-click **Thingiverse** in Thingport's **Configuration → Providers** and choose **Your Thingiverse account**.
+   Paste your app's **Client ID** (not its secret or App Token) and click **Next**.
+3. Click **Allow on Thingiverse**, and allow your app on the page that opens. Thingiverse then lands on its home page:
+   - With [Thingport Grab](../../extension/README.md) paired with your Thingport instance, that's it: Grab hands the
+     sign-in to Thingport and closes the tab.
+   - Without it, copy the whole address of that page (it ends in `access_token=…`) and paste it under **No Grab?** in
+     the dialog.
+
+Thingport checks the sign-in with Thingiverse before keeping it, then shows whose account it is. Once you've allowed
+your app, Thingiverse skips its Allow page, so connecting again goes straight through.
+
+If Thingiverse later turns the sign-in down (say you deleted the app), Thingiverse shows as signed out under
+**Configuration → Providers** from the next time Thingport reads Thingiverse with it: connect again from the same menu
+item. **Disconnect** there makes Thingport forget the sign-in; to revoke it on Thingiverse too, delete the app from your
+apps page.
+
+## FlareSolverr
+
 Thingiverse sits behind Cloudflare, which sometimes challenges servers. Set up
 [FlareSolverr](../PROVIDER_SETUP.md#flaresolverr) under **Administration → Connections** so those imports get
 through.
 
-Configuring the URL under **Administration → Connections → FlareSolverr** enables this fallback. Requests try
-the guarded direct connection first. On a 429 or Cloudflare challenge, the fallback sends
-the App Token (`access_token`) in the URL to the configured solver; ordinary credential rejections do not use it.
-The solver and its logs may receive this secret. Use a private, isolated solver: its browser navigation and third-party
-requests are outside Thingport's per-hop destination guard. Clearing the solver URL disables fallback for every provider and leaves direct requests active.
+Configuring the URL under **Administration → Connections → FlareSolverr** enables this fallback. Requests try the
+guarded direct connection first. On a 429 or Cloudflare challenge, the fallback sends the App Token, or the user's own
+account's token (`access_token`), in the URL to the configured solver; ordinary credential rejections do not use it. The
+solver and its logs may receive this secret. Use a private, isolated solver: its browser navigation and third-party
+requests are outside Thingport's per-hop destination guard. Clearing the solver URL disables fallback for every provider
+and leaves direct requests active.

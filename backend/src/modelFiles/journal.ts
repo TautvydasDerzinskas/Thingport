@@ -523,10 +523,14 @@ async function finishCommitted(opId: string): Promise<void> {
     // The folders a committed move left, while they're empty.
     if (entry.t === "move") await pruneEmptyFolders(path.dirname(entry.from), STORAGE);
     if (entry.t !== "remove") continue;
-    const there = await fileState(entry.path, "journal.remove");
-    if (there.state !== "missing") {
-      if (sameIdentity(there, entry.identity)) await removeFile(entry.path, "journal.remove");
-      else reportMismatch(opId, entry.path, "remove");
+    // Nothing was there when it was journalled: what's there now isn't the file this was to remove, as when a repair puts
+    // the new plates where the missing ones were.
+    if (entry.identity) {
+      const there = await fileState(entry.path, "journal.remove");
+      if (there.state !== "missing") {
+        if (sameIdentity(there, entry.identity)) await removeFile(entry.path, "journal.remove");
+        else reportMismatch(opId, entry.path, "remove");
+      }
     }
     await pruneEmptyFolders(path.dirname(entry.path), STORAGE);
   }

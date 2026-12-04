@@ -115,9 +115,9 @@ describe("importPrintFromUrl -- Thingiverse", () => {
     await setThingiverseAccessToken(null);
   });
 
-  it("fails clearly when no App Token is configured", async () => {
+  it("fails clearly with no App Token and no own sign-in", async () => {
     await expect(importPrintFromUrl(userId, THING_URL, { url: THING_URL, tags: [] })).rejects.toThrow(
-      /isn't configured/i,
+      /isn't set up for you yet/i,
     );
   });
 

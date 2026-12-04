@@ -4,7 +4,6 @@ import fsSync from "node:fs";
 import path from "node:path";
 import { prisma } from "../db";
 import { HttpError } from "../utils/fileUtils";
-import { isMissingError } from "../modelFiles/storageFs";
 import { generateModelImage } from "./modelPreviewCache";
 import { photoJpeg, renderThumbShade } from "./imageProcessing";
 import {
@@ -27,6 +26,8 @@ import { plainWriteMode, reuseMarker, shareStoredBytes, type ReuseMarker } from 
 import { findStoredCopies } from "./storedContent";
 import { encodeThumb, ensureAssetHome, plateThumbExists, plateThumbPath, saveThumbFromBytes } from "./printService";
 import { inTurnOf, withModel, type Lane } from "../modelFiles/lane";
+import { abort, beginOp, commit, place } from "../modelFiles/journal";
+import { stagingPath } from "../modelFiles/staging";
 import { Prisma, type PreviewImage } from "@prisma/client";
 
 /** `home` is the image's model's Print.assetsPath. */
@@ -261,48 +262,10 @@ function galleryTx<T>(printId: string, write: (tx: Prisma.TransactionClient) => 
   );
 }
 
-/** Plates whose first thumbnail a generated save has written and not yet kept or taken back, with where it went and,
- *  once the save failed, when: whose that file is isn't settled, so cover recovery leaves it alone, and the next writer
- *  under the gallery lock takes it back first. In-process, as every writer of a thumbnail is. */
-const unsettledThumbs = new Map<string, { file: string; failedAt?: number; over: Promise<void> }>();
-
-/** Takes back the first thumbnail a failed save left, under the caller's gallery lock: only while the flag shows the
- *  save didn't commit, and only the file that attempt wrote. A look that fails keeps it recorded for the next try. */
-async function settleThumb(tx: Prisma.TransactionClient, plateId: string): Promise<void> {
-  const unsettled = unsettledThumbs.get(plateId);
-  if (unsettled?.failedAt === undefined) return;
-  const { failedAt } = unsettled;
-  // In the model's turn, which a move of its pictures takes too: the folder read here is where the file is until it's
-  // removed.
-
-  const plate = await tx.plate.findFirst({
-    where: { id: plateId },
-    select: { thumbGenerated: true, print: { select: { assetsPath: true } } },
-  });
-  if (plate && !plate.thumbGenerated) {
-    const look = async (file: string) => {
-      try {
-        return await fs.stat(file);
-      } catch (error) {
-        if (!isMissingError(error)) throw error;
-        return null;
-      }
-    };
-    // Where it was written, or where a move of the model's pictures has taken it since, which keeps its modified
-    // time.
-    let file = unsettled.file;
-    let written = await look(file);
-    const home = plate.print.assetsPath;
-    if (!written && home) {
-      file = assetTarget(home, plateThumbFile(plateId));
-      written = await look(file);
-    }
-    if (written?.isFile() && written.mtimeMs <= failedAt) await fs.rm(file, { force: true });
-  }
-  unsettledThumbs.delete(plateId);
-}
-
-/** Generated thumbnails and recovered covers must read and update the same thumbnail under the gallery lock. */
+/** Generated thumbnails and recovered covers must read and update the same thumbnail under the gallery lock. A plate's
+ *  first thumbnail is placed by the journal and committed with its flag, so a save that fails or is cut off takes it
+ *  back (Journal 1, 5): left in place, later renders would take it for one the owner chose. A redraw of our own render
+ *  is written over it in place. */
 export async function saveGeneratedPlateThumbnail(
   printId: string,
   plateId: string,
@@ -312,64 +275,57 @@ export async function saveGeneratedPlateThumbnail(
   const jpeg = await encodeThumb(buffer).catch(() => null);
   if (!jpeg) return "invalid";
   await ensureAssetHome(printId);
-  // This attempt's record when it writes the plate's first thumbnail, while whose that is isn't settled. Only that
-  // record is cleared: once the lock is let go, another attempt on the plate may have set its own.
-  let mine: { file: string; failedAt?: number; over: Promise<void> } | undefined;
-  let finish = () => {};
-  const over = new Promise<void>((resolve) => (finish = resolve));
-  try {
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const outcome = await galleryTx(printId, async (tx) => {
-        await settleThumb(tx, plateId);
-        // Another render's save may still take back the file it wrote: whose the file is waits for it, then looks again.
-        const unsettled = unsettledThumbs.get(plateId);
-        if (unsettled) return { over: unsettled.over };
+  return withModel(printId, "gallery", async (lane) => {
+    const outcome = await galleryTx(
+      printId,
+      async (tx) => {
         const plate = await tx.plate.findFirst({
           where: { id: plateId, printId },
           select: { thumbGenerated: true, print: { select: { assetsPath: true } } },
         });
         const home = plate?.print.assetsPath;
         if (!plate || !home) return "skipped";
-        const had = await assetIsThere(home, plateThumbFile(plateId));
-        if (!plate.thumbGenerated && had) return "skipped";
-        if (!had) {
-          mine = { file: assetTarget(home, plateThumbFile(plateId)), over };
-          unsettledThumbs.set(plateId, mine);
-        }
-        // Where the file really went, which the folder a move gave the model since can change.
-        const placed = (dest: string) => {
-          if (mine) mine.file = dest;
-        };
-        if (!(await saveThumbFromBytes(plateId, jpeg, false, { home, db: tx, placed, encoded: true })))
-          return "invalid";
+        if (!(await assetIsThere(home, plateThumbFile(plateId)))) return { first: home };
+        if (!plate.thumbGenerated) return "skipped";
+        if (!(await saveThumbFromBytes(plateId, jpeg, false, { home, db: tx, encoded: true }))) return "invalid";
         await tx.plate.update({ where: { id: plateId }, data: { thumbGenerated: true } });
         return "saved";
-      });
-      if (typeof outcome !== "string") {
-        await outcome.over;
-        continue;
-      }
-      if (mine && unsettledThumbs.get(plateId) === mine) unsettledThumbs.delete(plateId);
-      return outcome;
-    }
-    throw new Error("Another render's thumbnail kept being saved meanwhile");
-  } catch (error) {
-    if (mine && unsettledThumbs.get(plateId) === mine) {
-      mine.failedAt = Date.now();
-      await takeBackRolledBackThumb(printId, plateId);
-    }
-    throw error;
-  } finally {
-    finish();
-  }
+      },
+      lane,
+    );
+    if (typeof outcome === "string") return outcome;
+    await placeFirstThumb(lane, printId, plateId, assetTarget(outcome.first, plateThumbFile(plateId)), jpeg);
+    return "saved";
+  });
 }
 
-/** Takes back a first thumbnail a failed save wrote, once a locked read confirms its flag rolled back: left in place,
- *  later renders would take it for one the owner chose. When this fails too, the next writer under the lock does it. */
-async function takeBackRolledBackThumb(printId: string, plateId: string) {
-  await galleryTx(printId, async (tx) => {
-    await settleThumb(tx, plateId);
-  }).catch((error) => console.error(`Couldn't take back plate ${plateId}'s thumbnail yet:`, error));
+async function placeFirstThumb(lane: Lane, printId: string, plateId: string, dest: string, jpeg: Buffer) {
+  const staged = await stagingPath("thumb", ".jpg");
+  try {
+    await fs.writeFile(staged, jpeg);
+    await fs.mkdir(path.dirname(dest), { recursive: true });
+    const begun = await beginOp(lane, "thumbnail", { printId });
+    if ("replay" in begun) throw new Error("A thumbnail's save has no key to replay");
+    const { op } = begun;
+    try {
+      await place(op, staged, [dest]);
+    } catch (error) {
+      await abort(op);
+      throw error;
+    }
+    await commit(
+      op,
+      async (tx) => {
+        await lockPreviewGallery(tx, printId);
+        await tx.plate.update({ where: { id: plateId }, data: { thumbGenerated: true } });
+      },
+      { reread: async () => undefined },
+    );
+  } finally {
+    await fs.rm(staged, { force: true }).catch(() => undefined);
+  }
+  // The one in the old shared folder is out of date now.
+  await removeAsset(null, plateThumbFile(plateId)).catch(() => undefined);
 }
 
 /** Publishes the stored image and receipt together. Each worker writes under its own image id so a concurrent
@@ -626,10 +582,7 @@ async function resumeCoverWork(printId: string, dropping: (home: AssetHome, ids:
 
     const plate = await tx.plate.findFirst({ where: { printId }, orderBy: { position: "asc" } });
     let thumbnailReady = true;
-    if (plate) await settleThumb(tx, plate.id);
-    // A render's save may still take back the file it wrote: whose thumbnail it is waits, and so does this receipt.
-    if (plate && unsettledThumbs.has(plate.id)) thumbnailReady = false;
-    else if (plate && (plate.thumbGenerated || !(await assetIsThere(home, plateThumbFile(plate.id))))) {
+    if (plate && (plate.thumbGenerated || !(await assetIsThere(home, plateThumbFile(plate.id))))) {
       // The file the look found, which a folder at the model's own path can't stand in for.
       const jpeg = await fs.readFile(found.file);
       thumbnailReady = await saveThumbFromBytes(plate.id, jpeg, true, { home, db: tx });
@@ -663,28 +616,18 @@ async function takeOverPlateThumb(printId: string, plateId: string, buffer: Buff
   const jpeg = await encodeThumb(buffer, keepExif).catch(() => null);
   if (!jpeg) return;
   await ensureAssetHome(printId);
-  for (let attempt = 0; attempt < 5; attempt++) {
-    // Under the gallery lock, as cover recovery and our own renders write the thumbnail, so none of them lands between
-    // the look and the write.
-    const waiting = await galleryTx(printId, async (tx) => {
-      const plate = await tx.plate.findFirst({
-        where: { id: plateId, printId },
-        select: { thumbGenerated: true, print: { select: { assetsPath: true } } },
-      });
-      const home = plate?.print.assetsPath;
-      if (!plate || !home) return null;
-      await settleThumb(tx, plateId);
-      // A render's save may still take back the file it wrote: this waits for it, then looks again.
-      const unsettled = unsettledThumbs.get(plateId);
-      if (unsettled) return { over: unsettled.over };
-      if (!plate.thumbGenerated && (await assetIsThere(home, plateThumbFile(plateId)))) return null;
-      await saveThumbFromBytes(plateId, jpeg, keepExif, { home, db: tx, encoded: true });
-      return null;
+  // Under the gallery lock, as cover recovery and our own renders write the thumbnail, so none of them lands between the
+  // look and the write.
+  await galleryTx(printId, async (tx) => {
+    const plate = await tx.plate.findFirst({
+      where: { id: plateId, printId },
+      select: { thumbGenerated: true, print: { select: { assetsPath: true } } },
     });
-    if (!waiting) return;
-    await waiting.over;
-  }
-  throw new Error("Our own render's thumbnail kept being saved meanwhile");
+    const home = plate?.print.assetsPath;
+    if (!plate || !home) return;
+    if (!plate.thumbGenerated && (await assetIsThere(home, plateThumbFile(plateId)))) return;
+    await saveThumbFromBytes(plateId, jpeg, keepExif, { home, db: tx, encoded: true });
+  });
 }
 
 export function deleteAllPreviewImages(printId: string): Promise<void> {
@@ -793,29 +736,24 @@ async function adoptRenderAsThumb(
   renderPath: string,
   colorPath: string | null,
 ): Promise<"covered" | "adopted" | "redrawn" | null> {
-  // A save of the plate's first thumbnail still under way may yet take its file back: whose the file is waits for it.
-  for (let wait = 0; wait < 5; wait++) {
-    const saving = unsettledThumbs.get(plateId);
-    if (!saving || saving.failedAt !== undefined) break;
-    await saving.over;
-  }
-  const plate = await prisma.plate.findUnique({
-    where: { id: plateId },
-    select: { printId: true, thumbGenerated: true },
+  const printId = (await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } }))?.printId;
+  if (!printId) return null;
+  // Looked at in the model's turn: a save of the plate's first thumbnail under way has its file in place before its
+  // flag commits, and may yet take it back.
+  const look = await withModel(printId, "thumb-look", async () => {
+    const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { thumbGenerated: true } });
+    const home = await plateAssetHome(plateId);
+    return plate && { plate, home, had: plateThumbExists(plateId, home) };
   });
-  if (!plate) return null;
-  const home = await plateAssetHome(plateId);
-  // A rolled-back render's leftover isn't a thumbnail, nor one a save still under way wrote: the save below, under the
-  // lock, takes the first back and waits for the second.
-  const leftover = unsettledThumbs.has(plateId);
-  const had = !leftover && plateThumbExists(plateId, home);
+  if (!look) return null;
+  const { plate, home, had } = look;
   if (had && !(plate.thumbGenerated && (await writtenBefore(plateThumbPath(plateId, home), renderPath)))) return null;
   const buffer = await renderThumbShade(renderPath, RENDER_THUMB_SHADE);
   // An upload or an import may have put its picture in meanwhile, which stays.
-  if ((await saveGeneratedPlateThumbnail(plate.printId, plateId, buffer)) !== "saved") return null;
+  if ((await saveGeneratedPlateThumbnail(printId, plateId, buffer)) !== "saved") return null;
   if (had) return "redrawn";
   const cover = colorPath ? await fs.readFile(colorPath).catch(() => buffer) : buffer;
-  return (await addGeneratedPreviewImageIfNone(plate.printId, cover)) ? "covered" : "adopted";
+  return (await addGeneratedPreviewImageIfNone(printId, cover)) ? "covered" : "adopted";
 }
 
 /**

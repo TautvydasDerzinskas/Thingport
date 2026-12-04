@@ -250,6 +250,9 @@ export type BackgroundMessages = {
   CHECK_CONNECTION: { payload: void; result: Connection };
   /** Printables' session token, which the page itself can't read. Null when signed out. */
   GET_PRINTABLES_TOKEN: { payload: void; result: string | null };
+  /** The token Thingiverse sent the browser back with, from a sign-in the user started in Thingport with their own
+   *  app: handed to the instance, which takes it only for that sign-in, then the tab closes. */
+  SAVE_THINGIVERSE_SIGN_IN: { payload: { token: string; state: string }; result: { account: string | null } };
   /** Who the user is signed in as on a provider, read from its pages. */
   REPORT_PROVIDER_ACCOUNT: { payload: { provider: AccountProvider; value: string }; result: null };
   /** On a provider's page: send its sign-in on, if it changed. Says who's signed in there, where its cookies tell.

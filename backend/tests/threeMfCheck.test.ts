@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import JSZip from "jszip";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { paintStates } from "../src/adapter/paint";
+import { paintShares, paintStates } from "../src/adapter/paint";
 import { readBambuPackage } from "../src/adapter/readers/bambuProject";
 import { makerworldThreeMfRules as RULES } from "../src/providers/makerworld/threeMfRules";
 import { crealitycloudThreeMfRules } from "../src/providers/crealitycloud/threeMfRules";
@@ -11,7 +11,7 @@ import { nexprintThreeMfRules } from "../src/providers/nexprint/threeMfRules";
 import { qidimakerThreeMfRules } from "../src/providers/qidimaker/threeMfRules";
 import { voxelshareThreeMfRules } from "../src/providers/voxelshare/threeMfRules";
 import { eufymakeThreeMfRules } from "../src/providers/eufymake/threeMfRules";
-import { plateBuild } from "../src/services/threeMfCheck/prusaCopy";
+import { mainFilament, plateBuild } from "../src/services/threeMfCheck/prusaCopy";
 import { checkThreeMf, fixThreeMf } from "../src/services/threeMfCheck";
 import { runThreeMfCheck } from "../src/services/threeMfCheck/check";
 import { solidsOverlap } from "../src/services/threeMfCheck/overlap";
@@ -1261,6 +1261,31 @@ describe("3MF check for publishing", () => {
     expect((await fixed(await one({ enable_support: "0", support_filament: "2" }))).issues).toEqual([]);
     // "8Z" isn't all hex: the slicer drops it, and the block prints in its own filament alone.
     expect((await fixed(await one({}, "8Z"))).issues).toEqual([]);
+    // Paint in a filament past the project's two prints in the block's own, beside a coin in it: one filament.
+    const past = await bambuProject({
+      objects: [{ name: "Block", mesh: box([-10, -10], [10, 10], 2), extruder: 1, paint: "6C" }, coin(1)],
+      items: [
+        { object: 0, at: [60, 60] },
+        { object: 1, at: [160, 160] },
+      ],
+      settings,
+    });
+    expect((await fixed(past)).issues).toEqual([]);
+    // Its filaments as many as its colours, which Bambu Studio counts them by, though it names fewer presets: paint in
+    // the third is a filament of its own, and the plate prints in two.
+    const third = await bambuProject({
+      objects: [{ name: "Block", mesh: box([-10, -10], [10, 10], 2), extruder: 1, paint: "0C" }, coin(1)],
+      items: [
+        { object: 0, at: [60, 60] },
+        { object: 1, at: [160, 160] },
+      ],
+      settings: {
+        ...settings,
+        filament_colour: ["#FF0000", "#00FF00", "#0000FF"],
+        filament_type: ["PLA", "PLA", "PLA"],
+      },
+    });
+    expect((await fixed(third)).issues).toEqual(tower);
   });
 
   it("says which objects it can't read, and leaves out build items in comments", async () => {
@@ -2501,9 +2526,59 @@ describe("3MF check for publishing", () => {
         brim_type: "no_brim",
       });
       // Thinner than the printer prints: the print preset's.
-      expect((await filesOf((await copyFor(await project("0.04"), { printer: M5C })).copy!)).config.layer_height).toBe(
-        "0.2",
-      );
+      const heightOf = async (height: string) =>
+        (await filesOf((await copyFor(await project(height), { printer: M5C })).copy!)).config.layer_height;
+      expect(await heightOf("0.04")).toBe("0.2");
+      // One it prints, however near a preset's: the designer's.
+      expect(await heightOf("0.203")).toBe("0.203");
+    });
+
+    it("keeps the designer's support mode and fuzzy skin, which PrusaSlicer names its own way", async () => {
+      const configWith = async (changes: Record<string, string>) => {
+        const bytes = await bambuProject({
+          objects: [coin()],
+          items: [{ object: 0, at: [128, 128] }],
+          settings: {
+            ...P1S_SETTINGS,
+            ...changes,
+            different_settings_to_system: [Object.keys(changes).join(";"), "", ""],
+          },
+        });
+        return (await filesOf((await copyFor(bytes, { printer: M5C })).copy!)).config;
+      };
+      // Supports only where painted or enforced, not everywhere they'd help.
+      expect(await configWith({ enable_support: "1", support_type: "normal(manual)" })).toMatchObject({
+        support_material: "1",
+        support_material_auto: "0",
+      });
+      expect((await configWith({ enable_support: "1", support_type: "tree(auto)" })).support_material_auto).toBe("1");
+      // Bambu Studio's all walls is PrusaSlicer 2.5's all, the nearest it has.
+      expect(
+        await configWith({ fuzzy_skin: "allwalls", fuzzy_skin_thickness: "0.2", fuzzy_skin_point_distance: "0.5" }),
+      ).toMatchObject({ fuzzy_skin: "all", fuzzy_skin_thickness: "0.2", fuzzy_skin_point_dist: "0.5" });
+      expect((await configWith({ fuzzy_skin: "external" })).fuzzy_skin).toBe("external");
+      // The ironing mode as well as ironing, and the seam: Bambu Studio's back is PrusaSlicer's rear.
+      expect(await configWith({ ironing_type: "topmost" })).toMatchObject({ ironing: "1", ironing_type: "topmost" });
+      expect((await configWith({ seam_position: "back" })).seam_position).toBe("rear");
+      expect((await configWith({ seam_position: "random" })).seam_position).toBe("random");
+      // Left as they were, the preset's.
+      expect(await configWith({ wall_loops: "3" })).toMatchObject({
+        fuzzy_skin: "none",
+        support_material_auto: "1",
+        ironing_type: "no ironing",
+        seam_position: "aligned",
+      });
+    });
+
+    it("prints paint past the project's filaments in the part's own, as Bambu Studio does", async () => {
+      // On filament 2, all of it painted 9 of a project of two.
+      const bytes = await bambuProject({
+        objects: [{ ...coin(2), paint: "6C" }],
+        items: [{ object: 0, at: [128, 128] }],
+        settings: { ...P1S_SETTINGS, filament_type: ["PETG", "PETG"], filament_colour: ["#FFFFFF", "#000000"] },
+      });
+      const { copy } = await copyFor(bytes, { printer: M5C });
+      expect((await filesOf(copy!)).config.filament_settings_id).toBe('"PETG (Black)"');
     });
 
     it("says colours are lost only where a plate prints in several filaments", async () => {
@@ -2550,6 +2625,246 @@ describe("3MF check for publishing", () => {
       const { issues, copy } = await copyFor(painted, { printer: M5C });
       expect(issues).toEqual([{ check: "project", problem: "other-slicer", plate: null, fix: "convert" }]);
       expect((await filesOf(copy!)).config.filament_settings_id).toBe('"AnkerMake PLA+ Basic (Green)"');
+      // Each triangle cut in four, three pieces painted green and one red: the green by three to one.
+      expect(paintShares("48181")).toEqual(
+        new Map([
+          [2, 0.75],
+          [1, 0.25],
+        ]),
+      );
+      const split = await bambuProject({
+        objects: [{ ...coin(1), paint: "48181" }],
+        items: [{ object: 0, at: [128, 128] }],
+      });
+      expect((await filesOf((await copyFor(split, { printer: M5C })).copy!)).config.filament_settings_id).toBe(
+        '"AnkerMake PLA+ Basic (Green)"',
+      );
+    });
+
+    it("shares a split triangle among the filaments its pieces are in, by how much each paints", () => {
+      // Cut on two sides: the half across is read first, then the two quarters (Bambu Studio's TriangleSelector).
+      expect(paintShares("8442")).toEqual(
+        new Map([
+          [1, 3 / 4],
+          [2, 1 / 4],
+        ]),
+      );
+      expect(paintShares("C")).toBeNull();
+      // The same filaments paintStates finds, for every short code, cut-off ones too.
+      for (const len of [1, 2, 3])
+        for (let n = 0; n < 16 ** len; n++) {
+          const hex = n.toString(16).toUpperCase().padStart(len, "0");
+          const shares = paintShares(hex);
+          const states = paintStates(hex);
+          expect(shares && [...shares.keys()].toSorted()).toEqual(states && states.toSorted());
+          expect([...(shares ?? new Map([[0, 1]])).values()].reduce((a, b) => a + b, 0)).toBeCloseTo(1, 9);
+        }
+      // Six thirds of a triangle in filament 1 are as many as two whole ones in filament 2, though floating point adds
+      // them up to 1.9999999999999998: the lower filament.
+      const items = (parts: [number, number][]) =>
+        parts.map(
+          ([filament, count]) => ({ filamentTriangles: new Map([[filament, count]]) }) as unknown as LayoutItem,
+        );
+      const thirds = Array.from({ length: 6 }, (): [number, number] => [1, 1 / 3]);
+      expect(mainFilament(items([...thirds, [2, 2]]))).toBe(1);
+      expect(mainFilament(items([[2, 2], ...thirds]))).toBe(1);
+      expect(mainFilament(items([...thirds, [2, 2.5]]))).toBe(2);
+    });
+
+    it("keeps an object's own layer height only where the printer prints it", async () => {
+      const bytes = await bambuProject({
+        objects: [
+          { ...coin(), settings: { layer_height: "0.04" } },
+          { ...coin(), name: "Fine coin", settings: { layer_height: "0.12" } },
+        ],
+        items: [
+          { object: 0, at: [80, 128] },
+          { object: 1, at: [180, 128] },
+        ],
+      });
+      // The M5C 0.4's prints are 0.08 to 0.32 mm high: the 0.04 gives way to the plate's, the 0.12 stays.
+      const { objects } = await filesOf((await copyFor(bytes, { printer: M5C })).copy!);
+      expect([...objects.matchAll(/key="layer_height" value="([^"]*)"/g)].map((m) => m[1])).toEqual(["0.12"]);
+    });
+
+    it("picks the filament preset by the colour a PrusaSlicer project gives its filament", async () => {
+      const bytes = await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] });
+      const zip = await JSZip.loadAsync((await copyFor(bytes, { printer: M5C })).copy!);
+      const config = await zip.file("Metadata/Slic3r_PE.config")!.async("string");
+      // Clear PETG: an eight-digit colour, under the printer's own extruder colour.
+      expect(config).toMatch(/\n; extruder_colour = #[0-9A-F]{6}\n/);
+      zip.file(
+        "Metadata/Slic3r_PE.config",
+        config
+          .replace(/\n; filament_colour = [^\n]*/, "\n; filament_colour = #FFFFFFCF")
+          .replace(/\n; filament_type = [^\n]*/, "\n; filament_type = PETG")
+          .replace(/\n; filament_settings_id = [^\n]*/, '\n; filament_settings_id = "PETG (Transparent)"'),
+      );
+      const m5 = await copyFor(await zip.generateAsync({ type: "uint8array" }), {
+        printer: { id: "ankermake-m5", nozzle: "0.4" },
+      });
+      expect((await filesOf(m5.copy!)).config.filament_settings_id).toBe('"PETG (Transparent)"');
+    });
+
+    it("says when the filament's material has no print on the printer, and puts it on the nearest one", async () => {
+      const project = (type: string) =>
+        bambuProject({
+          objects: [coin()],
+          items: [{ object: 0, at: [128, 128] }],
+          settings: { ...P1S_SETTINGS, filament_type: [type, type], filament_settings_id: [`Generic ${type}`, ""] },
+        });
+      const hips = await copyFor(await project("HIPS"), { printer: M5C });
+      expect(hips.issues).toContainEqual({
+        check: "project",
+        problem: "no-material-preset",
+        plate: 1,
+        fix: "nearest-preset",
+      });
+      expect((await filesOf(hips.copy!)).config.print_settings_id).toBe("Normal - M5C 0.4mm - PLA+ Basic");
+      const pla = await copyFor(await project("PLA"), { printer: M5C });
+      expect(pla.issues.map((issue) => issue.problem)).not.toContain("no-material-preset");
+    });
+
+    it("says when the copy leaves out settings an object has for some heights, but not a range that only changes filament", async () => {
+      const project = (options: string) =>
+        bambuProject({
+          objects: [coin()],
+          items: [{ object: 0, at: [128, 128] }],
+          files: {
+            "Metadata/layer_config_ranges.xml": `<objects><object id="1"><range min_z="0" max_z="1">${options}</range></object></objects>`,
+          },
+        });
+      const walls = await copyFor(await project('<option opt_key="wall_loops">4</option>'), { printer: M5C });
+      expect(walls.issues).toContainEqual({
+        check: "project",
+        problem: "height-ranges",
+        plate: 1,
+        fix: "drop-height-ranges",
+      });
+      expect(walls.copy).not.toBeNull();
+      const filament = await copyFor(await project('<option opt_key="extruder">1</option>'), { printer: M5C });
+      expect(filament.issues.map((issue) => issue.problem)).not.toContain("height-ranges");
+    });
+
+    it("takes a project of eufyMake Studio's on a printer the site doesn't take as another printer's, not another slicer's", async () => {
+      const m5 = await copyFor(await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] }), {
+        printer: { id: "ankermake-m5", nozzle: "0.4" },
+      });
+      const on = async (preset: string, options = {}) => {
+        const zip = await JSZip.loadAsync(m5.copy!);
+        const config = await zip.file("Metadata/Slic3r_PE.config")!.async("string");
+        zip.file(
+          "Metadata/Slic3r_PE.config",
+          config.replace(/\n; printer_settings_id = [^\n]*/, `\n; printer_settings_id = ${preset}`),
+        );
+        return copyFor(await zip.generateAsync({ type: "uint8array" }), options);
+      };
+      const hotend = await on("AnkerMake M5 All Metal Hotend 0.4 mm Nozzle");
+      expect(hotend).toMatchObject({ needsPrinter: true, copy: null });
+      expect(hotend.issues).toEqual([{ check: "project", problem: "other-printer", plate: null, fix: "retarget" }]);
+      // So it stays once a printer is picked, the copy made for that one.
+      const picked = await on("AnkerMake M5 All Metal Hotend 0.4 mm Nozzle", { printer: M5C });
+      expect(picked.issues).toEqual([{ check: "project", problem: "other-printer", plate: null, fix: "retarget" }]);
+      expect(picked.copy).not.toBeNull();
+      // A preset it hasn't is another slicer's.
+      const other = await on("Original Prusa MK4");
+      expect(other.issues).toEqual([{ check: "project", problem: "other-slicer", plate: null, fix: "convert" }]);
+    });
+
+    it("picks the finish the project's own filament name says, not the one the printer's preset is named", async () => {
+      const silk = { filament_settings_id: ["Workshop PLA Silk", "Workshop PLA Silk"], filament_colour: ["#FFD700"] };
+      const bytes = await bambuProject({
+        objects: [coin()],
+        items: [{ object: 0, at: [128, 128] }],
+        settings: { ...P1S_SETTINGS, ...silk },
+      });
+      const wanted = {
+        print_settings_id: "Fast - M5C 0.4mm - PLA+ Silk",
+        filament_settings_id: '"AnkerMake PLA+ Silk (Silk Gold)"',
+      };
+      expect((await filesOf((await copyFor(bytes, { printer: M5C })).copy!)).config).toMatchObject(wanted);
+      // A PrusaSlicer project's too, made another printer's: its filaments named and coloured as given, the coin on
+      // the one given.
+      const m5 = await copyFor(await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] }), {
+        printer: { id: "ankermake-m5", nozzle: "0.4" },
+      });
+      const prusaWith = async (names: string, colours: string, filament: number, nozzles = "0.4", types = "PLA") => {
+        const zip = await JSZip.loadAsync(m5.copy!);
+        const config = await zip.file("Metadata/Slic3r_PE.config")!.async("string");
+        zip.file(
+          "Metadata/Slic3r_PE.config",
+          config
+            .replace(/\n; filament_colour = [^\n]*/, `\n; filament_colour = ${colours}`)
+            .replace(/\n; filament_type = [^\n]*/, `\n; filament_type = ${types}`)
+            .replace(/\n; nozzle_diameter = [^\n]*/, `\n; nozzle_diameter = ${nozzles}`)
+            .replace(/\n; filament_settings_id = [^\n]*/, `\n; filament_settings_id = ${names}`),
+        );
+        const objects = await zip.file("Metadata/Slic3r_PE_model.config")!.async("string");
+        zip.file(
+          "Metadata/Slic3r_PE_model.config",
+          objects.replaceAll('key="extruder" value="1"', `key="extruder" value="${filament}"`),
+        );
+        return copyFor(await zip.generateAsync({ type: "uint8array" }), { printer: M5C });
+      };
+      const prusa = await prusaWith('"Workshop PLA Silk"', "#FFD700", 1);
+      expect(prusa.issues[0]).toMatchObject({ problem: "other-printer", fix: "retarget" });
+      expect((await filesOf(prusa.copy!)).config).toMatchObject(wanted);
+      // Two extruders', the second's named and coloured bare after a quoted first: each at its own place.
+      const mixed = await prusaWith('"Workshop PLA Basic";Workshop PLA Silk', '"#FF0000";#FFD700', 2, "0.4,0.4");
+      expect((await filesOf(mixed.copy!)).config).toMatchObject(wanted);
+      // Its types too: the second's bare after a quoted first, the presets picked by it.
+      for (const types of ['"PLA";ABS', "PLA;ABS"]) {
+        const abs = await prusaWith('"Spool A";Spool B', '"#FF0000";#000000', 2, "0.4,0.4", types);
+        expect((await filesOf(abs.copy!)).config.print_settings_id).toBe("Normal - M5C 0.4mm - ABS");
+      }
+    });
+
+    it("makes a copy of the site's slicer's own project whose objects stand beyond its bed, as of any other", async () => {
+      const made = await copyFor(await bambuProject({ objects: [coin()], items: [{ object: 0, at: [110, 110] }] }), {
+        printer: M5C,
+      });
+      expect((await copyFor(made.copy!)).copy).toBeNull();
+      // Its coin 300 mm to the right, off eufyMake Studio's one bed: a copy, the coin on the bed.
+      const zip = await JSZip.loadAsync(made.copy!);
+      const model = await zip.file("3D/3dmodel.model")!.async("string");
+      zip.file(
+        "3D/3dmodel.model",
+        model.replace(
+          /(<item [^>]*transform="(?:\S+ ){9})(\S+)/,
+          (_, head: string, x: string) => `${head}${Number(x) + 300}`,
+        ),
+      );
+      const moved = await copyFor(await zip.generateAsync({ type: "uint8array" }));
+      expect(moved.issues).toEqual([]);
+      const [coinOn] = itemExtents((await filesOf(moved.copy!)).model);
+      expect(coinOn.minX).toBeGreaterThanOrEqual(0);
+      expect(coinOn.maxX).toBeLessThanOrEqual(220);
+    });
+
+    it("checks what's on the plate against the bed the copy prints on, not one the project says", async () => {
+      // OrcaSlicer's own project for the M5C, its bed made 300 mm square: the copy's is eufyMake Studio's 220 mm.
+      const bytes = await bambuProject({
+        objects: [coin()],
+        items: [{ object: 0, at: [250, 150] }],
+        app: "OrcaSlicer-2.3.0",
+        settings: {
+          ...P1S_SETTINGS,
+          printer_settings_id: "Anker M5C 0.4 nozzle",
+          printer_model: "Anker M5C",
+          printable_area: ["0x0", "300x0", "300x300", "0x300"],
+        },
+      });
+      const { issues, copy } = await copyFor(bytes, { printer: M5C });
+      expect(issues).toContainEqual({ check: "off-bed", problem: "off-bed", plate: 1, objects: ["Coin"], fix: null });
+      expect(copy).toBeNull();
+    });
+
+    it("makes no copy where something is left for the slicer, the printer's own included", async () => {
+      const spire = { name: "Spire", mesh: box([-5, -5], [5, 5], 400), extruder: 1 };
+      const bytes = await bambuProject({ objects: [spire], items: [{ object: 0, at: [128, 128] }] });
+      const { issues, copy } = await copyFor(bytes, { printer: M5C });
+      expect(issues).toContainEqual({ check: "off-bed", problem: "off-bed", plate: 1, objects: ["Spire"], fix: null });
+      expect(copy).toBeNull();
     });
 
     it("reads the project's model settings without their comments, as the check does", async () => {
@@ -2592,6 +2907,18 @@ describe("3MF check for publishing", () => {
       const zip = await JSZip.loadAsync(native);
       const config = await zip.file("Metadata/Slic3r_PE.config")!.async("string");
       expect(config).toContain("\n; nozzle_diameter = 0.4\n");
+      // A setting left empty doesn't take the line after it for its value.
+      zip.file(
+        "Metadata/Slic3r_PE.config",
+        config.replace("\n; printer_settings_id = ", "\n; printer_label =\n; printer_settings_id = "),
+      );
+      expect(await copyFor(await zip.generateAsync({ type: "uint8array" }))).toEqual({
+        printer: M5C,
+        needsPrinter: false,
+        issues: [],
+        plates: [1],
+        copy: null,
+      });
       zip.file(
         "Metadata/Slic3r_PE.config",
         config.replace("\n; nozzle_diameter = 0.4\n", "\n; nozzle_diameter = 0.6\n"),
@@ -2600,6 +2927,14 @@ describe("3MF check for publishing", () => {
       const changed = await copyFor(await zip.generateAsync({ type: "uint8array" }), { printer: M5C });
       expect(changed.issues).toEqual([{ check: "project", problem: "other-printer", plate: null, fix: "retarget" }]);
       expect((await filesOf(changed.copy!)).config.nozzle_diameter).toBe("0.4");
+      // Two nozzles, the first the printer's: remade with the one.
+      zip.file(
+        "Metadata/Slic3r_PE.config",
+        config.replace("\n; nozzle_diameter = 0.4\n", "\n; nozzle_diameter = 0.4,0.6\n"),
+      );
+      const two = await copyFor(await zip.generateAsync({ type: "uint8array" }), { printer: M5C });
+      expect(two.issues).toEqual([{ check: "project", problem: "other-printer", plate: null, fix: "retarget" }]);
+      expect((await filesOf(two.copy!)).config.nozzle_diameter).toBe("0.4");
     });
 
     it("makes the copy for the nozzle picked, one the stand-in slicer has no preset of too", async () => {
@@ -2633,6 +2968,15 @@ describe("3MF check for publishing", () => {
       // Its own project for a nozzle the site doesn't take: another has to be picked.
       const own = (await copyFor(bytes, { printer: M5C })).copy!;
       expect((await runThreeMfCheck(own, { ...EUFY, nozzles: ["0.6"] })).result).toEqual(refused);
+      // Its own project for a printer the site doesn't take: another printer's, made the one picked.
+      const m5Only = { ...EUFY, printers: ["ankermake-m5"] };
+      expect((await runThreeMfCheck(own, m5Only)).result).toEqual({
+        printer: null,
+        needsPrinter: true,
+        issues: [{ check: "project", problem: "other-printer", plate: null, fix: "retarget" }],
+      });
+      const m5 = await runThreeMfCheck(own, m5Only, { printer: { id: "ankermake-m5", nozzle: "0.4" } });
+      expect(m5.result.issues).toEqual([{ check: "project", problem: "other-printer", plate: null, fix: "retarget" }]);
     });
 
     it("takes no profile for a nozzle the site doesn't, whatever the slicer makes of the one picked", async () => {
@@ -2656,6 +3000,15 @@ describe("3MF check for publishing", () => {
       expect(kept).toContain('<item objectid="1" transform="1 0 0 0 1 0 0 0 1 9.8 20 0" printable="1"/>');
       expect(kept).toMatch(/<item objectid="1" transform="1 0 0 0 1 0 0 0 1 -307.2 0 0"><metadatagroup\/><\/item>/);
       expect(plateBuild(xml, null, [0, 0]).match(/<item /g)).toHaveLength(3);
+      // Quoted with single quotes, counted and moved as the layout reads them, its transform written once.
+      const single =
+        "<model><build><item objectid='1' transform='1 0 0 0 1 0 0 0 1 10 20 0'/>" +
+        "<item objectid='1' transform='1 0 0 0 1 0 0 0 1 317 20 0'/><item objectid=\"1\"/></build></model>";
+      const second = plateBuild(single, new Set([1, 2]), [307.2, 0]);
+      expect(second.match(/<item /g)).toHaveLength(2);
+      expect(second).toContain("<item objectid='1' transform=\"1 0 0 0 1 0 0 0 1 9.8 20 0\"/>");
+      expect(second).toContain('<item objectid="1" transform="1 0 0 0 1 0 0 0 1 -307.2 0 0"/>');
+      expect(second.match(/transform=/g)).toHaveLength(2);
     });
   });
 

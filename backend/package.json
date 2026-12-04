@@ -15,6 +15,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "test": "vitest run",
+    "storage:check": "tsx scripts/storageCheck.ts",
     "lint": "oxlint ."
   },
   "dependencies": {

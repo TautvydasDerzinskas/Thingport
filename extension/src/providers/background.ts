@@ -14,12 +14,14 @@ import {
   schedulePrintablesRenewal,
 } from "./printables/background";
 import { scheduleSnapmakerRenewal, SNAPMAKER_ALARM } from "./snapmaker/session";
+import { thingiverseHandlers } from "./thingiverse/background";
 
 export const PROVIDER_HANDLERS: Partial<Handlers<BackgroundMessages>> = {
   ...makeronlineHandlers,
   ...owlcadHandlers,
   ...makerworldHandlers,
   ...printablesHandlers,
+  ...thingiverseHandlers,
 };
 
 /** On every wake of the background, and whenever site access changes. Snapmaker's sign-in lasts a day: renewed on a

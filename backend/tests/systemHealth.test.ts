@@ -13,6 +13,13 @@ vi.mock("../src/config", async (original) => ({
   },
 }));
 
+// The test database is shared with the other test files, whose operations in flight (or made unsettled on purpose)
+// would turn storage to a warning here. journal.test.ts checks that count's warning.
+vi.mock("../src/modelFiles/journal", async (original) => ({
+  ...(await original<typeof import("../src/modelFiles/journal")>()),
+  unsettledOperations: async () => 0,
+}));
+
 const app = createApp();
 let admin: string;
 let member: string;
@@ -101,7 +108,9 @@ describe("system health", () => {
     expect(report.full_checked_at).not.toBeNull();
     for (const { component, result } of report.components)
       expect({ component, tested: Boolean(result) }).toEqual({ component, tested: true });
-    expect(resultOf(report, "storage")!.status).toBe("ok");
+    // A warning names its code and facts (low space, say), which a diff hides.
+    const storage = resultOf(report, "storage")!;
+    if (storage.status !== "ok") throw new Error(`Storage is ${storage.status}: ${JSON.stringify(storage)}`);
     expect(resultOf(report, "memory")!.facts).toHaveProperty("available_bytes");
     // Kept: opening the page again shows the same results, without testing anything.
     const again = (await request(app).get("/api/admin/health").set(as(admin))).body as Report;

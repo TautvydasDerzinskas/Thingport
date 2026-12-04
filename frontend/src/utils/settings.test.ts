@@ -9,7 +9,7 @@ let stored: Map<string, string>;
 function makerworldIs(status: "connected" | "expired" | "disconnected") {
   const state = { id: "makerworld", enabled: true, slots: { default: { status, account: null } } } as ProviderState;
   vi.spyOn(providersApi, "list").mockResolvedValue([state]);
-  return vi.spyOn(providersApi, "saveConnection").mockResolvedValue();
+  return vi.spyOn(providersApi, "saveConnection").mockResolvedValue({});
 }
 
 const yes = () => Promise.resolve(true);

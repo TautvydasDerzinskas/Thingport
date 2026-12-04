@@ -122,7 +122,9 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   outside Thingport later keeps its row, see the moves below). A new model is one operation (`createPrint`): its
   files are placed by `placeAll`, which journals every placement in one write before the first rename, and its row,
   plates and files are written in the commit, so no model is listed before its files are in. A copy, a partner's copy and Migrate's library importer save their supporting files and prepared print in that
-  create too.
+  create too. A plate's first generated thumbnail is placed through the journal and committed with its
+  `thumbGenerated` flag (`saveGeneratedPlateThumbnail`), so a save that fails or is cut off takes it back instead of
+  leaving a file later renders would take for the owner's; a redraw of our own render is written over it in place.
 - **Journal 2 and 3: written before, decided by one row.** Each operation (an addition, a move of the model's files, a
   removal) has one `ModelOperation` row. Each entry is written before the storage change it describes: a placement's
   candidates, each move as it's planned (before its rename, after the moves planned before it), every removal. The
@@ -134,7 +136,8 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
 - **Journal 5 and 8: removals after the commit, by identity.** What an operation removes (a removed plate, supporting
   file, prepared print or licence file, a deleted model's files, a replaced prepared print, the original of a move
   across disks) goes after the commit, only while it's still the file journalled (size and nanosecond mtime); one that
-  isn't is left, logged and counted in System health (`mismatched_files`). A placement taken back removes only its own
+  isn't is left, logged and counted in System health (`mismatched_files`); one where nothing was when it was journalled
+  (a repair's missing plates, whose places the new ones take) removes nothing and counts nothing. A placement taken back removes only its own
   file: at the place its "placed" entry records, or, where a crash left none, at a candidate holding the file staged
   with its inode (one journalled before inodes were recorded leaves such a file, and counts it). A move is put back only while the file is the one moved and its old place is free, the same way.
 - **Moves through the journal.** A move of a model's files after a change (`relocatePrint`), each pass of a plate
@@ -166,7 +169,8 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
 
 Journal 1 to 9 and Staging 1 to 6 are pinned by `tests/modelFiles/journal.test.ts`, `journalMoves.test.ts` (moves,
 removals, plates), `journalMutation.test.ts` (the identity check taken out), `staging.test.ts`, `removeModel.test.ts`,
-the door's move cases, and the sharing cases in `tests/fileReuseKinds.test.ts`; the claim by `lane.test.ts`.
+the door's move cases, the sharing cases in `tests/fileReuseKinds.test.ts` and the first-thumbnail cases in
+`tests/previewImageThumb.test.ts`; the claim by `lane.test.ts`.
 
 Lane 4 (no network and no long file work in a turn) holds for pictures: they're decoded and encoded before their turn,
 which only writes, renames and records. The one exception is cover recovery (`resumeCoverWork`), which encodes the
@@ -235,7 +239,17 @@ regression or a bug in what it does, is a finding as usual.
   move that didn't commit is put back, one that did keeps its files, and a new model cut off before its commit leaves
   nothing. A create with a key (an import job's link `item:<id>`, a zip job's `job:<id>:<n>`, a consumed model's
   sources) answers a repeat with the model the first made, so a run cut off after the commit doesn't save it twice;
-  a link cut off after its model was saved is marked done at the next start.
+  a link cut off after its model was saved is marked done at the next start. The start tries the settling pass up to
+  five times, only when it fails with an error, before it serves; an operation it can't settle stays unknown, settled at
+  the start of the model's next turn or at the next start.
+- **The consume folder** removes a file it imported, a zip among them, only while it's still the one it read (path,
+  size and mtime), so one written over it meanwhile stays for the next run. The file is taken aside by a rename into
+  the folder's hidden `.thingport-removing` and looked at there, so what's looked at is what goes; one that changed is
+  put back, never over a newer file, and what a stop leaves aside is put back at the next start. A create that answers with an error is
+  looked up by its key: saved, its files go as if it had answered; not settled yet, they stay for the next run, with
+  the zip or the packed scene's files they came from (even ones a scene that went in shares), and the run's own staged
+  copies of them go at its end; only one never saved sets them aside in Not imported. The watcher looks at files a run
+  kept again after a minute, twice as long each time they're still kept, up to 15 minutes.
 
 ## How to write a storage test
 
@@ -251,6 +265,11 @@ The harness is in `backend/tests/harness/`; `harness.test.ts` and `kit.test.ts` 
 5. Previews stay off in storage suites (the kit turns them off), as nothing yet waits for them.
 6. Don't park inside the claim and then wait on anything that takes it: every placement, move and move back does.
 7. Rows written by hand aren't for the invariants.
+
+The same invariants check a whole library with `npm run storage:check` (`backend/scripts/storageCheck.ts`). It's
+read-only and exits 1 on a violation. Run it from `backend/` with `DATABASE_URL` and `FILE_STORAGE` pointing at a
+scratch copy of a real library (`pg_dump` into a new database migrated to develop, and a copy of its storage folder),
+never at a live instance's. It's run at each phase end of a storage change.
 
 ## The cases table
 

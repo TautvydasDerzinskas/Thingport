@@ -4,9 +4,10 @@
 import JSZip from "jszip";
 import { adapt3mf, classify3mf, planAdaptation, slicerProfile, type ThreeMfFormat } from "../../adapter";
 import { parseModelSettings, parsePlates, readBambuPackage } from "../../adapter/readers/bambuProject";
+import { prusaList } from "../../adapter/readers/prusaProject";
 import { asArray, extractBambuSettings, firstValue, type Settings } from "../../adapter/settings";
 import { printerForName, printerSummary } from "../../printers/catalogue";
-import { eufyPrinterOf } from "../../printers/eufyStudioPresets";
+import { eufyPrinterOf, isEufyPrinterPreset } from "../../printers/eufyStudioPresets";
 import { printerTarget } from "../../printers/targets";
 import { convexHull, hullMeetsBox, plateFootprint } from "./footprint";
 import {
@@ -18,9 +19,17 @@ import {
   type LayoutItem,
   type LayoutPlate,
 } from "./layout";
-import { itemPlaces, mergeLoses, mergeObjects, rangeFilaments, SIDE_FILES, sideFilePlaces } from "./merge";
+import {
+  itemPlaces,
+  mergeLoses,
+  mergeObjects,
+  rangeFilaments,
+  rangeSettingPlaces,
+  SIDE_FILES,
+  sideFilePlaces,
+} from "./merge";
 import { overlappingGroups, solidsOverlap, type Fill } from "./overlap";
-import { mainFilament, plateTriangles, prusaCopyFor, writePrusaCopy } from "./prusaCopy";
+import { buildOffsets, mainFilament, plateTriangles, prusaCopyBed, prusaCopyFor, writePrusaCopy } from "./prusaCopy";
 import type { ThreeMfCheckOptions, ThreeMfCheckResult, ThreeMfIssue, ThreeMfPrinter, ThreeMfRules } from "./types";
 import { placeTower, towerClear, towerSettings, type TowerPlate } from "./wipeTower";
 
@@ -52,8 +61,37 @@ async function formatOf(zip: JSZip): Promise<ThreeMfFormat> {
 /** A PrusaSlicer project's settings (Metadata/Slic3r_PE.config, a `; key = value` line each). */
 function prusaSettings(text: string | null): Settings {
   const out: Settings = {};
-  for (const m of (text ?? "").matchAll(/^;\s*(\w+)\s*=\s*(.*?)\s*$/gm)) out[m[1]] = m[2];
+  // Spaces and tabs only around the key: a line break matched there would take the next line for an empty value.
+  for (const m of (text ?? "").matchAll(/^;[ \t]*(\w+)[ \t]*=(.*)$/gm)) out[m[1]] = m[2].trim();
   return out;
+}
+
+/** A PrusaSlicer text list's items at their places, as the slicer reads them: a quoted one with its \n and \r read
+ *  (any other escaped character as itself), a bare one as written. prusaList keeps only the quoted ones of a list
+ *  that mixes them. Null for one it can't read. */
+function prusaItems(value: unknown): string[] | null {
+  const text = String(value ?? "");
+  const items: string[] = [];
+  let i = 0;
+  for (;;) {
+    while (text[i] === " " || text[i] === "\t") i++;
+    let item = "";
+    if (text[i] === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) {
+        if (text[i] !== "\\") item += text[i];
+        else if (++i < text.length) item += text[i] === "n" ? "\n" : text[i] === "r" ? "\r" : text[i];
+      }
+      if (i >= text.length) return null;
+      i++;
+    } else {
+      for (; i < text.length && text[i] !== ";"; i++) item += text[i];
+    }
+    items.push(item);
+    while (text[i] === " " || text[i] === "\t") i++;
+    if (i >= text.length) return items;
+    if (text[i] !== ";") return null;
+    if (++i >= text.length) return [...items, ""];
+  }
 }
 
 function projectSettings(text: string | null): Settings {
@@ -235,22 +273,28 @@ export async function runThreeMfCheck(
   const prusaConfig =
     prusaSite && format.kind === "prusa" ? prusaSettings(await textOf(source, "Metadata/Slic3r_PE.config")) : null;
   const native = prusaConfig ? eufyPrinterOf(String(prusaConfig.printer_settings_id ?? "")) : null;
-  const own =
-    format.kind === "bambu"
-      ? filePrinter(projectSettings(await textOf(source, "Metadata/project_settings.config")), rules)
-      : native
-        ? { printer: native, system: true }
-        : null;
+  // Its own slicer's preset for a printer the catalogue may not list (the M5's all-metal hotend): another printer's.
+  const studioPreset = prusaConfig ? isEufyPrinterPreset(String(prusaConfig.printer_settings_id ?? "")) : false;
+  const nativeSummary = native ? printerSummary(native.id) : null;
+  const bambuSettings =
+    format.kind === "bambu" ? projectSettings(await textOf(source, "Metadata/project_settings.config")) : null;
+  const own = bambuSettings
+    ? filePrinter(bambuSettings, rules)
+    : native && nativeSummary && takes(rules, nativeSummary)
+      ? { printer: native, system: true }
+      : null;
   const summary = options.printer ? printerSummary(options.printer.id) : null;
   const asked = summary && takes(rules, summary) ? options.printer : null;
   const chosen = asked ?? own?.printer ?? null;
   const target = chosen ? printerTarget(checkSlicer, chosen.id, chosen.nozzle) : null;
   if (!chosen || !target) {
+    // The site's slicer's own project for a printer it doesn't take is another printer's.
+    const otherSlicer = format.kind === "prusa" && !native && !studioPreset;
     issues.push({
       check: "project",
-      problem: format.kind === "prusa" ? "other-slicer" : "other-printer",
+      problem: otherSlicer ? "other-slicer" : "other-printer",
       plate: null,
-      fix: format.kind === "prusa" ? "convert" : "retarget",
+      fix: otherSlicer ? "convert" : "retarget",
     });
     return done(null, true);
   }
@@ -275,16 +319,18 @@ export async function runThreeMfCheck(
   let changed = Boolean(plan);
   // Every file but the site's slicer's own project for the printer goes as one made for it: its preset that printer's
   // with the nozzle, and the nozzle it's set to print with that one too, which a designer can change from its preset's.
-  const fileNozzle = Number(String(prusaConfig?.nozzle_diameter ?? "").split(",")[0]);
+  // One nozzle, that one: the printers print with one.
+  const fileNozzles = String(prusaConfig?.nozzle_diameter ?? "").split(",");
   const nativeFor =
     native &&
     native.id === printer.id &&
     Number(native.nozzle) === Number(printer.nozzle) &&
-    fileNozzle === Number(printer.nozzle);
+    fileNozzles.length === 1 &&
+    Number(fileNozzles[0]) === Number(printer.nozzle);
   if (prusaSite) {
     if (!nativeFor)
       issues.push(
-        native
+        native || studioPreset
           ? { check: "project", problem: "other-printer", plate: null, fix: "retarget" }
           : { check: "project", problem: "other-slicer", plate: null, fix: "convert" },
       );
@@ -340,6 +386,10 @@ export async function runThreeMfCheck(
   }
 
   const layout = await readLayout(pkg, target.recipe.bed);
+  // A site's slicer prints the copy on its own printer preset's bed, whatever the project says its bed is: the plates
+  // lie where the project has them, and what's on each is checked against that bed.
+  const copyBed = prusaSite ? prusaCopyBed(rules.slicer, printer) : null;
+  if (copyBed) Object.assign(layout, copyBed);
   // Objects whose meshes can't be placed are left out of every check, so they're said, and leave the copy to the slicer.
   const named = [...new Set(layout.unreadable.map(({ plate: p }) => p))].map((plate): ThreeMfIssue => ({
     check: "project",
@@ -498,7 +548,17 @@ export async function runThreeMfCheck(
   }
   // The site's slicer's own project goes as it is where nothing in it needed changing; anything else always goes as a
   // copy made for it.
-  if (prusaSite ? nativeFor && !issues.length : !changed) return done(printer);
+  // The site's slicer's own project goes as it is only where reading it moved nothing: objects standing beyond its one
+  // bed are moved onto it here, so the checks pass them, and would go off it there.
+  const inPlace = async () => {
+    const before = buildOffsets((await textOf(source, "3D/3dmodel.model")) ?? "");
+    const after = buildOffsets(rootXml);
+    return (
+      before.length === after.length &&
+      before.every(([x, y], i) => Math.abs(x - after[i][0]) < 1e-3 && Math.abs(y - after[i][1]) < 1e-3)
+    );
+  };
+  if (prusaSite ? nativeFor && !issues.length && (await inPlace()) : !changed) return done(printer);
   const settingsEntry = pkg.filesByKey["metadata/project_settings.config"];
   zip.file(settingsEntry?.relativePath ?? "Metadata/project_settings.config", JSON.stringify(settings, null, 4));
   if (prusaSite) {
@@ -509,6 +569,16 @@ export async function runThreeMfCheck(
     if (!plate?.items.length) throw new Error(`Plate ${index + 1} of the project has nothing on it`);
     const copy = await writePrusaCopy(zip, {
       printer,
+      // Each filament's at its own place, a list mixing quoted and bare items too.
+      colours: prusaConfig
+        ? (prusaItems(prusaConfig.filament_colour) ?? prusaList(String(prusaConfig.filament_colour ?? "")))
+        : null,
+      names: prusaConfig
+        ? (prusaItems(prusaConfig.filament_settings_id) ?? prusaList(String(prusaConfig.filament_settings_id ?? "")))
+        : asArray(bambuSettings?.filament_settings_id).map(String),
+      types: prusaConfig
+        ? (prusaItems(prusaConfig.filament_type) ?? prusaList(String(prusaConfig.filament_type ?? "")))
+        : null,
       plate: {
         index,
         origin: plate.origin,
@@ -516,6 +586,15 @@ export async function runThreeMfCheck(
         filament: mainFilament(plate.items),
       },
     });
+    // A material or finish the printer has no print of goes on the nearest it has, which the user is told: its own
+    // settings are lost.
+    if (copy.presets.nearest)
+      issues.push({ check: "project", problem: "no-material-preset", plate: index + 1, fix: "nearest-preset" });
+    // PrusaSlicer's layout keeps no layer ranges of Bambu Studio's: a range changing more than the filament (a wall
+    // count, a layer height, for some heights) is lost, which the user is told too.
+    const rangeSettings = rangeSettingPlaces(sideFiles);
+    if (layout.plates[index]?.items.some((item) => rangeSettings.has(placeOf(item) ?? 0)))
+      issues.push({ check: "project", problem: "height-ranges", plate: index + 1, fix: "drop-height-ranges" });
     return { result: { printer, needsPrinter: false, issues, plates }, zip: copy.zip };
   }
   return { result: { printer, needsPrinter: false, issues }, zip };
