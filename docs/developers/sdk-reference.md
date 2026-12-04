@@ -432,7 +432,7 @@ const model = await thingport.models.create({
 thingport.models.addFiles(id: string, files: SdkFileInput[]): Promise<SdkModel>
 ```
 
-Adds files to a model, each a plate.
+Adds files to a model, each where its kind says: a model, laser or sliced file becomes a plate, a picture (PNG, JPEG, WebP) up to 8 MB goes to its gallery, and anything else is kept beside its plates as a related file. Junk such as `.DS_Store` is left out.
 
 | Parameter | What it is        |
 | --------- | ----------------- |
@@ -493,7 +493,7 @@ await thingport.models.addImages(model.id, [{ name: "cover.png", data: png }]);
 thingport.models.replaceFile(id: string, fileId: string, file: SdkFileInput): Promise<SdkModel>
 ```
 
-Replaces one of a model's files with a new one, in the same place in its order.
+Replaces one of a model's plates with a new model, laser or sliced file, in the same place in its order. Any other file throws, as it can't be a plate; add it with `addRelatedFiles`.
 
 | Parameter | What it is                               |
 | --------- | ---------------------------------------- |

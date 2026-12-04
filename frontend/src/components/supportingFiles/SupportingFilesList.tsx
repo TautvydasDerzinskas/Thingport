@@ -13,7 +13,7 @@ import type { ModelFile } from "../../pages/ModelDetailPage/useOpenInSlicer";
 import { useSendTo } from "../../pages/ModelDetailPage/useSendTo";
 import { legacyCaps } from "../../utils/fileCaps";
 import { formatFileSize } from "../../utils/fileSize";
-import SupportingFileMenu, { type FileMenuAnchor } from "./SupportingFileMenu";
+import SupportingFileMenu, { type FileManageActions, type FileMenuAnchor } from "./SupportingFileMenu";
 import TypeTile from "./TypeTile";
 
 /** One of the files kept beside a model's plates, as the list shows it. */
@@ -66,6 +66,7 @@ export default function SupportingFilesList({
   onDownload,
   onCopyLink,
   sendTo,
+  manage,
 }: {
   items: SupportingItem[];
   /** Where there's a viewer: a row's click opens its file there too. */
@@ -73,6 +74,8 @@ export default function SupportingFilesList({
   onDownload: (item: SupportingItem) => void;
   onCopyLink?: (item: SupportingItem) => void;
   sendTo?: { printId: string; onUnauthorized?: () => void };
+  /** For the model's owner: what the open menu's file may have done to it. */
+  manage?: (item: SupportingItem) => FileManageActions;
 }) {
   const { t } = useTranslation(["models"]);
   const [menu, setMenu] = useState<{ item: SupportingItem; anchor: FileMenuAnchor } | null>(null);
@@ -132,6 +135,7 @@ export default function SupportingFilesList({
         sendTargets={targets}
         sending={send.sending}
         onSend={(target) => void send.send(target)}
+        manage={opened && manage ? manage(opened) : undefined}
       />
     </>
   );

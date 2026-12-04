@@ -30,7 +30,13 @@ packed with the files it names into one `.glb`, so they aren't kept apart; it's 
 what it is can change: a plate a supporting file, or the prepared print when it's sliced (neither for the model's only
 plate, a tool's or a print profile's, which stay plates), a 3D, laser or sliced file a plate, a sliced supporting file
 the prepared print, the one before kept beside it. An assistant can do all of this over
-[MCP](../guides/mcp.md) now; doing it from the model page is on the way.
+[MCP](../guides/mcp.md) too.
+
+On your own models, the **Supporting files** tab is always there: **Add files, or drop them here** at the end of the
+list adds files, and dropping them anywhere on the tab does the same, with a toast saying where each one went. A file's
+**⋮** menu renames it, makes a sliced file the print, moves a 3D, laser or sliced file to the model files, or removes
+it. **Edit model** has three sections: **Details** wait for **Update**, while **Files** (the model files in their order
+and the supporting files) and **Pictures** save each change as you make it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../frontend/src/assets/screenshots/dark/58_supporting_file_viewer.png">

@@ -28,9 +28,12 @@ export const modelUpload = multer({ storage: diskStorage, limits: { fileSize: IM
  *  batches. */
 export const PICTURE_UPLOAD_MAX_FILES = 20;
 
+/** The largest picture the gallery takes. */
+export const PICTURE_MAX_BYTES = 8 * 1024 * 1024;
+
 export const thumbnailUpload = multer({
   storage: multer.memoryStorage(),
   // Each picture may come with its upload ID, and a few other fields besides.
-  limits: { fileSize: 8 * 1024 * 1024 + 1, files: PICTURE_UPLOAD_MAX_FILES, parts: PICTURE_UPLOAD_MAX_FILES * 2 + 8 },
+  limits: { fileSize: PICTURE_MAX_BYTES + 1, files: PICTURE_UPLOAD_MAX_FILES, parts: PICTURE_UPLOAD_MAX_FILES * 2 + 8 },
   defParamCharset,
 });

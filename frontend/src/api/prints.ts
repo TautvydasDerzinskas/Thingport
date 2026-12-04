@@ -1102,12 +1102,14 @@ export const printsApi = {
     return res.json();
   },
 
-  deleteFile: async (printId: string, fileId: string): Promise<Print> => {
+  /** Removes one of a model's supporting files. */
+  deleteFile: async (printId: string, fileId: string): Promise<{ print: Print }> => {
     const res = await fetch(`${apiBase()}/print/${printId}/files/${fileId}`, {
       method: "DELETE",
       headers: authHeaders(),
     });
-    assertOk(res, "Failed to remove supporting file");
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to remove the file"));
     return res.json();
   },
 

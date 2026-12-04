@@ -375,6 +375,34 @@ describe("adding files", () => {
   });
 });
 
+describe("adding files as plates", () => {
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+
+  it("makes plates of model files only: a picture goes to the gallery and anything else beside the plates", async () => {
+    const { print } = await model();
+    const res = await request(app)
+      .post(`/api/print/${print.id}/plates`)
+      .set(auth())
+      .attach("files", Buffer.from("solid p\nendsolid p\n"), "part.stl")
+      .attach("files", Buffer.from("%PDF-1.4\n"), "guide.pdf")
+      .attach("files", png, "photo.png")
+      .attach("files", Buffer.from("junk"), ".DS_Store")
+      .expect(200);
+    expect(res.body.added_plate_ids).toHaveLength(1);
+    expect(res.body.added_file_ids).toHaveLength(1);
+    expect(res.body.added_image_ids).toHaveLength(1);
+    const plates = await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
+    expect(plates.map((plate) => plate.filename)).toEqual(["own.stl", "part.stl"]);
+    const files = await prisma.printFile.findMany({ where: { printId: print.id } });
+    expect(files.map((file) => [file.filename, file.role])).toEqual([["guide.pdf", "SUPPORTING"]]);
+    expect(await prisma.previewImage.count({ where: { printId: print.id } })).toBe(1);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+});
+
 describe("renaming a file", () => {
   it("renames a file sent with the role it has, though it couldn't be given that role now", async () => {
     const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });

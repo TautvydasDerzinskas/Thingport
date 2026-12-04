@@ -264,7 +264,8 @@ export function buildUserLibrary({
       if (!order.includes(fileId)) throw new Error("The model has no such file");
       const added = (await printsApi.addPlates(id, [toFile(file)])).print;
       const fresh = added.plates.find((plate) => !order.includes(plate.id));
-      if (!fresh) throw new Error("The new file didn't arrive");
+      // Another kind of file went where its kind says, beside the plates: it can't take a plate's place.
+      if (!fresh) throw new Error("Only a model, laser or sliced file can replace a plate");
       await printsApi.reorderPlates(
         id,
         order.map((plateId) => (plateId === fileId ? fresh.id : plateId)).concat(fileId),

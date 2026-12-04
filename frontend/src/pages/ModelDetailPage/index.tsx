@@ -317,15 +317,18 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
     const translated = translator(tool.locales ?? {}, language)("modelPage.tab");
     return translated === "modelPage.tab" ? (tool.manifest.modelPage?.tab?.title ?? tool.manifest.name) : translated;
   };
-  // The files kept beside the plates get a tab of their own while the model has any.
+  // The files kept beside the plates get a tab of their own while the model has any, and always for its owner, who
+  // adds them there.
   const supportingCount = print.supporting_files?.length ?? 0;
+  const ownFiles = !print.owner && !print.tool_id;
+  const filesTab = supportingCount > 0 || ownFiles;
   const shownTab =
-    descriptionTab === SUPPORTING_TAB && supportingCount > 0
+    descriptionTab === SUPPORTING_TAB && filesTab
       ? SUPPORTING_TAB
       : tabTools.some((tool) => tool.id === descriptionTab)
         ? descriptionTab
         : "description";
-  const tabbed = tabTools.length > 0 || supportingCount > 0;
+  const tabbed = tabTools.length > 0 || filesTab;
   const shownTabTool = tabTools.find((tool) => tool.id === shownTab) ?? null;
 
   return (
@@ -594,15 +597,17 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
                       sx={{ minHeight: 42, gap: 0.75 }}
                     />
                   ))}
-                  {supportingCount > 0 && (
+                  {filesTab && (
                     <Tab
                       value={SUPPORTING_TAB}
                       label={
                         <Stack component="span" direction="row" spacing={0.75} alignItems="baseline">
                           <span>{t("models:supporting.title")}</span>
-                          <Box component="span" sx={{ color: "text.secondary", fontWeight: 500 }}>
-                            {supportingCount}
-                          </Box>
+                          {supportingCount > 0 && (
+                            <Box component="span" sx={{ color: "text.secondary", fontWeight: 500 }}>
+                              {supportingCount}
+                            </Box>
+                          )}
                         </Stack>
                       }
                       sx={{ minHeight: 42 }}
@@ -612,7 +617,11 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
               )}
               {supportingCount > 0 && <ModelSupportingFileViewer print={print} onUnauthorized={onUnauthorized} />}
               {shownTab === SUPPORTING_TAB ? (
-                <ModelSupportingFiles print={print} onUnauthorized={onUnauthorized} />
+                <ModelSupportingFiles
+                  print={print}
+                  onUnauthorized={onUnauthorized}
+                  onUpdated={ownFiles ? updatePrint : undefined}
+                />
               ) : shownTabTool ? (
                 <ToolPart
                   key={shownTabTool.id}
