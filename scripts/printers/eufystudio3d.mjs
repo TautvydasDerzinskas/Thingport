@@ -420,16 +420,18 @@ function settingsEnv(keys) {
 
 /** What a printer preset is to conditions: its settings, PresetBundle's placeholders for it, and its name. */
 function printerEnv(keys, preset, unreadable) {
+  const env = settingsEnv(keys);
   const nozzles = String(keys.nozzle_diameter ?? "0.4")
     .split(",")
     .map(Number)
     .filter(Number.isFinite);
   return {
-    ...settingsEnv(keys),
+    ...env,
     printer_preset: preset,
     printer_notes: notesText(keys.printer_notes, unreadable),
-    printer_model: keys.printer_model ?? "",
-    printer_variant: keys.printer_variant ?? "",
+    // Decoded as the slicer reads them, and blank where the printer gives none.
+    printer_model: env.printer_model ?? "",
+    printer_variant: env.printer_variant ?? "",
     nozzle_diameter: nozzles.length ? nozzles : [0.4],
     num_extruders: Math.max(1, nozzles.length),
     printer_technology: "FFF",
@@ -525,8 +527,9 @@ export function buildPresets(dir) {
   const vendor = sections.get("vendor:") ?? {};
 
   const printers = [];
-  const prints = {};
-  const filaments = {};
+  // By preset name, which can be any text (`__proto__` too): dictionaries with nothing inherited.
+  const prints = Object.create(null);
+  const filaments = Object.create(null);
   const printNames = names(sections, "print");
   const filamentNames = names(sections, "filament");
   for (const preset of names(sections, "printer").sort()) {
@@ -627,14 +630,23 @@ export function buildPresets(dir) {
   };
 }
 
-/** Whether a bed_shape is an area: two or more points ("0x0,220x0,220x220,0x220") spanning some width and depth. */
+/** Whether a bed_shape is a rectangle with some area ("0x0,220x0,220x220,0x220"), as the check reads a bed by its
+ *  bounds: its outline covers all of them, which a line or a round bed's doesn't. */
 function bedOf(shape) {
   const points = String(shape ?? "")
     .split(",")
-    .map((point) => point.split("x").map(Number))
-    .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
+    .map((point) => point.split("x").map(Number));
+  if (points.length < 3 || !points.every((p) => p.length === 2 && p.every(Number.isFinite))) return false;
   const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
-  return points.length >= 2 && Math.max(...xs) > Math.min(...xs) && Math.max(...ys) > Math.min(...ys);
+  const bounds = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+  // The outline's area (the shoelace formula), its points in either order.
+  const area = Math.abs(
+    points.reduce((sum, [x, y], i) => {
+      const [nx, ny] = points[(i + 1) % points.length];
+      return sum + x * ny - nx * y;
+    }, 0) / 2,
+  );
+  return bounds > 0 && Math.abs(area - bounds) <= 1e-6 * bounds;
 }
 
 // The printers and nozzles the backend makes copies for (eufyStudioPresets.ts's MODELS, eufyMake's nozzles rule).
@@ -654,7 +666,8 @@ export function catalogueProblems(built) {
         (p) => p.model === model && Math.abs(Number(p.nozzle) - Number(nozzle)) < 1e-6,
       );
       if (!printer) problems.push(`no ${model} ${nozzle} mm printer with prints`);
-      else if (!(printer.preset in built.configs.printer.presets)) problems.push(`no settings for ${printer.preset}`);
+      else if (!Object.hasOwn(built.configs.printer.presets, printer.preset))
+        problems.push(`no settings for ${printer.preset}`);
       else if (printer.defaultPrint !== null && !printer.prints.some((print) => print.name === printer.defaultPrint))
         problems.push(`no default print ${printer.defaultPrint} for ${printer.preset}`);
       else {
@@ -669,7 +682,7 @@ export function catalogueProblems(built) {
         if (!(min > 0 && Number.isFinite(max) && max >= min))
           problems.push(`${printer.preset} doesn't save its min and max layer heights`);
         // The bed and height what's on a plate is checked against, and the copy prints on.
-        if (!bedOf(printer.bed) || !(printer.height > 0))
+        if (!bedOf(printer.bed) || !(Number.isFinite(printer.height) && printer.height > 0))
           problems.push(`${printer.preset} doesn't save its bed_shape and max_print_height`);
       }
     }
@@ -692,9 +705,9 @@ export function catalogueProblems(built) {
         problems.push(`print ${print.name} has no layer height`);
       else if (limited && (print.layerHeight < min - 1e-9 || print.layerHeight > max + 1e-9))
         problems.push(`print ${print.name} is ${print.layerHeight} mm high, outside ${printer.preset}'s ${min}-${max}`);
-      if (!(print.name in built.configs.print.presets)) problems.push(`no settings for print ${print.name}`);
+      if (!Object.hasOwn(built.configs.print.presets, print.name)) problems.push(`no settings for print ${print.name}`);
       for (const f of print.filaments)
-        if (!(f in built.filaments) || !(f in built.configs.filament.presets))
+        if (!Object.hasOwn(built.filaments, f) || !Object.hasOwn(built.configs.filament.presets, f))
           problems.push(`no settings for filament ${f}`);
     }
   }

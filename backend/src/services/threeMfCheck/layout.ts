@@ -318,7 +318,9 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
   const bed = bedBoxOf(settings.printable_area) ?? fallbackBed ?? DEFAULT_BED;
   const heightValue = Number(firstValue(settings.printable_height));
   const exclude = excludedAreas(settings.bed_exclude_area);
-  const filamentCount = asArray(settings.filament_settings_id).length || Infinity;
+  // As many as its colours, which Bambu Studio counts its filaments by (and the paint it reads).
+  const filamentCount =
+    asArray(settings.filament_colour).length || asArray(settings.filament_settings_id).length || Infinity;
   const unreadable: Layout["unreadable"] = [];
 
   const paints = new Map<string, Map<number, number> | null>();

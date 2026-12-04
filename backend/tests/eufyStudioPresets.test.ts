@@ -143,8 +143,21 @@ describe("eufyMake Studio presets", () => {
     expect(catalogueProblems({ ...committed, printers })).toEqual([
       "no default print Gone for AnkerMake M5C 0.4 mm Nozzle",
     ]);
+    // A print it lists has settings of its own, whatever it's named: an object's own words aren't any.
+    const named = committed.printers.map((p: { prints: object[] }, i: number) =>
+      i === m5c04 ? { ...p, prints: [...p.prints, { name: "toString", layerHeight: 0.2, filaments: [] }] } : p,
+    );
+    expect(catalogueProblems({ ...committed, printers: named })).toEqual(["no settings for print toString"]);
     // A printer copies are made for has the bed and height they're checked against.
-    for (const lacking of [{ bed: undefined }, { bed: "0x0" }, { height: null }])
+    // A line isn't a bed, nor a height past any number one.
+    for (const lacking of [
+      { bed: undefined },
+      { bed: "0x0" },
+      { bed: "0x0,220x220" },
+      { bed: "0x0,220x0,110x220" },
+      { height: null },
+      { height: Infinity },
+    ])
       expect(
         catalogueProblems({
           ...committed,
@@ -423,6 +436,21 @@ describe("eufyMake Studio presets", () => {
       "filament_type = PLA",
     ]);
     expect(escaped.printers[0].defaultPrint).toBe("N-PLA");
+    // So is its variant, which a condition reads decoded.
+    const variant = built([
+      ...PRINTER,
+      "printer_variant = 0\\.4",
+      "[print:N]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = printer_variant == "0.4"',
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(variant.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["N"]);
+    // A preset may be named anything, an object's own words too.
+    const proto = built([...PRINTER, "[print:__proto__]", "layer_height = 0.2", "[filament:F]", "filament_type = PLA"]);
+    expect(proto.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["__proto__"]);
+    expect(Object.hasOwn(proto.configs.print.presets, "__proto__")).toBe(true);
     const savedPrinter = { ...escaped.configs.printer.common, ...escaped.configs.printer.presets.P };
     expect(savedPrinter.default_print_profile).toBe("N-PLA");
   });

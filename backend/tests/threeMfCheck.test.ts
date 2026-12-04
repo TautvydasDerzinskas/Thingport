@@ -1271,6 +1271,21 @@ describe("3MF check for publishing", () => {
       settings,
     });
     expect((await fixed(past)).issues).toEqual([]);
+    // Its filaments as many as its colours, which Bambu Studio counts them by, though it names fewer presets: paint in
+    // the third is a filament of its own, and the plate prints in two.
+    const third = await bambuProject({
+      objects: [{ name: "Block", mesh: box([-10, -10], [10, 10], 2), extruder: 1, paint: "0C" }, coin(1)],
+      items: [
+        { object: 0, at: [60, 60] },
+        { object: 1, at: [160, 160] },
+      ],
+      settings: {
+        ...settings,
+        filament_colour: ["#FF0000", "#00FF00", "#0000FF"],
+        filament_type: ["PLA", "PLA", "PLA"],
+      },
+    });
+    expect((await fixed(third)).issues).toEqual(tower);
   });
 
   it("says which objects it can't read, and leaves out build items in comments", async () => {
