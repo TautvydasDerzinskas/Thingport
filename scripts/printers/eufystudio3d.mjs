@@ -388,6 +388,9 @@ const FLOAT_OR_PERCENT = new Set(
     .split(/\s+/),
 );
 
+/** Whether text is a number in a form the slicer reads one: decimal, signed or not, `1.5e1` too, but not `0xDC`. */
+const isNumber = (text) => /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) && Number.isFinite(Number(text));
+
 /** A preset's settings as a condition reads them: a true-or-false option's as true or false, numbers (a percent's and
  *  lists of them too) as numbers, text lists item by item, the rest as text. The slicer types each by its option; a number and its text compare
  *  alike in a condition, a boolean and its 1 or 0 don't. */
@@ -417,12 +420,7 @@ function settingsEnv(keys) {
       env[key] = flags.length > 1 ? flags : flags[0];
       continue;
     }
-    // In any form the slicer reads one, `1.5e1` too.
-    const numbers = items.every(
-      (item) => /^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(item) && Number.isFinite(Number(item)),
-    )
-      ? items.map(Number)
-      : null;
+    const numbers = items.every(isNumber) ? items.map(Number) : null;
     env[key] = numbers ? (numbers.length > 1 ? numbers : numbers[0]) : value;
   }
   return env;
@@ -526,14 +524,16 @@ export function buildPresets(dir) {
   // A text list the slicer won't load (`"PLA"x`, `"#FFFFFF"x`) or a text ending in a lone backslash, in any preset,
   // which the copies would carry as it is; or parents it can't read, whose settings would be left out. A condition
   // that can't be read is noted as one.
-  for (const section of sections.values())
-    for (const [key, value] of Object.entries(section)) {
-      const text = value.trim();
-      const unloadable = READ_AS_LISTS.has(key)
-        ? text !== "" && !listItems(text)
-        : !key.endsWith("_condition") && settingText(text) === null;
-      if (unloadable) unreadable.values.add(text);
-    }
+  // Only the presets' sections: PrusaSlicer reads the vendor's and the models' as no settings, and skips any other.
+  for (const [name, section] of sections)
+    if (/^(?:print|filament|printer):/.test(name))
+      for (const [key, value] of Object.entries(section)) {
+        const text = value.trim();
+        const unloadable = READ_AS_LISTS.has(key)
+          ? text !== "" && !listItems(text)
+          : !key.endsWith("_condition") && settingText(text) === null;
+        if (unloadable) unreadable.values.add(text);
+      }
   const vendor = sections.get("vendor:") ?? {};
 
   const printers = [];
@@ -549,10 +549,8 @@ export function buildPresets(dir) {
     const fitting = printNames
       .filter((name) => {
         const print = resolve("print", name);
-        return (
-          print.layer_height &&
-          compatible(print.compatible_printers, preset, print.compatible_printers_condition, env, unreadable)
-        );
+        // One with no layer height too, which catalogueProblems reports: the slicer would print it at its default.
+        return compatible(print.compatible_printers, preset, print.compatible_printers_condition, env, unreadable);
       })
       .sort();
     const entry = {
@@ -644,10 +642,12 @@ export function buildPresets(dir) {
 /** Whether a bed_shape is a rectangle with some area ("0x0,220x0,220x220,0x220"), as the check reads a bed by its
  *  bounds: its four corners, each once, round its edge either way. A line, a round bed or a corner left out isn't. */
 function bedOf(shape) {
-  const points = String(shape ?? "")
+  const written = String(shape ?? "")
     .split(",")
-    .map((point) => point.split("x").map(Number));
-  if (points.length !== 4 || !points.every((p) => p.length === 2 && p.every(Number.isFinite))) return false;
+    .map((point) => point.split("x").map((n) => n.trim()));
+  // Decimal coordinates, as the slicer reads them: JavaScript would read `0XDC` as 220.
+  if (written.length !== 4 || !written.every((p) => p.length === 2 && p.every(isNumber))) return false;
+  const points = written.map((p) => p.map(Number));
   const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
   const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   if (!(maxX > minX && maxY > minY)) return false;
