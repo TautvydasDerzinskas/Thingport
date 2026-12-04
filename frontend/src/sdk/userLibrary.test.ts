@@ -159,4 +159,18 @@ describe("addRelatedFiles", () => {
     expect(addFiles).toHaveBeenLastCalledWith("m1", [expect.any(File)], { as: "supporting" });
     expect(mixed.failed).toEqual([{ index: 0, name: "", error: "A file needs a name" }]);
   });
+
+  it("throws the first input's error when none is added, one that never went up included", async () => {
+    addFiles.mockRejectedValue(new Error("Only a model file can be a plate"));
+    const models = buildUserLibrary({ openModel: () => undefined }).models;
+    await expect(
+      models.addRelatedFiles("m1", [
+        { name: "", data: "x" },
+        { name: "guide.pdf", data: "%PDF" },
+      ]),
+    ).rejects.toThrow("A file needs a name");
+    await expect(models.addRelatedFiles("m1", [{ name: "guide.pdf", data: "%PDF" }])).rejects.toThrow(
+      "Only a model file can be a plate",
+    );
+  });
 });

@@ -17,11 +17,12 @@ import {
   fileToPlateIn,
   plateToFileIn,
   renamePlateIn,
+  factsMoved,
   factsStill,
   sniffPlateAfter,
   type ReadFacts,
 } from "./printCreation";
-import { managedPrintFilePath, renameFileRowIn, saveFile, setFileRoleIn } from "./printFileService";
+import { managedPrintFilePath, renameFileMovingIn, renameFileRowIn, saveFile, setFileRoleIn } from "./printFileService";
 import { managedPlatePath } from "./printService";
 import { withGltfPacked, type UploadedFile } from "./uploadService";
 import { isGltfName } from "./gltfPacker";
@@ -260,7 +261,8 @@ async function renameFileIn(lane: Lane, printId: string, fileId: string, name: s
 }
 
 /** Renames a file, or changes what it is, or both: the role change is checked first, so a request it would refuse
- *  renames nothing, and one refused after the rename (a change landing between) puts the name back. */
+ *  renames nothing. A plate leaving the plates goes to its new name in the role change's own operation; a file
+ *  refused after its rename (a disk failing) gets its name back. */
 export async function changeModelFile(
   userId: string,
   printId: string,
@@ -280,15 +282,17 @@ export async function changeModelFile(
   const { changed, plate } = await withModel(printId, "change-file", async (lane) => {
     const before = await fileOf(printId, fileId);
     await checkRole(printId, before, role, facts);
-    const checked = await factsStill(facts, (before.plate ?? before.file).storagePath);
-    const renamed = await renameIn(lane, printId, fileId, name);
-    // Facts checked just now stay the file's through its rename, which across disks copies it under a new inode.
-    const carried = facts && checked ? await restamped(printId, renamed.id, facts) : facts;
+    if (before.plate) {
+      if (role === "plate") return { changed: await renameIn(lane, printId, fileId, name), plate: null };
+      return roleIn(lane, printId, fileId, role, facts, name);
+    }
+    // Its facts follow it through the rename's move: the same file, or across disks the copy made of it.
+    const { renamed, moved } = await renameFileMovingIn(lane, before.file, name);
     try {
-      return await roleIn(lane, printId, renamed.id, role, carried);
+      return await roleIn(lane, printId, renamed.id, role, factsMoved(facts, moved));
     } catch (error) {
-      const was = before.plate?.filename ?? before.file?.filename;
-      if (was && renamed.filename !== was) {
+      const was = before.file.filename;
+      if (renamed.filename !== was) {
         await renameIn(lane, printId, renamed.id, was).catch((undo: unknown) =>
           log.warn("couldn't put a file's name back after its role change failed", { file: renamed.id, undo }),
         );
@@ -361,13 +365,14 @@ export async function setModelFileRole(
 }
 
 /** setModelFileRole, in a turn of the model's lane the caller holds: the change, and a plate it made, whose thumbnail
- *  the caller makes after the turn. */
+ *  the caller makes after the turn. A plate leaving the plates takes `name` with it, when one is given. */
 async function roleIn(
   lane: Lane,
   printId: string,
   fileId: string,
   role: FileRole,
   facts: ReadFacts | null,
+  name?: string,
 ): Promise<{ changed: ChangedFile; plate: Plate | null }> {
   const print = await prisma.print.findUniqueOrThrow({ where: { id: printId } });
   const found = await fileOf(printId, fileId);
@@ -380,6 +385,7 @@ async function roleIn(
       found.plate.id,
       role === "prepared" ? "PREPARED" : "SUPPORTING",
       facts,
+      name,
     );
     return { changed: { id: made.id, filename: made.filename, kind: roleOf(made) }, plate: null };
   }
@@ -394,14 +400,6 @@ async function roleIn(
   const metadata = await factsStill(facts, record.storagePath);
   const made = await setFileRoleIn(lane, record, role === "prepared" ? "PREPARED" : "SUPPORTING", metadata);
   return { changed: { id: made.id, filename: made.filename, kind: roleOf(made) }, plate: null };
-}
-
-/** `facts` stamped with the file as it is now, after a rename in the caller's turn moved it. */
-async function restamped(printId: string, fileId: string, facts: ReadFacts): Promise<ReadFacts | null> {
-  const found = await fileOf(printId, fileId);
-  const abs = found.plate ? managedPlatePath(found.plate) : managedPrintFilePath(found.file);
-  const now = await fileState(abs, "rename.look");
-  return now.state === "file" ? { ...facts, ino: now.ino, size: now.size, mtimeNs: now.mtimeNs } : null;
 }
 
 /** A file's sliced facts, read before the turn (Lane 4) from where it is now, with its size and mtime: the turn takes

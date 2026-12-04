@@ -201,11 +201,17 @@ export function buildUserLibrary({
         }
       }
       if (!sent.length) throw new Error(failed[0]?.error ?? "No files to add");
-      const { print, results } = await printsApi.addFiles(
-        id,
-        sent.map((one) => one.file),
-        { as: "supporting" },
-      );
+      const { print, results } = await printsApi
+        .addFiles(
+          id,
+          sent.map((one) => one.file),
+          { as: "supporting" },
+        )
+        .catch((error: unknown) => {
+          // None added: the first input's error, which may be one that never went up.
+          if (failed.length && failed[0].index < sent[0].index) throw new Error(failed[0].error);
+          throw error;
+        });
       // One answer a file, in the order they were sent.
       for (const [at, result] of results.entries()) {
         if (!result.ok) failed.push({ index: sent[at].index, name: result.name, error: result.error });

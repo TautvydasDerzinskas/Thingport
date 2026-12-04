@@ -36,6 +36,13 @@ export type Identity = { size: number; mtimeNs: string };
 /** A staged file's identity and inode, which its rename keeps: what finds a placement whose place went unrecorded. */
 type Staged = Identity & { ino?: string };
 
+/** A file with its inode. */
+export type Stamp = Identity & { ino: string };
+
+/** The file a move found, and the file at its new place: the same one after a rename; across disks the copy, or null
+ *  when the original changed while it was copied, so the copy can't be tied to what was found. */
+export type Moved = { was: Stamp; now: Stamp | null };
+
 /** What an operation may do to storage, written before it does it (Journal 2). */
 export type Entry =
   /** A file placed at one of `candidates`: undone only at the one its "placed" entry names, or, with none recorded,
@@ -194,7 +201,7 @@ async function renameIntoPlace(
       }, op.printId);
       if (outcome === "taken") break;
       if (outcome === "folder gone") continue;
-      const at = outcome === "other disk" ? await placeAcross(op, staged, to) : identity;
+      const at = outcome === "other disk" ? (await placeAcross(op, staged, to)).copied : identity;
       return { to, at };
     }
   }
@@ -202,7 +209,7 @@ async function renameIntoPlace(
 }
 
 /** A copy at a journalled name beside `to`, synced, then renamed: no partial file sits at a final path. */
-async function placeAcross(op: Op, staged: string, to: string): Promise<Identity> {
+async function placeAcross(op: Op, staged: string, to: string): Promise<{ copied: Identity; ino: string }> {
   log.info("placing a file across disks, by a copy", { op: op.id, to });
   // Named by the operation alone: a long name with its id added could pass the disk's limit on one name.
   const temp = path.join(path.dirname(to), `.thingport-${op.id}.part`);
@@ -220,17 +227,19 @@ async function placeAcross(op: Op, staged: string, to: string): Promise<Identity
     }
     await renameEntry(temp, to, "journal.place");
   }, op.printId);
-  return copied;
+  return { copied, ino: state.ino };
 }
 
 /** Moves a model's file from `from` to `to` by a rename under the claim, journalled first; both folders are synced after
  *  (Journal 7). A file that isn't there is "missing" and nothing is journalled: the caller reports it and keeps its
  *  row. A case-only rename in a folder that folds case goes through a journalled name. Across disks (EXDEV) the file is
  *  copied beside its place, and the original removed once the operation commits (Journal 5). A folder a prune removes
- *  meanwhile is made again (Staging 5). Throws 409 when `to` holds another file. */
-export async function move(op: Op, from: string, to: string): Promise<"moved" | "missing"> {
-  const identity = identityOf(await fileState(from, "journal.move"));
-  if (!identity) return "missing";
+ *  meanwhile is made again (Staging 5). Throws 409 when `to` holds another file. Returns what was moved (Moved). */
+export async function move(op: Op, from: string, to: string): Promise<Moved | "missing"> {
+  const found = await fileState(from, "journal.move");
+  const identity = identityOf(found);
+  if (!identity || found.state !== "file") return "missing";
+  const was = { ...identity, ino: found.ino };
   const caseOnly = from !== to && from.toLowerCase() === to.toLowerCase();
   const steps = live.get(op.id)?.length ?? 0;
   const via = caseOnly ? path.join(path.dirname(to), `.thingport-${op.id}-${steps}.move`) : undefined;
@@ -256,18 +265,28 @@ export async function move(op: Op, from: string, to: string): Promise<"moved" | 
     }, op.printId);
     if (outcome === "taken") throw new HttpError(409, `Storage path already exists: ${path.relative(STORAGE, to)}`);
     if (outcome === "folder gone") continue;
+    let now: Stamp | null = was;
     if (outcome === "other disk") {
-      const copied = await placeAcross(op, from, to);
+      const { copied, ino } = await placeAcross(op, from, to);
       await intend(op, [
         { t: "placed", path: to, staged: copied },
         { t: "remove", path: from, identity },
       ]);
+      // The copy is of the file found only while the original is still that file after it.
+      const after = await fileState(from, "journal.move");
+      const same = after.state === "file" && after.ino === was.ino && after.size === was.size;
+      now = same && after.mtimeNs === was.mtimeNs ? { ...copied, ino } : null;
     }
     await syncChain(path.dirname(to));
     await syncEntry(path.dirname(from));
-    return "moved";
+    return { was, now };
   }
   throw new Error(`The folder ${path.dirname(to)} kept going away`);
+}
+
+/** A file a move would leave where it is, looked at as move looks: "stayed" while it's there, else "missing". */
+export async function stayed(abs: string): Promise<"stayed" | "missing"> {
+  return (await fileState(abs, "rename.look")).state === "file" ? "stayed" : "missing";
 }
 
 /** Syncs `dir` and every folder above it up to STORAGE, so a power cut keeps the file and the folders on its way: one

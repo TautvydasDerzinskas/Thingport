@@ -72,7 +72,8 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   moves the file and switches its row in one journal operation; a plate's rename keeps its own order, the names
   committed first and the files moved after, which the same rename again finishes (`rename_unfinished`). The model's
   only plate, a tool's and a print profile's stay plates, and a rename with a role change the change would refuse
-  renames nothing. Pinned by
+  renames nothing; a plate renamed as it leaves the plates goes to its new name in the role change's own operation.
+  Pinned by
   `tests/modelFileEdits.test.ts`, `tests/mcp.test.ts` and `tests/apiToken.test.ts` (the `set_model_file_role` grant).
 - **A tool's plate owns no file.** A plate with a `sourcePath` reads the tool's file there and only there; nothing places,
   moves or removes a file at its `storagePath`. Pinned by the tool cases in `tests/modelFiles/door.services.test.ts` and
@@ -124,8 +125,11 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   `DescriptionImage` rows is in `tests/modelFiles/laneArchitecture.test.ts` with its reason; the list only shrinks.
 - **What's read from a file is kept only for that file (Fs 3).** A 3MF's format is read before any turn and kept only
   while the file is still the one read (size and modified time); a page asking for it doesn't wait on the model, as its
-  keep is queued while the model is busy. A profile match's hashes are recorded the same way. Pinned by `lanePictures.test.ts` and the profile
-  cases in `tests/imports.test.ts`.
+  keep is queued while the model is busy. A profile match's hashes are recorded the same way. A sliced file's facts,
+  read before a role change, are kept while the file is still the one read (inode, size and modified time): across disks
+  only for the copy a move made of that file, checked unchanged after it (`move` answers both), and a file made the print
+  without them gets none of what its row held. Pinned by `lanePictures.test.ts`, the profile cases in
+  `tests/imports.test.ts` and `tests/modelFileEdits.test.ts`.
 - **An edit that saved answers success.** The files' move after an edit is logged when it fails; saving the edit again
   moves them. Pinned by `lanePictures.test.ts`.
 - **A database switch waits for no turn.** `testAndSwitchDatabase` is refused while a turn is open. Pinned by

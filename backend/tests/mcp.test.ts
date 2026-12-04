@@ -980,14 +980,17 @@ describe("the tools that write", () => {
     const res = await callTool(writer.token, "add_model_files", {
       model_id: id,
       files: [
-        { name: "Base.stl", base64: b64("solid d\nendsolid d\n") },
+        { name: " Base.stl ", base64: b64("solid d\nendsolid d\n") },
         { name: "bad.stl", base64: "!" },
       ],
     });
     expect(res.isError).toBe(false);
-    expect(res.data.results.map((r: { name: string; ok: boolean }) => [r.name, r.ok])).toEqual([
-      ["Base.stl", true],
-      ["bad.stl", false],
+    // Each told by the name it was sent under, and saved under the name kept.
+    expect(
+      res.data.results.map((r: { name: string; ok: boolean; filename?: string }) => [r.name, r.ok, r.filename]),
+    ).toEqual([
+      [" Base.stl ", true, "Base.stl"],
+      ["bad.stl", false, undefined],
     ]);
   });
 

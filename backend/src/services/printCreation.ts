@@ -18,6 +18,8 @@ import {
   placeAll,
   removalOf,
   removeWithRows,
+  stayed,
+  type Moved,
 } from "../modelFiles/journal";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { stagingPath } from "../modelFiles/staging";
@@ -1312,14 +1314,16 @@ export async function removePlateIn(
 }
 
 /** Makes one of the model's plates a supporting file, or its prepared print (the one before kept as a supporting file),
- *  in a turn of its lane: its file moves to where a file of that name goes, and its row becomes a file's in the same
- *  operation (Journal 1, 3). The model's only plate, and a tool's, stay plates. Returns the file's row. */
+ *  in a turn of its lane: its file moves to where a file of that name goes (`name`, when it's renamed too), and its row
+ *  becomes a file's in the same operation (Journal 1, 3). The model's only plate, and a tool's, stay plates. Returns
+ *  the file's row. */
 export async function plateToFileIn(
   lane: Lane,
   print: Print,
   plateId: string,
   role: "SUPPORTING" | "PREPARED",
   facts: ReadFacts | null = null,
+  name?: string,
 ): Promise<PrintFile> {
   assertLane(lane, print.id);
   const row = await prisma.plate.findFirst({ where: { id: plateId, printId: print.id } });
@@ -1337,7 +1341,10 @@ export async function plateToFileIn(
   }
   const onlyPlate = () => new HttpError(409, "A model's only plate stays a plate", "last_plate");
   if ((await prisma.plate.count({ where: { printId: print.id } })) <= 1) throw onlyPlate();
-  const kept = keptFileName(normalizeFileName(row.filename), row.folder);
+  if (name !== undefined && !preservesFileExtension(row.filename, name)) {
+    throw new HttpError(400, "Keep the file's original extension");
+  }
+  const kept = keptFileName(normalizeFileName(name ?? row.filename), row.folder);
   const filename = await availableFilename(print.id, kept, row.folder, { plateId: row.id });
   const storagePath = await printFileStoragePathFor(print, { ...row, plateId: row.id }, filename);
   const from = managedPlatePath(row);
@@ -1348,11 +1355,11 @@ export async function plateToFileIn(
   const { op } = begun;
   try {
     // Staying where it is, it's looked at as a move would: no row is written for a file that isn't there.
-    const there =
-      from === to ? (await fileState(from, "rename.look")).state === "file" : (await move(op, from, to)) !== "missing";
-    if (!there) throw new HttpError(409, "The file is missing from storage", "file_missing");
-    // Its facts are kept only while it's the file they were read from, right up to the commit.
-    if (metadata && !(await factsStill(facts, path.relative(STORAGE, to)))) {
+    const moved = from === to ? await stayed(from) : await move(op, from, to);
+    if (moved === "missing") throw new HttpError(409, "The file is missing from storage", "file_missing");
+    // Its facts are kept only while it's the file they were read from, right up to the commit; across disks, while
+    // it's the copy the move made of that file.
+    if (metadata && !(await factsStill(factsMoved(facts, moved), path.relative(STORAGE, to)))) {
       throw new HttpError(409, "The file changed while it was being made the print; try again", "file_changed");
     }
   } catch (err) {
@@ -1485,6 +1492,15 @@ export async function factsStill(facts: ReadFacts | null, storagePath: string): 
   const same =
     now.state === "file" && now.ino === facts.ino && now.size === facts.size && now.mtimeNs === facts.mtimeNs;
   return same ? facts.metadata : null;
+}
+
+/** The facts, at the place a move put their file: a rename keeps the file, a copy across disks takes them while it's
+ *  of the file they were read from; null when the file moved isn't that one. */
+export function factsMoved(facts: ReadFacts | null, moved: Moved | "stayed"): ReadFacts | null {
+  if (!facts || moved === "stayed") return facts;
+  const { was, now } = moved;
+  const same = was.ino === facts.ino && was.size === facts.size && was.mtimeNs === facts.mtimeNs;
+  return same && now ? { ...facts, ino: now.ino, size: now.size, mtimeNs: now.mtimeNs } : null;
 }
 
 /** A plate's thumbnail and format, made once the turn that saved it has ended (Lane 4). Never throws. */

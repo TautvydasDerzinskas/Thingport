@@ -8,7 +8,7 @@ import { STORAGE } from "../src/config";
 import JSZip from "jszip";
 import { createPrint, factsStill } from "../src/services/printCreation";
 import { saveFileFromTemp } from "../src/services/printFileService";
-import { checkLibraryInvariants, useStorageKit, type KitUser } from "./harness";
+import { checkLibraryInvariants, faults, pauseAt, useStorageKit, type KitUser } from "./harness";
 
 // A model's files one request at a time: POST /print/:id/files adds many, each where its kind says and answered on its
 // own; PATCH renames any of them or changes what it is to the model (D4-J, D4-L, D4-O).
@@ -48,6 +48,14 @@ const patch = (printId: string, fileId: string, body: object) =>
   request(app).patch(`/api/print/${printId}/files/${fileId}`).set(auth()).send(body);
 
 const stored = (storagePath: string) => fs.readFileSync(path.join(STORAGE, storagePath), "utf8");
+
+/** A 3MF holding a sliced plate, known as sliced by what it holds. */
+async function slicedThreeMf(): Promise<Buffer> {
+  const zip = new JSZip();
+  zip.file("3D/3dmodel.model", "<model/>");
+  zip.file("Metadata/plate_1.gcode", "; sliced\nG28\n");
+  return zip.generateAsync({ type: "nodebuffer" });
+}
 
 describe("adding files", () => {
   it("puts each file where its kind says and answers each on its own", async () => {
@@ -403,6 +411,59 @@ describe("changing what a file is", () => {
     );
     const files = await prisma.printFile.findMany({ where: { printId: print.id, role: "SUPPORTING" } });
     expect(files.map((f) => f.filename).toSorted()).toEqual(["LICENSE (original) (2).txt", "LICENSE (original).txt"]);
+  });
+
+  it("keeps a sliced plate's facts when making it the print copies it across disks", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    faults.at("rename:journal.move", 1, "EXDEV");
+    const made = await patch(print.id, plate.id, { name: "print.3mf", role: "prepared" });
+    expect(made.status).toBe(200);
+    expect(made.body.file).toMatchObject({ filename: "print.3mf", kind: "prepared" });
+  });
+
+  it("refuses a sliced plate's facts for a copy across disks whose original changed while it was copied", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    faults.at("rename:journal.move", 1, "EXDEV");
+    // The move's look at the original once it's copied.
+    const copied = pauseAt("fileState:journal.move", 2);
+    const res = Promise.resolve(patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
+    await copied.reachedBy(res);
+    fs.appendFileSync(path.join(STORAGE, row.storagePath), "more");
+    copied.release();
+    const done = await res;
+    expect(done.status).toBe(409);
+    expect(done.body.code).toBe("file_changed");
+    expect(await prisma.plate.findUnique({ where: { id: plate.id } })).not.toBeNull();
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("clears what was read of a sliced file written over while it waited to be made the print", async () => {
+    const { print } = await model();
+    const [, spare] = (
+      await add(print.id, [
+        ["kept.gcode", "; kept\nG28\n"],
+        ["spare.gcode", "; estimated printing time (normal mode) = 30m\nG28\n"],
+      ])
+    ).body.results;
+    const row = await prisma.printFile.findUniqueOrThrow({ where: { id: spare.id } });
+    expect(row.metadata).not.toBeNull();
+    const queued = pauseAt("lock:lane");
+    const res = Promise.resolve(patch(print.id, spare.id, { role: "prepared" }));
+    await queued.reachedBy(res);
+    // Read before its turn, then written over: what was read is of other bytes.
+    fs.writeFileSync(
+      path.join(STORAGE, row.storagePath),
+      "; estimated printing time (normal mode) = 1h 30m\nG28\nG1\n",
+    );
+    queued.release();
+    expect((await res).status).toBe(200);
+    const after = await prisma.printFile.findUniqueOrThrow({ where: { id: spare.id } });
+    expect(after.role).toBe("PREPARED");
+    expect(after.metadata).toBeNull();
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
   it("renames and changes the role in one request, the name first", async () => {

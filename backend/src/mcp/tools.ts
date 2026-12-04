@@ -1071,7 +1071,10 @@ const addModelFiles: McpToolDefinition = {
       : [];
     // One answer an upload, in their order: each back at its place among the files sent.
     for (const [i, answer] of added.entries()) answers.set(decoded[i].at, answer);
-    const results = [...answers.entries()].toSorted(([a], [b]) => a - b).map(([, answer]) => answer);
+    // Each told by the name it was sent under; the saved one is its filename.
+    const results = [...answers.entries()]
+      .toSorted(([a], [b]) => a - b)
+      .map(([at, answer]) => ({ ...answer, name: sent[at].name }));
     // None added: the first file's error, as the REST route answers it.
     const [first] = results;
     if (first && results.every((result) => !result.ok) && !first.ok) {

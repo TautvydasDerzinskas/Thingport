@@ -19,9 +19,10 @@ import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { fileState, type StorageSite } from "../modelFiles/storageFs";
 import { assertLane, raiseRevision, withModel, type Lane } from "../modelFiles/lane";
-import { abort, beginOp, commit, move, place, removeWithRows } from "../modelFiles/journal";
+import { abort, beginOp, commit, move, place, removeWithRows, stayed, type Moved } from "../modelFiles/journal";
 import { stagingPath } from "../modelFiles/staging";
-import type { Prisma, Print, PrintFile } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import type { Print, PrintFile } from "@prisma/client";
 
 const log = createLogger("model-files");
 
@@ -294,11 +295,20 @@ async function saveStagedFileIn(
  *  file moves to where the new name puts it and its row changes in the same operation (Journal 1, 3). A name another of
  *  the model's files in its folder has gets a number; one of Thingport's own is kept apart (keptFileName). */
 export async function renameFileRowIn(lane: Lane, record: PrintFile, name: string): Promise<PrintFile> {
+  return (await renameFileMovingIn(lane, record, name)).renamed;
+}
+
+/** renameFileRowIn, with what its move did: "stayed" for a file left where it was. */
+export async function renameFileMovingIn(
+  lane: Lane,
+  record: PrintFile,
+  name: string,
+): Promise<{ renamed: PrintFile; moved: Moved | "stayed" }> {
   assertLane(lane, record.printId);
   const { printId } = record;
   if (!preservesFileExtension(record.filename, name)) throw new HttpError(400, "Keep the file's original extension");
   const target = keptFileName(normalizeFileName(name), record.folder);
-  if (target === record.filename) return record;
+  if (target === record.filename) return { renamed: record, moved: "stayed" };
   // Its own name aside, against every other file of its folder: a case-only change keeps its spelling while it's free.
   const filename = await availableFilename(printId, target, record.folder, { fileId: record.id });
   const print = await prisma.print.findUniqueOrThrow({ where: { id: printId } });
@@ -309,13 +319,14 @@ export async function renameFileRowIn(lane: Lane, record: PrintFile, name: strin
   const begun = await beginOp(lane, "rename-file", { printId, userId: print.userId });
   if ("replay" in begun) throw new Error("A rename has no key to replay");
   const { op } = begun;
+  let moved: Moved | "stayed";
   try {
     // Staying where it is (two long names cut to one place), it's looked at as a move would look at it.
-    const there =
-      from === to ? (await fileState(from, "rename.look")).state === "file" : (await move(op, from, to)) !== "missing";
-    if (!there) {
+    const found = from === to ? await stayed(from) : await move(op, from, to);
+    if (found === "missing") {
       throw new HttpError(409, "The file is missing from storage", "file_missing");
     }
+    moved = found;
   } catch (err) {
     await abort(op);
     throw err;
@@ -326,7 +337,7 @@ export async function renameFileRowIn(lane: Lane, record: PrintFile, name: strin
     { reread: async () => prisma.printFile.findUniqueOrThrow({ where: { id: record.id } }) },
   );
   if (from !== to) await pruneEmptyStorageDirs(path.dirname(from)).catch(() => undefined);
-  return renamed;
+  return { renamed, moved };
 }
 
 /** Makes one of the model's files beside its plates its prepared print, keeping the one before as a supporting file, or
@@ -354,13 +365,11 @@ export async function setFileRoleIn(
     throw new HttpError(409, "The file is missing from storage", "file_missing");
   }
   return lane.tx(async (tx) => {
-    // What was read of it now, over what its row held.
-    if (metadata) {
-      await tx.printFile.update({
-        where: { id: record.id },
-        data: { metadata: metadata as Prisma.InputJsonValue },
-      });
-    }
+    // What was read of it now, or nothing: what its row held may be of bytes written over since (Fs 3).
+    await tx.printFile.update({
+      where: { id: record.id },
+      data: { metadata: metadata ? (metadata as Prisma.InputJsonValue) : Prisma.DbNull },
+    });
     await makePreparedPrint(tx, printId, record.id);
     return tx.printFile.findUniqueOrThrow({ where: { id: record.id } });
   });

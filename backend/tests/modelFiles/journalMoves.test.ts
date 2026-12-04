@@ -130,7 +130,9 @@ describe("a move of a model's files", () => {
     await withModel(model.print.id, "crashing", async (lane) => {
       const begun = await beginOp(lane, "relocate", { printId: model.print.id });
       if (!("op" in begun)) throw new Error("no operation");
-      expect(await move(begun.op, from, to)).toBe("moved");
+      // A rename: the file found is the one at its new place.
+      const moved = await move(begun.op, from, to);
+      expect(moved !== "missing" && moved.now).toEqual(moved !== "missing" && moved.was);
       await prisma.modelOperation.update({ where: { id: begun.op.id }, data: { bootId: "crashed" } });
     });
     expect([fs.existsSync(from), fs.existsSync(to)]).toEqual([false, true]);
