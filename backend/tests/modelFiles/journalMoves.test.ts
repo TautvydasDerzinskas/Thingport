@@ -202,6 +202,29 @@ describe("a move of a model's files", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
+  it("leaves an original written to as it's copied across disks, refusing the move without counting it", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Far.stl"] });
+    const from = at(model.plates[0].storagePath);
+    const before = mismatchedFiles();
+    faults.at("rename:journal.move", 1, "EXDEV");
+    // The look at the original once it's copied: the move's second.
+    const copied = pauseAt("fileState:journal.move", 2);
+    const moving = kit.start(() => relocate(model));
+    await copied.reachedBy(moving);
+    try {
+      fs.appendFileSync(from, "more");
+    } finally {
+      copied.release();
+    }
+    await expect(moving).rejects.toMatchObject({ status: 409, code: "file_changed" });
+    expect(fs.readFileSync(from, "utf8").endsWith("more")).toBe(true);
+    // Its copy is taken back, and the original, never renamed, isn't a file the undo couldn't put back.
+    expect(mismatchedFiles()).toBe(before);
+    expect((await rows(model.print.id)).plates[0].storagePath).toBe(model.plates[0].storagePath);
+    fs.writeFileSync(from, model.plates[0].bytes);
+  });
+
   it("renames a file whose name only changes case in place (through a journalled name where the disk folds case)", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { plates: ["part.stl", "other.stl"] });

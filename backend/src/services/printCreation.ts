@@ -339,7 +339,7 @@ async function createPlateAtPosition(
         throw new HttpError(409, "Another file was just saved at the same path; try again");
       }
       const plate = await tx.plate.create({ data });
-      if (o.claim) await completePlateUpload(tx, o.claim, plate.id);
+      if (o.claim) await completePlateUpload(tx, o.claim, plate);
       return plate;
     };
 
@@ -1198,10 +1198,14 @@ async function renewPlateUploadClaim(claim: PlateUploadClaim, signal: AbortSigna
   }
 }
 
-async function completePlateUpload(db: Prisma.TransactionClient, claim: PlateUploadClaim, plateId: string) {
+async function completePlateUpload(
+  db: Prisma.TransactionClient,
+  claim: PlateUploadClaim,
+  plate: Pick<Plate, "id" | "filename">,
+) {
   const completed = await db.plateUploadAttempt.updateMany({
     where: { ...claim, status: "pending" },
-    data: { status: "complete", plateId, claimToken: null, leaseExpiresAt: null },
+    data: { status: "complete", plateId: plate.id, filename: plate.filename, claimToken: null, leaseExpiresAt: null },
   });
   // A worker whose lease was reclaimed must roll back its plate insert.
   if (completed.count !== 1) throw new HttpError(409, "The plate upload claim was lost; try again");
@@ -1223,7 +1227,7 @@ async function createClaimedPlateUpload(
     const existing = await findPlateForUpload(print.id, claim.clientUploadId, contentSha256);
     // Already made, so nothing to make of it again (no path to sniff).
     if (existing) {
-      await completePlateUpload(prisma, claim, existing.id);
+      await completePlateUpload(prisma, claim, existing);
       return { record: existing, effectivePath: null };
     }
     return await appendPlate(lane, print, input, { ...o, claim });
@@ -1271,7 +1275,11 @@ async function createPlateIdempotently(
       ? await prisma.plate.findFirst({ where: { id: attempt.plateId, printId: print.id } })
       : null;
     if (!completedPlate) throw new HttpError(409, "The original plate upload is no longer available");
-    return { record: completedPlate, effectivePath: null };
+    // Answered as first saved: a rename since doesn't change what the first request was told.
+    return {
+      record: { ...completedPlate, filename: attempt.filename ?? completedPlate.filename },
+      effectivePath: null,
+    };
   }
 
   if (attempt && attempt.status !== "pending" && attempt.status !== "failed") {

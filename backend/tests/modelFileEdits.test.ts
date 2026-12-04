@@ -7,6 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { STORAGE } from "../src/config";
+import { mismatchedFiles } from "../src/modelFiles/journal";
 import JSZip from "jszip";
 import { addPlatesToPrint, createPrint, factsStill } from "../src/services/printCreation";
 import { deletePreparedFile, saveFile, saveFileFromTemp } from "../src/services/printFileService";
@@ -151,6 +152,16 @@ describe("adding files", () => {
     const again = await add(print.id, [["a.gcode", "; a\nG28\n"]], { op_id: "replay-roles" });
     const [replayed] = again.body.results;
     expect([replayed.id, replayed.kind, replayed.filename]).toEqual([saved.id, "prepared", "a.gcode"]);
+  });
+
+  it("answers a plate's request sent again with the name the first one saved it as, though it's been renamed", async () => {
+    const { print } = await model();
+    const body = "solid w\nendsolid w\n";
+    const [saved] = (await add(print.id, [["wheel.stl", body]], { op_id: "replay-plate" })).body.results;
+    expect([saved.kind, saved.filename]).toEqual(["plate", "wheel.stl"]);
+    expect((await patch(print.id, saved.id, { name: "rim.stl" })).status).toBe(200);
+    const [replayed] = (await add(print.id, [["wheel.stl", body]], { op_id: "replay-plate" })).body.results;
+    expect([replayed.id, replayed.kind, replayed.filename]).toEqual([saved.id, "plate", "wheel.stl"]);
   });
 });
 
@@ -720,6 +731,7 @@ describe("changing what a file is", () => {
     const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
     const from = path.join(STORAGE, row.storagePath);
     const looking = pauseAt("fileState:journal.source");
+    const before = mismatchedFiles();
     const res = kit.start(() => patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
     await looking.reachedBy(res);
     try {
@@ -733,6 +745,8 @@ describe("changing what a file is", () => {
     expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
     expect(fs.readFileSync(from, "utf8")).toBe("another");
     expect(fs.existsSync(path.join(path.dirname(from), "print.3mf"))).toBe(false);
+    // Nothing was moved, so its undo had nothing to put back: no file it couldn't is counted.
+    expect(mismatchedFiles()).toBe(before);
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
@@ -770,6 +784,26 @@ describe("changing what a file is", () => {
     expect(asPlate.status).toBe(200);
     const back = await prisma.plate.findUniqueOrThrow({ where: { id: asPlate.body.file.id } });
     expect([back.size, back.contentSha256]).toEqual([fs.statSync(path.join(STORAGE, back.storagePath)).size, null]);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("keeps no hash or size of bytes a plate no longer has, after a write as it's renamed", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["wing.stl", "solid w\nendsolid w\n"]], { as: "plate" })).body.results;
+    const row = await prisma.plate.update({ where: { id: plate.id }, data: { contentSha256: "f".repeat(64) } });
+    const from = path.join(STORAGE, row.storagePath);
+    const renaming = pauseAt("rename:journal.move");
+    const res = kit.start(() => patch(print.id, plate.id, { name: "flap.stl" }));
+    await renaming.reachedBy(res);
+    try {
+      fs.appendFileSync(from, "solid more\nendsolid more\n");
+    } finally {
+      renaming.release();
+    }
+    expect((await res).status).toBe(200);
+    const after = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    expect(path.basename(after.storagePath)).toBe("flap.stl");
+    expect([after.size, after.contentSha256]).toEqual([fs.statSync(path.join(STORAGE, after.storagePath)).size, null]);
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 

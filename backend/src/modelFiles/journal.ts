@@ -65,8 +65,9 @@ export type Entry =
   /** Where a placement went: undone only while the file there is still `staged`, and reported when it isn't. */
   | { t: "placed"; path: string; staged: Staged }
   /** A file moved from `from` to `to` by a rename, put back only while it's still `identity` and `from` is free. `via`
-   *  is a case-only rename's name between the two, in a folder that folds case. */
-  | { t: "move"; from: string; to: string; identity: Staged; via?: string };
+   *  is a case-only rename's name between the two, in a folder that folds case. `stayed`: no rename took it, as one
+   *  refused before it or a copy across disks, so it's still at `from`, whatever it holds now. */
+  | { t: "move"; from: string; to: string; identity: Staged; via?: string; stayed?: true };
 
 export type Op = { readonly id: string; readonly printId: string };
 
@@ -267,7 +268,16 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
   const caseOnly = from !== to && from.toLowerCase() === to.toLowerCase();
   const steps = live.get(op.id)?.length ?? 0;
   const via = caseOnly ? path.join(path.dirname(to), `.thingport-${op.id}-${steps}.move`) : undefined;
-  await intend(op, [{ t: "move", from, to, identity: { ...identity, ino: found.ino }, ...(via ? { via } : {}) }]);
+  const entry: Extract<Entry, { t: "move" }> = {
+    t: "move",
+    from,
+    to,
+    identity: { ...identity, ino: found.ino },
+    ...(via ? { via } : {}),
+  };
+  await intend(op, [entry]);
+  // Not renamed: its undo has nothing to put back, so a file written to at `from` since isn't one it couldn't.
+  const keptInPlace = () => amend(op, steps, { ...entry, stayed: true });
   for (let tries = 0; tries < 3; tries++) {
     await makeFolder(path.dirname(to));
     const outcome = await claim(async () => {
@@ -289,8 +299,14 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
         throw err;
       }
     }, op.printId);
-    if (outcome === "changed") throw changed();
-    if (outcome === "taken") throw new HttpError(409, `Storage path already exists: ${path.relative(STORAGE, to)}`);
+    if (outcome === "changed") {
+      await keptInPlace();
+      throw changed();
+    }
+    if (outcome === "taken") {
+      await keptInPlace();
+      throw new HttpError(409, `Storage path already exists: ${path.relative(STORAGE, to)}`);
+    }
     if (outcome === "folder gone") continue;
     if (outcome === "moved") {
       // A rename keeps the inode. None at the new place, or another inode, can't be told from the moved file taken away
@@ -309,13 +325,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
         was = { size: landed.size, mtimeNs: landed.mtimeNs, ino: landed.ino };
         rewritten = true;
         try {
-          await amend(op, steps, {
-            t: "move",
-            from,
-            to,
-            identity: { size: was.size, mtimeNs: was.mtimeNs, ino: was.ino },
-            ...(via ? { via } : {}),
-          });
+          await amend(op, steps, { ...entry, identity: { size: was.size, mtimeNs: was.mtimeNs, ino: was.ino } });
         } catch (err) {
           // Unrecorded, its undo would look for the file as it was before the write and leave it here: it goes back
           // now, while the file here is surely the one the rename took.
@@ -326,6 +336,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
     }
     let now: Stamp = was;
     if (outcome === "other disk") {
+      await keptInPlace();
       const { copied, ino } = await placeAcross(op, from, to);
       await intend(op, [
         { t: "placed", path: to, staged: { ...copied, ino } },
@@ -574,6 +585,10 @@ async function putBack(op: Op, from: string, to: string, ino: string, via?: stri
 /** Puts a moved file back where it came from: only the file the move journalled, only into a free place. One already
  *  there was never moved (or was copied across disks, whose copy the "placed" entry takes back). */
 async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Promise<void> {
+  if (entry.stayed) {
+    await pruneEmptyFolders(path.dirname(entry.to), STORAGE);
+    return;
+  }
   // A case-only rename in a folder that folds case: both spellings find the file, so its old spelling is put back
   // through the journalled name, whether or not the rename had happened.
   const via = entry.via;

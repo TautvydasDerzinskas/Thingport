@@ -1058,8 +1058,8 @@ export const printsApi = {
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) {
       const message = await readErrorMessage(res, "Failed to add files");
-      // A 4xx saved none of them; a server error says nothing either way.
-      throw res.status < 500 ? new FilesRefusedError(message) : new Error(message);
+      // A 4xx saved none of them; a server error, or a timeout a proxy answered with, says nothing either way.
+      throw res.status < 500 && res.status !== 408 ? new FilesRefusedError(message) : new Error(message);
     }
     return res.json();
   },

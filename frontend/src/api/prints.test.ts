@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UnauthorizedError } from "./client";
 import {
   BULK_LIMIT,
+  FilesRefusedError,
   PlateUploadCapabilityError,
   PICTURE_UPLOAD_BATCH,
   PlateRenameResponseError,
@@ -449,5 +450,26 @@ describe("printsApi.reorderPlates", () => {
     }
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     await expect(printsApi.reorderPlates("print", ["plate"])).rejects.toBeInstanceOf(PlateReorderResponseError);
+  });
+});
+
+describe("printsApi.addFiles", () => {
+  beforeEach(() => vi.stubGlobal("window", { localStorage: { getItem: () => null } }));
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  const respond = (status: number) =>
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "No" }), { status })));
+  const file = () => new File(["x"], "notes.txt");
+
+  it("calls a 4xx a refusal, but not a timeout or a server error, which may have saved them", async () => {
+    respond(400);
+    await expect(printsApi.addFiles("print", [file()])).rejects.toBeInstanceOf(FilesRefusedError);
+    for (const status of [408, 500, 502]) {
+      respond(status);
+      const sent = printsApi.addFiles("print", [file()]);
+      await expect(sent).rejects.toThrow("No");
+      await expect(sent).rejects.not.toBeInstanceOf(FilesRefusedError);
+    }
   });
 });

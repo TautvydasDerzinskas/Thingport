@@ -27,7 +27,7 @@ import {
   type AssetFile,
   type AssetHome,
 } from "./modelAssets";
-import type { Plate, Prisma, Print } from "@prisma/client";
+import { Prisma, type Plate, type Print } from "@prisma/client";
 import {
   DEFAULT_STORAGE_TEMPLATE,
   renderAssetsPath,
@@ -43,7 +43,7 @@ import {
 import { printTemplateValues } from "../modelFiles/templateValues";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { entryState, sameEntry } from "../modelFiles/storageFs";
-import { abort, beginOp, commit, move, type Op } from "../modelFiles/journal";
+import { abort, beginOp, bytesAfter, commit, move, type Moved, type Op } from "../modelFiles/journal";
 import { createLogger } from "../logger";
 import { assertLane, inTurnOf, withModel, type Lane } from "../modelFiles/lane";
 
@@ -410,14 +410,19 @@ class Relocation {
     return this.op;
   }
 
-  /** Moves the file at `from` to `to`, and writes its row with `write` at the commit. A file that isn't there keeps its
-   *  row, and is reported. */
-  async move(from: string, to: string, write: (tx: Prisma.TransactionClient) => Promise<unknown>): Promise<void> {
-    if ((await move(await this.begun(), from, to)) === "missing") {
+  /** Moves the file at `from` to `to`, and writes its row with `write` at the commit, told what was moved. A file that
+   *  isn't there keeps its row, and is reported. */
+  async move(
+    from: string,
+    to: string,
+    write: (tx: Prisma.TransactionClient, moved: Moved) => Promise<unknown>,
+  ): Promise<void> {
+    const moved = await move(await this.begun(), from, to);
+    if (moved === "missing") {
       log.warn("a file to move isn't there; its record keeps the old place", { from, to });
       return;
     }
-    this.writes.push(write);
+    this.writes.push((tx) => write(tx, moved));
     this.moved += 1;
   }
 
@@ -479,8 +484,15 @@ async function relocatePrintFiles(
       ? rendered
       : await freePrintFilePath(rendered, file.id, at);
     if (file.storagePath === newRelative) continue;
-    await moves.move(at, path.join(STORAGE, newRelative), (tx) =>
-      tx.printFile.update({ where: { id: file.id }, data: { storagePath: newRelative } }),
+    await moves.move(at, path.join(STORAGE, newRelative), (tx, moved) =>
+      tx.printFile.update({
+        where: { id: file.id },
+        // Written to as it moved: what was read of its old bytes isn't kept.
+        data: {
+          storagePath: newRelative,
+          ...(moved.rewritten ? { ...bytesAfter(moved, file), metadata: Prisma.DbNull } : {}),
+        },
+      }),
     );
   }
 }
@@ -572,8 +584,12 @@ async function relocatePlates(
             ? plate.storagePath
             : await freePlatePath(rendered, print.id, owner);
     const newPath = path.join(STORAGE, newRelative);
-    const write = (tx: Prisma.TransactionClient) =>
-      tx.plate.update({ where: { id: plate.id }, data: { storagePath: newRelative } });
+    const write = (tx: Prisma.TransactionClient, moved?: Moved) =>
+      tx.plate.update({
+        where: { id: plate.id },
+        // Written to as it moved: its size is the file's now, and its hash, of bytes it no longer has, goes.
+        data: { storagePath: newRelative, ...(moved?.rewritten ? bytesAfter(moved, plate) : {}) },
+      });
     if (plate.storagePath === newRelative) continue;
     if (path.resolve(oldPath) === path.resolve(newPath)) moves.record(write);
     else await moves.move(oldPath, newPath, write);
