@@ -250,6 +250,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
   const identity = identityOf(found);
   if (!identity || found.state !== "file") return "missing";
   let was: Stamp = { ...identity, ino: found.ino };
+  const changed = () => new HttpError(409, "The file changed while it was being moved; try again", "file_changed");
   const caseOnly = from !== to && from.toLowerCase() === to.toLowerCase();
   const steps = live.get(op.id)?.length ?? 0;
   const via = caseOnly ? path.join(path.dirname(to), `.thingport-${op.id}-${steps}.move`) : undefined;
@@ -257,6 +258,8 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
   for (let tries = 0; tries < 3; tries++) {
     await makeFolder(path.dirname(to));
     const outcome = await claim(async () => {
+      // Looked at again right before the rename, so it takes the file found, not one put in its place since.
+      if (!sameStamp(await fileState(from, "journal.source"), was)) return "changed";
       if ((await entryState(to, "journal.target")).state !== "missing") {
         if (!via || !(await sameEntry(from, to, "journal.target"))) return "taken";
         await renameEntry(from, via, "journal.move");
@@ -273,14 +276,16 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
         throw err;
       }
     }, op.printId);
+    if (outcome === "changed") throw changed();
     if (outcome === "taken") throw new HttpError(409, `Storage path already exists: ${path.relative(STORAGE, to)}`);
     if (outcome === "folder gone") continue;
     if (outcome === "moved") {
-      // What the rename moved: the file found, or one put in its place between the look and the rename, which the
-      // journal then names, so an undo puts back the file that moved.
+      // A rename keeps the inode. None at the new place, or another inode, can't be told from the moved file taken away
+      // after it: refused, and its undo reports what it can't find. The same inode written to in the moment between
+      // the last look and the rename is the file moved: journalled as it is now, so an undo puts it back.
       const landed = await fileState(to, "journal.landed");
-      const same = landed.state === "file" && landed.ino === was.ino && landed.size === was.size;
-      if (landed.state === "file" && (!same || landed.mtimeNs !== was.mtimeNs)) {
+      if (landed.state !== "file" || landed.ino !== was.ino) throw changed();
+      if (!sameStamp(landed, was)) {
         was = { size: landed.size, mtimeNs: landed.mtimeNs, ino: landed.ino };
         await amend(op, steps, {
           t: "move",
@@ -300,9 +305,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
       ]);
       // The copy is of the file found only while the original is still that file after it: a row keeps nothing read
       // of other bytes.
-      const after = await fileState(from, "journal.move");
-      const same = after.state === "file" && after.ino === was.ino && after.size === was.size;
-      if (!same || after.mtimeNs !== was.mtimeNs) {
+      if (!sameStamp(await fileState(from, "journal.move"), was)) {
         throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
       }
       now = { ...copied, ino };
@@ -312,6 +315,13 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
     return { was, now };
   }
   throw new Error(`The folder ${path.dirname(to)} kept going away`);
+}
+
+/** Whether `state` is the file `stamp` was taken of: its inode, size and modified time. */
+function sameStamp(state: FileState, stamp: Stamp): boolean {
+  return (
+    state.state === "file" && state.ino === stamp.ino && state.size === stamp.size && state.mtimeNs === stamp.mtimeNs
+  );
 }
 
 /** A file a move would leave where it is, looked at as move looks: "stayed" while it's there, else "missing". */

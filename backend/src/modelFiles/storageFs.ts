@@ -34,6 +34,7 @@ export const STORAGE_SITES = [
   "journal.move",
   "journal.target",
   "journal.landed",
+  "journal.source",
 ] as const;
 export type StorageSite = (typeof STORAGE_SITES)[number];
 

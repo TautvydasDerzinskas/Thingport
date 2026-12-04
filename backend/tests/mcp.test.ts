@@ -983,6 +983,7 @@ describe("the tools that write", () => {
         { name: " Base.stl ", base64: b64("solid d\nendsolid d\n") },
         { name: "bad.stl", base64: "!" },
         { name: "__MACOSX/._Frog.stl", base64: b64("junk") },
+        { name: "cup.\u0000stl", base64: b64("solid n\nendsolid n\n") },
       ],
     });
     expect(res.isError).toBe(false);
@@ -994,6 +995,8 @@ describe("the tools that write", () => {
       ["bad.stl", false, undefined],
       // Left out as junk by the name it was sent as, as the REST route leaves it.
       ["__MACOSX/._Frog.stl", false, undefined],
+      // A NUL in a name sent is no path's: kept as a name without it.
+      ["cup.\u0000stl", true, "cup.stl"],
     ]);
   });
 

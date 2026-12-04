@@ -514,7 +514,7 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
-  it("puts back the file a move took when another took the original's place before the rename", async () => {
+  it("puts back a file written over between the move's look and its rename", async () => {
     const { print } = await model();
     const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
     const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
@@ -522,7 +522,7 @@ describe("changing what a file is", () => {
     const renaming = pauseAt("rename:journal.move");
     const res = Promise.resolve(patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
     await renaming.reachedBy(res);
-    // Written over between the move's look and its rename: the rename takes this one.
+    // Written over in place right before the rename: the rename takes it, the same inode.
     fs.writeFileSync(from, "replaced");
     renaming.release();
     const done = await res;
@@ -534,14 +534,49 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
-  it("puts a renamed file back when the disk fails the look at what its rename moved", async () => {
+  it("moves nothing when another file took the original's place before the rename", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    const from = path.join(STORAGE, row.storagePath);
+    const looking = pauseAt("fileState:journal.source");
+    const res = Promise.resolve(patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
+    await looking.reachedBy(res);
+    // Another file, another inode, put where the original was.
+    fs.writeFileSync(`${from}.other`, "another");
+    fs.renameSync(`${from}.other`, from);
+    looking.release();
+    const done = await res;
+    expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
+    expect(fs.readFileSync(from, "utf8")).toBe("another");
+    expect(fs.existsSync(path.join(path.dirname(from), "print.3mf"))).toBe(false);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("refuses a move whose file is gone from its new place before the change commits", async () => {
     const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
     const [notes] = made.files;
-    faults.at("fileState:journal.landed", 1, "EIO");
-    expect((await patch(made.print.id, notes.id, { name: "readme.txt" })).status).toBe(500);
-    const after = await prisma.printFile.findUniqueOrThrow({ where: { id: notes.id } });
-    expect(after.storagePath).toBe(notes.storagePath);
-    expect(fs.existsSync(path.join(STORAGE, notes.storagePath))).toBe(true);
+    const landing = pauseAt("fileState:journal.landed");
+    const res = Promise.resolve(patch(made.print.id, notes.id, { name: "readme.txt" }));
+    await landing.reachedBy(res);
+    fs.rmSync(path.join(STORAGE, path.dirname(notes.storagePath), "readme.txt"));
+    landing.release();
+    const done = await res;
+    expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
+    expect((await prisma.printFile.findUniqueOrThrow({ where: { id: notes.id } })).storagePath).toBe(notes.storagePath);
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
+  it("puts a renamed file back, or never moves it, when the disk fails a move's looks", async () => {
+    const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
+    const [notes] = made.files;
+    for (const site of ["fileState:journal.landed", "fileState:journal.source"] as const) {
+      faults.at(site, 1, "EIO");
+      expect([site, (await patch(made.print.id, notes.id, { name: "readme.txt" })).status]).toEqual([site, 500]);
+      const after = await prisma.printFile.findUniqueOrThrow({ where: { id: notes.id } });
+      expect(after.storagePath).toBe(notes.storagePath);
+      expect(fs.existsSync(path.join(STORAGE, notes.storagePath))).toBe(true);
+    }
   });
 
   it("clears what was read of a sliced file written over while it waited to be made the print", async () => {

@@ -669,7 +669,11 @@ async function withTempFiles<F extends DecodedFile, T>(
     const uploaded = [];
     for (const { buffer, name, ...rest } of files) {
       // Each in its own name, so two files called the same don't overwrite each other here.
-      const tempPath = path.join(dir, `${crypto.randomBytes(8).toString("hex")}${path.extname(name)}`);
+      // Its extension from the name it'll be kept under: what a name sent may hold (a NUL) is no path's.
+      const tempPath = path.join(
+        dir,
+        `${crypto.randomBytes(8).toString("hex")}${path.extname(normalizeFileName(name))}`,
+      );
       await fs.writeFile(tempPath, buffer);
       uploaded.push({ ...rest, path: tempPath, originalname: name });
     }
