@@ -6325,7 +6325,7 @@
         "tagCount": "Use up to {{max}} tags",
         "description": "Give it a description",
         "descriptionLong": "Shorten the description to 100,000 characters",
-        "descriptionPicturesOnly": "Add words to the description: pictures from this Thingport instance don't go there",
+        "descriptionPicturesOnly": "Add words to the description: pictures from this Thingport instance and HTML don't go there",
         "category": "Pick a category",
         "source": "Pick an origin this site takes",
         "license": "Pick a licence",
@@ -6354,7 +6354,7 @@
         "PUBLISH_RUNNING": "It's being published there already.",
         "LICENSE_LOCKED": "A remix keeps its original's licence.",
         "SITE_LINK_LIMIT": "This model has 30 links already: remove one to publish it.",
-        "DESCRIPTION_PICTURES_ONLY": "The description needs words: pictures from this Thingport instance don't go there."
+        "DESCRIPTION_PICTURES_ONLY": "The description shows nothing there: pictures from this Thingport instance and HTML don't go there. Add words."
       },
       "progress": {
         "queued": "Waiting to start",

@@ -52,7 +52,7 @@ It has four steps, and opens on the last one when nothing is missing.
    - **Reupload** on Printables, Creality Cloud and NexPrint: someone else's model posted as it is, crediting its page.
 
    Printables also asks for a **summary** (up to 120 characters, started from your description) and whether the model
-   was **made with AI**, as MakerOnline does. Thingiverse, VoxelShare, Snapmaker Space and MakerOnline need a **description**, with words in it: pictures from this instance don't go to a site. VoxelShare keeps only the **tags** it has
+   was **made with AI**, as MakerOnline does. Thingiverse, VoxelShare, Snapmaker Space and MakerOnline need a **description** that shows something there: words, or a picture on the web. Pictures from this instance and HTML don't go to a site. VoxelShare keeps only the **tags** it has
    already: the others are left out. Snapmaker Space takes up to 20 tags, leaving out one shorter than two characters;
    MakerOnline takes tags of up to 20 characters.
 

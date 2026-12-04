@@ -191,7 +191,27 @@ describe("the publish wizard's steps", () => {
     expect(missingByStep(form(), input({ description: only }), voxelshare, { p1: ready }).details).toEqual([
       "descriptionPicturesOnly",
     ]);
-    for (const kept of [`${only} Print flat.`, "![render](https://example.com/p.png)"]) {
+    // Nor, as the server reads it, with one by a definition, raw HTML, or a picture's alt text as its only words.
+    for (const nothing of [
+      "![p][pic]\n\n[pic]: /api/i",
+      "[pic]: </api/i>\n\n![pic]",
+      "<img src='https://example.com/p.png'>",
+      "<p>Print flat.</p>",
+      "- ![Print flat](/api/i)\n\n| ![a](/api/j) |\n| - |",
+    ]) {
+      expect(missingByStep(form(), input({ description: nothing }), voxelshare, { p1: ready }).details).toEqual([
+        "descriptionPicturesOnly",
+      ]);
+    }
+    for (const kept of [
+      `${only} Print flat.`,
+      "![render](https://example.com/p.png)",
+      "![render](<https://example.com/p.png>)",
+      "![p][pic]\n\n[pic]: https://example.com/p.png",
+      "| Print flat |\n| - |",
+      "- [x] Print flat",
+      "`M600`",
+    ]) {
       expect(missingByStep(form(), input({ description: kept }), voxelshare, { p1: ready }).details).toEqual([]);
     }
     expect(missingByStep(form(), input({ description: only }), makerworld, { p1: ready }).details).toEqual([]);

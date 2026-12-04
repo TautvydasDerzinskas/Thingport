@@ -277,7 +277,10 @@ function checkedInput(body: unknown, prepared: PublishPrepared, rules: PublishRu
   if (rules.descriptionRequired && !raw.description.trim()) refuse("Give it a description", "DESCRIPTION");
   // Pictures only this instance can open don't go there, so one of only those would reach the site empty.
   if (rules.descriptionRequired && !descriptionShowsAnything(raw.description)) {
-    refuse("Give it words in the description: pictures from this instance don't go there", "DESCRIPTION_PICTURES_ONLY");
+    refuse(
+      "Give it words in the description: pictures from this instance and HTML don't go there",
+      "DESCRIPTION_PICTURES_ONLY",
+    );
   }
   if (rules.summaryMax) {
     if (!raw.summary) refuse("Give it a summary", "SUMMARY");

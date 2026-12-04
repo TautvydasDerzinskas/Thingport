@@ -1,12 +1,15 @@
 import fs from "node:fs";
+import path from "node:path";
 import request from "supertest";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
+import { withModel } from "../src/modelFiles/lane";
 import { previewImagePath } from "../src/services/previewImageService";
 import { resolvePlateFilePath } from "../src/services/printCreation";
 import { managedPrintFilePath } from "../src/services/printFileService";
+import { managedPlatePath } from "../src/services/printService";
 import {
   type FileToPublish,
   copyToPublish,
@@ -97,6 +100,32 @@ describe("a model's files as a publish reads them", () => {
     await copyToPublish(plate, copy);
     expect(fs.readFileSync(copy, "utf8")).toContain("solid coin");
     fs.unlinkSync(copy);
+  });
+
+  it("finds one a move took from where its row said, once the move has recorded where it went", async () => {
+    const { printId, plate } = await model();
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    const storagePath = path.join(path.dirname(row.storagePath), `moved-${path.basename(row.storagePath)}`);
+    const from = managedPlatePath(row);
+    const to = managedPlatePath({ storagePath });
+    let renamed!: () => void;
+    let release!: () => void;
+    const hasRenamed = new Promise<void>((resolve) => (renamed = resolve));
+    const held = new Promise<void>((resolve) => (release = resolve));
+    // A move, as a turn makes one: the file goes first, and its row says where once it's there.
+    const move = withModel(printId, "test.move", async () => {
+      fs.renameSync(from, to);
+      renamed();
+      await held;
+      await prisma.plate.update({ where: { id: plate.id }, data: { storagePath } });
+    });
+    await hasRenamed;
+    const found = findToPublish(plate);
+    // Looked where the row still says, and found nothing there.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    release();
+    await move;
+    expect(await found).toBe(to);
   });
 
   it("stops the publish as a profile gone once a plate's or a supporting file's file is", async () => {

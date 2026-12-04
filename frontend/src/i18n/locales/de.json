@@ -6328,7 +6328,7 @@
         "tagCount": "Höchstens {{max}} Tags",
         "description": "Gib eine Beschreibung ein",
         "descriptionLong": "Kürze die Beschreibung auf 100.000 Zeichen",
-        "descriptionPicturesOnly": "Ergänze Text in der Beschreibung: Bilder von dieser Thingport-Instanz gehen dort nicht mit",
+        "descriptionPicturesOnly": "Ergänze Text in der Beschreibung: Bilder von dieser Thingport-Instanz und HTML gehen dort nicht mit",
         "category": "Wähle eine Kategorie",
         "source": "Wähle eine Herkunft, die diese Seite annimmt",
         "license": "Wähle eine Lizenz",
@@ -6357,7 +6357,7 @@
         "PUBLISH_RUNNING": "Es wird dort bereits veröffentlicht.",
         "LICENSE_LOCKED": "Ein Remix behält die Lizenz des Originals.",
         "SITE_LINK_LIMIT": "Dieses Modell hat schon 30 Links: Entferne einen, um es zu veröffentlichen.",
-        "DESCRIPTION_PICTURES_ONLY": "Die Beschreibung braucht Text: Bilder von dieser Thingport-Instanz gehen dort nicht mit."
+        "DESCRIPTION_PICTURES_ONLY": "Die Beschreibung zeigt dort nichts: Bilder von dieser Thingport-Instanz und HTML gehen nicht mit. Ergänze Text."
       },
       "progress": {
         "queued": "Wartet auf den Start",

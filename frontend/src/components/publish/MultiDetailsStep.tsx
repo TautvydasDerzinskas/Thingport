@@ -21,7 +21,7 @@ import {
   isWebLink,
   sharedLicenses,
   sharedSources,
-  picturesOnly,
+  showsNothing,
   tagMaxOf,
   tagCount,
   type SharedAnswers,
@@ -66,7 +66,7 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
     .filter((s) => s.rules.tagsMax && tagCount(shared.tags) > s.rules.tagsMax)
     .toSorted((a, b) => a.rules.tagsMax! - b.rules.tagsMax!)[0];
   const longDescription = shared.description.length > DESCRIPTION_MAX;
-  const noWords = sites.some((s) => s.rules.descriptionRequired) && picturesOnly(shared.description);
+  const noWords = sites.some((s) => s.rules.descriptionRequired) && showsNothing(shared.description);
   // The sites that keep only tags they have already.
   const listedTags = sites.filter((s) => s.rules.listedTagsOnly).map((s) => s.name);
   const allowed = sharedLicenses(sites);

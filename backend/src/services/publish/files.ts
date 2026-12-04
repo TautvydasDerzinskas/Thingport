@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { Plate } from "@prisma/client";
 import { prisma } from "../../db";
+import { withModel } from "../../modelFiles/lane";
 import { PENDING_STORAGE_PATH } from "../../modelFiles/pending";
 import { fileState } from "../../modelFiles/storageFs";
 import { resolvePlateFilePath } from "../printCreation";
@@ -25,6 +26,18 @@ export function plateFileToPublish(plate: Pick<Plate, "filename" | "storagePath"
  *  (Fs 1): one that's gone stops the publish as a profile whose file is gone, and a disk that can't answer throws. A
  *  picture's is where the model keeps its pictures now. */
 export async function findToPublish(source: FileToPublish): Promise<string> {
+  try {
+    return await lookFor(source);
+  } catch (err) {
+    if (!(err instanceof PublishFailure) || err.code !== "profile-gone") throw err;
+    // A turn of the model's lane moves its files and records where they went as one operation: one not where its row
+    // said is looked for again in a turn, once any such move is done.
+    return withModel(source.printId, "publish.find", () => lookFor(source));
+  }
+}
+
+/** findToPublish's look, once. */
+async function lookFor(source: FileToPublish): Promise<string> {
   const where = { id: source.id, printId: source.printId };
   if (source.kind === "plate") {
     const plate = await prisma.plate.findFirst({

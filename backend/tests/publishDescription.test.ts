@@ -109,6 +109,10 @@ describe("a description to publish", () => {
     expect(descriptionShowsAnything("![p][pic]\n\n[pic]: /api/i")).toBe(false);
     expect(descriptionShowsAnything("![render](https://example.com/p.png)")).toBe(true);
     expect(descriptionShowsAnything("![render](/api/print/x/images/y) Print flat.")).toBe(true);
+    expect(descriptionShowsAnything("![render](<https://example.com/p.png>)")).toBe(true);
+    // Raw HTML doesn't go, a picture off the web in it neither.
+    expect(descriptionShowsAnything('<img src="https://example.com/p.png">')).toBe(false);
+    expect(descriptionShowsAnything("<p>Print flat.</p>")).toBe(false);
   });
 
   it("leaves nothing of a description that's only pictures by definitions", () => {

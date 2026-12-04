@@ -12,7 +12,7 @@ import type { LicenseOption } from "../../api/prints";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import Segmented from "../controls/Segmented";
 import HelpTip from "../HelpTip";
-import { DESCRIPTION_MAX, isWebLink, licensesFor, picturesOnly, tagCount, tagMaxOf } from "./publishSteps";
+import { DESCRIPTION_MAX, isWebLink, licensesFor, showsNothing, tagCount, tagMaxOf } from "./publishSteps";
 
 type Props = {
   form: PublishForm;
@@ -54,7 +54,7 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
   const longTag = input.tags.some((tag) => tag.trim().length > tagMaxOf(rules));
   const manyTags = Boolean(rules.tagsMax && tagCount(input.tags) > rules.tagsMax);
   const longDescription = input.description.length > DESCRIPTION_MAX;
-  const noWords = Boolean(rules.descriptionRequired) && picturesOnly(input.description);
+  const noWords = Boolean(rules.descriptionRequired) && showsNothing(input.description);
 
   const originHelp = t(fromSource ? "publish.details.fromSourceHelp" : "publish.details.originHelp");
 

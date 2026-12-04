@@ -1,4 +1,5 @@
 // What the publish wizard's steps still need, and where it opens: the logic of PublishDialog, kept apart to be tested.
+import { Marked, type Token, type Tokens } from "marked";
 import type {
   PublishCheck,
   PublishForm,
@@ -19,13 +20,30 @@ export const stepsFor = (rules: PublishRules): PublishStep[] => [
   "send",
 ];
 
-/** Whether a description is only pictures this instance keeps, which don't go to a site, so a site that needs one gets
- *  none. The server checks it more closely; here it's held back only when nothing else is in it. */
-export function picturesOnly(description: string): boolean {
-  const left = description
-    .replace(/!\[[^\]]*\]\(\s*<?(?!https:\/\/)[^)]*\)/gi, "")
-    .replace(/<img\b(?![^>]*\bsrc\s*=\s*["']?https:\/\/)[^>]*>/gi, "");
-  return Boolean(description.trim()) && !left.trim();
+// The server's Markdown, read as it reads a description before it goes to a site (services/publish/description.ts).
+const markdown = new Marked({ gfm: true, breaks: true });
+const PUBLIC_IMAGE = /^https:\/\//i;
+
+/** Whether some of these show on a site: words, or a picture off the open web. Raw HTML doesn't go, nor a picture this
+ *  instance keeps, whose alt text goes with it. */
+function showsAnything(tokens: Token[]): boolean {
+  return tokens.some((token) => {
+    if (token.type === "html" || token.type === "def") return false;
+    if (token.type === "image") return PUBLIC_IMAGE.test(token.href);
+    if (token.type === "list") return showsAnything(token.items);
+    if (token.type === "table") {
+      const cells = [...token.header, ...token.rows.flat()];
+      return cells.some((cell: Tokens.TableCell) => showsAnything(cell.tokens));
+    }
+    if ("tokens" in token && token.tokens) return showsAnything(token.tokens);
+    return "text" in token && typeof token.text === "string" && token.text.trim() !== "";
+  });
+}
+
+/** Whether a description, though written, shows nothing on a site once what doesn't go there is left out: pictures this
+ *  instance keeps, and raw HTML. The server refuses it on a site that needs a description. */
+export function showsNothing(description: string): boolean {
+  return Boolean(description.trim()) && !showsAnything(markdown.lexer(description));
 }
 
 /** What a step lacks, by the key its message is under (models:publish.missing.*). */
@@ -153,7 +171,7 @@ export function missingByStep(
   if (input.tags.some((tag) => tag.trim().length > tagMaxOf(rules))) details.push("tagLong");
   if (rules.tagsMax && tagCount(input.tags) > rules.tagsMax) details.push("tagCount");
   if (rules.descriptionRequired && !input.description.trim()) details.push("description");
-  else if (rules.descriptionRequired && picturesOnly(input.description)) details.push("descriptionPicturesOnly");
+  else if (rules.descriptionRequired && showsNothing(input.description)) details.push("descriptionPicturesOnly");
   else if (input.description.length > DESCRIPTION_MAX) details.push("descriptionLong");
   if (rules.summaryMax) {
     const sentSummary = input.summary.trim();
