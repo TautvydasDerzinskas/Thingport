@@ -7,6 +7,7 @@ import { withModel } from "../../src/modelFiles/lane";
 import { stagingPath } from "../../src/modelFiles/staging";
 import { setPrintTags, updatePrintMeta } from "../../src/services/printEditService";
 import { saveFileFromTemp } from "../../src/services/printFileService";
+import { createPrint } from "../../src/services/printCreation";
 import { addSiteLink } from "../../src/services/siteLinkService";
 import { pauseAt, track, useStorageKit } from "../harness";
 
@@ -38,6 +39,18 @@ describe("a model's revision", () => {
     // So does a turn's own transaction.
     await withModel(model.print.id, "test", (lane) => lane.tx(async () => undefined));
     expect(await rowOf(model.print.id)).toEqual({ revision: before.revision + 2, updatedAt: before.updatedAt });
+  });
+
+  it("comes back from a new model's create as its commit left it", async () => {
+    const owner = await kit.user();
+    const source = await staged();
+    fs.writeFileSync(source, "solid r\nendsolid r\n");
+    const { print } = await createPrint(owner.id, { title: `Fresh ${Date.now()}` }, "Fresh", [
+      { filename: "fresh.stl", tempFilePath: source },
+    ]);
+    const { revision } = await rowOf(print.id);
+    expect(revision).toBeGreaterThan(0);
+    expect(print.revision).toBe(revision);
   });
 
   it("rises with every other write of the model's row: an edit, its tags, a favourite", async () => {

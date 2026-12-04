@@ -557,7 +557,8 @@ export async function createPrint(
     await afterCreate(userId, made, plan, { describe, classify });
     // As they are now: what followed the commit records on them (a shared copy's check, a thumbnail).
     const current = await prisma.plate.findMany({ where: { printId: made.print.id }, orderBy: { position: "asc" } });
-    const print = made.follow ? await prisma.print.findUniqueOrThrow({ where: { id } }) : made.print;
+    // Read again: the commit raised its revision past the row it wrote, and a rename after may have moved it.
+    const print = await prisma.print.findUniqueOrThrow({ where: { id } });
     return { print, plates: current };
   } finally {
     for (const one of staged) await one.dispose();

@@ -60,7 +60,7 @@ type Props = {
   print: Print;
   onClose: () => void;
   /** The linked model, and the ids of the site links linking took out of it. */
-  onLinked: (print: Print, removedSiteLinks: string[]) => void;
+  onLinked: (print: Print, removedSiteLinks?: string[]) => void;
   onUnauthorized?: () => void;
 };
 

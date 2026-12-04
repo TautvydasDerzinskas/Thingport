@@ -218,6 +218,15 @@ describe("a model's links on its page", () => {
     expect(ids(links.withAddedLinks(loaded, "m", [link("q")], 15))).toEqual(["a", "q"]);
   });
 
+  it("takes out the run's link a source's link took, when an older server doesn't name it", () => {
+    const links = pageSiteLinks();
+    const shown = links.withAddedLinks(model(["a"]), "m", [link("p"), { ...link("q"), provider: "thingiverse" }]);
+    // An older server: the answer has the source and lacks "p", with nothing named.
+    const linked = links.withSource(shown, model(["a", "q"], { source_provider: "printables" }));
+    expect(ids(linked)).toEqual(["a", "q"]);
+    expect(ids(links.loaded(model(["a", "q"])))).toEqual(["a", "q"]);
+  });
+
   it("drops an answer for the model before", () => {
     const links = pageSiteLinks();
     const shown = model(["a"], { id: "next" });

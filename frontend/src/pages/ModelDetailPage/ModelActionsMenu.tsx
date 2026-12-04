@@ -27,7 +27,7 @@ type Props = {
   onLinksUpdated?: (print: Print) => void;
   /** Linking its source's answer, which sets the source and can take a page out of its links (their ids given);
    *  onLinksUpdated's otherwise. */
-  onSourceLinked?: (print: Print, removedSiteLinks: string[]) => void;
+  onSourceLinked?: (print: Print, removedSiteLinks?: string[]) => void;
   /** A publish run's links as it ended, to join to those shown; onLinksUpdated's otherwise. */
   onLinksAdded?: (printId: string, links: SiteLink[], revision?: number) => void;
   /** Only for a real collection; shows "Remove from collection". */

@@ -59,6 +59,16 @@ export function pageSiteLinks() {
   };
   const elsewhere = (shown: Print | null, answer: Print) => shown !== null && shown.id !== answer.id;
   const sourceOf = (print: Print) => ({ source_provider: print.source_provider, source_url: print.source_url });
+  /** For a server that doesn't name what a source's link took out: the publish runs' links of the source's site its
+   *  answer lacks, one of which it took for the source. Only those: a link already confirmed stays as the answer has it. */
+  const sourcedRuns = (answer: Print) => {
+    const has = new Set((answer.site_links ?? []).map((page) => page.id));
+    return [...published.values()]
+      .filter(
+        (kept) => kept.printId === answer.id && kept.page.provider === answer.source_provider && !has.has(kept.page.id),
+      )
+      .map((kept) => kept.page.id);
+  };
   /** An answer newer than the model shown: its links, past those removed here, with the publish runs' it lacks. One it
    *  has is the model's for good: an answer after it that lacks it was read after it went. */
   const withPublished = (answer: Print) => {
@@ -79,11 +89,12 @@ export function pageSiteLinks() {
     );
   };
   return {
-    /** The source's link's answer: its source and its links. `gone`: the links it took out (the page now its source). */
-    withSource: (shown: Print | null, answer: Print, gone: readonly string[] = []) => {
+    /** The source's link's answer: its source and its links. `gone`: the links it took out (the page now its source),
+     *  missing from a server before it named them. */
+    withSource: (shown: Print | null, answer: Print, gone?: readonly string[]) => {
       if (elsewhere(shown, answer)) return shown;
       // The page it took for the source leaves the links for good: a publish run's list from before can't bring it back.
-      for (const id of gone) removed.add(id);
+      for (const id of gone ?? sourcedRuns(answer)) removed.add(id);
       return withPublished(answer);
     },
     /** An addition's answer: its links, and the source shown. */
@@ -108,9 +119,9 @@ export function pageSiteLinks() {
     },
     /** The source's link's answer older than the model shown: its source, and its links as linksFromOlder takes them,
      *  past the ones it took out. */
-    sourceFromOlder: (shown: Print | null, answer: Print, gone: readonly string[] = []) => {
+    sourceFromOlder: (shown: Print | null, answer: Print, gone?: readonly string[]) => {
       if (!shown || elsewhere(shown, answer)) return shown;
-      for (const id of gone) removed.add(id);
+      for (const id of gone ?? sourcedRuns(answer)) removed.add(id);
       const links = listBefore(answer) || !answer.site_links ? read(shown) : withPublished(answer);
       return { ...shown, ...sourceOf(answer), ...linksOf(links) };
     },
@@ -148,7 +159,7 @@ export function usePageSiteLinks(snapshot: ModelSnapshot) {
   );
   /** The source's link's answer, with the ids of the links it took out. */
   const updateSource = useCallback(
-    (answer: Print, gone: readonly string[] = []) =>
+    (answer: Print, gone?: readonly string[]) =>
       snapshot.answer(
         answer,
         (shown, next) => links.withSource(shown, next, gone),

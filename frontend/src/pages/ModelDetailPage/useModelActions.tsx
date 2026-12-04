@@ -69,7 +69,7 @@ export type ModelActionsOptions = {
   onLinksUpdated?: (print: Print) => void;
   /** Linking its source's answer, which sets the source and can take a page out of its links; onLinksUpdated's
    *  otherwise. */
-  onSourceLinked?: (print: Print, removedSiteLinks: string[]) => void;
+  onSourceLinked?: (print: Print, removedSiteLinks?: string[]) => void;
   /** A publish run's links as it ended, with the model's revision they were read at, to join to those shown;
    *  onLinksUpdated's otherwise. */
   onLinksAdded?: (printId: string, links: SiteLink[], revision?: number) => void;
