@@ -143,6 +143,22 @@ describe("eufyMake Studio presets", () => {
     expect(catalogueProblems({ ...committed, printers })).toEqual([
       "no default print Gone for AnkerMake M5C 0.4 mm Nozzle",
     ]);
+    // Round the other way is the same bed; no default filament is fine, one the catalogue hasn't isn't.
+    for (const fine of [{ bed: "0x0,0x220,220x220,220x0" }, { defaultFilament: null }])
+      expect(
+        catalogueProblems({
+          ...committed,
+          printers: committed.printers.map((p: object, i: number) => (i === m5c04 ? { ...p, ...fine } : p)),
+        }),
+      ).toEqual([]);
+    expect(
+      catalogueProblems({
+        ...committed,
+        printers: committed.printers.map((p: object, i: number) =>
+          i === m5c04 ? { ...p, defaultFilament: "Gone" } : p,
+        ),
+      }),
+    ).toEqual(["no default filament Gone for AnkerMake M5C 0.4 mm Nozzle"]);
     // A print it lists has settings of its own, whatever it's named: an object's own words aren't any.
     const named = committed.printers.map((p: { prints: object[] }, i: number) =>
       i === m5c04 ? { ...p, prints: [...p.prints, { name: "toString", layerHeight: 0.2, filaments: [] }] } : p,
@@ -155,6 +171,11 @@ describe("eufyMake Studio presets", () => {
       { bed: "0x0" },
       { bed: "0x0,220x220" },
       { bed: "0x0,220x0,110x220" },
+      // A triangle gone round twice, whose outline's area is the bounds', and the corners out of order.
+      { bed: "0x0,220x0,0x220,0x0,220x0,0x220" },
+      { bed: "0x0,220x220,220x0,0x220" },
+      // Nor four corners and a fifth point, the outline cutting back across the bed.
+      { bed: "0x0,220x0,220x220,0x220,220x220" },
       { height: null },
       { height: Infinity },
     ])
@@ -185,6 +206,8 @@ describe("eufyMake Studio presets", () => {
     expect(savedValue("start_gcode", '"G28"')).toBe('"G28"');
     expect(savedValue("printer_model", '"M5C"')).toBe('"M5C"');
     expect(savedValue("anker_colour_id", '"10000001"')).toBe("10000001");
+    // Its escapes read as the slicer reads the list's: bare, it would keep the backslash.
+    expect(savedValue("anker_colour_id", '"1001\\0002"')).toBe("10010002");
     expect(savedValue("printer_vendor", '"Anker"')).toBe('"Anker"');
     // A preset's name that reads as a number stays its name; a number drops its zeros.
     expect(savedValue("default_print_profile", "0.20")).toBe("0.20");
@@ -436,6 +459,18 @@ describe("eufyMake Studio presets", () => {
       "filament_type = PLA",
     ]);
     expect(escaped.printers[0].defaultPrint).toBe("N-PLA");
+    // So is its model, which the backend finds the printer by, its settings keeping it as written.
+    const model = built([
+      "[printer:P]",
+      "printer_model = M5\\C",
+      "nozzle_diameter = 0.4",
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(model.printers[0].model).toBe("M5C");
+    expect({ ...model.configs.printer.common, ...model.configs.printer.presets.P }.printer_model).toBe("M5\\C");
     // So is its variant, which a condition reads decoded.
     const variant = built([
       ...PRINTER,

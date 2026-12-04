@@ -187,7 +187,11 @@ export function savedValue(key, raw) {
     const items = listItems(value);
     return items ? items.map(listItem).join(";") : listItem(value);
   }
-  if (TEXT_ITEMS.has(key)) return unquote(value);
+  if (TEXT_ITEMS.has(key)) {
+    // Read as the slicer reads the list, escapes and all, then written as it writes one: an id bare.
+    const items = listItems(value);
+    return items ? items.map(listItem).join(";") : unquote(value);
+  }
   if (singleText(key)) return value;
   const items = value.split(",");
   if (items.every((item) => /^-?\d+\.\d+$/.test(item.trim())))
@@ -547,7 +551,8 @@ export function buildPresets(dir) {
       .sort();
     const entry = {
       preset,
-      model: keys.printer_model,
+      // As the slicer reads it, which the backend looks printers up by; the settings keep it as written.
+      model: env.printer_model,
       nozzle: String(env.nozzle_diameter[0]),
       bed: keys.bed_shape,
       height: Number(keys.max_print_height) || null,
@@ -631,22 +636,22 @@ export function buildPresets(dir) {
 }
 
 /** Whether a bed_shape is a rectangle with some area ("0x0,220x0,220x220,0x220"), as the check reads a bed by its
- *  bounds: its outline covers all of them, which a line or a round bed's doesn't. */
+ *  bounds: its four corners, each once, round its edge either way. A line, a round bed or a corner left out isn't. */
 function bedOf(shape) {
   const points = String(shape ?? "")
     .split(",")
     .map((point) => point.split("x").map(Number));
-  if (points.length < 3 || !points.every((p) => p.length === 2 && p.every(Number.isFinite))) return false;
+  if (points.length !== 4 || !points.every((p) => p.length === 2 && p.every(Number.isFinite))) return false;
   const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
-  const bounds = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
-  // The outline's area (the shoelace formula), its points in either order.
-  const area = Math.abs(
-    points.reduce((sum, [x, y], i) => {
-      const [nx, ny] = points[(i + 1) % points.length];
-      return sum + x * ny - nx * y;
-    }, 0) / 2,
-  );
-  return bounds > 0 && Math.abs(area - bounds) <= 1e-6 * bounds;
+  const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  if (!(maxX > minX && maxY > minY)) return false;
+  const corner = ([x, y]) => (x === minX || x === maxX) && (y === minY || y === maxY);
+  // Neighbours share a side, not a diagonal: one coordinate alike.
+  const side = ([x, y], i) => {
+    const [nx, ny] = points[(i + 1) % 4];
+    return (x === nx) !== (y === ny);
+  };
+  return new Set(points.map(String)).size === 4 && points.every(corner) && points.every(side);
 }
 
 // The printers and nozzles the backend makes copies for (eufyStudioPresets.ts's MODELS, eufyMake's nozzles rule).
@@ -670,6 +675,9 @@ export function catalogueProblems(built) {
         problems.push(`no settings for ${printer.preset}`);
       else if (printer.defaultPrint !== null && !printer.prints.some((print) => print.name === printer.defaultPrint))
         problems.push(`no default print ${printer.defaultPrint} for ${printer.preset}`);
+      // A default filament it names is one the catalogue has, as a copy carries its name.
+      else if (printer.defaultFilament && !Object.hasOwn(built.filaments, printer.defaultFilament))
+        problems.push(`no default filament ${printer.defaultFilament} for ${printer.preset}`);
       else {
         // The nozzle a copy names is the one its settings save, not the 0.4 a preset without one is taken for.
         // And that one alone: a copy prints with one extruder.
