@@ -149,6 +149,19 @@ describe("a description to publish", () => {
     expect(descriptionMarkdown("<div>\n    indented\n</div>")).toBe("indented");
   });
 
+  it("keeps raw HTML's blocks and lines apart, and none of its words starts a list, a rule or a heading", () => {
+    expect(descriptionMarkdown("<p>Sand</p><p>Paint</p>")).toBe("Sand\n\nPaint");
+    expect(descriptionMarkdown("<ul><li>one</li><li>two</li></ul>")).toBe("one\n\ntwo");
+    // A tag in a line leaves a space, as a new line would end a heading or a table's row.
+    expect(descriptionMarkdown("Sand<br>Paint and a <b>coin</b>.")).toBe("Sand Paint and a coin.");
+    expect(descriptionMarkdown("# Title<br>more")).toBe("# Title more");
+    expect(descriptionMarkdown("| a | b |\n| - | - |\n| x<br>y | z |")).toBe("| a | b |\n| - | - |\n| x y | z |");
+    expect(descriptionMarkdown("<div>---</div>")).toBe("\\---");
+    expect(descriptionMarkdown("<div>- one\n+ two\n1. three\n2) four\n===</div>")).toBe(
+      "\\- one\n\\+ two\n1\\. three\n2\\) four\n\\===",
+    );
+  });
+
   it("keeps the indent of code it starts with", () => {
     expect(descriptionMarkdown("\n\n    G28\n    G1 X0\n\n")).toBe("    G28\n    G1 X0");
     expect(descriptionMarkdown("   Three spaces")).toBe("Three spaces");

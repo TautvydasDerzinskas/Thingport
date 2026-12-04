@@ -8,6 +8,7 @@ import { prisma } from "../src/db";
 import { thingiverseTiming } from "../src/providers/thingiverse/publish";
 import { withModel } from "../src/modelFiles/lane";
 import { resolvePlateFilePath } from "../src/services/printCreation";
+import { previewImagePath } from "../src/services/previewImageService";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
 
 // Publishing to Thingiverse against its recorded answers: its official API as the user's own app's sign-in has it,
@@ -400,19 +401,67 @@ describe("publishing a model to Thingiverse", () => {
 
   it("sends a file from where it is now, though it moved as the run went", async () => {
     const printId = await model();
-    // As the picture goes up, the model's file moves in a turn of its lane (a relocation, say), its row with it.
-    onFileForm = () =>
-      withModel(printId, "move", async () => {
-        const plate = await prisma.plate.findFirstOrThrow({ where: { printId } });
-        const from = resolvePlateFilePath(plate);
-        if (!from) throw new Error("No plate file to move");
-        const storagePath = join(dirname(plate.storagePath), `moved-${basename(plate.storagePath)}`);
-        await fs.promises.rename(from, join(dirname(from), basename(storagePath)));
-        await prisma.plate.update({ where: { id: plate.id }, data: { storagePath } });
-      });
+    // As Thingiverse hands out the model file's own form, the file moves in a turn of its lane (a relocation, say), its
+    // row with it.
+    onFileForm = async () => {
+      onFileForm = () =>
+        withModel(printId, "move", async () => {
+          const plate = await prisma.plate.findFirstOrThrow({ where: { printId } });
+          const from = resolvePlateFilePath(plate);
+          if (!from) throw new Error("No plate file to move");
+          const storagePath = join(dirname(plate.storagePath), `moved-${basename(plate.storagePath)}`);
+          await fs.promises.rename(from, join(dirname(from), basename(storagePath)));
+          await prisma.plate.update({ where: { id: plate.id }, data: { storagePath } });
+        });
+    };
     const id = (await start(printId, await answers(printId))).body.id;
     expect(await finish(id)).toMatchObject({ status: "done" });
+    // Sent from there at once, with no try lost.
     expect(posted.map((p) => p.file)).toEqual(["picture-1.jpg", `coin-${stamp}.stl`]);
+    expect(at("POST", `/things/${THING}/files`)).toHaveLength(2);
+  });
+
+  it("tries again with a file it couldn't open as it went up", async () => {
+    const printId = await model();
+    const picture = await prisma.previewImage.findFirstOrThrow({ where: { printId } });
+    const print = await prisma.print.findUniqueOrThrow({ where: { id: printId } });
+    const file = previewImagePath(picture.id, print.assetsPath);
+    // Gone as its form is handed out, and back by the next try's.
+    onFileForm = async () => {
+      await fs.promises.rename(file, `${file}.away`);
+      onFileForm = () => fs.promises.rename(`${file}.away`, file);
+    };
+    const id = (await start(printId, await answers(printId))).body.id;
+    await kickPublishRunner();
+    expect(await finish(id)).toMatchObject({ status: "done" });
+    expect(posted.map((p) => p.file)).toEqual(["picture-1.jpg", `coin-${stamp}.stl`]);
+    expect(made()).toHaveLength(1);
+  });
+
+  it("asks for no more of its categories once a Stop came", async () => {
+    const printId = await model();
+    const body = await answers(printId);
+    // Read again by the run, and stopped as it reads the first page.
+    thingiverseTiming.categoriesMs = 0;
+    let stoppedAt = -1;
+    const site = global.fetch;
+    global.fetch = vi.fn<typeof fetch>(async (input, init) => {
+      const run = await prisma.publishJob.findFirst({ where: { printId, status: "running" } });
+      if (run && new URL(String(input)).pathname === "/categories") {
+        await cancelPublishJob(userId, run.id);
+        stoppedAt = calls.length;
+      }
+      return site(input, init);
+    }) as unknown as typeof fetch;
+    try {
+      const id = (await start(printId, body)).body.id;
+      expect(await finish(id)).toMatchObject({ status: "cancelled" });
+      expect(stoppedAt).toBeGreaterThanOrEqual(0);
+      expect(calls.slice(stoppedAt).filter((c) => /^\/categories\/./.test(c.path))).toEqual([]);
+      expect(made()).toEqual([]);
+    } finally {
+      thingiverseTiming.categoriesMs = pace.categoriesMs;
+    }
   });
 
   it("sends nothing more once the user signed in to another account part way through", async () => {

@@ -31,10 +31,14 @@ import { parseThingiverseThingUrl, thingiverseThingUrl, urls } from "./urls.gene
 const API = manifest.endpoints.api;
 const CALL_TIMEOUT_MS = 60_000;
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
-const DAY_MS = 24 * 60 * 60_000;
 /** Between calls: it answers quick ones with a challenge. Then how long a run waits on a Thing it published to show as
- *  published before it gives way to the runs behind it, and between looks. */
-export const thingiverseTiming = { paceMs: 500, publishedWaitMs: 2 * 60_000, pollMs: 5_000 };
+ *  published before it gives way to the runs behind it, and between looks; and how long its categories are kept. */
+export const thingiverseTiming = {
+  paceMs: 500,
+  publishedWaitMs: 2 * 60_000,
+  pollMs: 5_000,
+  categoriesMs: 24 * 60 * 60_000,
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
@@ -117,16 +121,17 @@ async function call(
 
 let categories: { at: number; rows: PublishOptions["categories"] } | null = null;
 
-/** Its categories, each top one's from its own page (read again after a day). */
-async function categoryRows(token: string): Promise<PublishOptions["categories"]> {
-  if (categories && Date.now() - categories.at < DAY_MS) return categories.rows;
+/** Its categories, each top one's from its own page (read again after a day). `cancelled`: a run's, so a Stop sends no
+ *  more of their calls. */
+async function categoryRows(token: string, cancelled?: () => boolean): Promise<PublishOptions["categories"]> {
+  if (categories && Date.now() - categories.at < thingiverseTiming.categoriesMs) return categories.rows;
   const rows: PublishOptions["categories"] = [];
-  for (const top of records(await call(token, "GET", `${API}/categories`))) {
+  for (const top of records(await call(token, "GET", `${API}/categories`, null, cancelled))) {
     const id = text(top.id);
     if (!id) continue;
     rows.push({ id, name: text(top.name), parentId: null });
     if (!text(top.slug)) continue;
-    const page = await call(token, "GET", `${API}/categories/${encodeURIComponent(text(top.slug))}`);
+    const page = await call(token, "GET", `${API}/categories/${encodeURIComponent(text(top.slug))}`, null, cancelled);
     for (const child of records(isRecord(page) ? page.children : [])) {
       if (text(child.id)) rows.push({ id: text(child.id), name: text(child.name), parentId: id });
     }
@@ -159,8 +164,15 @@ function finalizeTarget(raw: unknown): URL {
 }
 
 /** Uploads one file to the Thing as its API has it done: a storage form to post it to, then finalized with that form's
- *  fields. Its id there: a picture's is its image's. */
-async function upload(run: PublishRun, token: string, thingId: string, file: string, name: string): Promise<string> {
+ *  fields. Its id there: a picture's is its image's. `file` finds it once the form is in hand, as it may have moved
+ *  while Thingiverse handed that out. */
+async function upload(
+  run: PublishRun,
+  token: string,
+  thingId: string,
+  file: () => Promise<string>,
+  name: string,
+): Promise<string> {
   const handed = await call(token, "POST", `${API}/things/${thingId}/files`, { filename: name }, run.cancelled);
   const fields = isRecord(handed) && isRecord(handed.fields) ? handed.fields : {};
   const target = storageTarget(isRecord(handed) ? handed.action : null);
@@ -168,7 +180,16 @@ async function upload(run: PublishRun, token: string, thingId: string, file: str
   const form = new FormData();
   for (const [key, value] of Object.entries(fields)) form.set(key, text(value));
   // Last, as a storage form's policy has it.
-  form.append("file", await openAsBlob(file), name);
+  const where = await file();
+  // Moved as it was found, it's found again on the next try. A missing file throws before its promise does.
+  let blob: Blob;
+  try {
+    blob = await openAsBlob(where);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") throw new PublishFailure("upload-failed", name, true);
+    throw err;
+  }
+  form.append("file", blob, name);
   // A Stop that came while Thingiverse handed out its form sends no file.
   if (run.cancelled()) throw new PublishFailure("cancelled");
   const posted = await browserFetch(target.href, {
@@ -264,7 +285,7 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
     const description = descriptionOf(input);
     if (!description) throw new PublishFailure("no-description");
     // It's made with its category's name; only a change takes the id.
-    const category = (await categoryRows(token)).find((c) => c.id === input.categoryId);
+    const category = (await categoryRows(token, run.cancelled)).find((c) => c.id === input.categoryId);
     if (!category) throw new PublishFailure("site-refused", "Thingiverse no longer has that category");
     const ancestor = ancestorOf(input);
     state.making = true;
@@ -346,7 +367,7 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
   for (const source of sources) {
     if (uploads[source.key]) continue;
     await run.save({ step: "uploading" });
-    uploads[source.key] = await upload(run, token, thingId, await source.file(), source.name);
+    uploads[source.key] = await upload(run, token, thingId, source.file, source.name);
     await run.save({ state });
   }
 
