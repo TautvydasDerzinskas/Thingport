@@ -66,7 +66,7 @@ export type Entry =
   | { t: "placed"; path: string; staged: Staged }
   /** A file moved from `from` to `to` by a rename, put back only while it's still `identity` and `from` is free. `via`
    *  is a case-only rename's name between the two, in a folder that folds case. */
-  | { t: "move"; from: string; to: string; identity: Identity; via?: string };
+  | { t: "move"; from: string; to: string; identity: Staged; via?: string };
 
 export type Op = { readonly id: string; readonly printId: string };
 
@@ -267,7 +267,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
   const caseOnly = from !== to && from.toLowerCase() === to.toLowerCase();
   const steps = live.get(op.id)?.length ?? 0;
   const via = caseOnly ? path.join(path.dirname(to), `.thingport-${op.id}-${steps}.move`) : undefined;
-  await intend(op, [{ t: "move", from, to, identity, ...(via ? { via } : {}) }]);
+  await intend(op, [{ t: "move", from, to, identity: { ...identity, ino: found.ino }, ...(via ? { via } : {}) }]);
   for (let tries = 0; tries < 3; tries++) {
     await makeFolder(path.dirname(to));
     const outcome = await claim(async () => {
@@ -313,7 +313,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
             t: "move",
             from,
             to,
-            identity: { size: was.size, mtimeNs: was.mtimeNs },
+            identity: { size: was.size, mtimeNs: was.mtimeNs, ino: was.ino },
             ...(via ? { via } : {}),
           });
         } catch (err) {
@@ -345,6 +345,15 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
     return { was, now, rewritten };
   }
   throw new Error(`The folder ${path.dirname(to)} kept going away`);
+}
+
+/** Whether `state` is the file an entry journalled: its size and modified time, and its inode where the entry recorded
+ *  one, so another file that looks the same, put there since, isn't taken for it. */
+function journalledFile(state: FileState, identity: Staged): boolean {
+  return (
+    sameIdentity(state, identity) &&
+    (identity.ino === undefined || (state.state === "file" && state.ino === identity.ino))
+  );
 }
 
 /** Whether `state` is the file `stamp` was taken of: its inode, size and modified time. */
@@ -510,9 +519,7 @@ async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string |
     }
     if (entry.t === "placed") {
       const there = await fileState(entry.path, "journal.undo");
-      // By its inode too where it's recorded: another file that looks the same, put there since, isn't taken.
-      const own = entry.staged.ino === undefined || (there.state === "file" && there.ino === entry.staged.ino);
-      if (sameIdentity(there, entry.staged) && own) await removeFile(entry.path, "journal.undo");
+      if (journalledFile(there, entry.staged)) await removeFile(entry.path, "journal.undo");
       else if (there.state !== "missing") reportMismatch(opId, entry.path, "place");
       await pruneEmptyFolders(path.dirname(entry.path), STORAGE);
       continue;
@@ -571,7 +578,7 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
   // through the journalled name, whether or not the rename had happened.
   const via = entry.via;
   if (via && (await sameEntry(entry.to, entry.from, "journal.undo"))) {
-    if (!sameIdentity(await fileState(entry.to, "journal.undo"), entry.identity)) {
+    if (!journalledFile(await fileState(entry.to, "journal.undo"), entry.identity)) {
       reportMismatch(opId, entry.to, "move");
       return;
     }
@@ -582,13 +589,13 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
     await syncChain(path.dirname(entry.from));
     return;
   }
-  if (sameIdentity(await fileState(entry.from, "journal.undo"), entry.identity)) {
+  if (journalledFile(await fileState(entry.from, "journal.undo"), entry.identity)) {
     // Never moved: only the folder made for it goes, while it's empty.
     await pruneEmptyFolders(path.dirname(entry.to), STORAGE);
     return;
   }
   for (const at of [entry.to, ...(entry.via ? [entry.via] : [])]) {
-    if (!sameIdentity(await fileState(at, "journal.undo"), entry.identity)) continue;
+    if (!journalledFile(await fileState(at, "journal.undo"), entry.identity)) continue;
     await makeFolder(path.dirname(entry.from));
     const back = await claim(async () => {
       if ((await entryState(entry.from, "journal.undo")).state !== "missing") {

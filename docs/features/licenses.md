@@ -66,8 +66,8 @@ Every [ZIP download](downloads.md) carries each model's `LICENSE.txt` in its fol
 written on disk.
 
 A `LICENSE.txt` a model brings of its own at its top level, added to it or renamed to that, is kept as
-`LICENSE (original).txt`, so Thingport's own keeps its name and the creator's stays as they wrote it. A file of that
-name in a subfolder keeps its name.
+`LICENSE (original).txt`, so Thingport's own keeps its name and the creator's stays as they wrote it; a second one is
+numbered, as any name already taken is. A file of that name in a subfolder keeps its name.
 
 ## Elsewhere
 

@@ -3098,7 +3098,10 @@ export const STUDIO_COMMANDS = {
         .string()
         .min(1)
         .optional()
-        .describe('Which of its plates, by a plate\'s id (kind: "plate" in list_model_files). Default: its first one.'),
+        .describe(
+          'Which of its 3D plates (STL, 3MF, STEP, OBJ or GLB), by a plate\'s id (kind: "plate" in list_model_files); ' +
+            "a sliced or laser plate can't be imported. Default: its first 3D plate.",
+        ),
       all_files: z
         .boolean()
         .optional()

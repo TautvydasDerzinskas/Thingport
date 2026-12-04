@@ -259,7 +259,12 @@ async function saveStagedFileIn(
 
   const begun = await beginOp(lane, "add-files", { printId, userId, clientKey });
   if ("replay" in begun) {
-    const first = begun.replay as { fileId?: string; sha256?: string | null } | null;
+    const first = begun.replay as {
+      fileId?: string;
+      sha256?: string | null;
+      filename?: string;
+      role?: "SUPPORTING" | "PREPARED";
+    } | null;
     // A key names one file: other bytes under it are another file, which a replay would report as saved.
     const sha256 = staged.keyedSha256 ?? staged.contentSha256;
     if (first?.sha256 && sha256 && first.sha256 !== sha256) {
@@ -268,7 +273,8 @@ async function saveStagedFileIn(
     const fileId = first?.fileId;
     const saved = fileId ? await prisma.printFile.findFirst({ where: { id: fileId, printId } }) : null;
     if (!saved) throw new HttpError(409, "The file this request saved before has gone since", "operation_result_gone");
-    return saved;
+    // Answered as the first request was: a rename or another print made since doesn't change what it saved.
+    return { ...saved, filename: first?.filename ?? saved.filename, role: first?.role ?? saved.role };
   }
   const { op } = begun;
   let placed: string;
@@ -305,7 +311,12 @@ async function saveStagedFileIn(
       return created;
     },
     {
-      result: (created) => ({ fileId: created.id, sha256: staged.keyedSha256 ?? staged.contentSha256 }),
+      result: (created) => ({
+        fileId: created.id,
+        sha256: staged.keyedSha256 ?? staged.contentSha256,
+        filename: created.filename,
+        role,
+      }),
       reread: async () => {
         const created = await prisma.printFile.findFirst({ where: { printId, storagePath: placedPath } });
         if (!created) throw new Error("The saved file's row is gone");

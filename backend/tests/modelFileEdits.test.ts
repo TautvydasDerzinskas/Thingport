@@ -138,6 +138,20 @@ describe("adding files", () => {
     await add(print.id, files, { op_id: "replay-2" });
     expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(3);
   });
+
+  it("answers a request sent again with the name and role the first one saved its file with", async () => {
+    const { print } = await model();
+    const first = await add(print.id, [["a.gcode", "; a\nG28\n"]], { op_id: "replay-roles" });
+    const [saved] = first.body.results;
+    expect([saved.kind, saved.filename]).toEqual(["prepared", "a.gcode"]);
+    // Since then, another file became the print and this one was renamed.
+    const [other] = (await add(print.id, [["b.gcode", "; b\nG28\n"]])).body.results;
+    expect((await patch(print.id, other.id, { role: "prepared" })).status).toBe(200);
+    expect((await patch(print.id, saved.id, { name: "spare.gcode" })).status).toBe(200);
+    const again = await add(print.id, [["a.gcode", "; a\nG28\n"]], { op_id: "replay-roles" });
+    const [replayed] = again.body.results;
+    expect([replayed.id, replayed.kind, replayed.filename]).toEqual([saved.id, "prepared", "a.gcode"]);
+  });
 });
 
 describe("renaming a file", () => {
@@ -217,12 +231,15 @@ describe("changing what a file is", () => {
     fs.writeFileSync(blocker, "in the way");
     const source = path.join(dir, `guide-${Date.now()}.txt`);
     fs.writeFileSync(source, "a guide");
-    const looks = hits("fileState:path.taken");
-    await expect(
-      saveFileFromTemp(owner.id, made.print.id, source, "guide.txt", null, { folder: "docs" }),
-    ).rejects.toMatchObject({ status: 409 });
-    expect(hits("fileState:path.taken") - looks).toBeLessThan(5);
-    fs.rmSync(blocker);
+    try {
+      const looks = hits("fileState:path.taken");
+      await expect(
+        saveFileFromTemp(owner.id, made.print.id, source, "guide.txt", null, { folder: "docs" }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(hits("fileState:path.taken") - looks).toBeLessThan(5);
+    } finally {
+      fs.rmSync(blocker);
+    }
   });
 
   it("makes a supporting file the print only when it's sliced, and a plate only when it makes one", async () => {
@@ -757,10 +774,13 @@ describe("changing what a file is", () => {
   });
 
   it("keeps nothing read of a prepared print written to as it's renamed", async () => {
-    const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["job.gcode"] });
+    const made = await kit.model(owner, { plates: ["own.stl"], prepared: "job.gcode" });
     const [job] = made.files;
-    // What was read of it before, as reading its facts records it.
-    await prisma.printFile.update({ where: { id: job.id }, data: { metadata: { print_time: 60 } } });
+    // What was read of it before, as reading its facts and the backfill record them.
+    await prisma.printFile.update({
+      where: { id: job.id },
+      data: { metadata: { print_time: 60 }, contentSha256: "f".repeat(64) },
+    });
     const renaming = pauseAt("rename:journal.move");
     const res = kit.start(() => patch(made.print.id, job.id, { name: "print.gcode" }));
     await renaming.reachedBy(res);
@@ -771,7 +791,35 @@ describe("changing what a file is", () => {
     }
     expect((await res).status).toBe(200);
     const row = await prisma.printFile.findUniqueOrThrow({ where: { id: job.id } });
-    expect([row.filename, row.metadata, row.contentSha256]).toEqual(["print.gcode", null, null]);
+    expect([row.filename, row.role, row.metadata, row.contentSha256]).toEqual(["print.gcode", "PREPARED", null, null]);
+    const print = await prisma.print.findUniqueOrThrow({ where: { id: made.print.id } });
+    expect(print.preparedFileId).toBe(job.id);
+  });
+
+  it("leaves a file that looks like the moved one, put in its place, when the move is refused", async () => {
+    const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
+    const [notes] = made.files;
+    const from = path.join(STORAGE, notes.storagePath);
+    const to = path.join(path.dirname(from), "readme.txt");
+    const landing = pauseAt("fileState:journal.landed");
+    const res = kit.start(() => patch(made.print.id, notes.id, { name: "readme.txt" }));
+    await landing.reachedBy(res);
+    let other: number;
+    try {
+      // Another file in the moved one's place: the same bytes, size and modified time, another inode.
+      execFileSync("cp", ["-p", to, `${to}.other`]);
+      fs.renameSync(`${to}.other`, to);
+      other = fs.statSync(to).ino;
+    } finally {
+      landing.release();
+    }
+    const done = await res;
+    expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
+    // Left where it was put, not taken back as the moved file.
+    expect(fs.existsSync(from)).toBe(false);
+    expect(fs.statSync(to).ino).toBe(other!);
+    fs.renameSync(to, from);
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
   it("refuses a move whose file is gone from its new place before the change commits", async () => {

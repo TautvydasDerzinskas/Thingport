@@ -51,6 +51,7 @@ import {
 import { applyMatrix } from "../studio/vec.generated";
 import { boundsOnBed, DEFAULT_PRINT_BED } from "../studio/printLayout.generated";
 import type { StudioPrintProfile } from "../studio/printProfile.generated";
+import { kindOfStored } from "../files/kinds";
 import { resolvePlateFilePath } from "./printCreation";
 import { profileOut } from "./printProfileService";
 import { readablePrintWhere } from "./socialService";
@@ -561,7 +562,10 @@ async function libraryModelFiles(userId: string, modelId: string) {
     include: { plates: { orderBy: { position: "asc" } } },
   });
   if (!print) throw new HttpError(404, "Model not found", "studio_model_not_found");
-  const plates = print.plates.filter((plate) => RENDERABLE_MODEL_EXTS.has(extOf(plate.filename)));
+  // Its 3D plates: a sliced .gcode.3mf ends in .3mf too, but is a print, not a model to edit.
+  const plates = print.plates.filter(
+    (plate) => RENDERABLE_MODEL_EXTS.has(extOf(plate.filename)) && kindOfStored(plate.filename) !== "sliced",
+  );
   return { print, plates };
 }
 
