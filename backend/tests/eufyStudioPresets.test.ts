@@ -1051,7 +1051,11 @@ describe("eufyMake Studio presets", () => {
       nearest: true,
     });
     expect(pick({ type: "", name: "Generic PA" }).nearest).toBe(true);
-    // Nor for one whose name says a material the printers have no print of.
+    // Nor for one whose name says a material the printers have no print of, before one it's for.
+    expect(pick({ type: "", name: "HIPS support for PLA-CF" })).toMatchObject({
+      print: "Normal - M5C 0.4mm - PLA+ Basic",
+      nearest: true,
+    });
     expect(pick({ type: "", name: "Generic HIPS" })).toMatchObject({
       print: "Normal - M5C 0.4mm - PLA+ Basic",
       nearest: true,

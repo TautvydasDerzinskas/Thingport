@@ -403,7 +403,7 @@ slicer; a site whose servers read only that slicer's own projects names its Appl
 
 A PrusaSlicer project holds every setting rather than naming presets to load, so the copy for such a site
 (`services/threeMfCheck/prusaCopy.ts`) carries all of the slicer's own presets' values for the printer, with the
-designer's changes laid over them (support mode, fuzzy skin, ironing mode and seam too, the project's and each object's), a layer height only where the
+designer's changes laid over them (support mode, fuzzy skin, ironing mode and seam too, the project's and each object's, and a part's fuzzy skin and ironing mode), a layer height only where the
 printer prints it: one it can't gives way to the print preset's for the plate, and to the plate's for an object. What's
 on the plate is checked against the printer preset's bed and height, not ones the project sets. Thingport has those for
 eufyMake Studio 3D alone:

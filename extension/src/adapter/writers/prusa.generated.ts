@@ -29,11 +29,13 @@ function metadata(type: "object" | "volume", key: string, value: string | number
   return `<metadata type="${type}" key="${escapeXml(key)}" value="${escapeXml(value)}"/>`;
 }
 
-/** Each object's settings: the project's, its own as PrusaSlicer names them, then what `own` adds of its own. */
+/** Each object's settings: the project's, its own as PrusaSlicer names them, then what `own` adds of its own; each
+ *  part's, its own then what `ownVolume` adds. */
 export function slic3rModelConfig(
   objects: ObjectMeta[],
   projectSettings: Record<string, string>,
   own: (obj: ObjectMeta) => Record<string, string> = () => ({}),
+  ownVolume: (vol: ObjectMeta["volumes"][number]) => Record<string, string> = () => ({}),
 ): string {
   const chunks = ['<?xml version="1.0" encoding="UTF-8"?>', "<config>"];
   for (const obj of objects) {
@@ -49,7 +51,7 @@ export function slic3rModelConfig(
       chunks.push(`   ${metadata("volume", "volume_type", VOLUME_TYPES[vol.role])}`);
       if (vol.role === "normal_part")
         chunks.push(`   ${metadata("volume", "extruder", vol.extruder || obj.extruder || 1)}`);
-      for (const [key, value] of Object.entries(prusaVolumeSettings(vol.settings))) {
+      for (const [key, value] of Object.entries({ ...prusaVolumeSettings(vol.settings), ...ownVolume(vol) })) {
         chunks.push(`   ${metadata("volume", key, value)}`);
       }
       chunks.push("  </volume>");

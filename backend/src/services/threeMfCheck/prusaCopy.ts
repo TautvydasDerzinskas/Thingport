@@ -128,6 +128,11 @@ function choiceSettings(settings: Settings): Record<string, string> {
   return out;
 }
 
+// Of those, the ones PrusaSlicer 2.5 also takes from a part (PrintRegionConfig): supports and the seam are the object's.
+const REGION_CHOICES = new Set(["fuzzy_skin", "fuzzy_skin_thickness", "fuzzy_skin_point_dist", "ironing_type"]);
+const regionOnly = (settings: Record<string, string>) =>
+  Object.fromEntries(Object.entries(settings).filter(([key]) => REGION_CHOICES.has(key)));
+
 /** How many of the items' triangles print in each filament, every instance's counted. */
 export function plateTriangles(items: LayoutItem[]): Map<number, number> {
   const totals = new Map<number, number>();
@@ -254,7 +259,12 @@ export async function writePrusaCopy(
   out.file("Metadata/Slic3r_PE.config", prusaConfigText(config, `Thingport for ${app} ${version ?? ""}`.trim(), when));
   out.file(
     "Metadata/Slic3r_PE_model.config",
-    slic3rModelConfig(objects, {}, (obj) => choiceSettings(obj.settings)),
+    slic3rModelConfig(
+      objects,
+      {},
+      (obj) => choiceSettings(obj.settings),
+      (vol) => regionOnly(choiceSettings(vol.settings)),
+    ),
   );
   return { zip: out, presets };
 }

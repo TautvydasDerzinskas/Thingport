@@ -113,6 +113,8 @@ describe("a description to publish", () => {
     expect(descriptionText("![**Coin** &amp; *x*](https://example.com/p.png)")).toBe("Coin & x");
     // Raw HTML's text as it was written, as the HTML version shows it.
     expect(descriptionText("A <code>a &amp; b</code>")).toBe("A a &amp; b");
+    // A break tag in a line of text breaks it.
+    expect(descriptionText("Sand<br>Paint and<br />dry")).toBe("Sand\nPaint and\ndry");
     // An HTML block's words as a browser shows them, its blocks and lines apart, and no script.
     expect(descriptionText("<div>Print at 200&deg;C.</div>\n\nEnjoy.")).toBe("Print at 200°C.\n\nEnjoy.");
     expect(descriptionText("<p>Sand</p><p>Paint<br>dry</p>\n<script>alert(1)</script>")).toBe("Sand\n\nPaint\ndry");

@@ -111,9 +111,16 @@ const OTHER_MATERIAL =
 
 const NEAREST_MATERIAL: Record<string, string> = { PCTG: "PETG", PET: "PETG", ASA: "ABS", TPE: "TPU" };
 
+/** The first material a name says, one the printers have no print of too: "HIPS support for PLA-CF" is a HIPS. */
+function namedMaterial(name: string): string {
+  const known = NAMED_MATERIAL.exec(name);
+  const other = OTHER_MATERIAL.exec(name);
+  return (other && (!known || other.index < known.index) ? other[0] : (known?.[1] ?? "")).toUpperCase();
+}
+
 function families(type: string, name: string): string[] {
   // AnkerMake's own filaments name their brand first ("AnkerMake PLA+ Silk").
-  const named = (NAMED_MATERIAL.exec(name)?.[1] ?? "").toUpperCase();
+  const named = namedMaterial(name);
   const typed = type
     .trim()
     .toUpperCase()

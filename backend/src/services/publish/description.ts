@@ -116,8 +116,8 @@ const plainMarkdown = new Marked({
   gfm: true,
   breaks: true,
   renderer: {
-    // A block's words, a line of text's tags alone (its words are its text's).
-    html: ({ text, block }) => (block ? `${htmlShown(text)}\n\n` : ""),
+    // A block's words; of a line of text's tags (its words are its text's), a break.
+    html: ({ text, block }) => (block ? `${htmlShown(text)}\n\n` : /^<br\s*\/?>$/i.test(text.trim()) ? "\n" : ""),
     space: () => "",
     hr: () => "\n",
     br: () => "\n",

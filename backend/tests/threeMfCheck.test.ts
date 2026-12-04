@@ -78,7 +78,7 @@ const meshXml = ({ vertices, triangles }: MeshSpec, paint?: string) =>
     .map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"${paint ? ` paint_color="${paint}"` : ""}/>`)
     .join("")}</triangles></mesh>`;
 
-type PartSpec = { name: string; mesh: MeshSpec; extruder?: number };
+type PartSpec = { name: string; mesh: MeshSpec; extruder?: number; settings?: Record<string, string> };
 type ObjectSpec = {
   name: string;
   /** Its one part's mesh, or its parts. */
@@ -209,7 +209,9 @@ ${items
       (part, k) =>
         `<part id="${meshIds(source)[k]}" subtype="normal_part">${meta("name", part.name)}${
           part.extruder ? meta("extruder", part.extruder) : ""
-        }${meta("matrix", "1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1")}</part>`,
+        }${meta("matrix", "1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1")}${Object.entries(part.settings ?? {})
+          .map(([key, value]) => meta(key, value))
+          .join("")}</part>`,
     );
     return (object.rowsReversed ? rows.toReversed() : rows).join("");
   };
@@ -2602,6 +2604,29 @@ describe("3MF check for publishing", () => {
         "all",
         "rear",
       ]);
+    });
+
+    it("keeps a part's own fuzzy skin and ironing mode, which PrusaSlicer takes from a part too", async () => {
+      const part = {
+        ...coin(),
+        settings: { fuzzy_skin: "external", fuzzy_skin_thickness: "0.2", ironing_type: "top", seam_position: "back" },
+      };
+      const bytes = await bambuProject({
+        objects: [{ name: "Coin", parts: [part, logo(1)] }],
+        items: [{ object: 0, at: [128, 128] }],
+        settings: P1S_SETTINGS,
+      });
+      const { objects } = await filesOf((await copyFor(bytes, { printer: M5C })).copy!);
+      const volumes = [...objects.matchAll(/<volume [^>]*>([\s\S]*?)<\/volume>/g)].map((m) =>
+        Object.fromEntries(
+          [...m[1].matchAll(/<metadata type="volume" key="(\w+)" value="([^"]*)"\/>/g)].map((k) => [k[1], k[2]]),
+        ),
+      );
+      expect(volumes.map((v) => v.name)).toEqual(["Coin", "Logo"]);
+      expect(volumes[0]).toMatchObject({ fuzzy_skin: "external", fuzzy_skin_thickness: "0.2", ironing_type: "top" });
+      // The seam is the object's, and a part without its own leaves the project's.
+      expect(volumes[0]).not.toHaveProperty("seam_position");
+      expect(volumes[1]).not.toHaveProperty("fuzzy_skin");
     });
 
     it("prints paint past the project's filaments in the part's own, as Bambu Studio does", async () => {
