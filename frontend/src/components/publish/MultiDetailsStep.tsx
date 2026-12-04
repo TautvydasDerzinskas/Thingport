@@ -21,6 +21,7 @@ import {
   isWebLink,
   sharedLicenses,
   sharedSources,
+  showsNothing,
   tagMaxOf,
   tagCount,
   type SharedAnswers,
@@ -72,6 +73,7 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
   const descriptionLimit = sites
     .filter((s) => s.rules.descriptionMax)
     .toSorted((a, b) => a.rules.descriptionMax! - b.rules.descriptionMax!)[0];
+  const noWords = sites.some((s) => s.rules.descriptionRequired) && showsNothing(shared.description);
   // The sites that keep only tags they have already.
   const listedTags = sites.filter((s) => s.rules.listedTagsOnly).map((s) => s.name);
   const allowed = sharedLicenses(sites);
@@ -126,13 +128,15 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
         label={t("publish.details.description")}
         value={shared.description}
         onChange={(event) => onShared({ description: event.target.value })}
-        error={Boolean(longDescription)}
+        error={Boolean(longDescription) || noWords}
         helperText={
           longDescription
             ? `${longDescription.rules.descriptionMax ? `${longDescription.name}: ` : ""}${t("publish.missing.descriptionLong", { descriptionMax: descriptionMaxOf(longDescription.rules) })}`
-            : descriptionLimit
-              ? `${descriptionLimit.name} ${t("publish.details.count", { count: shared.description.length, max: descriptionLimit.rules.descriptionMax })}`
-              : undefined
+            : noWords
+              ? t("publish.missing.descriptionPicturesOnly")
+              : descriptionLimit
+                ? `${descriptionLimit.name} ${t("publish.details.count", { count: shared.description.length, max: descriptionLimit.rules.descriptionMax })}`
+                : undefined
         }
       />
       <Autocomplete

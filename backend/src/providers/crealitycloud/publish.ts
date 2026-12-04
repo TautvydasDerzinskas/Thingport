@@ -12,7 +12,6 @@ import sharp from "sharp";
 import { firstValue } from "../../adapter/settings";
 import { prisma } from "../../db";
 import { printerTarget } from "../../printers/targets";
-import { previewImagePath } from "../../services/previewImageService";
 import { descriptionHtml } from "../../services/publish/description";
 import {
   PublishFailure,
@@ -30,7 +29,7 @@ import { CREALITYCLOUD_LICENSES } from "./license";
 import { getUserCrealitycloudAuth, markCrealitycloudSessionRejected } from "./session";
 import { crealitycloudThreeMfRules } from "./threeMfRules";
 import { crealitycloudModelUrl } from "./urls.generated";
-import { plateFileToPublish } from "../../services/publish/files";
+import { copyToPublish, readToPublish } from "../../services/publish/files";
 
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
 /** How long a run waits on a public model's review before it gives way to the runs behind it, and between looks. */
@@ -230,13 +229,13 @@ async function profileOf(
   store: Storage,
   printers: Map<string, string>,
   dir: string,
-  plate: { id: string; filename: string; storagePath: string; sourcePath: string | null },
+  plate: { id: string; printId: string; filename: string },
   printer: PublishInput["profiles"][number]["printer"],
   checkpoint: () => Promise<void>,
 ): Promise<Profile> {
   // Read once, into a file of the run's own: what's checked is what's sent, whatever happens to the plate's file meanwhile.
   const src = path.join(dir, `${plate.id}.source.3mf`);
-  await fs.copyFile(plateFileToPublish(plate), src);
+  await copyToPublish({ printId: plate.printId, kind: "plate", id: plate.id }, src);
   const copy = path.join(dir, `${plate.id}.3mf`);
   const fixed = await fixThreeMf(src, copy, crealitycloudThreeMfRules, { printer });
   // One its servers can't slice whatever the copy changes, as the wizard holds back too: nothing of it goes.
@@ -392,7 +391,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   };
   const print = await prisma.print.findUnique({
     where: { id: run.printId },
-    select: { assetsPath: true, plates: { select: { id: true, filename: true, storagePath: true, sourcePath: true } } },
+    select: { plates: { select: { id: true, printId: true, filename: true } } },
   });
   if (!print) throw new PublishFailure("model-gone");
   const license = SITE_LICENSES[input.license];
@@ -415,7 +414,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
         if (state.pictures[id]) continue;
         state.pictures[id] = await putPicture(
           store,
-          await fs.readFile(previewImagePath(id, print.assetsPath)),
+          await readToPublish({ printId: run.printId, kind: "picture", id }),
           checkpoint,
         );
         await run.save({ state });

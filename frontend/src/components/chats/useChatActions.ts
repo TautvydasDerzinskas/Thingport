@@ -16,6 +16,11 @@ export function useChatActions(openChatId?: string, onUnauthorized?: () => void)
   const confirm = useConfirm();
   const showToast = useToast();
   const { putChat, dropChat, refreshList, refreshUnread } = useChats();
+  // The chat on screen when a request ends, not when it began: one opened meanwhile isn't left behind.
+  const openNow = React.useRef(openChatId);
+  React.useEffect(() => {
+    openNow.current = openChatId;
+  }, [openChatId]);
 
   const fail = React.useCallback(
     (err: unknown, fallback: string) => {
@@ -61,15 +66,17 @@ export function useChatActions(openChatId?: string, onUnauthorized?: () => void)
       if (!ok) return;
       try {
         await chatsApi.leave(chat.id);
-        if (chat.is_public) void refreshList();
+        // A public room hosted here stays open to them; a partner's shows only to who's in it, listed or not.
+        const stays = chat.is_public && !chat.hosted_by;
+        if (stays) void refreshList();
         else dropChat(chat.id);
         refreshUnread();
-        if (openChatId === chat.id && !chat.is_public) navigate("/chats");
+        if (openNow.current === chat.id && !stays) navigate("/chats");
       } catch (err) {
         fail(err, t("chats.actionFailed"));
       }
     },
-    [confirm, dropChat, fail, navigate, openChatId, refreshList, refreshUnread, t],
+    [confirm, dropChat, fail, navigate, refreshList, refreshUnread, t],
   );
 
   const deleteRoom = React.useCallback(
@@ -86,12 +93,12 @@ export function useChatActions(openChatId?: string, onUnauthorized?: () => void)
         dropChat(chat.id);
         refreshUnread();
         showToast({ message: t("chats.roomDeleted", { name: chatTitle(chat, t) }), severity: "success" });
-        if (openChatId === chat.id) navigate("/chats");
+        if (openNow.current === chat.id) navigate("/chats");
       } catch (err) {
         fail(err, t("chats.actionFailed"));
       }
     },
-    [confirm, dropChat, fail, navigate, openChatId, refreshUnread, showToast, t],
+    [confirm, dropChat, fail, navigate, refreshUnread, showToast, t],
   );
 
   return React.useMemo(

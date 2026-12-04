@@ -1,4 +1,5 @@
 // What the publish wizard's steps still need, and where it opens: the logic of PublishDialog, kept apart to be tested.
+import { Marked, type Token, type Tokens } from "marked";
 import type {
   PublishCheck,
   PublishForm,
@@ -19,6 +20,65 @@ export const stepsFor = (rules: PublishRules): PublishStep[] => [
   "send",
 ];
 
+// The server's Markdown, read as it reads a description before it goes to a site (services/publish/description.ts).
+const markdown = new Marked({ gfm: true, breaks: true });
+const PUBLIC_IMAGE = /^https:\/\//i;
+
+// Named references to a space, which HTML reads as one; any other reference stands for something seen.
+const SPACE_REFS = new Set([
+  "Tab",
+  "NewLine",
+  "nbsp",
+  "NonBreakingSpace",
+  "ensp",
+  "emsp",
+  "emsp13",
+  "emsp14",
+  "numsp",
+  "puncsp",
+  "thinsp",
+  "ThinSpace",
+  "hairsp",
+  "VeryThinSpace",
+  "MediumSpace",
+  "ThickSpace",
+]);
+
+/** Text with its character references to a space read as one, as a browser shows it: blank only if that's blank. A
+ *  reference to a character HTML can't have is shown as one (U+FFFD). */
+const spacesRead = (text: string) =>
+  text.replace(/&(?:#(\d{1,7})|#[xX]([\da-fA-F]{1,6})|(\w+));/g, (ref, dec?: string, hex?: string, name?: string) => {
+    if (name) return SPACE_REFS.has(name) ? " " : ref;
+    const code = dec ? Number(dec) : Number.parseInt(hex ?? "", 16);
+    const valid = code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
+    return valid && !String.fromCodePoint(code).trim() ? " " : ref;
+  });
+
+/** Whether some of these show on a site: words, or a picture off the open web. Raw HTML doesn't go, nor a picture this
+ *  instance keeps, whose alt text goes with it. */
+function showsAnything(tokens: Token[]): boolean {
+  return tokens.some((token) => {
+    if (token.type === "html" || token.type === "def") return false;
+    if (token.type === "image") return PUBLIC_IMAGE.test(token.href);
+    if (token.type === "list") return showsAnything(token.items);
+    if (token.type === "table") {
+      const cells = [...token.header, ...token.rows.flat()];
+      return cells.some((cell: Tokens.TableCell) => showsAnything(cell.tokens));
+    }
+    if ("tokens" in token && token.tokens) return showsAnything(token.tokens);
+    if (!("text" in token) || typeof token.text !== "string") return false;
+    // Code shows its references as written; text shows what they stand for.
+    const literal = token.type === "code" || token.type === "codespan" || ("escaped" in token && token.escaped);
+    return (literal ? token.text : spacesRead(token.text)).trim() !== "";
+  });
+}
+
+/** Whether a description, though written, shows nothing on a site once what doesn't go there is left out: pictures this
+ *  instance keeps, and raw HTML. The server refuses it on a site that needs a description. */
+export function showsNothing(description: string): boolean {
+  return Boolean(description.trim()) && !showsAnything(markdown.lexer(description));
+}
+
 /** What a step lacks, by the key its message is under (models:publish.missing.*). */
 export type Missing =
   | "title"
@@ -26,6 +86,7 @@ export type Missing =
   | "tagLong"
   | "tagCount"
   | "description"
+  | "descriptionPicturesOnly"
   | "descriptionLong"
   | "summary"
   | "summaryLong"
@@ -153,6 +214,7 @@ export function missingByStep(
   if (input.tags.some((tag) => tag.trim().length > tagMaxOf(rules))) details.push("tagLong");
   if (rules.tagsMax && tagCount(input.tags) > rules.tagsMax) details.push("tagCount");
   if (rules.descriptionRequired && !input.description.trim()) details.push("description");
+  else if (rules.descriptionRequired && showsNothing(input.description)) details.push("descriptionPicturesOnly");
   else if (input.description.length > descriptionMaxOf(rules)) details.push("descriptionLong");
   if (rules.summaryMax) {
     const sentSummary = input.summary.trim();

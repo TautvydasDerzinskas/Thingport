@@ -20,7 +20,7 @@ import { assertNotToolModel } from "../printEditService";
 import { addSiteLink, SITE_LINK_LIMIT, siteLinksOf, type SiteLinkOut } from "../siteLinkService";
 import { PENDING_STORAGE_PATH } from "../../modelFiles/pending";
 import { checkThreeMf } from "../threeMfCheck";
-import { descriptionHtml } from "./description";
+import { descriptionHtml, descriptionShowsAnything } from "./description";
 import type { ThreeMfCheckResult } from "../threeMfCheck/types";
 import {
   PublishFailure,
@@ -275,6 +275,13 @@ function checkedInput(body: unknown, prepared: PublishPrepared, rules: PublishRu
   const tagMax = rules.tagMax ?? TAG_MAX;
   if (raw.tags.some((tag) => tag.length > tagMax)) refuse(`A tag takes up to ${tagMax} characters`, "TAG_LONG");
   if (rules.descriptionRequired && !raw.description.trim()) refuse("Give it a description", "DESCRIPTION");
+  // Pictures only this instance can open don't go there, so one of only those would reach the site empty.
+  if (rules.descriptionRequired && !descriptionShowsAnything(raw.description)) {
+    refuse(
+      "Give it words in the description: pictures from this instance and HTML don't go there",
+      "DESCRIPTION_PICTURES_ONLY",
+    );
+  }
   if (rules.descriptionMax && raw.description.length > rules.descriptionMax) {
     refuse(`A description takes up to ${rules.descriptionMax} characters`, "DESCRIPTION_LONG");
   }

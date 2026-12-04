@@ -14,10 +14,12 @@ import {
   deleteMessage,
   deleteRoom,
   getChat,
+  joinPartnerRoom,
   joinRoom,
   leaveRoom,
   listChats,
   listMessages,
+  listPartnerRooms,
   openDirect,
   openRemoteDirect,
   postMessage,
@@ -147,6 +149,21 @@ router.delete(
       targetId: room.id,
       details: { name: room.name },
     });
+  }),
+);
+
+// Partners' public rooms, to join: each joined through its host, which keeps it.
+router.get(
+  "/chats/partner-rooms",
+  asyncHandler(async (req, res) => {
+    res.json({ rooms: await listPartnerRooms(viewerOf(req)) });
+  }),
+);
+
+router.post(
+  "/chats/partner-rooms/:id/join",
+  asyncHandler(async (req, res) => {
+    res.json(await joinPartnerRoom(viewerOf(req), req.params.id));
   }),
 );
 

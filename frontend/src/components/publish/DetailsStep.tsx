@@ -12,7 +12,7 @@ import type { LicenseOption } from "../../api/prints";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import Segmented from "../controls/Segmented";
 import HelpTip from "../HelpTip";
-import { descriptionMaxOf, isWebLink, licensesFor, tagCount, tagMaxOf } from "./publishSteps";
+import { descriptionMaxOf, isWebLink, licensesFor, showsNothing, tagCount, tagMaxOf } from "./publishSteps";
 
 type Props = {
   form: PublishForm;
@@ -55,6 +55,7 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
   const manyTags = Boolean(rules.tagsMax && tagCount(input.tags) > rules.tagsMax);
   const descriptionMax = descriptionMaxOf(rules);
   const longDescription = input.description.length > descriptionMax;
+  const noWords = Boolean(rules.descriptionRequired) && showsNothing(input.description);
 
   const originHelp = t(fromSource ? "publish.details.fromSourceHelp" : "publish.details.originHelp");
 
@@ -102,15 +103,17 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
         label={t("publish.details.description")}
         value={input.description}
         onChange={(event) => onChange({ description: event.target.value })}
-        error={longDescription}
+        error={longDescription || noWords}
         helperText={
           longDescription
             ? t("publish.missing.descriptionLong", { descriptionMax })
-            : input.source === "remix" && !rules.remixNote
-              ? t("publish.details.remixNote", { site })
-              : rules.descriptionMax
-                ? count(input.description.length, rules.descriptionMax)
-                : undefined
+            : noWords
+              ? t("publish.missing.descriptionPicturesOnly")
+              : input.source === "remix" && !rules.remixNote
+                ? t("publish.details.remixNote", { site })
+                : rules.descriptionMax
+                  ? count(input.description.length, rules.descriptionMax)
+                  : undefined
         }
       />
       <Autocomplete

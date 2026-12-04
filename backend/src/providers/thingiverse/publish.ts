@@ -5,14 +5,11 @@
 // (docs/PROVIDER_DEVELOPMENT.md, Publishing).
 
 import { openAsBlob } from "node:fs";
-import { stat } from "node:fs/promises";
 import { prisma } from "../../db";
 import { PENDING_STORAGE_PATH } from "../../modelFiles/pending";
 import { isCloudflareChallenge } from "../../services/flaresolverr";
-import { previewImagePath } from "../../services/previewImageService";
-import { managedPrintFilePath } from "../../services/printFileService";
 import { descriptionMarkdown } from "../../services/publish/description";
-import { plateFileToPublish } from "../../services/publish/files";
+import { type FileToPublish, withFileToPublish } from "../../services/publish/files";
 import {
   PublishFailure,
   type ProviderPublisher,
@@ -165,13 +162,13 @@ function finalizeTarget(raw: unknown): URL {
 }
 
 /** Uploads one file to the Thing as its API has it done: a storage form to post it to, then finalized with that form's
- *  fields. Its id there: a picture's is its image's. `file` finds it once the form is in hand, as it may have moved
+ *  fields. Its id there: a picture's is its image's. The file is found once the form is in hand, as it may have moved
  *  while Thingiverse handed that out. */
 async function upload(
   run: PublishRun,
   token: string,
   thingId: string,
-  file: () => Promise<string>,
+  file: FileToPublish,
   name: string,
 ): Promise<string> {
   const handed = await call(token, "POST", `${API}/things/${thingId}/files`, { filename: name }, run.cancelled);
@@ -181,21 +178,7 @@ async function upload(
   const form = new FormData();
   for (const [key, value] of Object.entries(fields)) form.set(key, text(value));
   // Last, as a storage form's policy has it.
-  const where = await file();
-  // Moved as it was found, it's found again on the next try. Gone by what the disk says of it then, as the error
-  // opening it throws differs between Node releases; one it can't read, or a disk failing, isn't tried again.
-  let blob: Blob;
-  try {
-    blob = await openAsBlob(where);
-  } catch (err) {
-    const gone = await stat(where).then(
-      () => false,
-      (missing: NodeJS.ErrnoException) => missing.code === "ENOENT" || missing.code === "ENOTDIR",
-    );
-    if (gone) throw new PublishFailure("upload-failed", name, true);
-    throw err;
-  }
-  form.append("file", blob, name);
+  form.append("file", await withFileToPublish(file, (at) => openAsBlob(at)), name);
   // A Stop that came while Thingiverse handed out its form sends no file.
   if (run.cancelled()) throw new PublishFailure("cancelled");
   const posted = await browserFetch(target.href, {
@@ -270,12 +253,8 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
   const print = await prisma.print.findUnique({
     where: { id: run.printId },
     select: {
-      assetsPath: true,
-      plates: { select: { id: true, filename: true, storagePath: true, sourcePath: true } },
-      files: {
-        where: { storagePath: { not: PENDING_STORAGE_PATH } },
-        select: { id: true, filename: true, folder: true, storagePath: true },
-      },
+      plates: { select: { id: true, filename: true } },
+      files: { where: { storagePath: { not: PENDING_STORAGE_PATH } }, select: { id: true, filename: true } },
     },
   });
   if (!print) throw new PublishFailure("model-gone");
@@ -328,16 +307,12 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
 
   // Each picture and file, kept as it goes up: a run cut short doesn't send it again. Thingiverse keeps no folders.
   const uploads = (state.uploads ??= {});
-  // One sent already may since have gone from here, and is left out before its row is looked for; where each is read
-  // again as it goes up, as the model's files may have moved since.
-  const sources: { key: string; file: () => Promise<string>; name: string }[] = [
+  // One sent already may since have gone from here, and is left out before its row is looked for; each is found as it
+  // goes up, as the model's files may have moved since.
+  const sources: { key: string; file: FileToPublish; name: string }[] = [
     ...input.pictures.map((id, i) => ({
       key: `picture:${id}`,
-      file: async () => {
-        const now = await prisma.print.findUnique({ where: { id: run.printId }, select: { assetsPath: true } });
-        if (!now) throw new PublishFailure("model-gone");
-        return previewImagePath(id, now.assetsPath);
-      },
+      file: { printId: run.printId, kind: "picture" as const, id },
       name: `picture-${i + 1}.jpg`,
     })),
     ...input.files
@@ -346,28 +321,7 @@ async function send(run: PublishRun): Promise<PublishOutcome | "pending"> {
         const plate = f.kind === "plate" ? print.plates.find((p) => p.id === f.id) : undefined;
         const row = plate ?? (f.kind === "plate" ? undefined : print.files.find((p) => p.id === f.id));
         if (!row) throw new PublishFailure("profile-gone");
-        return {
-          key: `${f.kind}:${f.id}`,
-          // A plate through the file door; a supporting file is read where its row says, as its download is.
-          file: async () => {
-            const where = { id: f.id, printId: run.printId };
-            if (plate) {
-              const now = await prisma.plate.findFirst({
-                where,
-                select: { filename: true, storagePath: true, sourcePath: true },
-              });
-              if (!now) throw new PublishFailure("profile-gone");
-              return plateFileToPublish(now);
-            }
-            const now = await prisma.printFile.findFirst({
-              where: { ...where, storagePath: { not: PENDING_STORAGE_PATH } },
-              select: { storagePath: true },
-            });
-            if (!now) throw new PublishFailure("profile-gone");
-            return managedPrintFilePath(now);
-          },
-          name: row.filename,
-        };
+        return { key: `${f.kind}:${f.id}`, file: { printId: run.printId, ...f }, name: row.filename };
       }),
   ];
   for (const source of sources) {

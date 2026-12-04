@@ -634,9 +634,14 @@ describe("publishing a model to Thingiverse", () => {
 
   it("makes no Thing for a description that's only pictures Thingiverse can't reach", async () => {
     const printId = await model();
-    const res = await start(printId, await answers(printId, { description: "![render](/api/print/x/images/y)" }));
-    expect(res.status).toBe(202);
-    expect(await finish(res.body.id)).toMatchObject({ status: "failed", error: { code: "no-description" } });
+    const pictures = { description: "![render](/api/print/x/images/y)" };
+    const res = await start(printId, await answers(printId, pictures));
+    expect([res.status, res.body.code]).toEqual([400, "DESCRIPTION_PICTURES_ONLY"]);
+    // Nor a run that comes with one all the same (queued before the wizard held it back).
+    const queued = await prisma.publishJob.create({
+      data: { userId, printId, provider: "thingiverse", input: await answers(printId, pictures) },
+    });
+    expect(await finish(queued.id)).toMatchObject({ status: "failed", error: { code: "no-description" } });
     expect(made()).toEqual([]);
   });
 
