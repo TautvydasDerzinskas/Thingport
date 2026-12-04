@@ -114,13 +114,13 @@ describe("POST /import/thingiverse-likes/entries", () => {
     await setThingiverseAccessToken(null);
   });
 
-  it("fails with a clear 503 when no App Token is configured", async () => {
+  it("fails with a clear 503 with no App Token and no own sign-in", async () => {
     const res = await request(app)
       .post("/api/import/thingiverse-likes/entries")
       .set("Authorization", `Bearer ${token}`)
       .send({ url: `https://www.thingiverse.com/${USERNAME}/likes`, tags: [] });
     expect(res.status).toBe(503);
-    expect(res.body.detail).toMatch(/isn't configured/i);
+    expect(res.body.detail).toMatch(/isn't set up for you yet/i);
   });
 
   it("lists a user's liked Things as importable entries", async () => {

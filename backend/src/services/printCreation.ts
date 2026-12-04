@@ -630,8 +630,9 @@ async function createModelIn(
     plateRows.push(...planned2.rows);
     const placing: Placing[] = [...planned2.placing];
     let prepared = false;
-    // Two files of one name in one create: the second numbered, as a second saved later would be.
-    const chosen = new Set<string>();
+    // Two files of one name in one create, or a file named as a plate (a sliced copy of it): numbered, as one saved
+    // later would be. The plates' places count, as no row or file holds them yet.
+    const chosen = new Set<string>(planned2.rows.map((row) => row.storagePath));
     for (const one of plan.kept) {
       const { safeName } = one.staged;
       // The first sliced file takes the model's empty slot; any after it are kept as supporting files (D4-J).

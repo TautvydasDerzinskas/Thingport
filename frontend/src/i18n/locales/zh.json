@@ -1174,7 +1174,7 @@
         "paid": "付费",
         "setupTitle": "{{name}} 需要设置",
         "setup": {
-          "thingiverseToken": "它的列表需要实例的 Thingiverse App Token，由管理员在模型网站设置中添加。",
+          "thingiverseToken": "它的列表需要登录 Thingiverse：由管理员添加的实例 App Token，或你自己的 Thingiverse 账号。",
           "myminifactoryKey": "它的列表需要实例的 MyMiniFactory API 密钥，由管理员在模型网站设置中添加。",
           "cults3dKey": "它的列表需要你的 Cults3D 昵称和 API 密钥，可在“配置 → 模型网站”中添加。"
         },
@@ -5989,6 +5989,7 @@
       "title": "发布到 {{site}}",
       "help": "将模型发送到 {{site}}：包括它的信息、图片和打印配置，每个 3MF 都按网站的要求处理。这里的模型不会改变。",
       "loadFailed": "无法加载发布所需的内容。请重试。",
+      "connect": "连接",
       "back": "上一步",
       "next": "下一步",
       "publish": "发布",
@@ -6160,6 +6161,8 @@
         "profile-gone": "打印配置的文件已不存在。",
         "not-publishable": "打印配置的文件无法发送到 {{site}}：它已切片、无法读取或没有打印设置。",
         "license-not-offered": "{{site}} 不提供该许可证。",
+        "no-description": "{{site}} 需要带文字的描述：此 Thingport 实例中的图片不会发送到那里。",
+        "made-unknown": "Thingport 无法确定 {{site}} 是否已创建该模型：再次发布前，请在你的 {{site}} 账号中查找未发布的模型。",
         "other-account": "你登录的 {{site}} 账号不是开始发布时的那个：请重新发布，发送到当前账号。",
         "link-failed": "模型已在 {{site}} 上，但无法将其页面添加到模型的链接中。",
         "siteSaid": "{{site}} 回复：{{message}}"
@@ -7530,12 +7533,49 @@
       },
       "status": {
         "adminOnly": "只有此 Thingport 实例的管理员可以进行设置。",
-        "disabledReason": "Thingiverse：管理员尚未配置 API 密钥"
+        "disabledReason": "Thingiverse：管理员尚未配置 API 密钥",
+        "ownAccount": "已用你自己的账号连接：{{account}}",
+        "notConnected": "未连接：从此菜单连接你自己的 Thingiverse 账号，或请管理员添加 App Token"
+      },
+      "account": {
+        "menu": "你的 Thingiverse 账号",
+        "title": "连接你的 Thingiverse 账号",
+        "guide": "设置指南",
+        "steps": {
+          "app": "你的应用",
+          "allow": "授权"
+        },
+        "createApp": "在以下页面按这些设置创建应用：",
+        "name": "名称",
+        "nameValue": "任意，例如 Thingport",
+        "callback": "Callback URL",
+        "copy": "复制 Callback URL",
+        "copied": "已复制 Callback URL",
+        "clientId": "Client ID",
+        "clientIdPlaceholder": "显示在你的应用页面上",
+        "next": "下一步",
+        "allow": "在 Thingiverse 上授权",
+        "allowHint": "Thingiverse 会请你授权你的应用。",
+        "waiting": "正在等待 Thingport Grab…",
+        "timedOut": "此次登录未及时得到响应，请重新开始。",
+        "noGrab": "没有 Grab？粘贴你跳转到的地址",
+        "pastePlaceholder": "https://www.thingiverse.com/#…access_token=…",
+        "save": "保存",
+        "back": "返回",
+        "connectedAs": "已连接：{{account}}",
+        "connectedNote": "发布到 Thingiverse 时会用它；管理员未设置 App Token 时，导入也会用它。",
+        "expired": "Thingiverse 拒绝了你的登录信息",
+        "expiredNote": "请在 Thingiverse 上重新授权你的应用，以便继续发布和导入。",
+        "reconnect": "重新连接",
+        "disconnect": "断开连接",
+        "disconnectTitle": "要断开你的 Thingiverse 账号吗？",
+        "disconnectMessage": "Thingport 会忘记你的 Thingiverse 登录信息。你也可以在 thingiverse.com 上移除应用的访问权限。",
+        "done": "完成"
       },
       "about": {
         "summary": "历史最悠久、规模最大的用户自制 3D 打印设计库之一，大多数作品免费且采用开放许可协议。",
-        "signIn": "由管理员设置一个所有人共用的 App Token。",
-        "grab": "方便从 Thingiverse 的页面导入，但并非必需。",
+        "signIn": "由管理员设置一个所有人共用的 App Token，或使用你自己的 Thingiverse 账号。",
+        "grab": "方便从 Thingiverse 的页面导入，也能连接你自己的账号，但并非必需。",
         "setup": [
           "登录 thingiverse.com，然后打开 thingiverse.com/apps/create。",
           "创建一个无需重定向 URL 的应用类型（例如 Desktop app），并复制其 App Token。",

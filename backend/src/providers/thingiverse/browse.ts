@@ -2,7 +2,7 @@ import { readConnection, writeConnection } from "../connections";
 import manifest from "./manifest.generated";
 import { LIKES_ID_PREFIX } from "../index.generated";
 import { thingiverseLikesUrl } from "./urls.generated";
-import { getThingiverseAccessToken } from "./token";
+import { readingThingiverse, thingiverseReadToken } from "./token";
 import type { ProviderCollectionCard } from "../../services/providerCollectionCard";
 import { HttpError } from "../../utils/fileUtils";
 import type { ProviderBrowse } from "../types";
@@ -15,10 +15,11 @@ import {
   ThingiverseRateLimitError,
 } from "./api";
 
-async function requireToken(): Promise<string> {
-  const token = await getThingiverseAccessToken();
-  if (!token) throw new HttpError(409, "Thingiverse isn't connected on this Thingport instance yet");
-  return token;
+/** `read` with the instance's App Token, else the user's own sign-in, which a refusal marks turned down. */
+async function reading<T>(userId: string, read: (token: string) => Promise<T>): Promise<T> {
+  const found = await thingiverseReadToken(userId);
+  if (!found) throw new HttpError(409, "Thingiverse isn't connected for you on this Thingport instance yet");
+  return readingThingiverse(userId, found, read);
 }
 
 /** A user's likes, which anyone can see, as one more collection to sync with. */
@@ -38,29 +39,33 @@ async function likesCard(username: string, token: string): Promise<ProviderColle
 
 export const thingiverseBrowse: ProviderBrowse = {
   async account(userId) {
-    const [user, token] = await Promise.all([readConnection(userId, manifest.id), getThingiverseAccessToken()]);
+    const [user, token] = await Promise.all([readConnection(userId, manifest.id), thingiverseReadToken(userId)]);
     return { connected: Boolean(token), account: user?.accountName ?? null };
   },
   async setAccount(userId, value) {
-    const token = value ? await requireToken() : null;
-    const user = token ? await resolveThingiverseUser(value!, token) : null;
+    const user = value ? await reading(userId, (token) => resolveThingiverseUser(value, token)) : null;
     if (value && !user) throw new HttpError(404, `Thingiverse has no user "${value}"`);
     await writeConnection(userId, manifest.id, { accountName: user?.username ?? null });
   },
   async cards(userId) {
-    const token = await requireToken();
-    const username = (await readConnection(userId, manifest.id))?.accountName;
-    if (!username) throw new HttpError(409, "Tell Thingport your Thingiverse username first");
-    // Its likes sync like a collection; a failed count costs only them.
-    const [likes, collections] = await Promise.all([
-      likesCard(username, token).catch(() => null),
-      listThingiverseUserCollections(username, token),
-    ]);
-    return [...(likes ? [likes] : []), ...collections];
+    return reading(userId, async (token) => {
+      const username = (await readConnection(userId, manifest.id))?.accountName;
+      if (!username) throw new HttpError(409, "Tell Thingport your Thingiverse username first");
+      // Its likes sync like a collection; a failed count costs only them, unless it's the sign-in turned down.
+      const [likes, collections] = await Promise.all([
+        likesCard(username, token).catch((err: unknown) => {
+          if (err instanceof ThingiverseAuthError) throw err;
+          return null;
+        }),
+        listThingiverseUserCollections(username, token),
+      ]);
+      return [...(likes ? [likes] : []), ...collections];
+    });
   },
-  async card(_userId, source) {
-    const token = await requireToken();
-    return source.likesOf ? likesCard(source.likesOf, token) : fetchThingiverseCollectionCard(source.externalId, token);
+  async card(userId, source) {
+    return reading(userId, (token) =>
+      source.likesOf ? likesCard(source.likesOf, token) : fetchThingiverseCollectionCard(source.externalId, token),
+    );
   },
   httpError(err) {
     if (err instanceof ThingiverseRateLimitError) return new HttpError(429, err.message);

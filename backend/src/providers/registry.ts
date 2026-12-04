@@ -111,6 +111,7 @@ import { grabcadConnection } from "./grabcad/connection";
 import { snapmakerChinaConnection, snapmakerConnection } from "./snapmaker/connection";
 import { thangsConnection } from "./thangs/connection";
 import { thingiverseConnection } from "./thingiverse/connection";
+import { thingiverseAccountConnection } from "./thingiverse/account";
 import { makerworldSync } from "./makerworld/sync";
 import { printablesSync } from "./printables/sync";
 import { thingiverseSync } from "./thingiverse/sync";
@@ -428,8 +429,9 @@ export const PROVIDERS = {
   },
   thingiverse: {
     starterCategories: thingiverseCategories,
-    connection: { default: thingiverseConnection },
-    authStopText: `${name("thingiverse")} turned the instance's App Token down — an admin can check it in Administration, then retry`,
+    connection: { default: thingiverseConnection, publish: thingiverseAccountConnection },
+    publish: lazyPublisher(async () => (await import("./thingiverse/publish")).thingiversePublisher),
+    authStopText: `${name("thingiverse")} turned the sign-in down — reconnect your Thingiverse account, or ask an admin to check the App Token, then retry`,
     sourcedImport: thingiverseImport,
     lists: thingiverseLists,
     sync: thingiverseSync,

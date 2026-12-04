@@ -1283,7 +1283,7 @@
         "paid": "Mokamas",
         "setupTitle": "{{name}} reikia nustatyti",
         "setup": {
-          "thingiverseToken": "Sąrašui reikia šios sistemos Thingiverse App Token, kurį administratorius prideda tiekėjų nustatymuose.",
+          "thingiverseToken": "Sąrašui reikia prisijungimo prie Thingiverse: šios sistemos App Token, kurį prideda administratorius, arba jūsų pačių Thingiverse paskyros.",
           "myminifactoryKey": "Sąrašui reikia šios sistemos MyMiniFactory API rakto, kurį administratorius prideda tiekėjų nustatymuose.",
           "cults3dKey": "Sąrašui reikia jūsų Cults3D slapyvardžio ir API rakto, pridedamų Konfigūracijos skiltyje „Tiekėjai“."
         },
@@ -6593,6 +6593,7 @@
       "title": "Paskelbti {{site}}",
       "help": "Nusiunčia modelį į {{site}}: jo duomenis, nuotraukas ir spausdinimo profilius, kiekvieną 3MF taip, kaip jo reikia svetainei. Modelis čia nesikeičia.",
       "loadFailed": "Nepavyko įkelti, ko reikia paskelbimui. Bandykite dar kartą.",
+      "connect": "Prijungti",
       "back": "Atgal",
       "next": "Toliau",
       "publish": "Paskelbti",
@@ -6770,6 +6771,8 @@
         "profile-gone": "Spausdinimo profilio failo nebėra.",
         "not-publishable": "Spausdinimo profilio failo negalima siųsti į {{site}}: jis supjaustytas, neperskaitomas arba neturi spausdinimo nustatymų.",
         "license-not-offered": "{{site}} nesiūlo šios licencijos.",
+        "no-description": "{{site}} reikia aprašymo su tekstu: nuotraukos iš šio Thingport serverio ten nesiunčiamos.",
+        "made-unknown": "Thingport negalėjo nustatyti, ar {{site}} sukūrė modelį: prieš skelbdami iš naujo, paieškokite neskelbto modelio savo {{site}} paskyroje.",
         "other-account": "Esate prisijungę prie kitos {{site}} paskyros nei ta, kurioje tai pradėta: paskelbkite iš naujo, kad nusiųstumėte ten.",
         "link-failed": "Jis yra {{site}}, bet jo puslapio nepavyko pridėti prie modelio nuorodų.",
         "siteSaid": "{{site}} atsakė: {{message}}"
@@ -8387,12 +8390,49 @@
       },
       "status": {
         "adminOnly": "Tai nustatyti gali tik šio Thingport serverio administratorius.",
-        "disabledReason": "Thingiverse: administratorius dar nesukonfigūravo API rakto"
+        "disabledReason": "Thingiverse: administratorius dar nesukonfigūravo API rakto",
+        "ownAccount": "Prijungta kaip {{account}}, jūsų paskyra",
+        "notConnected": "Neprijungta: prijunkite savo Thingiverse paskyrą per šį meniu arba paprašykite administratoriaus pridėti App Token"
+      },
+      "account": {
+        "menu": "Jūsų Thingiverse paskyra",
+        "title": "Prijunkite savo Thingiverse paskyrą",
+        "guide": "Nustatymo vadovas",
+        "steps": {
+          "app": "Jūsų programa",
+          "allow": "Leidimas"
+        },
+        "createApp": "Sukurkite programą su šiais nustatymais adresu",
+        "name": "Pavadinimas",
+        "nameValue": "Bet koks, pvz. Thingport",
+        "callback": "Callback URL",
+        "copy": "Kopijuoti Callback URL",
+        "copied": "Callback URL nukopijuotas",
+        "clientId": "Client ID",
+        "clientIdPlaceholder": "Rodomas jūsų programos puslapyje",
+        "next": "Toliau",
+        "allow": "Leisti Thingiverse",
+        "allowHint": "Thingiverse paprašys leisti jūsų programai.",
+        "waiting": "Laukiama Thingport Grab…",
+        "timedOut": "Į šį prisijungimą laiku neatsakyta. Pradėkite jį iš naujo.",
+        "noGrab": "Neturite Grab? Įklijuokite adresą, į kurį pateksite",
+        "pastePlaceholder": "https://www.thingiverse.com/#…access_token=…",
+        "save": "Išsaugoti",
+        "back": "Atgal",
+        "connectedAs": "Prijungta kaip {{account}}",
+        "connectedNote": "Ja naudojamasi skelbiant Thingiverse, o importuojant – kol administratorius nenustatė App Token.",
+        "expired": "Thingiverse atmetė jūsų prisijungimą",
+        "expiredNote": "Vėl leiskite savo programą Thingiverse, kad galėtumėte toliau skelbti ir importuoti.",
+        "reconnect": "Prijungti iš naujo",
+        "disconnect": "Atjungti",
+        "disconnectTitle": "Atjungti jūsų Thingiverse paskyrą?",
+        "disconnectMessage": "Thingport pamirš jūsų Thingiverse prisijungimą. Programos prieigą galite pašalinti ir thingiverse.com.",
+        "done": "Baigta"
       },
       "about": {
         "summary": "Viena seniausių ir didžiausių naudotojų sukurtų 3D spausdinimo dizainų bibliotekų; dauguma jų nemokami ir atvirai licencijuoti.",
-        "signIn": "Vienas programėlės raktas visiems, jį nustato administratorius.",
-        "grab": "Patogu importuoti iš Thingiverse puslapių, bet nebūtina.",
+        "signIn": "Vienas programėlės raktas visiems, jį nustato administratorius, arba jūsų pačių Thingiverse paskyra.",
+        "grab": "Patogu importuoti iš Thingiverse puslapių ir prijungti savo paskyrą, bet nebūtina.",
         "setup": [
           "Prisijunkite prie thingiverse.com ir atverkite thingiverse.com/apps/create.",
           "Sukurkite programėlę, kuriai nereikia peradresavimo adreso, pvz., Desktop app, ir nukopijuokite jos App Token.",

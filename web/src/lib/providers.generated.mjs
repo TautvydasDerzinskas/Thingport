@@ -26,7 +26,7 @@ export const PROVIDER_DOCS = [
     group: "Providers",
     title: "Thingiverse",
     nav: "Thingiverse",
-    description: "Import Thingiverse things, collections and likes with an App Token an admin sets once.",
+    description: "Import Thingiverse things, collections and likes, with an admin's App Token or your own account.",
   },
   {
     slug: "providers/myminifactory",
@@ -268,9 +268,9 @@ export const PROVIDER_PAGES = [
     docsSlug: "thingiverse",
     accent: "#5575FE",
     highlight: {
-      title: "An admin sets one App Token for everyone",
-      text: "Thingiverse is connected for every user once an admin saves its App Token, so there's nothing for you to connect. If it shows as not connected, ask your admin to set one up.",
-      link: "providers#connecting-a-provider",
+      title: "An admin's App Token, or your own account",
+      text: "Once an admin saves an App Token, Thingiverse is connected for everyone. Without one, connect your own Thingiverse account from its menu in Configuration, Providers. Publishing to Thingiverse needs your own too.",
+      link: "providers/thingiverse#your-own-thingiverse-account",
     },
     facts: {
       signIn: "admin",
@@ -781,7 +781,7 @@ export const PROVIDER_COMPARISON = {
       docsSlug: "thingiverse",
       name: "Thingiverse",
       cells: [
-        { text: "Admin's App Token" },
+        { text: "Admin's App Token or own account" },
         { need: "optional" },
         { need: "recommended" },
         { yes: true },

@@ -193,7 +193,8 @@ export type AuthSlot = {
   /** "default" is the one its tile connects. Others: Cults3D's "browser" sign-in its downloads need besides its API
    *  key, MyMiniFactory's "instance" API key beside each user's sign-in, and a region's own sign-in, named after it
    *  (VoxelShare's "cn"), which the tile connects too. "publish" is one only publishing to the site needs, which
-   *  Thingport Grab sends: its imports need none, so its tile stays connected without it (Printables'). */
+   *  Thingport Grab sends: its imports need none, so its tile stays connected without it (Printables'). Thingiverse's
+   *  is each user's own app sign-in, which its imports also fall back to while an admin has set no App Token. */
   slot: "default" | "browser" | "instance" | "publish" | RegionId;
   /** One credential for the whole instance, which only an admin sets, or each user's own. */
   scope: "instance" | "user";

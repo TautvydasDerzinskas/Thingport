@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   descriptionHtml,
   descriptionHtmlWithin,
+  descriptionMarkdown,
   descriptionText,
   htmlTextLength,
 } from "../src/services/publish/description";
@@ -148,5 +149,90 @@ describe("a description to publish", () => {
     expect(descriptionHtmlWithin("A <code><img/src=x onerror=alert(1)></code> and more words", 20)).toBe(
       "<p>A &lt;img/src=x…</p>",
     );
+  });
+
+  it("stays Markdown for a site that writes it, without the pictures it couldn't reach", () => {
+    const text = "A **coin**.\n\n![photo](/api/print/p1/images/i1)\n\n![web](https://example.com/p.png) [link](/api/x)";
+    expect(descriptionMarkdown(text)).toBe("A **coin**.\n\n![web](https://example.com/p.png) link");
+    expect(descriptionMarkdown("  Plain words  ")).toBe("Plain words");
+  });
+
+  it("keeps a link's words where it leads somewhere only this instance opens", () => {
+    const text =
+      "[manual](/api/print/p1/files/f1), [site](https://e.com), [mail](mailto:a@b.c), [top](#setup), [**bold**](models/5)";
+    expect(descriptionMarkdown(text)).toBe(
+      "manual, [site](https://e.com), [mail](mailto:a@b.c), [top](#setup), **bold**",
+    );
+  });
+
+  it("leaves nothing of a description that's only pictures by definitions", () => {
+    expect(descriptionMarkdown("![p][pic]\n\n[pic]: /api/i")).toBe("");
+    expect(descriptionMarkdown("[pic]: /api/i\n\n![p][pic]\n")).toBe("");
+    // With words left, the definition stays, though it shows nothing.
+    expect(descriptionMarkdown("Words ![p][pic]\n\n[pic]: /api/i")).toBe("Words \n\n[pic]: /api/i");
+  });
+
+  it("finds a picture a link's label names by a definition", () => {
+    expect(descriptionMarkdown("[![p][pic]](/api/x) words\n\n[pic]: /api/i")).toBe("words\n\n[pic]: /api/i");
+    expect(descriptionMarkdown("[\\[x\\] ![p][pic]](https://e.com)\n\n[pic]: /api/i")).toBe(
+      "[\\[x\\] ](https://e.com)\n\n[pic]: /api/i",
+    );
+  });
+
+  it("keeps the escapes in a link's label as it takes a picture out of it", () => {
+    expect(descriptionMarkdown("[\\[part\\] ![p](/api/i)](https://example.com)")).toBe(
+      "[\\[part\\] ](https://example.com)",
+    );
+    expect(descriptionMarkdown("[\\[manual\\] `]`](/api/x)")).toBe("\\[manual\\] `]`");
+  });
+
+  it("takes out the picture itself, not the same words in code before it", () => {
+    expect(descriptionMarkdown("`![own](/api/x)` and ![own](/api/x)")).toBe("`![own](/api/x)` and");
+    expect(descriptionMarkdown("```\n![own](/api/x)\n```\n\n![own](/api/x)")).toBe("```\n![own](/api/x)\n```");
+  });
+
+  it("closes up only the lines a picture was on, never code's", () => {
+    expect(descriptionMarkdown("```\nA\n\n\nB\n```\n\n![p](/api/i)\n\nEnd")).toBe("```\nA\n\n\nB\n```\n\nEnd");
+    expect(descriptionMarkdown("Line one\n![a](/api/a)\nLine three")).toBe("Line one\nLine three");
+    expect(descriptionMarkdown("Before\n\n\n\nAfter ![a](/api/a)")).toBe("Before\n\n\n\nAfter");
+  });
+
+  it("finds a picture in a quote, a list or a table", () => {
+    expect(descriptionMarkdown("> quote\n> ![a](/api/a)\n> more")).toBe("> quote\n> more");
+    expect(descriptionMarkdown("- one\n  ![a](/api/a)\n- ![b](/api/b)\n- three")).toBe("- one\n- three");
+    expect(descriptionMarkdown("-\n  ![p](/api/i)\n  more\n- next")).toBe("-\n  more\n- next");
+    expect(descriptionMarkdown("-\tone\n\t![p](/api/i)\n\tmore")).toBe("-\tone\n    more");
+    expect(descriptionMarkdown("-     G28\n\n  ![p](/api/i)\n  more")).toBe("-     G28\n\n  more");
+    expect(descriptionMarkdown("| a | b |\n|---|---|\n| x | ![c](/api/c) |")).toBe("| a | b |\n|---|---|\n| x |  |");
+    expect(descriptionMarkdown("| a |\n|---|\n| x\\|y ![p](/api/i) |")).toBe("| a |\n|---|\n| x\\|y  |");
+  });
+
+  it("keeps raw HTML's words as text, as the model page shows them, but no markup and not code that shows it", () => {
+    const text =
+      'A <b>coin</b> <img src="/api/print/p1/images/i1">\n\n<div>\n<img src="/api/x">\n</div>\n\n`<img src="/api/x">`';
+    expect(descriptionMarkdown(text)).toBe('A coin \n\n`<img src="/api/x">`');
+    expect(descriptionMarkdown("<div>Print at 200°C.</div>\n\nEnjoy.")).toBe("Print at 200°C.\n\nEnjoy.");
+    expect(descriptionMarkdown("<p>a &amp; *b* &lt;x&gt;</p>\n<script>alert(1)</script>")).toBe(
+      "a \\& \\*b\\* \\<x\\>",
+    );
+    expect(descriptionMarkdown("<div>\n    indented\n</div>")).toBe("indented");
+  });
+
+  it("keeps raw HTML's blocks and lines apart, and none of its words starts a list, a rule or a heading", () => {
+    expect(descriptionMarkdown("<p>Sand</p><p>Paint</p>")).toBe("Sand\n\nPaint");
+    expect(descriptionMarkdown("<ul><li>one</li><li>two</li></ul>")).toBe("one\n\ntwo");
+    // A tag in a line leaves a space, as a new line would end a heading or a table's row.
+    expect(descriptionMarkdown("Sand<br>Paint and a <b>coin</b>.")).toBe("Sand Paint and a coin.");
+    expect(descriptionMarkdown("# Title<br>more")).toBe("# Title more");
+    expect(descriptionMarkdown("| a | b |\n| - | - |\n| x<br>y | z |")).toBe("| a | b |\n| - | - |\n| x y | z |");
+    expect(descriptionMarkdown("<div>---</div>")).toBe("\\---");
+    expect(descriptionMarkdown("<div>- one\n+ two\n1. three\n2) four\n===</div>")).toBe(
+      "\\- one\n\\+ two\n1\\. three\n2\\) four\n\\===",
+    );
+  });
+
+  it("keeps the indent of code it starts with", () => {
+    expect(descriptionMarkdown("\n\n    G28\n    G1 X0\n\n")).toBe("    G28\n    G1 X0");
+    expect(descriptionMarkdown("   Three spaces")).toBe("Three spaces");
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LOCALES } from "../constants/languages";
 import { type AuthSlot, MANIFESTS, PROVIDER_IDS, type ProviderId, manifestOf } from "./index.generated";
+import { ACCOUNT_DIALOGS } from "./accountDialogs";
 
 const camelCase = (name: string) => name.replace(/_(\w)/g, (_, c: string) => c.toUpperCase());
 
@@ -24,6 +25,10 @@ function requiredKeys(id: ProviderId): string[] {
     else if (regions.has(extra.slot)) {
       keys.push(`connect.${extra.slot}.steps`, `connect.${extra.slot}.placeholder`);
       keys.push(`status.${extra.slot}.expired`, `status.${extra.slot}.expiredStatus`);
+    }
+    // The user's own account, connected in a dialog of its own: its menu entry, and how the tile reads with it alone.
+    else if (ACCOUNT_DIALOGS[id]?.slot === extra.slot) {
+      keys.push("account.menu", "account.title", "status.ownAccount", "status.notConnected");
     } else keys.push(...["title", "paste", "save", "placeholder", "steps"].map((k) => `connect.${extra.slot}.${k}`));
   }
   if (own?.scope === "instance") keys.push("admin.key.heading", "admin.keyStatus.set", "admin.keyStatus.missing");

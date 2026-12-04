@@ -262,6 +262,9 @@ export type ProviderTrending = {
   fetch(userId: string, limit: number, region: RegionId | null): Promise<TrendingModel[] | TrendingSetup>;
   /** Read with each user's own key, so one user's list isn't kept for the others. */
   perUser?: boolean;
+  /** The setup the user still has to do, asked before a list kept from another user's read is shown them; null for
+   *  none. For a provider whose list is kept for everyone, but read with what each user sets up. */
+  setup?(userId: string): Promise<TrendingSetup | null>;
   /** Which of its sites' lists the user sees, for a provider with regions that have one of their own (the manifest's
    *  `regions[].trending`): null for the main site's. Each site's is kept apart. */
   region?(userId: string): Promise<RegionId | null>;
@@ -286,8 +289,16 @@ export type ConnectionStatus = "connected" | "expired" | "disconnected";
 /** One of the credentials the manifest lists under `auth`, as Configuration → Providers shows and changes it. */
 export type ConnectionSlot = {
   /** Expired: the provider has since turned it down. `account` names whose it is, where that's known. `wanted`: a run
-   *  is waiting for a fresh one, which Thingport Grab renews in the browser when it asks (Printables' publishing). */
-  status(userId: string): Promise<{ status: ConnectionStatus; account?: string | null; wanted?: boolean }>;
+   *  is waiting for a fresh one, which Thingport Grab renews in the browser when it asks (Printables' publishing).
+   *  `pending`: a sign-in started in Thingport waits for the site's answer (Thingiverse's own-app one); `timedOut`:
+   *  one was started and waited past its time unanswered. */
+  status(userId: string): Promise<{
+    status: ConnectionStatus;
+    account?: string | null;
+    wanted?: boolean;
+    pending?: boolean;
+    timedOut?: boolean;
+  }>;
   /** Saves the credential the body holds, checked with the provider when it says `verify`; an empty one forgets it.
    *  Answers what the legacy endpoint did. A 422 for one that isn't a sign-in or is turned down, a 503 when it can't
    *  be checked. */
