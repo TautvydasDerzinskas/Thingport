@@ -51,6 +51,7 @@ afterAll(async () => {
     "threedexport",
     "qidimaker",
     "voxelshare",
+    "youmagine",
     "redpah",
   ] as const)
     await setProviderEnabled(provider, true);
@@ -84,6 +85,7 @@ describe("turning providers off", () => {
       threedexport: true,
       qidimaker: true,
       voxelshare: true,
+      youmagine: true,
       redpah: true,
     });
 
@@ -120,6 +122,7 @@ describe("turning providers off", () => {
       threedexport: true,
       qidimaker: true,
       voxelshare: true,
+      youmagine: true,
       redpah: true,
     });
   });

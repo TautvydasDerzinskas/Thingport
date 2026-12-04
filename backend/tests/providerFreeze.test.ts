@@ -45,6 +45,7 @@ describe("provider-module freeze", () => {
         "https://3dexport.com/3d-model-elephant-a001-667112",
         "https://www.qidimaker.com/en/models/detail/2077275848848752642",
         "https://www.voxelshare.com/en/models/8242660-flexi-mechanical-dragon",
+        "https://youmagine.com/designs/1c823618-3a51-458d-b509-2f42bd1fe6b6",
         "https://redpah.com/product/4259/schuko-eu-mains-plug-relay-2x-nc-no",
       ].map((url) => identifySourceModel(url)?.provider),
     ).toEqual([
@@ -70,6 +71,7 @@ describe("provider-module freeze", () => {
       "threedexport",
       "qidimaker",
       "voxelshare",
+      "youmagine",
       "redpah",
     ]);
   });
@@ -99,6 +101,7 @@ describe("provider-module freeze", () => {
       "threedexport",
       "qidimaker",
       "voxelshare",
+      "youmagine",
       "redpah",
     ]);
   });
@@ -127,6 +130,7 @@ describe("provider-module freeze", () => {
       "threedexport",
       "qidimaker",
       "voxelshare",
+      "youmagine",
       "redpah",
     ]);
   });
@@ -156,6 +160,7 @@ describe("provider-module freeze", () => {
       "threedexport",
       "qidimaker",
       "voxelshare",
+      "youmagine",
       "redpah",
     ]);
   });
@@ -184,6 +189,7 @@ describe("provider-module freeze", () => {
       "threedexport",
       "qidimaker",
       "voxelshare",
+      "youmagine",
       "redpah",
     ]);
   });
@@ -238,6 +244,7 @@ describe("provider-module freeze", () => {
         "threedexport_session",
         "qidimaker_session",
         "voxelshare_session",
+        "youmagine_session",
         "redpah_session",
       ].toSorted(),
     );
@@ -363,6 +370,7 @@ describe("provider-module freeze", () => {
           "threedexport_cat_ids",
           "qidimaker_cat_ids",
           "voxelshare_cat_ids",
+          "youmagine_cat_ids",
           "redpah_cat_ids",
         ].toSorted(),
       );

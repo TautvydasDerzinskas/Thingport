@@ -3,7 +3,7 @@
 _Effective 4 December 2026._
 
 Thingport Grab is a browser extension that imports 3D-printing models from MakerWorld, Printables,
-Thingiverse and, once you allow them, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, VoxelShare, Redpah and OwlCAD into **your own self-hosted Thingport instance**, and converts MakerWorld files for
+Thingiverse and, once you allow them, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine, Redpah and OwlCAD into **your own self-hosted Thingport instance**, and converts MakerWorld files for
 other slicers in your browser. It has no servers of its own: the
 extension's developer never receives any of your data, and nothing is shared with anyone else.
 
@@ -94,6 +94,8 @@ instance or account, so the new one has to be told.
   when it changes.
 - **Your VoxelShare sign-in (its `token` cookie),** and your sign-in to its China site, www.voxelshare.cn, as last
   sent to your Thingport instance, so each is only sent again when it changes.
+- **Your YouMagine sign-in (its `youmagine_com_session_01` cookie),** as last sent to your Thingport instance, so it's
+  only sent again when it changes.
 - **Your Redpah sign-in (the `redpah_auth_token` its site keeps in the page's own storage),** as last sent to your
   Thingport instance, so it's only sent again when it changes.
 - **Which site each tab is on:** for every open tab showing one of the sites above, that site's name and the
@@ -255,6 +257,12 @@ from the image servers of the sites you viewed them on, without saying which pag
   way. Your Thingport instance uses it to read your likes and your
   own collections there, and sends it to VoxelShare with every collection it reads, so your own private ones read in
   full; anyone's public collections need no sign-in. Its models and their files are read without it.
+- If you're signed in to YouMagine in this browser, and have allowed the extension there: your YouMagine sign-in (its
+  `youmagine_com_session_01` cookie), when you open a signed-in YouMagine page and it changed since last sent. YouMagine
+  issues a new one with every page, so it's sent on most visits. Your Thingport instance sends it to YouMagine when it
+  imports a design, with the request for the design's page and for each of its files, the free ones' included; when it
+  reads your wishlist there, which only you can see; and when it's sent, to see whose account it is. A design's details,
+  when Thingport looks one up or fills in a model's details, and the site's featured designs are read without it.
 - If you're signed in to Redpah in this browser, and have allowed the extension there: your Redpah sign-in (the
   `redpah_auth_token` the site keeps in the page's own storage, which the extension reads from an open redpah.com tab
   the way the site does), when it changed since last sent; when you've signed out there, the extension tells your
@@ -271,7 +279,7 @@ from the image servers of the sites you viewed them on, without saying which pag
   included), the models you liked there, and the models in the private collections you sync. Only
   you can see these on Printables, so this is how Thingport can sync them.
 
-**To MakerWorld, Printables, Thingiverse, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, VoxelShare, Redpah and OwlCAD:**
+**To MakerWorld, Printables, Thingiverse, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine, Redpah and OwlCAD:**
 
 - On MakerWorld, to find a model's download link, the extension asks MakerWorld's own website for
   it, the same way the page does when you click Download, using your existing MakerWorld session.

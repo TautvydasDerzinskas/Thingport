@@ -201,6 +201,15 @@ export const PROVIDER_DOCS = [
       "Import models from VoxelShare and its China site with their print profiles for Flashforge printers, anyone's public collections, and your own collections and likes with your sign-in.",
   },
   {
+    slug: "providers/youmagine",
+    source: "docs/providers/youmagine.md",
+    group: "Providers",
+    title: "YouMagine",
+    nav: "YouMagine",
+    description:
+      "Import YouMagine's free designs and the ones you bought, and your wishlist, with your own sign-in for the files.",
+  },
+  {
     slug: "providers/redpah",
     source: "docs/providers/redpah.md",
     group: "Providers",
@@ -752,6 +761,28 @@ export const PROVIDER_PAGES = [
     },
   },
   {
+    docsSlug: "youmagine",
+    accent: "#164DB2",
+    highlight: {
+      title: "RC parts sorted the way the site sorts them",
+      text: "YouMagine files its RC designs under cars, planes, boats and scale models, each by type: crawler, buggy, hull, wing. Thingport maps those to your categories, so a library of RC parts sorts itself.",
+    },
+    facts: {
+      signIn: "user",
+      grab: "recommended",
+      grabSite: "optional",
+      flaresolverr: "none",
+      collections: true,
+      likes: false,
+      sync: true,
+      profiles: false,
+      slicers: [],
+      adaptedCopies: false,
+      trending: "featured",
+      categories: true,
+    },
+  },
+  {
     docsSlug: "redpah",
     accent: "#B5262D",
     highlight: {
@@ -1080,6 +1111,19 @@ export const PROVIDER_COMPARISON = {
         { yes: true },
         { yes: true },
         { yes: true },
+      ],
+    },
+    {
+      docsSlug: "youmagine",
+      name: "YouMagine",
+      cells: [
+        { text: "Yours, for the files" },
+        { need: "recommended" },
+        { need: "none" },
+        { text: "Wishlist" },
+        { yes: false },
+        { yes: true },
+        { yes: false },
       ],
     },
     {

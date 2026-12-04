@@ -8649,6 +8649,37 @@
         "notConnected": "Connect VoxelShare in Configuration > Providers, or visit it with Thingport Grab, to see your collections and likes here."
       }
     },
+    "youmagine": {
+      "connect": {
+        "steps": [
+          "Easiest: with Thingport Grab, just open youmagine.com while signed in. It connects your account, and sends a new sign-in whenever yours changes there.",
+          "Or by hand: sign in at youmagine.com and open your browser's developer tools (F12).",
+          "Go to the Network tab, reload the page, click any youmagine.com request and copy its Cookie header, then paste it below. Its youmagine_com_session_01 cookie is the sign-in."
+        ],
+        "placeholder": "The Cookie header of a signed-in youmagine.com request"
+      },
+      "status": {
+        "notConnected": "YouMagine gives its files to signed-in users only, the free designs included. Connect your account to import them and to read your wishlist.",
+        "expired": "Sign-in expired. Sign in on youmagine.com with Thingport Grab, or connect YouMagine again in Configuration → Providers.",
+        "expiredStatus": "Sign-in expired",
+        "disabledReason": "YouMagine: connect your account in Configuration → Providers"
+      },
+      "about": {
+        "summary": "A 3D printing community started by Ultimaker in 2013, now focused on RC: printable car, truck, boat and plane parts and whole kits, sold by their designers or given away.",
+        "signIn": "Your own sign-in, for the files and your wishlist.",
+        "grab": "Sends your sign-in as you visit youmagine.com, and marks the paid designs you haven't bought.",
+        "setup": [
+          "Install Thingport Grab, enable it on YouMagine and open youmagine.com signed in.",
+          "By hand: copy the Cookie header of a signed-in youmagine.com request and paste it in Configuration → Providers."
+        ]
+      },
+      "admin": {
+        "description": "Designs and each user's wishlist. The files and the wishlist need the user's own sign-in; the design pages read without one. Free designs and giveaways import, a paid one only once bought."
+      },
+      "sync": {
+        "notConnected": "Connect YouMagine in Configuration > Providers, or visit it with Thingport Grab, to see your wishlist here."
+      }
+    },
     "redpah": {
       "connect": {
         "steps": [
