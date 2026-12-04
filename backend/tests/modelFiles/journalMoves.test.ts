@@ -213,16 +213,20 @@ describe("a move of a model's files", () => {
     const moving = kit.start(() => relocate(model));
     await copied.reachedBy(moving);
     try {
-      fs.appendFileSync(from, "more");
+      try {
+        fs.appendFileSync(from, "more");
+      } finally {
+        copied.release();
+      }
+      await expect(moving).rejects.toMatchObject({ status: 409, code: "file_changed" });
+      expect(fs.readFileSync(from, "utf8").endsWith("more")).toBe(true);
+      // Its copy is taken back, and the original, never renamed, isn't a file the undo couldn't put back.
+      expect(mismatchedFiles()).toBe(before);
+      expect((await rows(model.print.id)).plates[0].storagePath).toBe(model.plates[0].storagePath);
     } finally {
-      copied.release();
+      await moving.catch(() => undefined);
+      fs.writeFileSync(from, model.plates[0].bytes);
     }
-    await expect(moving).rejects.toMatchObject({ status: 409, code: "file_changed" });
-    expect(fs.readFileSync(from, "utf8").endsWith("more")).toBe(true);
-    // Its copy is taken back, and the original, never renamed, isn't a file the undo couldn't put back.
-    expect(mismatchedFiles()).toBe(before);
-    expect((await rows(model.print.id)).plates[0].storagePath).toBe(model.plates[0].storagePath);
-    fs.writeFileSync(from, model.plates[0].bytes);
   });
 
   it("renames a file whose name only changes case in place (through a journalled name where the disk folds case)", async () => {

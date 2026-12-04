@@ -79,7 +79,7 @@ describe("adding files", () => {
     expect(res.body.print.plates).toHaveLength(2);
   });
 
-  it("answers the first error when every file fails, and the rest when only some do", async () => {
+  it("answers the first error when every file fails, unless one's outcome is unknown, and the rest when only some do", async () => {
     const { print } = await model();
     const none = await add(print.id, [["guide.pdf", "%PDF-1.4"]], { as: "plate" });
     expect(none.status).toBe(400);
@@ -94,6 +94,13 @@ describe("adding files", () => {
       { as: "plate" },
     );
     expect(first.body.code).toBe("not_a_plate");
+    // But a file whose outcome is unknown answers for them all: another's refusal doesn't say none was saved.
+    faults.at("fileState:journal.place", 1, "EIO");
+    const unknown = await add(print.id, [
+      [".DS_Store", "junk"],
+      ["notes.txt", "notes"],
+    ]);
+    expect(unknown.status).toBe(500);
     const some = await add(
       print.id,
       [
@@ -642,13 +649,17 @@ describe("changing what a file is", () => {
     await renaming.reachedBy(res);
     // The next write to the journal is the one recording the file as the rename took it.
     const failing = vi.spyOn(prisma.modelOperation, "update").mockRejectedValueOnce(new Error("database gone"));
+    let done: Awaited<typeof res>;
     try {
-      fs.writeFileSync(from, "replaced");
+      try {
+        fs.writeFileSync(from, "replaced");
+      } finally {
+        renaming.release();
+      }
+      done = await res;
     } finally {
-      renaming.release();
+      failing.mockRestore();
     }
-    const done = await res;
-    failing.mockRestore();
     expect(done.status).toBe(500);
     expect(fs.readFileSync(from, "utf8")).toBe("replaced");
     expect(fs.existsSync(path.join(path.dirname(from), "print.3mf"))).toBe(false);
@@ -685,13 +696,17 @@ describe("changing what a file is", () => {
     const res = kit.start(() => patch(made.print.id, notes.id, { name: "Notes.txt" }));
     await renaming.reachedBy(res);
     const failing = vi.spyOn(prisma.modelOperation, "update").mockRejectedValueOnce(new Error("database gone"));
+    let done: Awaited<typeof res>;
     try {
-      fs.writeFileSync(from, "replaced");
+      try {
+        fs.writeFileSync(from, "replaced");
+      } finally {
+        renaming.release();
+      }
+      done = await res;
     } finally {
-      renaming.release();
+      failing.mockRestore();
     }
-    const done = await res;
-    failing.mockRestore();
     expect(done.status).toBe(500);
     const names = fs.readdirSync(path.dirname(from));
     expect(names).toContain("notes.txt");
@@ -708,18 +723,18 @@ describe("changing what a file is", () => {
     const landing = pauseAt("fileState:journal.landed");
     const res = kit.start(() => patch(made.print.id, notes.id, { name: "readme.txt" }));
     await landing.reachedBy(res);
-    let other: number;
+    let other: bigint;
     try {
       // Another file in the copy's place: the same bytes, size and modified time, another inode.
       execFileSync("cp", ["-p", to, `${to}.other`]);
       fs.renameSync(`${to}.other`, to);
-      other = fs.statSync(to).ino;
+      other = fs.statSync(to, { bigint: true }).ino;
     } finally {
       landing.release();
     }
     const done = await res;
     expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
-    expect(fs.statSync(to).ino).toBe(other!);
+    expect(fs.statSync(to, { bigint: true }).ino).toBe(other!);
     expect(fs.existsSync(path.join(STORAGE, notes.storagePath))).toBe(true);
     fs.rmSync(to);
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
@@ -790,7 +805,11 @@ describe("changing what a file is", () => {
   it("keeps no hash or size of bytes a plate no longer has, after a write as it's renamed", async () => {
     const { print } = await model();
     const [plate] = (await add(print.id, [["wing.stl", "solid w\nendsolid w\n"]], { as: "plate" })).body.results;
-    const row = await prisma.plate.update({ where: { id: plate.id }, data: { contentSha256: "f".repeat(64) } });
+    // What was read of it before: its hash, and a check and format as a 3MF's opening records them.
+    const row = await prisma.plate.update({
+      where: { id: plate.id },
+      data: { contentSha256: "f".repeat(64), qualityCheck: { version: 1, status: "skipped" }, format: {} },
+    });
     const from = path.join(STORAGE, row.storagePath);
     const renaming = pauseAt("rename:journal.move");
     const res = kit.start(() => patch(print.id, plate.id, { name: "flap.stl" }));
@@ -804,6 +823,7 @@ describe("changing what a file is", () => {
     const after = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
     expect(path.basename(after.storagePath)).toBe("flap.stl");
     expect([after.size, after.contentSha256]).toEqual([fs.statSync(path.join(STORAGE, after.storagePath)).size, null]);
+    expect([after.qualityCheck, after.format]).toEqual([null, null]);
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
@@ -838,12 +858,12 @@ describe("changing what a file is", () => {
     const landing = pauseAt("fileState:journal.landed");
     const res = kit.start(() => patch(made.print.id, notes.id, { name: "readme.txt" }));
     await landing.reachedBy(res);
-    let other: number;
+    let other: bigint;
     try {
       // Another file in the moved one's place: the same bytes, size and modified time, another inode.
       execFileSync("cp", ["-p", to, `${to}.other`]);
       fs.renameSync(`${to}.other`, to);
-      other = fs.statSync(to).ino;
+      other = fs.statSync(to, { bigint: true }).ino;
     } finally {
       landing.release();
     }
@@ -851,7 +871,7 @@ describe("changing what a file is", () => {
     expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
     // Left where it was put, not taken back as the moved file.
     expect(fs.existsSync(from)).toBe(false);
-    expect(fs.statSync(to).ino).toBe(other!);
+    expect(fs.statSync(to, { bigint: true }).ino).toBe(other!);
     fs.renameSync(to, from);
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });

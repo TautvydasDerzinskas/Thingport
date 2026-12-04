@@ -21,7 +21,9 @@ import { toPrintFileOut } from "../dto";
 import { printOutById } from "../services/printLoader";
 import { readablePrintWhere } from "../services/socialService";
 import { inlineTypeOf } from "../files/kinds";
+import { createLogger } from "../logger";
 
+const log = createLogger("print-files");
 const router = Router();
 router.use(requireAuth);
 
@@ -97,13 +99,22 @@ router.post(
         })),
         { opId: op_id },
       );
-      const failed = results.filter((result) => !result.ok);
-      if (failed.length === results.length && !failed[0].ok) {
-        throw new HttpError(failed[0].status, failed[0].error, failed[0].code);
+      const failed = results.flatMap((result) => (result.ok ? [] : [result]));
+      if (failed.length === results.length) {
+        // One whose outcome is unknown answers for them all: a refusal of another doesn't say none was saved.
+        const answer = failed.find((result) => result.status >= 500 || result.status === 408) ?? failed[0];
+        throw new HttpError(answer.status, answer.error, answer.code);
       }
       res.json({ print: await printOutById(req.userId!, print.id), results });
     } finally {
-      for (const file of files) if (fs.existsSync(file.path)) fs.rmSync(file.path, { force: true });
+      // Each on its own, and never in the answer's place: one that can't go is logged, and the rest still go.
+      for (const file of files) {
+        await fs.promises
+          .rm(file.path, { force: true })
+          .catch((error: unknown) =>
+            log.warn("couldn't remove an uploaded temporary file", { file: file.path, error }),
+          );
+      }
     }
   }),
 );

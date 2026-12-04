@@ -587,8 +587,14 @@ async function relocatePlates(
     const write = (tx: Prisma.TransactionClient, moved?: Moved) =>
       tx.plate.update({
         where: { id: plate.id },
-        // Written to as it moved: its size is the file's now, and its hash, of bytes it no longer has, goes.
-        data: { storagePath: newRelative, ...(moved?.rewritten ? bytesAfter(moved, plate) : {}) },
+        // Written to as it moved: its size is the file's now, and what was read of bytes it no longer has goes (its
+        // hash, format and check), each read again when next needed.
+        data: {
+          storagePath: newRelative,
+          ...(moved?.rewritten
+            ? { ...bytesAfter(moved, plate), format: Prisma.DbNull, qualityCheck: Prisma.DbNull }
+            : {}),
+        },
       });
     if (plate.storagePath === newRelative) continue;
     if (path.resolve(oldPath) === path.resolve(newPath)) moves.record(write);
