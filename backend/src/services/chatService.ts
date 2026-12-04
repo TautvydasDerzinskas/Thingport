@@ -1549,6 +1549,18 @@ export async function notifyRecipient(
 // ---------------------------------------------------------------------------------------------------------------------
 // From partners: what federation/chats.ts placed, kept and told here.
 
+/** Whether the partner `peerId` is still ACTIVE, under a share lock on its row taken before any chat's: a block or pause
+ *  waits for what this applies, and one paused since the inbox let its activity through has it sent again once it's
+ *  resumed (RetryLater). */
+async function partnerHeld(tx: Prisma.TransactionClient, peerId: string): Promise<boolean> {
+  const [from] = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM "Peer" WHERE id = ${peerId} FOR SHARE`;
+  if (from?.status === "PAUSED") {
+    const { RetryLater } = await federation();
+    throw new RetryLater("That partner is paused here");
+  }
+  return from?.status === "ACTIVE";
+}
+
 const linkable = (href: string) => /^https?:\/\//i.test(href) && href.length <= 500;
 
 /** A message from a partner: kept once (by its id across instances, so a retried delivery isn't kept twice), with the
@@ -1569,15 +1581,8 @@ export async function messageArrived(
   let message: ChatMessage | null;
   try {
     message = await prisma.$transaction(async (tx) => {
-      // Its partner still ACTIVE, under a share lock on its row taken before the room's: one paused since placeNote looked
-      // has it sent again once it's resumed; one blocked or disconnected meanwhile gets nothing kept.
-      const [from] = await tx.$queryRaw<{ status: string }[]>`
-        SELECT status FROM "Peer" WHERE id = ${arrival.peerId} FOR SHARE`;
-      if (from?.status === "PAUSED") {
-        const { RetryLater } = await federation();
-        throw new RetryLater("That partner is paused here");
-      }
-      if (from?.status !== "ACTIVE") return null;
+      // One blocked or disconnected since placeNote looked gets nothing kept.
+      if (!(await partnerHeld(tx, arrival.peerId))) return null;
       // From a partner's person, in a room hosted here: under its row's lock, as taking them out takes it, and only while
       // they're still in it (placeNote looked before this, and they may have been taken out since).
       if (arrival.hostedHere && sender) {
@@ -1662,13 +1667,16 @@ export async function messageDeletedThere(
   options: { hostedHere: boolean; peerId: string },
 ): Promise<void> {
   const wire = options.hostedHere ? await federation() : null;
-  await prisma.$transaction(async (tx) => {
+  const erased = await prisma.$transaction(async (tx) => {
+    if (!(await partnerHeld(tx, options.peerId))) return false;
     // In a room hosted here, under its row's lock, as a partner's person coming in takes it: the history they're sent
     // hasn't the message, or they're among those told it's gone.
     if (options.hostedHere) await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR NO KEY UPDATE`;
     await erase(tx, messageId);
     if (wire) await wire.messageDeleted(chatId, messageId, options.peerId, tx);
+    return true;
   });
+  if (!erased) return;
   wire?.kick();
   await unquote(messageId);
 }

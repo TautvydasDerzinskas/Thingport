@@ -742,12 +742,15 @@ export async function roomFrom(
   const runtime = await getRuntime();
   // Only a room's address on its own host: anything else would be kept as a listing.
   if (!peer || !isRoomOf(peer, group.id)) return null;
+  // Every Thingport dates its room updates (since chats with partners came in): one without a date can't be ordered
+  // against what's kept here, so it isn't taken, and can't undo a newer listing or someone's asking to join.
+  if (!group.updated) return null;
   const locals = new Set(group.members.flatMap((member) => localUserId(runtime, member.id) ?? []));
   const users = await prisma.user.findMany({ where: { id: { in: [...locals] } }, select: { id: true } });
   const memberIds = users.map((user) => user.id);
   // Its host's time, which orders its updates and room lists; one far past this instance's clock is capped, as it would
   // otherwise hold off what comes after (should that clock be put back) until that time came here.
-  const updated = new Date(Math.min((group.updated ?? new Date()).getTime(), Date.now() + MAX_CLOCK_AHEAD_MS));
+  const updated = new Date(Math.min(group.updated.getTime(), Date.now() + MAX_CLOCK_AHEAD_MS));
   // All of it or none, so a retry after a failure still applies it, while it's an ACTIVE partner: a block waits for it,
   // then drops its rooms' copies; one blocked already gets nothing written.
   return prisma.$transaction(
@@ -998,7 +1001,7 @@ async function waitingOutOf(
   tx: Db,
   peer: Peer,
   apIds: string[],
-  askedAt: Date,
+  answeredBy: Date,
 ): Promise<{ chatId: string; userIds: string[] }[]> {
   const out: { chatId: string; userIds: string[] }[] = [];
   for (const apId of apIds) {
@@ -1009,8 +1012,8 @@ async function waitingOutOf(
       SELECT id FROM "Chat" WHERE "remoteApId" = ${apId} AND "hostPeerId" = ${peer.id} FOR UPDATE`;
     if (!copy) continue;
     const waiting = await tx.chatMember.findMany({
-      // Only those who asked before `askedAt`: the list can't say anything of a join after it.
-      where: { chatId: copy.id, joinAskedAt: { not: null, lt: askedAt } },
+      // Only those whose host's answer is overdue: asked before `answeredBy`, long enough before the list was read.
+      where: { chatId: copy.id, joinAskedAt: { not: null, lt: answeredBy } },
       select: { userId: true },
     });
     if (!waiting.length) continue;
