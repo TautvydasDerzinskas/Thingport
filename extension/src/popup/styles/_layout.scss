@@ -493,16 +493,85 @@ body {
     margin-left: auto;
   }
 
-  // Two lines at most, so the tiles below stay inside the popup's height; the rest is in its tooltip.
+  &__about {
+    position: relative;
+    margin-top: 6px;
+  }
+
+  // Two lines while closed, so the tiles below stay inside the popup's height; More opens the rest in place.
   &__desc {
     display: -webkit-box;
-    margin: 6px 0 0;
+    margin: 0;
     overflow: hidden;
     font-size: t.$font-size-xs;
     line-height: 1.45;
     color: t.c("text-muted");
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
+  }
+
+  &--open &__desc {
+    display: block;
+    -webkit-line-clamp: unset;
+    animation: featured-desc-open 0.22s ease-out;
+  }
+
+  // Over the end of the second line, the text fading out under it. The card's tint has given out by that corner,
+  // so its plain surface is what the fade ends in.
+  &__more {
+    position: absolute;
+    right: -4px;
+    bottom: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin: 0;
+    padding: 0 4px;
+    line-height: 1.45;
+    background: t.c("surface-sunken");
+
+    &::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      right: 100%;
+      bottom: 0;
+      width: 24px;
+      background: linear-gradient(90deg, transparent, t.c("surface-sunken"));
+      pointer-events: none;
+    }
+
+    // The hover tint is see-through in the dark theme, so it goes over the surface rather than in place of it.
+    &:hover:not(:disabled) {
+      background: linear-gradient(t.c("accent-soft"), t.c("accent-soft")), t.c("surface-sunken");
+    }
+
+    svg {
+      width: 10px;
+      height: 10px;
+      transition: transform 0.2s ease;
+    }
+  }
+
+  // Open, Less sits on a line of its own under the text, where More was.
+  &--open &__more {
+    position: static;
+    display: flex;
+    width: fit-content;
+    margin: 2px -4px 0 auto;
+    background: transparent;
+
+    &::before {
+      display: none;
+    }
+
+    &:hover:not(:disabled) {
+      background: t.c("accent-soft");
+    }
+
+    svg {
+      transform: rotate(180deg);
+    }
   }
 
   // On a site Download adapted works on, while Adapt 3MFs is on.
@@ -535,6 +604,24 @@ body {
 
   @media (prefers-reduced-motion: reduce) {
     animation: none;
+
+    &--open &__desc {
+      animation: none;
+    }
+
+    &__more svg {
+      transition: none;
+    }
+  }
+}
+
+// The lines past the first two unroll downwards.
+@keyframes featured-desc-open {
+  from {
+    clip-path: inset(0 0 calc(100% - 2lh) 0);
+  }
+  to {
+    clip-path: inset(0);
   }
 }
 
