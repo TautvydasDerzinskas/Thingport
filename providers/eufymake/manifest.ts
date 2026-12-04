@@ -10,7 +10,11 @@ export default {
   docsSlug: "eufymake",
   hosts: ["makeitreal.eufymake.com"],
   credentialHosts: { "eufymake-api": { exact: ["aiot-wapi-eu.ankermake.com"] } },
-  endpoints: { api: "https://aiot-wapi-eu.ankermake.com/web/modelbase" },
+  endpoints: {
+    api: "https://aiot-wapi-eu.ankermake.com/web/modelbase",
+    // Where its upload page asks for an address to put a file at.
+    uploads: "https://aiot-wapi-eu.ankermake.com/web/muses",
+  },
   brand: {
     logo: {
       color: "#000000",
@@ -45,6 +49,18 @@ export default {
     categoryIds: "number",
     trending: { kind: "featured", moreUrl: "https://makeitreal.eufymake.com/", rank: 11 },
     adapted3mfs: ["bambu", "prusa", "plain"],
+    publish: {
+      titleMax: 100,
+      content: "profiles",
+      profileTitleMax: 100,
+      tagsMax: 20,
+      descriptionRequired: true,
+      descriptionMax: 3000,
+      minPictures: 1,
+      maxPictures: 16,
+      sources: ["original", "remix"],
+      visibilities: ["private", "public"],
+    },
   },
   examples: {
     model: "https://makeitreal.eufymake.com/models/be7c829023dd11f19919128e55eac07e/phone stand/",

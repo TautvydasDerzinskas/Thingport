@@ -51,6 +51,11 @@ const presets = (): PresetData => (data ??= JSON.parse(fs.readFileSync(FILE, "ut
 // with its all-metal hotend has presets too, but the catalogue doesn't list it.
 const MODELS: Record<string, string> = { "ankermake-m5": "M5", "ankermake-m5c": "M5C" };
 
+/** The model eufyMake names one of the catalogue's printers by (M5, M5C); null for another printer. */
+export function eufyModelOf(printerId: string): string | null {
+  return MODELS[printerId] ?? null;
+}
+
 const sameNozzle = (a: string, b: string) => Math.abs(Number(a) - Number(b)) < 1e-6;
 
 /** eufyMake Studio's printer preset for one of the catalogue's printers and a nozzle; null where it has none. */

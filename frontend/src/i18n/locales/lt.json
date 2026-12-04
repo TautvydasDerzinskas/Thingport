@@ -6790,6 +6790,8 @@
         "license-not-offered": "{{site}} nesiūlo šios licencijos.",
         "no-description": "{{site}} reikia aprašymo su tekstu: nuotraukos iš šio Thingport serverio ten nesiunčiamos.",
         "made-unknown": "Thingport negalėjo nustatyti, ar {{site}} sukūrė modelį: prieš skelbdami iš naujo, paieškokite neskelbto modelio savo {{site}} paskyroje.",
+        "left-public": "{{site}} sukūrė modelį, bet nepadarė jo privačiu: ten jį gali matyti visi, kol nepadarysite jo privačiu ar neištrinsite.",
+        "description-long": "Aprašymas per ilgas {{site}} kaip paprastas tekstas, su išrašytu kiekvienos nuorodos adresu: sutrumpinkite jį.",
         "other-account": "Esate prisijungę prie kitos {{site}} paskyros nei ta, kurioje tai pradėta: paskelbkite iš naujo, kad nusiųstumėte ten.",
         "link-failed": "Jis yra {{site}}, bet jo puslapio nepavyko pridėti prie modelio nuorodų.",
         "siteSaid": "{{site}} atsakė: {{message}}"

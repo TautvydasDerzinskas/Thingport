@@ -6414,6 +6414,8 @@
         "license-not-offered": "{{site}} bietet diese Lizenz nicht an.",
         "no-description": "{{site}} braucht eine Beschreibung mit Text: Bilder von dieser Thingport-Instanz gehen dort nicht mit.",
         "made-unknown": "Thingport konnte nicht feststellen, ob {{site}} das Modell angelegt hat: Sieh in deinem {{site}}-Konto nach einem unveröffentlichten, bevor du es erneut veröffentlichst.",
+        "left-public": "{{site}} hat das Modell angelegt, aber nicht privat gestellt: Dort kann es jeder sehen, bis du es privat stellst oder löschst.",
+        "description-long": "Die Beschreibung ist als reiner Text, mit ausgeschriebener Adresse jedes Links, zu lang für {{site}}: Kürze sie.",
         "other-account": "Du bist bei einem anderen {{site}}-Konto angemeldet als dem, mit dem das begonnen wurde: Veröffentliche es erneut, um es dorthin zu senden.",
         "link-failed": "Es ist auf {{site}}, aber seine Seite konnte nicht zu den Links des Modells hinzugefügt werden.",
         "siteSaid": "{{site}} meldet: {{message}}"

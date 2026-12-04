@@ -472,6 +472,8 @@ the wizard's starting point from the model, the checks, the `PublishJob` row and
   stops the run before the next one. `run.wait` resolves early with false.
 - `run.published(url)` once the site has made the model's page, while the run goes on: it's among the model's links
   even if a later step fails.
+- A site that makes every model public whatever it's sent (eufyMake) gets a private one locked straight after, before
+  the run saves again: a Stop, which throws at the next save, then can't leave it out.
 - A review that's still going returns `"pending"`: the run gives way and comes round again later.
 - Throw `PublishFailure` with a code the app translates (`models.publish.errors`) and the site's own words, `retry` for
   one worth trying again (the site out of reach).

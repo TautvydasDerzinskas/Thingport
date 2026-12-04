@@ -196,6 +196,7 @@ import { makeronlineProfileFacts } from "./makeronline/profileFacts";
 import { crealitycloudProfileFacts } from "./crealitycloud/profileFacts";
 import { nexprintProfileFacts } from "./nexprint/profileFacts";
 import { eufymakeProfileFacts } from "./eufymake/profileFacts";
+import { eufymakeThreeMfRules } from "./eufymake/threeMfRules";
 import type { GrabImportOptions } from "./makeronline/grabImports";
 import type { ImportCookies } from "../services/importResolvers";
 import type { ProviderProfileFactsById } from "../services/printProfileFacts";
@@ -571,6 +572,8 @@ export const PROVIDERS = {
     details: eufymakeDetails,
     license: readEufymakeLicense,
     profileFacts: eufymakeProfileFacts,
+    publishThreeMf: eufymakeThreeMfRules,
+    publish: lazyPublisher(async () => (await import("./eufymake/publish")).eufymakePublisher),
   },
   pinshape: {
     starterCategories: pinshapeCategories,

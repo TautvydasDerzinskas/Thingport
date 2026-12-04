@@ -470,8 +470,8 @@ export const PROVIDER_PAGES = [
     docsSlug: "eufymake",
     accent: "#88F387",
     highlight: {
-      title: "Models need no sign-in, only your likes do",
-      text: "Models and their files import with nothing to connect. Only your likes need your sign-in, which Thingport Grab sends as you open makeitreal.eufymake.com signed in.",
+      title: "Models need no sign-in; likes and publishing do",
+      text: "Models and their files import with nothing to connect. Only your likes and publishing need your sign-in, which Thingport Grab sends as you open makeitreal.eufymake.com signed in.",
       link: "providers#thingport-grab",
     },
     facts: {
@@ -948,7 +948,7 @@ export const PROVIDER_COMPARISON = {
       docsSlug: "eufymake",
       name: "eufyMake",
       cells: [
-        { text: "Yours, for likes only" },
+        { text: "Yours, for likes and publishing" },
         { need: "recommended" },
         { need: "none" },
         { yes: false },

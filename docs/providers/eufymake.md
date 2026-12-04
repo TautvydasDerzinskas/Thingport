@@ -1,16 +1,17 @@
 # <img src="../assets/providers/eufymake.svg" alt="" width="36" height="36" align="absmiddle"> eufyMake
 
 eufyMake's (Anker's) Make it Real, at [makeitreal.eufymake.com](https://makeitreal.eufymake.com): community models
-sorted into its own categories. Its models and their files need nothing; only your likes need your sign-in. It has no
-collections. Some of its models have print files, eufyMake Studio projects their designers made, which Thingport imports
-as print profiles.
+sorted into its own categories. Its models and their files need nothing; only your likes and publishing need your
+sign-in. It has no collections. Some of its models have print files, eufyMake Studio projects their designers made, which
+Thingport imports as print profiles.
 
 | At a glance    |                                                                                                               |
 | -------------- | ------------------------------------------------------------------------------------------------------------- |
-| Sign-in        | None to import; your own sign-in for your likes                                                               |
+| Sign-in        | None to import; your own sign-in for your likes and publishing                                                |
 | Thingport Grab | Recommended -- it sends your sign-in as you visit makeitreal.eufymake.com                                     |
 | FlareSolverr   | Not used                                                                                                      |
 | Imports        | Models with their print files, with their category; your likes, [synced](../guides/synced-collections.md) too |
+| Publishing     | [Your models](../features/publishing.md), private or public, their 3MFs as eufyMake Studio print profiles     |
 
 ## How it works
 
@@ -33,9 +34,36 @@ Its print files are eufyMake Studio projects, and its models' own 3MFs mostly Ba
 as [adapted 3MFs](../features/adapted-3mf.md). Thingport Grab's **Download adapted**, under a model's Download once you
 allow Grab there, saves one made for yours, without your sign-in.
 
+## Publishing
+
+[Publish your models](../features/publishing.md) to it with the sign-in imports use. eufyMake takes print profiles of
+eufyMake Studio's for its AnkerMake M5 and M5C, which read PrusaSlicer's layout and print one filament:
+
+- A Bambu Studio, OrcaSlicer or PrusaSlicer project goes as eufyMake Studio's own for the printer and nozzle you pick,
+  with all the settings of its presets for that printer, the filament nearest yours in colour, and the settings you
+  changed from your process preset on top.
+- PrusaSlicer's layout has one bed, so a project of several plates goes as a print profile for each, named by its title
+  and the plate's number.
+- A part printed in another filament prints in the one most of its plate is in: a multi-colour model goes in one colour,
+  as the wizard warns.
+- A project of eufyMake Studio's for the printer you pick goes as it is.
+
+It takes a title of up to 100 characters, a description of up to 3,000, which it needs and gets as plain text (measured
+as that, each link's address written out), and up to 20 tags. Its form takes no space or punctuation in a tag, so a tag splits at one into several, and a word longer than 30
+characters is left out. It takes original models and remixes, not reuploads, and from 1 to 16 pictures, the first the
+cover. Each print profile shows its plate's picture.
+
+eufyMake makes every model public, so a private one is locked straight after it's made, as **Lock** in your list of
+models there does; for that moment it can be seen. If eufyMake won't lock it, the run says it's public, links to its
+page and tries again a few times (not once eufyMake turned your sign-in down): until it's locked, lock or delete it in
+your list there. A request whose answer was lost, or came without the model's id, is looked for in that list at once and
+locked, a Stop meanwhile or not. Where that list can't be read, the run stops without a link rather than make the model
+again: the model may be there, public, so look for it in your list and lock or delete it. eufyMake shows no review: the
+model's page is there once it's made.
+
 ## Setup: your sign-in
 
-Per-user (**Configuration → Providers → eufyMake**), only for your likes. Opening makeitreal.eufymake.com signed in,
+Per-user (**Configuration → Providers → eufyMake**), for your likes and publishing. Opening makeitreal.eufymake.com signed in,
 with Grab allowed there, connects it. eufyMake keeps the sign-in in the page's storage rather than a cookie, so Grab
 reads it from an open tab. By hand:
 

@@ -6177,6 +6177,8 @@
         "license-not-offered": "{{site}} 不提供该许可证。",
         "no-description": "{{site}} 需要带文字的描述：此 Thingport 实例中的图片不会发送到那里。",
         "made-unknown": "Thingport 无法确定 {{site}} 是否已创建该模型：再次发布前，请在你的 {{site}} 账号中查找未发布的模型。",
+        "left-public": "{{site}} 已创建该模型，但没有将其设为私密：在你将其设为私密或删除之前，任何人都能在那里看到它。",
+        "description-long": "以纯文本计（每个链接都写出其地址），描述对 {{site}} 来说太长了：请缩短。",
         "other-account": "你登录的 {{site}} 账号不是开始发布时的那个：请重新发布，发送到当前账号。",
         "link-failed": "模型已在 {{site}} 上，但无法将其页面添加到模型的链接中。",
         "siteSaid": "{{site}} 回复：{{message}}"
