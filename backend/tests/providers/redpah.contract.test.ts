@@ -15,7 +15,7 @@ import { redpahSync } from "../../src/providers/redpah/sync";
 import type { SyncedList } from "../../src/providers/types";
 import { lookupProviderCollection } from "../../src/services/providerCollectionsService";
 import { describeProviderContract, type ProviderContractSpec } from "./contract";
-import { assertThat, binary, expectStatus, json, loadFixture, stl, type FetchHandler } from "./support";
+import { assertThat, binary, expectStatus, json, loadFixture, stl, zip, type FetchHandler } from "./support";
 
 vi.mock("node:dns/promises", () => ({
   default: {
@@ -61,6 +61,10 @@ type Overrides = { paid?: Record<string, unknown>; free?: Record<string, unknown
 function handlerFor(scenario: string, overrides: Overrides = {}): FetchHandler {
   return async ({ url, headers }) => {
     if (url.hostname === "s3.amazonaws.com" && url.pathname.startsWith("/redpah/products/")) {
+      // File 9003, where a test lists one, is a zip.
+      if (url.pathname.endsWith("/file-9003.stl")) {
+        return binary(await zip("redpah-parts", { "inner part.stl": stl("inner part") }));
+      }
       return binary(stl(url.pathname.split("/").pop()!));
     }
     if (url.hostname !== "api.redpah.com" || !url.pathname.startsWith(API)) return undefined;
@@ -232,6 +236,16 @@ describe("Redpah specifics", () => {
     expect(downloads.map((call) => Boolean(call.headers.authorization))).toEqual([true, false, false, false]);
   });
 
+  it("unpacks a zip whose name ends in a dot, as Thingport would keep it", async () => {
+    const detail = loadFixture("redpah", "product-free").data;
+    const files = [...detail.files, { id: 9003, original_filename: "parts.zip.", ext: "zip", filesize: 100 }];
+    ctx.install(handlerFor("ok", { free: { files } }));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const plates = await prisma.plate.findMany({ where: { printId: print.id } });
+    expect(plates.map((plate) => plate.filename)).toContain("inner part.stl");
+  });
+
   it("leaves out files no plate takes, such as a seller's PDF and notes", async () => {
     const detail = loadFixture("redpah", "product-free").data;
     const files = [
@@ -258,6 +272,21 @@ describe("Redpah specifics", () => {
     const rejected = await ctx.post(spec.list!.endpoint, { url: LIKES_URL });
     expect(rejected.status).toBe(400);
     expect(rejected.body.code).toBe("redpah_session");
+    expect(await getRedpahConnection(ctx.userId)).toBe("expired");
+  });
+
+  it("remembers a sign-in Redpah turns down when the Browse tab or a likes link reads the likes", async () => {
+    const { listProviderCollections } = await import("../../src/services/providerCollectionsService");
+    await spec.connect(ctx.userId);
+    ctx.stub("rejected");
+    await expect(listProviderCollections(ctx.userId, "redpah")).rejects.toMatchObject({ status: 400 });
+    expect(await getRedpahConnection(ctx.userId)).toBe("expired");
+
+    // Connected again: a new token clears that, where the same one sent again wouldn't.
+    await setUserRedpahSession(ctx.userId, OTHER_TOKEN);
+    await setUserRedpahSession(ctx.userId, TOKEN);
+    expect(await getRedpahConnection(ctx.userId)).toBe("connected");
+    await expect(lookupProviderCollection(ctx.userId, LIKES_URL)).rejects.toMatchObject({ status: 400 });
     expect(await getRedpahConnection(ctx.userId)).toBe("expired");
   });
 

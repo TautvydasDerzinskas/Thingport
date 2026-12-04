@@ -447,7 +447,8 @@ Redpah's free models and their files import without a sign-in. It keeps your sig
 than a cookie, so Grab reads it from an open redpah.com tab, as the site does: opening the site signed in connects your
 account to Thingport, and sends the new sign-in whenever it changes. Thingport needs it only for your likes
 (`redpah.com/account/favorites`), which import from their page and can be kept in sync, and for the paid models you
-bought. On a paid model you haven't bought, the panel says so up front.
+bought. On a paid model you haven't bought, the panel says so up front when it can tell, signed in there and with
+Redpah answering; otherwise the import says what it needs.
 
 ## What counts as "importable"
 

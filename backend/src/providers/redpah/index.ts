@@ -10,6 +10,7 @@
 
 import fs from "node:fs/promises";
 import { z } from "zod";
+import { normalizeFileName } from "../../files/names";
 import type { NewPlateInput } from "../../services/printCreation";
 import { HttpError } from "../../utils/fileUtils";
 import { detailsOf } from "../details";
@@ -85,7 +86,10 @@ export const redpahImport: SourcedImport<ImportAuth, RedpahModelResolution> = {
   async downloadModel({ userId }, resolved, who, _requested, kit) {
     let { auth } = who;
     if (resolved.price > 0 && !resolved.purchased) throw paidRefusal(resolved.price, Boolean(auth));
-    const wanted = resolved.files.filter((file) => kit.isImportableFile(file.name) || /\.zip$/i.test(file.name));
+    // Its name as Thingport would keep it, as isImportableFile reads it: `parts.zip.` is a zip too.
+    const wanted = resolved.files.filter(
+      (file) => kit.isImportableFile(file.name) || /\.zip$/i.test(normalizeFileName(file.name)),
+    );
     const downloaded: NewPlateInput[] = [];
     try {
       for (const file of wanted) {
@@ -106,7 +110,11 @@ export const redpahImport: SourcedImport<ImportAuth, RedpahModelResolution> = {
         }
         // Null when it didn't download at all: one missing file fails the import, rather than leave the model in the
         // library without it, looking whole.
-        const got = await kit.downloadSignedFile({ url, name: file.name }, isRedpahFileHost, BLOCKED);
+        const got = await kit.downloadSignedFile(
+          { url, name: normalizeFileName(file.name) },
+          isRedpahFileHost,
+          BLOCKED,
+        );
         if (got === null) throw new HttpError(502, FILE_FAILED);
         downloaded.push(...got);
       }
