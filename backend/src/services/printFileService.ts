@@ -13,7 +13,7 @@ import { findStoredCopies } from "./storedContent";
 import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { fileState, type StorageSite } from "../modelFiles/storageFs";
-import { assertLane, withModel, type Lane } from "../modelFiles/lane";
+import { assertLane, raiseRevision, withModel, type Lane } from "../modelFiles/lane";
 import { abort, beginOp, commit, intend, place, removalOf, removeWithRows } from "../modelFiles/journal";
 import { stagingPath } from "../modelFiles/staging";
 import type { Prisma, Print, PrintFile } from "@prisma/client";
@@ -307,7 +307,11 @@ export async function removeMissingPrintFilesIn(lane: Lane, printId: string): Pr
     }
   }
   if (!gone.length) return;
-  await prisma.printFile.deleteMany({ where: { id: { in: gone.map((row) => row.id) } } });
+  // With the model's revision, which no turn's commit raises here; raised as every turn raises it, leaving updatedAt.
+  await prisma.$transaction(async (tx) => {
+    await tx.printFile.deleteMany({ where: { id: { in: gone.map((row) => row.id) } } });
+    await raiseRevision(tx, [printId]);
+  });
   for (const row of gone) {
     const where = printFilePathOrNull(row);
     if (where) await pruneEmptyStorageDirs(path.dirname(where));

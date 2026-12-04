@@ -343,23 +343,27 @@ async function readableLicense(userId: string, printId: string) {
       licenseReadAt: true,
       sourceProvider: true,
       sourceExternalId: true,
+      revision: true,
     },
   });
   if (!print) throw new HttpError(404, "Print not found");
   return print;
 }
 
-const licenseStateOut = (state: PrintLicenseState) => ({
+// With the revision its row was read at, so the model page can tell an answer from before the licence was read.
+const licenseStateOut = (state: PrintLicenseState, revision: number) => ({
   license: state.license,
   pending: state.pending,
   filling: state.filling,
   failed: state.failed,
+  revision,
 });
 
 router.get(
   "/print/:id/license",
   asyncHandler(async (req, res) => {
-    res.json(licenseStateOut(printLicenseState(await readableLicense(req.userId!, req.params.id))));
+    const print = await readableLicense(req.userId!, req.params.id);
+    res.json(licenseStateOut(printLicenseState(print), print.revision));
   }),
 );
 
@@ -374,7 +378,7 @@ router.post(
     if (print.userId !== req.userId) throw new HttpError(404, "Print not found");
     if (retry) retryLicenseFill(print);
     else if (licensePending(print)) startLicenseFill(print.id);
-    res.json(licenseStateOut(printLicenseState(print)));
+    res.json(licenseStateOut(printLicenseState(print), print.revision));
   }),
 );
 
@@ -935,8 +939,9 @@ router.post(
   "/print/:id/link-source",
   asyncHandler(async (req, res) => {
     const body = parseBody(linkSourceSchema, req.body);
-    await linkPrintToSource(req.userId!, req.params.id, body.url);
-    res.json({ print: await printOutById(req.userId!, req.params.id) });
+    const removed = await linkPrintToSource(req.userId!, req.params.id, body.url);
+    // The site links it took out, so the model page drops just those from the links it shows.
+    res.json({ print: await printOutById(req.userId!, req.params.id), removed_site_links: removed });
   }),
 );
 

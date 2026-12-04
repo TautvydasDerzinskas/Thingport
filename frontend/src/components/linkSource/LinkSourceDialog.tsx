@@ -59,7 +59,8 @@ type PreviewAnswer = { url: string } & (
 type Props = {
   print: Print;
   onClose: () => void;
-  onLinked: (print: Print) => void;
+  /** The linked model, and the ids of the site links linking took out of it. */
+  onLinked: (print: Print, removedSiteLinks?: string[]) => void;
   onUnauthorized?: () => void;
 };
 
@@ -113,8 +114,8 @@ export default function LinkSourceDialog({ print, onClose, onLinked, onUnauthori
     setLinking(true);
     setError(null);
     try {
-      const updated = await printsApi.linkSource(print.id, linkable);
-      onLinked(updated);
+      const { print: updated, removedSiteLinks } = await printsApi.linkSource(print.id, linkable);
+      onLinked(updated, removedSiteLinks);
       const category = updated.ai_suggestion?.provider ? updated.ai_suggestion.category_path : null;
       showToast({
         message: category

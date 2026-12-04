@@ -15,7 +15,7 @@ import ViewInArIcon from "@mui/icons-material/ViewInAr";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import { UnauthorizedError } from "../../api/client";
-import { type License, type Print, printsApi } from "../../api/prints";
+import { type License, printsApi } from "../../api/prints";
 import { collectionsApi } from "../../api/collections";
 import type { AuthUser } from "../../api/auth";
 import { type ResolvedTheme } from "../../constants/settingsOptions";
@@ -36,6 +36,7 @@ import { matchLanguage } from "../../constants/languages";
 import type { Tool } from "../../api/tools";
 import Model3DPreviewModal from "./Model3DPreviewModal";
 import ModelActionsMenu from "./ModelActionsMenu";
+import { useModelSnapshot } from "./modelSnapshot";
 import FavoriteButton from "./FavoriteButton";
 import ModelSidePanel, { type CollectionCount } from "./ModelSidePanel";
 import MarkdownDescription from "../../components/MarkdownDescription";
@@ -54,6 +55,8 @@ import ModelSupportingFiles, { ModelSupportingFileViewer } from "./ModelSupporti
 
 // The description box's tab of the files kept beside the plates; no tool's id starts with "@".
 const SUPPORTING_TAB = "@supporting-files";
+// What a licence read sets: an answer from before it keeps these as shown.
+const LICENSE_FIELDS = ["license", "license_pending", "license_filling", "license_failed"] as const;
 
 type Props = {
   theme: ResolvedTheme;
@@ -66,7 +69,8 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
   const { printId } = useParams<{ printId: string }>();
   const navigate = useNavigate();
   const { t, i18n } = useTranslation(["models", "common", "library"]);
-  const [print, setPrint] = useState<Print | null>(null);
+  // One snapshot at a time: an answer older than the model shown can't put back what a later one changed.
+  const { print, snapshot } = useModelSnapshot();
   const [collectionCount, setCollectionCount] = useState<CollectionCount>("loading");
   // The header shows the last model until the next one loads, and a dialog's write can land after leaving: a count
   // for another model isn't this one's. Stable, so a dialog doesn't take a new callback for a reason to report again.
@@ -129,19 +133,22 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
     updateSource: updatePrintSource,
     addLinks: addPrintLinks,
     remove: removeSiteLink,
-  } = usePageSiteLinks(setPrint);
+    load: loadPrint,
+  } = usePageSiteLinks(snapshot);
 
   // An older import's licence is read the first time its owner opens it, and lands here once it's there.
   const licenseFill = useLicenseFill(
     print,
     useCallback(
-      (id: string, license: License | null) =>
-        setPrint((prev) =>
-          prev && prev.id === id
-            ? { ...prev, license, license_pending: false, license_filling: false, license_failed: false }
-            : prev,
+      (id: string, license: License | null, revision?: number) =>
+        snapshot.edit(
+          (prev) =>
+            prev && prev.id === id
+              ? { ...prev, license, license_pending: false, license_filling: false, license_failed: false }
+              : prev,
+          { printId: id, fields: LICENSE_FIELDS, revision },
         ),
-      [],
+      [snapshot],
     ),
     onUnauthorized,
   );
@@ -180,9 +187,10 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
     setNotFound(false);
     (async () => {
       try {
+        const sent = snapshot.mark();
         const data = await printsApi.get(printId);
         if (cancelled) return;
-        setPrint(data);
+        loadPrint(data, sent);
         setActiveImageIndex(0);
         setSelectedFileKey(null);
         // The side panel says which plate is picked once it shows this model; until then, none of the last one's.
@@ -204,7 +212,7 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
     return () => {
       cancelled = true;
     };
-  }, [printId, onUnauthorized]);
+  }, [printId, onUnauthorized, snapshot, loadPrint]);
 
   // Apart from the model, which shouldn't wait for it: only the side panel's chip does.
   useEffect(() => {

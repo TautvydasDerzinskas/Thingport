@@ -367,8 +367,11 @@ describe("publishing a model to MakerWorld", () => {
     expect(links.map((l) => [l.provider, l.externalId, l.addedBy])).toEqual([
       ["makerworld", String(designId), "publish"],
     ]);
-    // The finished run hands the model's links back, for its page to show the new one.
+    // The finished run hands the model's links back, for its page to show the new one, with the revision they were read
+    // at: the link's addition raised it.
     expect(job.site_links.map((l: { url: string }) => l.url)).toEqual([job.url]);
+    const { revision } = await prisma.print.findUniqueOrThrow({ where: { id: own.id }, select: { revision: true } });
+    expect(job.site_links_revision).toBe(revision);
   });
 
   it("says why MakerWorld turned it down", async () => {

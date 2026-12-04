@@ -451,7 +451,11 @@ describe("an older import's licence", () => {
       const res = await request(app).post(`/api/print/${printId}/license/fill`).set(auth()).send({ retry: true });
       expect(res.status).toBe(200);
       expect(res.body.failed).toBe(false);
-      expect(await settled(printId)).toMatchObject({ license: { id: "CC-BY-4.0" }, failed: false });
+      const filled = await settled(printId);
+      expect(filled).toMatchObject({ license: { id: "CC-BY-4.0" }, failed: false });
+      // Read with its row, at or past the licence's write: the page keeps it over an answer below that.
+      expect(filled.revision).toBeGreaterThan(res.body.revision);
+      expect(filled.revision).toBe((await prisma.print.findUniqueOrThrow({ where: { id: printId } })).revision);
     } finally {
       await setProviderEnabled("makerables", true);
       reader.mockRestore();

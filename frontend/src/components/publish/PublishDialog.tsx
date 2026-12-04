@@ -52,7 +52,8 @@ type Props = {
   open?: boolean;
   onClose: () => void;
   /** The model's links once it's published, its new page there among them. */
-  onLinksChanged: (links: SiteLink[]) => void;
+  /** The model's links as a run ended, with the revision they were read at when the server says. */
+  onLinksChanged: (links: SiteLink[], revision?: number) => void;
   /** Whether a run is going in it. */
   onRunning?: (running: boolean) => void;
   onUnauthorized?: () => void;
@@ -130,7 +131,7 @@ export default function PublishDialog({
           // that fails fails the read, which is tried again: it isn't let go until they're in.
           const ended = jobs.find((j) => j.provider === provider);
           const read = ended ? await publishApi.job(ended.id) : null;
-          if (live && read?.site_links) onLinksChangedRef.current(read.site_links);
+          if (live && read?.site_links) onLinksChangedRef.current(read.site_links, read.site_links_revision);
         }
         if (live) setJobsRead(true);
       })
@@ -154,7 +155,7 @@ export default function PublishDialog({
   const { recover, lost, unread } = useLostStarts(print.id, {
     onRun: (_, run) => setJob((shown) => (shown && shown.id !== run.id ? shown : run)),
     onRefused: (_, code) => setRefusal(code),
-    onLinksChanged: (links) => onLinksChangedRef.current(links),
+    onLinksChanged: (links, revision) => onLinksChangedRef.current(links, revision),
     onUnauthorized: () => onUnauthorizedRef.current?.(),
   });
   const sending = starting || provider in lost;
@@ -233,7 +234,7 @@ export default function PublishDialog({
             setPollFailures(0);
             setJob(next);
             // A run that ended after the site made its page hands back the model's links, that page among them.
-            if (next.site_links) onLinksChangedRef.current(next.site_links);
+            if (next.site_links) onLinksChangedRef.current(next.site_links, next.site_links_revision);
           })
           .catch((err: unknown) => {
             if (!live) return;
@@ -288,7 +289,7 @@ export default function PublishDialog({
       setJob(stopped);
       // Its page there, where the site made it before Stop reached the run (or the run finished first), is among the
       // model's links then.
-      if (stopped.site_links) onLinksChangedRef.current(stopped.site_links);
+      if (stopped.site_links) onLinksChangedRef.current(stopped.site_links, stopped.site_links_revision);
       if (stopped.status !== "done") showToast({ message: t("models:publish.progress.stopped") });
     } catch (err) {
       // Still going: it's looked at again, as after a failed look (a look that answered meanwhile was dropped), and Stop

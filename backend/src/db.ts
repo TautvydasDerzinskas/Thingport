@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { writeGuard } from "./modelFiles/writeGuard";
+import { raiseRevisionOnUpdate } from "./modelFiles/revision";
 import { STORAGE, MODEL_PREVIEWS, ADAPTED_3MFS, TAG_MOSAICS, ICONS, COVERS, AVATARS } from "./config";
 
 // THUMBS, PREVIEWS, DESCRIPTION_IMAGES and BUNDLES are only read now, for models the storage move hasn't reached.
@@ -13,9 +14,10 @@ for (const old of ["sanitized-3mf", "normalized-3mf"]) {
   fs.rmSync(path.join(STORAGE, old), { recursive: true, force: true });
 }
 
-// Every client gets the write guard, the one swapped in by databaseSettingsService too.
+// Every client gets the write guard and the revision's rise, the one swapped in by databaseSettingsService too.
 function guarded(next: PrismaClient): PrismaClient {
   next.$use(writeGuard);
+  next.$use(raiseRevisionOnUpdate);
   return next;
 }
 

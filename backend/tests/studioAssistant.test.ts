@@ -1,5 +1,5 @@
 import http from "node:http";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import sharp from "sharp";
 import Ajv2020 from "ajv/dist/2020";
@@ -252,6 +252,51 @@ describe("Studio's assistant", () => {
       ai_connection_ids: [],
       default_ai_connection_id: null,
     });
+  });
+
+  it("answers a run that ends while the conversation is read as still running, not finished without its answer", async () => {
+    await offer("openai", await startAi());
+    const designId = await newDesign(person.token);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    // The AI answers only once the thread's read has the prompt alone.
+    script = async () => {
+      await held;
+      return openAi([], "Nothing to change.");
+    };
+    const findMany = prisma.studioMessage.findMany.bind(prisma.studioMessage);
+    let intercepted = false;
+    const spy = vi.spyOn(prisma.studioMessage, "findMany").mockImplementation((async (
+      args: Parameters<typeof findMany>[0],
+    ) => {
+      const caller = (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
+      const read = await findMany(args);
+      if (caller.includes("assistantThread") && !intercepted) {
+        intercepted = true;
+        spy.mockRestore();
+        // Then the run keeps its answer and ends, before this read's answer goes out.
+        release();
+        await finished(person.token, designId);
+      }
+      return read;
+    }) as never);
+    try {
+      const started = await request(app)
+        .post(`/api/studio/designs/${designId}/assistant`)
+        .set(auth(person.token))
+        .send({ prompt: "Anything to do?" });
+      expect(started.status).toBe(202);
+      const first = (await request(app).get(`/api/studio/designs/${designId}/assistant`).set(auth(person.token))).body;
+      expect(intercepted).toBe(true);
+      expect(first.messages.map((message: { role: string }) => message.role)).toEqual(["user"]);
+      expect(first.run.status).toBe("running");
+      const thread = await finished(person.token, designId);
+      expect(thread.run.status).toBe("done");
+      expect(thread.messages.map((message: { role: string }) => message.role)).toEqual(["user", "assistant"]);
+    } finally {
+      release();
+      spy.mockRestore();
+    }
   });
 
   it("makes a change through the commands with an OpenAI-style AI, and remembers it for the next prompt", async () => {

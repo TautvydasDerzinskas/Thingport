@@ -173,6 +173,8 @@ export type PreviewImageOut = {
 
 export type PrintOut = {
   id: string;
+  /** Rises with every change to the model (Print.revision): the page shows an answer only when it isn't older. */
+  revision: number;
   /** Set on a model a tool brought: it can be opened and downloaded but not edited or deleted. */
   tool_id: string | null;
   name: string;
@@ -512,6 +514,7 @@ export function toPrintOut(
 
   return {
     id: print.id,
+    revision: print.revision,
     tool_id: print.toolId ?? null,
     name: print.name,
     title: print.title,
