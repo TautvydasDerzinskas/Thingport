@@ -42,6 +42,10 @@ let storageHost = STORAGE_HOST;
 let refused = false;
 /** A request whose answer is lost though the site did it. */
 let lose: "create" | "lock" | null = null;
+/** How many locks the site turns down. */
+let refuseLock = 0;
+/** What happens while the model is being made, before its answer. */
+let duringCreate: (() => Promise<void>) | null = null;
 let storageCount = 0;
 
 function mockSite() {
@@ -76,6 +80,7 @@ function mockSite() {
       case "/web/modelbase/model/upload_model": {
         // Public whatever it's sent.
         models.unshift({ model_id: MODEL_ID, cover_tiny_key: String(body.cover_tiny_key), private_flag: 2 });
+        if (duringCreate) await duringCreate();
         if (lose === "create") {
           lose = null;
           throw new Error("socket hang up");
@@ -83,6 +88,10 @@ function mockSite() {
         return ok({ model_id: MODEL_ID });
       }
       case "/web/modelbase/user/lock_model": {
+        if (refuseLock > 0) {
+          refuseLock--;
+          return json({ code: 220001, msg: "Failed to request.", data: null });
+        }
         const mine = models.find((m) => m.model_id === body.model_id);
         if (mine) mine.private_flag = body.type === 1 ? 1 : 2;
         if (lose === "lock") {
@@ -253,6 +262,8 @@ describe("publishing a model to eufyMake", () => {
     storageHost = STORAGE_HOST;
     refused = false;
     lose = null;
+    refuseLock = 0;
+    duringCreate = null;
     mockSite();
     await prisma.publishJob.updateMany({
       where: { userId, status: { in: ["queued", "running", "reviewing"] } },
@@ -413,6 +424,42 @@ describe("publishing a model to eufyMake", () => {
     expect(made()).toHaveLength(1);
     expect(sentTo("user/lock_model")).toHaveLength(2);
     expect(models[0].private_flag).toBe(1);
+  });
+
+  it("locks the private model a lost answer made in the same try, though the run was stopped meanwhile", async () => {
+    const own = await model(await project3mf());
+    lose = "create";
+    duringCreate = async () => {
+      const running = await prisma.publishJob.findFirst({ where: { userId, status: "running" } });
+      if (running) await cancelPublishJob(userId, running.id);
+    };
+    const job = await settle((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(job.status).toBe("cancelled");
+    expect(made()).toHaveLength(1);
+    expect(sentTo("user/lock_model").map((c) => c.body)).toEqual([{ model_id: MODEL_ID, type: 1 }]);
+    expect(models[0].private_flag).toBe(1);
+  });
+
+  it("says a private model the site wouldn't lock is public, links to it, and tries the lock again", async () => {
+    const own = await model(await project3mf());
+    refuseLock = 1;
+    const once = await settle((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect([once.status, once.url]).toEqual(["done", PAGE]);
+    expect(sentTo("user/lock_model")).toHaveLength(2);
+    expect(models[0].private_flag).toBe(1);
+    // One it never locks: the run ends saying so, its page the run's link, the model made once.
+    calls.length = 0;
+    models = [];
+    refuseLock = 99;
+    const never = await settle((await start(own.id, await answers(own.id, { visibility: "private" }))).body.id);
+    expect(never).toMatchObject({
+      status: "failed",
+      url: PAGE,
+      error: { code: "left-public", message: "Failed to request." },
+    });
+    expect(made()).toHaveLength(1);
+    expect(sentTo("user/lock_model").length).toBeGreaterThan(1);
+    expect(models[0].private_flag).toBe(2);
   });
 
   it("sends a project of eufyMake Studio's for the printer as it is", async () => {

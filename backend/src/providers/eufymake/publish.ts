@@ -404,6 +404,10 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   const checkpoint = () => run.save({ step: "uploading" });
   const call = caller(run.userId, auth);
   const isPrivate = input.visibility === "private";
+  // The model a request with a lost answer made. A private one is out for anyone to see until it's locked, so it's
+  // looked for though the run is stopped meanwhile: a stopped run isn't tried again.
+  const lookForMade = () =>
+    ownModel(call, account, state.coverTiny, isPrivate ? async () => undefined : () => run.save({ state }));
 
   if (!state.modelId) {
     // Every picture and profile it hasn't sent yet: a run cut short part way goes on with the rest.
@@ -445,15 +449,14 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     // A try that asked for the model but had no answer: the model with this run's small cover is the one it made,
     // taken rather than made again.
     // Not kept yet: a private one is locked first.
-    if (state.creating)
-      state.modelId = (await ownModel(call, account, state.coverTiny, () => run.save({ state }))) ?? undefined;
+    if (state.creating) state.modelId = (await lookForMade()) ?? undefined;
   }
 
   if (!state.modelId) {
     state.creating = true;
     await run.save({ state, step: "uploading" });
     const now = Math.floor(Date.now() / 1000);
-    const made = await call("model/upload_model", {
+    const asked = call("model/upload_model", {
       // Taken as public whatever it's sent: a private model is locked after.
       private_flag: isPrivate ? YES : NO,
       model_name: input.title,
@@ -496,6 +499,14 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       print_time: YES,
       with_print: YES,
     });
+    // A private model whose answer was lost is looked for now, and locked below: tried again later, it would be out for
+    // anyone to see meanwhile, and a run stopped meanwhile isn't.
+    const made = await asked.catch(async (err: unknown) => {
+      const lost = err instanceof PublishFailure && err.retry;
+      const found = lost && isPrivate ? await lookForMade().catch(() => null) : null;
+      if (!found) throw err;
+      return { code: CODE_OK, message: null, data: { model_id: found } } satisfies EufymakeAnswer;
+    });
     const id = modelIdOf(isRecord(made.data) ? made.data.model_id : null);
     // An answer without the model's id is as good as lost: tried again, the model is looked for before it's made again.
     if (!id) throw new PublishFailure("site-refused", "eufyMake made no model", true);
@@ -503,9 +514,15 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   }
   const modelId = state.modelId;
 
-  // A private model is locked before the run keeps it, so a Stop meanwhile doesn't leave it out for anyone to see.
+  // A private model is locked before the run keeps it, so a Stop meanwhile doesn't leave it out for anyone to see. One
+  // the site wouldn't lock is out there: its page is the run's link, the run says so, and it's tried again, the model
+  // kept.
   if (isPrivate && !state.locked) {
-    await call("user/lock_model", { model_id: modelId, type: YES });
+    await call("user/lock_model", { model_id: modelId, type: YES }).catch(async (err: unknown) => {
+      if (err instanceof PublishFailure && err.code === "not-signed-in") throw err;
+      await run.drafted(eufymakeModelUrl(modelId));
+      throw new PublishFailure("left-public", err instanceof PublishFailure ? err.siteMessage : null, true);
+    });
     state.locked = true;
   }
   await run.save({ state });

@@ -6411,6 +6411,7 @@
         "license-not-offered": "{{site}} doesn't offer that licence.",
         "no-description": "{{site}} needs words in the description: pictures from this Thingport instance don't go there.",
         "made-unknown": "Thingport couldn't tell whether {{site}} made the model: look for an unpublished one in your {{site}} account before you publish it again.",
+        "left-public": "{{site}} made the model but didn't make it private: anyone can see it there until you make it private or delete it.",
         "other-account": "You're signed in to another {{site}} account than the one this was started on: publish it again to send it there.",
         "link-failed": "It's on {{site}}, but its page couldn't be added to the model's links.",
         "siteSaid": "{{site}} said: {{message}}"
