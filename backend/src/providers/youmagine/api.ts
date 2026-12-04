@@ -425,7 +425,7 @@ function pageCount($: cheerio.CheerioAPI): number {
   const pages = $("nav.pagy a[href]")
     .toArray()
     .map((el) => Number(sitePath($(el).attr("href"))?.match(/[?&]page=(\d+)/)?.[1] ?? 1));
-  return Math.min(Math.max(1, ...pages.filter(Number.isFinite)), MAX_LIST_PAGES);
+  return Math.max(1, ...pages.filter(Number.isFinite));
 }
 
 // ---- Wishlist ----
@@ -457,9 +457,17 @@ export async function fetchYoumagineWishlist(
   maxItems: number = LISTING_MAX_ENTRIES,
 ): Promise<YoumagineListing> {
   const first = await wishlistPage(session, 1);
+  const capped = first.pages > MAX_LIST_PAGES;
+  // Read whole, as a sync reads it, one with pages past those Thingport reads throws rather than pass for complete.
+  if (capped && maxItems === Number.POSITIVE_INFINITY) {
+    throw new Error(
+      `Your YouMagine wishlist runs past the ${MAX_LIST_PAGES} pages Thingport reads of it, so a sync can't tell ` +
+        "what's new in it.",
+    );
+  }
   // One after another: each answer renews the sign-in, and the newest is the one kept.
   const rest = await mapWithConcurrency(
-    Array.from({ length: Math.max(first.pages - 1, 0) }, (_, i) => i + 2),
+    Array.from({ length: Math.min(first.pages, MAX_LIST_PAGES) - 1 }, (_, i) => i + 2),
     1,
     async (page) => (await wishlistPage(session, page)).entries,
   );
@@ -467,8 +475,8 @@ export async function fetchYoumagineWishlist(
   const found = [first.entries, ...rest]
     .flat()
     .filter((entry) => !seen.has(entry.slug) && Boolean(seen.add(entry.slug)));
-  // Every page of them is read, so `total` is all there are, however many are handed back.
-  return { entries: found.slice(0, maxItems), total: found.length, truncated: found.length > maxItems };
+  // `total` is all there are once every page is read; past the pages read, only that there are more is known.
+  return { entries: found.slice(0, maxItems), total: found.length, truncated: capped || found.length > maxItems };
 }
 
 /** The name the wishlist is kept under; the page names no user, so it's the site's own word for it. */

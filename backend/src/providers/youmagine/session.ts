@@ -1,7 +1,14 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../db";
 import { HttpError } from "../../utils/fileUtils";
-import { connectionState, readConnection, usableSecret, writeConnection, type ConnectionState } from "../connections";
+import {
+  connectionState,
+  readConnection,
+  replaceConnection,
+  usableSecret,
+  writeConnection,
+  type ConnectionState,
+} from "../connections";
 import { YoumagineAuthError, type YoumagineAccount, type YoumagineSession } from "./api";
 import manifest from "./manifest.generated";
 
@@ -36,12 +43,8 @@ export async function getUserYoumagineSession(userId: string): Promise<Youmagine
 
 /** A new sign-in clears an earlier rejection. Who it is, where a check said so, is kept on disconnect; one that was
  *  never checked forgets the last one's, as it may be someone else's. */
-export async function setUserYoumagineSession(
-  userId: string,
-  session: YoumagineSession | null,
-  account: YoumagineAccount | null = null,
-): Promise<boolean> {
-  await writeConnection<YoumagineSession>(userId, ID, {
+function sessionFields(session: YoumagineSession | null, account: YoumagineAccount | null) {
+  return {
     secret: session,
     expiresAt: null,
     rejectedAt: null,
@@ -50,8 +53,30 @@ export async function setUserYoumagineSession(
       : session
         ? { accountId: null, accountName: null }
         : {}),
-  });
+  };
+}
+
+export async function setUserYoumagineSession(
+  userId: string,
+  session: YoumagineSession | null,
+  account: YoumagineAccount | null = null,
+): Promise<boolean> {
+  await writeConnection<YoumagineSession>(userId, ID, sessionFields(session, account));
   return Boolean(session);
+}
+
+/** The connection as it's stored now, to hand back to replaceUserYoumagineSession. */
+export const readYoumagineConnection = (userId: string) => readConnection<YoumagineSession>(userId, ID);
+
+/** setUserYoumagineSession's write, made only while the connection is still as `read` found it: false, writing
+ *  nothing, when a disconnect or another sign-in was saved meanwhile, which then wins. */
+export async function replaceUserYoumagineSession(
+  userId: string,
+  session: YoumagineSession | null,
+  account: YoumagineAccount | null,
+  read: { updatedAt: Date } | null,
+): Promise<boolean> {
+  return replaceConnection<YoumagineSession>(userId, ID, sessionFields(session, account), read);
 }
 
 /** The newer session the site answered `used` with, kept in its place -- only while `used` is still the one stored,

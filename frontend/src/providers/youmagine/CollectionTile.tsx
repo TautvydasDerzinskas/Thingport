@@ -3,6 +3,7 @@ import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
 import { alpha } from "@mui/material/styles";
 import FolderIcon from "@mui/icons-material/Folder";
+import { stillSkeletonsSx } from "../../components/importQueue/queueParts";
 import { accent, ModelCount, sunken, Thumb, type SkeletonProps, type TileProps } from "../collectionTile";
 
 const RADIUS = "12px";
@@ -62,7 +63,10 @@ export function Tile({ provider, collection }: TileProps) {
 /** Its tile's shape while the collections load. */
 export function TileSkeleton({ lines, provider }: SkeletonProps): JSX.Element {
   return (
-    <Box aria-hidden sx={{ borderRadius: RADIUS, overflow: "hidden", border: 1, borderColor: "divider" }}>
+    <Box
+      aria-hidden
+      sx={{ borderRadius: RADIUS, overflow: "hidden", border: 1, borderColor: "divider", ...stillSkeletonsSx }}
+    >
       <Box sx={{ position: "relative", aspectRatio: "16 / 10", bgcolor: sunken }}>
         <Box sx={{ position: "absolute", left: 10, right: 10, bottom: 8 }}>{lines}</Box>
       </Box>

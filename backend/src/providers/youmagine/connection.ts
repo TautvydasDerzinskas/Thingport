@@ -3,7 +3,13 @@ import { HttpError } from "../../utils/fileUtils";
 import { parseBody } from "../../utils/validate";
 import type { ConnectionSlot } from "../types";
 import { checkYoumagineAuth, type YoumagineAccount } from "./api";
-import { getYoumagineConnection, normalizeYoumagineSession, setUserYoumagineSession } from "./session";
+import {
+  getUserYoumagineSession,
+  getYoumagineConnection,
+  normalizeYoumagineSession,
+  readYoumagineConnection,
+  replaceUserYoumagineSession,
+} from "./session";
 
 const schema = z.object({
   session: z.string().max(20_000).nullable(),
@@ -26,6 +32,8 @@ export const youmagineConnection: ConnectionSlot = {
           "with its youmagine_com_session_01 cookie in it, or that cookie's value.",
       );
     }
+    // As it was before the check, which takes a moment: a disconnect or another sign-in saved meanwhile wins.
+    const read = await readYoumagineConnection(userId);
     let account: YoumagineAccount | null = null;
     if (session) {
       // Who it is, to show beside the connection; asked whether or not it's to be verified, as Grab sends a new one
@@ -44,6 +52,8 @@ export const youmagineConnection: ConnectionSlot = {
         throw new HttpError(503, "Couldn't reach YouMagine to check this sign-in. Try again in a moment.");
       if (typeof check === "object") account = check;
     }
-    return { configured: await setUserYoumagineSession(userId, session, account) };
+    if (await replaceUserYoumagineSession(userId, session, account, read)) return { configured: Boolean(session) };
+    // Not this one's: what's stored now, written meanwhile.
+    return { configured: Boolean(await getUserYoumagineSession(userId)) };
   },
 };

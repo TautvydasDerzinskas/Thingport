@@ -8,6 +8,7 @@ import {
   normalizeYoumagineSession,
   setUserYoumagineSession,
 } from "../../src/providers/youmagine/session";
+import { fetchListing } from "../../src/services/collectionSyncRunner";
 import { describeProviderContract, type ProviderContractSpec } from "./contract";
 import {
   assertThat,
@@ -62,6 +63,8 @@ type State = {
   before?: { path: RegExp; run: () => Promise<void> };
   /** The wishlist page, in place of the one with designs on it. */
   wishlist?: string;
+  /** The last page the wishlist's pager links; every page answers with the same designs. */
+  pages?: number;
 };
 
 function handlerFor(scenario: string, state: State = {}): FetchHandler {
@@ -110,7 +113,11 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
     }
     if (path === "/wishlists") {
       if (!signedIn(call)) return toSignIn();
-      return answer(html(loadFixtureHtml("youmagine", state.wishlist ?? "wishlist-page")), call);
+      const page = loadFixtureHtml("youmagine", state.wishlist ?? "wishlist-page");
+      const pager = state.pages
+        ? `<nav class="pagy"><a href="/wishlists?page=${state.pages}">${state.pages}</a></nav></body>`
+        : "</body>";
+      return answer(html(page.replace("</body>", pager)), call);
     }
     if (path === "/profile") {
       if (!signedIn(call)) return toSignIn();
@@ -227,6 +234,26 @@ describe("YouMagine specifics", () => {
     expect(none.body.detail).toContain("wishlist is empty");
   });
 
+  it("tells a wishlist that runs past the pages it reads from a whole one, and won't sync it", async () => {
+    await connect(ctx.userId);
+    const sync = {
+      userId: ctx.userId,
+      provider: "youmagine" as const,
+      externalId: "wishlist",
+      sourceUrl: WISHLIST_URL,
+    };
+    // Its pager links page 51, one past the last it reads.
+    ctx.install(handlerFor("ok", { pages: 51 }));
+    const res = await ctx.post(spec.list!.endpoint, { url: WISHLIST_URL });
+    expectStatus(res, 200);
+    expect(res.body.truncated).toBe(true);
+    await expect(fetchListing(sync)).rejects.toThrow(/runs past the 50 pages/);
+
+    // Up to the last page it reads, it's read whole.
+    ctx.install(handlerFor("ok", { pages: 50 }));
+    expect(await fetchListing(sync)).toEqual(WISHED);
+  });
+
   it("shows the user's wishlist in the Browse tab, and asks for a sign-in without one", async () => {
     await connect(ctx.userId);
     ctx.stub("ok");
@@ -258,6 +285,20 @@ describe("YouMagine specifics", () => {
     await expect(youmagineConnection.save(ctx.userId, { session: "not a cookie", verify: true })).rejects.toMatchObject(
       { status: 422 },
     );
+  });
+
+  it("leaves a disconnect or another sign-in saved while a sign-in is checked as it is", async () => {
+    const meanwhile = (run: () => Promise<unknown>) => ({ path: /^\/profile$/, run: async () => void (await run()) });
+    // Disconnected while YouMagine is asked whose the sign-in is: the disconnect stays.
+    await connect(ctx.userId, OTHER);
+    ctx.install(handlerFor("ok", { before: meanwhile(() => setUserYoumagineSession(ctx.userId, null)) }));
+    expect(await youmagineConnection.save(ctx.userId, { session: SESSION })).toEqual({ configured: false });
+    expect(await storedSession(ctx.userId)).toBeNull();
+
+    // Another sign-in saved meanwhile, as Grab sends one from each page it opens: that one stays.
+    ctx.install(handlerFor("ok", { before: meanwhile(() => connect(ctx.userId, OTHER)) }));
+    expect(await youmagineConnection.save(ctx.userId, { session: SESSION })).toEqual({ configured: true });
+    expect(await storedSession(ctx.userId)).toEqual({ session: OTHER });
   });
 });
 
