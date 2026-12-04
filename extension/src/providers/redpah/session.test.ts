@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Redpah keeps its sign-in in page storage, so Grab asks each open redpah.com tab for it.
-type Tab = { id?: number; token?: string | null; fails?: boolean };
+type Tab = { id?: number; url?: string; token?: string | null; fails?: boolean };
 let tabs: Tab[] = [];
 const queried: unknown[] = [];
 
@@ -9,7 +9,7 @@ vi.stubGlobal("chrome", {
   tabs: {
     query: async (info: unknown) => {
       queried.push(info);
-      return tabs.map(({ id }) => ({ id }));
+      return tabs.map(({ id, url = "https://redpah.com/products/1" }) => ({ id, url }));
     },
   },
   scripting: {
@@ -48,6 +48,13 @@ describe("Redpah's sign-in, read from an open tab's storage", () => {
     expect(await redpahSession.read()).toBeNull();
     tabs = [{ id: 1, token: "not a token" }];
     expect(await redpahSession.read()).toBeNull();
+  });
+
+  it("knows nothing from a subdomain tab without one, as its storage isn't the site's", async () => {
+    tabs = [{ id: 1, url: "https://www.redpah.com/", token: null }];
+    expect(await redpahSession.read()).toBeUndefined();
+    tabs = [{ id: 1, url: "https://www.redpah.com/", token: TOKEN }];
+    expect((await redpahSession.read())?.value).toBe(TOKEN);
   });
 
   it("knows nothing with no tab to ask, or none that answered", async () => {

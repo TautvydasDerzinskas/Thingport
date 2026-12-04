@@ -82,16 +82,25 @@ export const redpahImport: SourcedImport<ImportAuth, RedpahModelResolution> = {
   mapError: (userId, err, who) => redpahFailure(userId, err, who?.auth),
   missingMessage: "This Redpah model could not be found. Its seller may have taken it down.",
   noFilesMessage: "This Redpah model has no files Thingport can import.",
-  async downloadModel({ userId }, resolved, { auth }, _requested, kit) {
+  async downloadModel({ userId }, resolved, who, _requested, kit) {
+    let { auth } = who;
     if (resolved.price > 0 && !resolved.purchased) throw paidRefusal(resolved.price, Boolean(auth));
     const wanted = resolved.files.filter((file) => kit.isImportableFile(file.name) || /\.zip$/i.test(file.name));
     const downloaded: NewPlateInput[] = [];
     try {
       for (const file of wanted) {
-        const url = await redpahDownloadUrl(resolved.productId, file.id, auth);
+        let url: string | "refused";
+        try {
+          url = await redpahDownloadUrl(resolved.productId, file.id, auth);
+        } catch (err) {
+          // Turned down since the details were read: a free model's files come without it.
+          if (!(err instanceof RedpahAuthError) || !auth) throw err;
+          await markRedpahSessionRejected(userId, auth);
+          auth = who.auth = null;
+          url = await redpahDownloadUrl(resolved.productId, file.id, null);
+        }
+        // A model that's free, or the user's: a paid one they haven't bought was refused above.
         if (url === "refused") {
-          if (resolved.price > 0) throw paidRefusal(resolved.price, Boolean(auth));
-          // A free model whose seller keeps its files for signed-in users.
           if (!auth) throw new HttpError(400, REDPAH_CONNECT, SESSION_CODE);
           throw new HttpError(403, "Redpah won't hand over this model's files to your account.");
         }

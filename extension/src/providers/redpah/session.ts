@@ -18,21 +18,30 @@ function readToken(): string | null {
 
 const TOKEN = /^\d{1,12}\|[A-Za-z0-9]{20,120}$/;
 
+/** The site itself, whose storage holds the sign-in: a subdomain page keeps its own, so its lack of one says nothing. */
+function onSite(url: string | undefined): boolean {
+  try {
+    return new URL(url ?? "").hostname === "redpah.com";
+  } catch {
+    return false;
+  }
+}
+
 export const redpahSession: SessionSource = {
   async read() {
     const tabs = await chrome.tabs.query({ url: [...redpah.extension.origins] }).catch(() => []);
-    let readAny = false;
+    let siteAnswered = false;
     for (const tab of tabs) {
       if (tab.id === undefined) continue;
       try {
         const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readToken });
-        readAny = true;
+        siteAnswered ||= onSite(tab.url);
         const token = result?.result as string | null | undefined;
         if (typeof token === "string" && TOKEN.test(token)) return { value: token, body: { token }, userId: null };
       } catch {} // A tab still loading, or one Grab may not reach: another may answer.
     }
-    // Signed out only when a tab said so; with none to ask, nothing is known.
-    return readAny ? null : undefined;
+    // Signed out only when a redpah.com tab said so; with none of those to ask, nothing is known.
+    return siteAnswered ? null : undefined;
   },
   signedOut: { token: null },
 };

@@ -1,7 +1,7 @@
 import { type SyncProblem, SyncHeldError } from "../syncProblem";
 import type { ProviderSync } from "../types";
 import { HttpError } from "../../utils/fileUtils";
-import { REDPAH_LIKES_KEY, REDPAH_LIKES_NAME, RedpahAuthError, fetchRedpahLikes } from "./api";
+import { REDPAH_LIKES_KEY, REDPAH_LIKES_MAX_PAGES, REDPAH_LIKES_NAME, RedpahAuthError, fetchRedpahLikes } from "./api";
 import { getRedpahConnection, getUserRedpahAuth, markRedpahSessionRejected } from "./session";
 
 const LIKES_DISCONNECTED: SyncProblem = {
@@ -23,7 +23,12 @@ export const redpahSync: ProviderSync = {
     const auth = await getUserRedpahAuth(sync.userId);
     if (!auth) throw new SyncHeldError(LIKES_DISCONNECTED);
     // All of them, not the import dialog's first 600, or likes past those would never be found.
-    return (await fetchRedpahLikes(auth, Number.POSITIVE_INFINITY)).entries.map((e) => e.productId);
+    const likes = await fetchRedpahLikes(auth, Number.POSITIVE_INFINITY);
+    // Not the whole list: an error, which leaves the synced models as they are, rather than a list missing the rest.
+    if (likes.capped) {
+      throw new Error(`Redpah lists more likes than Thingport reads (${REDPAH_LIKES_MAX_PAGES} pages)`);
+    }
+    return likes.entries.map((e) => e.productId);
   },
   async connectionProblem(sync) {
     const connection = await getRedpahConnection(sync.userId);

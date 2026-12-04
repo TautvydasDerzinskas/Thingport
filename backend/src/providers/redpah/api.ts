@@ -255,13 +255,14 @@ export function isRedpahFileHost(hostname: string): boolean {
 export const REDPAH_LIKES_NAME = "Redpah likes";
 
 export type RedpahModelSummary = { productId: string; title: string; cover: string | null };
-export type RedpahListing = { entries: RedpahModelSummary[]; total: number; truncated: boolean };
+/** `capped`: it stopped at REDPAH_LIKES_MAX_PAGES with pages still left, so it isn't the whole list. */
+export type RedpahListing = { entries: RedpahModelSummary[]; total: number; truncated: boolean; capped: boolean };
 
 const LISTING_MAX_ENTRIES = 600;
 const CARD_THUMBNAILS = 4;
 // More than its likes would ever need: a page past the last answers an empty one, but this stops a site that ignores
 // the page number from going round forever.
-const MAX_PAGES = 200;
+export const REDPAH_LIKES_MAX_PAGES = 200;
 
 /** A model as a list shows it, its smallest picture for the cover. */
 function summaryOf(model: Record<string, unknown>): RedpahModelSummary | null {
@@ -281,7 +282,8 @@ export async function fetchRedpahLikes(
   const entries: RedpahModelSummary[] = [];
   const seen = new Set<string>();
   let total = 0;
-  for (let page = 1; page <= MAX_PAGES && entries.length < maxItems; page++) {
+  let complete = false;
+  for (let page = 1; page <= REDPAH_LIKES_MAX_PAGES && entries.length < maxItems; page++) {
     const { status, json } = await fetchApi(`me/favorites?page=${page}`, auth, "your likes");
     const body = asRecord(json);
     if (status !== 200 || !body || !Array.isArray(body.data)) {
@@ -298,9 +300,17 @@ export async function fetchRedpahLikes(
       if (entries.length >= maxItems) break;
     }
     const lastPage = asCount(meta?.last_page) ?? page;
-    if (page >= lastPage || entries.length === before) break;
+    if (page >= lastPage || entries.length === before) {
+      complete = true;
+      break;
+    }
   }
-  return { entries, total: Math.max(total, entries.length), truncated: entries.length < total };
+  return {
+    entries,
+    total: Math.max(total, entries.length),
+    truncated: entries.length < total,
+    capped: !complete && entries.length < maxItems,
+  };
 }
 
 /** The user's likes, the only list of theirs Redpah has, as the sync dialog's Browse tab shows it. */

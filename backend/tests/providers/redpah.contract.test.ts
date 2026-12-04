@@ -1,7 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { prisma } from "../../src/db";
-import { fetchRedpahPopular, redpahMetaFromDetail } from "../../src/providers/redpah/api";
-import { getRedpahConnection, normalizeRedpahToken, setUserRedpahSession } from "../../src/providers/redpah/session";
+import { REDPAH_LIKES_MAX_PAGES, fetchRedpahPopular, redpahMetaFromDetail } from "../../src/providers/redpah/api";
+import {
+  getRedpahAccountName,
+  getRedpahConnection,
+  markRedpahSessionRejected,
+  normalizeRedpahToken,
+  setUserRedpahSession,
+} from "../../src/providers/redpah/session";
+import { redpahSync } from "../../src/providers/redpah/sync";
+import type { SyncedList } from "../../src/providers/types";
+import { lookupProviderCollection } from "../../src/services/providerCollectionsService";
 import { describeProviderContract, type ProviderContractSpec } from "./contract";
 import { assertThat, binary, expectStatus, json, loadFixture, stl, type FetchHandler } from "./support";
 
@@ -38,9 +47,11 @@ function likes(): Record<string, any> {
 }
 const LIKED = likes().data.map((model: { id: number }) => String(model.id));
 
-type Overrides = { paid?: Record<string, unknown>; free?: Record<string, unknown> };
+/** `refuseFiles`: every file download is refused, as for a model Redpah won't hand over even to its buyer. */
+type Overrides = { paid?: Record<string, unknown>; free?: Record<string, unknown>; refuseFiles?: boolean };
 
-/** Redpah's API as recorded, the free model's details and the paid one's with `overrides` applied. */
+/** Redpah's API as recorded, the free model's details and the paid one's with `overrides` applied. Scenario
+ *  "rejected-files" turns the token down at the file downloads only; "endless-likes" lists a new like on every page. */
 function handlerFor(scenario: string, overrides: Overrides = {}): FetchHandler {
   return async ({ url, headers }) => {
     if (url.hostname === "s3.amazonaws.com" && url.pathname.startsWith("/redpah/products/")) {
@@ -51,8 +62,18 @@ function handlerFor(scenario: string, overrides: Overrides = {}): FetchHandler {
     if (headers.authorization && !signedIn) throw new Error(`Unexpected Authorization ${headers.authorization}`);
     if (signedIn && scenario === "rejected") return json(loadFixture("redpah", "unauthenticated"), 401);
     const path = url.pathname.slice(API.length);
+    if (signedIn && scenario === "rejected-files" && path.endsWith("/download")) {
+      return json(loadFixture("redpah", "unauthenticated"), 401);
+    }
     if (path === "me/favorites") {
       assertThat(signedIn, "the likes are read with the user's token");
+      if (scenario === "endless-likes") {
+        const page = Number(url.searchParams.get("page") ?? 1);
+        const listed = likes();
+        const [like] = listed.data;
+        like.id = 500000 + page;
+        return json({ ...listed, data: [like], meta: { ...listed.meta, current_page: page, last_page: 9999 } });
+      }
       if (Number(url.searchParams.get("page") ?? 1) > 1) {
         return json({ ...likes(), data: [], meta: { ...likes().meta, current_page: 2, from: null, to: null } });
       }
@@ -77,7 +98,8 @@ function handlerFor(scenario: string, overrides: Overrides = {}): FetchHandler {
     const file = path.match(/^product\/(\d+)\/files\/(\d+)\/download$/);
     if (file) {
       const bought = overrides.paid?.purchased === true && signedIn;
-      if (file[1] === "11002" && !bought) return json(loadFixture("redpah", "download-refused"), 403);
+      if (overrides.refuseFiles || (file[1] === "11002" && !bought))
+        return json(loadFixture("redpah", "download-refused"), 403);
       const answer = loadFixture("redpah", "download");
       answer.download_url = answer.download_url.replace(/products\/[^.?]+\.stl/, `products/file-${file[2]}.stl`);
       return json(answer);
@@ -179,6 +201,27 @@ describe("Redpah specifics", () => {
     expect(s3Calls(stub.calls).length).toBeGreaterThan(0);
   });
 
+  it("doesn't tell a buyer to buy a model whose files Redpah won't hand over", async () => {
+    await spec.connect(ctx.userId);
+    ctx.install(handlerFor("ok", { paid: { purchased: true }, refuseFiles: true }));
+    const res = await ctx.importUrl(PAID_URL);
+    expect(res.status).toBe(403);
+    expect(res.body.detail).not.toContain("haven't bought");
+    expect(res.body.detail).toContain("won't hand over");
+    expect(await ctx.prints()).toHaveLength(0);
+  });
+
+  it("goes on without the sign-in when Redpah turns it down at a file's download", async () => {
+    await spec.connect(ctx.userId);
+    const stub = ctx.stub("rejected-files");
+    expectStatus(await ctx.importUrl(), 200);
+    expect(await ctx.prints()).toHaveLength(1);
+    expect(await getRedpahConnection(ctx.userId)).toBe("expired");
+    const downloads = stub.calls.filter((call) => call.url.pathname.endsWith("/download"));
+    // The first asked with the token, which was turned down; it and the rest again without it.
+    expect(downloads.map((call) => Boolean(call.headers.authorization))).toEqual([true, false, false, false]);
+  });
+
   it("leaves out files no plate takes, such as a seller's PDF and notes", async () => {
     const detail = loadFixture("redpah", "product-free").data;
     const files = [
@@ -206,6 +249,20 @@ describe("Redpah specifics", () => {
     expect(rejected.status).toBe(400);
     expect(rejected.body.code).toBe("redpah_session");
     expect(await getRedpahConnection(ctx.userId)).toBe("expired");
+  });
+
+  it("asks for a sign-in to look the likes link up, rather than call the likes gone", async () => {
+    await spec.disconnect(ctx.userId);
+    ctx.stub();
+    await expect(lookupProviderCollection(ctx.userId, LIKES_URL)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("reports likes past the pages it reads as an error, rather than as the whole list", async () => {
+    await spec.connect(ctx.userId);
+    const stub = ctx.stub("endless-likes");
+    const sync: SyncedList = { userId: ctx.userId, externalId: "likes", sourceUrl: LIKES_URL };
+    await expect(redpahSync.fetchListing(sync)).rejects.toThrow(/more likes than Thingport reads/);
+    expect(stub.calls.filter((call) => call.url.pathname === "/api/me/favorites")).toHaveLength(REDPAH_LIKES_MAX_PAGES);
   });
 });
 
@@ -247,6 +304,31 @@ describe("Redpah's details", () => {
 });
 
 describe("Redpah sign-in", () => {
+  const OTHER = "456|ZYXWVUTSRQPONMLKJIHGFEDCBAzyxwvutsrq98765";
+
+  it("keeps a turned-down token turned down when it's sent again, and not a new one or a checked one", async () => {
+    await setUserRedpahSession(ctx.userId, TOKEN);
+    await markRedpahSessionRejected(ctx.userId, { token: TOKEN });
+    await setUserRedpahSession(ctx.userId, TOKEN);
+    expect(await getRedpahConnection(ctx.userId)).toBe("expired");
+    await setUserRedpahSession(ctx.userId, TOKEN, { id: "7", name: "maker" });
+    expect(await getRedpahConnection(ctx.userId)).toBe("connected");
+    await markRedpahSessionRejected(ctx.userId, { token: TOKEN });
+    await setUserRedpahSession(ctx.userId, OTHER);
+    expect(await getRedpahConnection(ctx.userId)).toBe("connected");
+  });
+
+  it("forgets whose sign-in it was for a new unchecked token, and names no one once disconnected", async () => {
+    await setUserRedpahSession(ctx.userId, TOKEN, { id: "7", name: "maker" });
+    await setUserRedpahSession(ctx.userId, TOKEN);
+    expect(await getRedpahAccountName(ctx.userId)).toBe("maker");
+    await setUserRedpahSession(ctx.userId, OTHER);
+    expect(await getRedpahAccountName(ctx.userId)).toBeNull();
+    await setUserRedpahSession(ctx.userId, TOKEN, { id: "7", name: "maker" });
+    await setUserRedpahSession(ctx.userId, null);
+    expect(await getRedpahAccountName(ctx.userId)).toBeNull();
+  });
+
   it("reads the token however it's pasted", () => {
     expect(normalizeRedpahToken(TOKEN)).toBe(TOKEN);
     expect(normalizeRedpahToken(`"${TOKEN}"`)).toBe(TOKEN);

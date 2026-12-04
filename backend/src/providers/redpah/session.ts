@@ -31,17 +31,25 @@ export async function getUserRedpahAuth(userId: string): Promise<RedpahAuth | nu
   return secret && { token: secret.token };
 }
 
-/** A new sign-in clears an earlier rejection. Who it was is kept on disconnect. */
+/** `account`: who Redpah just said the token is, so it was checked. A new token, or one Redpah just accepted, clears an
+ *  earlier rejection; the same one sent again unchecked (Grab re-sends it after switching instances) stays turned down.
+ *  A new unchecked token is nobody known yet; who it was is kept on disconnect. */
 export async function setUserRedpahSession(
   userId: string,
   token: string | null,
   account: { id: string; name: string | null } | null = null,
 ): Promise<boolean> {
+  const current = (await readConnection<Secret>(userId, ID))?.secret?.token ?? null;
+  const changed = token !== current;
   await writeConnection<Secret>(userId, ID, {
     secret: token ? { token } : null,
     expiresAt: null,
-    rejectedAt: null,
-    ...(account ? { accountId: account.id, accountName: account.name } : {}),
+    ...(account || changed ? { rejectedAt: null } : {}),
+    ...(account
+      ? { accountId: account.id, accountName: account.name }
+      : token && changed
+        ? { accountId: null, accountName: null }
+        : {}),
   });
   return Boolean(token);
 }
@@ -55,8 +63,10 @@ export async function getRedpahConnection(userId: string): Promise<ConnectionSta
   return connectionState(await readConnection(userId, ID));
 }
 
+/** Whose sign-in is stored; null once disconnected, though who it was is kept. */
 export async function getRedpahAccountName(userId: string): Promise<string | null> {
-  return (await readConnection(userId, ID))?.accountName ?? null;
+  const connection = await readConnection(userId, ID);
+  return connection?.secret ? connection.accountName : null;
 }
 
 /** Shown wherever reading the user's likes, or a model they bought, needs a sign-in they haven't given. */
