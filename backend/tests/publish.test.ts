@@ -12,6 +12,7 @@ import { reviewTiming } from "../src/providers/makerworld/publish";
 import { PROVIDER_IDS } from "../src/providers/index.generated";
 import { PROVIDERS } from "../src/providers/registry";
 import { cancelPublishJob, kickPublishRunner, publishTiming, resumePublishJobs } from "../src/services/publish";
+import { moveModelOnFirstFile } from "./helpers/publishMove";
 
 // Publishing to MakerWorld against its recorded answers (what its upload pages call on api.bambulab.com). The real
 // site is never called: docs/PROVIDER_DEVELOPMENT.md's live check proves the calls.
@@ -313,6 +314,15 @@ describe("publishing a model to MakerWorld", () => {
       expect([res.status, res.body.code]).toEqual([400, code]);
     }
     expect(sent.filter((c) => c.method !== "GET")).toEqual([]);
+  });
+
+  it("reads the model's files where they are now, though they moved as the run went", async () => {
+    const own = await model();
+    const body = await answers(own.id);
+    const moving = moveModelOnFirstFile(own.id);
+    const job = await finish((await start(own.id, body)).body.id);
+    expect(moving.moved()).toBe(true);
+    expect(job).toMatchObject({ status: "done" });
   });
 
   it("leaves a draft with the first profile on MakerWorld, and adds no link for it", async () => {

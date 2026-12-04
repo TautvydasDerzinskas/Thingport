@@ -12,7 +12,7 @@ import type { LicenseOption } from "../../api/prints";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import Segmented from "../controls/Segmented";
 import HelpTip from "../HelpTip";
-import { DESCRIPTION_MAX, isWebLink, licensesFor, tagCount, tagMaxOf } from "./publishSteps";
+import { DESCRIPTION_MAX, isWebLink, licensesFor, showsNothing, tagCount, tagMaxOf } from "./publishSteps";
 
 type Props = {
   form: PublishForm;
@@ -54,6 +54,7 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
   const longTag = input.tags.some((tag) => tag.trim().length > tagMaxOf(rules));
   const manyTags = Boolean(rules.tagsMax && tagCount(input.tags) > rules.tagsMax);
   const longDescription = input.description.length > DESCRIPTION_MAX;
+  const noWords = Boolean(rules.descriptionRequired) && showsNothing(input.description);
 
   const originHelp = t(fromSource ? "publish.details.fromSourceHelp" : "publish.details.originHelp");
 
@@ -101,13 +102,15 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
         label={t("publish.details.description")}
         value={input.description}
         onChange={(event) => onChange({ description: event.target.value })}
-        error={longDescription}
+        error={longDescription || noWords}
         helperText={
           longDescription
             ? t("publish.missing.descriptionLong")
-            : input.source === "remix" && !rules.remixNote
-              ? t("publish.details.remixNote", { site })
-              : undefined
+            : noWords
+              ? t("publish.missing.descriptionPicturesOnly")
+              : input.source === "remix" && !rules.remixNote
+                ? t("publish.details.remixNote", { site })
+                : undefined
         }
       />
       <Autocomplete

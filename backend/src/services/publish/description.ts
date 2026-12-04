@@ -49,6 +49,13 @@ export function descriptionHtml(text: string): string {
  *  so one it doesn't know stays as written. */
 const htmlText = (html: string) => cheerio.load(html, null, false).text();
 
+/** Whether a description shows anything on a site once what only this instance can open is left out: words, or a
+ *  picture off the open web. */
+export function descriptionShowsAnything(text: string): boolean {
+  const html = descriptionHtml(text);
+  return htmlText(html).trim() !== "" || /<img\b/i.test(html);
+}
+
 /** HTML's length as a site's editor counts it toward its limit: its text's, in UTF-16 units as a browser counts. */
 export function htmlTextLength(html: string): number {
   return htmlText(html).length;

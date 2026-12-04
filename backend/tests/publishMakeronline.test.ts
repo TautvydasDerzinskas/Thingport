@@ -10,6 +10,7 @@ import { makeronlineTiming } from "../src/providers/makeronline/publish";
 import { normalizeMakeronlineToken, setUserMakeronlineToken } from "../src/providers/makeronline/session";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
 import { descriptionHtml, htmlTextLength } from "../src/services/publish/description";
+import { moveModelOnFirstFile } from "./helpers/publishMove";
 
 // Publishing to MakerOnline against its recorded answers: what its upload page (/upload) calls on its API. The real
 // site is never called: docs/PROVIDER_DEVELOPMENT.md's live check proves the calls.
@@ -515,6 +516,15 @@ describe("publishing a model to MakerOnline", () => {
     expect(sentTo("/category/options").every((c) => c.auth === null)).toBe(true);
   });
 
+  it("reads the model's files where they are now, though they moved as the run went", async () => {
+    const own = await model();
+    const body = await answers(own.id, { visibility: "draft" });
+    const moving = moveModelOnFirstFile(own.id);
+    const job = await settle((await start(own.id, body)).body.id);
+    expect(moving.moved()).toBe(true);
+    expect(job).toMatchObject({ status: "done" });
+  });
+
   it("leaves a draft: its first 3MF made a project for the Kobra S1, read by its servers, with its plate's picture", async () => {
     const own = await model();
     const res = await start(own.id, await answers(own.id, { visibility: "draft" }));
@@ -898,6 +908,9 @@ describe("publishing a model to MakerOnline", () => {
     const own = await model();
     const res = await start(own.id, await answers(own.id, { description: "  " }));
     expect([res.status, res.body.code]).toEqual([400, "DESCRIPTION"]);
+    // Nor one of only pictures from this instance, which don't go there.
+    const pictures = await start(own.id, await answers(own.id, { description: "![render](/api/print/x/images/y)\n" }));
+    expect([pictures.status, pictures.body.code]).toEqual([400, "DESCRIPTION_PICTURES_ONLY"]);
   });
 
   it("sends a picture its pages don't keep as a JPEG", async () => {

@@ -6104,6 +6104,7 @@
         "tagCount": "标签最多 {{max}} 个",
         "description": "请填写描述",
         "descriptionLong": "请将描述缩短至 100,000 个字符以内",
+        "descriptionPicturesOnly": "请在描述中添加文字：此 Thingport 实例中的图片和 HTML 不会发送到那里",
         "category": "请选择分类",
         "source": "请选择此网站接受的来源",
         "license": "请选择许可证",
@@ -6131,7 +6132,8 @@
         "failed": "无法开始发布。请重试。",
         "PUBLISH_RUNNING": "它已在那里发布中。",
         "LICENSE_LOCKED": "改编作品沿用原作的许可证。",
-        "SITE_LINK_LIMIT": "此模型已有 30 个链接：请移除一个后再发布。"
+        "SITE_LINK_LIMIT": "此模型已有 30 个链接：请移除一个后再发布。",
+        "DESCRIPTION_PICTURES_ONLY": "描述在那里不会显示任何内容：此 Thingport 实例中的图片和 HTML 不会发送过去。请添加文字。"
       },
       "progress": {
         "queued": "等待开始",

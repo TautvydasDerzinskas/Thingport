@@ -6589,6 +6589,7 @@
         "tagCount": "{{max}} étiquettes au maximum",
         "description": "Donnez une description",
         "descriptionLong": "Raccourcissez la description à 100 000 caractères",
+        "descriptionPicturesOnly": "Ajoutez du texte à la description : les images de cette instance Thingport et le HTML n'y sont pas envoyés",
         "category": "Choisissez une catégorie",
         "source": "Choisissez une origine que ce site accepte",
         "license": "Choisissez une licence",
@@ -6616,7 +6617,8 @@
         "failed": "Impossible de lancer la publication. Veuillez réessayer.",
         "PUBLISH_RUNNING": "Il est déjà en cours de publication là-bas.",
         "LICENSE_LOCKED": "Un remix garde la licence de l'original.",
-        "SITE_LINK_LIMIT": "Ce modèle a déjà 30 liens : retirez-en un pour le publier."
+        "SITE_LINK_LIMIT": "Ce modèle a déjà 30 liens : retirez-en un pour le publier.",
+        "DESCRIPTION_PICTURES_ONLY": "La description n'y affiche rien : les images de cette instance Thingport et le HTML n'y sont pas envoyés. Ajoutez du texte."
       },
       "progress": {
         "queued": "En attente de démarrage",
