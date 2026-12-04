@@ -6702,6 +6702,7 @@
         "tagCount": "Žymų – ne daugiau kaip {{max}}",
         "description": "Įrašykite aprašymą",
         "descriptionLong": "Sutrumpinkite aprašymą iki 100 000 simbolių",
+        "descriptionPicturesOnly": "Įrašykite aprašymo tekstą: nuotraukos iš šio Thingport serverio ten nesiunčiamos",
         "category": "Pasirinkite kategoriją",
         "source": "Pasirinkite kilmę, kurią priima ši svetainė",
         "license": "Pasirinkite licenciją",
@@ -6729,7 +6730,8 @@
         "failed": "Nepavyko pradėti skelbti. Bandykite dar kartą.",
         "PUBLISH_RUNNING": "Jis ten jau skelbiamas.",
         "LICENSE_LOCKED": "Remiksas išlaiko originalo licenciją.",
-        "SITE_LINK_LIMIT": "Šis modelis jau turi 30 nuorodų: pašalinkite vieną, kad jį paskelbtumėte."
+        "SITE_LINK_LIMIT": "Šis modelis jau turi 30 nuorodų: pašalinkite vieną, kad jį paskelbtumėte.",
+        "DESCRIPTION_PICTURES_ONLY": "Aprašymui reikia teksto: nuotraukos iš šio Thingport serverio ten nesiunčiamos."
       },
       "progress": {
         "queued": "Laukiama pradžios",

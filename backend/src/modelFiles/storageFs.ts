@@ -26,6 +26,7 @@ export const STORAGE_SITES = [
   "repair.sweep",
   "repair.gallery",
   "migrate.export",
+  "publish.file",
   "rename.look",
   "journal.place",
   "journal.undo",

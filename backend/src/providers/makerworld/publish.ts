@@ -10,7 +10,6 @@ import JSZip from "jszip";
 import { firstValue } from "../../adapter/settings";
 import { IMPORT_BROWSER_USER_AGENT } from "../../config";
 import { prisma } from "../../db";
-import { previewImagePath } from "../../services/previewImageService";
 import { descriptionHtml } from "../../services/publish/description";
 import {
   PublishFailure,
@@ -29,7 +28,7 @@ import manifest from "./manifest.generated";
 import { getUserMakerworldCookie } from "./session";
 import { makerworldThreeMfRules } from "./threeMfRules";
 import { makerworldModelUrl } from "./urls.generated";
-import { plateFileToPublish } from "../../services/publish/files";
+import { copyToPublish, readToPublish } from "../../services/publish/files";
 
 const API = manifest.endpoints.cloudApi;
 const CALL_TIMEOUT_MS = 60_000;
@@ -124,7 +123,7 @@ type Uploaded = { name: string; size: number; url: string };
  *  cancelled part way sends no more. */
 async function upload(
   token: string,
-  files: { file: string; name: string }[],
+  files: { read: () => Promise<Buffer>; name: string }[],
   checkpoint: () => Promise<void>,
 ): Promise<Uploaded[]> {
   if (!files.length) return [];
@@ -141,7 +140,7 @@ async function upload(
   for (const [i, f] of files.entries()) {
     const target = uploadTarget(urls[i]);
     await checkpoint();
-    const bytes = await fs.readFile(f.file);
+    const bytes = await f.read();
     // Connected only to an address it resolved and checked: a name that resolves onto the instance's network is refused.
     const put = await fetchPublic(target.href, {
       method: "PUT",
@@ -200,11 +199,13 @@ async function compatibilityOf(token: string, settingsId: string): Promise<Compa
 async function profileFiles(
   token: string,
   dir: string,
-  plate: { id: string; filename: string; storagePath: string; sourcePath: string | null },
+  plate: { id: string; printId: string; filename: string },
   printer: PublishInput["profiles"][number]["printer"],
   checkpoint: () => Promise<void>,
 ): Promise<ProfileFiles> {
-  const src = plateFileToPublish(plate);
+  // Read once, into a file of the run's own: what's checked is what's sent, whatever happens to the plate's file meanwhile.
+  const src = path.join(dir, `${plate.id}.source.3mf`);
+  await copyToPublish({ printId: plate.printId, kind: "plate", id: plate.id }, src);
   const copy = path.join(dir, `${plate.id}.3mf`);
   const fixed = await fixThreeMf(src, copy, makerworldThreeMfRules, { printer });
   // One the site can't take whatever the copy changes, as the wizard holds back too: nothing of it goes.
@@ -231,14 +232,18 @@ async function profileFiles(
     .map((name) => ({ name, n: Number(/^Metadata\/plate_(\d+)\.png$/.exec(name)?.[1]) }))
     .filter((entry) => Number.isInteger(entry.n))
     .toSorted((a, b) => a.n - b.n);
-  const pictureFiles: { file: string; name: string }[] = [];
+  const pictureFiles: { read: () => Promise<Buffer>; name: string }[] = [];
   for (const picture of pictures) {
     const out = path.join(dir, `${plate.id}-plate_${picture.n}.png`);
     await fs.writeFile(out, await zip.file(picture.name)!.async("nodebuffer"));
-    pictureFiles.push({ file: out, name: `plate_${picture.n}.png` });
+    pictureFiles.push({ read: () => fs.readFile(out), name: `plate_${picture.n}.png` });
   }
   const name = /\.3mf$/i.test(plate.filename) ? plate.filename : `${plate.filename}.3mf`;
-  const [model3Mf, ...details] = await upload(token, [{ file, name }, ...pictureFiles], checkpoint);
+  const [model3Mf, ...details] = await upload(
+    token,
+    [{ read: () => fs.readFile(file), name }, ...pictureFiles],
+    checkpoint,
+  );
   return {
     model3Mf,
     details: details.map((d) => d.url),
@@ -358,7 +363,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   const sending = input.visibility === "draft" ? input.profiles.slice(0, 1) : input.profiles;
   const print = await prisma.print.findUnique({
     where: { id: run.printId },
-    select: { assetsPath: true, plates: { select: { id: true, filename: true, storagePath: true, sourcePath: true } } },
+    select: { plates: { select: { id: true, printId: true, filename: true } } },
   });
   if (!print) throw new PublishFailure("model-gone");
   const license = SITE_LICENSES[input.license];
@@ -371,7 +376,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       await run.save({ step: "uploading" });
       const ids = [...new Set([...input.pictures, ...sending.flatMap((p) => p.pictures)])];
       const files = ids.map((id, i) => ({
-        file: previewImagePath(id, print.assetsPath),
+        read: () => readToPublish({ printId: run.printId, kind: "picture", id }),
         name: `picture-${i + 1}.jpg`,
       }));
       const sent = await upload(token, files, () => run.save({ step: "uploading" }));

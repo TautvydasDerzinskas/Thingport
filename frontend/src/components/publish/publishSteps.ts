@@ -19,6 +19,15 @@ export const stepsFor = (rules: PublishRules): PublishStep[] => [
   "send",
 ];
 
+/** Whether a description is only pictures this instance keeps, which don't go to a site, so a site that needs one gets
+ *  none. The server checks it more closely; here it's held back only when nothing else is in it. */
+export function picturesOnly(description: string): boolean {
+  const left = description
+    .replace(/!\[[^\]]*\]\(\s*<?(?!https:\/\/)[^)]*\)/gi, "")
+    .replace(/<img\b(?![^>]*\bsrc\s*=\s*["']?https:\/\/)[^>]*>/gi, "");
+  return Boolean(description.trim()) && !left.trim();
+}
+
 /** What a step lacks, by the key its message is under (models:publish.missing.*). */
 export type Missing =
   | "title"
@@ -26,6 +35,7 @@ export type Missing =
   | "tagLong"
   | "tagCount"
   | "description"
+  | "descriptionPicturesOnly"
   | "descriptionLong"
   | "summary"
   | "summaryLong"
@@ -143,6 +153,7 @@ export function missingByStep(
   if (input.tags.some((tag) => tag.trim().length > tagMaxOf(rules))) details.push("tagLong");
   if (rules.tagsMax && tagCount(input.tags) > rules.tagsMax) details.push("tagCount");
   if (rules.descriptionRequired && !input.description.trim()) details.push("description");
+  else if (rules.descriptionRequired && picturesOnly(input.description)) details.push("descriptionPicturesOnly");
   else if (input.description.length > DESCRIPTION_MAX) details.push("descriptionLong");
   if (rules.summaryMax) {
     const sentSummary = input.summary.trim();

@@ -433,6 +433,9 @@ the wizard's starting point from the model, the checks, the `PublishJob` row and
   each may take, `options.remixLicenses`. A model from another site goes as a remix or a reupload of its page, under
   what that page's licence allows.
 - A run that ends on the site's page adds it to the model's links, `addedBy: "publish"`; a draft adds none.
+- Read the model's files and pictures with `services/publish/files.ts` (`readToPublish`, `copyToPublish`,
+  `withFileToPublish`), by id, as each is read: a path worked out when the run began is gone once the model's files move
+  (a rename), and these go through the file door, with a file that went as it was read tried again.
 
 Prove publishing on the real site with a model of yours, private or as a draft, and delete what it made afterwards: a
 site's private API can only be trusted once it has worked. Contract tests with recorded answers come on top

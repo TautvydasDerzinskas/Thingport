@@ -186,6 +186,15 @@ describe("the publish wizard's steps", () => {
       "description",
     ]);
     expect(missingByStep(form(), input({ description: "A coin." }), voxelshare, { p1: ready }).details).toEqual([]);
+    // Nor with one of only pictures this instance keeps, which don't go there; a picture off the web does.
+    const only = "![render](/api/print/x/images/y)\n\n<img src='/api/print/x/images/z'>";
+    expect(missingByStep(form(), input({ description: only }), voxelshare, { p1: ready }).details).toEqual([
+      "descriptionPicturesOnly",
+    ]);
+    for (const kept of [`${only} Print flat.`, "![render](https://example.com/p.png)"]) {
+      expect(missingByStep(form(), input({ description: kept }), voxelshare, { p1: ready }).details).toEqual([]);
+    }
+    expect(missingByStep(form(), input({ description: only }), makerworld, { p1: ready }).details).toEqual([]);
     // Elsewhere it may go without one.
     expect(missingByStep(form(), input({ description: "" }), makerworld, { p1: ready }).details).toEqual([]);
   });

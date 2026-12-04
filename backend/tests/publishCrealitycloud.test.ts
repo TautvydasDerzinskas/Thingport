@@ -14,6 +14,7 @@ import { fixThreeMf } from "../src/services/threeMfCheck";
 import { setUserCrealitycloudSession } from "../src/providers/crealitycloud/session";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
 import { withInlay } from "./helpers/inlay";
+import { moveModelOnFirstFile } from "./helpers/publishMove";
 
 /** What the 3MF check does: the real one, unless a test puts something around it. */
 const checker = vi.hoisted(() => ({ around: null as null | ((src: string) => Promise<void>) }));
@@ -371,6 +372,15 @@ describe("publishing a model to Creality Cloud", () => {
     expect(res.body.options.licenses).toEqual(expect.arrayContaining(["CC-BY-4.0", "crealitycloud-standard"]));
     expect(res.body.options.categories).toContainEqual({ id: "1316", name: "3D Printer Parts", parent_id: "1731" });
     expect(res.body.profiles).toHaveLength(2);
+  });
+
+  it("reads the model's files where they are now, though they moved as the run went", async () => {
+    const own = await model();
+    const body = await answers(own.id, { visibility: "private" });
+    const moving = moveModelOnFirstFile(own.id);
+    const job = await finish((await start(own.id, body)).body.id);
+    expect(moving.moved()).toBe(true);
+    expect(job).toMatchObject({ status: "done" });
   });
 
   it("publishes privately: each 3MF a Creality Print project for the printer picked, sent signed to its storage", async () => {

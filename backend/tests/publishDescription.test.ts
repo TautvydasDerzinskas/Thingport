@@ -3,6 +3,7 @@ import {
   descriptionHtml,
   descriptionHtmlWithin,
   descriptionMarkdown,
+  descriptionShowsAnything,
   htmlTextLength,
 } from "../src/services/publish/description";
 
@@ -101,6 +102,13 @@ describe("a description to publish", () => {
     expect(descriptionMarkdown(text)).toBe(
       "manual, [site](https://e.com), [mail](mailto:a@b.c), [top](#setup), **bold**",
     );
+  });
+
+  it("tells a description that shows nothing on a site from one that shows words or a picture off the web", () => {
+    expect(descriptionShowsAnything('![render](/api/print/x/images/y)\n\n<img src="/api/x">')).toBe(false);
+    expect(descriptionShowsAnything("![p][pic]\n\n[pic]: /api/i")).toBe(false);
+    expect(descriptionShowsAnything("![render](https://example.com/p.png)")).toBe(true);
+    expect(descriptionShowsAnything("![render](/api/print/x/images/y) Print flat.")).toBe(true);
   });
 
   it("leaves nothing of a description that's only pictures by definitions", () => {
