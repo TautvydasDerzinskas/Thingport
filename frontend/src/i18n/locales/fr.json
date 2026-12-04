@@ -6468,6 +6468,7 @@
       "title": "Publier sur {{site}}",
       "help": "Envoie le modèle sur {{site}} : ses informations, images et profils d'impression, chaque 3MF tel que le site en a besoin. Le modèle ici ne change pas.",
       "loadFailed": "Impossible de charger ce dont la publication a besoin. Veuillez réessayer.",
+      "connect": "Connecter",
       "back": "Retour",
       "next": "Suivant",
       "publish": "Publier",
@@ -6635,6 +6636,8 @@
         "profile-gone": "Le fichier d'un profil d'impression n'existe plus.",
         "not-publishable": "Le fichier d'un profil d'impression ne peut pas aller sur {{site}} : il est tranché, illisible ou sans réglages d'impression.",
         "license-not-offered": "{{site}} ne propose pas cette licence.",
+        "no-description": "{{site}} a besoin d'une description avec du texte : les images de cette instance Thingport n'y sont pas envoyées.",
+        "made-unknown": "Thingport n'a pas pu savoir si {{site}} a créé le modèle : cherchez-en un non publié dans votre compte {{site}} avant de le publier à nouveau.",
         "other-account": "Vous êtes connecté à un autre compte {{site}} que celui sur lequel cela a commencé : publiez-le à nouveau pour l'y envoyer.",
         "link-failed": "Il est sur {{site}}, mais sa page n'a pas pu être ajoutée aux liens du modèle.",
         "siteSaid": "{{site}} a répondu : {{message}}"

@@ -9,6 +9,7 @@ it through an App Token an admin sets once for the whole instance, or through ea
 | Thingport Grab | Optional -- imports straight from Thingiverse pages, and connects your own account                |
 | FlareSolverr   | **Recommended** -- without it, imports fail whenever Cloudflare challenges the server             |
 | Imports        | Models, collections, anyone's likes, [synced collections](../guides/synced-collections.md)        |
+| Publishing     | Files and pictures, as a draft or public, with [your own account](#your-own-thingiverse-account)  |
 
 ## What comes in
 
@@ -34,9 +35,10 @@ new one.
 
 ## Your own Thingiverse account
 
-Each user can connect their own Thingiverse account. Publishing to Thingiverse needs it, and while an admin has set no
-App Token, your imports use it too, so you can import from Thingiverse without asking an admin. Only your own imports
-and publishing use it, nobody else's.
+Each user can connect their own Thingiverse account. [Publishing](../features/publishing.md) to Thingiverse needs it,
+and while an admin has set no App Token, your imports use it too, so you can import from Thingiverse without asking an
+admin. Only your own imports and publishing use it, nobody else's. Its tile's corner badge turns from grey to coloured
+once publishing works.
 
 Thingiverse hands a sign-in only to an app, so you register one of your own first. It takes a minute, once:
 

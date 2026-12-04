@@ -6,6 +6,20 @@ import { licenseById, licenseIdFromText, licenseIdFromUrl, type ProviderLicense 
 // Its upload codes (cc, cc-sa, cc-nd, cc-nc, cc-nc-sa, cc-nc-nd, pd0, gpl, lgpl, bsd) come back as names. The Creative
 // Commons ones carry no version; its pages link the 4.0 deeds, and GNU - GPL the GPL 3.0. Older Things may say
 // "Attribution - …" without "Creative Commons", or plain "Public Domain".
+/** Its upload codes as Thingport ids, in the order its form lists them: what publishing sends a licence as. */
+export const THINGIVERSE_LICENSE_CODES: Record<string, string> = {
+  cc: "CC-BY-4.0",
+  "cc-sa": "CC-BY-SA-4.0",
+  "cc-nd": "CC-BY-ND-4.0",
+  "cc-nc": "CC-BY-NC-4.0",
+  "cc-nc-sa": "CC-BY-NC-SA-4.0",
+  "cc-nc-nd": "CC-BY-NC-ND-4.0",
+  pd0: "CC0-1.0",
+  gpl: "GPL-3.0",
+  lgpl: "LGPL-3.0",
+  bsd: "BSD-2-Clause",
+};
+
 function idOfName(name: string): string | null {
   const cc = /\battribution\b/i.test(name) && !/creative commons/i.test(name) ? `Creative Commons ${name}` : name;
   return licenseIdFromText(cc);

@@ -25,6 +25,7 @@ import {
   type PublishJob,
 } from "../../api/publish";
 import { printsApi, type LicenseOption, type Print, type SiteLink } from "../../api/prints";
+import { ACCOUNT_DIALOGS } from "../../providers/accountDialogs";
 import { MANIFESTS, isProviderId } from "../../providers/index.generated";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import HelpTip from "../HelpTip";
@@ -71,6 +72,9 @@ export default function PublishDialog({
   const { t } = useTranslation(["models", "common"]);
   const showToast = useToast();
   const site = isProviderId(provider) ? MANIFESTS[provider].name : provider;
+  // Where the user connects an account of their own in a dialog (Thingiverse), the wizard opens it.
+  const account = isProviderId(provider) ? ACCOUNT_DIALOGS[provider] : undefined;
+  const [connecting, setConnecting] = useState(false);
   const rules = (
     isProviderId(provider) && "publish" in MANIFESTS[provider].capabilities
       ? MANIFESTS[provider].capabilities.publish
@@ -344,7 +348,17 @@ export default function PublishDialog({
         <DialogContent>
           <Stack spacing={1}>
             {form.problems.map((problem) => (
-              <Alert key={problem} severity="warning">
+              <Alert
+                key={problem}
+                severity="warning"
+                action={
+                  problem === "not-signed-in" && account ? (
+                    <Button color="inherit" size="small" onClick={() => setConnecting(true)}>
+                      {t("models:publish.connect")}
+                    </Button>
+                  ) : undefined
+                }
+              >
                 {t(`models:publish.problems.${problem}`, { site })}
               </Alert>
             ))}
@@ -417,6 +431,17 @@ export default function PublishDialog({
           </Button>
         )}
       </DialogActions>
+      {account && (
+        <account.Dialog
+          open={connecting}
+          onClose={() => {
+            setConnecting(false);
+            // Its sign-in looked at again: the wizard opens once it's there.
+            reload();
+          }}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
     </Dialog>
   );
 }

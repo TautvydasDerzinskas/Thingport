@@ -6593,6 +6593,7 @@
       "title": "Paskelbti {{site}}",
       "help": "Nusiunčia modelį į {{site}}: jo duomenis, nuotraukas ir spausdinimo profilius, kiekvieną 3MF taip, kaip jo reikia svetainei. Modelis čia nesikeičia.",
       "loadFailed": "Nepavyko įkelti, ko reikia paskelbimui. Bandykite dar kartą.",
+      "connect": "Prijungti",
       "back": "Atgal",
       "next": "Toliau",
       "publish": "Paskelbti",
@@ -6762,6 +6763,8 @@
         "profile-gone": "Spausdinimo profilio failo nebėra.",
         "not-publishable": "Spausdinimo profilio failo negalima siųsti į {{site}}: jis supjaustytas, neperskaitomas arba neturi spausdinimo nustatymų.",
         "license-not-offered": "{{site}} nesiūlo šios licencijos.",
+        "no-description": "{{site}} reikia aprašymo su tekstu: nuotraukos iš šio Thingport serverio ten nesiunčiamos.",
+        "made-unknown": "Thingport negalėjo nustatyti, ar {{site}} sukūrė modelį: prieš skelbdami iš naujo, paieškokite neskelbto modelio savo {{site}} paskyroje.",
         "other-account": "Esate prisijungę prie kitos {{site}} paskyros nei ta, kurioje tai pradėta: paskelbkite iš naujo, kad nusiųstumėte ten.",
         "link-failed": "Jis yra {{site}}, bet jo puslapio nepavyko pridėti prie modelio nuorodų.",
         "siteSaid": "{{site}} atsakė: {{message}}"
