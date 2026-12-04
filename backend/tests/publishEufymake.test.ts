@@ -318,6 +318,9 @@ describe("publishing a model to eufyMake", () => {
       { id: "4001", name: "Fidget Toys", parent_id: "4000" },
     ]);
     expect(categories).toContainEqual({ id: "7003", name: "Coin & Badges", parent_id: "7000" });
+    // Named without the typos its form has.
+    expect(categories).toContainEqual({ id: "15001", name: "House & Buildings", parent_id: "15000" });
+    expect(categories).toContainEqual({ id: "15003", name: "Famous Monuments", parent_id: "15000" });
   });
 
   it("publishes a project of two plates as eufyMake Studio's own, a profile for each, in one filament", async () => {

@@ -57,7 +57,9 @@ eufyMake makes every model public, so a private one is locked straight after it'
 models there does; for that moment it can be seen. If eufyMake won't lock it, the run says it's public, links to its
 page and tries again a few times (not once eufyMake turned your sign-in down): until it's locked, lock or delete it in
 your list there. A request whose answer was lost, or came without the model's id, is looked for in that list at once and
-locked, a Stop meanwhile or not. eufyMake shows no review: the model's page is there once it's made.
+locked, a Stop meanwhile or not. Where that list can't be read, the run stops without a link rather than make the model
+again: the model may be there, public, so look for it in your list and lock or delete it. eufyMake shows no review: the
+model's page is there once it's made.
 
 ## Setup: your sign-in
 
