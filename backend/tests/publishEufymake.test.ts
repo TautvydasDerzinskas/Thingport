@@ -462,6 +462,31 @@ describe("publishing a model to eufyMake", () => {
     expect(models[0].private_flag).toBe(1);
   });
 
+  it("keeps the page of a public model a lost answer made as the run was stopped", async () => {
+    const own = await model(await project3mf());
+    lose = "create";
+    duringCreate = async () => {
+      const running = await prisma.publishJob.findFirst({ where: { userId, status: "running" } });
+      if (running) await cancelPublishJob(userId, running.id);
+    };
+    const job = await settle((await start(own.id, await answers(own.id))).body.id);
+    expect([job.status, job.url]).toEqual(["cancelled", PAGE]);
+    expect(made()).toHaveLength(1);
+    expect(sentTo("user/lock_model")).toEqual([]);
+  });
+
+  it("won't send a description longer than it takes as plain text, each link's address written out", async () => {
+    const own = await model(await project3mf());
+    const address = `https://example.com/${"a".repeat(100)}`;
+    // Under 3,000 characters as written, a reference link used 100 times; far over once each is its address.
+    const description = `${"[x][a] ".repeat(100)}\n\n[a]: ${address}`;
+    expect(description.length).toBeLessThan(3000);
+    const job = await settle((await start(own.id, await answers(own.id, { description }))).body.id);
+    expect(job).toMatchObject({ status: "failed", error: { code: "description-long" } });
+    expect(puts).toEqual([]);
+    expect(made()).toEqual([]);
+  });
+
   it("keeps the page of a public model made as the run was stopped", async () => {
     const own = await model(await project3mf());
     duringCreate = async () => {

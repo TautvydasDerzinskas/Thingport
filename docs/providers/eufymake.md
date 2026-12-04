@@ -48,8 +48,8 @@ eufyMake Studio's for its AnkerMake M5 and M5C, which read PrusaSlicer's layout 
   as the wizard warns.
 - A project of eufyMake Studio's for the printer you pick goes as it is.
 
-It takes a title of up to 100 characters, a description of up to 3,000, which it needs and gets as plain text, and up to
-20 tags. Its form takes no space or punctuation in a tag, so a tag splits at one into several, and a word longer than 30
+It takes a title of up to 100 characters, a description of up to 3,000, which it needs and gets as plain text (measured
+as that, each link's address written out), and up to 20 tags. Its form takes no space or punctuation in a tag, so a tag splits at one into several, and a word longer than 30
 characters is left out. It takes original models and remixes, not reuploads, and from 1 to 16 pictures, the first the
 cover. Each print profile shows its plate's picture.
 

@@ -32,6 +32,7 @@ import {
   type EufymakeAnswer,
   type EufymakeAuth,
 } from "./api";
+import manifest from "./manifest.generated";
 import { EUFYMAKE_PUBLISH_LICENSES } from "./license";
 import { getUserEufymakeAuth, markEufymakeSessionRejected } from "./session";
 import { eufymakeThreeMfRules } from "./threeMfRules";
@@ -331,16 +332,11 @@ const PAGES_MAX = 20;
 const TEN_YEARS_S = 10 * 365 * 24 * 3600;
 
 /** The user's model whose small cover is `coverTiny`, as their own page lists them, newest first: null where it's not
- *  there; a failure where the list couldn't be gone through. A run stopped meanwhile asks for no more. */
-async function ownModel(
-  call: Call,
-  account: string,
-  coverTiny: string | undefined,
-  checkpoint: () => Promise<void>,
-): Promise<string | null> {
+ *  there; a failure where the list couldn't be gone through. Gone through though the run is stopped meanwhile: a model
+ *  it made is out there, which the run then keeps the page of, private ones locked, and a stopped run isn't tried again. */
+async function ownModel(call: Call, account: string, coverTiny: string | undefined): Promise<string | null> {
   if (!coverTiny) return null;
   for (let page = 1; page <= PAGES_MAX; page++) {
-    await checkpoint();
     const answer = await call("model/get_model_list", {
       sort: ["create_time:desc"],
       pagination: { page, page_size: PAGE_SIZE },
@@ -403,13 +399,13 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   // It needs one, and takes it as plain text, in which a picture is its alt text: one off the web with none is nothing.
   const description = descriptionText(input.description);
   if (!description) throw new PublishFailure("no-description");
+  // Measured as it goes, as plain text: a reference link written once has its address wherever it's used.
+  if (description.length > manifest.capabilities.publish.descriptionMax) throw new PublishFailure("description-long");
   const checkpoint = () => run.save({ step: "uploading" });
   const call = caller(run.userId, auth);
   const isPrivate = input.visibility === "private";
-  // The model a request with a lost answer made. A private one is out for anyone to see until it's locked, so it's
-  // looked for though the run is stopped meanwhile: a stopped run isn't tried again.
-  const lookForMade = () =>
-    ownModel(call, account, state.coverTiny, isPrivate ? async () => undefined : () => run.save({ state }));
+  // The model a request with a lost answer made.
+  const lookForMade = () => ownModel(call, account, state.coverTiny);
 
   if (!state.modelId) {
     // Every picture and profile it hasn't sent yet: a run cut short part way goes on with the rest.
@@ -503,16 +499,15 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     });
     let lost: PublishFailure | null = null;
     const made = await asked.catch((err: unknown) => {
-      if (!(isPrivate && err instanceof PublishFailure && err.retry)) throw err;
+      if (!(err instanceof PublishFailure && err.retry)) throw err;
       lost = err;
       return null;
     });
-    // An answer lost, or without the model's id, is as good as lost. A private model is looked for now and locked
-    // below: tried again later, it would be out for anyone to see meanwhile, and a run stopped meanwhile isn't. Another
-    // is looked for when it's tried again, before it's made again.
+    // An answer lost, or without the model's id, is as good as lost: the model is looked for now, a private one locked
+    // below and the page kept, as a run stopped meanwhile isn't tried again. Not found, it's looked for again when the
+    // run is tried again, before it's made again.
     const id =
-      modelIdOf(isRecord(made?.data) ? made.data.model_id : null) ||
-      (isPrivate ? ((await lookForMade().catch(() => null)) ?? "") : "");
+      modelIdOf(isRecord(made?.data) ? made.data.model_id : null) || ((await lookForMade().catch(() => null)) ?? "");
     if (!id) throw lost ?? new PublishFailure("site-refused", "eufyMake made no model", true);
     state.modelId = id;
   }

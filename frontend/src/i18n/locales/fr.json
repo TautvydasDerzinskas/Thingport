@@ -6663,6 +6663,7 @@
         "no-description": "{{site}} a besoin d'une description avec du texte : les images de cette instance Thingport n'y sont pas envoyées.",
         "made-unknown": "Thingport n'a pas pu savoir si {{site}} a créé le modèle : cherchez-en un non publié dans votre compte {{site}} avant de le publier à nouveau.",
         "left-public": "{{site}} a créé le modèle, mais ne l'a pas rendu privé : tout le monde peut le voir là-bas jusqu'à ce que vous le rendiez privé ou le supprimiez.",
+        "description-long": "La description est trop longue pour {{site}} en texte brut, avec l'adresse de chaque lien écrite en entier : raccourcissez-la.",
         "other-account": "Vous êtes connecté à un autre compte {{site}} que celui sur lequel cela a commencé : publiez-le à nouveau pour l'y envoyer.",
         "link-failed": "Il est sur {{site}}, mais sa page n'a pas pu être ajoutée aux liens du modèle.",
         "siteSaid": "{{site}} a répondu : {{message}}"
