@@ -87,12 +87,20 @@ export function useStudioAssistant({
         active &&
         setThread((current) => {
           if (sentAt === prompts.current || !current) return loaded;
-          // The prompt shown at once, unless the load has it already, read after the server kept it.
-          const kept = (message: StudioAssistantThread["messages"][number]) =>
+          // Every message the load lacks, but the prompt shown at once when the load has the server's copy of it: the same
+          // words, kept since its run started.
+          const since = current.run?.started_at;
+          const known = new Set(loaded.messages.map((message) => message.id));
+          const copied = (message: StudioAssistantThread["messages"][number]) =>
+            message.id.startsWith("local-") &&
+            since !== undefined &&
             loaded.messages.some(
-              (one) => one.id === message.id || (one.role === message.role && one.text === message.text),
+              (one) => one.role === message.role && one.text === message.text && one.created_at >= since,
             );
-          return { messages: [...loaded.messages, ...current.messages.filter((m) => !kept(m))], run: current.run };
+          return {
+            messages: [...loaded.messages, ...current.messages.filter((m) => !known.has(m.id) && !copied(m))],
+            run: current.run,
+          };
         }),
       (error: unknown) => active && fail(error),
     );

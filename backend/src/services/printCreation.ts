@@ -555,11 +555,15 @@ export async function createPrint(
       );
     }
     await afterCreate(userId, made, plan, { describe, classify });
-    // As they are now: what followed the commit records on them (a shared copy's check, a thumbnail).
-    const current = await prisma.plate.findMany({ where: { printId: made.print.id }, orderBy: { position: "asc" } });
-    // Read again: the commit raised its revision past the row it wrote, and a rename after may have moved it.
-    const print = await prisma.print.findUniqueOrThrow({ where: { id } });
-    return { print, plates: current };
+    // As they are now, in one snapshot so the revision is the plates': what followed the commit records on them (a
+    // shared copy's check, a thumbnail), the commit raised the revision past the row it wrote, and a rename may follow.
+    return prisma.$transaction(
+      async (tx) => ({
+        print: await tx.print.findUniqueOrThrow({ where: { id } }),
+        plates: await tx.plate.findMany({ where: { printId: id }, orderBy: { position: "asc" } }),
+      }),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 10_000 },
+    );
   } finally {
     for (const one of staged) await one.dispose();
     for (const one of kept) await one.staged.dispose();
