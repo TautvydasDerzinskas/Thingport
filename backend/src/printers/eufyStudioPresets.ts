@@ -130,7 +130,9 @@ function families(type: string, name: string): string[] {
   // as with no type. "PETG for PLA-CF parts" is a PETG, and a "PLA+ Matte" named "for PLA-CF parts" a matte PLA. With
   // no material anywhere, a name that says PLA-CF.
   const plain = /^(PLA|PETG|PCTG|PET|ABS|ASA|PA(?:\d+|HT)?)\+?$/.exec(typed)?.[1];
-  const material = plain && new RegExp(`^${plain}[\\s-]*[CG]F`).test(named) ? named : typed || named;
+  // A nylon type takes any filled nylon its name says first: a PA named "Generic PA6-CF" is a PA6-CF.
+  const filledOf = plain?.startsWith("PA") ? "PA(?:\\d+|HT)?" : plain;
+  const material = plain && new RegExp(`^${filledOf}[\\s-]*[CG]F`).test(named) ? named : typed || named;
   if (/^PLA[\s-]*CF/.test(material) || (material === "" && /pla[\s-]*cf/.test(name.toLowerCase())))
     return ["F_PLA__CF"];
   // The printers' only nylon is carbon filled (PA-CF, PA6-CF, PAHT-CF): plain PA has no preset.
@@ -212,11 +214,10 @@ export function chooseEufyPresets(printer: EufyPrinter, wanted: EufyFilamentWant
   }
   if (!candidates.length) candidates = printer.prints;
   const height = wanted.layerHeight;
-  // As near within a rounding error: 0.2 and 0.16 are both 0.02 from 0.18, which floating point puts apart.
-  const nearer = (a: PrintEntry, b: PrintEntry) => {
-    const by = height === null ? 0 : Math.abs(a.layerHeight - height) - Math.abs(b.layerHeight - height);
-    return Math.abs(by) < 1e-6 ? 0 : by;
-  };
+  // As near within a rounding error: 0.2 and 0.16 are both 0.02 from 0.18, which floating point puts apart. Each
+  // print's distance rounded once, to a millionth of a millimetre, so the order is one whatever the list's.
+  const off = (p: PrintEntry) => (height === null ? 0 : Math.round(Math.abs(p.layerHeight - height) * 1e6));
+  const nearer = (a: PrintEntry, b: PrintEntry) => off(a) - off(b);
   const print = candidates.toSorted(
     (a, b) => nearer(a, b) || quality(a) - quality(b) || a.name.localeCompare(b.name),
   )[0];

@@ -221,8 +221,9 @@ function readBundle(dir) {
       const line = raw.trim();
       if (!line || line.startsWith("#") || line.startsWith(";")) continue;
       if (/^\[.*\]$/.test(line)) {
-        // Every section ends the one before; one that isn't a preset's is read as nothing.
-        const head = /^\[([a-z_]+)(?::(.+))?\]$/.exec(line);
+        // Every section ends the one before; one that isn't a preset's is read as nothing. Its name trimmed, as the
+        // slicer's ini reader trims it (`[printer:*Base ]` is *Base).
+        const head = /^([a-z_]+)(?::(.+))?$/.exec(line.slice(1, -1).trim());
         current = head ? `${head[1]}:${head[2] ?? ""}` : null;
         if (current && !sections.has(current)) sections.set(current, {});
         continue;
@@ -255,9 +256,11 @@ function resolver(sections) {
       return {};
     }
     const merged = {};
-    // A list of names, as PrusaSlicer reads it: bare, or quoted.
+    // A list of names, as PrusaSlicer reads it: bare, or quoted, each looked up as it reads it (`"*Base "` keeps its
+    // space). One it can't read is refused bundle-wide.
     const inherits = own.inherits ?? "";
-    for (const parent of (listItems(inherits.trim()) ?? inherits.split(";")).map((p) => p.trim()).filter(Boolean)) {
+    const parents = listItems(inherits.trim()) ?? inherits.split(";").map((p) => p.trim());
+    for (const parent of parents.filter(Boolean)) {
       Object.assign(merged, resolve(kind, parent, new Set(path).add(key)));
     }
     for (const [k, v] of Object.entries(own)) if (k !== "inherits") merged[k] = v;

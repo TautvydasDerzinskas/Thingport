@@ -1051,6 +1051,26 @@ describe("eufyMake Studio presets", () => {
     expect({ ...bundle.configs.printer.common, ...bundle.configs.printer.presets.P }).toMatchObject({
       start_gcode: "G28",
     });
+    // Each name as the slicer reads it, its spaces kept, against sections named as its ini reader trims them.
+    const spaced = (inherits: string) =>
+      built([
+        "[printer:*Base ]",
+        "start_gcode = G28",
+        "[printer:P]",
+        "printer_model = M5C",
+        "nozzle_diameter = 0.4",
+        `inherits = ${inherits}`,
+        "[print:N]",
+        "layer_height = 0.2",
+        "[filament:F]",
+        "filament_type = PLA",
+      ]);
+    const kept = spaced('"*Base "');
+    expect(kept.missing).toEqual(["printer:*Base "]);
+    expect({ ...kept.configs.printer.common, ...kept.configs.printer.presets.P }).not.toHaveProperty("start_gcode");
+    const bare = spaced("*Base");
+    expect(bare.missing).toEqual([]);
+    expect({ ...bare.configs.printer.common, ...bare.configs.printer.presets.P }).toMatchObject({ start_gcode: "G28" });
   });
 
   it("replaces the catalogue only with a whole new one", () => {
@@ -1131,6 +1151,12 @@ describe("eufyMake Studio presets", () => {
       nearest: false,
     });
     expect(pick({ type: "PA", name: "PA for PA-CF parts" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
+    // Any carbon-filled nylon it names first: a PA6-CF too.
+    expect(pick({ type: "PA", name: "Generic PA6-CF" })).toMatchObject({
+      print: "Normal - M5C 0.4mm - PA-CF",
+      nearest: false,
+    });
+    expect(pick({ type: "PA", name: "PA for PA6-CF parts" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
     // The first finish its name says, not one it's for.
     expect(pick({ type: "PLA", name: "Workshop PLA Matte for silk trim" })).toMatchObject({
       print: "Fast - M5C 0.4mm - PLA+ Matte",
@@ -1212,6 +1238,35 @@ describe("eufyMake Studio presets", () => {
       chooseEufyPresets(m5c06, { type: "AnkerMake PLA+ Matte", name: "", colour: null, layerHeight: 0.2 }),
     ).toMatchObject({ print: "Normal - M5C 0.6mm - PLA+ Basic", nearest: true });
     expect(pick({ type: "AnkerMake PLA+ Matte" }).nearest).toBe(false);
+  });
+
+  it("picks the print at the nearest height whatever order the printer lists them in", () => {
+    // A millionth of a millimetre apart: each pair near alike, the outer two not, which would make the order a cycle
+    // were near alike a tie.
+    const print = (name: string, layerHeight: number, quality: string) => ({
+      name,
+      layerHeight,
+      notes: ["F_PLA__Basic", quality],
+      condition: "",
+      filaments: ["AnkerMake PLA+ Basic (Black)"],
+    });
+    const prints = [print("A", 0.2, "P_FAST"), print("B", 0.2000008, "P_PRECISION"), print("C", 0.2000016, "P_NORMAL")];
+    const orders = [
+      [0, 1, 2],
+      [0, 2, 1],
+      [1, 0, 2],
+      [1, 2, 0],
+      [2, 0, 1],
+      [2, 1, 0],
+    ];
+    const picked = orders.map(
+      (order) =>
+        chooseEufyPresets(
+          { ...m5c(), prints: order.map((i) => prints[i]) },
+          { type: "PLA", name: "Generic PLA", colour: null, layerHeight: 0.2 },
+        ).print,
+    );
+    expect(new Set(picked)).toEqual(new Set(["A"]));
   });
 
   it("won't put a print together with a filament it doesn't go with", () => {
