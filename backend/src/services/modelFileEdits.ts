@@ -421,9 +421,8 @@ async function roleIn(
   }
   if (roleOf(record) === role)
     return { changed: { id: record.id, filename: record.filename, kind: role }, plate: null };
-  // Read now and still the file: a row's metadata may be of bytes written over since.
-  const metadata = await factsStill(facts, record.storagePath);
-  const made = await setFileRoleIn(lane, record, role === "prepared" ? "PREPARED" : "SUPPORTING", metadata);
+  // Its facts, kept only while it's still the file read: a row's metadata may be of bytes written over since.
+  const made = await setFileRoleIn(lane, record, role === "prepared" ? "PREPARED" : "SUPPORTING", facts);
   return { changed: { id: made.id, filename: made.filename, kind: roleOf(made) }, plate: null };
 }
 

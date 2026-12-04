@@ -7,7 +7,7 @@ import { prisma } from "../src/db";
 import { STORAGE } from "../src/config";
 import JSZip from "jszip";
 import { createPrint, factsStill } from "../src/services/printCreation";
-import { saveFileFromTemp } from "../src/services/printFileService";
+import { deletePreparedFile, saveFileFromTemp } from "../src/services/printFileService";
 import { checkLibraryInvariants, faults, pauseAt, useStorageKit, type KitUser } from "./harness";
 
 // A model's files one request at a time: POST /print/:id/files adds many, each where its kind says and answered on its
@@ -387,6 +387,24 @@ describe("changing what a file is", () => {
       const reformatted = await add(print.id, [["scene.gltf", `${scene}\n`]], fields);
       expect([as, reformatted.status, reformatted.body.code]).toEqual([as, 409, "operation_key_reused"]);
     }
+  });
+
+  it("removes the prepared print by its id only while it's still the print, as remove_model_file asks", async () => {
+    const { print } = await model();
+    const [first, second] = (
+      await add(print.id, [
+        ["first.gcode", "; first\nG28\n"],
+        ["second.gcode", "; second\nG28\n"],
+      ])
+    ).body.results;
+    expect((await patch(print.id, second.id, { role: "prepared" })).body.file.kind).toBe("prepared");
+    // Read as the print before the role change landed: nothing goes.
+    await expect(deletePreparedFile(owner.id, print.id, first.id)).rejects.toMatchObject({ code: "not_prepared" });
+    expect(await prisma.printFile.count({ where: { id: { in: [first.id, second.id] } } })).toBe(2);
+    await deletePreparedFile(owner.id, print.id, second.id);
+    expect(await prisma.printFile.findMany({ where: { printId: print.id }, select: { id: true } })).toEqual([
+      { id: first.id },
+    ]);
   });
 
   it("keeps the print before when a file is given the prepared role, as a supporting file", async () => {

@@ -1108,7 +1108,8 @@ const removeModelFile: McpToolDefinition = {
       const print = await prisma.print.findFirstOrThrow({ where: { id: modelId, userId } });
       await removePlate(print, file.id);
     } else if (file.kind === "prepared") {
-      await deletePreparedFile(userId, modelId);
+      // Only while it's still the print: a role change landing between leaves every file as it is.
+      await deletePreparedFile(userId, modelId, file.id);
     } else {
       await deleteSupportingFile(userId, modelId, file.id);
     }

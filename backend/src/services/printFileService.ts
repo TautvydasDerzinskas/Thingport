@@ -23,6 +23,7 @@ import { abort, beginOp, commit, move, place, removeWithRows, stayed, type Moved
 import { stagingPath } from "../modelFiles/staging";
 import { Prisma } from "@prisma/client";
 import type { Print, PrintFile } from "@prisma/client";
+import type { ReadFacts } from "./printCreation";
 
 const log = createLogger("model-files");
 
@@ -369,12 +370,13 @@ async function moveFileRowIn(
 
 /** Makes one of the model's files beside its plates its prepared print, keeping the one before as a supporting file, or
  *  its prepared print a supporting file, emptying the slot, in a turn of its lane. Only a sliced file can be the print:
- *  one by its name, or one whose facts were read (`metadata`, kept on its row). Its file stays where it is. */
+ *  one by its name, or one whose facts were read (`facts`, kept on its row while it's still the file read). Its file
+ *  stays where it is. */
 export async function setFileRoleIn(
   lane: Lane,
   record: PrintFile,
   role: "SUPPORTING" | "PREPARED",
-  metadata: unknown,
+  facts: ReadFacts | null,
 ): Promise<PrintFile> {
   assertLane(lane, record.printId);
   const { printId } = record;
@@ -384,12 +386,14 @@ export async function setFileRoleIn(
       return tx.printFile.update({ where: { id: record.id }, data: { role: "SUPPORTING" } });
     });
   }
+  // One look decides both: a print that isn't there can't take the slot from one that is, and its facts are kept only
+  // while it's the file they were read from (inode, size and modified time). A disk that can't answer throws (Fs 1).
+  const now = await fileState(managedPrintFilePath(record), "rename.look");
+  if (now.state !== "file") throw new HttpError(409, "The file is missing from storage", "file_missing");
+  const same = facts && now.ino === facts.ino && now.size === facts.size && now.mtimeNs === facts.mtimeNs;
+  const metadata = same ? facts.metadata : null;
   if (!isPreparedPrintFilename(record.filename) && !metadata) {
     throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
-  }
-  // A print that isn't there can't take the slot from one that is; a disk that can't answer throws (Fs 1).
-  if ((await fileState(managedPrintFilePath(record), "rename.look")).state !== "file") {
-    throw new HttpError(409, "The file is missing from storage", "file_missing");
   }
   return lane.tx(async (tx) => {
     // What was read of it now, or nothing: what its row held may be of bytes written over since (Fs 3).
@@ -492,17 +496,21 @@ export async function removeMissingPrintFilesIn(lane: Lane, printId: string): Pr
   }
 }
 
-export async function deletePreparedFile(userId: string, printId: string): Promise<Print> {
+export async function deletePreparedFile(userId: string, printId: string, fileId?: string): Promise<Print> {
   if (!(await prisma.print.count({ where: { id: printId, userId } })))
     throw new HttpError(404, "No prepared print file");
-  return withModel(printId, "delete-prepared", (lane) => deletePreparedFileIn(lane, printId));
+  return withModel(printId, "delete-prepared", (lane) => deletePreparedFileIn(lane, printId, fileId));
 }
 
-/** deletePreparedFile, in a turn of the model's lane, whose owner was checked before it. */
-export async function deletePreparedFileIn(lane: Lane, printId: string): Promise<Print> {
+/** deletePreparedFile, in a turn of the model's lane, whose owner was checked before it. With `fileId`, only while
+ *  that file is still the print: a role change landing first leaves every file as it is. */
+export async function deletePreparedFileIn(lane: Lane, printId: string, fileId?: string): Promise<Print> {
   assertLane(lane, printId);
   const print = await prisma.print.findUnique({ where: { id: printId } });
   if (!print || !print.preparedFileId) throw new HttpError(404, "No prepared print file");
+  if (fileId !== undefined && print.preparedFileId !== fileId) {
+    throw new HttpError(409, "That file isn't the model's prepared print any more", "not_prepared");
+  }
   const record = await prisma.printFile.findUnique({ where: { id: print.preparedFileId } });
   if (!record || record.printId !== printId || record.role !== "PREPARED") {
     throw new HttpError(404, "No prepared print file");
