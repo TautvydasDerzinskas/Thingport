@@ -75,8 +75,18 @@ export async function saveFileFromTemp(
   contentType: string | null | undefined,
   options: SaveFileOptions = {},
 ): Promise<Print> {
-  await saveFile(userId, printId, tempPath, originalFilename, contentType, options);
-  return prisma.print.findUniqueOrThrow({ where: { id: printId } });
+  // Whose it is is checked before the lane (Lane 5), and again in the turn.
+  await ownPrint(userId, printId);
+  const staged = await stageSupportingFile(tempPath, originalFilename, options);
+  try {
+    // The model read in the same turn: a delete after it can't make a save that went through look failed.
+    return await withModel(printId, "save-file", async (lane) => {
+      await saveStagedFileIn(lane, userId, printId, staged, contentType, options);
+      return prisma.print.findUniqueOrThrow({ where: { id: printId } });
+    });
+  } finally {
+    await staged.dispose();
+  }
 }
 
 /** saveFileFromTemp, answering with the file's row. */
@@ -302,7 +312,10 @@ export async function renameFileRowIn(lane: Lane, record: PrintFile, name: strin
   if ("replay" in begun) throw new Error("A rename has no key to replay");
   const { op } = begun;
   try {
-    if (from !== to && (await move(op, from, to)) === "missing") {
+    // Staying where it is (two long names cut to one place), it's looked at as a move would look at it.
+    const there =
+      from === to ? (await fileState(from, "rename.look")).state === "file" : (await move(op, from, to)) !== "missing";
+    if (!there) {
       throw new HttpError(409, "The file is missing from storage", "file_missing");
     }
   } catch (err) {

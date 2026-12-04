@@ -420,8 +420,8 @@ describe("uploading and consuming a .gltf", () => {
     ).toEqual([
       ["lamp-on.gltf", true, "lamp-on.glb"],
       ["lamp-off.gltf", true, "lamp-off.glb"],
-      ["scene.bin", true, "lamp-off.glb"],
-      ["base.png", true, "lamp-off.glb"],
+      ["scene.bin", true, "lamp-on.glb"],
+      ["base.png", true, "lamp-on.glb"],
     ]);
     const print = await prisma.print.findUniqueOrThrow({ where: { id }, include: { plates: true, files: true } });
     expect(print.plates.map((plate) => plate.filename).toSorted()).toEqual(["base.stl", "lamp-off.glb", "lamp-on.glb"]);

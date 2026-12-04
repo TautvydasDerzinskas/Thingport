@@ -150,9 +150,10 @@ export async function addModelFiles(
       }
       answers.set(at, answer);
       // The files a scene was packed with are answered as it is.
+      // A part in a scene that went in is in, whatever another scene that shares it does.
       for (const part of partsOf.get(file) ?? []) {
         const partAt = atOf.get(part)!;
-        answers.set(partAt, { ...answer, name: uploads[partAt].originalname });
+        if (!answers.get(partAt)?.ok) answers.set(partAt, { ...answer, name: uploads[partAt].originalname });
       }
     }
     // Each by the name it was sent as.
@@ -278,9 +279,12 @@ export async function changeModelFile(
   const { changed, plate } = await withModel(printId, "change-file", async (lane) => {
     const before = await fileOf(printId, fileId);
     await checkRole(printId, before, role, facts);
+    const checked = await factsStill(facts, (before.plate ?? before.file).storagePath);
     const renamed = await renameIn(lane, printId, fileId, name);
+    // Facts checked just now stay the file's through its rename, which across disks copies it under a new inode.
+    const carried = facts && checked ? await restamped(printId, renamed.id, facts) : facts;
     try {
-      return await roleIn(lane, printId, renamed.id, role, facts);
+      return await roleIn(lane, printId, renamed.id, role, carried);
     } catch (error) {
       const was = before.plate?.filename ?? before.file?.filename;
       if (was && renamed.filename !== was) {
@@ -387,6 +391,14 @@ async function roleIn(
   const metadata = record.metadata ?? (await factsStill(facts, record.storagePath));
   const made = await setFileRoleIn(lane, record, role === "prepared" ? "PREPARED" : "SUPPORTING", metadata);
   return { changed: { id: made.id, filename: made.filename, kind: roleOf(made) }, plate: null };
+}
+
+/** `facts` stamped with the file as it is now, after a rename in the caller's turn moved it. */
+async function restamped(printId: string, fileId: string, facts: ReadFacts): Promise<ReadFacts | null> {
+  const found = await fileOf(printId, fileId);
+  const abs = found.plate ? managedPlatePath(found.plate) : managedPrintFilePath(found.file);
+  const now = await fileState(abs, "rename.look");
+  return now.state === "file" ? { ...facts, ino: now.ino, size: now.size, mtimeNs: now.mtimeNs } : null;
 }
 
 /** A file's sliced facts, read before the turn (Lane 4) from where it is now, with its size and mtime: the turn takes

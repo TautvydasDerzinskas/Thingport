@@ -1042,17 +1042,23 @@ const addModelFiles: McpToolDefinition = {
     const sent = args.files as { name: string; base64: string; kind?: FileKind }[];
     const answers = new Map<number, AddedFile>();
     const decoded: (DecodedFile & { kind?: FileKind; at: number })[] = [];
-    for (const [at, file] of sent.entries()) {
+    const tooBig = (file: DecodedFile) => file.buffer.length > IMPORT_MAX_BYTES;
+    for (const [at, { base64, ...file }] of sent.entries()) {
       try {
-        decoded.push({ ...decodeUploads([file], []).files[0], at });
+        decoded.push({ ...file, name: normalizeFileName(file.name), buffer: decodeBase64(base64, file.name), at });
       } catch (error) {
         if (!(error instanceof HttpError)) throw error;
         answers.set(at, { name: file.name, ok: false, status: error.status, error: error.message });
       }
     }
+    // Every file the call carried counts, one too big on its own too: an oversized call saves nothing.
     if (decoded.reduce((sum, file) => sum + file.buffer.length, 0) > MCP_UPLOAD_MAX_BYTES) {
       throw new HttpError(413, `Up to ${MCP_UPLOAD_MAX_BYTES / MB} MB in all`);
     }
+    for (const file of decoded.filter(tooBig)) {
+      answers.set(file.at, { name: file.name, ok: false, status: 413, error: `${file.name} is over the size limit` });
+    }
+    decoded.splice(0, decoded.length, ...decoded.filter((file) => !tooBig(file)));
     const added = decoded.length
       ? await withTempFiles(decoded, (uploaded) =>
           addModelFileEdits(

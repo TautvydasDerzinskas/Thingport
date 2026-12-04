@@ -228,8 +228,9 @@ export async function packGltfFiles<T extends PackableFile>(
         return fs.readFile(file.path);
       });
       const glbPath = tempPath();
-      await fs.writeFile(glbPath, glb);
+      // Listed before it's written: a write that fails part-way leaves a file to clean up too.
       written.push(glbPath);
+      await fs.writeFile(glbPath, glb);
       glbs.set(gltf, made(gltf, glbPath, gltf.name.replace(/\.gltf$/i, ".glb")));
     }
   } catch (err) {
