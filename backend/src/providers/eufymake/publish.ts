@@ -11,9 +11,8 @@ import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "../../db";
 import { createLogger } from "../../logger";
-import { previewImagePath } from "../../services/previewImageService";
 import { descriptionText } from "../../services/publish/description";
-import { plateFileToPublish } from "../../services/publish/files";
+import { copyToPublish, readToPublish } from "../../services/publish/files";
 import {
   PublishFailure,
   type ProviderPublisher,
@@ -230,13 +229,13 @@ function fileNameOf(title: string, plate: number | null): string {
 async function profilesOf(
   call: Call,
   dir: string,
-  plate: { id: string; filename: string; storagePath: string; sourcePath: string | null },
+  plate: { id: string; printId: string; filename: string },
   profile: PublishInput["profiles"][number],
   checkpoint: () => Promise<void>,
 ): Promise<SentProfile[]> {
   // Read once, into a file of the run's own: what's checked is what's sent, whatever happens to the plate's file meanwhile.
   const src = path.join(dir, `${plate.id}.source.3mf`);
-  await fs.copyFile(plateFileToPublish(plate), src);
+  await copyToPublish({ printId: plate.printId, kind: "plate", id: plate.id }, src);
   const copyOf = (n: number) => path.join(dir, `${plate.id}.${n}.3mf`);
   const first = await fixThreeMf(src, copyOf(0), eufymakeThreeMfRules, { printer: profile.printer });
   if (first.issues.some((issue) => UNPUBLISHABLE.has(issue.problem))) throw new PublishFailure("not-publishable");
@@ -388,8 +387,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   const print = await prisma.print.findUnique({
     where: { id: run.printId },
     select: {
-      assetsPath: true,
-      plates: { select: { id: true, filename: true, storagePath: true, sourcePath: true } },
+      plates: { select: { id: true, printId: true, filename: true } },
     },
   });
   if (!print) throw new PublishFailure("model-gone");
@@ -400,6 +398,9 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   }
   const category = categoryOf(input.categoryId);
   if (!category) throw new PublishFailure("site-refused", "eufyMake doesn't offer that category");
+  // It needs one, and takes it as plain text, in which a picture is its alt text: one off the web with none is nothing.
+  const description = descriptionText(input.description);
+  if (!description) throw new PublishFailure("no-description");
   const checkpoint = () => run.save({ step: "uploading" });
   const call = caller(run.userId, auth);
   const isPrivate = input.visibility === "private";
@@ -409,14 +410,14 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     state.pictures ??= {};
     for (const [i, id] of input.pictures.entries()) {
       if (state.pictures[id]) continue;
-      const bytes = await fs.readFile(previewImagePath(id, print.assetsPath));
+      const bytes = await readToPublish({ printId: run.printId, kind: "picture", id });
       const picture = (await asPicture(bytes, `picture-${i + 1}`)) ?? notShown();
       state.pictures[id] = await upload(call, picture.bytes, picture.name, PICTURE, picture.type, checkpoint);
       await run.save({ state });
     }
     // Its small cover, made from the first picture as its page makes it.
     if (!state.coverTiny) {
-      const tiny = await sharp(await fs.readFile(previewImagePath(input.pictures[0], print.assetsPath)))
+      const tiny = await sharp(await readToPublish({ printId: run.printId, kind: "picture", id: input.pictures[0] }))
         .rotate()
         .resize({ height: COVER_TINY_HEIGHT, withoutEnlargement: true })
         .jpeg({ quality: 80 })
@@ -456,7 +457,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       // Taken as public whatever it's sent: a private model is locked after.
       private_flag: isPrivate ? YES : NO,
       model_name: input.title,
-      description: descriptionText(input.description),
+      description,
       type: category.type,
       sub_type: category.subType,
       source: input.source === "remix" ? 2 : 1,

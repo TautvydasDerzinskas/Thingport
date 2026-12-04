@@ -8,6 +8,7 @@ import { eufymakeGtoken } from "../src/providers/eufymake/api";
 import { eufymakeTags } from "../src/providers/eufymake/publish";
 import { getEufymakeConnection, setUserEufymakeSession } from "../src/providers/eufymake/session";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
+import { moveModelOnFirstFile } from "./helpers/publishMove";
 
 // Publishing to eufyMake against its recorded answers: what its upload page (/upload) calls on its API and the storage
 // it signs addresses for. The real site is never called: docs/PROVIDER_DEVELOPMENT.md's live check proves the calls.
@@ -453,6 +454,28 @@ describe("publishing a model to eufyMake", () => {
     expect([job.status, job.error?.code]).toEqual(["failed", "site-refused"]);
     expect(puts).toEqual([]);
     expect(made()).toEqual([]);
+  });
+
+  it("reads the model's files where they are now, though they moved as the run went", async () => {
+    const own = await model();
+    const body = await answers(own.id);
+    const moving = moveModelOnFirstFile(own.id);
+    const job = await settle((await start(own.id, body)).body.id);
+    expect(moving.moved()).toBe(true);
+    expect(job).toMatchObject({ status: "done" });
+    expect(threeMfs()).toHaveLength(2);
+  });
+
+  it("won't take a description that shows nothing there", async () => {
+    const own = await model(await project3mf());
+    // Of only pictures from this instance, which don't go there.
+    const pictures = await start(own.id, await answers(own.id, { description: "![render](/api/print/x/images/y)\n" }));
+    expect([pictures.status, pictures.body.code]).toEqual([400, "DESCRIPTION_PICTURES_ONLY"]);
+    // Nor of a picture off the web with no words for it, of which its plain text keeps nothing: before sending anything.
+    const res = await start(own.id, await answers(own.id, { description: "![](https://example.com/p.png)" }));
+    const job = await settle(res.body.id);
+    expect([job.status, job.error?.code]).toEqual(["failed", "no-description"]);
+    expect([made(), puts]).toEqual([[], []]);
   });
 
   it("stops on a sign-in the site turns down, and marks it so", async () => {
