@@ -116,8 +116,8 @@ describe("eufyMake Studio presets", () => {
     expect(catalogueProblems(limited("filament", "PETG (White)", "max_print_height"))).toEqual([
       "filament PETG (White) saves max_print_height",
     ]);
-    // Nor which printer it is, which would make an M5C's copy say it's for an M5.
-    for (const key of ["printer_vendor", "printer_model", "printer_variant"]) {
+    // Nor which printer it is, which would make an M5C's copy say it's for an M5, nor what kind (SLA).
+    for (const key of ["printer_vendor", "printer_model", "printer_variant", "printer_technology"]) {
       expect(catalogueProblems(limited("print", "Normal - M5C 0.4mm - PLA+ Basic", key))).toEqual([
         `print Normal - M5C 0.4mm - PLA+ Basic saves ${key}`,
       ]);
@@ -210,6 +210,10 @@ describe("eufyMake Studio presets", () => {
     expect(listItems('find;"a\\tb";r;note')).toEqual(["find", "atb", "r", "note"]);
     // A bare item as written, its backslashes too.
     expect(listItems("C:\\new\\post.cmd")).toEqual(["C:\\new\\post.cmd"]);
+    // A blank list has no items, so it's saved blank, not as one empty item; `""` and a final semicolon do name one.
+    expect([listItems(""), listItems(" \t"), listItems("a; ")]).toEqual([[], [], ["a"]]);
+    expect([listItems('""'), listItems("a;")]).toEqual([[""], ["a", ""]]);
+    expect(savedValue("extruder_colour", "")).toBe("");
     expect(savedValue("post_process", "C:\\new\\post.cmd")).toBe('"C:\\\\new\\\\post.cmd"');
     // A single text keeps its quotes, which the slicer reads as part of it and a condition may look for; a list of one
     // (a filament id) is saved bare, as eufyMake Studio's projects have it.
@@ -299,6 +303,11 @@ describe("eufyMake Studio presets", () => {
     expect(catalogueProblems(limitless({ ...m5c04Settings, min_layer_height: "0.4" }))).toEqual([
       "AnkerMake M5C 0.4 mm Nozzle doesn't save its min and max layer heights",
     ]);
+    // A limit the slicer reads as no number (it takes 0x1 for 0, not 1).
+    for (const limits of [{ max_layer_height: "0x1" }, { min_layer_height: "0x1" }])
+      expect(catalogueProblems(limitless({ ...m5c04Settings, ...limits }))).toEqual([
+        "AnkerMake M5C 0.4 mm Nozzle doesn't save its min and max layer heights",
+      ]);
     expect(mendedColour("#0DODOD")).toBe("#0D0D0D");
     expect(mendedColour("#0d0d0dFF")).toBe("#0d0d0dFF");
     expect(mendedColour("#BOOK12")).toBe("#BOOK12");
@@ -903,6 +912,29 @@ describe("eufyMake Studio presets", () => {
       "filament_type = PLA",
     ]);
     expect([orphan.cycles, orphan.missing]).toEqual([[], ["printer:*Gone*"]]);
+  });
+
+  it("offers no preset whose name starts with *, as the slicer drops those, but takes what others inherit from one", () => {
+    const bundle = built([
+      ...PRINTER,
+      "[print:*Prototype]",
+      "layer_height = 0.16",
+      "infill_density = 30%",
+      "[print:N]",
+      "inherits = *Prototype",
+      "layer_height = 0.2",
+      "[filament:*Base]",
+      "filament_type = PLA",
+      "[filament:F]",
+      "inherits = *Base",
+    ]);
+    expect(bundle.missing).toEqual([]);
+    expect(bundle.printers[0].prints.map((p: { name: string; filaments: string[] }) => [p.name, p.filaments])).toEqual([
+      ["N", ["F"]],
+    ]);
+    expect({ ...bundle.configs.print.common, ...bundle.configs.print.presets.N }).toMatchObject({
+      infill_density: "30%",
+    });
   });
 
   it("takes what a preset inherits from a parent it names in quotes", () => {

@@ -148,13 +148,14 @@ function listItem(text) {
 }
 
 /** A text list's items as PrusaSlicer reads them (unescape_strings_cstyle): between its semicolons, blanks before
- *  each left out, an item in quotes taken whole with its escapes read, a bare one as written; null for one it can't
- *  read. */
+ *  each left out, an item in quotes taken whole with its escapes read, a bare one as written, and only blanks left
+ *  none (a blank list has no items); null for one it can't read. */
 export function listItems(text) {
   const items = [];
   let i = 0;
   for (;;) {
     while (text[i] === " " || text[i] === "\t") i++;
+    if (i >= text.length) return items;
     let item = "";
     if (text[i] === '"') {
       for (i++; i < text.length && text[i] !== '"'; i++) {
@@ -231,7 +232,8 @@ function readBundle(dir) {
   return sections;
 }
 
-const isAbstract = (name) => name.startsWith("*") && name.endsWith("*");
+// PrusaSlicer drops every preset whose name starts with "*" once the others have inherited from it.
+const isAbstract = (name) => name.startsWith("*") && name.length > 1;
 
 function resolver(sections) {
   const cache = new Map();
@@ -398,6 +400,8 @@ const FLOAT_OR_PERCENT = new Set(
 
 /** Whether text is a number in a form the slicer reads one: decimal, signed or not, `1.5e1` too, but not `0xDC`. */
 const isNumber = (text) => /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) && Number.isFinite(Number(text));
+// A setting's number as PrusaSlicer reads it, NaN for one it won't ("0x1").
+const decimal = (value) => (isNumber(String(value ?? "").trim()) ? Number(value) : NaN);
 
 /** A preset's settings as a condition reads them: a true-or-false option's as true or false, numbers (a percent's and
  *  lists of them too) as numbers, text lists item by item, the rest as text. The slicer types each by its option; a number and its text compare
@@ -704,7 +708,7 @@ export function catalogueProblems(built) {
         if (diameters.length !== 1 || Number(diameters[0]) !== Number(nozzle))
           problems.push(`${printer.preset} doesn't save nozzle_diameter ${nozzle} alone`);
         // The heights a copy keeps the designer's within: without them every height would pass.
-        const [min, max] = [Number(saved.min_layer_height), Number(saved.max_layer_height)];
+        const [min, max] = [decimal(saved.min_layer_height), decimal(saved.max_layer_height)];
         if (!(min > 0 && Number.isFinite(max) && max >= min))
           problems.push(`${printer.preset} doesn't save its min and max layer heights`);
         // The bed and height what's on a plate is checked against, and the copy prints on.
@@ -712,10 +716,12 @@ export function catalogueProblems(built) {
           problems.push(`${printer.preset} doesn't save its bed_shape and max_print_height`);
       }
     }
-  // The printer's nozzle, layer heights, bed and who and which it is (PrusaSlicer 2.5 keeps those to a printer preset)
-  // alone, and the print's layer height: a copy takes a print's settings over the printer's, and a filament's over both.
+  // The printer's technology, nozzle, layer heights, bed and who and which it is (PrusaSlicer 2.5 keeps those to a
+  // printer preset) alone, and the print's layer height: a copy takes a print's settings over the printer's, and a
+  // filament's over both.
   const alsoRefused = { print: [], filament: ["layer_height"] };
   const printerOnly = [
+    "printer_technology",
     "nozzle_diameter",
     "min_layer_height",
     "max_layer_height",
@@ -732,7 +738,7 @@ export function catalogueProblems(built) {
   for (const printer of built.printers) {
     // Each print at a height its printer prints, which a copy keeps where the project gives none it can.
     const saved = { ...built.configs.printer.common, ...built.configs.printer.presets[printer.preset] };
-    const [min, max] = [Number(saved.min_layer_height), Number(saved.max_layer_height)];
+    const [min, max] = [decimal(saved.min_layer_height), decimal(saved.max_layer_height)];
     // Limits it doesn't save are a problem of their own, above, for the printers copies are made for.
     const limited = min > 0 && Number.isFinite(max) && max >= min;
     for (const print of printer.prints) {
