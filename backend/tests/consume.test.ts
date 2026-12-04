@@ -10,6 +10,7 @@ import JSZip from "jszip";
 import { createApp } from "../src/app";
 import { IMPORT_MAX_BYTES } from "../src/config";
 import { createPrint } from "../src/services/printCreation";
+import { disputeTransactions } from "./helpers/transactions";
 import { prisma } from "../src/db";
 import { bootStaging } from "../src/modelFiles/staging";
 import { previewImagePath } from "../src/services/previewImageService";
@@ -389,20 +390,11 @@ describe("consume folder", () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });
     put("Answered.stl", STL);
-    // The create's last read, after its commit, fails.
-    const findMany = prisma.plate.findMany;
-    let failed = false;
-    const failing = vi.spyOn(prisma.plate, "findMany").mockImplementation(((...args: unknown[]) => {
-      const caller = (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
-      if (!failed && caller.includes("createPrint")) {
-        failed = true;
-        return Promise.reject(new Error("The database went away"));
-      }
-      return Reflect.apply(findMany, prisma.plate, args);
-    }) as never);
+    // The create's last read, after its commit, fails: the model and its plates, read in one snapshot.
+    const failing = disputeTransactions({ caller: "createPrint", outcome: "fails" });
     try {
       expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
-      expect(failed).toBe(true);
+      expect(failing.unconsumed()).toEqual([]);
     } finally {
       failing.mockRestore();
     }
