@@ -103,6 +103,8 @@ export function descriptionMarkdown(text: string): string {
   const out = rewritten(tokens)
     .replace(/^(?:[ \t]*\n)+/, "")
     .trimEnd();
+  // Only link definitions left (a picture's, the picture gone) show nothing.
+  if (markdown.lexer(out).every((token) => token.type === "def" || token.type === "space")) return "";
   return /^(?: {4}|\t)/.test(out) ? out : out.trimStart();
 }
 

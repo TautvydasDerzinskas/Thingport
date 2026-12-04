@@ -103,6 +103,13 @@ describe("a description to publish", () => {
     );
   });
 
+  it("leaves nothing of a description that's only pictures by definitions", () => {
+    expect(descriptionMarkdown("![p][pic]\n\n[pic]: /api/i")).toBe("");
+    expect(descriptionMarkdown("[pic]: /api/i\n\n![p][pic]\n")).toBe("");
+    // With words left, the definition stays, though it shows nothing.
+    expect(descriptionMarkdown("Words ![p][pic]\n\n[pic]: /api/i")).toBe("Words \n\n[pic]: /api/i");
+  });
+
   it("finds a picture a link's label names by a definition", () => {
     expect(descriptionMarkdown("[![p][pic]](/api/x) words\n\n[pic]: /api/i")).toBe("words\n\n[pic]: /api/i");
     expect(descriptionMarkdown("[\\[x\\] ![p][pic]](https://e.com)\n\n[pic]: /api/i")).toBe(

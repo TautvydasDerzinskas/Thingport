@@ -11,6 +11,20 @@ import { resolvePlateFilePath } from "../src/services/printCreation";
 import { previewImagePath } from "../src/services/previewImageService";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
 
+/** What opening a file to send throws instead, when set: as another Node release says it, say. */
+const opening = vi.hoisted(() => ({ fails: null as ((file: string) => Error | null) | null }));
+vi.mock("node:fs", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...real,
+    openAsBlob: (file: string, options?: { type?: string }) => {
+      const failure = opening.fails?.(file);
+      if (failure) throw failure;
+      return real.openAsBlob(file, options);
+    },
+  };
+});
+
 // Publishing to Thingiverse against its recorded answers: its official API as the user's own app's sign-in has it,
 // and the storage form its files go up to. The real site is never called.
 
@@ -194,6 +208,7 @@ describe("publishing a model to Thingiverse", () => {
     storage = "https://www.thingiverse.com/upload_file_storage";
     finalizeHost = "https://api.thingiverse.com";
     onFileForm = null;
+    opening.fails = null;
     mockSite();
     await prisma.publishJob.updateMany({
       where: { status: { in: ["queued", "running", "reviewing"] } },
@@ -421,21 +436,45 @@ describe("publishing a model to Thingiverse", () => {
     expect(at("POST", `/things/${THING}/files`)).toHaveLength(2);
   });
 
-  it("tries again with a file it couldn't open as it went up", async () => {
-    const printId = await model();
+  /** The model's picture's file. */
+  const pictureFile = async (printId: string) => {
     const picture = await prisma.previewImage.findFirstOrThrow({ where: { printId } });
     const print = await prisma.print.findUniqueOrThrow({ where: { id: printId } });
-    const file = previewImagePath(picture.id, print.assetsPath);
-    // Gone as its form is handed out, and back by the next try's.
-    onFileForm = async () => {
-      await fs.promises.rename(file, `${file}.away`);
-      onFileForm = () => fs.promises.rename(`${file}.away`, file);
-    };
+    return previewImagePath(picture.id, print.assetsPath);
+  };
+
+  it("tries again with a file it couldn't open as it went up, however Node says it's gone", async () => {
+    // As this Node says it (ENOENT), and as Node 24.0 did, an argument it couldn't open.
+    const node24 = () => Object.assign(new TypeError("Unable to open file as blob"), { code: "ERR_INVALID_ARG_VALUE" });
+    for (const says of [null, node24]) {
+      calls.length = 0;
+      posted.length = 0;
+      const printId = await model();
+      const file = await pictureFile(printId);
+      opening.fails = says && ((opened) => (fs.existsSync(opened) ? null : says()));
+      // Gone as its form is handed out, and back by the next try's.
+      onFileForm = async () => {
+        await fs.promises.rename(file, `${file}.away`);
+        onFileForm = () => fs.promises.rename(`${file}.away`, file);
+      };
+      const id = (await start(printId, await answers(printId))).body.id;
+      await kickPublishRunner();
+      expect(await finish(id)).toMatchObject({ status: "done" });
+      expect(posted.map((p) => p.file)).toEqual(["picture-1.jpg", `coin-${stamp}.stl`]);
+      expect(made()).toHaveLength(1);
+    }
+  });
+
+  it("doesn't try again with a file that's there but it can't read", async () => {
+    const printId = await model();
+    const file = await pictureFile(printId);
+    opening.fails = (opened) =>
+      opened === file ? Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }) : null;
     const id = (await start(printId, await answers(printId))).body.id;
     await kickPublishRunner();
-    expect(await finish(id)).toMatchObject({ status: "done" });
-    expect(posted.map((p) => p.file)).toEqual(["picture-1.jpg", `coin-${stamp}.stl`]);
-    expect(made()).toHaveLength(1);
+    expect(await finish(id)).toMatchObject({ status: "failed" });
+    expect(at("POST", `/things/${THING}/files`)).toHaveLength(1);
+    expect(posted).toEqual([]);
   });
 
   it("asks for no more of its categories once a Stop came", async () => {

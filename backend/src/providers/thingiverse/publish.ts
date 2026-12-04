@@ -5,6 +5,7 @@
 // (docs/PROVIDER_DEVELOPMENT.md, Publishing).
 
 import { openAsBlob } from "node:fs";
+import { stat } from "node:fs/promises";
 import { prisma } from "../../db";
 import { PENDING_STORAGE_PATH } from "../../modelFiles/pending";
 import { isCloudflareChallenge } from "../../services/flaresolverr";
@@ -181,12 +182,17 @@ async function upload(
   for (const [key, value] of Object.entries(fields)) form.set(key, text(value));
   // Last, as a storage form's policy has it.
   const where = await file();
-  // Moved as it was found, it's found again on the next try. A missing file throws before its promise does.
+  // Moved as it was found, it's found again on the next try. Gone by what the disk says of it then, as the error
+  // opening it throws differs between Node releases; one it can't read, or a disk failing, isn't tried again.
   let blob: Blob;
   try {
     blob = await openAsBlob(where);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") throw new PublishFailure("upload-failed", name, true);
+    const gone = await stat(where).then(
+      () => false,
+      (missing: NodeJS.ErrnoException) => missing.code === "ENOENT" || missing.code === "ENOTDIR",
+    );
+    if (gone) throw new PublishFailure("upload-failed", name, true);
     throw err;
   }
   form.append("file", blob, name);
