@@ -1494,13 +1494,13 @@ export async function factsStill(facts: ReadFacts | null, storagePath: string): 
   return same ? facts.metadata : null;
 }
 
-/** The facts, at the place a move put their file: a rename keeps the file, a copy across disks takes them while it's
- *  of the file they were read from; null when the file moved isn't that one. */
+/** The facts, at the place a move put their file: a rename keeps the file, a copy across disks is of the file found;
+ *  null when the file moved isn't the one they were read from. */
 export function factsMoved(facts: ReadFacts | null, moved: Moved | "stayed"): ReadFacts | null {
   if (!facts || moved === "stayed") return facts;
   const { was, now } = moved;
   const same = was.ino === facts.ino && was.size === facts.size && was.mtimeNs === facts.mtimeNs;
-  return same && now ? { ...facts, ino: now.ino, size: now.size, mtimeNs: now.mtimeNs } : null;
+  return same ? { ...facts, ino: now.ino, size: now.size, mtimeNs: now.mtimeNs } : null;
 }
 
 /** A plate's thumbnail and format, made once the turn that saved it has ended (Lane 4). Never throws. */

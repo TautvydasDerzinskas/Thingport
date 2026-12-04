@@ -22,7 +22,14 @@ import {
   sniffPlateAfter,
   type ReadFacts,
 } from "./printCreation";
-import { managedPrintFilePath, renameFileMovingIn, renameFileRowIn, saveFile, setFileRoleIn } from "./printFileService";
+import {
+  managedPrintFilePath,
+  putFileBackIn,
+  renameFileMovingIn,
+  renameFileRowIn,
+  saveFile,
+  setFileRoleIn,
+} from "./printFileService";
 import { managedPlatePath } from "./printService";
 import { withGltfPacked, type UploadedFile } from "./uploadService";
 import { isGltfName } from "./gltfPacker";
@@ -291,9 +298,10 @@ export async function changeModelFile(
     try {
       return await roleIn(lane, printId, renamed.id, role, factsMoved(facts, moved));
     } catch (error) {
-      const was = before.file.filename;
-      if (renamed.filename !== was) {
-        await renameIn(lane, printId, renamed.id, was).catch((undo: unknown) =>
+      // Its own name and place again, as they were: not a number beside a file named alike.
+      const now = await prisma.printFile.findUnique({ where: { id: renamed.id } });
+      if (now && (now.filename !== before.file.filename || now.storagePath !== before.file.storagePath)) {
+        await putFileBackIn(lane, now, before.file).catch((undo: unknown) =>
           log.warn("couldn't put a file's name back after its role change failed", { file: renamed.id, undo }),
         );
       }

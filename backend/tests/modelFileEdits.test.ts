@@ -420,6 +420,25 @@ describe("changing what a file is", () => {
     const made = await patch(print.id, plate.id, { name: "print.3mf", role: "prepared" });
     expect(made.status).toBe(200);
     expect(made.body.file).toMatchObject({ filename: "print.3mf", kind: "prepared" });
+    // What was read of it before the copy is its row's.
+    const row = await prisma.printFile.findUniqueOrThrow({ where: { id: made.body.file.id } });
+    expect(row.metadata).toMatchObject({ format: "gcode_3mf" });
+  });
+
+  it("puts a file's own name back, not a numbered one, when its role change fails after the rename", async () => {
+    const made = await kit.model(owner, { plates: ["part.stl", "other.stl"], supporting: ["spare.stl"] });
+    const [spare] = made.files;
+    // Named alike before names were numbered apart across plates and files.
+    await prisma.printFile.update({ where: { id: spare.id }, data: { filename: "part.stl" } });
+    const before = await prisma.printFile.findUniqueOrThrow({ where: { id: spare.id } });
+    // The disk fails the plate's look at the renamed file.
+    faults.at("fileState:rename.look", 1, "EIO", {
+      path: path.join(STORAGE, path.dirname(before.storagePath), "arm.stl"),
+    });
+    const res = await patch(made.print.id, spare.id, { name: "arm.stl", role: "plate" });
+    expect(res.status).toBe(500);
+    const after = await prisma.printFile.findUniqueOrThrow({ where: { id: spare.id } });
+    expect([after.filename, after.storagePath]).toEqual([before.filename, before.storagePath]);
   });
 
   it("refuses a sliced plate's facts for a copy across disks whose original changed while it was copied", async () => {

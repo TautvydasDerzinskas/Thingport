@@ -313,10 +313,34 @@ export async function renameFileMovingIn(
   const filename = await availableFilename(printId, target, record.folder, { fileId: record.id });
   const print = await prisma.print.findUniqueOrThrow({ where: { id: printId } });
   const storagePath = await printFileStoragePathFor(print, { ...record, printFileId: record.id }, filename);
+  return moveFileRowIn(lane, record, print.userId, filename, storagePath);
+}
+
+/** A file's name and place put back as they were, after a change in the same turn failed: no number, as the place was
+ *  its own a moment ago. */
+export async function putFileBackIn(
+  lane: Lane,
+  record: PrintFile,
+  was: Pick<PrintFile, "filename" | "storagePath">,
+): Promise<PrintFile> {
+  assertLane(lane, record.printId);
+  const print = await prisma.print.findUniqueOrThrow({ where: { id: record.printId } });
+  return (await moveFileRowIn(lane, record, print.userId, was.filename, was.storagePath)).renamed;
+}
+
+/** Moves a file to `storagePath` under `filename`, its row switched in the same operation. */
+async function moveFileRowIn(
+  lane: Lane,
+  record: PrintFile,
+  userId: string,
+  filename: string,
+  storagePath: string,
+): Promise<{ renamed: PrintFile; moved: Moved | "stayed" }> {
+  const { printId } = record;
   const from = managedPrintFilePath(record);
   const to = path.join(STORAGE, storagePath);
 
-  const begun = await beginOp(lane, "rename-file", { printId, userId: print.userId });
+  const begun = await beginOp(lane, "rename-file", { printId, userId });
   if ("replay" in begun) throw new Error("A rename has no key to replay");
   const { op } = begun;
   let moved: Moved | "stayed";

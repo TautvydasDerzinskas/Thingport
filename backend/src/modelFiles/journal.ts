@@ -39,9 +39,8 @@ type Staged = Identity & { ino?: string };
 /** A file with its inode. */
 export type Stamp = Identity & { ino: string };
 
-/** The file a move found, and the file at its new place: the same one after a rename; across disks the copy, or null
- *  when the original changed while it was copied, so the copy can't be tied to what was found. */
-export type Moved = { was: Stamp; now: Stamp | null };
+/** The file a move found, and the file at its new place: the same one after a rename, across disks the copy of it. */
+export type Moved = { was: Stamp; now: Stamp };
 
 /** What an operation may do to storage, written before it does it (Journal 2). */
 export type Entry =
@@ -234,7 +233,8 @@ async function placeAcross(op: Op, staged: string, to: string): Promise<{ copied
  *  (Journal 7). A file that isn't there is "missing" and nothing is journalled: the caller reports it and keeps its
  *  row. A case-only rename in a folder that folds case goes through a journalled name. Across disks (EXDEV) the file is
  *  copied beside its place, and the original removed once the operation commits (Journal 5). A folder a prune removes
- *  meanwhile is made again (Staging 5). Throws 409 when `to` holds another file. Returns what was moved (Moved). */
+ *  meanwhile is made again (Staging 5). Throws 409 when `to` holds another file, or when the original changes while
+ *  it's copied. Returns what was moved (Moved). */
 export async function move(op: Op, from: string, to: string): Promise<Moved | "missing"> {
   const found = await fileState(from, "journal.move");
   const identity = identityOf(found);
@@ -265,17 +265,21 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
     }, op.printId);
     if (outcome === "taken") throw new HttpError(409, `Storage path already exists: ${path.relative(STORAGE, to)}`);
     if (outcome === "folder gone") continue;
-    let now: Stamp | null = was;
+    let now: Stamp = was;
     if (outcome === "other disk") {
       const { copied, ino } = await placeAcross(op, from, to);
       await intend(op, [
         { t: "placed", path: to, staged: copied },
         { t: "remove", path: from, identity },
       ]);
-      // The copy is of the file found only while the original is still that file after it.
+      // The copy is of the file found only while the original is still that file after it: a row keeps nothing read
+      // of other bytes.
       const after = await fileState(from, "journal.move");
       const same = after.state === "file" && after.ino === was.ino && after.size === was.size;
-      now = same && after.mtimeNs === was.mtimeNs ? { ...copied, ino } : null;
+      if (!same || after.mtimeNs !== was.mtimeNs) {
+        throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
+      }
+      now = { ...copied, ino };
     }
     await syncChain(path.dirname(to));
     await syncEntry(path.dirname(from));
