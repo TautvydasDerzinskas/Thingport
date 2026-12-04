@@ -313,6 +313,37 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
+  it("reads a file again before making it the print, so one written over with an unsliced 3MF is refused", async () => {
+    const { print } = await model();
+    const sliced = new JSZip();
+    sliced.file("3D/3dmodel.model", "<model/>");
+    sliced.file("Metadata/plate_1.gcode", "; sliced\nG28\n");
+    const [spare] = (
+      await add(print.id, [["spare.3mf", await sliced.generateAsync({ type: "nodebuffer" })]], { as: "supporting" })
+    ).body.results;
+    const row = await prisma.printFile.findUniqueOrThrow({ where: { id: spare.id } });
+    expect(row.metadata).not.toBeNull();
+    // Written over in place, its row still holding the sliced file's facts.
+    const plain = new JSZip();
+    plain.file("3D/3dmodel.model", "<model/>");
+    fs.writeFileSync(path.join(STORAGE, row.storagePath), await plain.generateAsync({ type: "nodebuffer" }));
+    const res = await patch(print.id, spare.id, { role: "prepared" });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("not_sliced");
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("numbers a case-only rename apart from another file of that name, as a model from before can hold", async () => {
+    const made = await kit.model(owner, { plates: ["Part.stl", "Other.stl"], supporting: ["Spare.stl"] });
+    const [plate] = made.plates;
+    const [spare] = made.files;
+    // Named alike before names were numbered apart across plates and files.
+    await prisma.printFile.update({ where: { id: spare.id }, data: { filename: "Part.stl" } });
+    expect((await patch(made.print.id, spare.id, { name: "PART.stl" })).body.file.filename).toBe("PART (2).stl");
+    await prisma.printFile.update({ where: { id: spare.id }, data: { filename: "Part.stl" } });
+    expect((await patch(made.print.id, plate.id, { name: "PART.stl" })).body.file.filename).toBe("PART (2).stl");
+  });
+
   it("refuses a keyed repeat whose bytes differ only in line endings, as the bytes sent differ", async () => {
     const { print } = await model();
     await add(print.id, [["box.scad", "cube(1);\r\n"]], { op_id: "endings-1" });

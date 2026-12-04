@@ -1351,6 +1351,10 @@ export async function plateToFileIn(
     const there =
       from === to ? (await fileState(from, "rename.look")).state === "file" : (await move(op, from, to)) !== "missing";
     if (!there) throw new HttpError(409, "The file is missing from storage", "file_missing");
+    // Its facts are kept only while it's the file they were read from, right up to the commit.
+    if (metadata && !(await factsStill(facts, path.relative(STORAGE, to)))) {
+      throw new HttpError(409, "The file changed while it was being made the print; try again", "file_changed");
+    }
   } catch (err) {
     await abort(op);
     throw err;
@@ -1576,7 +1580,14 @@ async function applyPlateRenamesIn(lane: Lane, print: Print, edits: PlateRename[
     const updated: Plate[] = [];
     for (const { plate, target } of planned) {
       const taken = takenByFolder.get(plate.folder) ?? new Set<string>();
-      const filename = movingNames.has(plate.id) ? freePlateFilename(target, taken) : target;
+      // Only its case changing: kept, unless another plate or file of its folder has that name (as a model from before
+      // the names were numbered apart can).
+      const clash =
+        !movingNames.has(plate.id) &&
+        [...plates.filter((other) => other.id !== plate.id), ...files].some(
+          (other) => other.folder === plate.folder && other.filename.toLowerCase() === target.toLowerCase(),
+        );
+      const filename = movingNames.has(plate.id) || clash ? freePlateFilename(target, taken) : target;
       taken.add(filename.toLowerCase());
       takenByFolder.set(plate.folder, taken);
       updated.push(
@@ -1599,7 +1610,8 @@ async function applyPlateRenamesIn(lane: Lane, print: Print, edits: PlateRename[
     if (error instanceof HttpError) throw new HttpError(error.status, error.message, "rename_unfinished");
     throw error;
   }
-  if (renamed.some((plate) => plate.position === 0)) await refreshAutoPreparedMetadata(print.id);
+  // The names and files are moved: a refresh of the print facts that fails is logged, as after a role change.
+  if (renamed.some((plate) => plate.position === 0)) await refreshAfterRoleChange(print.id);
   return renamed;
 }
 

@@ -299,10 +299,8 @@ export async function renameFileRowIn(lane: Lane, record: PrintFile, name: strin
   if (!preservesFileExtension(record.filename, name)) throw new HttpError(400, "Keep the file's original extension");
   const target = keptFileName(normalizeFileName(name), record.folder);
   if (target === record.filename) return record;
-  const filename =
-    target.toLowerCase() === record.filename.toLowerCase()
-      ? target
-      : await availableFilename(printId, target, record.folder, { fileId: record.id });
+  // Its own name aside, against every other file of its folder: a case-only change keeps its spelling while it's free.
+  const filename = await availableFilename(printId, target, record.folder, { fileId: record.id });
   const print = await prisma.print.findUniqueOrThrow({ where: { id: printId } });
   const storagePath = await printFileStoragePathFor(print, { ...record, printFileId: record.id }, filename);
   const from = managedPrintFilePath(record);
@@ -356,7 +354,8 @@ export async function setFileRoleIn(
     throw new HttpError(409, "The file is missing from storage", "file_missing");
   }
   return lane.tx(async (tx) => {
-    if (!record.metadata && metadata) {
+    // What was read of it now, over what its row held.
+    if (metadata) {
       await tx.printFile.update({
         where: { id: record.id },
         data: { metadata: metadata as Prisma.InputJsonValue },

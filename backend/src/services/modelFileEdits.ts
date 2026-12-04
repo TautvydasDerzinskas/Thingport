@@ -92,7 +92,7 @@ function failure(name: string, error: unknown): AddedFile {
 export async function addModelFiles(
   userId: string,
   printId: string,
-  uploads: (UploadedFile & { as?: AddAs })[],
+  uploads: (UploadedFile & { as?: AddAs; keyAt?: number })[],
   { opId }: { opId?: string } = {},
 ): Promise<AddedFile[]> {
   if (!(await prisma.print.count({ where: { id: printId, userId } }))) throw new HttpError(404, "Print not found");
@@ -121,7 +121,8 @@ export async function addModelFiles(
       const name = file.originalname;
       // Answered by the name it was sent as: a packed scene by its .gltf's.
       const sent = uploads[at].originalname;
-      const keys = opId ? keysOf(userId, printId, opId, at) : undefined;
+      // Keyed by its place in the request as it was sent, which a caller's filtering before here can't shift.
+      const keys = opId ? keysOf(userId, printId, opId, uploads[at].keyAt ?? at) : undefined;
       let answer: AddedFile;
       try {
         // A key used before goes the way it went then, so its check of the bytes is the one that saved them.
@@ -327,7 +328,8 @@ async function checkRole(
   if (role === "plate" && !canBePlate(found.file.filename)) {
     throw new HttpError(400, "Only a model, laser or sliced file can be a plate", "not_a_plate");
   }
-  if (role === "prepared" && !isPreparedPrintFilename(found.file.filename) && !found.file.metadata) {
+  if (role === "prepared" && !isPreparedPrintFilename(found.file.filename)) {
+    // By a reading of the file as it is, not what its row holds of it.
     if (!(await factsStill(facts, found.file.storagePath))) {
       throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
     }
@@ -388,7 +390,8 @@ async function roleIn(
   }
   if (roleOf(record) === role)
     return { changed: { id: record.id, filename: record.filename, kind: role }, plate: null };
-  const metadata = record.metadata ?? (await factsStill(facts, record.storagePath));
+  // Read now and still the file: a row's metadata may be of bytes written over since.
+  const metadata = await factsStill(facts, record.storagePath);
   const made = await setFileRoleIn(lane, record, role === "prepared" ? "PREPARED" : "SUPPORTING", metadata);
   return { changed: { id: made.id, filename: made.filename, kind: roleOf(made) }, plate: null };
 }
@@ -405,7 +408,7 @@ async function restamped(printId: string, fileId: string, facts: ReadFacts): Pro
  *  them only while it's still that file (factsStill). None for a file that has them, or isn't there. */
 async function factsBefore(found: Awaited<ReturnType<typeof fileOf>>): Promise<ReadFacts | null> {
   // Any plate but a tool's: a sliced 3MF may be named as any 3MF is, and the inspector looks at nothing else.
-  if (found.plate?.sourcePath || found.file?.metadata) return null;
+  if (found.plate?.sourcePath) return null;
   const { filename } = found.plate ?? found.file;
   const abs = found.plate ? managedPlatePath(found.plate) : managedPrintFilePath(found.file);
   const seen = await fileState(abs, "rename.look");

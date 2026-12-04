@@ -1064,7 +1064,7 @@ const addModelFiles: McpToolDefinition = {
           addModelFileEdits(
             userId,
             modelId,
-            uploaded.map(({ kind, at: _at, ...file }) => ({ ...file, as: kind })),
+            uploaded.map(({ kind, at, ...file }) => ({ ...file, as: kind, keyAt: at })),
             { opId: args.op_id as string | undefined },
           ),
         )
