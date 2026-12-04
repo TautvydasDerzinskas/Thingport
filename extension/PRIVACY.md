@@ -256,10 +256,11 @@ from the image servers of the sites you viewed them on, without saying which pag
   own collections there, and sends it to VoxelShare with every collection it reads, so your own private ones read in
   full; anyone's public collections need no sign-in. Its models and their files are read without it.
 - If you're signed in to YouMagine in this browser, and have allowed the extension there: your YouMagine sign-in (its
-  `youmagine_com_session_01` cookie), when you open a signed-in YouMagine page and it changed since last sent.
-  YouMagine issues a new one with every page, so it's sent on most visits. Your Thingport instance uses it to download
-  YouMagine designs, the free ones included, and to read your wishlist there, which only you can see; its design pages
-  are read without it.
+  `youmagine_com_session_01` cookie), when you open a signed-in YouMagine page and it changed since last sent. YouMagine
+  issues a new one with every page, so it's sent on most visits. Your Thingport instance sends it to YouMagine when it
+  imports a design, with the request for the design's page and for each of its files, the free ones' included; when it
+  reads your wishlist there, which only you can see; and when it's sent, to see whose account it is. A design's details,
+  when Thingport looks one up or fills in a model's details, and the site's featured designs are read without it.
 - On MakerOnline: the download links MakerOnline gives the page for the files of a model you import, or of the models
   waiting on your Thingport instance for the extension (it asks your instance for that list on each MakerOnline page).
   Your instance downloads the files from those links.

@@ -20,9 +20,11 @@ export const youmagineBrowse: ProviderBrowse = {
   },
   async card(userId, source) {
     if (source.externalId !== YOUMAGINE_WISHLIST_KEY) return null;
-    return withYoumagineSession(userId, (session) =>
-      session ? youmagineWishlistCard(session) : Promise.resolve(null),
-    );
+    // Without a sign-in it's not that the wishlist is gone: the user is asked to connect, as the listing asks.
+    return withYoumagineSession(userId, async (session) => {
+      if (!session) throw new HttpError(409, CONNECT);
+      return youmagineWishlistCard(session);
+    });
   },
   httpError(err) {
     if (err instanceof YoumagineAuthError) return new HttpError(400, err.message);

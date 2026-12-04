@@ -39,6 +39,7 @@ import {
 
 const SESSION_CODE = MANIFESTS.youmagine.errorCodes.session;
 const RATE_LIMITED = "YouMagine rate-limited Thingport. Wait a while, then try again.";
+const FILE_FAILED = "YouMagine didn't hand over one of this design's files. Try the import again in a while.";
 const SLUG = /^[a-z0-9][a-z0-9-]{0,199}$/;
 
 /** YouMagine's errors as the HttpErrors an import reports. A rejected sign-in was remembered where it was turned down
@@ -92,7 +93,11 @@ export const youmagineImport: SourcedImport<YoumagineSession, YoumagineModelReso
       for (const file of wanted) {
         const url = await resolveYoumagineDownload(file.download!, session);
         const name = withoutUploadNumber(file.name);
-        downloaded.push(...((await kit.downloadSignedFile({ url, name }, isYoumagineFileHost, RATE_LIMITED)) ?? []));
+        // Null when it didn't download at all, as against a zip with nothing in it worth importing: one missing file
+        // fails the import, rather than leave the design in the library without it, looking whole.
+        const got = await kit.downloadSignedFile({ url, name }, isYoumagineFileHost, RATE_LIMITED);
+        if (got === null) throw new HttpError(502, FILE_FAILED);
+        downloaded.push(...got);
       }
       return downloaded;
     } catch (err) {

@@ -83,6 +83,10 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
       const name = Object.values(DOWNLOADS).find((key) => encodeURI(key) === url.pathname);
       assertThat(name, `a file the design's page links: ${url.pathname}`);
       assertThat(!call.headers.cookie, "the file's own address takes no sign-in");
+      // The design's second file, which the storage fails to hand over.
+      if (scenario === "file-fails" && name === Object.values(DOWNLOADS)[1]) {
+        return html("<!doctype html><title>Error</title>", 500);
+      }
       return binary(stl(name));
     }
     if (url.hostname !== "youmagine.com") return undefined;
@@ -194,6 +198,15 @@ describe("YouMagine specifics", () => {
     expect(stub.callsTo(FILES_HOST)).toHaveLength(2);
   });
 
+  it("fails the import when one of the design's files doesn't download, rather than import it without", async () => {
+    await connect(ctx.userId);
+    ctx.stub("file-fails");
+    const res = await ctx.importUrl();
+    expect(res.status).toBe(502);
+    expect(JSON.stringify(res.body)).toContain("didn't hand over one of this design's files");
+    expect(await ctx.prints()).toHaveLength(0);
+  });
+
   it("refuses a paid design the user hasn't bought, saying its price", async () => {
     await connect(ctx.userId);
     const stub = ctx.stub("ok");
@@ -266,6 +279,9 @@ describe("YouMagine specifics", () => {
 
     await setUserYoumagineSession(ctx.userId, null);
     await expect(youmagineBrowse.cards(ctx.userId)).rejects.toMatchObject({ status: 409 });
+    // A pasted wishlist link asks for the sign-in too, rather than say the wishlist can't be found.
+    const pasted = { provider: "youmagine" as const, externalId: "wishlist", url: WISHLIST_URL };
+    await expect(youmagineBrowse.card(ctx.userId, pasted)).rejects.toMatchObject({ status: 409 });
   });
 
   it("keeps a pasted Cookie header with who it is, and turns one YouMagine doesn't take down when asked to check", async () => {
