@@ -7392,6 +7392,17 @@
         "change": "Keisti naudotojo vardą",
         "saved": "Naudotojo vardas pakeistas",
         "saveFailed": "Nepavyko pakeisti naudotojo vardo"
+      },
+      "editAuthor": {
+        "edit": "Redaguoti autorių",
+        "name": "Autoriaus vardas",
+        "nameHelp": "Vardas, rodomas autoriaus puslapyje",
+        "bio": "Biografija",
+        "bioHelp": "Rodoma autoriaus puslapyje.",
+        "bioPlaceholder": "Keli žodžiai apie autorių ir tai, ką jis kuria",
+        "linksHelp": "Iki {{count}} interneto adresų, rodomų po autoriaus biografija: jo puslapiai modelių svetainėse, parduotuvė, portfolio.",
+        "saveFailed": "Nepavyko išsaugoti autoriaus.",
+        "saved": "Autorius išsaugotas"
       }
     },
     "avatar": {

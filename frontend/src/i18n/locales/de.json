@@ -7003,6 +7003,17 @@
         "change": "Benutzernamen ändern",
         "saved": "Benutzername geändert",
         "saveFailed": "Der Benutzername konnte nicht geändert werden"
+      },
+      "editAuthor": {
+        "edit": "Autor bearbeiten",
+        "name": "Name des Autors",
+        "nameHelp": "Der Name, der auf der Seite des Autors angezeigt wird",
+        "bio": "Beschreibung",
+        "bioHelp": "Wird auf der Seite des Autors angezeigt.",
+        "bioPlaceholder": "Ein paar Worte über den Autor und was er erstellt",
+        "linksHelp": "Bis zu {{count}} Webadressen, angezeigt unter der Beschreibung des Autors: seine Seiten auf Modellplattformen, ein Shop, ein Portfolio.",
+        "saveFailed": "Der Autor konnte nicht gespeichert werden.",
+        "saved": "Autor gespeichert"
       }
     },
     "avatar": {

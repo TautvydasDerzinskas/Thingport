@@ -122,7 +122,7 @@ router.get(
 const positionY = z.number().int().min(0).max(100);
 
 // Only web addresses: a profile's links are opened by the other users, and a javascript: one would run in their browser.
-const webAddress = z
+export const webAddress = z
   .string()
   .trim()
   .max(PROFILE_LINK_MAX_LENGTH, `Keep each link to ${PROFILE_LINK_MAX_LENGTH} characters`)
