@@ -122,6 +122,16 @@ export async function beginOp(
 }
 
 /** Writes entries to the operation's row before storage changes (Journal 2). */
+/** Rewrites the operation's entry at `at`, as a step learns what it did. */
+async function amend(op: Op, at: number, entry: Entry): Promise<void> {
+  const all = (live.get(op.id) ?? []).map((one, i) => (i === at ? entry : one));
+  await prisma.modelOperation.update({
+    where: { id: op.id },
+    data: { entries: all as unknown as Prisma.InputJsonValue },
+  });
+  live.set(op.id, all);
+}
+
 export async function intend(op: Op, entries: Entry[]): Promise<void> {
   const all = [...(live.get(op.id) ?? []), ...entries];
   await prisma.modelOperation.update({
@@ -239,7 +249,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
   const found = await fileState(from, "journal.move");
   const identity = identityOf(found);
   if (!identity || found.state !== "file") return "missing";
-  const was = { ...identity, ino: found.ino };
+  let was: Stamp = { ...identity, ino: found.ino };
   const caseOnly = from !== to && from.toLowerCase() === to.toLowerCase();
   const steps = live.get(op.id)?.length ?? 0;
   const via = caseOnly ? path.join(path.dirname(to), `.thingport-${op.id}-${steps}.move`) : undefined;
@@ -265,6 +275,22 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
     }, op.printId);
     if (outcome === "taken") throw new HttpError(409, `Storage path already exists: ${path.relative(STORAGE, to)}`);
     if (outcome === "folder gone") continue;
+    if (outcome === "moved") {
+      // What the rename moved: the file found, or one put in its place between the look and the rename, which the
+      // journal then names, so an undo puts back the file that moved.
+      const landed = await fileState(to, "journal.landed");
+      const same = landed.state === "file" && landed.ino === was.ino && landed.size === was.size;
+      if (landed.state === "file" && (!same || landed.mtimeNs !== was.mtimeNs)) {
+        was = { size: landed.size, mtimeNs: landed.mtimeNs, ino: landed.ino };
+        await amend(op, steps, {
+          t: "move",
+          from,
+          to,
+          identity: { size: was.size, mtimeNs: was.mtimeNs },
+          ...(via ? { via } : {}),
+        });
+      }
+    }
     let now: Stamp = was;
     if (outcome === "other disk") {
       const { copied, ino } = await placeAcross(op, from, to);

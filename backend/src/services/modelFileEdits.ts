@@ -123,7 +123,12 @@ export async function addModelFiles(
     });
     return false;
   });
-  const { files, glbs, partsOf, sentOf } = await packEach(kept, atOf, answers);
+  const { files, glbs, partsOf, sentOf } = await packEach(
+    kept,
+    atOf,
+    (file) => uploads[atOf.get(file)!].originalname,
+    answers,
+  );
   try {
     for (const file of files) {
       const at = atOf.get(file)!;
@@ -192,8 +197,19 @@ export async function addModelFiles(
 async function packEach<T extends UploadedFile>(
   files: T[],
   atOf: Map<T, number>,
+  sentName: (file: T) => string,
   answers: Map<number, AddedFile>,
 ): Promise<{ files: T[]; glbs: string[]; partsOf: Map<T, T[]>; sentOf: Map<T, string> }> {
+  // Packed under the names they were sent as, which a scene names them by and a kept name may have changed; a scene
+  // keeps its kept name when the one sent doesn't read as a .gltf (a trailing space).
+  const asSent = new Map(
+    files.map((file) => {
+      const sent = sentName(file);
+      const name = isGltfName(file.originalname) && !isGltfName(sent) ? file.originalname : sent;
+      return [file, { ...file, originalname: name }] as const;
+    }),
+  );
+  const sentFile = (file: T) => asSent.get(file)!;
   // Each scene finds its files among all the others: two scenes can share a buffer or a texture.
   const others = files.filter((file) => !isGltfName(file.originalname));
   const used = new Set<T>();
@@ -205,11 +221,14 @@ async function packEach<T extends UploadedFile>(
     try {
       // The .gltf as sent, which packing writes out again.
       const sent = await sha256OfRegularFile(gltf.path);
-      const packed = await withGltfPacked([gltf, ...others]);
+      const packed = await withGltfPacked([sentFile(gltf), ...others.map(sentFile)]);
       glbs.push(...packed.glbs);
-      const glb = packed.files.find((file) => !others.includes(file));
-      if (glb) {
-        const parts = others.filter((file) => !packed.files.includes(file));
+      const sentOthers = new Set(others.map(sentFile));
+      const made = packed.files.find((file) => !sentOthers.has(file));
+      if (made) {
+        // Kept under a kept name, as every file is.
+        const glb = { ...made, originalname: normalizeFileName(made.originalname) };
+        const parts = others.filter((file) => !packed.files.includes(sentFile(file)));
         for (const part of parts) used.add(part);
         atOf.set(glb, atOf.get(gltf)!);
         partsOf.set(glb, parts);

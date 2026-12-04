@@ -360,6 +360,20 @@ describe("changing what a file is", () => {
     expect(again.body.code).toBe("operation_key_reused");
   });
 
+  it("packs a scene with a file it names as sent, whose kept name differs", async () => {
+    const { print } = await model();
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "buffer.bin%20" }] });
+    const res = await add(print.id, [
+      ["scene.gltf", scene],
+      ["buffer.bin ", Buffer.from([0, 0, 0, 0])],
+    ]);
+    expect(res.status).toBe(200);
+    expect(res.body.results.map((r: { ok: boolean; filename?: string }) => [r.ok, r.filename])).toEqual([
+      [true, "scene.glb"],
+      [true, "scene.glb"],
+    ]);
+  });
+
   it("answers a .gltf that can't be packed on its own, and adds the rest", async () => {
     const { print } = await model();
     const res = await add(print.id, [
@@ -498,6 +512,36 @@ describe("changing what a file is", () => {
     expect(done.body.code).toBe("file_changed");
     expect(await prisma.plate.findUnique({ where: { id: plate.id } })).not.toBeNull();
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("puts back the file a move took when another took the original's place before the rename", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    const from = path.join(STORAGE, row.storagePath);
+    const renaming = pauseAt("rename:journal.move");
+    const res = Promise.resolve(patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
+    await renaming.reachedBy(res);
+    // Written over between the move's look and its rename: the rename takes this one.
+    fs.writeFileSync(from, "replaced");
+    renaming.release();
+    const done = await res;
+    expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
+    // The file the rename took is back where its plate says, and nothing is left at the new place.
+    expect(fs.readFileSync(from, "utf8")).toBe("replaced");
+    expect(fs.existsSync(path.join(path.dirname(from), "print.3mf"))).toBe(false);
+    expect(await prisma.plate.findUnique({ where: { id: plate.id } })).not.toBeNull();
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("puts a renamed file back when the disk fails the look at what its rename moved", async () => {
+    const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
+    const [notes] = made.files;
+    faults.at("fileState:journal.landed", 1, "EIO");
+    expect((await patch(made.print.id, notes.id, { name: "readme.txt" })).status).toBe(500);
+    const after = await prisma.printFile.findUniqueOrThrow({ where: { id: notes.id } });
+    expect(after.storagePath).toBe(notes.storagePath);
+    expect(fs.existsSync(path.join(STORAGE, notes.storagePath))).toBe(true);
   });
 
   it("clears what was read of a sliced file written over while it waited to be made the print", async () => {

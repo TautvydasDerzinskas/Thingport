@@ -167,7 +167,7 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   isn't is left, logged and counted in System health (`mismatched_files`); one where nothing was when it was journalled
   (a repair's missing plates, whose places the new ones take) removes nothing and counts nothing. A placement taken back removes only its own
   file: at the place its "placed" entry records, or, where a crash left none, at a candidate holding the file staged
-  with its inode (one journalled before inodes were recorded leaves such a file, and counts it). A move is put back only while the file is the one moved and its old place is free, the same way.
+  with its inode (one journalled before inodes were recorded leaves such a file, and counts it). A move is put back only while the file is the one moved and its old place is free, the same way; the move journals the file its rename took, so one put in the original's place before the rename is the one put back (`tests/modelFileEdits.test.ts`).
 - **Moves through the journal.** A move of a model's files after a change (`relocatePrint`), each pass of a plate
   rename and the licence file's return to its name are one operation each: every file is renamed under the claim as
   it's planned, so the next plan finds its place taken, every row's new place is written in the commit, and a failure
