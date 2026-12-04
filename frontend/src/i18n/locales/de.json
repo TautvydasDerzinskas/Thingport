@@ -7801,6 +7801,25 @@
       "renderFailed": "Die Bilder konnten nicht gerendert werden. Dein Browser unterstützt WebGL vielleicht nicht.",
       "previewAlt": "{{background}}, {{angle}}",
       "done": "Fertig"
+    },
+    "printRecord": {
+      "title": "Als gedruckt markieren",
+      "help": "Einen abgeschlossenen Druck erfassen, ohne ihn an einen Drucker zu senden. Der Zähler enthält auch Downloads und das Öffnen im Slicer. Diese Einträge sind von der Druckwarteschlange getrennt.",
+      "date": "Druckdatum",
+      "quantity": "Anzahl",
+      "printer": "Drucker (optional)",
+      "filament": "Filament / Material (optional)",
+      "notes": "Notizen (optional)",
+      "history": "Erfasste Drucke",
+      "empty": "Noch keine manuell erfassten Drucke.",
+      "loading": "Verlauf wird geladen…",
+      "copies": "Anzahl: {{count}}",
+      "remove": "Entfernen",
+      "save": "Druck erfassen",
+      "saving": "Wird gespeichert…",
+      "saved": "Druck erfasst.",
+      "loadFailed": "Der Druckverlauf konnte nicht geladen werden. Zum erneuten Versuch schließen und wieder öffnen.",
+      "saveFailed": "Die Änderung konnte nicht gespeichert werden. Bitte erneut versuchen."
     }
   },
   "providers": {

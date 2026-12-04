@@ -140,7 +140,7 @@ function PrintRecordDialog({ print, onUpdated, onUnauthorized, onClose }: Props 
             </Typography>
             {error && <Alert severity="error">{error}</Alert>}
             {saved && <Alert severity="success">{t("printRecord.saved")}</Alert>}
-            <Stack direction="row" spacing={2}>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
               <TextField
                 required
                 fullWidth
@@ -153,6 +153,7 @@ function PrintRecordDialog({ print, onUpdated, onUnauthorized, onClose }: Props 
               />
               <TextField
                 required
+                sx={{ minWidth: 140 }}
                 type="number"
                 label={t("printRecord.quantity")}
                 value={quantity}
