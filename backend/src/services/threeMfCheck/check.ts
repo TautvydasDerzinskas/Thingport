@@ -7,7 +7,7 @@ import { parseModelSettings, parsePlates, readBambuPackage } from "../../adapter
 import { prusaList } from "../../adapter/readers/prusaProject";
 import { asArray, extractBambuSettings, firstValue, type Settings } from "../../adapter/settings";
 import { printerForName, printerSummary } from "../../printers/catalogue";
-import { eufyPrinterOf, isEufyPrinterPreset } from "../../printers/eufyStudioPresets";
+import { eufyPrinterOf, isEufyPrinterPreset, prusaTextValue } from "../../printers/eufyStudioPresets";
 import { printerTarget } from "../../printers/targets";
 import { convexHull, hullMeetsBox, plateFootprint } from "./footprint";
 import {
@@ -272,9 +272,11 @@ export async function runThreeMfCheck(
   // (eufyMake Studio's) is for the printer its preset is.
   const prusaConfig =
     prusaSite && format.kind === "prusa" ? prusaSettings(await textOf(source, "Metadata/Slic3r_PE.config")) : null;
-  const native = prusaConfig ? eufyPrinterOf(String(prusaConfig.printer_settings_id ?? "")) : null;
+  // Its preset's name as the slicer reads it, escapes and all (`M5\ 0.4` is M5 0.4).
+  const presetName = prusaConfig ? prusaTextValue(String(prusaConfig.printer_settings_id ?? "")) : null;
+  const native = presetName === null ? null : eufyPrinterOf(presetName);
   // Its own slicer's preset for a printer the catalogue may not list (the M5's all-metal hotend): another printer's.
-  const studioPreset = prusaConfig ? isEufyPrinterPreset(String(prusaConfig.printer_settings_id ?? "")) : false;
+  const studioPreset = presetName !== null && isEufyPrinterPreset(presetName);
   const nativeSummary = native ? printerSummary(native.id) : null;
   const bambuSettings =
     format.kind === "bambu" ? projectSettings(await textOf(source, "Metadata/project_settings.config")) : null;
@@ -546,10 +548,9 @@ export async function runThreeMfCheck(
     for (const [name, text] of Object.entries(merged.sideFiles)) zip.file(name, text);
     changed = true;
   }
-  // The site's slicer's own project goes as it is where nothing in it needed changing; anything else always goes as a
-  // copy made for it.
-  // The site's slicer's own project goes as it is only where reading it moved nothing: objects standing beyond its one
-  // bed are moved onto it here, so the checks pass them, and would go off it there.
+  // The site's slicer's own project goes as it is only where it's for the printer and nozzle it's checked for
+  // (nativeFor), nothing in it needs changing, and reading it moved nothing: objects standing beyond its one bed are
+  // moved onto it here, so the checks pass them, and would go off it there. Anything else goes as a copy made for it.
   const inPlace = async () => {
     const before = buildOffsets((await textOf(source, "3D/3dmodel.model")) ?? "");
     const after = buildOffsets(rootXml);

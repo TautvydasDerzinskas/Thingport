@@ -125,6 +125,8 @@ const TEXT = new Set([
 ]);
 const TEXT_ITEMS = new Set(["anker_colour_id", "anker_filament_id"]);
 const singleText = (key) => TEXT.has(key) || key.endsWith("_gcode") || key.endsWith("notes");
+// PrusaSlicer 2.5's lists of points (coPoints), which a condition reads point by point: this parser doesn't.
+const POINT_LISTS = new Set(["bed_shape", "extruder_offset", "thumbnails"]);
 // Every setting the slicer reads as a list of text, which it won't load written wrong: those, the colours, and the
 // names of the presets one goes with and of its parents.
 const READ_AS_LISTS = new Set([
@@ -317,8 +319,10 @@ function fits(src, env, unreadable) {
   // with everything for a name it doesn't know (Preset.cpp). Neither can be told here, so it's one it can't read, as is
   // one given as a percent of another, which the slicer works out from that one (left out of `env`). So is
   // a pattern that isn't one (`=~ /[/`), which the slicer refuses as it reads the condition, even where an earlier
-  // operand decides it. And a list with no items, which it won't index ("Indexing an empty vector variable").
-  const unknown = (name) => !Object.hasOwn(env, name) || (Array.isArray(env[name]) && !env[name].length);
+  // operand decides it. And a list with no items, which it won't index ("Indexing an empty vector variable"), and a
+  // list of points (`bed_shape[0]`), which isn't read here as the slicer reads it.
+  const unknown = (name) =>
+    POINT_LISTS.has(name) || !Object.hasOwn(env, name) || (Array.isArray(env[name]) && !env[name].length);
   if (condition.tokens.some((token) => (token.kind === "id" ? unknown(token.value) : !pattern(token)))) {
     unreadable.add(text);
     return false;
@@ -553,6 +557,10 @@ export function buildPresets(dir) {
   // By preset name, which can be any text (`__proto__` too): dictionaries with nothing inherited.
   const prints = Object.create(null);
   const filaments = Object.create(null);
+  // Each filament's colour as the slicer reads it, which the backend picks by; the settings keep it as a list.
+  const colours = Object.create(null);
+  // The printers whose presets wouldn't go with them once their default print is mended.
+  const defaultMismatches = new Set();
   const printNames = names(sections, "print");
   const filamentNames = names(sections, "filament");
   for (const preset of names(sections, "printer").sort()) {
@@ -602,12 +610,15 @@ export function buildPresets(dir) {
       prints[name] = print;
       for (const f of filamentsFor) {
         const filament = resolve("filament", f);
-        // Its colour as PrusaSlicer reads it, the list's first item, which the bundle may quote.
+        // Its colour as PrusaSlicer reads it, the list's first item, which the bundle may quote; saved as a list of
+        // that one (`""` is one blank colour, which a blank list isn't). A blank list stays one, and one it can't read
+        // as it is, which is refused.
         const colour = filament.filament_colour;
+        const items = colour === undefined ? [] : listItems(colour.trim());
+        const first = items === null ? mendedColour(colour) : items.length ? mendedColour(items[0]) : colour;
+        colours[f] = first ?? null;
         filaments[f] =
-          colour === undefined
-            ? filament
-            : { ...filament, filament_colour: mendedColour(listItems(colour.trim())?.[0] ?? colour) };
+          first === undefined ? filament : { ...filament, filament_colour: items?.length ? listItem(first) : first };
       }
       entry.prints.push({
         name,
@@ -617,11 +628,27 @@ export function buildPresets(dir) {
         filaments: filamentsFor,
       });
     }
+    const named = entry.defaultPrint;
     entry.defaultPrint = defaultPrintFor(
-      entry.defaultPrint,
+      named,
       entry.nozzle,
       entry.prints.map((print) => print.name),
     );
+    // Mended, the default is the printer's as the copy saves it, which the presets it takes must still go with: a
+    // condition naming the one it had wouldn't hold there. A blank one, none, is saved as it is.
+    if (entry.defaultPrint !== null && entry.defaultPrint !== named) {
+      const mended = printerEnv(
+        { ...keys, default_print_profile: escapedText(entry.defaultPrint) },
+        preset,
+        unreadable,
+      );
+      const holds = (taken) =>
+        compatible(taken.compatible_printers, preset, taken.compatible_printers_condition, mended, unreadable);
+      const all = entry.prints.every(
+        (print) => holds(resolve("print", print.name)) && print.filaments.every((f) => holds(resolve("filament", f))),
+      );
+      if (!all) defaultMismatches.add(preset);
+    }
     // Saved escaped again, as the slicer writes it.
     const config =
       entry.defaultPrint === null ? keys : { ...keys, default_print_profile: escapedText(entry.defaultPrint) };
@@ -633,7 +660,7 @@ export function buildPresets(dir) {
       name,
       {
         type: unquote(keys.filament_type ?? ""),
-        colour: keys.filament_colour ?? null,
+        colour: colours[name],
         printersCondition: decidedCondition(keys.compatible_printers, keys.compatible_printers_condition, unreadable),
         printsCondition: decidedCondition(keys.compatible_prints, keys.compatible_prints_condition, unreadable),
       },
@@ -653,6 +680,7 @@ export function buildPresets(dir) {
     cycles: [...cycles].sort(),
     unreadable: [...unreadable.conditions].sort(),
     unreadableValues: [...unreadable.values].sort(),
+    defaultMismatches: [...defaultMismatches].sort(),
   };
 }
 
@@ -687,6 +715,8 @@ export function catalogueProblems(built) {
   for (const preset of built.cycles ?? []) problems.push(`${preset} inherits from itself`);
   for (const condition of built.unreadable ?? []) problems.push(`a condition it can't read: ${condition}`);
   for (const value of built.unreadableValues ?? []) problems.push(`a value it can't read: ${value}`);
+  for (const preset of built.defaultMismatches ?? [])
+    problems.push(`${preset}'s presets don't go with it once its default print is mended`);
   for (const [model, nozzles] of Object.entries(REQUIRED))
     for (const nozzle of nozzles) {
       // The one the backend picks (eufyPrinter): the first of the model's within a millionth of the nozzle.
@@ -777,9 +807,9 @@ function main() {
     process.exit(1);
   }
   const dir = bundleDir(path.resolve(input));
-  const { missing, cycles, unreadable, unreadableValues, ...built } = buildPresets(dir);
+  const { missing, cycles, unreadable, unreadableValues, defaultMismatches, ...built } = buildPresets(dir);
   // A bundle missing what the backend needs leaves the catalogue as it is.
-  const problems = catalogueProblems({ ...built, cycles, unreadable, unreadableValues });
+  const problems = catalogueProblems({ ...built, cycles, unreadable, unreadableValues, defaultMismatches });
   if (problems.length) {
     console.error(`Not written, the bundle lacks: ${problems.join("; ")}`);
     process.exit(1);

@@ -16,7 +16,7 @@ import { checkThreeMf, fixThreeMf } from "../src/services/threeMfCheck";
 import { runThreeMfCheck } from "../src/services/threeMfCheck/check";
 import { solidsOverlap } from "../src/services/threeMfCheck/overlap";
 import type { ThreeMfRules } from "../src/services/threeMfCheck/types";
-import { invertTransform } from "../src/services/threeMfCheck/merge";
+import { invertTransform, rangeSettingPlaces } from "../src/services/threeMfCheck/merge";
 import { plateFootprint } from "../src/services/threeMfCheck/footprint";
 import {
   attrValue,
@@ -2803,6 +2803,14 @@ describe("3MF check for publishing", () => {
       expect(walls.copy).not.toBeNull();
       const filament = await copyFor(await project('<option opt_key="extruder">1</option>'), { printer: M5C });
       expect(filament.issues.map((issue) => issue.problem)).not.toContain("height-ranges");
+      // Read as the slicer reads the ranges: a place's first entry, and only a place that's one.
+      const ranges = (objects: string) =>
+        rangeSettingPlaces({ "Metadata/layer_config_ranges.xml": `<objects>${objects}</objects>` });
+      const walls4 = '<range min_z="0" max_z="1"><option opt_key="wall_loops">4</option></range>';
+      const extruder = '<range min_z="0" max_z="1"><option opt_key="extruder">1</option></range>';
+      expect([...ranges(`<object>${walls4}</object><object id="0">${walls4}</object>`)]).toEqual([]);
+      expect([...ranges(`<object id="1">${extruder}</object><object id="1">${walls4}</object>`)]).toEqual([]);
+      expect([...ranges(`<object id="2">${walls4}</object>`)]).toEqual([2]);
     });
 
     it("takes a project of eufyMake Studio's on a printer the site doesn't take as another printer's, not another slicer's", async () => {
@@ -2821,6 +2829,9 @@ describe("3MF check for publishing", () => {
       const hotend = await on("AnkerMake M5 All Metal Hotend 0.4 mm Nozzle");
       expect(hotend).toMatchObject({ needsPrinter: true, copy: null });
       expect(hotend.issues).toEqual([{ check: "project", problem: "other-printer", plate: null, fix: "retarget" }]);
+      // Its name read as the slicer reads it, escapes and all.
+      const escaped = await on("AnkerMake M5 All Metal Hotend 0.4 mm\\ Nozzle");
+      expect(escaped.issues).toEqual([{ check: "project", problem: "other-printer", plate: null, fix: "retarget" }]);
       // So it stays once a printer is picked, the copy made for that one.
       const picked = await on("AnkerMake M5 All Metal Hotend 0.4 mm Nozzle", { printer: M5C });
       expect(picked.issues).toEqual([{ check: "project", problem: "other-printer", plate: null, fix: "retarget" }]);

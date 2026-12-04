@@ -237,6 +237,23 @@ export function chooseEufyPresets(printer: EufyPrinter, wanted: EufyFilamentWant
   return { printer: printer.preset, print: print.name, filament, layerHeight: print.layerHeight, nearest };
 }
 
+/** A single text as PrusaSlicer saves it (escape_string_cstyle): its backslashes and line breaks escaped. */
+export function prusaText(text: string): string {
+  return text.replace(/[\\\r\n]/g, (c) => (c === "\\" ? "\\\\" : c === "\r" ? "\\r" : "\\n"));
+}
+
+/** A single text as PrusaSlicer reads it (unescape_string_cstyle): `\n` and `\r` a line break, a backslash before
+ *  anything else that thing; null for one ending in a lone backslash, which it won't load. */
+export function prusaTextValue(text: string): string | null {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== "\\") out += text[i];
+    else if (++i >= text.length) return null;
+    else out += text[i] === "n" ? "\n" : text[i] === "r" ? "\r" : text[i];
+  }
+  return out;
+}
+
 /** One item of a text list as PrusaSlicer saves it: quoted where it's empty or has a space, a semicolon, a quote, a
  *  backslash or a line break. */
 export function prusaListItem(text: string): string {
@@ -262,8 +279,9 @@ export function eufyConfig(choice: EufyChoice): Record<string, string> {
     ...layer("printer", choice.printer),
     ...layer("print", choice.print),
     ...layer("filament", choice.filament),
-    printer_settings_id: choice.printer,
-    print_settings_id: choice.print,
+    // Single texts, escaped as the slicer saves them so it reads the names back as they are.
+    printer_settings_id: prusaText(choice.printer),
+    print_settings_id: prusaText(choice.print),
     filament_settings_id: prusaListItem(choice.filament),
     // Which printers the print and filament presets go with, and which prints the filament does, as the presets say.
     compatible_printers_condition_cummulative: [print.condition, filament.printersCondition]
