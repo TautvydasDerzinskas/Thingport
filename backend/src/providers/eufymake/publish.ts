@@ -499,29 +499,31 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
       print_time: YES,
       with_print: YES,
     });
-    // A private model whose answer was lost is looked for now, and locked below: tried again later, it would be out for
-    // anyone to see meanwhile, and a run stopped meanwhile isn't.
-    const made = await asked.catch(async (err: unknown) => {
-      const lost = err instanceof PublishFailure && err.retry;
-      const found = lost && isPrivate ? await lookForMade().catch(() => null) : null;
-      if (!found) throw err;
-      return { code: CODE_OK, message: null, data: { model_id: found } } satisfies EufymakeAnswer;
+    let lost: PublishFailure | null = null;
+    const made = await asked.catch((err: unknown) => {
+      if (!(isPrivate && err instanceof PublishFailure && err.retry)) throw err;
+      lost = err;
+      return null;
     });
-    const id = modelIdOf(isRecord(made.data) ? made.data.model_id : null);
-    // An answer without the model's id is as good as lost: tried again, the model is looked for before it's made again.
-    if (!id) throw new PublishFailure("site-refused", "eufyMake made no model", true);
+    // An answer lost, or without the model's id, is as good as lost. A private model is looked for now and locked
+    // below: tried again later, it would be out for anyone to see meanwhile, and a run stopped meanwhile isn't. Another
+    // is looked for when it's tried again, before it's made again.
+    const id =
+      modelIdOf(isRecord(made?.data) ? made.data.model_id : null) ||
+      (isPrivate ? ((await lookForMade().catch(() => null)) ?? "") : "");
+    if (!id) throw lost ?? new PublishFailure("site-refused", "eufyMake made no model", true);
     state.modelId = id;
   }
   const modelId = state.modelId;
 
   // A private model is locked before the run keeps it, so a Stop meanwhile doesn't leave it out for anyone to see. One
   // the site wouldn't lock is out there: its page is the run's link, the run says so, and it's tried again, the model
-  // kept.
+  // kept; not once the site turned the sign-in down, which a try again can't get past.
   if (isPrivate && !state.locked) {
     await call("user/lock_model", { model_id: modelId, type: YES }).catch(async (err: unknown) => {
-      if (err instanceof PublishFailure && err.code === "not-signed-in") throw err;
       await run.drafted(eufymakeModelUrl(modelId));
-      throw new PublishFailure("left-public", err instanceof PublishFailure ? err.siteMessage : null, true);
+      const signedOut = err instanceof PublishFailure && err.code === "not-signed-in";
+      throw new PublishFailure("left-public", err instanceof PublishFailure ? err.siteMessage : null, !signedOut);
     });
     state.locked = true;
   }
