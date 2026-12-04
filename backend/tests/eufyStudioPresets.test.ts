@@ -756,6 +756,8 @@ describe("eufyMake Studio presets", () => {
       ]);
     expect(catalogueProblems(conditioned([]))).toContain("a condition it can't read: layer_height == 0.3");
     expect(conditioned(["layer_height = 0.3"]).printers[0].prints[0].filaments).toEqual(["F"]);
+    // A blank one is none too, not a height of 0.
+    expect(conditioned(["layer_height = "]).unreadable).toEqual(["layer_height == 0.3"]);
   });
 
   it("carries no condition for a preset its list says it's for, as the slicer reads none then", () => {
@@ -968,6 +970,22 @@ describe("eufyMake Studio presets", () => {
     expect(colourOf("filament_colour = ")).toEqual(["", ""]);
   });
 
+  it("takes only a section named with its kind, a colon and a name for a preset", () => {
+    // A bare [printer] is none, as the slicer reads presets by their "printer:" prefix; [vendor] is still read.
+    const bundle = built([
+      "[printer]",
+      "printer_model = M5C",
+      "nozzle_diameter = 0.4",
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers.map((p: { preset: string }) => p.preset)).toEqual(["P"]);
+    expect(bundle.configVersion).toBe("1");
+  });
+
   it("reads nothing of a section that isn't a preset's into the preset before it", () => {
     const bundle = built([
       ...PRINTER,
@@ -1157,6 +1175,11 @@ describe("eufyMake Studio presets", () => {
       nearest: false,
     });
     expect(pick({ type: "PA", name: "PA for PA6-CF parts" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
+    // A finish from what it is, not what it's for.
+    expect(pick({ type: "PLA", name: "Generic PLA for metal parts" })).toMatchObject({
+      print: "Normal - M5C 0.4mm - PLA+ Basic",
+      nearest: false,
+    });
     // The first finish its name says, not one it's for.
     expect(pick({ type: "PLA", name: "Workshop PLA Matte for silk trim" })).toMatchObject({
       print: "Fast - M5C 0.4mm - PLA+ Matte",

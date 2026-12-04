@@ -223,8 +223,9 @@ function readBundle(dir) {
       if (/^\[.*\]$/.test(line)) {
         // Every section ends the one before; one that isn't a preset's is read as nothing. Its name trimmed, as the
         // slicer's ini reader trims it (`[printer:*Base ]` is *Base).
+        // A preset's is its kind, a colon and its name (`[printer:P]`); a bare one (`[vendor]`, `[printer]`) none's.
         const head = /^([a-z_]+)(?::(.+))?$/.exec(line.slice(1, -1).trim());
-        current = head ? `${head[1]}:${head[2] ?? ""}` : null;
+        current = head ? (head[2] === undefined ? head[1] : `${head[1]}:${head[2]}`) : null;
         if (current && !sections.has(current)) sections.set(current, {});
         continue;
       }
@@ -554,7 +555,7 @@ export function buildPresets(dir) {
           : !key.endsWith("_condition") && settingText(text) === null;
         if (unloadable) unreadable.values.add(text);
       }
-  const vendor = sections.get("vendor:") ?? {};
+  const vendor = sections.get("vendor") ?? {};
 
   const printers = [];
   // By preset name, which can be any text (`__proto__` too): dictionaries with nothing inherited.
@@ -598,7 +599,8 @@ export function buildPresets(dir) {
       // a printer's setting there is one it can't read.
       // A height it doesn't save is none to a condition, which then can't be read: not NaN, which compares as false.
       const { layer_height: _height, ...printSettings } = settingsEnv(print);
-      const height = Number(print.layer_height);
+      // Decimal, as the slicer reads it: a blank one is none, not the 0 JavaScript would make it.
+      const height = decimal(print.layer_height);
       const printEnv = { ...printSettings, notes, ...(Number.isFinite(height) ? { layer_height: height } : {}) };
       const filamentsFor = filamentNames
         .filter((f) => {
@@ -625,7 +627,7 @@ export function buildPresets(dir) {
       }
       entry.prints.push({
         name,
-        layerHeight: Number(print.layer_height),
+        layerHeight: height,
         notes: notes.split(/\s+/).filter(Boolean),
         condition: decidedCondition(print.compatible_printers, print.compatible_printers_condition, unreadable),
         filaments: filamentsFor,
