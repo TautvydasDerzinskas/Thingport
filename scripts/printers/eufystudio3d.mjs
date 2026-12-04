@@ -187,8 +187,9 @@ export function savedValue(key, raw) {
     const items = listItems(value);
     return items ? items.map(listItem).join(";") : listItem(value);
   }
-  if (TEXT_ITEMS.has(key)) {
-    // Read as the slicer reads the list, escapes and all, then written as it writes one: an id bare.
+  if (READ_AS_LISTS.has(key)) {
+    // Any other list (ids, colours) read as the slicer reads it, escapes and all, then written as it writes one: an id
+    // or a colour bare.
     const items = listItems(value);
     return items ? items.map(listItem).join(";") : unquote(value);
   }
@@ -197,7 +198,7 @@ export function savedValue(key, raw) {
   if (items.every((item) => /^-?\d+\.\d+$/.test(item.trim())))
     return items.map((item) => String(Number(item.trim()))).join(",");
   // Any other single text (`printer_vendor = "Anker"`) keeps its quotes too.
-  return READ_AS_LISTS.has(key) ? unquote(value) : value;
+  return value;
 }
 
 function walk(dir) {
@@ -416,7 +417,12 @@ function settingsEnv(keys) {
       env[key] = flags.length > 1 ? flags : flags[0];
       continue;
     }
-    const numbers = items.every((item) => /^-?(?:\d+\.?\d*|\.\d+)$/.test(item)) ? items.map(Number) : null;
+    // In any form the slicer reads one, `1.5e1` too.
+    const numbers = items.every(
+      (item) => /^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(item) && Number.isFinite(Number(item)),
+    )
+      ? items.map(Number)
+      : null;
     env[key] = numbers ? (numbers.length > 1 ? numbers : numbers[0]) : value;
   }
   return env;
@@ -694,10 +700,19 @@ export function catalogueProblems(built) {
           problems.push(`${printer.preset} doesn't save its bed_shape and max_print_height`);
       }
     }
-  // The printer's nozzle, layer heights and bed alone, and the print's layer height: a copy takes a print's settings
-  // over the printer's, and a filament's over both.
+  // The printer's nozzle, layer heights, bed and who and which it is (PrusaSlicer 2.5 keeps those to a printer preset)
+  // alone, and the print's layer height: a copy takes a print's settings over the printer's, and a filament's over both.
   const alsoRefused = { print: [], filament: ["layer_height"] };
-  const printerOnly = ["nozzle_diameter", "min_layer_height", "max_layer_height", "bed_shape", "max_print_height"];
+  const printerOnly = [
+    "nozzle_diameter",
+    "min_layer_height",
+    "max_layer_height",
+    "bed_shape",
+    "max_print_height",
+    "printer_vendor",
+    "printer_model",
+    "printer_variant",
+  ];
   for (const kind of ["print", "filament"])
     for (const [name, settings] of Object.entries(built.configs[kind].presets))
       for (const key of [...printerOnly, ...alsoRefused[kind]])

@@ -116,6 +116,15 @@ describe("eufyMake Studio presets", () => {
     expect(catalogueProblems(limited("filament", "PETG (White)", "max_print_height"))).toEqual([
       "filament PETG (White) saves max_print_height",
     ]);
+    // Nor which printer it is, which would make an M5C's copy say it's for an M5.
+    for (const key of ["printer_vendor", "printer_model", "printer_variant"]) {
+      expect(catalogueProblems(limited("print", "Normal - M5C 0.4mm - PLA+ Basic", key))).toEqual([
+        `print Normal - M5C 0.4mm - PLA+ Basic saves ${key}`,
+      ]);
+      expect(catalogueProblems(limited("filament", "PETG (White)", key))).toEqual([
+        `filament PETG (White) saves ${key}`,
+      ]);
+    }
     // A print without a height it prints at.
     const atHeight = (layerHeight: number) =>
       committed.printers.map((p: { preset: string; prints: { name: string }[] }) =>
@@ -213,6 +222,8 @@ describe("eufyMake Studio presets", () => {
     expect(savedValue("default_print_profile", "0.20")).toBe("0.20");
     expect(savedValue("layer_height", "0.20")).toBe("0.2");
     expect(savedValue("filament_colour", '"#FFFFFF"')).toBe("#FFFFFF");
+    // A colour's escapes read as the slicer reads the list's too.
+    expect(savedValue("extruder_colour", '"#FF\\FFFF"')).toBe("#FFFFFF");
     const m5c04Settings = committed.configs.printer.presets["AnkerMake M5C 0.4 mm Nozzle"];
     expect(m5c04Settings.nozzle_diameter).toBe("0.4");
     const { nozzle_diameter: _nozzle, ...noNozzle } = m5c04Settings;
@@ -438,6 +449,19 @@ describe("eufyMake Studio presets", () => {
     expect(speeds("50%").unreadable).toEqual(["external_perimeter_speed < 40 and fill_density < 20"]);
     expect(speeds("30").printers[0].prints[0].filaments).toEqual(["F", "G"]);
     expect(speeds("30").unreadable).toEqual([]);
+    // A number in any form the slicer reads one: 1.5e1% is 15%.
+    const scientific = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "fill_density = 1.5e1%",
+      "[filament:F]",
+      "filament_type = PLA",
+      "compatible_prints_condition = fill_density == 15",
+      "[filament:G]",
+      "filament_type = PLA",
+    ]);
+    expect(scientific.printers[0].prints[0].filaments).toEqual(["F", "G"]);
     // A single text that reads as a number is text: a preset named 0.20 isn't 0.2.
     const named = built([
       ...PRINTER,
