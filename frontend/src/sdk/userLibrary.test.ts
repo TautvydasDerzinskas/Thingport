@@ -120,7 +120,18 @@ describe("relatedFiles", () => {
 
 describe("addRelatedFiles", () => {
   it("adds the files as supporting files, and keeps the ones saved when another fails", async () => {
-    const print = { id: "m1", name: "Frog", plates: [], tags: [] } as unknown as Print;
+    const print: Print = {
+      id: "m1",
+      name: "Frog",
+      tags: [],
+      created_at: "2026-12-04T00:00:00Z",
+      plates: [],
+      preview_images: [],
+      supporting_file_count: 1,
+      view_count: 0,
+      print_count: 0,
+      is_favorite: false,
+    };
     addFiles.mockResolvedValue({
       print,
       results: [

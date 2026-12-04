@@ -16,7 +16,7 @@ import {
   canBePlate,
   fileToPlateIn,
   plateToFileIn,
-  renamePlate,
+  renamePlateIn,
   factsStill,
   sniffPlateAfter,
   type ReadFacts,
@@ -56,6 +56,18 @@ export function additionRole(name: string, as?: AddAs): AddAs {
   return LEGACY.renderable.has(path.extname(kept).toLowerCase()) && !isPreparedPrintFilename(kept)
     ? "plate"
     : "supporting";
+}
+
+/** What a file's keys were used as before, if they were: a plate (its upload ID) or a file beside the plates (its
+ *  operation key). */
+async function keyUsedAs(printId: string, keys: ReturnType<typeof keysOf>): Promise<AddAs | null> {
+  const plate = await prisma.plateUploadAttempt.findUnique({
+    where: { printId_clientUploadId: { printId, clientUploadId: keys.uploadId } },
+    select: { printId: true },
+  });
+  if (plate) return "plate";
+  const file = await prisma.modelOperation.findUnique({ where: { clientKey: keys.clientKey }, select: { id: true } });
+  return file ? "supporting" : null;
 }
 
 /** The keys a request's `opId` gives each of its files, so a retry answers with what the first one saved. */
@@ -109,7 +121,9 @@ export async function addModelFiles(
       const keys = opId ? keysOf(userId, printId, opId, at) : undefined;
       let answer: AddedFile;
       try {
-        if (additionRole(name, file.as) === "plate") {
+        // A key used before goes the way it went then, so its check of the bytes is the one that saved them.
+        const usedAs = keys ? await keyUsedAs(printId, keys) : null;
+        if ((usedAs ?? additionRole(name, file.as)) === "plate") {
           const filename = normalizeFileName(name);
           const [plate] = await addPlatesToPrint(userId, printId, [
             {
@@ -209,14 +223,20 @@ export async function renameModelFile(
   fileId: string,
   name: string,
 ): Promise<ChangedFile> {
-  const print = await ownPrint(userId, printId);
+  await ownPrint(userId, printId);
   if (!name.trim()) throw new HttpError(400, "A file needs a name");
+  await fileOf(printId, fileId);
+  return withModel(printId, "rename-file", (lane) => renameIn(lane, printId, fileId, name));
+}
+
+/** renameModelFile, in a turn of the model's lane the caller holds. */
+async function renameIn(lane: Lane, printId: string, fileId: string, name: string): Promise<ChangedFile> {
   const found = await fileOf(printId, fileId);
   if (found.plate) {
-    const filename = await renamePlate(print, fileId, name);
-    return { id: fileId, filename, kind: "plate" };
+    const print = await prisma.print.findUniqueOrThrow({ where: { id: printId } });
+    return { id: fileId, filename: await renamePlateIn(lane, print, fileId, name), kind: "plate" };
   }
-  return withModel(printId, "rename-file", (lane) => renameFileIn(lane, printId, fileId, name));
+  return renameFileIn(lane, printId, fileId, name);
 }
 
 async function renameFileIn(lane: Lane, printId: string, fileId: string, name: string): Promise<ChangedFile> {
@@ -240,25 +260,39 @@ export async function changeModelFile(
     return change.role === undefined ? undefined : setModelFileRole(userId, printId, fileId, change.role);
   }
   if (change.role === undefined) return renameModelFile(userId, printId, fileId, change.name);
+  const { name, role } = change;
   await ownPrint(userId, printId);
-  const before = await fileOf(printId, fileId);
-  await checkRole(printId, before, change.role);
-  const renamed = await renameModelFile(userId, printId, fileId, change.name);
-  try {
-    return await setModelFileRole(userId, printId, renamed.id, change.role);
-  } catch (error) {
-    const was = before.plate?.filename ?? before.file?.filename;
-    if (was && renamed.filename !== was) {
-      await renameModelFile(userId, printId, renamed.id, was).catch((undo: unknown) =>
-        log.warn("couldn't put a file's name back after its role change was refused", { file: renamed.id, undo }),
-      );
+  if (!name.trim()) throw new HttpError(400, "A file needs a name");
+  const facts = role === "prepared" ? await factsBefore(await fileOf(printId, fileId)) : null;
+  // One turn, so nothing else changes the model between the check, the rename and the role change: only a disk
+  // failing the change after the rename can refuse it, and then the name is put back in the same turn.
+  const { changed, plate } = await withModel(printId, "change-file", async (lane) => {
+    const before = await fileOf(printId, fileId);
+    await checkRole(printId, before, role, facts);
+    const renamed = await renameIn(lane, printId, fileId, name);
+    try {
+      return await roleIn(lane, printId, renamed.id, role, facts);
+    } catch (error) {
+      const was = before.plate?.filename ?? before.file?.filename;
+      if (was && renamed.filename !== was) {
+        await renameIn(lane, printId, renamed.id, was).catch((undo: unknown) =>
+          log.warn("couldn't put a file's name back after its role change failed", { file: renamed.id, undo }),
+        );
+      }
+      throw error;
     }
-    throw error;
-  }
+  });
+  if (plate) await sniffPlateAfter(plate);
+  return changed;
 }
 
 /** What setModelFileRole would refuse, refused before anything changes. */
-async function checkRole(printId: string, found: Awaited<ReturnType<typeof fileOf>>, role: FileRole): Promise<void> {
+async function checkRole(
+  printId: string,
+  found: Awaited<ReturnType<typeof fileOf>>,
+  role: FileRole,
+  facts: ReadFacts | null,
+): Promise<void> {
   if (found.plate) {
     if (role === "plate") return;
     if (found.plate.sourcePath) throw new HttpError(409, "A tool's file stays one of its model's plates", "tool_plate");
@@ -268,11 +302,7 @@ async function checkRole(printId: string, found: Awaited<ReturnType<typeof fileO
     if ((await prisma.plate.count({ where: { printId } })) <= 1) {
       throw new HttpError(409, "A model's only plate stays a plate", "last_plate");
     }
-    if (
-      role === "prepared" &&
-      !isPreparedPrintFilename(found.plate.filename) &&
-      !(await factsBefore(found))?.metadata
-    ) {
+    if (role === "prepared" && !isPreparedPrintFilename(found.plate.filename) && !facts?.metadata) {
       throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
     }
     return;
@@ -281,7 +311,7 @@ async function checkRole(printId: string, found: Awaited<ReturnType<typeof fileO
     throw new HttpError(400, "Only a model, laser or sliced file can be a plate", "not_a_plate");
   }
   if (role === "prepared" && !isPreparedPrintFilename(found.file.filename) && !found.file.metadata) {
-    if (!(await factsBefore(found))?.metadata) {
+    if (!facts?.metadata) {
       throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
     }
   }
@@ -303,34 +333,47 @@ export async function setModelFileRole(
   await ownPrint(userId, printId);
   const before = await fileOf(printId, fileId);
   const facts = role === "prepared" ? await factsBefore(before) : null;
-  let plate: Plate | null = null;
-  const changed = await withModel(printId, "file-role", async (lane): Promise<ChangedFile> => {
-    const print = await prisma.print.findUniqueOrThrow({ where: { id: printId } });
-    const found = await fileOf(printId, fileId);
-    if (found.plate) {
-      if (role === "plate") return { id: found.plate.id, filename: found.plate.filename, kind: "plate" };
-      const made = await plateToFileIn(
-        lane,
-        print,
-        found.plate.id,
-        role === "prepared" ? "PREPARED" : "SUPPORTING",
-        facts,
-      );
-      return { id: made.id, filename: made.filename, kind: roleOf(made) };
-    }
-    const record = found.file;
-    if (role === "plate") {
-      plate = await fileToPlateIn(lane, print, record.id);
-      return { id: plate.id, filename: plate.filename, kind: "plate" };
-    }
-    if (roleOf(record) === role) return { id: record.id, filename: record.filename, kind: role };
-    const metadata = record.metadata ?? (await factsStill(facts, record.storagePath));
-    const made = await setFileRoleIn(lane, record, role === "prepared" ? "PREPARED" : "SUPPORTING", metadata);
-    return { id: made.id, filename: made.filename, kind: roleOf(made) };
-  });
+  const { changed, plate } = await withModel(printId, "file-role", (lane) =>
+    roleIn(lane, printId, fileId, role, facts),
+  );
   // Its thumbnail and format once the turn has ended (Lane 4).
   if (plate) await sniffPlateAfter(plate);
   return changed;
+}
+
+/** setModelFileRole, in a turn of the model's lane the caller holds: the change, and a plate it made, whose thumbnail
+ *  the caller makes after the turn. */
+async function roleIn(
+  lane: Lane,
+  printId: string,
+  fileId: string,
+  role: FileRole,
+  facts: ReadFacts | null,
+): Promise<{ changed: ChangedFile; plate: Plate | null }> {
+  const print = await prisma.print.findUniqueOrThrow({ where: { id: printId } });
+  const found = await fileOf(printId, fileId);
+  if (found.plate) {
+    if (role === "plate")
+      return { changed: { id: found.plate.id, filename: found.plate.filename, kind: "plate" }, plate: null };
+    const made = await plateToFileIn(
+      lane,
+      print,
+      found.plate.id,
+      role === "prepared" ? "PREPARED" : "SUPPORTING",
+      facts,
+    );
+    return { changed: { id: made.id, filename: made.filename, kind: roleOf(made) }, plate: null };
+  }
+  const record = found.file;
+  if (role === "plate") {
+    const plate = await fileToPlateIn(lane, print, record.id);
+    return { changed: { id: plate.id, filename: plate.filename, kind: "plate" }, plate };
+  }
+  if (roleOf(record) === role)
+    return { changed: { id: record.id, filename: record.filename, kind: role }, plate: null };
+  const metadata = record.metadata ?? (await factsStill(facts, record.storagePath));
+  const made = await setFileRoleIn(lane, record, role === "prepared" ? "PREPARED" : "SUPPORTING", metadata);
+  return { changed: { id: made.id, filename: made.filename, kind: roleOf(made) }, plate: null };
 }
 
 /** A file's sliced facts, read before the turn (Lane 4) from where it is now, with its size and mtime: the turn takes
@@ -338,12 +381,12 @@ export async function setModelFileRole(
 async function factsBefore(found: Awaited<ReturnType<typeof fileOf>>): Promise<ReadFacts | null> {
   // Any plate but a tool's: a sliced 3MF may be named as any 3MF is, and the inspector looks at nothing else.
   if (found.plate?.sourcePath || found.file?.metadata) return null;
-  const { storagePath, filename } = found.plate ?? found.file;
+  const { filename } = found.plate ?? found.file;
   const abs = found.plate ? managedPlatePath(found.plate) : managedPrintFilePath(found.file);
   const seen = await fileState(abs, "rename.look");
   if (seen.state !== "file") return null;
   return {
-    at: storagePath,
+    ino: seen.ino,
     size: seen.size,
     mtimeNs: seen.mtimeNs,
     metadata: await inspectPreparedPrint(abs, filename),

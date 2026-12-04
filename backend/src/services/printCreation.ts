@@ -1470,15 +1470,17 @@ async function refreshAfterRoleChange(printId: string): Promise<void> {
   );
 }
 
-/** A sliced file's facts as read before a turn: the place they were read from, and the file's size and mtime then. */
-export type ReadFacts = { at: string; size: number; mtimeNs: string; metadata: unknown };
+/** A sliced file's facts as read before a turn, with the file they were read from: its inode, size and mtime then. */
+export type ReadFacts = { ino: string; size: number; mtimeNs: string; metadata: unknown };
 
-/** The facts, while the file at `storagePath` is still the one they were read from (its place, size and mtime); else
- *  null, so a file written over while its request waited isn't taken for the one read. */
+/** The facts, while the file at `storagePath` is still the one they were read from (its inode, size and mtime, which a
+ *  rename keeps); else null, so a file written over while its request waited isn't taken for the one read. */
 export async function factsStill(facts: ReadFacts | null, storagePath: string): Promise<unknown> {
-  if (!facts || facts.at !== storagePath) return null;
+  if (!facts) return null;
   const now = await fileState(path.join(STORAGE, storagePath), "rename.look");
-  return now.state === "file" && now.size === facts.size && now.mtimeNs === facts.mtimeNs ? facts.metadata : null;
+  const same =
+    now.state === "file" && now.ino === facts.ino && now.size === facts.size && now.mtimeNs === facts.mtimeNs;
+  return same ? facts.metadata : null;
 }
 
 /** A plate's thumbnail and format, made once the turn that saved it has ended (Lane 4). Never throws. */
@@ -1524,82 +1526,92 @@ type PlateRename = { plate_id: string; filename: string };
 
 async function applyPlateRenames(print: Print, edits: PlateRename[]): Promise<Plate[]> {
   // One turn from the names' commit through their files' moves: nothing reads or moves those files meanwhile.
-  return withModel(print.id, "rename-plates", async (lane) => {
-    const renamed = await lane.tx(async (tx) => {
-      await lockPlateList(tx, print.id);
-      const plates = await tx.plate.findMany({ where: { printId: print.id } });
-      const byId = new Map(plates.map((plate) => [plate.id, plate]));
-      const planned = edits.map(({ plate_id, filename }) => {
-        const plate = byId.get(plate_id);
-        if (!plate) throw new HttpError(404, "Plate not found", "plate_not_found");
-        if (!preservesFileExtension(plate.filename, filename)) {
-          throw new HttpError(400, "Keep the file's original extension");
-        }
-        return { plate, target: normalizeFileName(filename) };
-      });
-      // Every file the new names will move is looked at first, so a disk that can't answer stops this with no name
-      // recorded. A move that fails after the commit keeps its source readable, and the same rename again retries it.
-      for (const { plate } of planned) {
-        if (!plate.sourcePath) await fileState(managedPlatePath(plate), "rename.look");
-      }
-      // So is each plate a swap left waiting aside, which the moves after the commit may put in place.
-      const renaming = new Set(planned.map(({ plate }) => plate.id));
-      for (const plate of plates) {
-        if (!renaming.has(plate.id) && isWaitingAside(plate, print.id)) {
-          await fileState(managedPlatePath(plate), "rename.look");
-        }
-      }
+  return withModel(print.id, "rename-plates", (lane) => applyPlateRenamesIn(lane, print, edits));
+}
 
-      const movingNames = new Set(
-        planned
-          .filter(({ plate, target }) => target.toLowerCase() !== plate.filename.toLowerCase())
-          .map(({ plate }) => plate.id),
-      );
-      const takenByFolder = new Map<string | null, Set<string>>();
-      // The files beside the plates too: a name says which of the model's files it is.
-      const files = await tx.printFile.findMany({
-        where: { printId: print.id, role: { not: "LICENSE" }, storagePath: { not: PENDING_STORAGE_PATH } },
-        select: { filename: true, folder: true },
-      });
-      for (const one of [...plates.filter((plate) => !movingNames.has(plate.id)), ...files]) {
-        const taken = takenByFolder.get(one.folder) ?? new Set<string>();
-        taken.add(one.filename.toLowerCase());
-        takenByFolder.set(one.folder, taken);
+/** applyPlateRenames, in a turn of the model's lane the caller holds. */
+async function applyPlateRenamesIn(lane: Lane, print: Print, edits: PlateRename[]): Promise<Plate[]> {
+  assertLane(lane, print.id);
+  const renamed = await lane.tx(async (tx) => {
+    await lockPlateList(tx, print.id);
+    const plates = await tx.plate.findMany({ where: { printId: print.id } });
+    const byId = new Map(plates.map((plate) => [plate.id, plate]));
+    const planned = edits.map(({ plate_id, filename }) => {
+      const plate = byId.get(plate_id);
+      if (!plate) throw new HttpError(404, "Plate not found", "plate_not_found");
+      if (!preservesFileExtension(plate.filename, filename)) {
+        throw new HttpError(400, "Keep the file's original extension");
       }
-      const updated: Plate[] = [];
-      for (const { plate, target } of planned) {
-        const taken = takenByFolder.get(plate.folder) ?? new Set<string>();
-        const filename = movingNames.has(plate.id) ? freePlateFilename(target, taken) : target;
-        taken.add(filename.toLowerCase());
-        takenByFolder.set(plate.folder, taken);
-        updated.push(
-          filename === plate.filename ? plate : await tx.plate.update({ where: { id: plate.id }, data: { filename } }),
-        );
-      }
-      return updated;
+      return { plate, target: normalizeFileName(filename) };
     });
-
-    // Commit logical names together. Each storage move can be retried, and a failed move keeps its source readable.
-    // A repeated request still runs relocation in case the names committed before an earlier move failed.
-    try {
-      // The model as it is now: the caller read it before the turn, and a rename of the model may have run first.
-      const current = await prisma.print.findUnique({ where: { id: print.id } });
-      if (!current) throw new HttpError(404, "Print not found", "print_not_found");
-      await relocateRenamedPlates(lane, current, renamed);
-    } catch (error) {
-      // The names are saved and some files may not have moved: coded, so the app can say so, and the same rename
-      // again finishes the moves.
-      if (error instanceof HttpError) throw new HttpError(error.status, error.message, "rename_unfinished");
-      throw error;
+    // Every file the new names will move is looked at first, so a disk that can't answer stops this with no name
+    // recorded. A move that fails after the commit keeps its source readable, and the same rename again retries it.
+    for (const { plate } of planned) {
+      if (!plate.sourcePath) await fileState(managedPlatePath(plate), "rename.look");
     }
-    if (renamed.some((plate) => plate.position === 0)) await refreshAutoPreparedMetadata(print.id);
-    return renamed;
+    // So is each plate a swap left waiting aside, which the moves after the commit may put in place.
+    const renaming = new Set(planned.map(({ plate }) => plate.id));
+    for (const plate of plates) {
+      if (!renaming.has(plate.id) && isWaitingAside(plate, print.id)) {
+        await fileState(managedPlatePath(plate), "rename.look");
+      }
+    }
+
+    const movingNames = new Set(
+      planned
+        .filter(({ plate, target }) => target.toLowerCase() !== plate.filename.toLowerCase())
+        .map(({ plate }) => plate.id),
+    );
+    const takenByFolder = new Map<string | null, Set<string>>();
+    // The files beside the plates too: a name says which of the model's files it is.
+    const files = await tx.printFile.findMany({
+      where: { printId: print.id, role: { not: "LICENSE" }, storagePath: { not: PENDING_STORAGE_PATH } },
+      select: { filename: true, folder: true },
+    });
+    for (const one of [...plates.filter((plate) => !movingNames.has(plate.id)), ...files]) {
+      const taken = takenByFolder.get(one.folder) ?? new Set<string>();
+      taken.add(one.filename.toLowerCase());
+      takenByFolder.set(one.folder, taken);
+    }
+    const updated: Plate[] = [];
+    for (const { plate, target } of planned) {
+      const taken = takenByFolder.get(plate.folder) ?? new Set<string>();
+      const filename = movingNames.has(plate.id) ? freePlateFilename(target, taken) : target;
+      taken.add(filename.toLowerCase());
+      takenByFolder.set(plate.folder, taken);
+      updated.push(
+        filename === plate.filename ? plate : await tx.plate.update({ where: { id: plate.id }, data: { filename } }),
+      );
+    }
+    return updated;
   });
+
+  // Commit logical names together. Each storage move can be retried, and a failed move keeps its source readable.
+  // A repeated request still runs relocation in case the names committed before an earlier move failed.
+  try {
+    // The model as it is now: the caller read it before the turn, and a rename of the model may have run first.
+    const current = await prisma.print.findUnique({ where: { id: print.id } });
+    if (!current) throw new HttpError(404, "Print not found", "print_not_found");
+    await relocateRenamedPlates(lane, current, renamed);
+  } catch (error) {
+    // The names are saved and some files may not have moved: coded, so the app can say so, and the same rename
+    // again finishes the moves.
+    if (error instanceof HttpError) throw new HttpError(error.status, error.message, "rename_unfinished");
+    throw error;
+  }
+  if (renamed.some((plate) => plate.position === 0)) await refreshAutoPreparedMetadata(print.id);
+  return renamed;
 }
 
 /** Renames one plate, numbering apart from a sibling already using its target name. */
 export async function renamePlate(print: Print, plateId: string, filename: string): Promise<string> {
   const [renamed] = await applyPlateRenames(print, [{ plate_id: plateId, filename }]);
+  return renamed.filename;
+}
+
+/** renamePlate, in a turn of the model's lane the caller holds. */
+export async function renamePlateIn(lane: Lane, print: Print, plateId: string, filename: string): Promise<string> {
+  const [renamed] = await applyPlateRenamesIn(lane, print, [{ plate_id: plateId, filename }]);
   return renamed.filename;
 }
 

@@ -1,32 +1,39 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { STORAGE } from "../src/config";
 import JSZip from "jszip";
 import { createPrint, factsStill } from "../src/services/printCreation";
 import { saveFileFromTemp } from "../src/services/printFileService";
-import { makePrint, register } from "./helpers/fileReuse";
+import { checkLibraryInvariants, useStorageKit, type KitUser } from "./harness";
 
 // A model's files one request at a time: POST /print/:id/files adds many, each where its kind says and answered on its
 // own; PATCH renames any of them or changes what it is to the model (D4-J, D4-L, D4-O).
 
 const app = createApp();
+const kit = useStorageKit(app);
+let owner: KitUser;
 let dir: string;
-let owner: { id: string; token: string };
 
 beforeAll(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), "model-file-edits-"));
-  owner = await register(app, "edits", "Edits");
+  owner = await kit.user();
+  dir = kit.tempStorage();
 });
 
-afterAll(async () => {
-  await prisma.user.deleteMany({ where: { id: owner.id } });
-  fs.rmSync(dir, { recursive: true, force: true });
+// Every scenario leaves the library as the storage rules have it.
+afterEach(async () => {
+  const broken = await checkLibraryInvariants(kit.scope());
+  if (broken.length) throw new Error(`The library breaks its rules: ${JSON.stringify(broken)}`);
 });
+
+/** A model of the owner's with one plate, own.stl. */
+async function model() {
+  const made = await kit.model(owner, { plates: ["own.stl"] });
+  return { print: made.print, plate: made.plates[0] };
+}
 
 const auth = () => ({ Authorization: `Bearer ${owner.token}` });
 
@@ -44,7 +51,7 @@ const stored = (storagePath: string) => fs.readFileSync(path.join(STORAGE, stora
 
 describe("adding files", () => {
   it("puts each file where its kind says and answers each on its own", async () => {
-    const { print } = await makePrint(dir, owner.id, "Adds");
+    const { print } = await model();
     const res = await add(print.id, [
       ["part.stl", "solid p\nendsolid p\n"],
       ["guide.pdf", "%PDF-1.4"],
@@ -62,7 +69,7 @@ describe("adding files", () => {
   });
 
   it("answers the first error when every file fails, and the rest when only some do", async () => {
-    const { print } = await makePrint(dir, owner.id, "Fails");
+    const { print } = await model();
     const none = await add(print.id, [["guide.pdf", "%PDF-1.4"]], { as: "plate" });
     expect(none.status).toBe(400);
     expect(none.body.code).toBe("not_a_plate");
@@ -89,7 +96,7 @@ describe("adding files", () => {
   });
 
   it("still takes one file sent as `file`, as earlier versions send it", async () => {
-    const { print } = await makePrint(dir, owner.id, "Single");
+    const { print } = await model();
     const res = await request(app)
       .post(`/api/print/${print.id}/files`)
       .set(auth())
@@ -99,7 +106,7 @@ describe("adding files", () => {
   });
 
   it("answers a request sent again with its op_id with what the first one saved", async () => {
-    const { print } = await makePrint(dir, owner.id, "Replay");
+    const { print } = await model();
     const files: [string, string][] = [
       ["extra.stl", "solid e\nendsolid e\n"],
       ["notes.txt", "notes"],
@@ -125,7 +132,7 @@ describe("adding files", () => {
 
 describe("renaming a file", () => {
   it("renames a supporting file and moves it, keeping its extension, numbered apart from the plates", async () => {
-    const { print, plate } = await makePrint(dir, owner.id, "Renames");
+    const { print, plate } = await model();
     const [notes] = (await add(print.id, [["notes.txt", "keep me"]])).body.results;
     const [spare] = (await add(print.id, [["spare.stl", "solid s\nendsolid s\n"]], { as: "supporting" })).body.results;
 
@@ -148,7 +155,7 @@ describe("renaming a file", () => {
   });
 
   it("keeps a model's own LICENSE.txt apart from the one Thingport writes", async () => {
-    const { print } = await makePrint(dir, owner.id, "Licence");
+    const { print } = await model();
     const [notes] = (await add(print.id, [["terms.txt", "CC0"]])).body.results;
     expect((await patch(print.id, notes.id, { name: "license.txt" })).body.file.filename).toBe(
       "LICENSE (original).txt",
@@ -158,7 +165,7 @@ describe("renaming a file", () => {
 
 describe("changing what a file is", () => {
   it("makes a plate a supporting file, moving its file, and never the model's only plate", async () => {
-    const { print, plate } = await makePrint(dir, owner.id, "Roles");
+    const { print, plate } = await model();
     const [extra] = (await add(print.id, [["extra.stl", "solid x\nendsolid x\n"]])).body.results;
     const made = await patch(print.id, extra.id, { role: "supporting" });
     expect(made.status).toBe(200);
@@ -194,7 +201,7 @@ describe("changing what a file is", () => {
   });
 
   it("makes a supporting file the print only when it's sliced, and a plate only when it makes one", async () => {
-    const { print } = await makePrint(dir, owner.id, "Kinds");
+    const { print } = await model();
     const [guide, sliced] = (
       await add(print.id, [
         ["guide.pdf", "%PDF-1.4"],
@@ -211,7 +218,7 @@ describe("changing what a file is", () => {
   });
 
   it("renames nothing when the role change in the same request is refused", async () => {
-    const { print, plate } = await makePrint(dir, owner.id, "Refused");
+    const { print, plate } = await model();
     const res = await patch(print.id, plate.id, { name: "Renamed.stl", role: "supporting" });
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("last_plate");
@@ -219,7 +226,7 @@ describe("changing what a file is", () => {
   });
 
   it("makes a sliced 3MF plate the print by what it holds, whatever its name", async () => {
-    const { print } = await makePrint(dir, owner.id, "Sliced");
+    const { print } = await model();
     const zip = new JSZip();
     zip.file("3D/3dmodel.model", "<model/>");
     zip.file("Metadata/plate_1.gcode", "; sliced\nG28\n");
@@ -232,13 +239,13 @@ describe("changing what a file is", () => {
   });
 
   it("takes facts read before the turn only while the file is still the one read", async () => {
-    const { print } = await makePrint(dir, owner.id, "Facts");
+    const { print } = await model();
     const [extra] = (await add(print.id, [["facts.stl", "solid f\nendsolid f\n"]])).body.results;
     const row = await prisma.plate.findUniqueOrThrow({ where: { id: extra.id } });
     const abs = path.join(STORAGE, row.storagePath);
     const stat = fs.statSync(abs, { bigint: true });
     const facts = {
-      at: row.storagePath,
+      ino: String(stat.ino),
       size: Number(stat.size),
       mtimeNs: String(stat.mtimeNs),
       metadata: { sliced: 1 },
@@ -247,10 +254,12 @@ describe("changing what a file is", () => {
     // Written over meanwhile: the facts are of another file.
     fs.appendFileSync(abs, "more");
     expect(await factsStill(facts, row.storagePath)).toBeNull();
+    // A file changed behind its row is a repair's to look at; the model goes, so the library is whole again.
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
   it("refuses a role change for a plate whose file is gone, writing nothing", async () => {
-    const { print } = await makePrint(dir, owner.id, "Gone");
+    const { print } = await model();
     const [extra] = (await add(print.id, [["extra.stl", "solid x\nendsolid x\n"]])).body.results;
     const row = await prisma.plate.findUniqueOrThrow({ where: { id: extra.id } });
     fs.rmSync(path.join(STORAGE, row.storagePath));
@@ -258,10 +267,24 @@ describe("changing what a file is", () => {
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("file_missing");
     expect(await prisma.plate.count({ where: { id: extra.id } })).toBe(1);
+    // A row whose file is gone is what a repair is for; the model goes, so the library is whole again.
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("refuses a reused key with other bytes whatever the file is asked to be, and replays the same bytes", async () => {
+    const { print } = await model();
+    const first = await add(print.id, [["spare.stl", "solid a\nendsolid a\n"]], { op_id: "roles-1", as: "supporting" });
+    expect(first.body.results[0].kind).toBe("supporting");
+    const other = await add(print.id, [["spare.stl", "solid b\nendsolid b\n"]], { op_id: "roles-1", as: "plate" });
+    expect(other.status).toBe(409);
+    expect(other.body.code).toBe("operation_key_reused");
+    const same = await add(print.id, [["spare.stl", "solid a\nendsolid a\n"]], { op_id: "roles-1", as: "plate" });
+    expect(same.body.results[0]).toMatchObject({ id: first.body.results[0].id, kind: "supporting" });
+    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(1);
   });
 
   it("refuses a keyed repeat whose bytes differ only in line endings, as the bytes sent differ", async () => {
-    const { print } = await makePrint(dir, owner.id, "Endings");
+    const { print } = await model();
     await add(print.id, [["box.scad", "cube(1);\r\n"]], { op_id: "endings-1" });
     const again = await add(print.id, [["box.scad", "cube(1);\n"]], { op_id: "endings-1" });
     expect(again.status).toBe(409);
@@ -269,7 +292,7 @@ describe("changing what a file is", () => {
   });
 
   it("answers a .gltf that can't be packed on its own, and adds the rest", async () => {
-    const { print } = await makePrint(dir, owner.id, "Scene");
+    const { print } = await model();
     const res = await add(print.id, [
       ["broken.gltf", "{ not a scene"],
       ["guide.pdf", "%PDF-1.4"],
@@ -282,7 +305,7 @@ describe("changing what a file is", () => {
   });
 
   it("keeps the print before when a file is given the prepared role, as a supporting file", async () => {
-    const { print } = await makePrint(dir, owner.id, "Given");
+    const { print } = await model();
     const write = (name: string, body: string) => {
       const at = path.join(dir, `${name}-${Date.now()}`);
       fs.writeFileSync(at, body);
@@ -322,7 +345,7 @@ describe("changing what a file is", () => {
   });
 
   it("renames and changes the role in one request, the name first", async () => {
-    const { print } = await makePrint(dir, owner.id, "Both");
+    const { print } = await model();
     const [spare] = (await add(print.id, [["spare.stl", "solid s\nendsolid s\n"]], { as: "supporting" })).body.results;
     const res = await patch(print.id, spare.id, { name: "arm.stl", role: "plate" });
     expect(res.body.file).toMatchObject({ filename: "arm.stl", kind: "plate" });
