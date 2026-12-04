@@ -295,6 +295,13 @@ const SITE: LicenseDef[] = [
   site("myminifactory-store", "Digital File Store License", "MyMiniFactory Digital File Store License", [], {
     url: "https://www.myminifactory.com/object-licensing",
   }),
+  // YouMagine's own, for what its store sells and for official content: its "commercial" choice.
+  site("youmagine-premium", "Premium Content License", "YouMagine Premium Content License", [], {
+    url: "https://youmagine.com/information/premium_content_license",
+    text:
+      "For personal use only. No sharing, sub-licensing, selling, renting or hosting the files or their prints, no " +
+      "remixes, and no use that earns money.",
+  }),
 ];
 
 const PUBLIC: LicenseDef[] = [
