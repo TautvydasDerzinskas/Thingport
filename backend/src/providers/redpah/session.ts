@@ -1,11 +1,12 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../db";
+import { HttpError } from "../../utils/fileUtils";
 import {
   connectionState,
   readConnection,
   rejectConnection,
+  replaceConnection,
   usableSecret,
-  writeConnection,
   type ConnectionState,
 } from "../connections";
 import type { RedpahAuth } from "./api";
@@ -41,19 +42,24 @@ export async function setUserRedpahSession(
   token: string | null,
   account: { id: string; name: string | null } | null = null,
 ): Promise<boolean> {
-  const current = (await readConnection<Secret>(userId, ID))?.secret?.token ?? null;
-  const changed = token !== current;
-  await writeConnection<Secret>(userId, ID, {
-    secret: token ? { token } : null,
-    expiresAt: null,
-    ...(account || changed ? { rejectedAt: null } : {}),
-    ...(account
-      ? { accountId: account.id, accountName: account.name }
-      : token && changed
-        ? { accountId: null, accountName: null }
-        : {}),
-  });
-  return Boolean(token);
+  // Read and written as one: a save landing between the two wins, and this one is worked out again from it, so a stale
+  // resend never pairs one sign-in's token with another's account.
+  for (let tries = 1; ; tries++) {
+    const read = await readConnection<Secret>(userId, ID);
+    const changed = token !== (read?.secret?.token ?? null);
+    const fields = {
+      secret: token ? { token } : null,
+      expiresAt: null,
+      ...(account || changed ? { rejectedAt: null } : {}),
+      ...(account
+        ? { accountId: account.id, accountName: account.name }
+        : token && changed
+          ? { accountId: null, accountName: null }
+          : {}),
+    };
+    if (await replaceConnection<Secret>(userId, ID, fields, read)) return Boolean(token);
+    if (tries >= 5) throw new HttpError(409, "Another Redpah sign-in was being saved at the same time. Try again.");
+  }
 }
 
 /** Only while the token Redpah turned down is still the one stored, so one sent since stays good. */

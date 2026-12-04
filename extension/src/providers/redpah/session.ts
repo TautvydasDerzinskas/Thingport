@@ -7,26 +7,17 @@ import { MANIFESTS } from "../index.generated";
 
 const { redpah } = MANIFESTS;
 
-/** Runs in the page, so it must stand on its own. False when the page's storage can't be read: that says nothing about
- *  the sign-in either way. */
-function readToken(): string | null | false {
+/** Runs in the page, so it must stand on its own. The page's own host comes with the token: the tab may have moved on
+ *  since it was found. False when the page's storage can't be read, which says nothing about the sign-in. */
+function readToken(): { host: string; token: string | null } | false {
   try {
-    return localStorage.getItem("redpah_auth_token");
+    return { host: location.hostname, token: localStorage.getItem("redpah_auth_token") };
   } catch {
     return false;
   }
 }
 
 const TOKEN = /^\d{1,12}\|[A-Za-z0-9]{20,120}$/;
-
-/** The site itself, whose storage holds the sign-in: a subdomain page keeps its own, so its lack of one says nothing. */
-function onSite(url: string | undefined): boolean {
-  try {
-    return new URL(url ?? "").hostname === "redpah.com";
-  } catch {
-    return false;
-  }
-}
 
 export const redpahSession: SessionSource = {
   async read() {
@@ -36,10 +27,13 @@ export const redpahSession: SessionSource = {
       if (tab.id === undefined) continue;
       try {
         const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readToken });
-        const token = result?.result as string | null | false | undefined;
+        const answer = result?.result as ReturnType<typeof readToken> | undefined;
+        if (!answer) continue;
+        const { host, token } = answer;
         if (typeof token === "string" && TOKEN.test(token)) return { value: token, body: { token }, userId: null };
-        // Only the site's storage, read, says signed out: no token there, or something that isn't one.
-        if (token === null || typeof token === "string") siteAnswered ||= onSite(tab.url);
+        // Only the site's own storage, read, says signed out: no token there, or something that isn't one. A subdomain
+        // page keeps storage of its own, so its lack of one says nothing.
+        if (host === "redpah.com") siteAnswered = true;
       } catch {} // A tab still loading, or one Grab may not reach: another may answer.
     }
     // Signed out only when a redpah.com tab said so; with none of those to ask, nothing is known.

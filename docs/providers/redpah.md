@@ -17,8 +17,9 @@ Thingport reads the same API the site's pages do.
 
 - **Models.** Paste a model link (`https://redpah.com/product/<id>/<name>`) in Thingport, or import it from the model
   page with Grab. Only the number counts.
-- **Files.** Each of a model's files is downloaded the way its **Download** button does, and a zip is unpacked. Files
-  no plate takes, such as a seller's PDF instructions or notes, are left out.
+- **Files.** Each of a model's files is downloaded the way its **Download** button does, and a zip is unpacked. The
+  script a model is generated from (an OpenSCAD file, say) comes along beside it; other files no plate takes, such as
+  a seller's PDF instructions or notes, are left out.
 - **Paid models.** Buy them on Redpah first; once a model is yours, Thingport imports it with your sign-in, and never
   buys anything. Grab marks a paid model you haven't bought on its page.
 - **Likes.** Your likes are at `https://redpah.com/account/favorites`, Redpah's only list of yours: import or sync them

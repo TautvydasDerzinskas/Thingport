@@ -66,7 +66,7 @@ type ImportAuth = { userId: string; auth: RedpahAuth | null };
 
 /** A model's details are anyone's to read, and so are a free model's files; a paid one's go to those who bought it,
  *  with their sign-in. Each file is fetched by the link its own download call signs, as the site's Download button
- *  does, a zip unpacked; files no plate takes (its PDFs and notes) are left out. A sign-in Redpah turns down is
+ *  does, a zip unpacked; files neither a plate nor its generating script takes (its PDFs and notes) are left out. A sign-in Redpah turns down is
  *  remembered and the import goes on without it, as only a paid model needs one. */
 export const redpahImport: SourcedImport<ImportAuth, RedpahModelResolution> = {
   requireAuth: async (userId) => ({ userId, auth: await getUserRedpahAuth(userId) }),

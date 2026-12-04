@@ -435,6 +435,31 @@ describe("Redpah sign-in", () => {
     }
   });
 
+  it("works a save out again when another lands between its read and its write", async () => {
+    await setUserRedpahSession(ctx.userId, TOKEN, { id: "7", name: "maker" });
+    // Apart from the next write's timestamp, which is what tells them apart.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const findUnique = prisma.providerConnection.findUnique.bind(prisma.providerConnection);
+    let landed = false;
+    // Grab saves another account's sign-in just after a stale resend of the old token has read the connection.
+    const spy = vi.spyOn(prisma.providerConnection, "findUnique").mockImplementation((async (args: never) => {
+      const row = await findUnique(args);
+      if (!landed) {
+        landed = true;
+        await setUserRedpahSession(ctx.userId, OTHER, { id: "8", name: "other" });
+      }
+      return row;
+    }) as never);
+    try {
+      await setUserRedpahSession(ctx.userId, TOKEN);
+    } finally {
+      spy.mockRestore();
+    }
+    // Worked out against the newer sign-in, the resend is a new token: whose it is isn't known, and isn't "other".
+    expect(await getUserRedpahAuth(ctx.userId)).toEqual({ token: TOKEN });
+    expect(await getRedpahAccountName(ctx.userId)).toBeNull();
+  });
+
   it("forgets whose sign-in it was for a new unchecked token, and names no one once disconnected", async () => {
     await setUserRedpahSession(ctx.userId, TOKEN, { id: "7", name: "maker" });
     await setUserRedpahSession(ctx.userId, TOKEN);
