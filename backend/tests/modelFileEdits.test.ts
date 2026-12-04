@@ -1,13 +1,14 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { STORAGE } from "../src/config";
 import JSZip from "jszip";
-import { createPrint, factsStill } from "../src/services/printCreation";
-import { deletePreparedFile, saveFileFromTemp } from "../src/services/printFileService";
+import { addPlatesToPrint, createPrint, factsStill } from "../src/services/printCreation";
+import { deletePreparedFile, saveFile, saveFileFromTemp } from "../src/services/printFileService";
 import { checkLibraryInvariants, faults, pauseAt, useStorageKit, type KitUser } from "./harness";
 
 // A model's files one request at a time: POST /print/:id/files adds many, each where its kind says and answered on its
@@ -428,6 +429,53 @@ describe("changing what a file is", () => {
     ]);
   });
 
+  it("never saves one key as both a plate and a supporting file when two requests overlap", async () => {
+    const { print } = await model();
+    const write = (name: string, body: string) => {
+      const at = path.join(dir, `${name}-${Date.now()}`);
+      fs.writeFileSync(at, body);
+      return at;
+    };
+    // Each request picked its store before either took the model's lane: the second writer finds the key taken.
+    const keyed = () => {
+      const hash = crypto.randomBytes(32).toString("hex");
+      return { uploadId: hash.slice(0, 32), clientKey: `files:${hash}` };
+    };
+    const keys = keyed();
+    await saveFile(owner.id, print.id, write("notes", "notes"), "notes.txt", null, {
+      clientKey: keys.clientKey,
+      plateKey: keys.uploadId,
+    });
+    await expect(
+      addPlatesToPrint(owner.id, print.id, [
+        {
+          filename: "part.stl",
+          tempFilePath: write("part", "solid p\nendsolid p\n"),
+          clientUploadId: keys.uploadId,
+          fileKey: keys.clientKey,
+        },
+      ]),
+    ).rejects.toMatchObject({ code: "operation_key_reused" });
+    // And the other way round.
+    const other = keyed();
+    await addPlatesToPrint(owner.id, print.id, [
+      {
+        filename: "part.stl",
+        tempFilePath: write("part", "solid p\nendsolid p\n"),
+        clientUploadId: other.uploadId,
+        fileKey: other.clientKey,
+      },
+    ]);
+    await expect(
+      saveFile(owner.id, print.id, write("notes", "other"), "other.txt", null, {
+        clientKey: other.clientKey,
+        plateKey: other.uploadId,
+      }),
+    ).rejects.toMatchObject({ code: "operation_key_reused" });
+    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(2);
+    expect(await prisma.printFile.count({ where: { printId: print.id } })).toBe(1);
+  });
+
   it("keeps the print before when a file is given the prepared role, as a supporting file", async () => {
     const { print } = await model();
     const write = (name: string, body: string) => {
@@ -534,6 +582,27 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
+  it("puts back a file written over before its rename when its journal can't record it", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    const from = path.join(STORAGE, row.storagePath);
+    const renaming = pauseAt("rename:journal.move");
+    const res = Promise.resolve(patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
+    await renaming.reachedBy(res);
+    fs.writeFileSync(from, "replaced");
+    // The next write to the journal is the one recording the file as the rename took it.
+    const failing = vi.spyOn(prisma.modelOperation, "update").mockRejectedValueOnce(new Error("database gone"));
+    renaming.release();
+    const done = await res;
+    failing.mockRestore();
+    expect(done.status).toBe(500);
+    expect(fs.readFileSync(from, "utf8")).toBe("replaced");
+    expect(fs.existsSync(path.join(path.dirname(from), "print.3mf"))).toBe(false);
+    expect(await prisma.plate.findUnique({ where: { id: plate.id } })).not.toBeNull();
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
   it("moves nothing when another file took the original's place before the rename", async () => {
     const { print } = await model();
     const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
@@ -550,6 +619,37 @@ describe("changing what a file is", () => {
     expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
     expect(fs.readFileSync(from, "utf8")).toBe("another");
     expect(fs.existsSync(path.join(path.dirname(from), "print.3mf"))).toBe(false);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("keeps no hash or size of bytes a converted file no longer has, after a write during its move", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["extra.stl", "solid e\nendsolid e\n"]], { as: "plate" })).body.results;
+    // As the backfill records it, read of the bytes before the move.
+    const row = await prisma.plate.update({ where: { id: plate.id }, data: { contentSha256: "f".repeat(64) } });
+    const from = path.join(STORAGE, row.storagePath);
+    const renaming = pauseAt("rename:journal.move");
+    const toFile = Promise.resolve(patch(print.id, plate.id, { name: "spare.stl", role: "supporting" }));
+    await renaming.reachedBy(toFile);
+    // Appended to in place right before the rename: the same inode, so the file moved.
+    fs.appendFileSync(from, "solid more\nendsolid more\n");
+    renaming.release();
+    const asFile = await toFile;
+    expect(asFile.status).toBe(200);
+    const file = await prisma.printFile.findUniqueOrThrow({ where: { id: asFile.body.file.id } });
+    expect([file.size, file.contentSha256]).toEqual([fs.statSync(path.join(STORAGE, file.storagePath)).size, null]);
+
+    // And back to a plate, the same.
+    await prisma.printFile.update({ where: { id: file.id }, data: { contentSha256: "f".repeat(64) } });
+    const again = pauseAt("rename:journal.move");
+    const toPlate = Promise.resolve(patch(print.id, file.id, { name: "extra.stl", role: "plate" }));
+    await again.reachedBy(toPlate);
+    fs.appendFileSync(path.join(STORAGE, file.storagePath), "solid last\nendsolid last\n");
+    again.release();
+    const asPlate = await toPlate;
+    expect(asPlate.status).toBe(200);
+    const back = await prisma.plate.findUniqueOrThrow({ where: { id: asPlate.body.file.id } });
+    expect([back.size, back.contentSha256]).toEqual([fs.statSync(path.join(STORAGE, back.storagePath)).size, null]);
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 

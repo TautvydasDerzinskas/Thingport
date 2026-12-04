@@ -39,8 +39,19 @@ type Staged = Identity & { ino?: string };
 /** A file with its inode. */
 export type Stamp = Identity & { ino: string };
 
-/** The file a move found, and the file at its new place: the same one after a rename, across disks the copy of it. */
-export type Moved = { was: Stamp; now: Stamp };
+/** The file a move found, and the file at its new place: the same one after a rename, across disks the copy of it.
+ *  `rewritten`: written to between the move's first look and its rename, so what was read of its bytes before is stale. */
+export type Moved = { was: Stamp; now: Stamp; rewritten: boolean };
+
+/** What a row keeps of a moved file's bytes (`had`): one written to as it moved takes its size from where it landed,
+ *  and its hash goes, for the backfill to read again. */
+export function bytesAfter<T extends { size: number | null; contentSha256: string | null }>(
+  moved: Moved | "stayed",
+  had: T,
+): { size: number | T["size"]; contentSha256: string | null } {
+  if (moved !== "stayed" && moved.rewritten) return { size: moved.now.size, contentSha256: null };
+  return { size: had.size, contentSha256: had.contentSha256 };
+}
 
 /** What an operation may do to storage, written before it does it (Journal 2). */
 export type Entry =
@@ -250,6 +261,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
   const identity = identityOf(found);
   if (!identity || found.state !== "file") return "missing";
   let was: Stamp = { ...identity, ino: found.ino };
+  let rewritten = false;
   const changed = () => new HttpError(409, "The file changed while it was being moved; try again", "file_changed");
   const caseOnly = from !== to && from.toLowerCase() === to.toLowerCase();
   const steps = live.get(op.id)?.length ?? 0;
@@ -287,13 +299,21 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
       if (landed.state !== "file" || landed.ino !== was.ino) throw changed();
       if (!sameStamp(landed, was)) {
         was = { size: landed.size, mtimeNs: landed.mtimeNs, ino: landed.ino };
-        await amend(op, steps, {
-          t: "move",
-          from,
-          to,
-          identity: { size: was.size, mtimeNs: was.mtimeNs },
-          ...(via ? { via } : {}),
-        });
+        rewritten = true;
+        try {
+          await amend(op, steps, {
+            t: "move",
+            from,
+            to,
+            identity: { size: was.size, mtimeNs: was.mtimeNs },
+            ...(via ? { via } : {}),
+          });
+        } catch (err) {
+          // Unrecorded, its undo would look for the file as it was before the write and leave it here: it goes back
+          // now, while the file here is surely the one the rename took.
+          await putBack(op, from, to, was.ino);
+          throw err;
+        }
       }
     }
     let now: Stamp = was;
@@ -314,7 +334,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
     }
     await syncChain(path.dirname(to));
     await syncEntry(path.dirname(from));
-    return { was, now };
+    return { was, now, rewritten };
   }
   throw new Error(`The folder ${path.dirname(to)} kept going away`);
 }
@@ -507,6 +527,24 @@ async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string |
     }
   }
   await cleanedUp(opId, clientKey);
+}
+
+/** A move's file put back at once, when its new identity couldn't be journalled: only the inode the rename took, only
+ *  into a free place. Never throws; what it can't put back is counted. */
+async function putBack(op: Op, from: string, to: string, ino: string): Promise<void> {
+  try {
+    const back = await claim(async () => {
+      const there = await fileState(to, "journal.undo");
+      if (there.state !== "file" || there.ino !== ino) return false;
+      if ((await entryState(from, "journal.undo")).state !== "missing") return false;
+      await renameEntry(to, from, "journal.undo");
+      return true;
+    }, op.printId);
+    if (!back) return reportMismatch(op.id, to, "move");
+    await syncChain(path.dirname(from));
+  } catch (err) {
+    log.warn("couldn't put back a moved file its journal couldn't record", { op: op.id, err });
+  }
 }
 
 /** Puts a moved file back where it came from: only the file the move journalled, only into a free place. One already

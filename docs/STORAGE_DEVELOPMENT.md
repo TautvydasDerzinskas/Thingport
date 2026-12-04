@@ -66,7 +66,7 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   file goes by its kind; a sliced one takes the prepared slot only while it's empty, and only a role given (a copy's,
   or `setModelFileRole`) replaces the print, the one before kept as a supporting file (D4-J). An addition answers each
   file on its own; with an `op_id` each file has a key (a plate's upload ID, a file's operation key), so the request
-  again answers with what the first one saved, and other bytes under a key are refused (409). A name is numbered apart from the model's plates and files in its folder
+  again answers with what the first one saved, and other bytes under a key are refused (409). A key saved in one store (a plate's upload ID, a file's operation key) is refused by the other in the lane, so two overlapping requests never save it as both. A name is numbered apart from the model's plates and files in its folder
   (`availableFilename`) on an addition, a rename and a role change, and a `LICENSE.txt` of the model's own is kept as
   `LICENSE (original).txt` (`keptFileName`, D4-O). A supporting file's rename, and a change between plate and file,
   moves the file and switches its row in one journal operation; a plate's rename keeps its own order, the names
@@ -167,7 +167,7 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   isn't is left, logged and counted in System health (`mismatched_files`); one where nothing was when it was journalled
   (a repair's missing plates, whose places the new ones take) removes nothing and counts nothing. A placement taken back removes only its own
   file: at the place its "placed" entry records, or, where a crash left none, at a candidate holding the file staged
-  with its inode (one journalled before inodes were recorded leaves such a file, and counts it). A move is put back only while the file is the one moved and its old place is free, the same way; a move looks at its file again right before the rename and refuses (409 `file_changed`) one that changed or was replaced, and after it refuses a new place with no file or another inode; one written to in between keeps its inode and is journalled as it is, so its undo puts it back (`tests/modelFileEdits.test.ts`).
+  with its inode (one journalled before inodes were recorded leaves such a file, and counts it). A move is put back only while the file is the one moved and its old place is free, the same way; a move looks at its file again right before the rename and refuses (409 `file_changed`) one that changed or was replaced, and after it refuses a new place with no file or another inode; one written to in between keeps its inode and is journalled as it is, so its undo puts it back, or is put back at once when that can't be journalled; its row takes the size it landed with and drops its hash for the backfill (`bytesAfter`, `tests/modelFileEdits.test.ts`).
 - **Moves through the journal.** A move of a model's files after a change (`relocatePrint`), each pass of a plate
   rename and the licence file's return to its name are one operation each: every file is renamed under the claim as
   it's planned, so the next plan finds its place taken, every row's new place is written in the commit, and a failure

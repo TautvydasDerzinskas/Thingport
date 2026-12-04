@@ -19,7 +19,17 @@ import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { fileState, type StorageSite } from "../modelFiles/storageFs";
 import { assertLane, raiseRevision, withModel, type Lane } from "../modelFiles/lane";
-import { abort, beginOp, commit, move, place, removeWithRows, stayed, type Moved } from "../modelFiles/journal";
+import {
+  abort,
+  beginOp,
+  bytesAfter,
+  commit,
+  move,
+  place,
+  removeWithRows,
+  stayed,
+  type Moved,
+} from "../modelFiles/journal";
 import { stagingPath } from "../modelFiles/staging";
 import { Prisma } from "@prisma/client";
 import type { Print, PrintFile } from "@prisma/client";
@@ -124,6 +134,9 @@ export type SaveFileOptions = {
   /** What was sent, hashed, when it isn't the file itself (a .gltf packed into a GLB): the key's repeat is checked
    *  against it. */
   keyedSha256?: string;
+  /** The upload ID the same request would have saved it under as a plate: refused once that store has it, so one key
+   *  never names a plate and a supporting file. */
+  plateKey?: string;
 };
 
 async function ownPrint(userId: string, printId: string): Promise<Print> {
@@ -225,9 +238,17 @@ async function saveStagedFileIn(
   printId: string,
   staged: StagedFile,
   contentType: string | null | undefined,
-  { role: givenRole, folder: givenFolder, clientKey }: SaveFileOptions,
+  { role: givenRole, folder: givenFolder, clientKey, plateKey }: SaveFileOptions,
 ): Promise<PrintFile> {
   const print = await ownPrint(userId, printId);
+  const plateKeyed =
+    plateKey &&
+    (await prisma.plateUploadAttempt.findUnique({
+      where: { printId_clientUploadId: { printId, clientUploadId: plateKey } },
+    }));
+  if (plateKeyed) {
+    throw new HttpError(409, "This request's key was already used for a different file", "operation_key_reused");
+  }
   let role: "SUPPORTING" | "PREPARED" =
     givenRole ?? (isPreparedPrintFilename(staged.safeName) ? "PREPARED" : "SUPPORTING");
   if (staged.metadata && !givenRole) role = "PREPARED";
@@ -361,7 +382,8 @@ async function moveFileRowIn(
   }
   const renamed = await commit(
     op,
-    (tx) => tx.printFile.update({ where: { id: record.id }, data: { filename, storagePath } }),
+    (tx) =>
+      tx.printFile.update({ where: { id: record.id }, data: { filename, storagePath, ...bytesAfter(moved, record) } }),
     { reread: async () => prisma.printFile.findUniqueOrThrow({ where: { id: record.id } }) },
   );
   if (from !== to) await pruneEmptyStorageDirs(path.dirname(from)).catch(() => undefined);

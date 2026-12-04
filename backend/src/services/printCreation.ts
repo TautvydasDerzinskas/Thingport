@@ -18,6 +18,7 @@ import {
   placeAll,
   removalOf,
   removeWithRows,
+  bytesAfter,
   stayed,
   type Moved,
 } from "../modelFiles/journal";
@@ -87,6 +88,9 @@ export type NewPlateInput = {
   /** What was sent, hashed, when it isn't the file itself (a .gltf packed into a GLB): an upload ID's repeat is
    *  checked against it. */
   submittedSha256?: string;
+  /** The key the same request would have saved it under as a supporting file: refused once that store has it, so one
+   *  key never names a plate and a supporting file. */
+  fileKey?: string;
   mime?: string | null;
   size?: number;
   /** Exactly one of tempFilePath / copyFromPath / sourcePath should be set. */
@@ -1254,6 +1258,9 @@ async function createPlateIdempotently(
   const where = { printId_clientUploadId: { printId: print.id, clientUploadId } };
   const claim = { ...where.printId_clientUploadId, claimToken: randomUUID() };
 
+  if (input.fileKey && (await prisma.modelOperation.findUnique({ where: { clientKey: input.fileKey } }))) {
+    throw new HttpError(409, "This request's key was already used for a different file", "operation_key_reused");
+  }
   const attempt = await prisma.plateUploadAttempt.findUnique({ where });
   // An upload ID names one file: other bytes under it are another file, which a replay would report as saved.
   if (attempt && attempt.contentSha256 !== contentSha256) {
@@ -1356,10 +1363,12 @@ export async function plateToFileIn(
   const begun = await beginOp(lane, "file-role", { printId: print.id, userId: print.userId });
   if ("replay" in begun) throw new Error("A role change has no key to replay");
   const { op } = begun;
+  let moved: Moved | "stayed";
   try {
     // Staying where it is, it's looked at as a move would: no row is written for a file that isn't there.
-    const moved = from === to ? await stayed(from) : await move(op, from, to);
-    if (moved === "missing") throw new HttpError(409, "The file is missing from storage", "file_missing");
+    const found = from === to ? await stayed(from) : await move(op, from, to);
+    if (found === "missing") throw new HttpError(409, "The file is missing from storage", "file_missing");
+    moved = found;
     // Its facts are kept only while it's the file they were read from, right up to the commit; across disks, while
     // it's the copy the move made of that file.
     if (metadata && !(await factsStill(factsMoved(facts, moved), path.relative(STORAGE, to)))) {
@@ -1389,8 +1398,7 @@ export async function plateToFileIn(
           mime: row.mime,
           role,
           storagePath,
-          size: row.size,
-          contentSha256: row.contentSha256,
+          ...bytesAfter(moved, row),
           metadata: (metadata as Prisma.InputJsonValue | null) ?? undefined,
         },
       });
@@ -1435,11 +1443,12 @@ export async function fileToPlateIn(lane: Lane, print: Print, fileId: string): P
   const begun = await beginOp(lane, "file-role", { printId: print.id, userId: print.userId });
   if ("replay" in begun) throw new Error("A role change has no key to replay");
   const { op } = begun;
+  let moved: Moved | "stayed";
   try {
     // Staying where it is, it's looked at as a move would: no row is written for a file that isn't there.
-    const there =
-      from === to ? (await fileState(from, "rename.look")).state === "file" : (await move(op, from, to)) !== "missing";
-    if (!there) throw new HttpError(409, "The file is missing from storage", "file_missing");
+    const found = from === to ? await stayed(from) : await move(op, from, to);
+    if (found === "missing") throw new HttpError(409, "The file is missing from storage", "file_missing");
+    moved = found;
   } catch (err) {
     await abort(op);
     throw err;
@@ -1459,9 +1468,8 @@ export async function fileToPlateIn(lane: Lane, print: Print, fileId: string): P
           filename,
           folder: row.folder,
           mime: row.mime || guessMimeFromPath(filename) || "application/octet-stream",
-          size: row.size,
           storagePath,
-          contentSha256: row.contentSha256,
+          ...bytesAfter(moved, row),
         },
       });
     },

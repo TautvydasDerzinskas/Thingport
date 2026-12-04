@@ -160,6 +160,7 @@ export async function addModelFiles(
               tempFilePath: file.path,
               clientUploadId: keys?.uploadId,
               submittedSha256: sentSha256,
+              fileKey: keys?.clientKey,
             },
           ]);
           answer = { name: sent, ok: true, id: plate.id, filename: plate.filename, kind: "plate" };
@@ -169,6 +170,7 @@ export async function addModelFiles(
             ...(file.as === "supporting" ? { role: "SUPPORTING" as const } : {}),
             clientKey: keys?.clientKey,
             keyedSha256: sentSha256,
+            plateKey: keys?.uploadId,
           });
           answer = { name: sent, ok: true, id: saved.id, filename: saved.filename, kind: roleOf(saved) };
         }
