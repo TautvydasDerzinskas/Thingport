@@ -7,6 +7,6 @@ describe("RoomMark", () => {
     const html = renderToStaticMarkup(
       <RoomMark seed="r1" isPublic host={{ name: "Makerspace", origin: "https://makerspace.example:8443" }} />,
     );
-    expect(html).toContain("Makerspace (makerspace.example:8443)");
+    expect(html).toContain("Makerspace (https://makerspace.example:8443)");
   });
 });

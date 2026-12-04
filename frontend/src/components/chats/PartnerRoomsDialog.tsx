@@ -277,7 +277,7 @@ export default function PartnerRoomsDialog({
   );
 }
 
-function PartnerRoomRow({
+export function PartnerRoomRow({
   room,
   joining,
   disabled,
@@ -292,6 +292,8 @@ function PartnerRoomRow({
 }) {
   const { t } = useTranslation("app");
   const joined = Boolean(room.chat_id);
+  // Its host by name and address: two instances of one name, each with a room of one name, are told apart.
+  const instanceLabel = `${room.instance.name} (${room.instance.origin})`;
   const content = (
     <>
       <RoomMark seed={room.id} isPublic host={room.instance} size={36} />
@@ -333,7 +335,7 @@ function PartnerRoomRow({
     return (
       <ListItemButton
         onClick={onOpen}
-        aria-label={t("chats.openRoom", { name: room.name, instance: room.instance.name })}
+        aria-label={t("chats.openRoom", { name: room.name, instance: instanceLabel })}
         sx={rowSx}
       >
         {content}
@@ -357,7 +359,7 @@ function PartnerRoomRow({
         variant="outlined"
         onClick={onJoin}
         disabled={disabled}
-        aria-label={t("chats.joinRoom", { name: room.name, instance: room.instance.name })}
+        aria-label={t("chats.joinRoom", { name: room.name, instance: instanceLabel })}
         startIcon={joining ? <CircularProgress size={12} color="inherit" /> : undefined}
         sx={{ flexShrink: 0, minWidth: 72 }}
       >

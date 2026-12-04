@@ -197,16 +197,17 @@ Chats reach partners' people through `chats.ts`; storing what arrives and notify
   last may have left meanwhile, its copy gone with them), oldest first, as `Add` of each Note to the Group, after the
   update that put them in, each with only the models its sender shares on Explore then (one said before partners were in
   the room may carry others), and model links only while what they name is still shared openly (a partner's off any
-  limited collection in the index, one of this instance's on Explore): kept once each, at the time they were said and
-  never notified (history for a copy whose last one here left meanwhile is taken as answered, not held up waiting), with
-  when they got here (`ChatMessage.receivedAt`, stamped once saved, or by a retried delivery when that failed) so a poll
-  of a chat already open picks them up (a stamp that takes longer than the poll's 5 s overlap to save can be missed
-  there until the chat is opened again); one kept at when it came (below) isn't stamped, as a poll finds it by that
-  time. One whose writer's account is gone is sent without `attributedTo`, which is taken only as history from the
-  room's host. Whether history is unread goes by the time it's kept at, against when someone here asked to join: kept at
-  or before that, it isn't; after it, it is, as they'd have seen it then. That time is its host's `published`, or when
-  it came if that's ahead of this instance's clock, so a host's clock running slow or fast can put a message on the
-  other side of that moment from when it was really said.
+  limited collection in the index, one of this instance's on Explore): kept once each, at the time its host kept them (a
+  partner's person's message, when the host got it, not when it was written) and never notified (history for a copy
+  whose last one here left meanwhile is taken as answered, not held up waiting), with when they got here
+  (`ChatMessage.receivedAt`, stamped once saved, or by a retried delivery when that failed) so a poll of a chat already
+  open picks them up (a stamp that takes longer than the poll's 5 s overlap to save can be missed there until the chat
+  is opened again); one kept at when it came (below) isn't stamped, as a poll finds it by that time. One whose writer's
+  account is gone is sent without `attributedTo`, which is taken only as history from the room's host. Whether history
+  is unread goes by the time it's kept at, against the member's `lastReadAt`, which their asking to join sets and
+  reading the room moves on: kept at or before that, it isn't; after it, it is, as they'd have seen it then. That time
+  is its host's `published`, or when it came if that's ahead of this instance's clock, so a host's clock running slow or
+  fast can put a message on the other side of that moment from when it was really said.
 - **Public rooms** are listed to every partner: the Group's `Update` goes to all of them, the `Update` addressed to the
   room and the Group's own `to` naming Public, which is what a partner lists it by, and a partner with nobody in it
   keeps it as a `RemoteRoom` (name, description, member count: from `/rooms`, or from an update's roster sent whole, as

@@ -76,11 +76,11 @@ export type Here = Pick<Runtime, "origin" | "actorUrl">;
 export const personUrl = (at: Here, userId: string) => `${at.origin}${AP_PREFIX}/actors/${userId}`;
 const messageUrl = (at: Here, id: string) => `${at.origin}${AP_PREFIX}/messages/${id}`;
 export const roomUrl = (at: Here, chatId: string) => `${at.origin}${AP_PREFIX}/rooms/${chatId}`;
-/** A room's address at `peer`, as its rooms are addressed. */
 // A room's id in its address, as a host makes them (`roomUrl`) and takes them back (`localRoomId`): what's listed from a
 // partner is only what that partner would answer a join to.
 const ROOM_ID = /^[a-z0-9]{10,40}$/i;
 
+/** A room's address at `peer`, as its rooms are addressed. */
 function isRoomOf(peer: Peer, url: string): boolean {
   const prefix = `${peer.origin}${AP_PREFIX}/rooms/`;
   return url.length <= 500 && url.startsWith(prefix) && ROOM_ID.test(url.slice(prefix.length));

@@ -1064,8 +1064,10 @@ describe("public rooms on partners", () => {
       expect(await prisma.remoteRoom.count({ where: { apId: id } })).toBe(0);
       // Nor as one its list of rooms gives.
       const peer = await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } });
+      // Saying it has more than it sent, so it unlists nothing of the partner's other rooms here.
       await readListedRooms(peer, async () => ({
         updated: new Date().toISOString(),
+        totalItems: 2,
         orderedItems: [{ id, type: "Group", name: "Not a room" }],
       }));
       expect(await prisma.remoteRoom.count({ where: { apId: id } })).toBe(0);
