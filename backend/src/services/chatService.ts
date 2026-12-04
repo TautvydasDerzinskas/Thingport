@@ -1036,16 +1036,25 @@ async function joinHosted(viewer: Viewer, listing: Prisma.RemoteRoomGetPayload<{
       // What they're shown, read here: a refusal coming at once may take them out before it could be read after.
       return tx.chat.findUniqueOrThrow({ where: { id: copy.id }, include: CHAT_INCLUDE(viewer.id) });
     });
-  let joined: ChatRow;
-  try {
-    joined = await join();
-  } catch (err) {
-    // Its copy made at the same moment, by someone else here joining or its host's update: this goes again, against it.
-    if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
-    joined = await join();
+  for (let attempt = 1; ; attempt += 1) {
+    let joined: ChatRow;
+    try {
+      joined = await join();
+    } catch (err) {
+      // Its copy made at the same moment, by someone else here joining or its host's update: this goes again, against
+      // it, every check made anew. A few times, as one can be made and taken away again meanwhile; past that, asked to
+      // try again.
+      if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
+      if (attempt >= JOIN_ATTEMPTS)
+        throw new HttpError(409, "That room was changing just then: try again", "room_busy");
+      continue;
+    }
+    return (await chatOuts(viewer, [joined]))[0];
   }
-  return (await chatOuts(viewer, [joined]))[0];
 }
+
+// How many times joining a partner's room goes again when its copy was made by someone else at the same moment.
+const JOIN_ATTEMPTS = 3;
 
 /** Someone on a partner asking to join a public room hosted here: added, and their instance sent who's in it now and
  *  what was said lately; refused once it isn't public, or is full; one that isn't here, gone for that partner. */
