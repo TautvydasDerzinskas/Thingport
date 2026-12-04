@@ -8654,6 +8654,37 @@
       "sync": {
         "notConnected": "Verbinde VoxelShare unter Konfiguration > Plattformen oder besuche es mit Thingport Grab, um hier deine Sammlungen und „Gefällt mir“ zu sehen."
       }
+    },
+    "youmagine": {
+      "connect": {
+        "steps": [
+          "Am einfachsten: Öffne mit Thingport Grab einfach youmagine.com, während du angemeldet bist. Grab verbindet dein Konto und sendet eine neue Anmeldung, sobald sich deine dort ändert.",
+          "Oder von Hand: Melde dich bei youmagine.com an und öffne die Entwicklertools deines Browsers (F12).",
+          "Wechsle zum Tab „Network“, lade die Seite neu, klicke auf eine beliebige Anfrage an youmagine.com, kopiere ihren Cookie-Header und füge ihn unten ein. Das Cookie youmagine_com_session_01 darin ist die Anmeldung."
+        ],
+        "placeholder": "Der Cookie-Header einer angemeldeten Anfrage an youmagine.com"
+      },
+      "status": {
+        "notConnected": "YouMagine gibt seine Dateien nur angemeldeten Nutzern, auch die kostenlosen Modelle. Verbinde dein Konto, um sie zu importieren und deine Wunschliste zu lesen.",
+        "expired": "Anmeldung abgelaufen. Melde dich mit Thingport Grab auf youmagine.com an oder verbinde YouMagine unter Konfiguration → Plattformen erneut.",
+        "expiredStatus": "Anmeldung abgelaufen",
+        "disabledReason": "YouMagine: Verbinde dein Konto unter Konfiguration → Plattformen"
+      },
+      "about": {
+        "summary": "Eine 3D-Druck-Community, 2013 von Ultimaker gegründet und heute auf RC ausgerichtet: druckbare Teile für Autos, Trucks, Boote und Flugzeuge und ganze Bausätze, von ihren Designern verkauft oder verschenkt.",
+        "signIn": "Deine eigene Anmeldung, für die Dateien und deine Wunschliste.",
+        "grab": "Sendet deine Anmeldung, wenn du youmagine.com besuchst, und markiert die kostenpflichtigen Modelle, die du nicht gekauft hast.",
+        "setup": [
+          "Installiere Thingport Grab, erlaube es auf YouMagine und öffne youmagine.com angemeldet.",
+          "Von Hand: Kopiere den Cookie-Header einer angemeldeten Anfrage an youmagine.com und füge ihn unter Konfiguration → Plattformen ein."
+        ]
+      },
+      "admin": {
+        "description": "Modelle und die Wunschliste der Benutzer. Dateien und Wunschliste brauchen die eigene Anmeldung jedes Benutzers; die Modellseiten sind ohne sie lesbar. Kostenlose und verschenkte Modelle werden importiert, kostenpflichtige erst nach dem Kauf."
+      },
+      "sync": {
+        "notConnected": "Verbinde YouMagine unter Konfiguration > Plattformen oder besuche es mit Thingport Grab, um hier deine Wunschliste zu sehen."
+      }
     }
   }
 }

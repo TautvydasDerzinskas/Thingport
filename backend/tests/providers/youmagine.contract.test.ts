@@ -1,0 +1,313 @@
+import { describe, expect, it, vi } from "vitest";
+import { prisma } from "../../src/db";
+import { youmagineFeaturedFromPage, youmagineModelFromPage } from "../../src/providers/youmagine/api";
+import { youmagineBrowse } from "../../src/providers/youmagine/browse";
+import { youmagineConnection } from "../../src/providers/youmagine/connection";
+import {
+  getYoumagineConnection,
+  normalizeYoumagineSession,
+  setUserYoumagineSession,
+} from "../../src/providers/youmagine/session";
+import { describeProviderContract, type ProviderContractSpec } from "./contract";
+import {
+  assertThat,
+  binary,
+  expectStatus,
+  html,
+  loadFixtureHtml,
+  redirect,
+  stl,
+  type FetchHandler,
+  type RecordedCall,
+} from "./support";
+
+vi.mock("node:dns/promises", () => ({
+  default: {
+    resolve4: async () => ["93.184.216.34"],
+    resolve6: async () => {
+      throw new Error("no AAAA");
+    },
+  },
+}));
+
+// YouMagine end to end, from its pages: a design's details are anyone's to read, while its files and the user's
+// wishlist need their sign-in -- a design's page lists a download link per file to a signed-in user who may have it,
+// which redirects to the file on the site's storage. Its pages are the recorded shapes in fixtures/providers/youmagine,
+// the signed-in account renamed; the empty wishlist is the recorded one with its two paid designs taken off.
+
+const COOKIE = "youmagine_com_session_01";
+const SESSION = `${"QWJjRGVm".repeat(6)}--${"aXZpdml2".repeat(2)}--${"dGFndGFn".repeat(2)}`;
+const RENEWED = `${"UmVuZXdl".repeat(6)}--${"aXZpdml2".repeat(2)}--${"dGFndGFn".repeat(2)}`;
+const OTHER = `${"T3RoZXJz".repeat(6)}--${"aXZpdml2".repeat(2)}--${"dGFndGFn".repeat(2)}`;
+const ACCOUNT = { handle: "maker-one", name: "Maker One" };
+const SLUG = "1c823618-3a51-458d-b509-2f42bd1fe6b6";
+const FREE_SLUG = "00d69e84-3c8b-40b6-9331-933ee3ba176c";
+const PAID_SLUG = "ampro-axial-scx10-ii-ford-f100-super-charger-assembly";
+const MODEL_URL = `https://youmagine.com/designs/${SLUG}`;
+const WISHLIST_URL = "https://youmagine.com/wishlists";
+// The recorded wishlist's designs, both paid.
+const WISHED = ["3fb31511-dd22-41ee-baf8-032517d514eb", "c584b174-1bb0-46b2-92ae-1b296bb66c2b"];
+const FILES_HOST = "ym-uploads.nyc3.digitaloceanspaces.com";
+const DOWNLOADS: Record<string, string> = {
+  "11e58877-4943-4cbd-9ced-d0e53dbbeee4": "/k8x2/element enduro rear shock mount.stl",
+  "ef676219-c7f8-4afd-8642-7de6c4b7df9e": "/m3q7/element enduro rear shock mount (countersunk).stl",
+};
+const PLATES = ["element enduro rear shock mount.stl", "element enduro rear shock mount (countersunk).stl"];
+
+/** What the site does while a test runs. */
+type State = {
+  /** Answers each signed-in request with a new session cookie. */
+  renews?: boolean;
+  /** Run before a request whose path matches is answered, such as another sign-in saved meanwhile. */
+  before?: { path: RegExp; run: () => Promise<void> };
+  /** The wishlist page, in place of the one with designs on it. */
+  wishlist?: string;
+};
+
+function handlerFor(scenario: string, state: State = {}): FetchHandler {
+  const sent = (call: RecordedCall) => call.headers.cookie?.match(new RegExp(`${COOKIE}=([^;]+)`))?.[1];
+  const signedIn = (call: RecordedCall) =>
+    scenario !== "rejected" && [SESSION, RENEWED, OTHER].includes(sent(call) ?? "");
+  const answer = (res: Response, call: RecordedCall): Response => {
+    if (state.renews && signedIn(call)) res.headers.append("set-cookie", `${COOKIE}=${RENEWED}; path=/; HttpOnly`);
+    return res;
+  };
+  const toSignIn = () => redirect("https://youmagine.com/users/sign_in");
+  return async (call) => {
+    const { url } = call;
+    if (state.before?.path.test(url.pathname)) await state.before.run();
+    if (url.hostname === FILES_HOST) {
+      const name = Object.values(DOWNLOADS).find((key) => encodeURI(key) === url.pathname);
+      assertThat(name, `a file the design's page links: ${url.pathname}`);
+      assertThat(!call.headers.cookie, "the file's own address takes no sign-in");
+      return binary(stl(name));
+    }
+    if (url.hostname !== "youmagine.com") return undefined;
+    const path = url.pathname;
+    if (path === "/") return html(loadFixtureHtml("youmagine", "home-page"));
+    const download = path.match(/^\/designs\/([^/]+)\/download\/([^/]+)$/);
+    if (download) {
+      if (!signedIn(call)) return toSignIn();
+      const key = DOWNLOADS[download[2]];
+      assertThat(download[1] === SLUG && key, "a download link the design's page gives");
+      return answer(redirect(`https://${FILES_HOST}${encodeURI(key)}`), call);
+    }
+    const design = path.match(/^\/designs\/([^/]+)$/)?.[1];
+    if (design) {
+      if (scenario === "missing") return html("<!doctype html><title>Not found</title>", 404);
+      const page =
+        design === SLUG
+          ? signedIn(call)
+            ? "design-page"
+            : "design-page-visitor"
+          : design === PAID_SLUG
+            ? "paid-page"
+            : design === FREE_SLUG
+              ? "free-page"
+              : null;
+      if (!page) return html("<!doctype html><title>Not found</title>", 404);
+      return answer(html(loadFixtureHtml("youmagine", page)), call);
+    }
+    if (path === "/wishlists") {
+      if (!signedIn(call)) return toSignIn();
+      return answer(html(loadFixtureHtml("youmagine", state.wishlist ?? "wishlist-page")), call);
+    }
+    if (path === "/profile") {
+      if (!signedIn(call)) return toSignIn();
+      return answer(html(loadFixtureHtml("youmagine", "profile-page")), call);
+    }
+    return undefined;
+  };
+}
+
+const connect = (userId: string, session = SESSION) => setUserYoumagineSession(userId, { session }, { ...ACCOUNT });
+
+const storedSession = async (userId: string) =>
+  (await prisma.providerConnection.findFirstOrThrow({ where: { userId, provider: "youmagine" } })).secret;
+
+const spec: ProviderContractSpec = {
+  id: "youmagine",
+  name: "YouMagine",
+  modelUrl: MODEL_URL,
+  expected: {
+    externalId: SLUG,
+    title: "Element Enduro rear shock mounts for custom builds",
+    notesIncludes: "Has 3 shock mounting positions to adjust ride height",
+    author: "Ahead_RC",
+    // Its designers rarely tag a design, and this one has none.
+    tags: [],
+    // Its subcategory chips first, then its RC category, which the starter categories map.
+    category: { name: "RC", parent: "Hobby & DIY" },
+    galleryImages: 1,
+    plateInstanceIds: [null, null],
+    plateFilenames: PLATES,
+  },
+  connect,
+  disconnect: async (userId) => {
+    await setUserYoumagineSession(userId, null);
+  },
+  createHandler: (scenario) => handlerFor(scenario),
+  credentials: {
+    sessionCode: "youmagine_session",
+    connection: async (userId) => (await getYoumagineConnection(userId)).state,
+  },
+  reimport: {},
+  list: {
+    endpoint: "/api/import/youmagine/list/entries",
+    url: WISHLIST_URL,
+    title: "YouMagine wishlist",
+    importedId: WISHED[0],
+    freshId: WISHED[1],
+  },
+  // The wishlist is the user's own, read with their sign-in, and never gone.
+  listing: {
+    sync: { externalId: "wishlist", sourceUrl: WISHLIST_URL },
+    ids: WISHED,
+    needsSignIn: true,
+    neverGone: true,
+  },
+};
+
+const ctx = describeProviderContract(spec);
+
+describe("YouMagine specifics", () => {
+  it("answers a design YouMagine doesn't have with 404", async () => {
+    await connect(ctx.userId);
+    ctx.stub("ok");
+    expect((await ctx.importUrl("https://youmagine.com/designs/no-such-design")).status).toBe(404);
+    expect(await ctx.prints()).toHaveLength(0);
+  });
+
+  it("downloads each file the signed-in page links, from the site's storage", async () => {
+    await connect(ctx.userId);
+    const stub = ctx.stub("ok");
+    expectStatus(await ctx.importUrl(), 200);
+    const downloads = stub.callsTo("youmagine.com").filter((call) => call.url.pathname.includes("/download/"));
+    expect(downloads.map((call) => call.url.pathname.split("/").pop())).toEqual(Object.keys(DOWNLOADS));
+    expect(stub.callsTo(FILES_HOST)).toHaveLength(2);
+  });
+
+  it("refuses a paid design the user hasn't bought, saying its price", async () => {
+    await connect(ctx.userId);
+    const stub = ctx.stub("ok");
+    const res = await ctx.importUrl(`https://youmagine.com/designs/${PAID_SLUG}`);
+    expect(res.status).toBe(403);
+    expect(JSON.stringify(res.body)).toContain("paid YouMagine design ($20.00)");
+    expect(stub.callsTo(FILES_HOST)).toHaveLength(0);
+    expect(await ctx.prints()).toHaveLength(0);
+  });
+
+  it("keeps the newer session YouMagine answers with, unless another was stored meanwhile", async () => {
+    await connect(ctx.userId);
+    ctx.install(handlerFor("ok", { renews: true }));
+    expectStatus(await ctx.importUrl(), 200);
+    expect(await storedSession(ctx.userId)).toEqual({ session: RENEWED });
+    expect((await getYoumagineConnection(ctx.userId)).state).toBe("connected");
+
+    // Grab saves a new sign-in while the import is out: the one YouMagine renewed for the import doesn't replace it.
+    await prisma.print.deleteMany({ where: { userId: ctx.userId, sourceProvider: "youmagine" } });
+    await connect(ctx.userId);
+    const replace = { path: /\/download\//, run: () => connect(ctx.userId, OTHER) };
+    ctx.install(handlerFor("ok", { renews: true, before: replace }));
+    expectStatus(await ctx.importUrl(), 200);
+    expect(await storedSession(ctx.userId)).toEqual({ session: OTHER });
+  });
+
+  it("lists the user's wishlist, paid designs among them, and says when it's empty", async () => {
+    await connect(ctx.userId);
+    ctx.stub("ok");
+    const res = await ctx.post(spec.list!.endpoint, { url: WISHLIST_URL });
+    expectStatus(res, 200);
+    expect(res.body.title).toBe("YouMagine wishlist");
+    expect(res.body.entries.map((entry: { design_id: string }) => entry.design_id)).toEqual(WISHED);
+
+    ctx.install(handlerFor("ok", { wishlist: "wishlist-page-empty" }));
+    const none = await ctx.post(spec.list!.endpoint, { url: WISHLIST_URL });
+    expect(none.status).toBe(400);
+    expect(none.body.detail).toContain("wishlist is empty");
+  });
+
+  it("shows the user's wishlist in the Browse tab, and asks for a sign-in without one", async () => {
+    await connect(ctx.userId);
+    ctx.stub("ok");
+    const cards = await youmagineBrowse.cards(ctx.userId);
+    expect(cards.map((card) => [card.id, card.name, card.modelCount, card.private])).toEqual([
+      ["wishlist", "YouMagine wishlist", 2, true],
+    ]);
+    expect(cards[0].url).toBe(WISHLIST_URL);
+    expect(cards[0].thumbnails).toHaveLength(2);
+
+    await setUserYoumagineSession(ctx.userId, null);
+    await expect(youmagineBrowse.cards(ctx.userId)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("keeps a pasted Cookie header with who it is, and turns one YouMagine doesn't take down when asked to check", async () => {
+    ctx.install(handlerFor("ok", { renews: true }));
+    const pasted = `cookie\n_session_id=abc; ${COOKIE}=${SESSION}; user.expires_at=1`;
+    expect(await youmagineConnection.save(ctx.userId, { session: pasted, verify: true })).toEqual({
+      configured: true,
+    });
+    expect(await getYoumagineConnection(ctx.userId)).toEqual({ state: "connected", account: ACCOUNT });
+    // What the check was answered with, as a browser would keep it.
+    expect(await storedSession(ctx.userId)).toEqual({ session: RENEWED });
+
+    ctx.stub("rejected");
+    await expect(youmagineConnection.save(ctx.userId, { session: SESSION, verify: true })).rejects.toMatchObject({
+      status: 422,
+    });
+    await expect(youmagineConnection.save(ctx.userId, { session: "not a cookie", verify: true })).rejects.toMatchObject(
+      { status: 422 },
+    );
+  });
+});
+
+describe("YouMagine pages", () => {
+  it("reads a sold design's price and its zip, which the page offers for sale rather than to download", () => {
+    const page = youmagineModelFromPage(loadFixtureHtml("youmagine", "paid-page"), PAID_SLUG);
+    expect(page?.price).toBe("$20.00");
+    expect(page?.files).toEqual([
+      { name: "606eab52836de_ampro-axial-scx10-ii-ford-f100-super-charger-assembly.zip", download: null },
+    ]);
+    expect(page?.meta.license).toEqual({ id: "youmagine-premium", raw: "commercial" });
+  });
+
+  it("tells a free design from a giveaway by its licence, both without a price", () => {
+    const free = youmagineModelFromPage(loadFixtureHtml("youmagine", "free-page"), FREE_SLUG);
+    expect(free?.price).toBeNull();
+    expect(free?.meta.license).toEqual({ id: "CC-BY-SA-4.0", raw: "ccbysa" });
+    const giveaway = youmagineModelFromPage(loadFixtureHtml("youmagine", "design-page"), SLUG);
+    expect(giveaway?.price).toBeNull();
+    expect(giveaway?.meta.license).toEqual({ id: "youmagine-premium", raw: "commercial" });
+  });
+
+  it("lists no downloads to a visitor, who's asked to sign in for them", () => {
+    const page = youmagineModelFromPage(loadFixtureHtml("youmagine", "design-page-visitor"), SLUG);
+    expect(page?.signedIn).toBe(false);
+    expect(page?.files.map((file) => file.download)).toEqual([null, null]);
+  });
+
+  it("reads its featured designs, a sale's new price rather than the old", () => {
+    const featured = youmagineFeaturedFromPage(loadFixtureHtml("youmagine", "home-page"));
+    expect(featured).toHaveLength(8);
+    expect(featured.find((model) => model.slug === "54acc7cc-60a7-469b-a57a-088d3afc94a2")?.price).toBe("$20.00");
+    expect(featured.find((model) => model.title === "GOZ")?.price).toBeNull();
+  });
+});
+
+describe("YouMagine sign-in", () => {
+  it("picks its session cookie out of a Cookie header, copied request headers, or its bare value", () => {
+    expect(normalizeYoumagineSession(`_session_id=abc; ${COOKIE}=${SESSION}; user.id=x`)).toEqual({
+      session: SESSION,
+    });
+    const lines = `:authority\nyoumagine.com\ncookie\n${COOKIE}=${SESSION}\nuser-agent\nMozilla/5.0`;
+    expect(normalizeYoumagineSession(lines)).toEqual({ session: SESSION });
+    expect(normalizeYoumagineSession(SESSION)).toEqual({ session: SESSION });
+  });
+
+  it("takes nothing that isn't one", () => {
+    expect(normalizeYoumagineSession("_session_id=abc; user.expires_at=1")).toBeNull();
+    expect(normalizeYoumagineSession(`${COOKIE}=short`)).toBeNull();
+    expect(normalizeYoumagineSession("")).toBeNull();
+    expect(normalizeYoumagineSession(null)).toBeNull();
+  });
+});

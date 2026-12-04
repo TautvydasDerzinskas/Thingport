@@ -26,6 +26,7 @@ import fab365Categories from "./fab365/categories.json";
 import threedexportCategories from "./threedexport/categories.json";
 import qidimakerCategories from "./qidimaker/categories.json";
 import voxelshareCategories from "./voxelshare/categories.json";
+import youmagineCategories from "./youmagine/categories.json";
 import { meshyImport, meshyTrending, meshyLists, meshyDetails } from "./meshy";
 import { meshyConnection } from "./meshy/connection";
 import { meshySync } from "./meshy/sync";
@@ -54,6 +55,10 @@ import { voxelshareSync } from "./voxelshare/sync";
 import { voxelshareBrowse } from "./voxelshare/browse";
 import { voxelshareProfileFacts } from "./voxelshare/profileFacts";
 import { readVoxelshareLicense } from "./voxelshare/license";
+import { youmagineImport, youmagineTrending, youmagineLists, youmagineDetails } from "./youmagine";
+import { youmagineConnection } from "./youmagine/connection";
+import { youmagineSync } from "./youmagine/sync";
+import { youmagineBrowse } from "./youmagine/browse";
 import {
   crealitycloudImport,
   crealitycloudTrending,
@@ -737,6 +742,18 @@ export const PROVIDERS = {
     profileFacts: voxelshareProfileFacts,
     publishThreeMf: voxelshareThreeMfRules,
     publish: lazyPublisher(async () => (await import("./voxelshare/publish")).voxelsharePublisher),
+  },
+  youmagine: {
+    starterCategories: youmagineCategories,
+    connection: { default: youmagineConnection },
+    // Its files and the user's wishlist are read with the sign-in; its design pages read without one.
+    authStopText: grabSignInStop("youmagine"),
+    sourcedImport: youmagineImport,
+    lists: youmagineLists,
+    sync: youmagineSync,
+    browse: youmagineBrowse,
+    trending: youmagineTrending,
+    details: youmagineDetails,
   },
 } satisfies { [K in ProviderId]: Entry<K> } as { readonly [K in ProviderId]: ProviderBackend };
 

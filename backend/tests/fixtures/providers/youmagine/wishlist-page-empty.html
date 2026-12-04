@@ -1,0 +1,939 @@
+<!doctype html>
+<html class="no-js" lang="en">
+  <head>
+    <title>YouMagine</title>
+    <!-- script src="https://maps.googleapis.com/maps/api/js?key=test-maps-key&libraries=places&callback=initMap" async defer data-turbolinks-eval="false"></script> -->
+    <!-- Google tag (gtag.js) -->
+    <meta charset="utf-8" />
+    <meta name="csrf-param" content="authenticity_token" />
+    <meta name="csrf-token" content="test-csrf-token" />
+  </head>
+  <body class="bg-white" id="top">
+    <div class="yt-navbar sticky-bar">
+      <nav class="yt-navbar__bar" data-controller="navbar" aria-label="Main navigation">
+        <div class="yt-navbar__container">
+          <div class="yt-navbar__inner">
+            <div class="yt-navbar__brand">
+              <a href="/" class="yt-navbar__logo-link"
+                ><div class="yt-navbar__logo-icon">
+                  <img
+                    class="yt-navbar__logo-img"
+                    alt="YouMagine home"
+                    src="/assets/apple-touch-icon-3d08dc03b091097e202ca04940bb124585b8509e8c13e1649d1b4d78ac6831df.png"
+                  />
+                </div>
+                <div
+                  class="yt-navbar__logo-text"
+                  id="vae-logo"
+                  data-controller="logo-tagline"
+                  data-logo-tagline-messages-value='["\u003cb\u003eRC hobby\u003c/b\u003e \u0026 3D printing","DARE TO BE HUMAN"]'
+                >
+                  <h1 class="ym-logo !mb-0 !leading-tight">YouMagine</h1>
+                  <span class="ym-logo-text !text-gray-400" data-logo-tagline-target="text"
+                    >a <b>MyMiniFactory</b> company</span
+                  >
+                </div></a
+              >
+              <div class="yt-navbar__menu yt-navbar__categories" id="quick-menu">
+                <a href="/categories/cars" class="yt-navbar__item" data-turbo="false" data-label="Cars" data-group="rc"
+                  ><span class="yt-navbar__item-icon"
+                    ><svg
+                      class="size-6"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg></span
+                  ><span class="yt-navbar__menu-label">Cars</span></a
+                ><a
+                  href="/categories/cars?subcategories[]=Construction"
+                  class="yt-navbar__item"
+                  data-turbo="false"
+                  data-label="Construction"
+                  data-group="rc"
+                  ><span class="yt-navbar__item-icon"
+                    ><svg
+                      class="size-6"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg></span
+                  ><span class="yt-navbar__menu-label">Construction</span></a
+                ><a
+                  href="/categories/boats"
+                  class="yt-navbar__item"
+                  data-turbo="false"
+                  data-label="Boats"
+                  data-group="rc"
+                  ><span class="yt-navbar__item-icon"
+                    ><svg
+                      class="size-6"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg></span
+                  ><span class="yt-navbar__menu-label">Boats</span></a
+                >
+              </div>
+            </div>
+            <div class="yt-navbar__search" data-controller="expandable-search">
+              <div class="yt-navbar__search-container" data-expandable-search-target="container">
+                <form class="relative" data-turbo="false" action="/explore" accept-charset="UTF-8" method="get">
+                  <label for="nav-search" class="sr-only">Search</label
+                  ><svg
+                    class="yt-navbar__search-icon"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                  ></svg
+                  ><input
+                    type="search"
+                    name="query"
+                    id="nav-search"
+                    data-navbar-target="searchInput"
+                    class="y-input yt-navbar__search-input"
+                    placeholder="Search..."
+                    value=""
+                    data-action="focus->expandable-search#expand blur->expandable-search#contract"
+                  />
+                </form>
+              </div>
+            </div>
+            <div class="yt-navbar__menu yt-navbar__side">
+              <a href="/campaigns" class="yt-navbar__item" data-turbo="false" data-label="Campaigns"
+                ><span class="yt-navbar__item-icon"
+                  ><svg
+                    class="animate-pulse"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                  ></svg></span
+                ><span class="yt-navbar__menu-label">Campaigns</span></a
+              ><a href="/physical" class="yt-navbar__item" data-turbo="false" data-label="Physical"
+                ><span class="yt-navbar__item-icon"
+                  ><svg
+                    class="size-6"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                  ></svg></span
+                ><span class="yt-navbar__menu-label">Physical</span></a
+              >
+              <div class="yt-navbar__community">
+                <div class="relative flex items-center" data-controller="dropdown">
+                  <button
+                    type="button"
+                    data-action="click->dropdown#toggleDropdown"
+                    aria-haspopup="true"
+                    data-label="Community"
+                    class="yt-navbar__item"
+                  >
+                    <span class="yt-navbar__item-icon"
+                      ><svg
+                        class="size-6"
+                        width="24"
+                        height="24"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                        aria-hidden="true"
+                      ></svg></span
+                    ><span class="yt-navbar__menu-label">Community</span>
+                  </button>
+                  <div class="yt-navbar__dropdown hidden" data-dropdown-target="menu">
+                    <a class="yt-navbar__dropdown-link" data-turbo="false" href="/builds"
+                      ><svg
+                        class="size-6"
+                        width="24"
+                        height="24"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                        aria-hidden="true"
+                      ></svg>
+                      Builds </a
+                    ><a class="yt-navbar__dropdown-link" data-turbo="false" href="/videos"
+                      ><svg
+                        class="size-6"
+                        width="24"
+                        height="24"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                        aria-hidden="true"
+                      ></svg>
+                      Videos </a
+                    ><a class="yt-navbar__dropdown-link" data-turbo="false" href="/posts"
+                      ><svg
+                        class="size-6"
+                        width="24"
+                        height="24"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                        aria-hidden="true"
+                      ></svg>
+                      Posts
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="yt-navbar__mobile-toggle">
+              <button
+                type="button"
+                data-navbar-target="mobileMenuButton"
+                data-action="click->navbar#toggleMobileMenu"
+                class="yt-navbar__mobile-btn"
+                aria-controls="mobile-menu"
+                aria-expanded="false"
+              >
+                <span class="yt-navbar__mobile-btn-touch"></span><span class="sr-only">Open main menu</span
+                ><span class="yt-navbar__mobile-dot"><span class="sr-only">1 items in cart</span></span
+                ><svg
+                  data-navbar-target="hamburgerIcon"
+                  class="yt-navbar__mobile-icon"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke-width="1.5"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                ></svg
+                ><svg
+                  data-navbar-target="closeIcon"
+                  class="yt-navbar__mobile-icon yt-navbar__mobile-icon--hidden"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke-width="1.5"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                ></svg>
+              </button>
+            </div>
+            <div class="yt-navbar__actions">
+              <a
+                class="y-btn-secondary flex yt-create-btn"
+                title="Create"
+                data-turbo="false"
+                data-controller="create-icon"
+                data-action="mouseenter->create-icon#play mouseleave->create-icon#stop focus->create-icon#play blur->create-icon#stop"
+                href="/designs/new"
+                ><svg
+                  height="100%"
+                  viewBox="0 0 24 24"
+                  class="text-blue-300 h-6 w-6 lg:h-6 lg:w-6"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                ></svg>
+                <div class="ml-2 yt-create-btn__label">Create</div></a
+              ><turbo-frame id="cart_widget"
+                ><div class="ym-widget-cart">
+                  <a data-turbo="false" href="/cart"
+                    ><button type="button" class="group -m-2 flex items-center p-2" aria-expanded="false">
+                      <div class="bg-gray-100 w-[40px] h-[40px] rounded-full p-2">
+                        <svg
+                          class="size-6"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                          aria-hidden="true"
+                        ></svg>
+                        <div class="cart-items-counter-block"><div class="counter">1</div></div>
+                      </div>
+                      <span class="sr-only">items in cart, view bag</span>
+                    </button></a
+                  >
+                </div></turbo-frame
+              ><turbo-frame id="chat_notification_widget"
+                ><a data-turbo="false" href="/chat"
+                  ><div class="ym-widget-chat-notification">
+                    <div class="bg-gray-100 w-[40px] h-[40px] rounded-full p-2">
+                      <svg
+                        class="icon size-6"
+                        width="24"
+                        height="24"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                        aria-hidden="true"
+                      ></svg>
+                    </div></div></a></turbo-frame
+              ><!-- Profile dropdown -->
+              <div class="relative ml-4 flex-shrink-0 z-[999]" data-controller="profile-dropdown">
+                <div>
+                  <button
+                    type="button"
+                    class="y-nav-user-avatar-button"
+                    id="user-menu-button"
+                    aria-expanded="false"
+                    aria-haspopup="true"
+                    data-action="mouseover->profile-dropdown#showMenu"
+                  >
+                    <span class="sr-only">Open user menu</span
+                    ><img
+                      alt=""
+                      class="y-user-avatar-img"
+                      src="/assets/fallback/noimage-77783caf826c99559926ca83d9170aaf266cc8894a80e3a988fa34cd2faf1fe2.png"
+                    />
+                  </button>
+                </div>
+                <!-- Dropdown menu -->
+                <div
+                  class="y-nav-user-menu-dropdown-hidden"
+                  role="menu"
+                  aria-orientation="vertical"
+                  aria-labelledby="user-menu-button"
+                  tabindex="-1"
+                  data-profile-dropdown-target="menu"
+                  data-action="mouseleave->profile-dropdown#hideMenu"
+                >
+                  <div class="block px-4 py-2 text-sm text-gray-500">
+                    Signed in as<br />
+                    maker@example.com
+                  </div>
+                  <hr class="y-nav-user-menu-dl" />
+                  <div class="">
+                    <a class="y-nav-user-menu-item !bg-green-100" data-turbo="false" href="/posts"
+                      ><div class="flex items-center gap-1">
+                        <div>
+                          <svg
+                            class="size-6"
+                            width="24"
+                            height="24"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            xmlns="http://www.w3.org/2000/svg"
+                            aria-hidden="true"
+                          ></svg>
+                        </div>
+                        <div>Community Posts</div>
+                      </div></a
+                    ><a class="y-nav-user-menu-item" data-turbo="false" href="/maker-one"
+                      ><div class="flex items-center gap-1">
+                        <div>
+                          <svg
+                            class="size-6"
+                            width="24"
+                            height="24"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            xmlns="http://www.w3.org/2000/svg"
+                            aria-hidden="true"
+                          ></svg>
+                        </div>
+                        <div>My Profile</div>
+                      </div></a
+                    ><a class="y-nav-user-menu-item" data-turbo="false" href="/dashboard/orders"
+                      ><div class="flex items-center gap-1">
+                        <div>
+                          <svg
+                            class="size-6"
+                            width="24"
+                            height="24"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            xmlns="http://www.w3.org/2000/svg"
+                            aria-hidden="true"
+                          ></svg>
+                        </div>
+                        <div>My Purchases</div>
+                      </div></a
+                    ><a class="y-nav-user-menu-item" data-turbo="false" href="/service-requests/my"
+                      ><div class="flex items-center gap-1">
+                        <div>
+                          <svg
+                            class="size-6"
+                            width="24"
+                            height="24"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            xmlns="http://www.w3.org/2000/svg"
+                            aria-hidden="true"
+                          ></svg>
+                        </div>
+                        <div>My Service Requests</div>
+                      </div></a
+                    ><a
+                      class="y-nav-user-menu-item y-nav-user-menu-dl !font-bold !text-purple-600 !bg-purple-300"
+                      href="/wishlists"
+                      ><div class="flex items-center gap-1"><div>Premium</div></div></a
+                    ><a class="y-nav-user-menu-item" data-turbo="false" href="/security"
+                      ><div class="flex items-center gap-1">
+                        <div>
+                          <svg
+                            class="size-6"
+                            width="24"
+                            height="24"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            xmlns="http://www.w3.org/2000/svg"
+                            aria-hidden="true"
+                          ></svg>
+                        </div>
+                        <div>Security</div>
+                      </div></a
+                    ><a class="y-nav-user-menu-item" data-turbo="false" href="/information/hub"
+                      ><div class="flex items-center gap-1">
+                        <div>
+                          <svg
+                            class="size-6"
+                            width="24"
+                            height="24"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            xmlns="http://www.w3.org/2000/svg"
+                            aria-hidden="true"
+                          ></svg>
+                        </div>
+                        <div>Creators HUB</div>
+                      </div></a
+                    ><a class="y-nav-user-menu-item !bg-blue-100" data-turbo="false" href="/stores/new"
+                      ><div class="flex items-center gap-1">
+                        <div>
+                          <svg
+                            class="size-6"
+                            width="24"
+                            height="24"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            xmlns="http://www.w3.org/2000/svg"
+                            aria-hidden="true"
+                          ></svg>
+                        </div>
+                        <div>Open store</div>
+                      </div></a
+                    >
+                  </div>
+                  <hr class="y-nav-user-menu-dl" />
+                  <form class="inline" action="/users/sign_out" accept-charset="UTF-8" method="post">
+                    <input type="hidden" name="_method" value="delete" autocomplete="off" /><input
+                      type="hidden"
+                      name="authenticity_token"
+                      value="test-authenticity-token"
+                      autocomplete="off"
+                    /><button
+                      name="button"
+                      type="submit"
+                      class="y-nav-signout-button"
+                      role="menuitem"
+                      tabindex="-1"
+                      id="user-menu-item-2"
+                    >
+                      Sign out
+                    </button>
+                  </form>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div data-navbar-target="mobileMenu" class="yt-navbar__mobile-menu" id="mobile-menu">
+          <div class="yt-navbar__mobile-account">
+            <div class="yt-navbar__mobile-user">
+              <img
+                alt=""
+                class="size-10 rounded-full"
+                src="/assets/fallback/noimage-77783caf826c99559926ca83d9170aaf266cc8894a80e3a988fa34cd2faf1fe2.png"
+              />
+              <div class="min-w-0">
+                <div class="font-bold text-gray-900 truncate">maker-one</div>
+                <div class="text-sm text-gray-500 truncate">maker@example.com</div>
+              </div>
+            </div>
+            <a
+              class="yt-navbar__mobile-link yt-navbar__mobile-create"
+              data-turbo="false"
+              data-controller="create-icon"
+              data-action="navbar:mobile-menu-opened@window->create-icon#playOnce"
+              href="/designs/new"
+              ><svg
+                height="100%"
+                viewBox="0 0 24 24"
+                class="text-blue-300 h-6 w-6 lg:h-6 lg:w-6"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              ></svg>
+              Create </a
+            ><a href="/cart" class="yt-navbar__mobile-link" data-turbo="false"
+              ><svg
+                class="size-6"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg>
+              Cart <span class="yt-navbar__mobile-badge">1</span></a
+            ><a href="/profile" class="yt-navbar__mobile-link"
+              ><svg
+                class="size-6"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg>
+              Your Profile</a
+            ><a href="/profile/edit" class="yt-navbar__mobile-link"
+              ><svg
+                class="size-6"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg>
+              Settings</a
+            >
+          </div>
+          <div class="yt-navbar__mobile-nav">
+            <a
+              href="/categories/cars"
+              class="flex gap-2 items-center border-l-4 border-transparent py-2 pr-4 pl-3 text-base font-bold text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
+              ><svg
+                class="size-6"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg>
+              Cars</a
+            ><a
+              href="/categories/cars?subcategories[]=Construction"
+              class="flex gap-2 items-center border-l-4 border-transparent py-2 pr-4 pl-3 text-base font-bold text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
+              ><svg
+                class="size-6"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg>
+              Construction</a
+            ><a
+              href="/categories/boats"
+              class="flex gap-2 items-center border-l-4 border-transparent py-2 pr-4 pl-3 text-base font-bold text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
+              ><svg
+                class="size-6"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg>
+              Boats</a
+            >
+          </div>
+          <div class="yt-navbar__mobile-nav yt-navbar__mobile-group">
+            <a
+              href="/campaigns"
+              class="flex gap-2 items-center border-l-4 border-transparent py-2 pr-4 pl-3 text-base font-bold text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
+              ><svg
+                class="animate-pulse"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg
+              >Campaigns</a
+            ><a
+              href="/physical"
+              class="flex gap-2 items-center border-l-4 border-transparent py-2 pr-4 pl-3 text-base font-bold text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
+              ><svg
+                class="size-6"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg
+              >Physical</a
+            >
+          </div>
+          <div class="yt-navbar__mobile-nav yt-navbar__mobile-group">
+            <a
+              href="/builds"
+              class="flex gap-2 items-center border-l-4 border-transparent py-2 pr-4 pl-3 text-base font-bold text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
+              ><svg
+                class="size-6"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg
+              >Builds</a
+            ><a
+              href="/videos"
+              class="flex gap-2 items-center border-l-4 border-transparent py-2 pr-4 pl-3 text-base font-bold text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
+              ><svg
+                class="size-6"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg
+              >Videos</a
+            ><a
+              href="/posts"
+              class="flex gap-2 items-center border-l-4 border-transparent py-2 pr-4 pl-3 text-base font-bold text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
+              ><svg
+                class="size-6"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg
+              >Posts</a
+            >
+          </div>
+          <div class="yt-navbar__mobile-profile">
+            <form class="inline" action="/users/sign_out" accept-charset="UTF-8" method="post">
+              <input type="hidden" name="_method" value="delete" autocomplete="off" /><input
+                type="hidden"
+                name="authenticity_token"
+                value="test-authenticity-token"
+                autocomplete="off"
+              /><button name="button" type="submit" class="y-nav-signout-button">Sign out</button>
+            </form>
+          </div>
+        </div>
+      </nav>
+    </div>
+    <turbo-frame id="flash"><div class="yt-flash"></div></turbo-frame>
+    <section class="py-0 pb-24 pt-[10px] sm:pt-[150px]">
+      <div class="w-full container mx-auto pt-12 md:pt-0">
+        <header>
+          <div class="ym-breadcrumbs" aria-label="Breadcrumb">
+            <div class="ym-bc-body">
+              <a href="/">Home</a><span>/</span><a href="/maker-one">Maker One</a><span>/</span
+              ><a href="/dashboard">Dashboard</a><span>/</span><span>Wishlist</span>
+            </div>
+          </div>
+          <section class="yt-profile-header">
+            <div class="yt-profile-header__bg">
+              <a data-turbo="false" class="yt-profile-header__edit-btn" href="/profile/edit"
+                ><svg width="19" height="19" viewBox="0 0 19 19" fill="none" xmlns="http://www.w3.org/2000/svg"></svg>
+                Edit Profile
+              </a>
+            </div>
+            <div class="yt-profile-header__content">
+              <div class="yt-profile-header__content-bg"></div>
+              <div class="yt-profile-header__row">
+                <div class="yt-profile-header__avatar">
+                  <img
+                    src="/assets/fallback/noimage-77783caf826c99559926ca83d9170aaf266cc8894a80e3a988fa34cd2faf1fe2.png"
+                    alt="Maker One"
+                  />
+                </div>
+                <div class="yt-profile-header__info">
+                  <div class="yt-profile-header__name-row"><h1 class="yt-profile-header__name">Maker One</h1></div>
+                  <div class="yt-profile-header__meta">
+                    <span class="yt-profile-header__meta-item"
+                      ><svg
+                        class="size-6"
+                        width="24"
+                        height="24"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                        aria-hidden="true"
+                      ></svg>
+                      Joined about 1 hour ago
+                    </span>
+                  </div>
+                  <div class="yt-profile-header__actions"></div>
+                </div>
+                <div class="yt-profile-header__stats-col">
+                  <div class="yt-profile-header__stats">
+                    <div class="yt-profile-header__stat">
+                      <span class="yt-profile-header__stat-value">—</span
+                      ><span class="yt-profile-header__stat-label">Designs</span>
+                    </div>
+                    <div class="yt-profile-header__stat">
+                      <span class="yt-profile-header__stat-value">—</span
+                      ><span class="yt-profile-header__stat-label">Followers</span>
+                    </div>
+                    <div class="yt-profile-header__stat">
+                      <span class="yt-profile-header__stat-value">—</span
+                      ><span class="yt-profile-header__stat-label">Following</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </header>
+        <nav class="yt-profile__tabs">
+          <a class="yt-profile__tab" data-turbo="true" href="/maker-one"
+            ><svg
+              class="size-5"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            ></svg>
+            My Profile
+          </a>
+          <div class="yt-profile__tabs-spacer"></div>
+          <a class="yt-profile__tab" data-turbo="true" href="/dashboard"
+            ><svg
+              class="size-5"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            ></svg>
+            Dashboard </a
+          ><a class="yt-profile__tab" data-turbo="true" href="/dashboard/orders"
+            ><svg
+              class="size-5"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            ></svg>
+            Purchases </a
+          ><a class="yt-profile__tab" data-turbo="true" href="/service-requests/my"
+            ><svg
+              class="size-5"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            ></svg>
+            Service Requests </a
+          ><a class="yt-profile__tab" data-turbo="true" href="/dashboard/likes"
+            ><svg
+              class="size-5"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            ></svg>
+            Likes </a
+          ><a class="yt-profile__tab yt-profile__tab--active" data-turbo="true" href="/wishlists"
+            ><svg
+              class="size-5"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            ></svg>
+            Wishlist </a
+          ><a class="yt-profile__tab" data-turbo="true" href="/dashboard/builds"
+            ><svg
+              class="size-5"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            ></svg>
+            Builds </a
+          ><a class="yt-profile__tab" data-turbo="true" href="/dashboard/videos"
+            ><svg
+              class="size-5"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            ></svg>
+            Videos </a
+          ><a class="yt-profile__tab" data-turbo="true" href="/designs/creations"
+            ><svg
+              class="size-5"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            ></svg>
+            Designs </a
+          ><a class="yt-profile__tab" data-turbo="true" href="/profile/tools"
+            ><svg
+              class="size-5"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            ></svg>
+            Tools </a
+          ><a class="yt-profile__tab" data-turbo="true" href="/earnings"
+            ><svg
+              class="size-5"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            ></svg>
+            Earnings </a
+          ><a class="yt-profile__tab" data-turbo="true" href="/profile/edit"
+            ><svg
+              class="size-5"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            ></svg>
+            Settings
+          </a>
+        </nav>
+        <section class="yt-profile__section">
+          <h1 class="yt-page__title">My Wishlist</h1>
+          <p class="yt-page__subtitle">Products you're watching for price drops and updates</p>
+        </section>
+        <section class="yt-profile__section"><div class="ym-grid-4-v2"></div></section>
+      </div>
+    </section>
+    <!-- Footer -->
+    <div data-controller="scroll-to-top">
+      <button
+        data-scroll-to-top-target="button"
+        data-action="click->scroll-to-top#scrollToTop"
+        class="y-scroll-to-top"
+        aria-label="Scroll to top"
+      >
+        <svg
+          class="size-6"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+        ></svg>
+      </button>
+    </div>
+    <div class="ym-discount-20-banner-left" id="discountBanner">
+      <i class="fa fa-close" id="closeDiscountBanner"></i>
+      <div class="w-[265px] h-[200px] grid grid-cols-2">
+        <div class="w-[265px]">
+          <div class="px-4 py-4 my-4">Enjoy a 20% sitewide <br />Discount at checkout</div>
+          <div class="text-white">
+            <a
+              class="text-accent p-3 m-3 bg-white rounded-lg hover:bg-accent hover:text-white"
+              onclick="ymCopyDiscountCode()"
+              ><i class="fa fa-clipboard"></i>&nbsp;<b class="font-bold">Copy code YOU20</b></a
+            >
+          </div>
+        </div>
+        <div class="place-content-baseline border-blue-300 side-block vertical">
+          <div class="flex order border-red-300">
+            <div>️Get a 20% Discount &nbsp;</div>
+            <div>
+              <svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg"></svg>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div
+      data-controller="helper-guy"
+      data-helper-guy-key-value="welcome"
+      data-helper-guy-delay-value="1500"
+      data-helper-guy-autohide-value="0"
+      data-helper-guy-hover-element-value=""
+    >
+      <div
+        data-helper-guy-target="container"
+        class="yt-helper-guy fixed -bottom-15 right-2 md:right-60 z-50 flex flex-col items-end"
+        style="transform: translateY(100%); transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1)"
+      >
+        <div
+          data-helper-guy-target="bubble"
+          class="relative mb-2 mr-2 bg-white rounded-2xl shadow-xl p-4 max-w-xs border-2 border-blue-400"
+          style="
+            opacity: 0;
+            transform: scale(0);
+            transform-origin: bottom right;
+            transition:
+              opacity 0.3s ease,
+              transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+          "
+        >
+          <div
+            class="absolute -bottom-2 right-6 w-4 h-4 bg-white border-b-2 border-r-2 border-blue-400"
+            style="transform: rotate(45deg)"
+          ></div>
+          <button
+            type="button"
+            data-action="helper-guy#dismiss"
+            class="absolute -top-2 -right-2 w-6 h-6 bg-blue-500 text-white rounded-full flex items-center justify-center hover:bg-blue-600 shadow-md"
+            style="font-size: 14px; line-height: 1"
+            aria-label="Dismiss"
+          >
+            ×
+          </button>
+          <p class="text-sm text-gray-800 font-medium leading-snug">
+            Welcome to YouMagine! Start by exploring trending 3D designs.
+          </p>
+          <a
+            href="/"
+            class="inline-block mt-2 px-3 py-1 text-xs font-bold text-white bg-blue-600 rounded-full hover:bg-blue-700 transition-colors"
+          >
+            Explore → </a
+          ><button
+            type="button"
+            data-action="helper-guy#disableForever"
+            class="mt-2 text-[11px] text-gray-400 hover:text-red-500 transition-colors underline"
+            title="Disable virtual assistant permanently"
+          >
+            Disalble virtual assistant
+          </button>
+        </div>
+        <div data-helper-guy-target="avatar">
+          <img
+            class="w-68 h-68 object-contain drop-shadow-lg"
+            alt="Joe"
+            src="/assets/youmagine-maggie-c4bc7e6438f7866d29e34f060c72ecf9293ed0af681c2b42b4ccf5fd8bb98827.webp"
+          />
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

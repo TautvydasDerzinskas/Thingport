@@ -147,6 +147,11 @@
     "group": "providers"
   },
   {
+    "value": "builtin:providers/youmagine",
+    "name": "YouMagine",
+    "group": "providers"
+  },
+  {
     "value": "builtin:ai/ai21",
     "name": "AI21",
     "group": "ai"

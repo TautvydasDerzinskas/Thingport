@@ -8987,6 +8987,37 @@
       "sync": {
         "notConnected": "Conecta VoxelShare en Configuración > Proveedores, o visítalo con Thingport Grab, para ver aquí tus colecciones y tus me gusta."
       }
+    },
+    "youmagine": {
+      "connect": {
+        "steps": [
+          "Lo más fácil: con Thingport Grab, basta con abrir youmagine.com con la sesión iniciada. Conecta tu cuenta y envía un nuevo inicio de sesión cada vez que el tuyo cambie allí.",
+          "O manualmente: inicia sesión en youmagine.com y abre las herramientas de desarrollador de tu navegador (F12).",
+          "En la pestaña Red, recarga la página, haz clic en cualquier petición a youmagine.com, copia su cabecera Cookie y pégala abajo. Su cookie youmagine_com_session_01 es el inicio de sesión."
+        ],
+        "placeholder": "La cabecera Cookie de una petición a youmagine.com con la sesión iniciada"
+      },
+      "status": {
+        "notConnected": "YouMagine solo entrega sus archivos a usuarios con sesión iniciada, también los modelos gratuitos. Conecta tu cuenta para importarlos y ver tu lista de deseos.",
+        "expired": "El inicio de sesión ha caducado. Inicia sesión en youmagine.com con Thingport Grab o vuelve a conectar YouMagine en Configuración → Proveedores.",
+        "expiredStatus": "Inicio de sesión caducado",
+        "disabledReason": "YouMagine: conecta tu cuenta en Configuración → Proveedores"
+      },
+      "about": {
+        "summary": "Una comunidad de impresión 3D fundada por Ultimaker en 2013 y hoy centrada en el RC: piezas imprimibles de coches, camiones, barcos y aviones y kits completos, que sus diseñadores venden o regalan.",
+        "signIn": "Tu propio inicio de sesión, para los archivos y tu lista de deseos.",
+        "grab": "Envía tu inicio de sesión cuando visitas youmagine.com y marca los modelos de pago que no has comprado.",
+        "setup": [
+          "Instala Thingport Grab, actívalo en YouMagine y abre youmagine.com con la sesión iniciada.",
+          "Manualmente: copia la cabecera Cookie de una petición a youmagine.com con la sesión iniciada y pégala en Configuración → Proveedores."
+        ]
+      },
+      "admin": {
+        "description": "Modelos y la lista de deseos de cada usuario. Los archivos y la lista de deseos necesitan el inicio de sesión del propio usuario; las páginas de los modelos se leen sin él. Se importan los modelos gratuitos y regalados; uno de pago, solo una vez comprado."
+      },
+      "sync": {
+        "notConnected": "Conecta YouMagine en Configuración > Proveedores, o visítalo con Thingport Grab, para ver aquí tu lista de deseos."
+      }
     }
   }
 }
