@@ -1066,7 +1066,7 @@ export const printsApi = {
   ): Promise<{ print: Print; file: { id: string; filename: string; kind: ModelFileRole } }> => {
     const res = await fetch(`${apiBase()}/print/${printId}/files/${fileId}`, {
       method: "PATCH",
-      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(change),
     });
     if (res.status === 401) throw new UnauthorizedError();

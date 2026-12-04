@@ -16,7 +16,7 @@ import {
   managedPrintFilePath,
   printFileStillNames,
 } from "../services/printFileService";
-import { addModelFiles, renameModelFile, setModelFileRole, type ChangedFile } from "../services/modelFileEdits";
+import { addModelFiles, changeModelFile } from "../services/modelFileEdits";
 import { toPrintFileOut } from "../dto";
 import { printOutById } from "../services/printLoader";
 import { readablePrintWhere } from "../services/socialService";
@@ -114,17 +114,13 @@ const changeSchema = z
   .refine((body) => body.name !== undefined || body.role !== undefined, "Give a name, a role or both");
 
 /** Renames one of the model's files, a plate or one beside them, or changes what it is to the model (a plate, a
- *  supporting file or its prepared print), or both: the name first. A file that changes between plate and file gets a
- *  new id, which `file` gives. */
+ *  supporting file or its prepared print), or both: a role change it would refuse renames nothing. A file that changes
+ *  between plate and file gets a new id, which `file` gives. */
 router.patch(
   "/print/:id/files/:fileId",
   asyncHandler(async (req, res) => {
-    const { name, role } = parseBody(changeSchema, req.body);
-    let file: ChangedFile | undefined;
-    if (name !== undefined) file = await renameModelFile(req.userId!, req.params.id, req.params.fileId, name);
-    if (role !== undefined) {
-      file = await setModelFileRole(req.userId!, req.params.id, file?.id ?? req.params.fileId, role);
-    }
+    const change = parseBody(changeSchema, req.body);
+    const file = await changeModelFile(req.userId!, req.params.id, req.params.fileId, change);
     res.json({ print: await printOutById(req.userId!, req.params.id), file });
   }),
 );

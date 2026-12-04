@@ -605,15 +605,21 @@ export interface SdkModels {
   addFiles(id: string, files: SdkFileInput[]): Promise<SdkModel>;
   /**
    * Adds files to a model as related files, kept beside its plates: a README, a guide, a script, a G-code. A name
-   * another of its files has gets a number, and none of them becomes a plate or the model's prepared print.
+   * another of its files has gets a number, and none of them becomes a plate or the model's prepared print. Each file
+   * goes in on its own: one that can't be saved is in `failed`, and the others are added all the same, so send only
+   * those again.
    *
    * @param id The model's id.
    * @param files The files to add.
-   * @returns The model as it is now.
+   * @returns The model as it is now, and the files that couldn't be added with why.
    * @example
-   * await thingport.models.addRelatedFiles(model.id, [{ name: "settings.txt", data: "0.2 mm layers, 15% infill" }]);
+   * const { model, failed } = await thingport.models.addRelatedFiles(id, [{ name: "settings.txt", data: "0.2 mm" }]);
+   * if (failed.length) console.warn(failed.map((file) => `${file.name}: ${file.error}`).join("\n"));
    */
-  addRelatedFiles(id: string, files: SdkFileInput[]): Promise<SdkModel>;
+  addRelatedFiles(
+    id: string,
+    files: SdkFileInput[],
+  ): Promise<{ model: SdkModel; failed: { name: string; error: string }[] }>;
   /**
    * Adds pictures (PNG, JPEG, WebP) to a model's gallery. The first becomes its cover in place of the render.
    *

@@ -6,7 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { STORAGE } from "../src/config";
+import JSZip from "jszip";
 import { createPrint } from "../src/services/printCreation";
+import { saveFileFromTemp } from "../src/services/printFileService";
 import { makePrint, register } from "./helpers/fileReuse";
 
 // A model's files one request at a time: POST /print/:id/files adds many, each where its kind says and answered on its
@@ -28,7 +30,7 @@ afterAll(async () => {
 
 const auth = () => ({ Authorization: `Bearer ${owner.token}` });
 
-function add(printId: string, files: [name: string, contents: string][], fields: Record<string, string> = {}) {
+function add(printId: string, files: [name: string, contents: string | Buffer][], fields: Record<string, string> = {}) {
   let req = request(app).post(`/api/print/${printId}/files`).set(auth());
   for (const [key, value] of Object.entries(fields)) req = req.field(key, value);
   for (const [name, contents] of files) req = req.attach("files", Buffer.from(contents), name);
@@ -64,6 +66,16 @@ describe("adding files", () => {
     const none = await add(print.id, [["guide.pdf", "%PDF-1.4"]], { as: "plate" });
     expect(none.status).toBe(400);
     expect(none.body.code).toBe("not_a_plate");
+    // The first upload's error, not a later one's: the answers keep the uploads' order.
+    const first = await add(
+      print.id,
+      [
+        ["guide.pdf", "%PDF-1.4"],
+        [".DS_Store", "junk"],
+      ],
+      { as: "plate" },
+    );
+    expect(first.body.code).toBe("not_a_plate");
     const some = await add(
       print.id,
       [
@@ -196,6 +208,99 @@ describe("changing what a file is", () => {
     expect((await prisma.print.findUniqueOrThrow({ where: { id: print.id } })).preparedFileId).toBeNull();
     expect((await patch(print.id, sliced.id, { role: "prepared" })).body.file.kind).toBe("prepared");
     expect((await prisma.print.findUniqueOrThrow({ where: { id: print.id } })).preparedFileId).toBe(sliced.id);
+  });
+
+  it("renames nothing when the role change in the same request is refused", async () => {
+    const { print, plate } = await makePrint(dir, owner.id, "Refused");
+    const res = await patch(print.id, plate.id, { name: "Renamed.stl", role: "supporting" });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("last_plate");
+    expect((await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } })).filename).toBe("own.stl");
+  });
+
+  it("makes a sliced 3MF plate the print by what it holds, whatever its name", async () => {
+    const { print } = await makePrint(dir, owner.id, "Sliced");
+    const zip = new JSZip();
+    zip.file("3D/3dmodel.model", "<model/>");
+    zip.file("Metadata/plate_1.gcode", "; sliced\nG28\n");
+    const job = await zip.generateAsync({ type: "nodebuffer" });
+    const [plate] = (await add(print.id, [["job.3mf", job]], { as: "plate" })).body.results;
+    expect(plate.kind).toBe("plate");
+    const made = await patch(print.id, plate.id, { role: "prepared" });
+    expect(made.status).toBe(200);
+    expect(made.body.file.kind).toBe("prepared");
+  });
+
+  it("refuses a role change for a plate whose file is gone, writing nothing", async () => {
+    const { print } = await makePrint(dir, owner.id, "Gone");
+    const [extra] = (await add(print.id, [["extra.stl", "solid x\nendsolid x\n"]])).body.results;
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: extra.id } });
+    fs.rmSync(path.join(STORAGE, row.storagePath));
+    const res = await patch(print.id, extra.id, { role: "supporting" });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("file_missing");
+    expect(await prisma.plate.count({ where: { id: extra.id } })).toBe(1);
+  });
+
+  it("refuses a keyed repeat whose bytes differ only in line endings, as the bytes sent differ", async () => {
+    const { print } = await makePrint(dir, owner.id, "Endings");
+    await add(print.id, [["box.scad", "cube(1);\r\n"]], { op_id: "endings-1" });
+    const again = await add(print.id, [["box.scad", "cube(1);\n"]], { op_id: "endings-1" });
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe("operation_key_reused");
+  });
+
+  it("answers a .gltf that can't be packed on its own, and adds the rest", async () => {
+    const { print } = await makePrint(dir, owner.id, "Scene");
+    const res = await add(print.id, [
+      ["broken.gltf", "{ not a scene"],
+      ["guide.pdf", "%PDF-1.4"],
+    ]);
+    expect(res.status).toBe(200);
+    expect(res.body.results.map((r: { name: string; ok: boolean }) => [r.name, r.ok])).toEqual([
+      ["broken.gltf", false],
+      ["guide.pdf", true],
+    ]);
+  });
+
+  it("keeps the print before when a file is given the prepared role, as a supporting file", async () => {
+    const { print } = await makePrint(dir, owner.id, "Given");
+    const write = (name: string, body: string) => {
+      const at = path.join(dir, `${name}-${Date.now()}`);
+      fs.writeFileSync(at, body);
+      return at;
+    };
+    await saveFileFromTemp(owner.id, print.id, write("a", "; a\nG28\n"), "a.gcode", null, { role: "PREPARED" });
+    await saveFileFromTemp(owner.id, print.id, write("b", "; b\nG28\n"), "b.gcode", null, { role: "PREPARED" });
+    const files = await prisma.printFile.findMany({ where: { printId: print.id }, orderBy: { filename: "asc" } });
+    expect(files.map((f) => [f.filename, f.role])).toEqual([
+      ["a.gcode", "SUPPORTING"],
+      ["b.gcode", "PREPARED"],
+    ]);
+  });
+
+  it("names a new model's files apart, two of a name kept as LICENSE (original).txt among them", async () => {
+    const write = (body: string) => {
+      const at = path.join(dir, `licence-${Math.random()}`);
+      fs.writeFileSync(at, body);
+      return at;
+    };
+    const plate = path.join(dir, `plate-two-${Date.now()}.stl`);
+    fs.writeFileSync(plate, "solid t\nendsolid t\n");
+    const { print } = await createPrint(
+      owner.id,
+      { title: `Two licences ${Date.now()}` },
+      "Two",
+      [{ filename: "own.stl", tempFilePath: plate }],
+      {
+        files: [
+          { tempFilePath: write("CC0"), filename: "LICENSE.txt" },
+          { tempFilePath: write("MIT"), filename: "LICENSE (original).txt" },
+        ],
+      },
+    );
+    const files = await prisma.printFile.findMany({ where: { printId: print.id, role: "SUPPORTING" } });
+    expect(files.map((f) => f.filename).toSorted()).toEqual(["LICENSE (original) (2).txt", "LICENSE (original).txt"]);
   });
 
   it("renames and changes the role in one request, the name first", async () => {

@@ -22,6 +22,7 @@ import {
 import { managedPrintFilePath, renameFileRowIn, saveFile, setFileRoleIn } from "./printFileService";
 import { managedPlatePath } from "./printService";
 import { withGltfPacked, type UploadedFile } from "./uploadService";
+import { isGltfName } from "./gltfPacker";
 
 // A model's files changed one request at a time, as its page, the REST API and the MCP tools do it: an addition answers
 // for each file, any file renames, and what a file is to its model (a plate, a supporting file or the prepared print)
@@ -81,20 +82,28 @@ export async function addModelFiles(
   { opId }: { opId?: string } = {},
 ): Promise<AddedFile[]> {
   if (!(await prisma.print.count({ where: { id: printId, userId } }))) throw new HttpError(404, "Print not found");
+  // Each answer at its upload's place, so the first upload's is first.
+  const answers = new Map<number, AddedFile>();
+  const atOf = new Map(uploads.map((file, at) => [file, at]));
   // What a computer leaves among files is left out, as an upload and the consume folder leave it.
-  const junk = uploads.filter((file) => isJunk(file.originalname));
-  const { files, glbs } = await withGltfPacked(uploads.filter((file) => !junk.includes(file)));
-  try {
-    const results: AddedFile[] = junk.map((file) => ({
+  const kept = uploads.filter((file) => {
+    if (!isJunk(file.originalname)) return true;
+    answers.set(atOf.get(file)!, {
       name: file.originalname,
       ok: false,
       status: 400,
       error: "A file a computer leaves beside others, left out",
       code: "junk",
-    }));
-    for (const [at, file] of files.entries()) {
+    });
+    return false;
+  });
+  const { files, glbs, partsOf } = await packEach(kept, atOf, answers);
+  try {
+    for (const file of files) {
+      const at = atOf.get(file)!;
       const name = file.originalname;
       const keys = opId ? keysOf(userId, printId, opId, at) : undefined;
+      let answer: AddedFile;
       try {
         if (additionRole(name, file.as) === "plate") {
           const filename = normalizeFileName(name);
@@ -106,23 +115,58 @@ export async function addModelFiles(
               clientUploadId: keys?.uploadId,
             },
           ]);
-          results.push({ name, ok: true, id: plate.id, filename: plate.filename, kind: "plate" });
+          answer = { name, ok: true, id: plate.id, filename: plate.filename, kind: "plate" };
         } else {
           const saved = await saveFile(userId, printId, file.path, name, file.mimetype, {
             // Asked for as a supporting file, a sliced one stays one.
             ...(file.as === "supporting" ? { role: "SUPPORTING" as const } : {}),
             clientKey: keys?.clientKey,
           });
-          results.push({ name, ok: true, id: saved.id, filename: saved.filename, kind: roleOf(saved) });
+          answer = { name, ok: true, id: saved.id, filename: saved.filename, kind: roleOf(saved) };
         }
       } catch (error) {
-        results.push(failure(name, error));
+        answer = failure(name, error);
       }
+      answers.set(at, answer);
+      // The files a scene was packed with are answered as it is.
+      for (const part of partsOf.get(file) ?? []) answers.set(atOf.get(part)!, { ...answer, name: part.originalname });
     }
-    return results;
+    return [...answers.entries()].toSorted(([a], [b]) => a - b).map(([, answer]) => answer);
   } finally {
     await Promise.all(glbs.map((glb) => fs.rm(glb, { force: true }).catch(() => undefined)));
   }
+}
+
+/** Each .gltf among `files` packed on its own with the files it names, so one that can't be is answered as such and
+ *  the rest go on. A .glb takes its .gltf's place among the answers; the files it took are its `partsOf`. */
+async function packEach<T extends UploadedFile>(
+  files: T[],
+  atOf: Map<T, number>,
+  answers: Map<number, AddedFile>,
+): Promise<{ files: T[]; glbs: string[]; partsOf: Map<T, T[]> }> {
+  let left = files.filter((file) => !isGltfName(file.originalname));
+  const out: T[] = [];
+  const glbs: string[] = [];
+  const partsOf = new Map<T, T[]>();
+  for (const gltf of files.filter((file) => isGltfName(file.originalname))) {
+    try {
+      const packed = await withGltfPacked([gltf, ...left]);
+      glbs.push(...packed.glbs);
+      const glb = packed.files.find((file) => !left.includes(file));
+      if (glb) {
+        atOf.set(glb, atOf.get(gltf)!);
+        partsOf.set(
+          glb,
+          left.filter((file) => !packed.files.includes(file)),
+        );
+        out.push(glb);
+      }
+      left = packed.files.filter((file) => file !== glb);
+    } catch (error) {
+      answers.set(atOf.get(gltf)!, failure(gltf.originalname, error));
+    }
+  }
+  return { files: [...out, ...left].toSorted((a, b) => atOf.get(a)! - atOf.get(b)!), glbs, partsOf };
 }
 
 function roleOf(file: Pick<PrintFile, "role">): FileRole {
@@ -178,6 +222,65 @@ async function renameFileIn(lane: Lane, printId: string, fileId: string, name: s
   return { id: renamed.id, filename: renamed.filename, kind: roleOf(renamed) };
 }
 
+/** Renames a file, or changes what it is, or both: the role change is checked first, so a request it would refuse
+ *  renames nothing, and one refused after the rename (a change landing between) puts the name back. */
+export async function changeModelFile(
+  userId: string,
+  printId: string,
+  fileId: string,
+  change: { name?: string; role?: FileRole },
+): Promise<ChangedFile | undefined> {
+  if (change.name === undefined) {
+    return change.role === undefined ? undefined : setModelFileRole(userId, printId, fileId, change.role);
+  }
+  if (change.role === undefined) return renameModelFile(userId, printId, fileId, change.name);
+  await ownPrint(userId, printId);
+  const before = await fileOf(printId, fileId);
+  await checkRole(printId, before, change.role);
+  const renamed = await renameModelFile(userId, printId, fileId, change.name);
+  try {
+    return await setModelFileRole(userId, printId, renamed.id, change.role);
+  } catch (error) {
+    const was = before.plate?.filename ?? before.file?.filename;
+    if (was && renamed.filename !== was) {
+      await renameModelFile(userId, printId, renamed.id, was).catch((undo: unknown) =>
+        log.warn("couldn't put a file's name back after its role change was refused", { file: renamed.id, undo }),
+      );
+    }
+    throw error;
+  }
+}
+
+/** What setModelFileRole would refuse, refused before anything changes. */
+async function checkRole(printId: string, found: Awaited<ReturnType<typeof fileOf>>, role: FileRole): Promise<void> {
+  if (found.plate) {
+    if (role === "plate") return;
+    if (found.plate.sourcePath) throw new HttpError(409, "A tool's file stays one of its model's plates", "tool_plate");
+    if (found.plate.sourceInstanceId) {
+      throw new HttpError(409, "A print profile's file stays one of its model's plates", "profile_plate");
+    }
+    if ((await prisma.plate.count({ where: { printId } })) <= 1) {
+      throw new HttpError(409, "A model's only plate stays a plate", "last_plate");
+    }
+    if (
+      role === "prepared" &&
+      !isPreparedPrintFilename(found.plate.filename) &&
+      !(await factsBefore(found))?.metadata
+    ) {
+      throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
+    }
+    return;
+  }
+  if (role === "plate" && !canBePlate(found.file.filename)) {
+    throw new HttpError(400, "Only a model, laser or sliced file can be a plate", "not_a_plate");
+  }
+  if (role === "prepared" && !isPreparedPrintFilename(found.file.filename) && !found.file.metadata) {
+    if (!(await factsBefore(found))?.metadata) {
+      throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
+    }
+  }
+}
+
 /**
  * Changes what one of the model's files is to it:
  * - the prepared print: a sliced file, plate or supporting file, and the one before is kept as a supporting file;
@@ -228,7 +331,8 @@ export async function setModelFileRole(
  *  there. None for a file that has them. */
 async function factsBefore(found: Awaited<ReturnType<typeof fileOf>>): Promise<ReadFacts | null> {
   if (found.plate) {
-    if (found.plate.sourcePath || !isPreparedPrintFilename(found.plate.filename)) return null;
+    // Any plate but a tool's: a sliced 3MF may be named as any 3MF is, and the inspector looks at nothing else.
+    if (found.plate.sourcePath) return null;
     return {
       at: found.plate.storagePath,
       metadata: await inspectPreparedPrint(managedPlatePath(found.plate), found.plate.filename),

@@ -19,7 +19,7 @@ import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { fileState, type StorageSite } from "../modelFiles/storageFs";
 import { assertLane, raiseRevision, withModel, type Lane } from "../modelFiles/lane";
-import { abort, beginOp, commit, intend, move, place, removalOf, removeWithRows } from "../modelFiles/journal";
+import { abort, beginOp, commit, move, place, removeWithRows } from "../modelFiles/journal";
 import { stagingPath } from "../modelFiles/staging";
 import type { Prisma, Print, PrintFile } from "@prisma/client";
 
@@ -101,9 +101,10 @@ export async function saveFile(
 }
 
 export type SaveFileOptions = {
-  /** Given for a copy of a file whose role is known, and then a prepared print replaces the model's. Otherwise a
-   *  sliced file takes the prepared slot only while it's empty, and is kept as a supporting file when it isn't
-   *  (D4-J): replacing the model's print is a choice of its own (modelFileEdits.setModelFileRole). */
+  /** Given for a copy of a file whose role is known, and then a prepared print takes the slot, the one before kept as
+   *  a supporting file. Otherwise a sliced file takes the prepared slot only while it's empty, and is kept as a
+   *  supporting file when it isn't (D4-J): replacing the model's print is a choice of its own
+   *  (modelFileEdits.setModelFileRole). */
   role?: "SUPPORTING" | "PREPARED";
   folder?: string | null;
   /** The key a request named this save by: the same key again answers with the file the first one saved. */
@@ -146,8 +147,7 @@ export type StagedFile = {
   contentSha256: string | null;
   shared: boolean;
   metadata: Record<string, unknown> | null;
-  /** Its hash when the save has a key, which a repeat of the key compares (null without one, or when sharing read it as
-   *  `contentSha256`). */
+  /** The hash of the bytes as sent when the save has a key, which a repeat of the key compares; null without one. */
   keyedSha256: string | null;
   dispose: () => Promise<void>;
 };
@@ -165,6 +165,9 @@ export async function stageSupportingFile(
   if ((await fs.stat(tempPath)).size > IMPORT_MAX_BYTES) {
     throw new HttpError(413, "Related file exceeds size limit");
   }
+  // A keyed save's repeat is checked against the bytes sent, so they're hashed before line endings change them, and
+  // here, before any turn (Lane 4).
+  const keyedSha256 = clientKey ? await sha256OfRegularFile(tempPath) : null;
   await normalizeGeneratorScript(tempPath, safeName);
   // Again, since dropping each CRLF's CR leaves the file shorter than it arrived.
   const { size } = await fs.stat(tempPath);
@@ -182,8 +185,6 @@ export async function stageSupportingFile(
   if (role === "PREPARED" || safeName.toLowerCase().endsWith(".3mf")) {
     metadata = (await inspectPreparedPrint(file, safeName)) as Record<string, unknown> | null;
   }
-  // A keyed save's repeat is checked against what was sent: hashed here, before any turn (Lane 4).
-  const keyedSha256 = clientKey && !contentSha256 ? await sha256OfRegularFile(file) : null;
   return {
     safeName,
     file,
@@ -201,7 +202,8 @@ export async function stageSupportingFile(
 }
 
 /** Places a staged supporting file in the model's turn, journalled, and commits its row with the operation (Journal 1,
- *  3). A replaced prepared print's file is removed after the commit (Journal 5). */
+ *  3). A prepared print it takes the place of is kept as a supporting file. A keyed repeat answers from its receipt
+ *  before anything is chosen for it. */
 async function saveStagedFileIn(
   lane: Lane,
   userId: string,
@@ -218,18 +220,12 @@ async function saveStagedFileIn(
   if (role === "PREPARED" && !givenRole && print.preparedFileId) role = "SUPPORTING";
   const mime = mimeFromContentType(contentType, staged.safeName);
   const folder = normalizeFolder(givenFolder);
-  const safeName = await availableFilename(printId, staged.safeName, folder);
-  const storagePath = await renderPrintFileStoragePath(print, safeName, folder);
-  const replaced =
-    role === "PREPARED" && print.preparedFileId
-      ? await prisma.printFile.findUnique({ where: { id: print.preparedFileId } })
-      : null;
 
   const begun = await beginOp(lane, "add-files", { printId, userId, clientKey });
   if ("replay" in begun) {
     const first = begun.replay as { fileId?: string; sha256?: string | null } | null;
     // A key names one file: other bytes under it are another file, which a replay would report as saved.
-    const sha256 = staged.contentSha256 ?? staged.keyedSha256;
+    const sha256 = staged.keyedSha256 ?? staged.contentSha256;
     if (first?.sha256 && sha256 && first.sha256 !== sha256) {
       throw new HttpError(409, "This request's key was already used for a different file", "operation_key_reused");
     }
@@ -240,8 +236,10 @@ async function saveStagedFileIn(
   }
   const { op } = begun;
   let placed: string;
+  let safeName: string;
   try {
-    if (replaced) await intend(op, [await removalOf(managedPrintFilePath(replaced))]);
+    safeName = await availableFilename(printId, staged.safeName, folder);
+    const storagePath = await renderPrintFileStoragePath(print, safeName, folder);
     placed = await place(op, staged.file, [path.join(STORAGE, storagePath)]);
   } catch (err) {
     await abort(op);
@@ -266,14 +264,12 @@ async function saveStagedFileIn(
           metadata: (staged.metadata as Prisma.InputJsonValue | undefined) ?? undefined,
         },
       });
-      if (role === "PREPARED") {
-        await tx.print.update({ where: { id: printId }, data: { preparedFileId: created.id } });
-        if (replaced) await tx.printFile.deleteMany({ where: { id: replaced.id } });
-      }
+      // The print before it, if any, stays as a supporting file.
+      if (role === "PREPARED") await makePreparedPrint(tx, printId, created.id);
       return created;
     },
     {
-      result: (created) => ({ fileId: created.id, sha256: staged.contentSha256 ?? staged.keyedSha256 }),
+      result: (created) => ({ fileId: created.id, sha256: staged.keyedSha256 ?? staged.contentSha256 }),
       reread: async () => {
         const created = await prisma.printFile.findFirst({ where: { printId, storagePath: placedPath } });
         if (!created) throw new Error("The saved file's row is gone");
@@ -281,7 +277,6 @@ async function saveStagedFileIn(
       },
     },
   );
-  if (replaced) await pruneEmptyStorageDirs(path.dirname(managedPrintFilePath(replaced))).catch(() => undefined);
   return saved;
 }
 

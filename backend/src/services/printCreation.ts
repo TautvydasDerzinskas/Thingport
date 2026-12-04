@@ -663,8 +663,18 @@ async function createModelIn(
     // Two files of one name in one create, or a file named as a plate (a sliced copy of it): numbered, as one saved
     // later would be. The plates' places count, as no row or file holds them yet.
     const chosen = new Set<string>(planned2.rows.map((row) => row.storagePath));
+    // Names too, against the plates and the files before it in its folder: a name says which of them it is (two
+    // LICENSE.txt files of a model's own both kept as LICENSE (original).txt, say).
+    const names = new Map<string, Set<string>>();
+    const namesIn = (folder: string | null | undefined) => {
+      const key = folder ?? "";
+      if (!names.has(key)) names.set(key, new Set());
+      return names.get(key)!;
+    };
+    for (const row of planned2.rows) namesIn(row.folder).add(row.filename.toLowerCase());
     for (const one of plan.kept) {
-      const { safeName } = one.staged;
+      const safeName = freePlateFilename(one.staged.safeName, namesIn(one.folder));
+      namesIn(one.folder).add(safeName.toLowerCase());
       // The first sliced file takes the model's empty slot; any after it are kept as supporting files (D4-J).
       const sliced =
         one.role === "PREPARED" || (!one.role && (isPreparedPrintFilename(safeName) || !!one.staged.metadata));
@@ -1319,7 +1329,10 @@ export async function plateToFileIn(
   if (row.sourceInstanceId) {
     throw new HttpError(409, "A print profile's file stays one of its model's plates", "profile_plate");
   }
-  if (role === "PREPARED" && !isPreparedPrintFilename(row.filename)) {
+  // Read before the turn (Lane 4), and taken while the file is still where they were read: a sliced 3MF is known by
+  // what it holds as well as by its name.
+  const metadata = role === "PREPARED" && facts?.at === row.storagePath ? facts.metadata : null;
+  if (role === "PREPARED" && !isPreparedPrintFilename(row.filename) && !metadata) {
     throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
   }
   const onlyPlate = () => new HttpError(409, "A model's only plate stays a plate", "last_plate");
@@ -1329,16 +1342,15 @@ export async function plateToFileIn(
   const storagePath = await printFileStoragePathFor(print, { ...row, plateId: row.id }, filename);
   const from = managedPlatePath(row);
   const to = path.join(STORAGE, storagePath);
-  // Read before the turn (Lane 4), and taken while the file is still where they were read.
-  const metadata = role === "PREPARED" && facts?.at === row.storagePath ? facts.metadata : null;
 
   const begun = await beginOp(lane, "file-role", { printId: print.id, userId: print.userId });
   if ("replay" in begun) throw new Error("A role change has no key to replay");
   const { op } = begun;
   try {
-    if (from !== to && (await move(op, from, to)) === "missing") {
-      throw new HttpError(409, "The file is missing from storage", "file_missing");
-    }
+    // Staying where it is, it's looked at as a move would: no row is written for a file that isn't there.
+    const there =
+      from === to ? (await fileState(from, "rename.look")).state === "file" : (await move(op, from, to)) !== "missing";
+    if (!there) throw new HttpError(409, "The file is missing from storage", "file_missing");
   } catch (err) {
     await abort(op);
     throw err;
@@ -1382,7 +1394,7 @@ export async function plateToFileIn(
     log.warn("couldn't remove a plate's adapted copies once it became a file", { plate: row.id, error }),
   );
   await removePlatePictures(row.id, print.assetsPath);
-  if (row.position === 0) await refreshAutoPreparedMetadata(print.id);
+  if (row.position === 0) await refreshAfterRoleChange(print.id);
   return file;
 }
 
@@ -1410,9 +1422,10 @@ export async function fileToPlateIn(lane: Lane, print: Print, fileId: string): P
   if ("replay" in begun) throw new Error("A role change has no key to replay");
   const { op } = begun;
   try {
-    if (from !== to && (await move(op, from, to)) === "missing") {
-      throw new HttpError(409, "The file is missing from storage", "file_missing");
-    }
+    // Staying where it is, it's looked at as a move would: no row is written for a file that isn't there.
+    const there =
+      from === to ? (await fileState(from, "rename.look")).state === "file" : (await move(op, from, to)) !== "missing";
+    if (!there) throw new HttpError(409, "The file is missing from storage", "file_missing");
   } catch (err) {
     await abort(op);
     throw err;
@@ -1445,8 +1458,16 @@ export async function fileToPlateIn(lane: Lane, print: Print, fileId: string): P
     },
   );
   await pruneEmptyStorageDirs(path.dirname(from)).catch(() => undefined);
-  if (position === 0) await refreshAutoPreparedMetadata(print.id);
+  if (position === 0) await refreshAfterRoleChange(print.id);
   return plate;
+}
+
+/** The model's print facts after a role change moved its first plate: the change is saved, so one that fails is
+ *  logged, and the next change to the first plate reads them again. */
+async function refreshAfterRoleChange(printId: string): Promise<void> {
+  await refreshAutoPreparedMetadata(printId).catch((error: unknown) =>
+    log.warn("couldn't read the model's print facts again after a role change", { print: printId, error }),
+  );
 }
 
 /** A sliced file's facts as read before a turn, at the place it was read from. */

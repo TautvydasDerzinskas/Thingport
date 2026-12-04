@@ -119,15 +119,23 @@ describe("relatedFiles", () => {
 });
 
 describe("addRelatedFiles", () => {
-  it("adds the files as supporting files, and fails with the name of one that couldn't be saved", async () => {
+  it("adds the files as supporting files, and keeps the ones saved when another fails", async () => {
     const print = { id: "m1", name: "Frog", plates: [], tags: [] } as unknown as Print;
-    addFiles.mockResolvedValue({ print, results: [{ name: "notes.txt", ok: true, id: "f1" }] });
+    addFiles.mockResolvedValue({
+      print,
+      results: [
+        { name: "notes.txt", ok: true, id: "f1" },
+        { name: "big.zip", ok: false, status: 413, error: "Too big" },
+      ],
+    });
     const models = buildUserLibrary({ openModel: () => undefined }).models;
 
-    await models.addRelatedFiles("m1", [{ name: "notes.txt", data: "hi" }]);
-    expect(addFiles).toHaveBeenCalledWith("m1", [expect.any(File)], { as: "supporting" });
-
-    addFiles.mockResolvedValue({ print, results: [{ name: "big.zip", ok: false, status: 413, error: "Too big" }] });
-    await expect(models.addRelatedFiles("m1", [{ name: "big.zip", data: "x" }])).rejects.toThrow("big.zip: Too big");
+    const added = await models.addRelatedFiles("m1", [
+      { name: "notes.txt", data: "hi" },
+      { name: "big.zip", data: "x" },
+    ]);
+    expect(addFiles).toHaveBeenCalledWith("m1", [expect.any(File), expect.any(File)], { as: "supporting" });
+    expect(added.model.id).toBe("m1");
+    expect(added.failed).toEqual([{ name: "big.zip", error: "Too big" }]);
   });
 });

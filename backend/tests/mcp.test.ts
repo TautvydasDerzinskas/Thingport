@@ -975,6 +975,16 @@ describe("the tools that write", () => {
     expect((await prisma.print.findUniqueOrThrow({ where: { id } })).preparedFileId).toBe(first.data.results[1].id);
   });
 
+  it("add_model_files answers an error when no file could be added", async () => {
+    const id = await upload(writer.session, "lone.stl");
+    const none = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [{ name: "guide.pdf", base64: b64("%PDF-1.4"), kind: "plate" }],
+    });
+    expect(none.isError).toBe(true);
+    expect(none.text).toMatch(/plate/);
+  });
+
   it("set_model_file_role makes a file the print, a plate a supporting file and back, never the only plate", async () => {
     const id = await upload(writer.session, "clip.stl");
     const { data } = await callTool(writer.token, "add_model_files", {

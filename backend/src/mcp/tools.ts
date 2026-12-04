@@ -1045,6 +1045,11 @@ const addModelFiles: McpToolDefinition = {
         { opId: args.op_id as string | undefined },
       ),
     );
+    // None added: the first file's error, as the REST route answers it.
+    const [first] = results;
+    if (first && results.every((result) => !result.ok) && !first.ok) {
+      throw new HttpError(first.status, first.error, first.code);
+    }
     return {
       results,
       files: (await modelFiles(userId, modelId)).map((file) => fileOut(ctx, file)),
