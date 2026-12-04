@@ -149,9 +149,10 @@ function families(type: string, name: string): string[] {
   if (material.startsWith("ABS")) return ["ABS"];
   if (material.startsWith("TPU")) return ["TPU"];
   if (material.startsWith("PLA")) {
-    // The type's own finish first, then its name's: a "PLA+ Matte" named "for silk trim" is matte. A name's from what
-    // it is, not what it's for: "Generic PLA for metal parts" is a plain PLA.
-    const finish = finishOf(type.toLowerCase()) ?? firstFinishOf(name.toLowerCase().split(/\bfor\b/)[0]);
+    // The type's own finish first, then its name's: a "PLA+ Matte" named "for silk trim" is matte. Each from what it
+    // is, not what it's for: "Generic PLA for metal parts" is a plain PLA, as is a type "PLA (for silk trim)".
+    const designation = (text: string) => text.toLowerCase().split(/\bfor\b/)[0];
+    const finish = finishOf(designation(type)) ?? firstFinishOf(designation(name));
     return [...new Set([finish ?? "F_PLA__Basic", "F_PLA__Basic"])];
   }
   return [];

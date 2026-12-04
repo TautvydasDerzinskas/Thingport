@@ -232,7 +232,9 @@ function htmlShown(html: string): string {
   $("script, style").remove();
   $("br").replaceWith("\n");
   $(HTML_BLOCKS).before("\n\n").after("\n\n");
+  // A reference reading as the mark a code block is held by is text, so it's dropped (as `decoded` drops it).
   return $.text()
+    .replaceAll(CODE_MARK, "")
     .replace(/^[ \t]+/gm, "")
     .replace(/\n{3,}/g, "\n\n");
 }

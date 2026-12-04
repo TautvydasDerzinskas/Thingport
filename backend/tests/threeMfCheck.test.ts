@@ -2853,6 +2853,18 @@ describe("3MF check for publishing", () => {
         filament_settings_id: '"AnkerMake PLA+ Silk (Silk Gold)"',
       };
       expect((await filesOf((await copyFor(bytes, { printer: M5C })).copy!)).config).toMatchObject(wanted);
+      // An older project's names as its nested process settings give them, over its own.
+      const nested = await bambuProject({
+        objects: [coin()],
+        items: [{ object: 0, at: [128, 128] }],
+        settings: {
+          ...P1S_SETTINGS,
+          filament_settings_id: ["Workshop PLA Basic", "Workshop PLA Basic"],
+          filament_colour: ["#FFD700"],
+          process_settings: { "1": { filament_settings_id: silk.filament_settings_id } },
+        },
+      });
+      expect((await filesOf((await copyFor(nested, { printer: M5C })).copy!)).config).toMatchObject(wanted);
       // A PrusaSlicer project's too, made another printer's: its filaments named and coloured as given, the coin on
       // the one given.
       const m5 = await copyFor(await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] }), {

@@ -576,7 +576,8 @@ export async function runThreeMfCheck(
         : null,
       names: prusaConfig
         ? (prusaItems(prusaConfig.filament_settings_id) ?? prusaList(String(prusaConfig.filament_settings_id ?? "")))
-        : asArray(bambuSettings?.filament_settings_id).map(String),
+        : // As the project's settings have them, an older one's nested process settings over its own.
+          asArray(extractBambuSettings(bambuSettings).filament_settings_id).map(String),
       types: prusaConfig
         ? (prusaItems(prusaConfig.filament_type) ?? prusaList(String(prusaConfig.filament_type ?? "")))
         : null,

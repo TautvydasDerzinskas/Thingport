@@ -313,6 +313,10 @@ describe("eufyMake Studio presets", () => {
     expect(catalogueProblems(limitless({ ...m5c04Settings, min_layer_height: "0.4" }))).toEqual([
       "AnkerMake M5C 0.4 mm Nozzle doesn't save its min and max layer heights",
     ]);
+    // A variant naming another nozzle than the one it saves.
+    expect(catalogueProblems(limitless({ ...m5c04Settings, printer_variant: "0.6" }))).toEqual([
+      "AnkerMake M5C 0.4 mm Nozzle doesn't save printer_variant 0.4",
+    ]);
     // A limit the slicer reads as no number (it takes 0x1 for 0, not 1).
     for (const limits of [{ max_layer_height: "0x1" }, { min_layer_height: "0x1" }])
       expect(catalogueProblems(limitless({ ...m5c04Settings, ...limits }))).toEqual([
@@ -916,9 +920,25 @@ describe("eufyMake Studio presets", () => {
     const named = bundle('default_print_profile == "N 0.2mm"');
     expect(named.printers[0].defaultPrint).toBe("N 0.8mm");
     expect(named.defaultMismatches).toEqual(["P"]);
-    expect(catalogueProblems(named)).toContain("P's presets don't go with it once its default print is mended");
+    expect(catalogueProblems(named)).toContain("P takes other presets once its default print is mended");
     // One that goes with its nozzle still does.
     expect(bundle("nozzle_diameter[0] == 0.8").defaultMismatches).toEqual([]);
+    // Nor one it wouldn't take by the default it named, which it would by the mended one.
+    const gained = built([
+      "[printer:P]",
+      "printer_model = M5C",
+      "nozzle_diameter = 0.8",
+      "default_print_profile = N 0.2mm",
+      "[print:N 0.8mm]",
+      "layer_height = 0.2",
+      "[print:PETG 0.8mm]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = default_print_profile == "N 0.8mm"',
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(gained.printers[0].prints.map((p: { name: string }) => p.name)).toEqual(["N 0.8mm"]);
+    expect(gained.defaultMismatches).toEqual(["P"]);
   });
 
   it("takes a blank default print for none", () => {
@@ -1175,11 +1195,12 @@ describe("eufyMake Studio presets", () => {
       nearest: false,
     });
     expect(pick({ type: "PA", name: "PA for PA6-CF parts" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
-    // A finish from what it is, not what it's for.
+    // A finish from what it is, not what it's for, in its name or its type.
     expect(pick({ type: "PLA", name: "Generic PLA for metal parts" })).toMatchObject({
       print: "Normal - M5C 0.4mm - PLA+ Basic",
       nearest: false,
     });
+    expect(pick({ type: "PLA (for silk trim)", name: "Generic PLA" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
     // The first finish its name says, not one it's for.
     expect(pick({ type: "PLA", name: "Workshop PLA Matte for silk trim" })).toMatchObject({
       print: "Fast - M5C 0.4mm - PLA+ Matte",

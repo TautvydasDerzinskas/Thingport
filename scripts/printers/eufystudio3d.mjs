@@ -563,7 +563,7 @@ export function buildPresets(dir) {
   const filaments = Object.create(null);
   // Each filament's colour as the slicer reads it, which the backend picks by; the settings keep it as a list.
   const colours = Object.create(null);
-  // The printers whose presets wouldn't go with them once their default print is mended.
+  // The printers that would take other presets once their default print is mended.
   const defaultMismatches = new Set();
   const printNames = names(sections, "print");
   const filamentNames = names(sections, "filament");
@@ -571,13 +571,43 @@ export function buildPresets(dir) {
     const keys = resolve("printer", preset);
     if ((keys.printer_technology ?? "FFF") !== "FFF") continue;
     const env = printerEnv(keys, preset, unreadable);
-    const fitting = printNames
-      .filter((name) => {
-        const print = resolve("print", name);
-        // One with no layer height too, which catalogueProblems reports: the slicer would print it at its default.
-        return compatible(print.compatible_printers, preset, print.compatible_printers_condition, env, unreadable);
-      })
-      .sort();
+    // The prints it takes by the printer's settings `penv`, each with the filaments that go with both.
+    const takenWith = (penv) =>
+      printNames
+        .filter((name) => {
+          const print = resolve("print", name);
+          // One with no layer height too, which catalogueProblems reports: the slicer would print it at its default.
+          return compatible(print.compatible_printers, preset, print.compatible_printers_condition, penv, unreadable);
+        })
+        .sort()
+        .map((name) => {
+          const print = resolve("print", name);
+          const notes = notesText(print.notes, unreadable);
+          // A filament's condition on prints reads the print's settings alone, as PrusaSlicer evaluates it
+          // (Preset.cpp): a printer's setting there is one it can't read.
+          // A height it doesn't save is none to a condition, which then can't be read: not NaN, which compares as
+          // false. Decimal, as the slicer reads it: a blank one is none, not the 0 JavaScript would make it.
+          const { layer_height: _height, ...printSettings } = settingsEnv(print);
+          const height = decimal(print.layer_height);
+          const printEnv = { ...printSettings, notes, ...(Number.isFinite(height) ? { layer_height: height } : {}) };
+          const filamentsFor = filamentNames
+            .filter((f) => {
+              const filament = resolve("filament", f);
+              return (
+                compatible(
+                  filament.compatible_printers,
+                  preset,
+                  filament.compatible_printers_condition,
+                  penv,
+                  unreadable,
+                ) &&
+                compatible(filament.compatible_prints, name, filament.compatible_prints_condition, printEnv, unreadable)
+              );
+            })
+            .sort();
+          return { name, print, notes, height, filaments: filamentsFor };
+        })
+        .filter((taken) => taken.filaments.length);
     const entry = {
       preset,
       // As the slicer reads it, which the backend looks printers up by; the settings keep it as written.
@@ -592,26 +622,7 @@ export function buildPresets(dir) {
       defaultFilament: listItems(keys.default_filament_profile?.trim() ?? "")?.[0] || null,
       prints: [],
     };
-    for (const name of fitting) {
-      const print = resolve("print", name);
-      const notes = notesText(print.notes, unreadable);
-      // A filament's condition on prints reads the print's settings alone, as PrusaSlicer evaluates it (Preset.cpp):
-      // a printer's setting there is one it can't read.
-      // A height it doesn't save is none to a condition, which then can't be read: not NaN, which compares as false.
-      const { layer_height: _height, ...printSettings } = settingsEnv(print);
-      // Decimal, as the slicer reads it: a blank one is none, not the 0 JavaScript would make it.
-      const height = decimal(print.layer_height);
-      const printEnv = { ...printSettings, notes, ...(Number.isFinite(height) ? { layer_height: height } : {}) };
-      const filamentsFor = filamentNames
-        .filter((f) => {
-          const filament = resolve("filament", f);
-          return (
-            compatible(filament.compatible_printers, preset, filament.compatible_printers_condition, env, unreadable) &&
-            compatible(filament.compatible_prints, name, filament.compatible_prints_condition, printEnv, unreadable)
-          );
-        })
-        .sort();
-      if (!filamentsFor.length) continue;
+    for (const { name, print, notes, height, filaments: filamentsFor } of takenWith(env)) {
       prints[name] = print;
       for (const f of filamentsFor) {
         const filament = resolve("filament", f);
@@ -639,20 +650,17 @@ export function buildPresets(dir) {
       entry.nozzle,
       entry.prints.map((print) => print.name),
     );
-    // Mended, the default is the printer's as the copy saves it, which the presets it takes must still go with: a
-    // condition naming the one it had wouldn't hold there. A blank one, none, is saved as it is.
+    // Mended, the default is the printer's as the copy saves it, by which it must take the same presets: a condition
+    // naming the default, the one it had or the mended one, would go the other way there. A blank one, none, is saved
+    // as it is.
     if (entry.defaultPrint !== null && entry.defaultPrint !== named) {
       const mended = printerEnv(
         { ...keys, default_print_profile: escapedText(entry.defaultPrint) },
         preset,
         unreadable,
       );
-      const holds = (taken) =>
-        compatible(taken.compatible_printers, preset, taken.compatible_printers_condition, mended, unreadable);
-      const all = entry.prints.every(
-        (print) => holds(resolve("print", print.name)) && print.filaments.every((f) => holds(resolve("filament", f))),
-      );
-      if (!all) defaultMismatches.add(preset);
+      const pairs = (taken) => JSON.stringify(taken.map((t) => [t.name, t.filaments]));
+      if (pairs(takenWith(mended)) !== pairs(entry.prints)) defaultMismatches.add(preset);
     }
     // Saved escaped again, as the slicer writes it.
     const config =
@@ -721,7 +729,7 @@ export function catalogueProblems(built) {
   for (const condition of built.unreadable ?? []) problems.push(`a condition it can't read: ${condition}`);
   for (const value of built.unreadableValues ?? []) problems.push(`a value it can't read: ${value}`);
   for (const preset of built.defaultMismatches ?? [])
-    problems.push(`${preset}'s presets don't go with it once its default print is mended`);
+    problems.push(`${preset} takes other presets once its default print is mended`);
   for (const [model, nozzles] of Object.entries(REQUIRED))
     for (const nozzle of nozzles) {
       // The one the backend picks (eufyPrinter): the first of the model's within a millionth of the nozzle.
@@ -743,6 +751,9 @@ export function catalogueProblems(built) {
         const diameters = String(saved.nozzle_diameter ?? "").split(",");
         if (diameters.length !== 1 || Number(diameters[0]) !== Number(nozzle))
           problems.push(`${printer.preset} doesn't save nozzle_diameter ${nozzle} alone`);
+        // Its variant, which names the nozzle as eufyMake Studio's printers are told apart by, the same one.
+        if (decimal(settingText(String(saved.printer_variant ?? "").trim())) !== Number(nozzle))
+          problems.push(`${printer.preset} doesn't save printer_variant ${nozzle}`);
         // The heights a copy keeps the designer's within: without them every height would pass.
         const [min, max] = [decimal(saved.min_layer_height), decimal(saved.max_layer_height)];
         if (!(min > 0 && Number.isFinite(max) && max >= min))

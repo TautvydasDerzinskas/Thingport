@@ -107,6 +107,7 @@ describe("a description to publish", () => {
     expect(descriptionText("- parent\n  - child\n- sibling")).toBe("• parent\n  • child\n• sibling");
     // A reference reading as the mark a code block is held by while the text is tidied is left out.
     expect(descriptionText("a &#xE000;0&#xE000; b\n\n```\nx\n```")).toBe("a 0 b\n\nx");
+    expect(descriptionText("<p>a &#xE000;0&#xE000; b</p>\n\n```\nx\n```")).toBe("a 0 b\n\nx");
     // A numeric reference read once: "&#38;copy;" is the text "&copy;", "&#38;#38;" the text "&#38;".
     expect(descriptionText("&#38;copy; &#38;#38; &#x26;amp; a &#169; b")).toBe("&copy; &#38; &amp; a © b");
     // A picture's alt text without its Markdown, its references read.
