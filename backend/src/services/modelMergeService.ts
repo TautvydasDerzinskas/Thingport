@@ -22,7 +22,7 @@ import {
   removeAssetHome,
   saveThumbFromBytes,
 } from "./printService";
-import { assertLane, withModel, withModels, type Lane } from "../modelFiles/lane";
+import { assertLane, raiseRevision, withModel, withModels, type Lane } from "../modelFiles/lane";
 
 // Merging models into one, for a model whose parts each arrived as a model of their own. Only the user's own uploads:
 // an imported model is tied to its source, which knows nothing of the others' files.
@@ -253,6 +253,7 @@ async function mergeIn(lane: Lane, userId: string, ids: string[]) {
           other.preparedFileId && other.preparedFileId !== adoptedPrepared ? [other.preparedFileId] : [],
         );
         await tx.printFile.updateMany({ where: { id: { in: demoted } }, data: { role: "SUPPORTING" } });
+        await raiseRevision(tx, [primary.id]);
 
         // Locked and read again as the plates are, for a change of order. Stable: each model's own order stays within the
         // real pictures, and within the renders.

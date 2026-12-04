@@ -301,6 +301,9 @@ model Print {
   createdWith              String?
   /// Which one: the tool's slug, or the Studio design's id. No relation, so it outlasts the tool or design.
   createdWithRef           String?
+  /// Rises with every change to the model: each commit of a turn (raw SQL, so updatedAt, which partners read as
+  /// "updated", stays), an edit and a favourite. The page shows an answer only when it isn't older than what it shows.
+  revision                 Int                      @default(0)
   createdAt                DateTime                 @default(now())
   updatedAt                DateTime                 @updatedAt
   // Generated column (name A, tags B, notes C, creator D) created with its GIN index in a

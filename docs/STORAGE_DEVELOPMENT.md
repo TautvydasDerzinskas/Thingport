@@ -116,6 +116,15 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   moves them. Pinned by `lanePictures.test.ts`.
 - **A database switch waits for no turn.** `testAndSwitchDatabase` is refused while a turn is open. Pinned by
   `tests/importGuards.test.ts`.
+- **An older answer never undoes a newer change.** `Print.revision` rises in every commit of a turn (`lane.tx` and the
+  journal's `commit`), in raw SQL so `updatedAt`, which partners read as "updated", stays; every other update of the
+  model's row through the client raises it too (`modelFiles/revision.ts`, a Prisma middleware on every client), as do
+  a merge's commit, a repair's sweep of missing files and a site link added or removed. `GET /print/:id` reads the model in one REPEATABLE READ snapshot
+  (`loadFullPrint`), so its revision says what was read with it. The model page (`modelSnapshot`) shows an answer only
+  when its revision isn't lower than the one shown, and drops a load at an equal revision when an answer landed while
+  it was out. A field read on its own, as the licence (`GET /print/:id/license`, with its row's revision), stays as shown
+  in an answer below that revision. Pinned by `tests/modelFiles/printRevision.test.ts`, `tests/licenses.test.ts`,
+  `tests/siteLinks.test.ts` and the web app's `modelSnapshot.test.ts`.
 - **Journal 1: files first, rows last.** A model's files are in place before the one transaction that writes their
   rows (`modelFiles/journal.ts`): a plate added to a model, a supporting file, prepared print, script or `LICENSE.txt`.
   No row is ever at the `"pending"` placeholder, and none is written for a file that isn't in place (one removed

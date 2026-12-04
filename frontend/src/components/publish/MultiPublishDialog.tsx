@@ -59,7 +59,8 @@ type Props = {
   sites: ProviderId[];
   onClose: () => void;
   /** The model's links once a run is done, its new page there among them. */
-  onLinksChanged: (links: SiteLink[]) => void;
+  /** The model's links as a run ended, with the revision they were read at when the server says. */
+  onLinksChanged: (links: SiteLink[], revision?: number) => void;
   /** The sites whose runs are still going as it closes: they're followed on, for their links. */
   onHandOver: (sites: ProviderId[]) => void;
   onUnauthorized?: () => void;
@@ -124,7 +125,7 @@ export default function MultiPublishDialog({
         return shown && shown.id !== run.id ? prev : { ...prev, [site]: run };
       }),
     onRefused: (site, code) => setRefusals((prev) => ({ ...prev, [site]: code })),
-    onLinksChanged: (links) => onLinksChangedRef.current(links),
+    onLinksChanged: (links, revision) => onLinksChangedRef.current(links, revision),
     onUnauthorized: () => onUnauthorizedRef.current?.(),
   });
 
@@ -321,7 +322,7 @@ export default function MultiPublishDialog({
                 setJobs((prev) =>
                   isOpenJob(prev[site]) && prev[site]!.id === next.id ? { ...prev, [site]: next } : prev,
                 );
-                if (next.site_links) onLinksChangedRef.current(next.site_links);
+                if (next.site_links) onLinksChangedRef.current(next.site_links, next.site_links_revision);
                 return true;
               },
               (err: unknown) => {
@@ -352,7 +353,7 @@ export default function MultiPublishDialog({
     try {
       const stopped = await publishApi.cancel(job.id);
       setJobs((prev) => ({ ...prev, [site]: stopped }));
-      if (stopped.site_links) onLinksChangedRef.current(stopped.site_links);
+      if (stopped.site_links) onLinksChangedRef.current(stopped.site_links, stopped.site_links_revision);
       if (stopped.status !== "done") showToast({ message: t("models:publish.progress.stopped") });
     } catch (err) {
       // Still going, and still followed: Stop can be tried again.

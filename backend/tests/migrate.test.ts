@@ -595,12 +595,13 @@ describe.skipIf(!hasPgTools)("migrating from an older Thingport instance", () =>
     runs.push(prepared.body.id);
     const ready = await until(prepared.body.id, (status) => status !== "preparing");
     expect(ready.status).toBe("ready");
-    // As a release before the site links left it, which this one was then installed over.
+    // As a release before the site links and the models' revision left it, which this one was then installed over.
     const copy = new PrismaClient({ datasources: { db: { url: urlFor(stagingName(prepared.body.id)) } } });
     try {
       await copy.$executeRawUnsafe(`DROP TABLE "PrintSiteLink"`);
+      await copy.$executeRawUnsafe(`ALTER TABLE "Print" DROP COLUMN "revision"`);
       await copy.$executeRawUnsafe(
-        `DELETE FROM "_prisma_migrations" WHERE migration_name = '20261225120000_print_site_links'`,
+        `DELETE FROM "_prisma_migrations" WHERE migration_name IN ('20261225120000_print_site_links', '20261229120000_print_revision')`,
       );
     } finally {
       await copy.$disconnect();

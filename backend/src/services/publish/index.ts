@@ -2,7 +2,7 @@
 // from the model, its answers checked against the site's rules, and the jobs that send it, one at a time, going on
 // after a restart from what the site already has. A provider sends it (ProviderBackend.publish); this decides what.
 
-import type { Prisma, PublishJob } from "@prisma/client";
+import { Prisma, type PublishJob } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../../db";
 import { previewImageUrl } from "../../dto";
@@ -429,15 +429,28 @@ export async function startPublish(
 }
 
 /** The run, and once it's done the model's links, its new page there among them, for the model's page to show: a run
- *  that failed or was stopped after the site made its page has added that page to them too. */
+ *  that failed or was stopped after the site made its page has added that page to them too. The links come with the
+ *  model's revision, read in one snapshot, so the page can tell a list read before them from one read after. */
 export async function getPublishJob(
   userId: string,
   jobId: string,
-): Promise<PublishJobOut & { site_links: SiteLinkOut[] | null }> {
+): Promise<PublishJobOut & { site_links: SiteLinkOut[] | null; site_links_revision?: number }> {
   const job = await prisma.publishJob.findFirst({ where: { id: jobId, userId } });
   if (!job) throw new HttpError(404, "No such publish run");
   const linked = job.status === "done" || ((job.status === "failed" || job.status === "cancelled") && job.resultUrl);
-  return { ...jobOut(job), site_links: linked ? await siteLinksOf(job.printId) : null };
+  if (!linked) return { ...jobOut(job), site_links: null };
+  const read = await prisma.$transaction(
+    async (tx) => {
+      const print = await tx.print.findUnique({ where: { id: job.printId }, select: { revision: true } });
+      return { revision: print?.revision, links: await siteLinksOf(job.printId, tx) };
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 10_000 },
+  );
+  return {
+    ...jobOut(job),
+    site_links: read.links,
+    ...(read.revision === undefined ? {} : { site_links_revision: read.revision }),
+  };
 }
 
 /** The model's runs, newest first: the wizard opens on one still going. */

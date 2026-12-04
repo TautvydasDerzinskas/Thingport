@@ -8323,6 +8323,37 @@
       "sync": {
         "notConnected": "在“配置 > 模型网站”中连接 VoxelShare，或在装有 Thingport Grab 的浏览器中访问它，即可在这里看到你的合集和点赞。"
       }
+    },
+    "youmagine": {
+      "connect": {
+        "steps": [
+          "最简单的方法：装好 Thingport Grab 后，在已登录状态下打开 youmagine.com 即可。它会连接你的账号，并在你在该网站的登录信息变化时发送新的登录信息。",
+          "或手动操作：登录 youmagine.com，然后打开浏览器的开发者工具（F12）。",
+          "切换到网络（Network）标签页，刷新页面，点击任意一个 youmagine.com 请求，复制它的 Cookie 请求头，然后粘贴到下方。其中的 youmagine_com_session_01 Cookie 就是登录信息。"
+        ],
+        "placeholder": "已登录的 youmagine.com 请求的 Cookie 请求头"
+      },
+      "status": {
+        "notConnected": "YouMagine 只向已登录用户提供文件，免费模型也不例外。连接账号后，即可导入这些模型并读取你的心愿单。",
+        "expired": "登录信息已过期。请在装有 Thingport Grab 的浏览器中登录 youmagine.com，或在“配置 → 模型网站”中重新连接 YouMagine。",
+        "expiredStatus": "登录信息已过期",
+        "disabledReason": "YouMagine：请在“配置 → 模型网站”中连接你的账号"
+      },
+      "about": {
+        "summary": "由 Ultimaker 于 2013 年创办的 3D 打印社区，如今专注于遥控模型：可打印的汽车、卡车、船和飞机零件以及整套套件，由设计者出售或免费赠送。",
+        "signIn": "你自己的登录信息，用于下载文件和读取你的心愿单。",
+        "grab": "你访问 youmagine.com 时，它会发送你的登录信息，并标出你尚未购买的付费模型。",
+        "setup": [
+          "安装 Thingport Grab，在 YouMagine 上启用它，然后在已登录状态下打开 youmagine.com。",
+          "手动操作：复制已登录的 youmagine.com 请求的 Cookie 请求头，粘贴到“配置 → 模型网站”中。"
+        ]
+      },
+      "admin": {
+        "description": "模型及每个用户的心愿单。文件和心愿单都需要用户自己的登录信息；模型页面无需登录即可读取。免费和赠送的模型可以导入，付费模型需购买后才能导入。"
+      },
+      "sync": {
+        "notConnected": "在“配置 > 模型网站”中连接 YouMagine，或在装有 Thingport Grab 的浏览器中访问它，即可在这里看到你的心愿单。"
+      }
     }
   }
 }

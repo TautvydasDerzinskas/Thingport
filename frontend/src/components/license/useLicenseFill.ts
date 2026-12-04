@@ -10,13 +10,13 @@ const SLOW_POLL_MS = 5000;
 
 /**
  * Whether the model's licence is still being read. An older import's is read the first time its owner opens it: this
- * starts that, follows along, and hands the licence to `onRead` once it's there, so the strip fills in without a
- * reload. A read that failed is `failed`, apart from a site that stated none, and `retry` asks again. Someone else's
+ * starts that, follows along, and hands the licence to `onRead` once it's there (with the model's revision it was
+ * read at), so the strip fills in without a reload. A read that failed is `failed`, apart from a site that stated none, and `retry` asks again. Someone else's
  * shared model shows what its owner's library has.
  */
 export function useLicenseFill(
   print: Print | null,
-  onRead: (printId: string, license: License | null) => void,
+  onRead: (printId: string, license: License | null, revision?: number) => void,
   onUnauthorized?: () => void,
 ) {
   const [fillingId, setFillingId] = useState<string | null>(null);
@@ -58,7 +58,7 @@ export function useLicenseFill(
       setFillingId(null);
       // Still pending once it's done: the read never got as far as saying anything.
       if (state.failed || state.pending) setFailedId(printId);
-      else callbacks.current.onRead(printId, state.license);
+      else callbacks.current.onRead(printId, state.license, state.revision);
     };
     const fail = (err: unknown) => {
       if (cancelled) return;

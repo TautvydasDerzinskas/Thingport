@@ -9008,6 +9008,37 @@
       "sync": {
         "notConnected": "Connectez VoxelShare dans Configuration > Fournisseurs, ou visitez-le avec Thingport Grab, pour voir vos collections et vos « J’aime » ici."
       }
+    },
+    "youmagine": {
+      "connect": {
+        "steps": [
+          "Le plus simple : avec Thingport Grab, il suffit d’ouvrir youmagine.com en étant connecté. Votre compte est relié, et une nouvelle connexion est envoyée chaque fois que la vôtre y change.",
+          "Ou manuellement : connectez-vous à youmagine.com et ouvrez les outils de développement de votre navigateur (F12).",
+          "Dans l’onglet Réseau, rechargez la page, cliquez sur n’importe quelle requête vers youmagine.com, copiez son en-tête Cookie et collez-le ci-dessous. Son cookie youmagine_com_session_01 est la connexion."
+        ],
+        "placeholder": "L’en-tête Cookie d’une requête à youmagine.com faite en étant connecté"
+      },
+      "status": {
+        "notConnected": "YouMagine ne remet ses fichiers qu’aux utilisateurs connectés, modèles gratuits compris. Reliez votre compte pour les importer et pour lire votre liste de souhaits.",
+        "expired": "La connexion a expiré. Connectez-vous à youmagine.com avec Thingport Grab, ou reconnectez YouMagine dans Configuration → Fournisseurs.",
+        "expiredStatus": "Connexion expirée",
+        "disabledReason": "YouMagine : connectez votre compte dans Configuration → Fournisseurs"
+      },
+      "about": {
+        "summary": "Une communauté d’impression 3D lancée par Ultimaker en 2013, aujourd’hui tournée vers le RC : pièces imprimables de voitures, camions, bateaux et avions et kits complets, vendus ou offerts par leurs créateurs.",
+        "signIn": "Votre propre connexion, pour les fichiers et votre liste de souhaits.",
+        "grab": "Envoie votre connexion lorsque vous visitez youmagine.com, et signale les modèles payants que vous n’avez pas achetés.",
+        "setup": [
+          "Installez Thingport Grab, activez-le sur YouMagine et ouvrez youmagine.com en étant connecté.",
+          "Manuellement : copiez l’en-tête Cookie d’une requête à youmagine.com faite en étant connecté et collez-le dans Configuration → Fournisseurs."
+        ]
+      },
+      "admin": {
+        "description": "Les modèles et la liste de souhaits de chaque utilisateur. Les fichiers et la liste de souhaits demandent la connexion de l’utilisateur ; les pages des modèles se lisent sans elle. Les modèles gratuits et offerts s’importent, un modèle payant seulement une fois acheté."
+      },
+      "sync": {
+        "notConnected": "Connectez YouMagine dans Configuration > Fournisseurs, ou visitez-le avec Thingport Grab, pour voir ici votre liste de souhaits."
+      }
     }
   }
 }

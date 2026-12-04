@@ -218,6 +218,8 @@ export class UploadReceiptLookupError extends Error {
 
 export type Print = {
   id: string;
+  /** Rises with every change to the model: the model page shows an answer only when it isn't older (modelSnapshot). */
+  revision?: number;
   /** Set on a model a tool brought: it can be opened, downloaded and printed, not edited or deleted. */
   tool_id?: string | null;
   name: string;
@@ -466,7 +468,14 @@ async function renamedPrint(res: Response, printId: string): Promise<{ print: Pr
   throw new PlateRenameResponseError();
 }
 
-export type PrintLicense = { license: License | null; pending: boolean; filling: boolean; failed: boolean };
+export type PrintLicense = {
+  license: License | null;
+  pending: boolean;
+  filling: boolean;
+  failed: boolean;
+  /** The model's revision when this was read (Print.revision); missing from a server before revisions. */
+  revision?: number;
+};
 
 export type ListPrintsResult = {
   items: Print[];
@@ -1112,7 +1121,9 @@ export const printsApi = {
     return ((await res.json()) as { print: Print }).print;
   },
 
-  linkSource: async (id: string, url: string): Promise<Print> => {
+  /** The linked model, and the ids of the site links the link took out (the page now its source). */
+  /** `removedSiteLinks`: the links the source took out; missing from a server before it named them. */
+  linkSource: async (id: string, url: string): Promise<{ print: Print; removedSiteLinks?: string[] }> => {
     const res = await fetch(`${apiBase()}/print/${id}/link-source`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
@@ -1120,7 +1131,8 @@ export const printsApi = {
     });
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) throw new Error(await readErrorMessage(res, "Linking this model failed"));
-    return ((await res.json()) as { print: Print }).print;
+    const body = (await res.json()) as { print: Print; removed_site_links?: string[] };
+    return { print: body.print, removedSiteLinks: body.removed_site_links };
   },
 
   delete: async (id: string) => {

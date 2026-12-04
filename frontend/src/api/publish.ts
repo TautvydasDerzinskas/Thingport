@@ -97,6 +97,8 @@ export type PublishJob = {
   finished_at: string | null;
   /** Once it's done, the model's links, its new page among them (from a fetch of one run only). */
   site_links?: SiteLink[] | null;
+  /** The model's revision those links were read at; missing from a server before revisions. */
+  site_links_revision?: number;
 };
 
 /** A refusal of the wizard's answers, by the code the backend gave (TITLE_LONG, PICTURE_COUNT, …). */

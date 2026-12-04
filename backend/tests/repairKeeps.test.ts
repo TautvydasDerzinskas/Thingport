@@ -291,6 +291,18 @@ describe("a repair keeps what it didn't lose", () => {
     expect(await repair).not.toBeNull();
   });
 
+  it("raises the model's revision when it drops a gone file's row, and leaves when it was updated", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { supporting: ["gone.txt"] });
+    fs.rmSync(at(model.files[0].storagePath));
+    const before = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
+    await removeMissingPrintFiles(model.print.id);
+    const after = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
+    expect(await prisma.printFile.count({ where: { id: model.files[0].id } })).toBe(0);
+    expect(after.revision).toBeGreaterThan(before.revision);
+    expect(after.updatedAt).toEqual(before.updatedAt);
+  });
+
   it("leaves a file a move is carrying, rather than taking it for gone", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { supporting: ["notes.txt"] });

@@ -166,6 +166,24 @@ describe("a model's pages on other sites", () => {
     expect(await prisma.printSiteLink.count({ where: { id: linkId } })).toBe(1);
   });
 
+  it("raises the model's revision with each one added or removed, so its page can order their answers", async () => {
+    const model = await upload();
+    const revision = async () =>
+      (await prisma.print.findUniqueOrThrow({ where: { id: model.id }, select: { revision: true } })).revision;
+    const before = await revision();
+
+    const added = await add(model.id, "https://www.printables.com/model/111-a");
+    expect(added.body.print.revision).toBeGreaterThan(before);
+    expect(added.body.print.revision).toBe(await revision());
+    // A page it has already changes nothing.
+    const kept = await revision();
+    expect((await add(model.id, "https://www.printables.com/model/111-a")).body.print.revision).toBe(kept);
+    expect(await revision()).toBe(kept);
+
+    const removed = await remove(model.id, added.body.print.site_links[0].id as string);
+    expect(removed.body.print.revision).toBeGreaterThan(added.body.print.revision);
+  });
+
   it("removes one, and its model's deletion removes the rest", async () => {
     const model = await upload();
     const first = await add(model.id, "https://www.printables.com/model/101-a");

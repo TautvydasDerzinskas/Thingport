@@ -1,5 +1,6 @@
 import { Prisma, type PrintSiteLink } from "@prisma/client";
 import { prisma } from "../db";
+import { raiseRevision } from "../modelFiles/lane";
 import { modelUrl, parseModelUrl, type ProviderId } from "../providers/index.generated";
 import { HttpError } from "../utils/fileUtils";
 import { createLog } from "./auditLog";
@@ -53,8 +54,8 @@ export function siteModelOf(raw: string): { provider: ProviderId; externalId: st
   };
 }
 
-export async function siteLinksOf(printId: string): Promise<SiteLinkOut[]> {
-  const links = await prisma.printSiteLink.findMany({
+export async function siteLinksOf(printId: string, db: Prisma.TransactionClient = prisma): Promise<SiteLinkOut[]> {
+  const links = await db.printSiteLink.findMany({
     where: { printId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
@@ -111,6 +112,8 @@ export async function addSiteLink(
       const link = await tx.printSiteLink.create({
         data: { printId, provider: site.provider, externalId: site.externalId, url: site.url, addedBy },
       });
+      // A change to the model, which its page orders by revision.
+      await raiseRevision(tx, [printId]);
       return { link, name: print.name, isNew: true };
     });
   } catch (err) {
@@ -140,6 +143,7 @@ export async function removeSiteLink(userId: string, printId: string, linkId: st
     if (!found) throw new HttpError(404, "Link not found");
     assertNotToolModel(found.print);
     await tx.printSiteLink.delete({ where: { id: found.id } });
+    await raiseRevision(tx, [printId]);
     return found;
   });
   void createLog({

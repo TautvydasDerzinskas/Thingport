@@ -11,7 +11,7 @@ import { createLogger } from "../logger";
 import { HttpError } from "../utils/fileUtils";
 import { checkpoint } from "./checkpoints";
 import { claim } from "./claim";
-import { assertLane, settleBeforeTurns, type Lane } from "./lane";
+import { assertLane, raiseRevision, settleBeforeTurns, type Lane } from "./lane";
 import { BOOT_ID } from "./staging";
 import {
   copyExclusive,
@@ -327,6 +327,7 @@ export async function commit<T>(
           WHERE "id" = ${op.id} AND "status" = 'RUNNING'`;
         if (flipped !== 1) throw new Error(`Operation ${op.id} was settled before it could commit`);
         const written = await write(tx);
+        await raiseRevision(tx, [op.printId]);
         if (o.result) await tx.modelOperation.update({ where: { id: op.id }, data: { result: o.result(written) } });
         return written;
       },

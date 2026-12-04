@@ -3,9 +3,9 @@
 Thingport keeps a real copy of every model you import: its files, photos, title, description, tags, author and a link
 back to where it came from. If the original page disappears, the model is still in your library.
 
-It imports from 23 sites: MakerWorld, Printables, Thingiverse, MyMiniFactory, Snapmaker Space, MakerOnline, Creality
+It imports from 24 sites: MakerWorld, Printables, Thingiverse, MyMiniFactory, Snapmaker Space, MakerOnline, Creality
 Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, OwlCAD, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP,
-Fab365, 3DExport, QIDI Maker and VoxelShare.
+Fab365, 3DExport, QIDI Maker, VoxelShare and YouMagine.
 
 ## Ways to import
 
@@ -13,7 +13,7 @@ Fab365, 3DExport, QIDI Maker and VoxelShare.
   Paste several links, one per line, and they join the [import queue](#the-import-queue) as one import. You can also
   paste a link straight into the search bar.
 - **Use Thingport Grab.** The [browser extension](../../extension/README.md) adds a Thingport button to model pages on
-  all 23 sites (MakerWorld, Printables and Thingiverse straight away, the others once you allow them, with a single
+  all 24 sites (MakerWorld, Printables and Thingiverse straight away, the others once you allow them, with a single
   click in its popup), so you can import without leaving the page, file the model into a collection or a new one, and
   import whole collections. **Pair with Thingport** in its popup connects it: you approve the browser in Thingport, and
   no password is saved in the extension. This is the recommended way to import.
@@ -22,7 +22,7 @@ Fab365, 3DExport, QIDI Maker and VoxelShare.
 - **Import a collection or your likes.** Paste the link of a collection or another list, and pick which models to
   bring in. Besides collections, your private ones on PIXUP, 3DExport, QIDI Maker and VoxelShare included, that's anyone's likes on
   Thingiverse, Cults3D, Pinshape and GrabCAD, anyone's PIXUP wishlist, your own likes on Creality Cloud, Thangs,
-  eufyMake, Toymakr3D, CGTrader, QIDI Maker and VoxelShare, your CGTrader wishlist, your Fab365 favourites, your 3DExport Default
+  eufyMake, Toymakr3D, CGTrader, QIDI Maker and VoxelShare, your CGTrader and YouMagine wishlists, your Fab365 favourites, your 3DExport Default
   Collection and the projects you saved on Makerables. MakerWorld collections, and your Snapmaker Space likes and bookmarks from your profile's
   Interactions tab, are imported with Thingport Grab. [Providers](../PROVIDER_SETUP.md#at-a-glance) shows which lists
   each site has.
@@ -73,7 +73,7 @@ again.
 
 ## Link a model you already have
 
-A model you uploaded yourself can be linked to its page on any of the 23 sites, without importing it again. Choose
+A model you uploaded yourself can be linked to its page on any of the 24 sites, without importing it again. Choose
 **Link to a provider** in the model page's **⋮** menu, or on the Models page with the Folders view on, in a card's **⋮**
 menu or, with exactly one model selected, the selection toolbar. Paste the model's link, check the preview, and link it.
 

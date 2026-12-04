@@ -9183,6 +9183,37 @@
       "sync": {
         "notConnected": "Prijunkite VoxelShare skiltyje Konfigūracija > Šaltiniai arba apsilankykite jame su Thingport Grab, kad čia matytumėte savo kolekcijas ir pamėgtus modelius."
       }
+    },
+    "youmagine": {
+      "connect": {
+        "steps": [
+          "Paprasčiausia: su Thingport Grab tiesiog atverkite youmagine.com prisijungę. Jis prijungs jūsų paskyrą ir atsiųs naują prisijungimą kaskart, kai jis ten pasikeis.",
+          "Arba rankiniu būdu: prisijunkite prie youmagine.com ir atverkite naršyklės kūrėjo įrankius (F12).",
+          "Skiltyje Network iš naujo įkelkite puslapį, spustelėkite bet kurią youmagine.com užklausą, nukopijuokite jos Cookie antraštę ir įklijuokite ją žemiau. Prisijungimas yra jos slapukas youmagine_com_session_01."
+        ],
+        "placeholder": "Prisijungus siųstos youmagine.com užklausos Cookie antraštė"
+      },
+      "status": {
+        "notConnected": "YouMagine failus duoda tik prisijungusiems naudotojams, įskaitant ir nemokamus modelius. Prijunkite paskyrą, kad galėtumėte juos importuoti ir matyti norų sąrašą.",
+        "expired": "Prisijungimo galiojimas baigėsi. Prisijunkite youmagine.com su Thingport Grab arba vėl prijunkite YouMagine skiltyje Konfigūracija → Šaltiniai.",
+        "expiredStatus": "Prisijungimas nebegalioja",
+        "disabledReason": "YouMagine: prijunkite paskyrą skiltyje Konfigūracija → Šaltiniai"
+      },
+      "about": {
+        "summary": "3D spausdinimo bendruomenė, kurią 2013 m. įkūrė Ultimaker, dabar skirta RC: spausdinamos automobilių, sunkvežimių, valčių ir lėktuvų dalys bei ištisi rinkiniai, kuriuos kūrėjai parduoda arba dovanoja.",
+        "signIn": "Jūsų pačių prisijungimas, failams ir norų sąrašui.",
+        "grab": "Atsiunčia jūsų prisijungimą, kai lankotės youmagine.com, ir pažymi mokamus modelius, kurių nepirkote.",
+        "setup": [
+          "Įdiekite Thingport Grab, įjunkite jį YouMagine ir atverkite youmagine.com prisijungę.",
+          "Rankiniu būdu: nukopijuokite prisijungus siųstos youmagine.com užklausos Cookie antraštę ir įklijuokite ją skiltyje Konfigūracija → Šaltiniai."
+        ]
+      },
+      "admin": {
+        "description": "Modeliai ir kiekvieno naudotojo norų sąrašas. Failams ir norų sąrašui reikia paties naudotojo prisijungimo; modelių puslapiai skaitomi ir be jo. Importuojami nemokami ir dovanojami modeliai, mokamas tik nupirktas."
+      },
+      "sync": {
+        "notConnected": "Prijunkite YouMagine skiltyje Konfigūracija > Šaltiniai arba apsilankykite jame su Thingport Grab, kad čia matytumėte savo norų sąrašą."
+      }
     }
   }
 }
