@@ -86,17 +86,26 @@ type PathOwner = {
 };
 
 async function pathTaken(relative: string, owner: PathOwner = {}): Promise<boolean> {
+  return (await placeAt(relative, owner)) !== "free";
+}
+
+/** What's at `relative`: free, taken, or `blocked`, a folder on its way being a file, which no other name in that
+ *  folder gets past either. */
+async function placeAt(relative: string, owner: PathOwner): Promise<"free" | "taken" | "blocked"> {
+  const taken = (inTheWay: boolean) => (inTheWay ? "taken" : "free");
   const plate = await prisma.plate.findUnique({ where: { storagePath: relative }, select: { id: true } });
-  if (plate && !owner.replacing?.has(plate.id)) return plate.id !== owner.plateId;
+  if (plate && !owner.replacing?.has(plate.id)) return taken(plate.id !== owner.plateId);
   const file = await prisma.printFile.findUnique({ where: { storagePath: relative }, select: { id: true } });
-  if (file) return file.id !== owner.printFileId;
+  if (file) return taken(file.id !== owner.printFileId);
   const assets = await prisma.print.findUnique({ where: { assetsPath: relative }, select: { id: true } });
-  if (assets) return assets.id !== owner.assetsOf;
+  if (assets) return taken(assets.id !== owner.assetsOf);
   // Anything there is in the way, a folder or a link that leads nowhere too, unless it's the owner's own file. A look
   // that fails throws: nothing is saved over a file it couldn't see.
   const abs = path.join(STORAGE, relative);
-  if ((await entryState(abs, "path.taken")).state === "missing") return false;
-  return !(owner.at && (await sameEntry(owner.at, abs, "path.taken")));
+  const there = await entryState(abs, "path.taken");
+  if (there.state === "missing") return "free";
+  if (there.state === "not-a-file" && there.blocked) return "blocked";
+  return taken(!(owner.at && (await sameEntry(owner.at, abs, "path.taken"))));
 }
 
 /** renderPlateStoragePath for each plate of a model, with the template and its values read once. */
@@ -141,11 +150,16 @@ async function freePrintFilePath(
 ): Promise<string> {
   const name = normalizeFileName(path.basename(relative));
   let candidate = relative;
-  for (let suffix = 2; taken?.has(candidate) || (await pathTaken(candidate, { printFileId, plateId, at })); suffix++) {
+  for (let suffix = 2; ; suffix++) {
+    if (!taken?.has(candidate)) {
+      const place = await placeAt(candidate, { printFileId, plateId, at });
+      if (place === "free") return candidate;
+      // Every number goes in the same folder: a file in that folder's way is in the way of them all.
+      if (place === "blocked") throw new HttpError(409, `A file is in the way of the folder for ${relative}`);
+    }
     if (suffix > 1000) throw new HttpError(409, `Storage path already exists: ${relative}`);
     candidate = path.join(path.dirname(relative), numberedName(name, suffix, PATH_SEGMENT_MAX));
   }
-  return candidate;
 }
 
 /** Where a new supporting or prepared file goes; `taken` holds places chosen for files not yet placed. */

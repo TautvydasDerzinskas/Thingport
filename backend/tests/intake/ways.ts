@@ -302,7 +302,10 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
       }
       const res = await req;
       if (res.status !== 200) return answer(res);
-      return { models: await made() };
+      // A 200 is one file saved at least: each file's own answer tells the rest. Junk is left out by design.
+      const results = res.body.results as { name: string; ok: boolean; code?: string }[];
+      const left = results.filter((result) => !result.ok && result.code !== "junk").map((result) => result.name);
+      return { models: await made(), ...(left.length ? { left } : {}) };
     }
 
     case "mcp-add": {

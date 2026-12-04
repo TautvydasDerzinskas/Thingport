@@ -80,7 +80,10 @@ export function lockQueued(site: LockSite, key: string): void {
 }
 
 export type FileState =
-  { state: "file"; size: number; mtimeNs: string; ino: string } | { state: "missing" } | { state: "not-a-file" };
+  | { state: "file"; size: number; mtimeNs: string; ino: string }
+  | { state: "missing" }
+  // `blocked`: a folder on the way is a file (ENOTDIR), so nothing can be put there under any name.
+  | { state: "not-a-file"; blocked?: true };
 
 /** A stored file opened to be read, and what it was when it was opened. */
 export type OpenedFile = { handle: FileHandle; size: number; mtimeNs: string };
@@ -163,7 +166,7 @@ export async function entryState(abs: string, site: StorageSite): Promise<FileSt
     return stateOf(await fs.lstat(abs, { bigint: true }));
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return { state: "missing" };
-    if ((err as NodeJS.ErrnoException)?.code === "ENOTDIR") return { state: "not-a-file" };
+    if ((err as NodeJS.ErrnoException)?.code === "ENOTDIR") return { state: "not-a-file", blocked: true };
     throw err;
   }
 }

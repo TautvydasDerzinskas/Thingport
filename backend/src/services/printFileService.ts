@@ -383,7 +383,16 @@ async function moveFileRowIn(
   const renamed = await commit(
     op,
     (tx) =>
-      tx.printFile.update({ where: { id: record.id }, data: { filename, storagePath, ...bytesAfter(moved, record) } }),
+      tx.printFile.update({
+        where: { id: record.id },
+        data: {
+          filename,
+          storagePath,
+          ...bytesAfter(moved, record),
+          // What was read of a prepared print is of the bytes before a write as it moved (Fs 3).
+          ...(moved !== "stayed" && moved.rewritten ? { metadata: Prisma.DbNull } : {}),
+        },
+      }),
     { reread: async () => prisma.printFile.findUniqueOrThrow({ where: { id: record.id } }) },
   );
   if (from !== to) await pruneEmptyStorageDirs(path.dirname(from)).catch(() => undefined);

@@ -63,7 +63,7 @@ export type Entry =
   /** A copy across disks under way, at a name carrying the operation's id: undone whatever it holds. */
   | { t: "temp"; path: string }
   /** Where a placement went: undone only while the file there is still `staged`, and reported when it isn't. */
-  | { t: "placed"; path: string; staged: Identity }
+  | { t: "placed"; path: string; staged: Staged }
   /** A file moved from `from` to `to` by a rename, put back only while it's still `identity` and `from` is free. `via`
    *  is a case-only rename's name between the two, in a folder that folds case. */
   | { t: "move"; from: string; to: string; identity: Identity; via?: string };
@@ -202,8 +202,8 @@ async function renameIntoPlace(
   op: Op,
   staged: string,
   candidates: readonly string[],
-  identity: Identity,
-): Promise<{ to: string; at: Identity }> {
+  identity: Staged,
+): Promise<{ to: string; at: Staged }> {
   for (const to of candidates) {
     for (let tries = 0; tries < 3; tries++) {
       await makeFolder(path.dirname(to));
@@ -221,8 +221,9 @@ async function renameIntoPlace(
       }, op.printId);
       if (outcome === "taken") break;
       if (outcome === "folder gone") continue;
-      const at = outcome === "other disk" ? (await placeAcross(op, staged, to)).copied : identity;
-      return { to, at };
+      if (outcome !== "other disk") return { to, at: identity };
+      const { copied, ino } = await placeAcross(op, staged, to);
+      return { to, at: { ...copied, ino } };
     }
   }
   throw new HttpError(409, "Another file was just saved at the same path; try again");
@@ -295,7 +296,14 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
       // A rename keeps the inode. None at the new place, or another inode, can't be told from the moved file taken away
       // after it: refused, and its undo reports what it can't find. The same inode written to in the moment between
       // the last look and the rename is the file moved: journalled as it is now, so an undo puts it back.
-      const landed = await fileState(to, "journal.landed");
+      let landed: FileState;
+      try {
+        landed = await fileState(to, "journal.landed");
+      } catch (err) {
+        // Unlooked at, it may have been written to as it moved, which its undo couldn't recognize: it goes back now.
+        await putBack(op, from, to, was.ino, via);
+        throw err;
+      }
       if (landed.state !== "file" || landed.ino !== was.ino) throw changed();
       if (!sameStamp(landed, was)) {
         was = { size: landed.size, mtimeNs: landed.mtimeNs, ino: landed.ino };
@@ -311,7 +319,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
         } catch (err) {
           // Unrecorded, its undo would look for the file as it was before the write and leave it here: it goes back
           // now, while the file here is surely the one the rename took.
-          await putBack(op, from, to, was.ino);
+          await putBack(op, from, to, was.ino, via);
           throw err;
         }
       }
@@ -320,7 +328,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
     if (outcome === "other disk") {
       const { copied, ino } = await placeAcross(op, from, to);
       await intend(op, [
-        { t: "placed", path: to, staged: copied },
+        { t: "placed", path: to, staged: { ...copied, ino } },
         { t: "remove", path: from, identity },
       ]);
       // The copy is of the file found only while the original is still that file after it: a row keeps nothing read
@@ -502,7 +510,9 @@ async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string |
     }
     if (entry.t === "placed") {
       const there = await fileState(entry.path, "journal.undo");
-      if (sameIdentity(there, entry.staged)) await removeFile(entry.path, "journal.undo");
+      // By its inode too where it's recorded: another file that looks the same, put there since, isn't taken.
+      const own = entry.staged.ino === undefined || (there.state === "file" && there.ino === entry.staged.ino);
+      if (sameIdentity(there, entry.staged) && own) await removeFile(entry.path, "journal.undo");
       else if (there.state !== "missing") reportMismatch(opId, entry.path, "place");
       await pruneEmptyFolders(path.dirname(entry.path), STORAGE);
       continue;
@@ -530,13 +540,20 @@ async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string |
 }
 
 /** A move's file put back at once, when its new identity couldn't be journalled: only the inode the rename took, only
- *  into a free place. Never throws; what it can't put back is counted. */
-async function putBack(op: Op, from: string, to: string, ino: string): Promise<void> {
+ *  into a free place, or a case-only move's old spelling through `via`. Never throws; what it can't put back is
+ *  counted. */
+async function putBack(op: Op, from: string, to: string, ino: string, via?: string): Promise<void> {
   try {
     const back = await claim(async () => {
       const there = await fileState(to, "journal.undo");
       if (there.state !== "file" || there.ino !== ino) return false;
-      if ((await entryState(from, "journal.undo")).state !== "missing") return false;
+      if ((await entryState(from, "journal.undo")).state !== "missing") {
+        // Where the disk folds case the old spelling finds this same file: no other is in the way.
+        if (!via || !(await sameEntry(to, from, "journal.undo"))) return false;
+        await renameEntry(to, via, "journal.undo");
+        await renameEntry(via, from, "journal.undo");
+        return true;
+      }
       await renameEntry(to, from, "journal.undo");
       return true;
     }, op.printId);

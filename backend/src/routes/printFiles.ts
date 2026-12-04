@@ -81,6 +81,8 @@ router.post(
     const files = [...(sent.files ?? []), ...(sent.file ?? [])];
     try {
       if (!files.length) throw new HttpError(400, "No file uploaded");
+      // The two are alternatives, and their order across fields is lost: a request mixing them is refused.
+      if (sent.files?.length && sent.file?.length) throw new HttpError(400, "Send the files as files or one as file");
       const { op_id, as } = parseBody(addSchema, req.body);
       const print = await prisma.print.findFirst({ where: { id: req.params.id, userId: req.userId } });
       if (!print) throw new HttpError(404, "Print not found");

@@ -1284,9 +1284,11 @@ const setModelFileRoleTool: McpToolDefinition = {
   description:
     "Make one of a model's files, by its id from list_model_files, a plate (a 3D, laser or sliced file to print), " +
     "a supporting file (kept beside the plates) or the model's prepared print (a sliced file ready to print as it " +
-    "is). Making a file the prepared print keeps the one before as a supporting file; a supporting file's role " +
-    "empties the print's place. A model's only plate, and a print profile's, stay plates. A file that changes " +
-    "between plate and file gets a new id, which the answer gives: a retry uses it.",
+    "is). Making a file the prepared print keeps the one before as a supporting file; making the current prepared " +
+    "print a supporting file empties the print's place, and any other file's role leaves it. A model's only plate, " +
+    "a tool's and a print profile's stay plates. A file that changes between plate and file gets a new id, which the " +
+    "answer gives: a retry uses it. previous_id and previous_kind are the file as this call found it before " +
+    "changing it.",
   readOnly: false,
   destructive: true,
   inputSchema: {
