@@ -53,6 +53,7 @@ body:
         - QIDI Maker
         - VoxelShare
         - YouMagine
+        - Redpah
         # /providers:bug-form
   - type: input
     id: backend_version

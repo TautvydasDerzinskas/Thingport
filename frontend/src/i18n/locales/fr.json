@@ -9039,6 +9039,37 @@
       "sync": {
         "notConnected": "Connectez YouMagine dans Configuration > Fournisseurs, ou visitez-le avec Thingport Grab, pour voir ici votre liste de souhaits."
       }
+    },
+    "redpah": {
+      "connect": {
+        "steps": [
+          "Le plus simple : avec Thingport Grab, il suffit d’ouvrir redpah.com en étant connecté. Votre compte est relié, et une nouvelle connexion est envoyée chaque fois que vous vous y reconnectez.",
+          "Ou manuellement : connectez-vous à redpah.com et ouvrez les outils de développement de votre navigateur (F12).",
+          "Sous Application (Chrome, Edge) ou Stockage (Firefox) → Local Storage → redpah.com, copiez la valeur de redpah_auth_token et collez-la ci-dessous : un nombre, un | et une longue suite de lettres et de chiffres."
+        ],
+        "placeholder": "La valeur de redpah_auth_token"
+      },
+      "status": {
+        "notConnected": "Reliez votre compte pour lire vos « J’aime » Redpah et importer les modèles que vous avez achetés. Ses modèles gratuits s’importent sans lui.",
+        "expired": "La connexion a expiré. Connectez-vous à redpah.com avec Thingport Grab, ou reconnectez Redpah dans Configuration → Fournisseurs.",
+        "expiredStatus": "Connexion expirée",
+        "disabledReason": "Redpah : connectez votre compte dans Configuration → Fournisseurs"
+      },
+      "about": {
+        "summary": "Une place de marché de fichiers d’impression 3D avec un éléphant rouge pour logo : des modèles gratuits et payants de leurs créateurs, des bijoux et de l’art aux réparations pour la maison et aux jouets.",
+        "signIn": "Aucune pour les modèles gratuits ; votre connexion ajoute vos « J’aime » et les modèles achetés.",
+        "grab": "Envoie votre connexion quand vous visitez redpah.com, et signale les modèles payants que vous n’avez pas achetés.",
+        "setup": [
+          "Importez le lien de n’importe quel modèle gratuit ; aucune connexion n’est nécessaire.",
+          "Pour vos « J’aime » et modèles achetés : installez Thingport Grab, activez-le sur Redpah et ouvrez redpah.com en étant connecté."
+        ]
+      },
+      "admin": {
+        "description": "Les modèles et les « J’aime » de chaque utilisateur. Les modèles gratuits s’importent sans connexion ; les « J’aime » et les modèles achetés demandent celle de l’utilisateur. Un modèle payant ne s’importe qu’une fois acheté."
+      },
+      "sync": {
+        "notConnected": "Connectez Redpah dans Configuration > Fournisseurs, ou visitez-le avec Thingport Grab, pour voir vos « J’aime » ici."
+      }
     }
   }
 }

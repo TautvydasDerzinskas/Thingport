@@ -99,5 +99,8 @@ export const CREDENTIAL_HOSTS = {
   "youmagine-session": {
     exact: ["youmagine.com"],
   },
+  "redpah-api": {
+    exact: ["api.redpah.com"],
+  },
 } as const;
 export type CredentialDestination = keyof typeof CREDENTIAL_HOSTS;

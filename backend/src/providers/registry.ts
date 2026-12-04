@@ -27,6 +27,7 @@ import threedexportCategories from "./threedexport/categories.json";
 import qidimakerCategories from "./qidimaker/categories.json";
 import voxelshareCategories from "./voxelshare/categories.json";
 import youmagineCategories from "./youmagine/categories.json";
+import redpahCategories from "./redpah/categories.json";
 import { meshyImport, meshyTrending, meshyLists, meshyDetails } from "./meshy";
 import { meshyConnection } from "./meshy/connection";
 import { meshySync } from "./meshy/sync";
@@ -59,6 +60,10 @@ import { youmagineImport, youmagineTrending, youmagineLists, youmagineDetails } 
 import { youmagineConnection } from "./youmagine/connection";
 import { youmagineSync } from "./youmagine/sync";
 import { youmagineBrowse } from "./youmagine/browse";
+import { redpahImport, redpahTrending, redpahLists, redpahDetails } from "./redpah";
+import { redpahConnection } from "./redpah/connection";
+import { redpahSync } from "./redpah/sync";
+import { redpahBrowse } from "./redpah/browse";
 import {
   crealitycloudImport,
   crealitycloudTrending,
@@ -754,6 +759,18 @@ export const PROVIDERS = {
     browse: youmagineBrowse,
     trending: youmagineTrending,
     details: youmagineDetails,
+  },
+  redpah: {
+    starterCategories: redpahCategories,
+    connection: { default: redpahConnection },
+    // Only its likes and bought models are read with the sign-in; its free models import without one.
+    authStopText: grabSignInStop("redpah"),
+    sourcedImport: redpahImport,
+    lists: redpahLists,
+    sync: redpahSync,
+    browse: redpahBrowse,
+    trending: redpahTrending,
+    details: redpahDetails,
   },
 } satisfies { [K in ProviderId]: Entry<K> } as { readonly [K in ProviderId]: ProviderBackend };
 

@@ -24,6 +24,7 @@ import { threedexportSession } from "./threedexport/session";
 import { qidimakerSession } from "./qidimaker/session";
 import { voxelshareChinaSession, voxelshareSession } from "./voxelshare/session";
 import { youmagineSession } from "./youmagine/session";
+import { redpahSession } from "./redpah/session";
 
 export const SESSION_SOURCES: Partial<Record<SessionKey, SessionSource>> = {
   myminifactory: myminifactorySession,
@@ -49,4 +50,5 @@ export const SESSION_SOURCES: Partial<Record<SessionKey, SessionSource>> = {
   voxelshare: voxelshareSession,
   "voxelshare:cn": voxelshareChinaSession,
   youmagine: youmagineSession,
+  redpah: redpahSession,
 };

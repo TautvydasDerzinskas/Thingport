@@ -35,6 +35,7 @@ describe("provider filters", () => {
       "fab365",
       "threedexport",
       "youmagine",
+      "redpah",
     ]);
   });
 

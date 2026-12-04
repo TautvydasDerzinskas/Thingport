@@ -41,6 +41,9 @@ export const CAPTURE: Partial<Record<ProviderId, (id: ProviderId) => void>> = {
   snapmaker: syncSession,
   // Its sign-in reads the likes; the site keeps it in page storage, which the background reads from this tab.
   eufymake: syncSession,
+  // Its sign-in reads the likes and downloads bought models; the site keeps it in page storage, which the background
+  // reads from this tab.
+  redpah: syncSession,
   // Its sign-in downloads the files; sent once it changes, and only from a signed-in page.
   pinshape: (id) => {
     if (pinshapeSignedIn()) syncSession(id);

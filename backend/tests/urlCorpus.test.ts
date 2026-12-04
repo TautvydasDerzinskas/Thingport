@@ -25,6 +25,7 @@ import { isThreedexportDefaultUrl } from "../src/providers/threedexport/api";
 import { isQidimakerLikesUrl, parseQidimakerModelUrl } from "../src/providers/qidimaker/api";
 import { isVoxelshareLikesUrl, parseVoxelshareModelUrl } from "../src/providers/voxelshare/api";
 import { isYoumagineWishlistUrl } from "../src/providers/youmagine/api";
+import { isRedpahLikesUrl } from "../src/providers/redpah/api";
 
 type Expected = {
   provider: string | null;
@@ -78,7 +79,8 @@ function listKindOf(provider: string, url: string): Expected["listKind"] {
     (provider === "pixup3d" && parsePixup3dWishlistUrl(url)) ||
     (provider === "fab365" && isFab365LikesUrl(url)) ||
     (provider === "qidimaker" && isQidimakerLikesUrl(url)) ||
-    (provider === "voxelshare" && isVoxelshareLikesUrl(url))
+    (provider === "voxelshare" && isVoxelshareLikesUrl(url)) ||
+    (provider === "redpah" && isRedpahLikesUrl(url))
   )
     return "likes";
   return "collection";
@@ -86,8 +88,8 @@ function listKindOf(provider: string, url: string): Expected["listKind"] {
 
 describe("provider URL corpus (backend)", () => {
   it("contains every provider and both positive and negative cases", () => {
-    expect(cases).toHaveLength(215);
-    expect(new Set(cases.map((item) => item.expect.provider).filter(Boolean)).size).toBe(24);
+    expect(cases).toHaveLength(222);
+    expect(new Set(cases.map((item) => item.expect.provider).filter(Boolean)).size).toBe(25);
   });
 
   it.each(cases)("$url", ({ url, expect: common, divergent }) => {

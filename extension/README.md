@@ -3,7 +3,7 @@
 A browser extension for Chrome, Edge and Firefox that imports models into your self-hosted Thingport instance without
 leaving the site they're on: MakerWorld, Printables, Thingiverse, MyMiniFactory, Snapmaker Space, MakerOnline, Creality
 Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, OwlCAD, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP,
-Fab365, 3DExport, QIDI Maker and VoxelShare.
+Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine and Redpah.
 Visiting a model page, or a collection or likes page, shows a floating Thingport icon. Clicking it opens the import
 panel: the model's picture and name as the page shows them, and one box that picks one of your collections or makes a
 new one as you type (on a list's page, the models it lists instead). It imports the same way Thingport's own
@@ -441,6 +441,15 @@ is read from its own pages and sent as a second one, and its models import from 
 profile you pick to itself, so the panel imports the one picked in its list. **Download adapted** sits under its **Open
 in Flash Studio Desktop**, for that profile.
 
+### Redpah: a sign-in for your likes and bought models
+
+Redpah's free models and their files import without a sign-in. It keeps your sign-in in the page's own storage rather
+than a cookie, so Grab reads it from an open redpah.com tab, as the site does: opening the site signed in connects your
+account to Thingport, and sends the new sign-in whenever it changes. Thingport needs it only for your likes
+(`redpah.com/account/favorites`), which import from their page and can be kept in sync, and for the paid models you
+bought. On a paid model you haven't bought, the panel says so up front when it can tell, signed in there and with
+Redpah answering; otherwise the import says what it needs.
+
 ## What counts as "importable"
 
 - A single model page on any of the sites. Once the model is in your library the icon wears a badge: a **+** while
@@ -451,7 +460,7 @@ in Flash Studio Desktop**, for that profile.
 - A MakerWorld, Printables, MyMiniFactory, MakerOnline, Creality Cloud, NexPrint, Thangs, Pinshape, Meshy, PIXUP,
   3DExport or QIDI Maker collection, a Thingiverse Collection, one of your Cults3D printlists, your 3DExport Default
   Collection; anyone's Thingiverse, Cults3D, Pinshape or GrabCAD likes or PIXUP wishlist; your own MakerOnline, Creality
-  Cloud, Thangs, eufyMake, Toymakr3D, CGTrader or QIDI Maker likes, your CGTrader wishlist, your Fab365 favourites, or
+  Cloud, Thangs, eufyMake, Toymakr3D, CGTrader, QIDI Maker or Redpah likes, your CGTrader wishlist, your Fab365 favourites, or
   your Snapmaker Space likes and bookmarks -- lets you import the listed designs in one go.
 
 Picking a destination collection is only offered for a single-model import; a batch import instead

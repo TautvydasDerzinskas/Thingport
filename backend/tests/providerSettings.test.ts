@@ -52,6 +52,7 @@ afterAll(async () => {
     "qidimaker",
     "voxelshare",
     "youmagine",
+    "redpah",
   ] as const)
     await setProviderEnabled(provider, true);
 });
@@ -85,6 +86,7 @@ describe("turning providers off", () => {
       qidimaker: true,
       voxelshare: true,
       youmagine: true,
+      redpah: true,
     });
 
     expect(
@@ -121,6 +123,7 @@ describe("turning providers off", () => {
       qidimaker: true,
       voxelshare: true,
       youmagine: true,
+      redpah: true,
     });
   });
 

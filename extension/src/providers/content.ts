@@ -10,6 +10,7 @@ import { isUnboughtCults3dModel } from "./cults3d/content";
 import { isUnboughtPixup3dModel } from "./pixup3d/content";
 import { isUnboughtThreedexportModel } from "./threedexport/content";
 import { isUnboughtYoumagineModel } from "./youmagine/content";
+import { isUnboughtRedpahModel } from "./redpah/content";
 import { meshyPlanLock, type MeshyPlanLock } from "./meshy/content";
 import { loadMakeronlineProfiles } from "./makeronline/content";
 import { loadMakerworldDesignForPage, makerworldProfileIds, makerworldScripts } from "./makerworld/pageData";
@@ -217,6 +218,13 @@ export const CONTENT_MODULES: { readonly [K in ProviderId]: ContentModule } = {
   youmagine: {
     async blockReason(url) {
       return isUnboughtYoumagineModel(url) ? { title: t("paidModel"), hint: t("buyOnYoumagine") } : null;
+    },
+  },
+  // Its only list, the likes, is the user's own page (/account/favorites), which names no one else. A paid model is
+  // imported once bought, so one the user hasn't bought isn't tried.
+  redpah: {
+    async blockReason(url) {
+      return (await isUnboughtRedpahModel(url)) ? { title: t("paidModel"), hint: t("buyOnRedpah") } : null;
     },
   },
 };

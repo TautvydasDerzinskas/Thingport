@@ -9214,6 +9214,37 @@
       "sync": {
         "notConnected": "Prijunkite YouMagine skiltyje Konfigūracija > Šaltiniai arba apsilankykite jame su Thingport Grab, kad čia matytumėte savo norų sąrašą."
       }
+    },
+    "redpah": {
+      "connect": {
+        "steps": [
+          "Paprasčiausia: su Thingport Grab tiesiog atverkite redpah.com prisijungę. Jis prijungs jūsų paskyrą ir atsiųs naują prisijungimą kaskart, kai ten vėl prisijungsite.",
+          "Arba rankiniu būdu: prisijunkite prie redpah.com ir atverkite naršyklės kūrėjo įrankius (F12).",
+          "Skiltyje Application (Chrome, Edge) arba Storage (Firefox) → Local Storage → redpah.com nukopijuokite redpah_auth_token reikšmę ir įklijuokite ją žemiau: skaičius, | ir ilga raidžių bei skaitmenų eilutė."
+        ],
+        "placeholder": "redpah_auth_token reikšmė"
+      },
+      "status": {
+        "notConnected": "Prijunkite paskyrą, kad Thingport matytų jūsų pamėgtus Redpah modelius ir importuotų nupirktus. Nemokami modeliai importuojami ir be jos.",
+        "expired": "Prisijungimo galiojimas baigėsi. Prisijunkite redpah.com su Thingport Grab arba vėl prijunkite Redpah skiltyje Konfigūracija → Šaltiniai.",
+        "expiredStatus": "Prisijungimas nebegalioja",
+        "disabledReason": "Redpah: prijunkite paskyrą skiltyje Konfigūracija → Šaltiniai"
+      },
+      "about": {
+        "summary": "3D spausdinimo failų prekyvietė su raudonu drambliu logotipe: nemokami ir mokami kūrėjų modeliai – nuo papuošalų ir meno iki buities taisymų ir žaislų.",
+        "signIn": "Nemokamiems modeliams nereikia; prisijungimas prideda pamėgtus ir nupirktus modelius.",
+        "grab": "Atsiunčia jūsų prisijungimą, kai lankotės redpah.com, ir pažymi mokamus modelius, kurių nenupirkote.",
+        "setup": [
+          "Importuokite bet kurio nemokamo modelio nuorodą; prisijungti nereikia.",
+          "Pamėgtiems ir nupirktiems modeliams: įdiekite Thingport Grab, įjunkite jį Redpah ir atverkite redpah.com prisijungę."
+        ]
+      },
+      "admin": {
+        "description": "Modeliai ir kiekvieno naudotojo pamėgti modeliai. Nemokami modeliai importuojami be prisijungimo; pamėgtiems ir nupirktiems reikia naudotojo paties. Mokamas modelis importuojamas tik jį nupirkus."
+      },
+      "sync": {
+        "notConnected": "Prijunkite Redpah skiltyje Konfigūracija > Šaltiniai arba apsilankykite jame su Thingport Grab, kad čia matytumėte pamėgtus modelius."
+      }
     }
   }
 }

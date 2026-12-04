@@ -71,6 +71,7 @@ const TIMER_SITES: Record<string, number> = {
   "providers/printables/api.ts": 1,
   "providers/printables/publish.ts": 1,
   "providers/qidimaker/api.ts": 1,
+  "providers/redpah/api.ts": 1,
   "providers/snapmaker/api.ts": 1,
   "providers/thingiverse/publish.ts": 1,
   "providers/threedexport/api.ts": 1,
