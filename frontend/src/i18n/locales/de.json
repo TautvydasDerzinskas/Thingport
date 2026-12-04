@@ -6310,7 +6310,11 @@
         "overlapping-objects": "Objekte drucken ineinander",
         "no-tower-position": "keine Position für den Reinigungsturm",
         "tower-in-the-way": "Reinigungsturm im Weg",
-        "off-bed": "Objekte außerhalb des Druckbetts"
+        "off-bed": "Objekte außerhalb des Druckbetts",
+        "several-filaments": "druckt mit mehreren Filamenten",
+        "several-plates": "hat mehrere Platten",
+        "no-material-preset": "kein Preset für sein Material",
+        "height-ranges": "hat Einstellungen für einen Höhenbereich"
       },
       "fix": {
         "convert": "in {{slicer}} umgewandelt",
@@ -6318,7 +6322,11 @@
         "retarget": "auf {{slicer}}-Presets umgestellt",
         "set-nozzle": "Düse angegeben",
         "merge-objects": "Objekte zusammengefügt",
-        "place-tower": "Reinigungsturm verschoben"
+        "place-tower": "Reinigungsturm verschoben",
+        "one-filament": "in einem Filament gedruckt, Farben gehen verloren",
+        "split-plates": "jede Platte einzeln gesendet",
+        "nearest-preset": "mit dem nächstliegenden Preset gedruckt, Materialeinstellungen gehen verloren",
+        "drop-height-ranges": "Einstellungen für Höhenbereiche gehen verloren"
       },
       "send": {
         "as": "Senden als",
@@ -6340,7 +6348,7 @@
         "tagLong": "Kürze die Tags über {{tagMax}} Zeichen",
         "tagCount": "Höchstens {{max}} Tags",
         "description": "Gib eine Beschreibung ein",
-        "descriptionLong": "Kürze die Beschreibung auf 100.000 Zeichen",
+        "descriptionLong": "Kürze die Beschreibung auf {{descriptionMax, number}} Zeichen",
         "descriptionPicturesOnly": "Ergänze Text in der Beschreibung: Bilder von dieser Thingport-Instanz und HTML gehen dort nicht mit",
         "category": "Wähle eine Kategorie",
         "source": "Wähle eine Herkunft, die diese Seite annimmt",

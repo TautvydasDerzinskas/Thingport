@@ -1,5 +1,8 @@
-// A model's description, which Thingport keeps as Markdown, as HTML for a site whose editor writes HTML (MakerWorld's).
+// A model's description, which Thingport keeps as Markdown, as HTML for a site whose editor writes HTML (MakerWorld's),
+// as Markdown for one whose editor writes Markdown (Thingiverse's), or as plain text for one whose description is a box
+// of text (eufyMake's).
 import * as cheerio from "cheerio";
+import { decodeHTMLStrict } from "entities";
 import { type Links, Marked, type Token, type Tokens } from "marked";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -99,6 +102,98 @@ export function paragraphHtml(text: string): string {
   return text.trim() ? `<p>${escapeHtml(text.trim())}</p>` : "";
 }
 
+// Where a code block goes while the text around it is tidied: its spaces, blank lines and edges are what it says. A
+// character reference that reads as the mark is text, so it's dropped.
+const CODE_MARK = "\uE000";
+const CODE_AT = /\uE000(\d+)\uE000/g;
+let codeBlocks: string[] = [];
+const decoded = (text: string) => decodeHTMLStrict(text).replaceAll(CODE_MARK, "");
+
+// The same as plain text: its paragraphs apart by a blank line, list items on lines of their own, a link's address
+// after its words, and nothing of Markdown's own marks or raw HTML. Code is as it was written, character references
+// in it too, as Markdown keeps them there.
+const plainMarkdown = new Marked({
+  gfm: true,
+  breaks: true,
+  renderer: {
+    // A block's words; of a line of text's tags (its words are its text's), a break.
+    html: ({ text, block }) => (block ? `${htmlShown(text)}\n\n` : /^<br\s*\/?>$/i.test(text.trim()) ? "\n" : ""),
+    space: () => "",
+    hr: () => "\n",
+    br: () => "\n",
+    heading({ tokens }) {
+      return `${this.parser.parseInline(tokens)}\n\n`;
+    },
+    paragraph({ tokens }) {
+      return `${this.parser.parseInline(tokens)}\n\n`;
+    },
+    blockquote({ tokens }) {
+      return this.parser.parse(tokens);
+    },
+    code: ({ text }) => `${CODE_MARK}${codeBlocks.push(text) - 1}${CODE_MARK}\n\n`,
+    list(token) {
+      const start = typeof token.start === "number" ? token.start : 1;
+      const items = token.items.map((item, i) => {
+        // A task's box after its number, or in place of the bullet.
+        const task = item.task ? (item.checked ? "[x] " : "[ ] ") : "";
+        const mark = token.ordered ? `${start + i}. ${task}` : task || "• ";
+        // Its blocks a line each, a nested list's included, which marked would run on after a tight item's words.
+        const blocks = item.tokens.map((block) => this.parser.parse([block]).trim()).filter(Boolean);
+        return mark + blocks.join("\n").replace(/\n+/g, "\n  ");
+      });
+      return `${items.join("\n")}\n\n`;
+    },
+    checkbox: () => "",
+    table(token) {
+      const row = (cells: Tokens.TableCell[]) => cells.map((cell) => this.parser.parseInline(cell.tokens)).join(" | ");
+      return `${[row(token.header), ...token.rows.map(row)].join("\n")}\n\n`;
+    },
+    strong({ tokens }) {
+      return this.parser.parseInline(tokens);
+    },
+    em({ tokens }) {
+      return this.parser.parseInline(tokens);
+    },
+    del({ tokens }) {
+      return this.parser.parseInline(tokens);
+    },
+    codespan: ({ text }) => text,
+    // A picture's alt text, its words without their Markdown; one with none leaves nothing.
+    image({ text, tokens }) {
+      return tokens ? this.parser.parseInline(tokens) : decoded(text);
+    },
+    link(token) {
+      // An autolink is its address as written, references and all; another link's destination is read as an address.
+      if ("autolink" in token && token.autolink) return token.text;
+      const label = this.parser.parseInline(token.tokens);
+      const href = decoded(token.href);
+      return SAFE_LINK.test(href) && label.trim() !== href ? `${label} (${href})` : label;
+    },
+    text(token) {
+      if ("tokens" in token && token.tokens) return this.parser.parseInline(token.tokens);
+      // Its character references as the model page shows them ("&amp;" an ampersand, "&copy;" ©); inside raw HTML
+      // (`escaped`) as written, as the HTML version shows it.
+      return "escaped" in token && token.escaped ? token.text : decoded(token.text);
+    },
+  },
+});
+
+export function descriptionText(text: string): string {
+  if (!text.trim()) return "";
+  codeBlocks = [];
+  try {
+    const plain = plainMarkdown.parse(text.replaceAll(CODE_MARK, ""), { async: false }) as string;
+    const blocks = codeBlocks;
+    return plain
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+      .replace(CODE_AT, (_, at: string) => blocks[Number(at)] ?? "");
+  } finally {
+    codeBlocks = [];
+  }
+}
+
 /** A description as Markdown, for a site whose editor writes Markdown (Thingiverse's): as it is, but for what only this
  *  instance can open, as descriptionHtml leaves it out too: a picture off the open web goes, and a link to anywhere but
  *  a web or mail address, or a heading on the page, keeps only its words. Raw HTML keeps only its words, as text: the
@@ -122,13 +217,7 @@ let references: Links = {};
  *  Markdown or HTML, and with no line's indent left to make it code. `block`: an HTML block of lines of its own, not a
  *  tag in a line of text. */
 function htmlWords(html: string, block: boolean): string {
-  const $ = cheerio.load(html, null, false);
-  $("script, style").remove();
-  $("br").replaceWith("\n");
-  $(HTML_BLOCKS).before("\n\n").after("\n\n");
-  const words = $.text()
-    .replace(/^[ \t]+/gm, "")
-    .replace(/\n{3,}/g, "\n\n")
+  const words = htmlShown(html)
     .replace(/[\\`*_[\]~|<>&#!]/g, "\\$&")
     // What starts a line as a list, a rule or a heading's underline.
     .replace(/^[-+=]/gm, "\\$&")
@@ -136,6 +225,18 @@ function htmlWords(html: string, block: boolean): string {
   // A tag in a line that a browser breaks it at leaves a space: a new line there would end a heading or a table's row.
   if (!block) return words.trim() ? words : words && " ";
   return words.trim() + html.slice(html.trimEnd().length);
+}
+/** Raw HTML's words as a browser shows them: scripts and styles left out, each block and line apart, no indents. */
+function htmlShown(html: string): string {
+  const $ = cheerio.load(html, null, false);
+  $("script, style").remove();
+  $("br").replaceWith("\n");
+  $(HTML_BLOCKS).before("\n\n").after("\n\n");
+  // A reference reading as the mark a code block is held by is text, so it's dropped (as `decoded` drops it).
+  return $.text()
+    .replaceAll(CODE_MARK, "")
+    .replace(/^[ \t]+/gm, "")
+    .replace(/\n{3,}/g, "\n\n");
 }
 const HTML_BLOCKS =
   "address, article, aside, blockquote, dd, details, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, " +

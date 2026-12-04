@@ -6075,7 +6075,11 @@
         "overlapping-objects": "对象相互打印重叠",
         "no-tower-position": "没有擦料塔位置",
         "tower-in-the-way": "擦料塔挡住了",
-        "off-bed": "对象超出热床"
+        "off-bed": "对象超出热床",
+        "several-filaments": "使用多种耗材打印",
+        "several-plates": "包含多个盘",
+        "no-material-preset": "没有适合其耗材的预设",
+        "height-ranges": "含有高度范围设置"
       },
       "fix": {
         "convert": "已转换为 {{slicer}}",
@@ -6083,7 +6087,11 @@
         "retarget": "已改用 {{slicer}} 预设",
         "set-nozzle": "已注明喷嘴",
         "merge-objects": "对象已合并为一个",
-        "place-tower": "擦料塔已移动"
+        "place-tower": "擦料塔已移动",
+        "one-filament": "以单一耗材打印，颜色丢失",
+        "split-plates": "每个盘单独发送",
+        "nearest-preset": "使用最接近的预设打印，耗材设置丢失",
+        "drop-height-ranges": "高度范围设置丢失"
       },
       "send": {
         "as": "发送方式",
@@ -6103,7 +6111,7 @@
         "tagLong": "请缩短超过 {{tagMax}} 个字符的标签",
         "tagCount": "标签最多 {{max}} 个",
         "description": "请填写描述",
-        "descriptionLong": "请将描述缩短至 100,000 个字符以内",
+        "descriptionLong": "请将描述缩短至 {{descriptionMax, number}} 个字符以内",
         "descriptionPicturesOnly": "请在描述中添加文字：此 Thingport 实例中的图片和 HTML 不会发送到那里",
         "category": "请选择分类",
         "source": "请选择此网站接受的来源",

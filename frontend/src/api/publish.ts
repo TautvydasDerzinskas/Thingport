@@ -60,6 +60,8 @@ export type PublishForm = {
   printer_brand: string | null;
   /** Of the brand's printers, the only ones it takes, by catalogue id ("snapmaker-u1"); null where it takes them all. */
   printer_ids: readonly string[] | null;
+  /** The nozzles it takes profiles for ("0.4"); null where it takes every one a printer has. */
+  printer_nozzles: readonly string[] | null;
   /** The slicer its print profiles are for, by its id ("bambustudio", "crealityprintlink"); null without profiles. */
   printer_slicer: string | null;
   files: PublishModelFile[];

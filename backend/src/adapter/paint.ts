@@ -118,6 +118,57 @@ export function paintStates(hex: string): number[] | null {
   return [...states];
 }
 
+// What's left of a triangle in the pieces not read yet.
+const unread = (pending: number[]) => pending.reduce((sum, share) => sum + share, 0);
+
+/** How much of a triangle each extruder state a TriangleSelector paint string's pieces paint: the states paintStates
+ *  reads, each piece of a split taking its share of what it was cut from (halves, quarters, or for one cut on two
+ *  sides a half and two quarters), and what's left unread of one cut off part way unpainted, 0. Null where paintStates
+ *  is. */
+export function paintShares(hex: string): Map<number, number> | null {
+  const shares = new Map<number, number>();
+  if (!hex) return shares;
+  const bits = hexToBitstream(hex);
+  let pos = 0;
+  const read2 = () => (bits[pos++] ? 1 : 0) | (bits[pos++] ? 2 : 0);
+  const read4 = () => {
+    let n = 0;
+    for (let i = 0; i < 4; i++) if (bits[pos++]) n |= 1 << i;
+    return n;
+  };
+  const add = (state: number, share: number) => shares.set(state, (shares.get(state) ?? 0) + share);
+  // Read depth first, as written: a split piece's pieces are read before the pieces beside it, its last first
+  // (TriangleSelector::serialize). Cut on two sides, its pieces are the corner's quarter, the quarter beside it and the
+  // half across (perform_split): the half comes first.
+  const pending = [1];
+  while (pending.length && pos < bits.length) {
+    const share = pending.pop()!;
+    const splitSides = read2();
+    if (splitSides !== 0) {
+      read2();
+      if (splitSides === 2) pending.push(share / 4, share / 4, share / 2);
+      else for (let k = 0; k <= splitSides; k++) pending.push(share / (splitSides + 1));
+      continue;
+    }
+    let state = read2();
+    if (state === 3) {
+      let nibble;
+      do {
+        if (pos + 4 > bits.length) {
+          if (!shares.size) return null;
+          add(0, share + unread(pending));
+          return shares;
+        }
+        nibble = read4();
+        state += nibble;
+      } while (nibble === 15);
+    }
+    add(state, share);
+  }
+  if (pending.length) add(0, unread(pending));
+  return shares;
+}
+
 export function stateToMaterialIndex(state: number, defaultExtruder: number, colorCount: number): number {
   let idx = !state || state <= 0 ? Math.max(0, (defaultExtruder || 1) - 1) : state - 1;
   if (colorCount > 0) idx = Math.min(idx, colorCount - 1);

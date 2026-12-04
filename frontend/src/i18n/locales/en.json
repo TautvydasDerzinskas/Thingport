@@ -6307,7 +6307,11 @@
         "overlapping-objects": "objects print into each other",
         "no-tower-position": "no wipe tower position",
         "tower-in-the-way": "wipe tower in the way",
-        "off-bed": "objects off the bed"
+        "off-bed": "objects off the bed",
+        "several-filaments": "prints in several filaments",
+        "several-plates": "has several plates",
+        "no-material-preset": "no preset for its material",
+        "height-ranges": "has settings for a range of heights"
       },
       "fix": {
         "convert": "converted to {{slicer}}",
@@ -6315,7 +6319,11 @@
         "retarget": "moved onto {{slicer}} presets",
         "set-nozzle": "nozzle named",
         "merge-objects": "objects merged into one",
-        "place-tower": "wipe tower moved"
+        "place-tower": "wipe tower moved",
+        "one-filament": "printed in one filament, colours lost",
+        "split-plates": "each plate sent on its own",
+        "nearest-preset": "printed on the nearest preset, material settings lost",
+        "drop-height-ranges": "height range settings lost"
       },
       "send": {
         "as": "Send as",
@@ -6337,7 +6345,7 @@
         "tagLong": "Shorten the tags past {{tagMax}} characters",
         "tagCount": "Use up to {{max}} tags",
         "description": "Give it a description",
-        "descriptionLong": "Shorten the description to 100,000 characters",
+        "descriptionLong": "Shorten the description to {{descriptionMax, number}} characters",
         "descriptionPicturesOnly": "Add words to the description: pictures from this Thingport instance and HTML don't go there",
         "category": "Pick a category",
         "source": "Pick an origin this site takes",

@@ -367,15 +367,20 @@ a LICENSE.txt can go beside its files (`services/licenseService.ts`, `licenseFil
 ### What a site needs of a 3MF
 
 A site that takes 3MFs as print profiles (MakerWorld) says what it needs of one in `publishThreeMf` on its `PROVIDERS`
-entry (`ThreeMfRules`, `services/threeMfCheck/types.ts`): the slicer it opens uploads in, the brand its profiles are
-for (and `printers`, where it takes only some of the brand's: Snapmaker Space the U1, MakerOnline those Anycubic Slicer
-Next has presets for, as no copy can be made for another), and the checks that find what it would turn down; `project` and `sliced` run whether it lists them or not. The slicer has to read Bambu Studio's layout
-(`reads: "bambu"`), the only one the check reads and writes; a PrusaSlicer project is still checked, converted to that
-layout. `checkThreeMf` runs the checks on a file, and `fixThreeMf` writes the copy to upload in its place to a path no
-file has yet. Use that path only where `written` is true: a file that needs nothing, or something only the slicer can
-fix, gets no copy. The file itself never changes. Each issue's `fix` is what a copy would change, or none where only the
-slicer can make it: it doesn't mean a copy was written (one still waiting for a printer, `needsPrinter`, gets none). One
-about a plate names it (`plate`, else null for the whole file), and one about objects names them (`objects`).
+entry (`ThreeMfRules`, `services/threeMfCheck/types.ts`): the slicer it opens uploads in, the brand its profiles are for
+(and `printers`, where it takes only some of the brand's: Snapmaker Space the U1, MakerOnline those Anycubic Slicer Next
+has presets for, as no copy can be made for another; `nozzles`, where it takes only some sizes: eufyMake no 0.25 mm, so
+a profile with a 0.25 mm nozzle picked gets no copy until another is, whatever nozzle the project was made with), and
+the checks that find what it would turn down; `project` and `sliced` run whether it
+lists them or not. The check reads and writes Bambu Studio's layout (`reads: "bambu"`); a PrusaSlicer project is still
+checked, converted to that layout. A site whose slicer reads PrusaSlicer's (eufyMake Studio) names a stand-in in
+`checkAs`, a slicer reading Bambu Studio's that has the brand's printers (OrcaSlicer for AnkerMake's), whose project the
+checks read; see [A slicer reading PrusaSlicer's layout](#a-slicer-reading-prusaslicers-layout). `checkThreeMf` runs the
+checks on a file, and `fixThreeMf` writes the copy to upload in its place to a path no file has yet. Use that path only
+where `written` is true: a file that needs nothing, or something only the slicer can fix, gets no copy. The file itself
+never changes. Each issue's `fix` is what a copy would change, or none where only the slicer can make it: it doesn't
+mean a copy was written (one still waiting for a printer, `needsPrinter`, gets none). One about a plate names it
+(`plate`, else null for the whole file), and one about objects names them (`objects`).
 
 - `project`: a project of the site's slicer for one of the printers it takes (the brand's, or those `printers` names).
   The 3MF adapter makes it one where it isn't: a PrusaSlicer project converted, an OrcaSlicer one retagged, another
@@ -400,6 +405,35 @@ A slicer that asks for a printer when it opens another app's project (Creality P
 slicer; a site whose servers read only that slicer's own projects names its Application in `ownTag` (Creality Cloud's
 `Creality_Print V7.3.0.6149 Release`), and the copy is then made for the printer picked, under that tag.
 
+#### A slicer reading PrusaSlicer's layout
+
+A PrusaSlicer project holds every setting rather than naming presets to load, so the copy for such a site
+(`services/threeMfCheck/prusaCopy.ts`) carries all of the slicer's own presets' values for the printer, with the
+designer's changes laid over them (support mode, fuzzy skin, ironing mode and seam too, the project's and each object's, and a part's fuzzy skin and ironing mode), a layer height only where the
+printer prints it: one it can't gives way to the print preset's for the plate, and to the plate's for an object. What's
+on the plate is checked against the printer preset's bed and height, not ones the project sets. Thingport has those for
+eufyMake Studio 3D alone:
+`backend/assets/slicers/eufystudio3d.json`, written by `npm run printers:eufystudio3d -- "<eufyMake Studio 3D.app>"`
+from the vendor bundle in its installer, and read by `printers/eufyStudioPresets.ts`, which picks a print preset for the
+filament at the nearest layer height and the filament preset nearest its colour. A material or finish the printer has no
+print of goes on the nearest it has (an ASA on ABS's, a matte PLA on the plain PLA's), or its everyday one (plain nylon,
+HIPS), and the check says so (`no-material-preset`, fixed by `nearest-preset`): the wizard tells the user its settings
+are lost. So it does for an object's settings for some of its heights (Bambu Studio's layer ranges, `height-ranges`,
+fixed by `drop-height-ranges`), which PrusaSlicer's layout doesn't keep; a range changing only the filament goes with
+the colours.
+`backend/tests/eufyStudioPresets.test.ts` pins the result against projects eufyMake Studio saved itself. When a new
+eufyMake Studio comes out, regenerate it and check it against a few of its projects. The script refuses a bundle that
+lacks a printer, nozzle or preset the copies need, or has a condition naming a setting the bundle doesn't give (the
+slicer would read its default), and mends the bundle's known typos (a colour with the letter O for a
+zero, a default print for another nozzle).
+
+PrusaSlicer has one bed, so a project of several plates goes as a copy per plate (`several-plates`, the check's
+`plates` saying which have something on them, `options.plate` picking one); its printers print one filament, so every
+part goes in the one most of the plate's triangles print in, every instance counted and painted triangles in the
+filament they're painted (`several-filaments`): the colours are lost, which the wizard says. The copy is for the
+nozzle picked, from the slicer's presets for it, whatever the stand-in has (OrcaSlicer has no M5C 0.8 mm). The slicer's
+own project for the printer, its preset and `nozzle_diameter` both the printer's and needing nothing, goes as it is.
+
 Anything else the slicer refuses (a layer too thin to print) still reaches the site. Prove a new check with the site's
 own slicer on real files, not only `backend/tests/threeMfCheck.test.ts`. MakerWorld and Snapmaker Space run all three
 of `overlapping-objects`, `wipe-tower` and `off-bed`, each proven with its slicer's command line (Bambu Studio's,
@@ -411,8 +445,9 @@ nothing of a profile with an issue only the slicer can fix, as no U1 copy is mad
 A site models can be published to says so in its manifest, `capabilities.publish` (`PublishRules`): what of the model
 goes (`content`: its 3MFs as print profiles, MakerWorld's, or its files as they are, in their folders, Printables'),
 how long a title, a summary and a print profile's title may be, how many tags it takes and how long each may be
-(`tagsMax`, `tagMax`, where the site limits them), whether it keeps only the tags it has already (`listedTagsOnly`) and
-needs a description (`descriptionRequired`), how many pictures it takes, whose a model may be
+(`tagsMax`, `tagMax`, where the site limits them), whether it keeps only the tags it has already (`listedTagsOnly`),
+needs a description (`descriptionRequired`) and how long one may be (`descriptionMax`, counted in Markdown; a site taking
+plain text gets `descriptionText`'s), how many pictures it takes, whose a model may be
 (`sources`: `original`, `remix`, `reupload`), whether a remix says what it changed apart (`remixNote`), whether it asks
 about AI (`aiGenerated`), and how it may go (`visibilities`: a `draft` left on the site, `private`, `public`). The
 wizard checks a form against these before anything is sent, and the publish route again.
@@ -484,9 +519,9 @@ Open an issue first, then:
 9. If it serves a GET that a dashboard app would read, give it an API token scope (`services/apiTokenScopes.ts`).
 10. **Its licences** in `backend/src/providers/<id>/license.ts`, set on `meta.license` (see [Licences](#licences)), with
     a test of the site's whole table in `backend/tests/providers/<id>License.test.ts`.
-11. If the site takes 3MFs as print profiles and opens them in a slicer reading Bambu Studio's layout, **what it needs
-    of one** in `publishThreeMf` (see [What a site needs of a 3MF](#what-a-site-needs-of-a-3mf)). Another layout's
-    site needs a reader and writer of its own first.
+11. If the site takes 3MFs as print profiles, **what it needs of one** in `publishThreeMf` (see
+    [What a site needs of a 3MF](#what-a-site-needs-of-a-3mf)). Its slicer reads Bambu Studio's layout, or PrusaSlicer's
+    with Thingport having its presets (eufyMake Studio's); any other needs a reader and writer of its own first.
 12. If models can be published to it, **its rules and publisher**: `capabilities.publish` and `publish` (see
     [Publishing](#publishing)), its errors and step names in every locale, and a live check on the real site.
 
