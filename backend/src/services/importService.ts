@@ -19,7 +19,7 @@ import { type MakerworldProfileRef } from "../providers/makerworld/pageData";
 import { parseMakerworldModelUrl } from "../providers/makerworld/api";
 import { openSourceGaps, type SourceGap } from "./sourceGaps";
 import { modelStillBroken, replaceModelPlates } from "./modelFilesReplace";
-import { modelFilesMissing } from "./missingFilesService";
+import { filesStoodOn, KEPT_FILE_SELECT, modelFilesMissing } from "./missingFilesService";
 import { createLogger } from "../logger";
 
 /** An import refused because the user's MyMiniFactory session has expired. */
@@ -863,7 +863,13 @@ const IMPORT_KIT: PipelineKit = {
     return profileAdded ? { ...current, alreadyImported: false, profileAdded } : { ...current, alreadyImported: true };
   },
   profileDetails: profileDetailsOf,
-  filesMissing: (existing) => modelFilesMissing(existing.plates),
+  filesMissing: async (existing) =>
+    modelFilesMissing(
+      filesStoodOn(
+        existing.plates,
+        await prisma.printFile.findMany({ where: { printId: existing.print.id }, select: KEPT_FILE_SELECT }),
+      ),
+    ),
   async replaceFiles(existing, inputs, resolved, details) {
     const replaced = await replaceModelFiles(existing.print.userId, existing.print.id, {
       inputs: nameInputsApart(inputs, details.titles),

@@ -50,9 +50,11 @@ MakerWorld's Parametric Model Maker is one, and Thingiverse's customizable model
 that comes with a model is kept beside it, however it arrived: imported from any site, uploaded in the same
 folder as the model, dropped in the consume folder with it, or attached to a model you already have.
 
-A script on its own isn't a model — it describes one but holds no shape until something runs it — so it can't
-be uploaded by itself. Upload it with the model it belongs to, or attach it to a model you already have with MCP's
-`add_model_files` or the REST API.
+A script on its own is a model too: upload or import just the `.scad` and it becomes a model with no 3D files,
+which you can customize to make one. A design that's only CAD files (Fusion, SolidWorks, FreeCAD and the like) is
+kept the same way. Such a model's card shows its pictures, or a tile with the file's type and a **Script** or **CAD**
+corner, and its page offers **Customize** or **Download** in place of opening it in a slicer. Its last script or CAD
+file can't be removed while it has no 3D files: delete the model instead.
 
 Such a model leads with **Customize** where it would otherwise lead with **Open**: generating it again is the
 thing to do with it, and what you'd slice or download is only one of the shapes it can make. Opening it in a

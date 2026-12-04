@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import Paper from "@mui/material/Paper";
 import Box from "@mui/material/Box";
+import { KindChip } from "../../components/media/KindTile";
 import Stack from "@mui/material/Stack";
 import Avatar from "@mui/material/Avatar";
 import Typography from "@mui/material/Typography";
@@ -180,6 +181,14 @@ export default function ModelCard({
         }}
       >
         {renderPreviewContent(item, "card", theme, t, previewMode)}
+        {!item.plates.length && item.primary_file && (
+          <Box sx={{ position: "absolute", left: 8, bottom: 8, zIndex: 1, display: "flex" }}>
+            <KindChip
+              kind={item.primary_file.content_kind}
+              label={t(item.primary_file.content_kind === "script" ? "models:card.kindScript" : "models:card.kindCad")}
+            />
+          </Box>
+        )}
         {hovered && slideshowEnabled && !selectMode && slideshowImages.length > 0 && (
           <HoverSlideshow images={slideshowImages} alt={item.title || item.name} />
         )}

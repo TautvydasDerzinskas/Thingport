@@ -42,6 +42,16 @@ function toneColors(theme: Theme, tone: TileTone): { background: string; text: s
   return statusTint(theme, tone);
 }
 
+/** A file's tile colours and glyph, for TypeTile and the larger KindTile. */
+export function tileParts(
+  theme: Theme,
+  kind: ContentKind | undefined,
+  view: FileView | null | undefined,
+): { background: string; text: string; Icon: SvgIconComponent } {
+  const { tone, glyph } = tileLook(kind, view);
+  return { ...toneColors(theme, tone), Icon: GLYPHS[glyph] };
+}
+
 /** A file's kind as a soft square: its colour and glyph. Decorative; the name beside it says what it is. */
 export default function TypeTile({
   kind,
@@ -53,9 +63,7 @@ export default function TypeTile({
   size?: number;
 }) {
   const theme = useTheme();
-  const { tone, glyph } = tileLook(kind, view);
-  const { background, text } = toneColors(theme, tone);
-  const Icon = GLYPHS[glyph];
+  const { background, text, Icon } = tileParts(theme, kind, view);
   return (
     <Box
       aria-hidden

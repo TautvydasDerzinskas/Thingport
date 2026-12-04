@@ -6511,7 +6511,9 @@
       "addedToFavorites": "«{{name}}» añadido a favoritos",
       "removedFromFavorites": "«{{name}}» quitado de favoritos",
       "importedFrom": "Importado desde {{provider}}",
-      "uploadedDirectly": "Subido directamente a Thingport"
+      "uploadedDirectly": "Subido directamente a Thingport",
+      "kindScript": "Script",
+      "kindCad": "CAD"
     },
     "linkSource": {
       "action": "Vincular a un proveedor",
@@ -7142,7 +7144,8 @@
         "remember": "Recordar para {{slicer}}",
         "changeLater": "se cambia en Configuración",
         "open": "Abrir"
-      }
+      },
+      "addPictures": "Añadir imágenes"
     },
     "supporting": {
       "title": "Archivos adjuntos",

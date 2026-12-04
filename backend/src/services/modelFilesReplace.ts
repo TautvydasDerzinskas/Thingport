@@ -4,7 +4,7 @@ import { fileState } from "../modelFiles/storageFs";
 import { HttpError } from "../utils/fileUtils";
 import { afterLicenseChangeIn } from "./licenseService";
 import { assertLane, type Lane } from "../modelFiles/lane";
-import { modelFilesMissing } from "./missingFilesService";
+import { filesStoodOn, KEPT_FILE_SELECT, modelFilesMissing } from "./missingFilesService";
 import { assetTarget, galleryImageFile, legacyAssetPath, type AssetFile, type AssetHome } from "./modelAssets";
 import {
   isGeneratorScript,
@@ -37,12 +37,13 @@ export type ReplacedPlates = {
  *  of them throws here, before the repair has removed anything. */
 export async function modelStillBroken(lane: Lane, userId: string, printId: string): Promise<boolean> {
   assertLane(lane, printId);
-  const recorded = await prisma.plate.findMany({
-    where: { printId, print: { userId } },
-    select: { storagePath: true, sourcePath: true },
-  });
-  // A model with no plates at all has nothing to take away, so it is always worth the files.
-  if (recorded.length > 0 && !(await modelFilesMissing(recorded))) return false;
+  const [recorded, kept] = await Promise.all([
+    prisma.plate.findMany({ where: { printId, print: { userId } }, select: { storagePath: true, sourcePath: true } }),
+    prisma.printFile.findMany({ where: { printId, print: { userId } }, select: KEPT_FILE_SELECT }),
+  ]);
+  // A model standing on nothing has nothing to take away, so it is always worth the files.
+  const standing = filesStoodOn(recorded, kept);
+  if (standing.length > 0 && !(await modelFilesMissing(standing))) return false;
   await lookAtPrintFiles(printId);
   return true;
 }
@@ -66,9 +67,11 @@ export async function replaceModelPlates(
   // A generator script is never a plate (see printCreation.createPrint): it goes beside the model instead.
   const scripts = inputs.filter((input) => isGeneratorScript(input.filename));
   const plateInputs = inputs.filter((input) => !isGeneratorScript(input.filename));
-  if (!plateInputs.length) throw new HttpError(400, "The source gave nothing to print");
+  // A model with no plates stands on its scripts (P0 3): a source that gives them back repairs it.
+  const scriptsOnly = !print.plates.length && !plateInputs.length && scripts.length > 0;
+  if (!plateInputs.length && !scriptsOnly) throw new HttpError(400, "The source gave nothing to print");
 
-  const plates = await replacePlatesIn(lane, print, plateInputs);
+  const plates = scriptsOnly ? [] : await replacePlatesIn(lane, print, plateInputs);
 
   // The old plates' pictures go once the new files are stored, not before, so an attempt that threw halfway takes
   // nothing with it.

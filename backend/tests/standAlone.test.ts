@@ -1,0 +1,156 @@
+import fs from "node:fs";
+import path from "node:path";
+import request from "supertest";
+import { describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import { STORAGE } from "../src/config";
+import { prisma } from "../src/db";
+import { filesInOrder } from "../src/federation/publish";
+import { splitFiles } from "../src/federation/remoteCopy";
+import { canRemove, primaryFile, standAloneFiles } from "../src/modelFiles/standAlone";
+import { scanMissingFiles } from "../src/services/missingFilesService";
+import { createPrint } from "../src/services/printCreation";
+import { useStorageKit, type KitUser } from "./harness";
+
+// Models with no model files (D4-A, P0 1 to 4): a model stands on its plates, or with none on a script or CAD file kept
+// beside them (modelFiles/standAlone.ts).
+
+const app = createApp();
+const kit = useStorageKit(app);
+
+const plate = (id: string, filename: string, position: number) => ({ id, filename, position });
+const file = (id: string, filename: string, folder: string | null = null, role = "SUPPORTING") => ({
+  id,
+  filename,
+  folder,
+  role,
+});
+
+describe("what a model stands on", () => {
+  it("is its plates in order; with none, its scripts, then its CAD files, each by folder and name", () => {
+    const files = [file("f1", "z.f3d"), file("f2", "b.scad", "parts"), file("f3", "a.scad"), file("f4", "notes.pdf")];
+    expect(standAloneFiles({ plates: [], files }).map((each) => each.id)).toEqual(["f3", "f2", "f1"]);
+    expect(primaryFile({ plates: [], files })).toMatchObject({ id: "f3", role: "supporting", kind: "script" });
+    const plates = [plate("p2", "Lid.stl", 1), plate("p1", "Base.stl", 0)];
+    expect(standAloneFiles({ plates, files }).map((each) => each.id)).toEqual(["p1", "p2"]);
+    // A prepared print or a picture stands on nothing; a model of pictures has no primary file.
+    expect(primaryFile({ plates: [], files: [file("f5", "job.gcode", null, "PREPARED"), file("f6", "a.png")] })).toBe(
+      null,
+    );
+  });
+
+  it("keeps the last plate, and a model with no plates its last script or CAD file", () => {
+    const plates = [plate("p1", "Base.stl", 0)];
+    expect(canRemove({ plates, files: [] }, { id: "p1", role: "plate" })).toBe("last-plate");
+    const files = [file("f1", "box.scad"), file("f2", "notes.pdf")];
+    expect(canRemove({ plates: [], files }, { id: "f1", role: "file" })).toBe("last-stand-alone-file");
+    expect(canRemove({ plates: [], files }, { id: "f2", role: "file" })).toBe(true);
+    expect(canRemove({ plates, files }, { id: "f1", role: "file" })).toBe(true);
+    const two = [...files, file("f3", "box.f3d")];
+    expect(canRemove({ plates: [], files: two }, { id: "f1", role: "file" })).toBe(true);
+  });
+});
+
+/** A model made of `names`, none a plate, as an import of a design with no model file makes it. */
+async function plateless(owner: KitUser, names: string[]) {
+  const dir = kit.tempStorage();
+  const files = names.map((filename) => {
+    const tempFilePath = path.join(dir, `${kit.nonce()}-${filename}`);
+    fs.writeFileSync(tempFilePath, `${filename} ${kit.nonce()}`);
+    return { tempFilePath, filename };
+  });
+  const { print } = await createPrint(owner.id, { title: `Design ${kit.nonce()}` }, "Design", [], {
+    describe: false,
+    classify: false,
+    files,
+  });
+  return print;
+}
+
+describe("a model with no plates", () => {
+  it("is answered with the script it stands on as its primary file, in a list too", async () => {
+    const owner = await kit.user();
+    const print = await plateless(owner, ["box.scad", "bracket.f3d", "notes.pdf"]);
+    const auth = { Authorization: `Bearer ${owner.token}` };
+    const detail = (await request(app).get(`/api/print/${print.id}`).set(auth).expect(200)).body;
+    expect(detail.plates).toEqual([]);
+    expect(detail.primary_file).toMatchObject({
+      role: "supporting",
+      filename: "box.scad",
+      content_kind: "script",
+      caps: { customize: true },
+    });
+    expect(detail.storage_path).toBeTruthy();
+    const listed = (await request(app).get("/api/prints").set(auth).expect(200)).body;
+    const card = (listed.prints ?? listed).find((each: { id: string }) => each.id === print.id);
+    expect(card.primary_file.filename).toBe("box.scad");
+  });
+
+  it("isn't made from files none of which stands on its own", async () => {
+    const owner = await kit.user();
+    await expect(plateless(owner, ["notes.pdf", "photo.png"])).rejects.toMatchObject({
+      status: 400,
+      code: "nothing_stands_alone",
+    });
+  });
+
+  it("keeps its last script or CAD file, while the others can go", async () => {
+    const owner = await kit.user();
+    const print = await plateless(owner, ["box.scad", "bracket.f3d", "notes.pdf"]);
+    const auth = { Authorization: `Bearer ${owner.token}` };
+    const rows = await prisma.printFile.findMany({ where: { printId: print.id } });
+    const id = (name: string) => rows.find((row) => row.filename === name)!.id;
+    await request(app)
+      .delete(`/api/print/${print.id}/files/${id("box.scad")}`)
+      .set(auth)
+      .expect(200);
+    const last = await request(app)
+      .delete(`/api/print/${print.id}/files/${id("bracket.f3d")}`)
+      .set(auth);
+    expect([last.status, last.body.code]).toEqual([409, "last_stand_alone_file"]);
+    await request(app)
+      .delete(`/api/print/${print.id}/files/${id("notes.pdf")}`)
+      .set(auth)
+      .expect(200);
+    const left = await prisma.printFile.findMany({ where: { printId: print.id } });
+    expect(left.map((row) => row.filename)).toEqual(["bracket.f3d"]);
+  });
+
+  it("is offered a repair when the files it stands on are gone, and not while one is there", async () => {
+    const owner = await kit.user();
+    const print = await plateless(owner, ["box.scad", "notes.pdf"]);
+    expect((await scanMissingFiles(owner.id)).broken.map((model) => model.id)).not.toContain(print.id);
+    const script = await prisma.printFile.findFirstOrThrow({ where: { printId: print.id, filename: "box.scad" } });
+    const at = path.join(STORAGE, script.storagePath);
+    const kept = fs.readFileSync(at);
+    fs.rmSync(at);
+    try {
+      // Its notes are still there, but a model doesn't stand on notes.
+      expect((await scanMissingFiles(owner.id)).broken.map((model) => model.id)).toContain(print.id);
+    } finally {
+      fs.writeFileSync(at, kept);
+    }
+  });
+});
+
+describe("a shared model with no plates", () => {
+  it("lists what it stands on first, before the rest by folder and name", () => {
+    const files = [
+      { ...file("f1", "zeta.pdf"), mime: "application/pdf", size: 1 },
+      { ...file("f2", "bracket.f3d"), mime: "application/octet-stream", size: 1 },
+      { ...file("f3", "alpha.txt", "docs"), mime: "text/plain", size: 1 },
+      { ...file("f4", "box.scad"), mime: "text/plain", size: 1 },
+    ];
+    const print = { plates: [], files } as unknown as Parameters<typeof filesInOrder>[0];
+    expect(filesInOrder(print).map((each) => each.id)).toEqual(["f4", "f2", "f1", "f3"]);
+  });
+
+  it("is copied with its files beside it when the partner says none is a plate", () => {
+    const fetched = [
+      { file: { name: "box.scad", kind: "file", size: 1, mediaType: null, url: null }, path: "/tmp/a" },
+      { file: { name: "notes.pdf", kind: "file", size: 1, mediaType: null, url: null }, path: "/tmp/b" },
+    ] as unknown as Parameters<typeof splitFiles>[0];
+    const { plates, supporting } = splitFiles(fetched);
+    expect([plates.length, supporting.length]).toEqual([0, 2]);
+  });
+});

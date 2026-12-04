@@ -2,6 +2,8 @@ import path from "node:path";
 import { STORAGE } from "../config";
 import { prisma } from "../db";
 import { createLogger } from "../logger";
+import { withPlace } from "../modelFiles/pending";
+import { standAloneFiles } from "../modelFiles/standAlone";
 import { fileState } from "../modelFiles/storageFs";
 import { mapWithConcurrency } from "../utils/concurrency";
 import { isProviderId } from "../providers/index.generated";
@@ -72,6 +74,21 @@ type CacheEntry = { scan: MissingFilesScan; at: number };
 const cache = new Map<string, CacheEntry>();
 
 type PlateFile = { storagePath: string; sourcePath: string | null };
+type KeptFile = { id: string; filename: string; role: string; folder: string | null; storagePath: string };
+
+/** What a model stands on, as the scan and a repair look at it: its plates; with none, the scripts and CAD files of a
+ *  model with no plates (P0 3). A model of pictures alone stands on nothing, and is never offered a repair. */
+export function filesStoodOn(plates: PlateFile[], files: readonly KeptFile[]): PlateFile[] {
+  if (plates.length) return plates;
+  const placed = withPlace(files);
+  const standing = new Set(standAloneFiles({ plates: [], files: placed }).map((file) => file.id));
+  return placed
+    .filter((file) => standing.has(file.id))
+    .map((file) => ({ storagePath: file.storagePath, sourcePath: null }));
+}
+
+/** The columns filesStoodOn reads of a model's other files. */
+export const KEPT_FILE_SELECT = { id: true, filename: true, role: true, folder: true, storagePath: true } as const;
 
 /** Whether the plate's file is there: under storage, or a tool's plate's at its sourcePath only. A folder in its place
  *  isn't the file. Absent, rather than unreadable: a flaky or unmounted network volume answers EIO or EACCES for a
@@ -87,7 +104,8 @@ function routeOf(print: { sourceProvider: string | null; sourceExternalId: strin
   return PROVIDERS[print.sourceProvider].grabQueue ? ("grab" as const) : ("server" as const);
 }
 
-/** The rule the scan goes by, for one model: it has files recorded and not one of them is there. Shared with the
+/** The rule the scan goes by, for one model: it has files recorded to stand on (filesStoodOn) and not one of them is
+ *  there. Shared with the
  *  import paths that repair a model when Thingport Grab brings its files (providers/makeronline, providers/owlcad). */
 export async function modelFilesMissing(plates: PlateFile[]): Promise<boolean> {
   if (!plates.length) return false;
@@ -109,14 +127,17 @@ export async function scanMissingFiles(userId: string): Promise<MissingFilesScan
       sourceProvider: true,
       sourceExternalId: true,
       plates: { select: { storagePath: true, sourcePath: true } },
+      files: { select: KEPT_FILE_SELECT },
     },
     orderBy: { createdAt: "asc" },
   });
 
-  const withFiles = prints.filter((print) => print.plates.length > 0);
+  const withFiles = prints
+    .map((print) => ({ ...print, standing: filesStoodOn(print.plates, print.files) }))
+    .filter((print) => print.standing.length > 0);
   const checked = await mapWithConcurrency(withFiles, STAT_CONCURRENCY, async (print) => ({
     print,
-    broken: await modelFilesMissing(print.plates),
+    broken: await modelFilesMissing(print.standing),
   }));
 
   const broken: BrokenModel[] = [];

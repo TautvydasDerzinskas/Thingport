@@ -99,8 +99,9 @@ export function useDownloadPrint(print: Print, onUnauthorized?: () => void, onRe
 
   const handleDownload = () => {
     if (print.plates.length <= 1) {
-      const plate = print.plates[0];
-      if (plate) void downloadFile(plate);
+      // A model with no plates downloads the script or CAD file it stands on, as a download of the model.
+      const file = print.plates[0] ?? print.primary_file;
+      if (file) void downloadFile(file);
       return;
     }
     setPickerOpen(true);

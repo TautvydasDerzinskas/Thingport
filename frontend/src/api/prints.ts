@@ -152,6 +152,16 @@ export type PrintFile = {
   caps?: FileCaps;
 };
 
+/** The file a model's main action is about. */
+export type PrimaryFile = {
+  id: string;
+  role: "plate" | "supporting";
+  filename: string;
+  url: string;
+  content_kind: ContentKind;
+  caps: FileCaps;
+};
+
 export type PreviewImage = {
   id: string;
   position: number; // dense, 0-based, ordered; 0 is the default/main image
@@ -280,13 +290,17 @@ export type Print = {
   } | null;
   created_at: string;
   storage_path?: string | null;
-  plates: Plate[]; // ordered by position, length >= 1
+  plates: Plate[]; // ordered by position; empty for a model that stands on a script or CAD file (primary_file)
   preview_images: PreviewImage[]; // ordered by position; [0] is the default/main gallery image
   thumb_url?: string | null; // denormalized = plates[0].thumb_url
   thumb_generated?: boolean; // denormalized = plates[0].thumb_generated
   render_url?: string | null; // the first plate's render_url that isn't null
   own_colors?: boolean; // any plate carries colours of its own
   supporting_file_count: number;
+  /** Its first plate; for a model with no plates its first script, else its first CAD file; null for a model of
+   *  pictures alone. What its card shows without a picture, and what its main action is about. Absent from an older
+   *  backend. */
+  primary_file?: PrimaryFile | null;
   /** The files kept beside its plates, by name, on the detail fetch only (a list of models has the count). */
   supporting_files?: PrintFile[];
   /** The scripts it can be generated again from, out of the files kept beside it; empty for an ordinary model. */

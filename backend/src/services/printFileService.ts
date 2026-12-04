@@ -17,6 +17,7 @@ import { reuseMarker, sha256OfRegularFile, shareStoredCopy } from "./fileReuse";
 import { findStoredCopies } from "./storedContent";
 import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
+import { canRemove } from "../modelFiles/standAlone";
 import { entryState, fileState, type StorageSite } from "../modelFiles/storageFs";
 import { assertLane, raiseRevision, withModel, type Lane } from "../modelFiles/lane";
 import {
@@ -518,6 +519,19 @@ export async function deleteSupportingFileIn(lane: Lane, printId: string, fileId
   const record = await prisma.printFile.findUnique({ where: { id: fileId } });
   if (!record || record.printId !== printId || record.role !== "SUPPORTING") {
     throw new HttpError(404, "Supporting file not found");
+  }
+  // A model with no plates keeps a script or CAD source to stand on (P0 1); read in the turn, so no other removal
+  // takes the second-last meanwhile.
+  const [plates, files] = await Promise.all([
+    prisma.plate.findMany({ where: { printId }, select: { id: true, filename: true, position: true } }),
+    prisma.printFile.findMany({ where: { printId }, select: { id: true, filename: true, role: true, folder: true } }),
+  ]);
+  if (canRemove({ plates, files }, { id: fileId, role: "file" }) === "last-stand-alone-file") {
+    throw new HttpError(
+      409,
+      "A model with no plates keeps its last script or CAD file; delete the model instead",
+      "last_stand_alone_file",
+    );
   }
   // The file goes once the row's removal commits (Journal 5).
   await removeWithRows(lane, printId, "delete-file", [managedPrintFilePath(record)], (tx) =>
