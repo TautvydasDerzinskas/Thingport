@@ -11,6 +11,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "../../db";
 import { createLogger } from "../../logger";
+import { eufyModelOf } from "../../printers/eufyStudioPresets";
 import { descriptionText } from "../../services/publish/description";
 import { copyToPublish, readToPublish } from "../../services/publish/files";
 import {
@@ -183,13 +184,6 @@ function prusaSettings(config: string): Record<string, string> {
   return settings;
 }
 
-/** The printer its page names a profile for, by its print preset's name. */
-function printerOf(printPreset: string): string {
-  if (printPreset.includes("M5C-B")) return "M5C-B";
-  if (printPreset.includes("M5C")) return "M5C";
-  return printPreset.includes("M5") ? "M5" : printPreset;
-}
-
 /** The material its page names a profile's filament by: without quotes, and an AnkerMake one without the brand. */
 function materialOf(filamentType: string): string {
   const plain = filamentType.replaceAll('"', "");
@@ -245,6 +239,9 @@ async function profilesOf(
   if (left) {
     throw new PublishFailure("site-refused", `Fix ${plate.filename} in eufyMake Studio first (${left.problem})`);
   }
+  // The printer its page names each profile for: the one the check made it for, whatever its print preset is called.
+  const printer = first.printer ? eufyModelOf(first.printer.id) : null;
+  if (!printer) throw new PublishFailure("needs-printer", plate.filename);
   // Each plate a copy of its own, the first made already.
   const plates = first.plates && first.plates.length > 1 ? first.plates : null;
   const files: { file: string; plate: number | null }[] = [{ file: first.written ? copyOf(0) : src, plate: null }];
@@ -277,7 +274,7 @@ async function profilesOf(
       size: bytes.length,
       key,
       coverKey,
-      printer: printerOf(settings.print_settings_id ?? ""),
+      printer,
       material: materialOf(settings.filament_type ?? ""),
       nozzle: settings.nozzle_diameter ?? "",
       layerHeight: number(settings.layer_height),

@@ -558,6 +558,27 @@ describe("publishing a model to eufyMake", () => {
     expect(threeMfs()[0].bytes.equals(copy)).toBe(true);
   });
 
+  it("names the printer a project is for, whatever its print preset is called", async () => {
+    const first = await model(await project3mf());
+    expect((await settle((await start(first.id, await answers(first.id))).body.id)).status).toBe("done");
+    const zip = await JSZip.loadAsync(threeMfs()[0].bytes);
+    const config = (await zip.file("Metadata/Slic3r_PE.config")?.async("string")) ?? "";
+    expect(config).toMatch(/^; print_settings_id = .*M5C/m);
+    zip.file(
+      "Metadata/Slic3r_PE.config",
+      config.replace(/^; print_settings_id = .*$/m, "; print_settings_id = 0.20mm Quality"),
+    );
+    const renamed = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+
+    calls.length = 0;
+    puts.length = 0;
+    models = [];
+    const own = await model(renamed);
+    expect((await settle((await start(own.id, await answers(own.id))).body.id)).status).toBe("done");
+    expect((await prusaConfigOf(threeMfs()[0].bytes)).print_settings_id).toBe("0.20mm Quality");
+    expect(made()[0].body.print_infos).toEqual([expect.objectContaining({ printer: "M5C" })]);
+  });
+
   it("names a remix's original", async () => {
     const own = await model(await project3mf());
     const original = "https://www.printables.com/model/1-coin";
