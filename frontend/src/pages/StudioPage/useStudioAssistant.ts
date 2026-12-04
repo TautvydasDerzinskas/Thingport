@@ -73,13 +73,27 @@ export function useStudioAssistant({
     setModelId((models.find((model) => model.is_default) ?? models[0]).id);
   }, [models, modelId]);
 
-  // Another design, another conversation.
+  // Counted up with each prompt sent: a look sent before it answers for the run before, and can't end the new one.
+  const prompts = useRef(0);
+
+  // Another design, another conversation. A prompt sent while it loads keeps its run, after the messages loaded.
   useEffect(() => {
     let active = true;
     setThread(null);
     if (!designId) return;
+    const sentAt = prompts.current;
     studioApi.assistant(designId).then(
-      (loaded) => active && setThread(loaded),
+      (loaded) =>
+        active &&
+        setThread((current) => {
+          if (sentAt === prompts.current || !current) return loaded;
+          // The prompt shown at once, unless the load has it already, read after the server kept it.
+          const kept = (message: StudioAssistantThread["messages"][number]) =>
+            loaded.messages.some(
+              (one) => one.id === message.id || (one.role === message.role && one.text === message.text),
+            );
+          return { messages: [...loaded.messages, ...current.messages.filter((m) => !kept(m))], run: current.run };
+        }),
       (error: unknown) => active && fail(error),
     );
     return () => {
@@ -89,8 +103,6 @@ export function useStudioAssistant({
 
   // While it works: its steps as they land, and the design with them; then its answer.
   const seenSteps = useRef(0);
-  // Counted up with each prompt sent: a look sent before it answers for the run before, and can't end the new one.
-  const prompts = useRef(0);
   useEffect(() => {
     if (!running || !designId) return;
     seenSteps.current = 0;
