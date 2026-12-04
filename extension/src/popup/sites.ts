@@ -211,6 +211,27 @@ function renderHead(): void {
   els.sitesEnableAll.hidden = enabled.size >= LISTED.length;
 }
 
+/** Whether the card's description is opened past its two lines. */
+let aboutOpen = false;
+
+function setAboutOpen(open: boolean): void {
+  aboutOpen = open;
+  els.featured.classList.toggle("featured--open", open);
+  els.featuredMore.setAttribute("aria-expanded", String(open));
+  els.featuredMoreLabel.dataset.i18n = open ? "aboutLess" : "aboutMore";
+  els.featuredMoreLabel.textContent = t(els.featuredMoreLabel.dataset.i18n);
+  syncMore();
+}
+
+/** More shows only while the two lines cut the text off; Less stays while it's open. */
+function syncMore(): void {
+  if (!aboutOpen) els.featuredMore.hidden = els.featuredDesc.scrollHeight <= els.featuredDesc.clientHeight;
+}
+
+els.featuredMore.addEventListener("click", () => setAboutOpen(!aboutOpen));
+// The card is laid out only once its tab shows, so the first measurement can come too early.
+new ResizeObserver(syncMore).observe(els.featuredDesc);
+
 /** The card above the grid: the provider whose site the active tab is on, what that site is, and whether Grab is
  *  already allowed to run on it. */
 function renderFeatured(site: Site | null): void {
@@ -221,10 +242,12 @@ function renderFeatured(site: Site | null): void {
   els.featured.style.setProperty("--site-accent-wash", `${accent}24`);
   els.featured.style.setProperty("--site-accent-line", `${accent}59`);
   els.featuredLogo.replaceChildren(providerLogo(site.id));
+  // Re-rendered on a language change or after enabling sites: an opened description stays open for the same site.
+  if (els.featuredName.dataset.site !== site.id) setAboutOpen(false);
   els.featuredName.textContent = site.name;
   els.featuredName.dataset.site = site.id;
   els.featuredDesc.textContent = t(`providerAbout.${site.id}`);
-  els.featuredDesc.title = els.featuredDesc.textContent;
+  syncMore();
   els.featuredAdapted.hidden = !ADAPTS.has(site.id) || !els.normalizeSwitch.checked;
 
   // Enabled is the usual state here: the active provider is only known from a page of Grab's own on the site, and

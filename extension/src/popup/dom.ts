@@ -75,6 +75,8 @@ export const els = {
   featuredLogo: byId("featured-logo"),
   featuredName: byId("featured-name"),
   featuredDesc: byId("featured-desc"),
+  featuredMore: byId("featured-more"),
+  featuredMoreLabel: byId("featured-more-label"),
   featuredStatus: byId("featured-status"),
   featuredAdapted: byId("featured-adapted"),
   sitesLegend: byId("sites-legend"),
