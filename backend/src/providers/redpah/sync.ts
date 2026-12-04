@@ -22,8 +22,16 @@ export const redpahSync: ProviderSync = {
   async fetchListing(sync) {
     const auth = await getUserRedpahAuth(sync.userId);
     if (!auth) throw new SyncHeldError(LIKES_DISCONNECTED);
-    // All of them, not the import dialog's first 600, or likes past those would never be found.
-    const likes = await fetchRedpahLikes(auth, Number.POSITIVE_INFINITY);
+    let likes;
+    try {
+      // All of them, not the import dialog's first 600, or likes past those would never be found.
+      likes = await fetchRedpahLikes(auth, Number.POSITIVE_INFINITY);
+    } catch (err) {
+      if (!(err instanceof RedpahAuthError)) throw err;
+      // Only the token this read used: one saved while it ran stays connected.
+      await markRedpahSessionRejected(sync.userId, auth);
+      throw new SyncHeldError(EXPIRED);
+    }
     // Not the whole list: an error, which leaves the synced models as they are, rather than a list missing the rest.
     if (likes.partial) {
       throw new Error(
@@ -37,11 +45,6 @@ export const redpahSync: ProviderSync = {
     return connection === "disconnected" ? LIKES_DISCONNECTED : connection === "expired" ? EXPIRED : null;
   },
   signInOnly,
-  rejected: {
-    is: (err) => err instanceof RedpahAuthError,
-    mark: (userId) => markRedpahSessionRejected(userId),
-    problem: EXPIRED,
-  },
   problems: [LIKES_DISCONNECTED, EXPIRED],
   // Its likes page names no user, so a sync reads whoever's sign-in Thingport has: there has to be one.
   async assertCanSync(userId, source) {

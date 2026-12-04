@@ -31,6 +31,8 @@ vi.mock("node:dns/promises", () => ({
 // shapes in fixtures/providers/redpah.
 
 const TOKEN = "123|abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN01234567";
+// Another, as Grab sends after the user signs in again; made up too.
+const OTHER_TOKEN = "456|ZYXWVUTSRQPONMLKJIHGFEDCBAzyxwvutsrq98765";
 const API = "/api/";
 const MODEL_URL = "https://redpah.com/product/4259/schuko-eu-mains-plug-relay-2x-nc-no";
 const PAID_URL = "https://redpah.com/product/11002/auckland-castle";
@@ -273,6 +275,45 @@ describe("Redpah specifics", () => {
     expect(stub.calls.filter((call) => call.url.pathname === "/api/me/favorites")).toHaveLength(REDPAH_LIKES_MAX_PAGES);
   });
 
+  it("holds the likes' sync once their sign-in is turned down, but keeps one saved while they were read", async () => {
+    const { syncCollection } = await import("../../src/services/collectionSyncRunner");
+    const { findOrCreateCollectionByName } = await import("../../src/services/collectionService");
+    await spec.connect(ctx.userId);
+    const rejecting = handlerFor("rejected");
+    ctx.install(async (call) => {
+      // Grab sends a new sign-in while the likes are being read with the old one.
+      if (call.url.pathname === "/api/me/favorites") await setUserRedpahSession(ctx.userId, OTHER_TOKEN);
+      return rejecting(call);
+    });
+    const collection = await findOrCreateCollectionByName(ctx.userId, "Redpah likes, held");
+    const sync = await prisma.collectionSync.create({
+      data: {
+        userId: ctx.userId,
+        collectionId: collection.id,
+        provider: "redpah",
+        externalId: "likes",
+        sourceUrl: LIKES_URL,
+      },
+    });
+    try {
+      expect(await syncCollection(sync.id)).toBe("disconnected");
+      const held = await prisma.collectionSync.findUniqueOrThrow({ where: { id: sync.id } });
+      expect(held.lastError).toBe("Redpah sign-in ran out");
+      expect(await getRedpahConnection(ctx.userId)).toBe("connected");
+      expect(await getUserRedpahAuth(ctx.userId)).toEqual({ token: OTHER_TOKEN });
+
+      // With no newer one, the token the read used is the one marked.
+      await spec.connect(ctx.userId);
+      ctx.stub("rejected");
+      const listed: SyncedList = { userId: ctx.userId, externalId: "likes", sourceUrl: LIKES_URL };
+      await expect(redpahSync.fetchListing(listed)).rejects.toThrow("Redpah sign-in ran out");
+      expect(await getRedpahConnection(ctx.userId)).toBe("expired");
+    } finally {
+      await prisma.collectionSync.delete({ where: { id: sync.id } }).catch(() => undefined);
+      await prisma.collection.delete({ where: { id: collection.id } }).catch(() => undefined);
+    }
+  });
+
   it("reports a page that adds nothing before the last as an error too, rather than as the end of the list", async () => {
     await spec.connect(ctx.userId);
     const stub = ctx.stub("repeating-likes");
@@ -320,7 +361,7 @@ describe("Redpah's details", () => {
 });
 
 describe("Redpah sign-in", () => {
-  const OTHER = "456|ZYXWVUTSRQPONMLKJIHGFEDCBAzyxwvutsrq98765";
+  const OTHER = OTHER_TOKEN;
 
   it("keeps a turned-down token turned down when it's sent again, and not a new one or a checked one", async () => {
     await setUserRedpahSession(ctx.userId, TOKEN);
