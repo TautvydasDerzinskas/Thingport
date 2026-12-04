@@ -386,6 +386,21 @@ describe("uploading and consuming a .gltf", () => {
     return p;
   }
 
+  it("packs a scene whose name came with stray spaces, as it would be kept", async () => {
+    const made = await auth(request(app).post("/api/upload")).attach(
+      "files",
+      upload("base.stl", Buffer.from("solid b\nendsolid b\n")),
+    );
+    const id = made.body.prints[0].id as string;
+    const { gltf, bin } = cubeGltf({ imageUri: "base.png" });
+    const res = await auth(request(app).post(`/api/print/${id}/files`))
+      .attach("files", upload("lamp.gltf ", gltf))
+      .attach("files", upload("scene.bin", bin))
+      .attach("files", upload("base.png", await png()));
+    expect(res.status).toBe(200);
+    expect(res.body.results[0]).toMatchObject({ name: "lamp.gltf ", ok: true, filename: "lamp.glb", kind: "plate" });
+  });
+
   it("packs two scenes added in one request that share a buffer and a texture, each with both", async () => {
     const made = await auth(request(app).post("/api/upload")).attach(
       "files",

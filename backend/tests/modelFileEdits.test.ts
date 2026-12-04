@@ -283,6 +283,36 @@ describe("changing what a file is", () => {
     expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(1);
   });
 
+  it("reads junk by its name as it would be kept, and answers it by the name it was sent as", async () => {
+    const { print } = await model();
+    const res = await add(print.id, [
+      [" .DS_Store ", "junk"],
+      ["guide.pdf", "%PDF-1.4"],
+    ]);
+    expect(res.body.results.map((r: { name: string; ok: boolean; code?: string }) => [r.name, r.ok, r.code])).toEqual([
+      [" .DS_Store ", false, "junk"],
+      ["guide.pdf", true, undefined],
+    ]);
+  });
+
+  it("refuses to make a file the print when it isn't there, keeping the print it has", async () => {
+    const { print } = await model();
+    const [kept, spare] = (
+      await add(print.id, [
+        ["kept.gcode", "; kept\nG28\n"],
+        ["spare.gcode", "; spare\nG28\n"],
+      ])
+    ).body.results;
+    expect(kept.kind).toBe("prepared");
+    const row = await prisma.printFile.findUniqueOrThrow({ where: { id: spare.id } });
+    fs.rmSync(path.join(STORAGE, row.storagePath));
+    const res = await patch(print.id, spare.id, { role: "prepared" });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("file_missing");
+    expect((await prisma.print.findUniqueOrThrow({ where: { id: print.id } })).preparedFileId).toBe(kept.id);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
   it("refuses a keyed repeat whose bytes differ only in line endings, as the bytes sent differ", async () => {
     const { print } = await model();
     await add(print.id, [["box.scad", "cube(1);\r\n"]], { op_id: "endings-1" });

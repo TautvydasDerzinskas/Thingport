@@ -176,8 +176,11 @@ export async function printFileStoragePathFor(
   const template = validateStorageTemplate(await getStorageTemplate());
   const values = await printTemplateValues(print, template);
   const relative = renderFilePath(print, template, values, filename, null, file.folder);
-  if (relative.toLowerCase() === file.storagePath.toLowerCase()) return relative;
-  return freePrintFilePath(relative, file.printFileId, path.join(STORAGE, file.storagePath), undefined, file.plateId);
+  const at = path.join(STORAGE, file.storagePath);
+  // Its own place under another case, unless another file has that spelling, as a case-sensitive disk allows.
+  const own = { printFileId: file.printFileId, plateId: file.plateId, at };
+  if (relative.toLowerCase() === file.storagePath.toLowerCase() && !(await pathTaken(relative, own))) return relative;
+  return freePrintFilePath(relative, file.printFileId, at, undefined, file.plateId);
 }
 
 /** Where one of the model's supporting or prepared files goes as a plate under `filename` at `position`: its own place
@@ -191,8 +194,9 @@ export async function plateStoragePathFor(
   const template = validateStorageTemplate(await getStorageTemplate());
   const values = await printTemplateValues(print, template);
   const relative = renderFilePath(print, template, values, filename, position, file.folder);
-  if (relative.toLowerCase() === file.storagePath.toLowerCase()) return relative;
-  return freePlatePath(relative, print.id, { printFileId: file.id, at: path.join(STORAGE, file.storagePath) });
+  const own = { printFileId: file.id, at: path.join(STORAGE, file.storagePath) };
+  if (relative.toLowerCase() === file.storagePath.toLowerCase() && !(await pathTaken(relative, own))) return relative;
+  return freePlatePath(relative, print.id, own);
 }
 
 /** The model's pictures folder, chosen now if it has none yet: a model from before gets one the first time a

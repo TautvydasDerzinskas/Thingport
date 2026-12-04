@@ -50,6 +50,7 @@ import { ICON_MAX_BYTES, listIcons as listUserIcons, saveIcon } from "../service
 import { removePlate, resolvePlateFilePath } from "../services/printCreation";
 import {
   addModelFiles as addModelFileEdits,
+  type AddedFile,
   renameModelFile as renameModelFileEdit,
   setModelFileRole,
 } from "../services/modelFileEdits";
@@ -1036,15 +1037,35 @@ const addModelFiles: McpToolDefinition = {
     const modelId = args.model_id as string;
     // Before decoding: a model that isn't there says so, not that a file is too big.
     if (!(await prisma.print.count({ where: { id: modelId, userId } }))) throw new HttpError(404, "Print not found");
-    const { files } = decodeUploads(args.files as { name: string; base64: string; kind?: FileKind }[], []);
-    const results = await withTempFiles(files, (uploaded) =>
-      addModelFileEdits(
-        userId,
-        modelId,
-        uploaded.map(({ kind, ...file }) => ({ ...file, as: kind })),
-        { opId: args.op_id as string | undefined },
-      ),
-    );
+    // Each decoded on its own, so one that can't be is answered at its place and the others still go in; the limit
+    // on the call's size is for all of them.
+    const sent = args.files as { name: string; base64: string; kind?: FileKind }[];
+    const answers = new Map<number, AddedFile>();
+    const decoded: (DecodedFile & { kind?: FileKind; at: number })[] = [];
+    for (const [at, file] of sent.entries()) {
+      try {
+        decoded.push({ ...decodeUploads([file], []).files[0], at });
+      } catch (error) {
+        if (!(error instanceof HttpError)) throw error;
+        answers.set(at, { name: file.name, ok: false, status: error.status, error: error.message });
+      }
+    }
+    if (decoded.reduce((sum, file) => sum + file.buffer.length, 0) > MCP_UPLOAD_MAX_BYTES) {
+      throw new HttpError(413, `Up to ${MCP_UPLOAD_MAX_BYTES / MB} MB in all`);
+    }
+    const added = decoded.length
+      ? await withTempFiles(decoded, (uploaded) =>
+          addModelFileEdits(
+            userId,
+            modelId,
+            uploaded.map(({ kind, at: _at, ...file }) => ({ ...file, as: kind })),
+            { opId: args.op_id as string | undefined },
+          ),
+        )
+      : [];
+    // One answer an upload, in their order: each back at its place among the files sent.
+    for (const [i, answer] of added.entries()) answers.set(decoded[i].at, answer);
+    const results = [...answers.entries()].toSorted(([a], [b]) => a - b).map(([, answer]) => answer);
     // None added: the first file's error, as the REST route answers it.
     const [first] = results;
     if (first && results.every((result) => !result.ok) && !first.ok) {

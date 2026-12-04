@@ -975,6 +975,22 @@ describe("the tools that write", () => {
     expect((await prisma.print.findUniqueOrThrow({ where: { id } })).preparedFileId).toBe(first.data.results[1].id);
   });
 
+  it("add_model_files answers a file it can't decode at its place and adds the others", async () => {
+    const id = await upload(writer.session, "decode.stl");
+    const res = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [
+        { name: "Base.stl", base64: b64("solid d\nendsolid d\n") },
+        { name: "bad.stl", base64: "!" },
+      ],
+    });
+    expect(res.isError).toBe(false);
+    expect(res.data.results.map((r: { name: string; ok: boolean }) => [r.name, r.ok])).toEqual([
+      ["Base.stl", true],
+      ["bad.stl", false],
+    ]);
+  });
+
   it("add_model_files answers an error when no file could be added", async () => {
     const id = await upload(writer.session, "lone.stl");
     const none = await callTool(writer.token, "add_model_files", {

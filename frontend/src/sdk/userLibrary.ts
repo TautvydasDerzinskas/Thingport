@@ -186,12 +186,31 @@ export function buildUserLibrary({
     addFiles: async (id: string, files: SdkFileInput[]) =>
       toModel((await printsApi.addPlates(id, files.map(toFile))).print),
     addRelatedFiles: async (id: string, files: SdkFileInput[]) => {
-      const { print, results } = await printsApi.addFiles(id, files.map(toFile), { as: "supporting" });
-      // One answer a file, in the order they were sent.
-      const failed = results.flatMap((result, index) =>
-        result.ok ? [] : [{ index, name: result.name, error: result.error }],
+      // Each made a file on its own: one that can't be is told by its place, and the others still go up.
+      const failed: { index: number; name: string; error: string }[] = [];
+      const sent: { index: number; file: File }[] = [];
+      for (const [index, input] of files.entries()) {
+        try {
+          sent.push({ index, file: toFile(input) });
+        } catch (error) {
+          failed.push({
+            index,
+            name: input?.name ?? "",
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      if (!sent.length) throw new Error(failed[0]?.error ?? "No files to add");
+      const { print, results } = await printsApi.addFiles(
+        id,
+        sent.map((one) => one.file),
+        { as: "supporting" },
       );
-      return { model: toModel(print), failed };
+      // One answer a file, in the order they were sent.
+      for (const [at, result] of results.entries()) {
+        if (!result.ok) failed.push({ index: sent[at].index, name: result.name, error: result.error });
+      }
+      return { model: toModel(print), failed: failed.toSorted((a, b) => a.index - b.index) };
     },
     addImages: async (id: string, images: SdkFileInput[]) =>
       toModel((await printsApi.addPreviewImages(id, images.map(toFile))).print),

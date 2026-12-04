@@ -149,5 +149,14 @@ describe("addRelatedFiles", () => {
     expect(addFiles).toHaveBeenCalledWith("m1", [expect.any(File), expect.any(File)], { as: "supporting" });
     expect(added.model.id).toBe("m1");
     expect(added.failed).toEqual([{ index: 1, name: "notes.txt", error: "Too big" }]);
+
+    // One that can't be made a file is told by its place; the others still go up.
+    addFiles.mockResolvedValue({ print, results: [{ name: "readme.md", ok: true, id: "f2" }] });
+    const mixed = await models.addRelatedFiles("m1", [
+      { name: "", data: "x" },
+      { name: "readme.md", data: "# hi" },
+    ]);
+    expect(addFiles).toHaveBeenLastCalledWith("m1", [expect.any(File)], { as: "supporting" });
+    expect(mixed.failed).toEqual([{ index: 0, name: "", error: "A file needs a name" }]);
   });
 });

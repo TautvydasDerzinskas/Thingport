@@ -194,8 +194,12 @@ describe("a supporting file's save", () => {
     const kept = await prisma.printFile.findUniqueOrThrow({ where: { id: first.id } });
     expect(kept.role).toBe("SUPPORTING");
     expect(fs.existsSync(managedPrintFilePath(kept))).toBe(true);
+    const second = await prisma.printFile.findFirstOrThrow({
+      where: { printId: model.print.id, filename: "second.gcode" },
+    });
+    expect(second.role).toBe("PREPARED");
     const print = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
-    expect(print.preparedFileId).not.toBe(first.id);
+    expect(print.preparedFileId).toBe(second.id);
     expect(await operations(model.print.id)).toEqual([]);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });

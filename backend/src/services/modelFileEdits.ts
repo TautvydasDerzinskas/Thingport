@@ -98,12 +98,15 @@ export async function addModelFiles(
   if (!(await prisma.print.count({ where: { id: printId, userId } }))) throw new HttpError(404, "Print not found");
   // Each answer at its upload's place, so the first upload's is first.
   const answers = new Map<number, AddedFile>();
-  const atOf = new Map(uploads.map((file, at) => [file, at]));
+  // Read by their names as they'll be kept, so " .DS_Store " is junk and "scene.gltf " a scene; answered by the names
+  // they were sent as.
+  const named = uploads.map((file) => ({ ...file, originalname: normalizeFileName(file.originalname) }));
+  const atOf = new Map(named.map((file, at) => [file, at]));
   // What a computer leaves among files is left out, as an upload and the consume folder leave it.
-  const kept = uploads.filter((file) => {
-    if (!isJunk(file.originalname)) return true;
-    answers.set(atOf.get(file)!, {
-      name: file.originalname,
+  const kept = named.filter((file, at) => {
+    if (!isJunk(uploads[at].originalname) && !isJunk(file.originalname)) return true;
+    answers.set(at, {
+      name: uploads[at].originalname,
       ok: false,
       status: 400,
       error: "A file a computer leaves beside others, left out",
@@ -147,9 +150,15 @@ export async function addModelFiles(
       }
       answers.set(at, answer);
       // The files a scene was packed with are answered as it is.
-      for (const part of partsOf.get(file) ?? []) answers.set(atOf.get(part)!, { ...answer, name: part.originalname });
+      for (const part of partsOf.get(file) ?? []) {
+        const partAt = atOf.get(part)!;
+        answers.set(partAt, { ...answer, name: uploads[partAt].originalname });
+      }
     }
-    return [...answers.entries()].toSorted(([a], [b]) => a - b).map(([, answer]) => answer);
+    // Each by the name it was sent as.
+    return [...answers.entries()]
+      .toSorted(([a], [b]) => a - b)
+      .map(([at, answer]) => ({ ...answer, name: uploads[at].originalname }));
   } finally {
     await Promise.all(glbs.map((glb) => fs.rm(glb, { force: true }).catch(() => undefined)));
   }
@@ -302,7 +311,11 @@ async function checkRole(
     if ((await prisma.plate.count({ where: { printId } })) <= 1) {
       throw new HttpError(409, "A model's only plate stays a plate", "last_plate");
     }
-    if (role === "prepared" && !isPreparedPrintFilename(found.plate.filename) && !facts?.metadata) {
+    if (
+      role === "prepared" &&
+      !isPreparedPrintFilename(found.plate.filename) &&
+      !(await factsStill(facts, found.plate.storagePath))
+    ) {
       throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
     }
     return;
@@ -311,7 +324,7 @@ async function checkRole(
     throw new HttpError(400, "Only a model, laser or sliced file can be a plate", "not_a_plate");
   }
   if (role === "prepared" && !isPreparedPrintFilename(found.file.filename) && !found.file.metadata) {
-    if (!facts?.metadata) {
+    if (!(await factsStill(facts, found.file.storagePath))) {
       throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
     }
   }
@@ -385,10 +398,10 @@ async function factsBefore(found: Awaited<ReturnType<typeof fileOf>>): Promise<R
   const abs = found.plate ? managedPlatePath(found.plate) : managedPrintFilePath(found.file);
   const seen = await fileState(abs, "rename.look");
   if (seen.state !== "file") return null;
-  return {
-    ino: seen.ino,
-    size: seen.size,
-    mtimeNs: seen.mtimeNs,
-    metadata: await inspectPreparedPrint(abs, filename),
-  };
+  const metadata = await inspectPreparedPrint(abs, filename);
+  // Read again after: facts read while another file took its place are no file's.
+  const after = await fileState(abs, "rename.look");
+  const same =
+    after.state === "file" && after.ino === seen.ino && after.size === seen.size && after.mtimeNs === seen.mtimeNs;
+  return same ? { ino: seen.ino, size: seen.size, mtimeNs: seen.mtimeNs, metadata } : null;
 }

@@ -338,6 +338,10 @@ export async function setFileRoleIn(
   if (!isPreparedPrintFilename(record.filename) && !metadata) {
     throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
   }
+  // A print that isn't there can't take the slot from one that is; a disk that can't answer throws (Fs 1).
+  if ((await fileState(managedPrintFilePath(record), "rename.look")).state !== "file") {
+    throw new HttpError(409, "The file is missing from storage", "file_missing");
+  }
   return lane.tx(async (tx) => {
     if (!record.metadata && metadata) {
       await tx.printFile.update({
