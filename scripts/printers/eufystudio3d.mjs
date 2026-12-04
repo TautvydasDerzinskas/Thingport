@@ -317,8 +317,9 @@ function fits(src, env, unreadable) {
   // with everything for a name it doesn't know (Preset.cpp). Neither can be told here, so it's one it can't read, as is
   // one given as a percent of another, which the slicer works out from that one (left out of `env`). So is
   // a pattern that isn't one (`=~ /[/`), which the slicer refuses as it reads the condition, even where an earlier
-  // operand decides it.
-  if (condition.tokens.some((token) => (token.kind === "id" ? !Object.hasOwn(env, token.value) : !pattern(token)))) {
+  // operand decides it. And a list with no items, which it won't index ("Indexing an empty vector variable").
+  const unknown = (name) => !Object.hasOwn(env, name) || (Array.isArray(env[name]) && !env[name].length);
+  if (condition.tokens.some((token) => (token.kind === "id" ? unknown(token.value) : !pattern(token)))) {
     unreadable.add(text);
     return false;
   }
@@ -413,8 +414,8 @@ function settingsEnv(keys) {
     // A text list as the slicer reads it, item by item (`"F";"G"` is F and G), one of one item too; one it can't read
     // is refused bundle-wide.
     if (READ_AS_LISTS.has(key)) {
-      const items = listItems(text);
-      env[key] = items?.length ? items : [unquote(text)];
+      // A blank one has no items, as the slicer holds it: a condition reading it is refused (fits).
+      env[key] = listItems(text) ?? [unquote(text)];
       continue;
     }
     // A single text quotes kept and escapes decoded (one it can't decode is refused bundle-wide), text even where it
@@ -716,9 +717,9 @@ export function catalogueProblems(built) {
           problems.push(`${printer.preset} doesn't save its bed_shape and max_print_height`);
       }
     }
-  // The printer's technology, nozzle, layer heights, bed and who and which it is (PrusaSlicer 2.5 keeps those to a
-  // printer preset) alone, and the print's layer height: a copy takes a print's settings over the printer's, and a
-  // filament's over both.
+  // The printer's technology, nozzle, layer heights, bed, who and which it is and its default presets (PrusaSlicer 2.5
+  // keeps those to a printer preset) alone, and the print's layer height: a copy takes a print's settings over the
+  // printer's, and a filament's over both.
   const alsoRefused = { print: [], filament: ["layer_height"] };
   const printerOnly = [
     "printer_technology",
@@ -730,6 +731,8 @@ export function catalogueProblems(built) {
     "printer_vendor",
     "printer_model",
     "printer_variant",
+    "default_print_profile",
+    "default_filament_profile",
   ];
   for (const kind of ["print", "filament"])
     for (const [name, settings] of Object.entries(built.configs[kind].presets))

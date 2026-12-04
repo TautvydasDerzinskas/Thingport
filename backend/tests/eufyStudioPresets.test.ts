@@ -117,7 +117,15 @@ describe("eufyMake Studio presets", () => {
       "filament PETG (White) saves max_print_height",
     ]);
     // Nor which printer it is, which would make an M5C's copy say it's for an M5, nor what kind (SLA).
-    for (const key of ["printer_vendor", "printer_model", "printer_variant", "printer_technology"]) {
+    // Nor the printer's default presets, which the copy names as the printer's.
+    for (const key of [
+      "printer_vendor",
+      "printer_model",
+      "printer_variant",
+      "printer_technology",
+      "default_print_profile",
+      "default_filament_profile",
+    ]) {
       expect(catalogueProblems(limited("print", "Normal - M5C 0.4mm - PLA+ Basic", key))).toEqual([
         `print Normal - M5C 0.4mm - PLA+ Basic saves ${key}`,
       ]);
@@ -618,6 +626,19 @@ describe("eufyMake Studio presets", () => {
       excluded.flatMap((p: { prints: { filaments: string[] }[] }) => p.prints.flatMap((print) => print.filaments)),
     ).toEqual([]);
     expect(supports([]).unreadable).toEqual(["not support_material"]);
+    // Nor one reading a list with no items, which the slicer won't index: noted, not taken as a mismatch.
+    const blankList = (saved: string) =>
+      built([
+        ...PRINTER,
+        "[print:N]",
+        "layer_height = 0.2",
+        saved,
+        "[filament:F]",
+        "filament_type = PLA",
+        'compatible_prints_condition = post_process[0] == ""',
+      ]);
+    expect(blankList("post_process = ").unreadable).toEqual(['post_process[0] == ""']);
+    expect(blankList('post_process = ""').printers[0].prints[0].filaments).toEqual(["F"]);
   });
 
   it("won't write a catalogue with a list of names it can't read, nor take what it lists", () => {
