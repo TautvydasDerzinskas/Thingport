@@ -1331,7 +1331,7 @@ export async function plateToFileIn(
   }
   // Read before the turn (Lane 4), and taken while the file is still where they were read: a sliced 3MF is known by
   // what it holds as well as by its name.
-  const metadata = role === "PREPARED" && facts?.at === row.storagePath ? facts.metadata : null;
+  const metadata = role === "PREPARED" ? await factsStill(facts, row.storagePath) : null;
   if (role === "PREPARED" && !isPreparedPrintFilename(row.filename) && !metadata) {
     throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
   }
@@ -1470,8 +1470,16 @@ async function refreshAfterRoleChange(printId: string): Promise<void> {
   );
 }
 
-/** A sliced file's facts as read before a turn, at the place it was read from. */
-export type ReadFacts = { at: string; metadata: unknown };
+/** A sliced file's facts as read before a turn: the place they were read from, and the file's size and mtime then. */
+export type ReadFacts = { at: string; size: number; mtimeNs: string; metadata: unknown };
+
+/** The facts, while the file at `storagePath` is still the one they were read from (its place, size and mtime); else
+ *  null, so a file written over while its request waited isn't taken for the one read. */
+export async function factsStill(facts: ReadFacts | null, storagePath: string): Promise<unknown> {
+  if (!facts || facts.at !== storagePath) return null;
+  const now = await fileState(path.join(STORAGE, storagePath), "rename.look");
+  return now.state === "file" && now.size === facts.size && now.mtimeNs === facts.mtimeNs ? facts.metadata : null;
+}
 
 /** A plate's thumbnail and format, made once the turn that saved it has ended (Lane 4). Never throws. */
 export async function sniffPlateAfter(plate: Plate): Promise<void> {

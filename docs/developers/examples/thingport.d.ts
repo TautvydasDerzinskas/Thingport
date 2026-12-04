@@ -607,7 +607,7 @@ export interface SdkModels {
    * Adds files to a model as related files, kept beside its plates: a README, a guide, a script, a G-code. A name
    * another of its files has gets a number, and none of them becomes a plate or the model's prepared print. Each file
    * goes in on its own: one that can't be saved is in `failed`, and the others are added all the same, so send only
-   * those again.
+   * those again. When none of them can be added, it throws the first one's error instead.
    *
    * @param id The model's id.
    * @param files The files to add.

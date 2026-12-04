@@ -7,7 +7,7 @@ import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { STORAGE } from "../src/config";
 import JSZip from "jszip";
-import { createPrint } from "../src/services/printCreation";
+import { createPrint, factsStill } from "../src/services/printCreation";
 import { saveFileFromTemp } from "../src/services/printFileService";
 import { makePrint, register } from "./helpers/fileReuse";
 
@@ -229,6 +229,24 @@ describe("changing what a file is", () => {
     const made = await patch(print.id, plate.id, { role: "prepared" });
     expect(made.status).toBe(200);
     expect(made.body.file.kind).toBe("prepared");
+  });
+
+  it("takes facts read before the turn only while the file is still the one read", async () => {
+    const { print } = await makePrint(dir, owner.id, "Facts");
+    const [extra] = (await add(print.id, [["facts.stl", "solid f\nendsolid f\n"]])).body.results;
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: extra.id } });
+    const abs = path.join(STORAGE, row.storagePath);
+    const stat = fs.statSync(abs, { bigint: true });
+    const facts = {
+      at: row.storagePath,
+      size: Number(stat.size),
+      mtimeNs: String(stat.mtimeNs),
+      metadata: { sliced: 1 },
+    };
+    expect(await factsStill(facts, row.storagePath)).toEqual({ sliced: 1 });
+    // Written over meanwhile: the facts are of another file.
+    fs.appendFileSync(abs, "more");
+    expect(await factsStill(facts, row.storagePath)).toBeNull();
   });
 
   it("refuses a role change for a plate whose file is gone, writing nothing", async () => {

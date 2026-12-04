@@ -386,6 +386,34 @@ describe("uploading and consuming a .gltf", () => {
     return p;
   }
 
+  it("packs two scenes added in one request that share a buffer and a texture, each with both", async () => {
+    const made = await auth(request(app).post("/api/upload")).attach(
+      "files",
+      upload("base.stl", Buffer.from("solid b\nendsolid b\n")),
+    );
+    const id = made.body.prints[0].id as string;
+    const { gltf: on, bin } = cubeGltf({ imageUri: "base.png" });
+    const { gltf: off } = cubeGltf({ imageUri: "base.png" });
+    const res = await auth(request(app).post(`/api/print/${id}/files`))
+      .attach("files", upload("lamp-on.gltf", on))
+      .attach("files", upload("lamp-off.gltf", off))
+      .attach("files", upload("scene.bin", bin))
+      .attach("files", upload("base.png", await png()));
+    expect(res.status).toBe(200);
+    expect(
+      res.body.results.map((r: { name: string; ok: boolean; filename: string }) => [r.name, r.ok, r.filename]),
+    ).toEqual([
+      ["lamp-on.gltf", true, "lamp-on.glb"],
+      ["lamp-off.gltf", true, "lamp-off.glb"],
+      ["scene.bin", true, "lamp-off.glb"],
+      ["base.png", true, "lamp-off.glb"],
+    ]);
+    const print = await prisma.print.findUniqueOrThrow({ where: { id }, include: { plates: true, files: true } });
+    expect(print.plates.map((plate) => plate.filename).toSorted()).toEqual(["base.stl", "lamp-off.glb", "lamp-on.glb"]);
+    // In both scenes, so not kept beside them as well.
+    expect(print.files.filter((file) => file.role === "SUPPORTING")).toEqual([]);
+  });
+
   it("makes one model with a .glb plate from a .gltf uploaded with its files", async () => {
     const { gltf, bin } = cubeGltf();
     const res = await auth(request(app).post("/api/upload"))

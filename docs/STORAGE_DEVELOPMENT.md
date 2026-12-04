@@ -255,8 +255,9 @@ regression or a bug in what it does, is a finding as usual.
   turn, so a disk error stops it with nothing removed. After the swap it drops only the rows whose files
   are gone, in a second turn where a row whose look fails stays and is logged. The prepared print stays when its file is
   there, and `LICENSE.txt` is written again.
-- **Prepared print.** Saving a `PREPARED` file replaces the model's prepared print, so of two sliced files saved
-  together only the last is kept.
+- **Prepared print.** A sliced file saved without a role takes the model's prepared slot only while it's empty, so of
+  several the first is the print and the rest supporting files. One saved with the `PREPARED` role given (a copy of a
+  print) takes the slot, and the print before it stays as a supporting file: nothing is deleted either way.
 - **A tool's plates.** A plate with a `sourcePath` reads a tool's file, under `storage/tools/<tool>/<version>/`
   (`toolsService.ts`): one file for every user's copy of the tool's model.
 - **Stops and crashes.** A stop lets turns under way finish within `SHUTDOWN_GRACE_MS` (`lifecycle.ts`). What a crash,

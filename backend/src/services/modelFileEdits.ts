@@ -8,6 +8,7 @@ import { HttpError, mimeFromContentType } from "../utils/fileUtils";
 import { isJunk, normalizeFileName } from "../files/names";
 import { LEGACY, type FileRole } from "../files/kinds";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
+import { fileState } from "../modelFiles/storageFs";
 import { assertLane, withModel, type Lane } from "../modelFiles/lane";
 import { inspectPreparedPrint, isPreparedPrintFilename } from "./preparedPrint";
 import {
@@ -16,6 +17,7 @@ import {
   fileToPlateIn,
   plateToFileIn,
   renamePlate,
+  factsStill,
   sniffPlateAfter,
   type ReadFacts,
 } from "./printCreation";
@@ -102,6 +104,8 @@ export async function addModelFiles(
     for (const file of files) {
       const at = atOf.get(file)!;
       const name = file.originalname;
+      // Answered by the name it was sent as: a packed scene by its .gltf's.
+      const sent = uploads[at].originalname;
       const keys = opId ? keysOf(userId, printId, opId, at) : undefined;
       let answer: AddedFile;
       try {
@@ -115,17 +119,17 @@ export async function addModelFiles(
               clientUploadId: keys?.uploadId,
             },
           ]);
-          answer = { name, ok: true, id: plate.id, filename: plate.filename, kind: "plate" };
+          answer = { name: sent, ok: true, id: plate.id, filename: plate.filename, kind: "plate" };
         } else {
           const saved = await saveFile(userId, printId, file.path, name, file.mimetype, {
             // Asked for as a supporting file, a sliced one stays one.
             ...(file.as === "supporting" ? { role: "SUPPORTING" as const } : {}),
             clientKey: keys?.clientKey,
           });
-          answer = { name, ok: true, id: saved.id, filename: saved.filename, kind: roleOf(saved) };
+          answer = { name: sent, ok: true, id: saved.id, filename: saved.filename, kind: roleOf(saved) };
         }
       } catch (error) {
-        answer = failure(name, error);
+        answer = failure(sent, error);
       }
       answers.set(at, answer);
       // The files a scene was packed with are answered as it is.
@@ -144,28 +148,30 @@ async function packEach<T extends UploadedFile>(
   atOf: Map<T, number>,
   answers: Map<number, AddedFile>,
 ): Promise<{ files: T[]; glbs: string[]; partsOf: Map<T, T[]> }> {
-  let left = files.filter((file) => !isGltfName(file.originalname));
+  // Each scene finds its files among all the others: two scenes can share a buffer or a texture.
+  const others = files.filter((file) => !isGltfName(file.originalname));
+  const used = new Set<T>();
   const out: T[] = [];
   const glbs: string[] = [];
   const partsOf = new Map<T, T[]>();
   for (const gltf of files.filter((file) => isGltfName(file.originalname))) {
     try {
-      const packed = await withGltfPacked([gltf, ...left]);
+      const packed = await withGltfPacked([gltf, ...others]);
       glbs.push(...packed.glbs);
-      const glb = packed.files.find((file) => !left.includes(file));
+      const glb = packed.files.find((file) => !others.includes(file));
       if (glb) {
+        const parts = others.filter((file) => !packed.files.includes(file));
+        for (const part of parts) used.add(part);
         atOf.set(glb, atOf.get(gltf)!);
-        partsOf.set(
-          glb,
-          left.filter((file) => !packed.files.includes(file)),
-        );
+        partsOf.set(glb, parts);
         out.push(glb);
       }
-      left = packed.files.filter((file) => file !== glb);
     } catch (error) {
       answers.set(atOf.get(gltf)!, failure(gltf.originalname, error));
     }
   }
+  // A file a scene took is in it, not kept beside it as well.
+  const left = others.filter((file) => !used.has(file));
   return { files: [...out, ...left].toSorted((a, b) => atOf.get(a)! - atOf.get(b)!), glbs, partsOf };
 }
 
@@ -318,7 +324,7 @@ export async function setModelFileRole(
       return { id: plate.id, filename: plate.filename, kind: "plate" };
     }
     if (roleOf(record) === role) return { id: record.id, filename: record.filename, kind: role };
-    const metadata = record.metadata ?? (facts?.at === record.storagePath ? facts.metadata : null);
+    const metadata = record.metadata ?? (await factsStill(facts, record.storagePath));
     const made = await setFileRoleIn(lane, record, role === "prepared" ? "PREPARED" : "SUPPORTING", metadata);
     return { id: made.id, filename: made.filename, kind: roleOf(made) };
   });
@@ -327,20 +333,19 @@ export async function setModelFileRole(
   return changed;
 }
 
-/** A file's sliced facts, read before the turn (Lane 4) from where it is now: the turn takes them only while it's still
- *  there. None for a file that has them. */
+/** A file's sliced facts, read before the turn (Lane 4) from where it is now, with its size and mtime: the turn takes
+ *  them only while it's still that file (factsStill). None for a file that has them, or isn't there. */
 async function factsBefore(found: Awaited<ReturnType<typeof fileOf>>): Promise<ReadFacts | null> {
-  if (found.plate) {
-    // Any plate but a tool's: a sliced 3MF may be named as any 3MF is, and the inspector looks at nothing else.
-    if (found.plate.sourcePath) return null;
-    return {
-      at: found.plate.storagePath,
-      metadata: await inspectPreparedPrint(managedPlatePath(found.plate), found.plate.filename),
-    };
-  }
-  if (found.file.metadata) return null;
+  // Any plate but a tool's: a sliced 3MF may be named as any 3MF is, and the inspector looks at nothing else.
+  if (found.plate?.sourcePath || found.file?.metadata) return null;
+  const { storagePath, filename } = found.plate ?? found.file;
+  const abs = found.plate ? managedPlatePath(found.plate) : managedPrintFilePath(found.file);
+  const seen = await fileState(abs, "rename.look");
+  if (seen.state !== "file") return null;
   return {
-    at: found.file.storagePath,
-    metadata: await inspectPreparedPrint(managedPrintFilePath(found.file), found.file.filename),
+    at: storagePath,
+    size: seen.size,
+    mtimeNs: seen.mtimeNs,
+    metadata: await inspectPreparedPrint(abs, filename),
   };
 }
