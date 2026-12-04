@@ -303,6 +303,8 @@ async function mergeIn(lane: Lane, userId: string, ids: string[]) {
           data: joining.map(({ id: _id, printId: _printId, ...link }) => ({ ...link, printId: primary.id })),
         });
 
+        await tx.printRecord.updateMany({ where: { printId: { in: otherIds } }, data: { printId: primary.id } });
+
         const memberships = await tx.collectionItem.findMany({
           where: { printId: { in: otherIds } },
           orderBy: { position: "asc" },
