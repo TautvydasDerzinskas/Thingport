@@ -187,7 +187,10 @@ export function buildUserLibrary({
       toModel((await printsApi.addPlates(id, files.map(toFile))).print),
     addRelatedFiles: async (id: string, files: SdkFileInput[]) => {
       const { print, results } = await printsApi.addFiles(id, files.map(toFile), { as: "supporting" });
-      const failed = results.flatMap((result) => (result.ok ? [] : [{ name: result.name, error: result.error }]));
+      // One answer a file, in the order they were sent.
+      const failed = results.flatMap((result, index) =>
+        result.ok ? [] : [{ index, name: result.name, error: result.error }],
+      );
       return { model: toModel(print), failed };
     },
     addImages: async (id: string, images: SdkFileInput[]) =>

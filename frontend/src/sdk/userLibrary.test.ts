@@ -125,17 +125,18 @@ describe("addRelatedFiles", () => {
       print,
       results: [
         { name: "notes.txt", ok: true, id: "f1" },
-        { name: "big.zip", ok: false, status: 413, error: "Too big" },
+        { name: "notes.txt", ok: false, status: 413, error: "Too big" },
       ],
     });
     const models = buildUserLibrary({ openModel: () => undefined }).models;
 
+    // Two of a name: the one that failed is told by its place.
     const added = await models.addRelatedFiles("m1", [
       { name: "notes.txt", data: "hi" },
-      { name: "big.zip", data: "x" },
+      { name: "notes.txt", data: "x".repeat(10) },
     ]);
     expect(addFiles).toHaveBeenCalledWith("m1", [expect.any(File), expect.any(File)], { as: "supporting" });
     expect(added.model.id).toBe("m1");
-    expect(added.failed).toEqual([{ name: "big.zip", error: "Too big" }]);
+    expect(added.failed).toEqual([{ index: 1, name: "notes.txt", error: "Too big" }]);
   });
 });
