@@ -109,7 +109,8 @@ const plainMarkdown = new Marked({
   gfm: true,
   breaks: true,
   renderer: {
-    html: () => "",
+    // A block's words, a line of text's tags alone (its words are its text's).
+    html: ({ text, block }) => (block ? `${htmlShown(text)}\n\n` : ""),
     space: () => "",
     hr: () => "\n",
     br: () => "\n",
@@ -209,13 +210,7 @@ let references: Links = {};
  *  Markdown or HTML, and with no line's indent left to make it code. `block`: an HTML block of lines of its own, not a
  *  tag in a line of text. */
 function htmlWords(html: string, block: boolean): string {
-  const $ = cheerio.load(html, null, false);
-  $("script, style").remove();
-  $("br").replaceWith("\n");
-  $(HTML_BLOCKS).before("\n\n").after("\n\n");
-  const words = $.text()
-    .replace(/^[ \t]+/gm, "")
-    .replace(/\n{3,}/g, "\n\n")
+  const words = htmlShown(html)
     .replace(/[\\`*_[\]~|<>&#!]/g, "\\$&")
     // What starts a line as a list, a rule or a heading's underline.
     .replace(/^[-+=]/gm, "\\$&")
@@ -223,6 +218,16 @@ function htmlWords(html: string, block: boolean): string {
   // A tag in a line that a browser breaks it at leaves a space: a new line there would end a heading or a table's row.
   if (!block) return words.trim() ? words : words && " ";
   return words.trim() + html.slice(html.trimEnd().length);
+}
+/** Raw HTML's words as a browser shows them: scripts and styles left out, each block and line apart, no indents. */
+function htmlShown(html: string): string {
+  const $ = cheerio.load(html, null, false);
+  $("script, style").remove();
+  $("br").replaceWith("\n");
+  $(HTML_BLOCKS).before("\n\n").after("\n\n");
+  return $.text()
+    .replace(/^[ \t]+/gm, "")
+    .replace(/\n{3,}/g, "\n\n");
 }
 const HTML_BLOCKS =
   "address, article, aside, blockquote, dd, details, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, " +

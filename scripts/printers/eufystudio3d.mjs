@@ -354,6 +354,14 @@ function compatible(list, name, condition, env, unreadable) {
   return names.length ? names.includes(name) : fits(condition, env, unreadable.conditions);
 }
 
+/** The condition a copy carries for a preset taken (compatible above): none where its list named what it's for, as the
+ *  slicer doesn't evaluate the condition then, and a copy carries no list. Its own otherwise. One the slicer won't load
+ *  is noted either way. */
+function decidedCondition(list, condition, unreadable) {
+  const saved = savedCondition(condition, unreadable);
+  return String(list ?? "").trim() ? "" : saved;
+}
+
 // PrusaSlicer 2.5's options that are true or false (PrintConfig.cpp's coBool and coBools), saved as 1 and 0.
 const BOOLEANS = new Set(
   `
@@ -559,7 +567,8 @@ export function buildPresets(dir) {
       model: env.printer_model,
       nozzle: String(env.nozzle_diameter[0]),
       bed: keys.bed_shape,
-      height: Number(keys.max_print_height) || null,
+      // A decimal, as the slicer reads it: JavaScript would read `0xFA` as 250.
+      height: isNumber(String(keys.max_print_height ?? "").trim()) ? Number(keys.max_print_height) : null,
       // Its name as the slicer reads it, escapes decoded (`N\-PLA` is N-PLA); one it can't read is refused.
       defaultPrint: keys.default_print_profile === undefined ? null : settingText(keys.default_print_profile.trim()),
       // Its first name, as the presets are named: the setting may quote it.
@@ -571,7 +580,10 @@ export function buildPresets(dir) {
       const notes = notesText(print.notes, unreadable);
       // A filament's condition on prints reads the print's settings alone, as PrusaSlicer evaluates it (Preset.cpp):
       // a printer's setting there is one it can't read.
-      const printEnv = { ...settingsEnv(print), notes, layer_height: Number(print.layer_height) };
+      // A height it doesn't save is none to a condition, which then can't be read: not NaN, which compares as false.
+      const { layer_height: _height, ...printSettings } = settingsEnv(print);
+      const height = Number(print.layer_height);
+      const printEnv = { ...printSettings, notes, ...(Number.isFinite(height) ? { layer_height: height } : {}) };
       const filamentsFor = filamentNames
         .filter((f) => {
           const filament = resolve("filament", f);
@@ -596,7 +608,7 @@ export function buildPresets(dir) {
         name,
         layerHeight: Number(print.layer_height),
         notes: notes.split(/\s+/).filter(Boolean),
-        condition: savedCondition(print.compatible_printers_condition, unreadable),
+        condition: decidedCondition(print.compatible_printers, print.compatible_printers_condition, unreadable),
         filaments: filamentsFor,
       });
     }
@@ -617,8 +629,8 @@ export function buildPresets(dir) {
       {
         type: unquote(keys.filament_type ?? ""),
         colour: keys.filament_colour ?? null,
-        printersCondition: savedCondition(keys.compatible_printers_condition, unreadable),
-        printsCondition: savedCondition(keys.compatible_prints_condition, unreadable),
+        printersCondition: decidedCondition(keys.compatible_printers, keys.compatible_printers_condition, unreadable),
+        printsCondition: decidedCondition(keys.compatible_prints, keys.compatible_prints_condition, unreadable),
       },
     ]),
   );

@@ -668,6 +668,43 @@ describe("eufyMake Studio presets", () => {
     const heightless = built([...PRINTER, "[print:N]", "perimeters = 2", "[filament:F]", "filament_type = PLA"]);
     expect(heightless.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["N"]);
     expect(catalogueProblems(heightless)).toContain("print N has no layer height");
+    // Nor left out through a filament's condition on its height, which can't be read without one; one it saves is read.
+    const conditioned = (height: string[]) =>
+      built([
+        ...PRINTER,
+        "[print:N]",
+        ...height,
+        "[filament:F]",
+        "filament_type = PLA",
+        "compatible_prints_condition = layer_height == 0.3",
+      ]);
+    expect(catalogueProblems(conditioned([]))).toContain("a condition it can't read: layer_height == 0.3");
+    expect(conditioned(["layer_height = 0.3"]).printers[0].prints[0].filaments).toEqual(["F"]);
+  });
+
+  it("carries no condition for a preset its list says it's for, as the slicer reads none then", () => {
+    const bundle = built([
+      ...PRINTER,
+      "max_print_height = 250",
+      "[print:N]",
+      "layer_height = 0.2",
+      "compatible_printers = P",
+      'compatible_printers_condition = printer_model == "M5"',
+      "[filament:F]",
+      "filament_type = PLA",
+      "compatible_printers = P",
+      'compatible_printers_condition = printer_model == "M5"',
+      "compatible_prints = N",
+      "compatible_prints_condition = layer_height == 0.3",
+    ]);
+    expect(bundle.printers[0].prints.map((print: { name: string; condition: string }) => print.condition)).toEqual([
+      "",
+    ]);
+    expect(bundle.filaments.F).toMatchObject({ printersCondition: "", printsCondition: "" });
+    // A printer's height as the slicer reads it, a decimal: JavaScript would read 0xFA as 250.
+    expect(bundle.printers[0].height).toBe(250);
+    const hex = built([...PRINTER, "max_print_height = 0xFA", "[print:N]", "layer_height = 0.2", "[filament:F]"]);
+    expect(hex.printers[0].height).toBeNull();
   });
 
   it("keeps a condition's own quotes, and reads notes' escapes as the slicer reads them", () => {
@@ -770,7 +807,7 @@ describe("eufyMake Studio presets", () => {
     ]);
     expect(nozzle.unreadable).toEqual(["nozzle_diameter[0] == 0.6"]);
     expect(nozzle.printers[0].prints[0].filaments).toEqual(["G"]);
-    // A list of printers decides, but the condition it carries goes into the copies too.
+    // A list of printers decides, and the copies carry no condition for it, but one the slicer won't load is refused.
     const listed = built([
       ...PRINTER,
       "[print:N]",
@@ -781,6 +818,7 @@ describe("eufyMake Studio presets", () => {
       "filament_type = PLA",
     ]);
     expect(listed.unreadable).toEqual(["printer_model == M5C \\"]);
+    expect(listed.printers[0].prints[0].condition).toBe("");
   });
 
   it("takes a blank default print for none", () => {
@@ -1013,6 +1051,11 @@ describe("eufyMake Studio presets", () => {
       nearest: true,
     });
     expect(pick({ type: "", name: "Generic PA" }).nearest).toBe(true);
+    // Nor for one whose name says a material the printers have no print of.
+    expect(pick({ type: "", name: "Generic HIPS" })).toMatchObject({
+      print: "Normal - M5C 0.4mm - PLA+ Basic",
+      nearest: true,
+    });
     // Not for one naming no material.
     expect(pick({ type: "", name: "Mystery spool" }).nearest).toBe(false);
     // One near a material it has prints of goes on those, and says so too: an ASA isn't an ABS.
