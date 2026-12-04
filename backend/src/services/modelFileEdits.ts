@@ -33,6 +33,7 @@ import {
 import { managedPlatePath } from "./printService";
 import { withGltfPacked, type UploadedFile } from "./uploadService";
 import { isGltfName } from "./gltfPacker";
+import { sha256OfRegularFile } from "./fileReuse";
 
 // A model's files changed one request at a time, as its page, the REST API and the MCP tools do it: an addition answers
 // for each file, any file renames, and what a file is to its model (a plate, a supporting file or the prepared print)
@@ -122,7 +123,7 @@ export async function addModelFiles(
     });
     return false;
   });
-  const { files, glbs, partsOf } = await packEach(kept, atOf, answers);
+  const { files, glbs, partsOf, sentOf } = await packEach(kept, atOf, answers);
   try {
     for (const file of files) {
       const at = atOf.get(file)!;
@@ -133,6 +134,16 @@ export async function addModelFiles(
       const keys = opId ? keysOf(userId, printId, opId, uploads[at].keyAt ?? at) : undefined;
       let answer: AddedFile;
       try {
+        // A packed scene's repeat is checked against its .gltf as sent and what it packed to: either differing is
+        // other bytes.
+        const gltfSent = sentOf.get(file);
+        const sentSha256 =
+          keys && gltfSent
+            ? crypto
+                .createHash("sha256")
+                .update(`${gltfSent}:${await sha256OfRegularFile(file.path)}`)
+                .digest("hex")
+            : undefined;
         // A key used before goes the way it went then, so its check of the bytes is the one that saved them.
         const usedAs = keys ? await keyUsedAs(printId, keys) : null;
         if ((usedAs ?? additionRole(name, file.as)) === "plate") {
@@ -143,6 +154,7 @@ export async function addModelFiles(
               mime: mimeFromContentType(file.mimetype, filename),
               tempFilePath: file.path,
               clientUploadId: keys?.uploadId,
+              submittedSha256: sentSha256,
             },
           ]);
           answer = { name: sent, ok: true, id: plate.id, filename: plate.filename, kind: "plate" };
@@ -151,6 +163,7 @@ export async function addModelFiles(
             // Asked for as a supporting file, a sliced one stays one.
             ...(file.as === "supporting" ? { role: "SUPPORTING" as const } : {}),
             clientKey: keys?.clientKey,
+            keyedSha256: sentSha256,
           });
           answer = { name: sent, ok: true, id: saved.id, filename: saved.filename, kind: roleOf(saved) };
         }
@@ -180,15 +193,18 @@ async function packEach<T extends UploadedFile>(
   files: T[],
   atOf: Map<T, number>,
   answers: Map<number, AddedFile>,
-): Promise<{ files: T[]; glbs: string[]; partsOf: Map<T, T[]> }> {
+): Promise<{ files: T[]; glbs: string[]; partsOf: Map<T, T[]>; sentOf: Map<T, string> }> {
   // Each scene finds its files among all the others: two scenes can share a buffer or a texture.
   const others = files.filter((file) => !isGltfName(file.originalname));
   const used = new Set<T>();
   const out: T[] = [];
   const glbs: string[] = [];
   const partsOf = new Map<T, T[]>();
+  const sentOf = new Map<T, string>();
   for (const gltf of files.filter((file) => isGltfName(file.originalname))) {
     try {
+      // The .gltf as sent, which packing writes out again.
+      const sent = await sha256OfRegularFile(gltf.path);
       const packed = await withGltfPacked([gltf, ...others]);
       glbs.push(...packed.glbs);
       const glb = packed.files.find((file) => !others.includes(file));
@@ -197,6 +213,7 @@ async function packEach<T extends UploadedFile>(
         for (const part of parts) used.add(part);
         atOf.set(glb, atOf.get(gltf)!);
         partsOf.set(glb, parts);
+        sentOf.set(glb, sent);
         out.push(glb);
       }
     } catch (error) {
@@ -205,7 +222,7 @@ async function packEach<T extends UploadedFile>(
   }
   // A file a scene took is in it, not kept beside it as well.
   const left = others.filter((file) => !used.has(file));
-  return { files: [...out, ...left].toSorted((a, b) => atOf.get(a)! - atOf.get(b)!), glbs, partsOf };
+  return { files: [...out, ...left].toSorted((a, b) => atOf.get(a)! - atOf.get(b)!), glbs, partsOf, sentOf };
 }
 
 function roleOf(file: Pick<PrintFile, "role">): FileRole {

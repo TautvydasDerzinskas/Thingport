@@ -373,6 +373,22 @@ describe("changing what a file is", () => {
     ]);
   });
 
+  it("refuses a keyed repeat of a .gltf that differs only in its formatting, as the bytes sent differ", async () => {
+    const { print } = await model();
+    const scene = JSON.stringify({
+      asset: { version: "2.0" },
+      buffers: [{ byteLength: 4, uri: "data:application/octet-stream;base64,AAAAAA==" }],
+    });
+    for (const as of ["plate", "supporting"]) {
+      const fields = { op_id: `scene-${as}`, as };
+      expect((await add(print.id, [["scene.gltf", scene]], fields)).body.results[0].ok).toBe(true);
+      expect((await add(print.id, [["scene.gltf", scene]], fields)).status).toBe(200);
+      // Packed to the same GLB, but not the bytes the key saved.
+      const reformatted = await add(print.id, [["scene.gltf", `${scene}\n`]], fields);
+      expect([as, reformatted.status, reformatted.body.code]).toEqual([as, 409, "operation_key_reused"]);
+    }
+  });
+
   it("keeps the print before when a file is given the prepared role, as a supporting file", async () => {
     const { print } = await model();
     const write = (name: string, body: string) => {

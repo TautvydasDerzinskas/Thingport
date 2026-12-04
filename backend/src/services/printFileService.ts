@@ -120,6 +120,9 @@ export type SaveFileOptions = {
   folder?: string | null;
   /** The key a request named this save by: the same key again answers with the file the first one saved. */
   clientKey?: string;
+  /** What was sent, hashed, when it isn't the file itself (a .gltf packed into a GLB): the key's repeat is checked
+   *  against it. */
+  keyedSha256?: string;
 };
 
 async function ownPrint(userId: string, printId: string): Promise<Print> {
@@ -168,7 +171,7 @@ export type StagedFile = {
 export async function stageSupportingFile(
   tempPath: string,
   originalFilename: string,
-  { role: givenRole, folder, clientKey }: SaveFileOptions,
+  { role: givenRole, folder, clientKey, keyedSha256: sent }: SaveFileOptions,
 ): Promise<StagedFile> {
   const safeName = keptFileName(normalizeFileName(originalFilename || "supporting-file"), normalizeFolder(folder));
   const role = givenRole ?? (isPreparedPrintFilename(safeName) ? "PREPARED" : "SUPPORTING");
@@ -178,7 +181,7 @@ export async function stageSupportingFile(
   }
   // A keyed save's repeat is checked against the bytes sent, so they're hashed before line endings change them, and
   // here, before any turn (Lane 4).
-  const keyedSha256 = clientKey ? await sha256OfRegularFile(tempPath) : null;
+  const keyedSha256 = clientKey ? (sent ?? (await sha256OfRegularFile(tempPath))) : null;
   await normalizeGeneratorScript(tempPath, safeName);
   // Again, since dropping each CRLF's CR leaves the file shorter than it arrived.
   const { size } = await fs.stat(tempPath);

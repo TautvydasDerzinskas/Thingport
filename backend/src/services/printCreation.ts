@@ -84,6 +84,9 @@ export type NewPlateInput = {
   filename: string;
   /** Stable client ID for a retryable upload; used to deduplicate uncertain requests. */
   clientUploadId?: string;
+  /** What was sent, hashed, when it isn't the file itself (a .gltf packed into a GLB): an upload ID's repeat is
+   *  checked against it. */
+  submittedSha256?: string;
   mime?: string | null;
   size?: number;
   /** Exactly one of tempFilePath / copyFromPath / sourcePath should be set. */
@@ -169,7 +172,7 @@ export async function stagePlate(input: NewPlateInput): Promise<StagedPlate> {
       // Sharing only saves space: stored as usual, with no hash recorded.
       log.warn("couldn't share a stored copy of a plate", { error: err });
     }
-    const submittedSha256 = await digest(contentSha256);
+    const submittedSha256 = input.submittedSha256 ?? (await digest(contentSha256));
     if (shared) return { file: clone, contentSha256, shared, submittedSha256, dispose };
     if (input.tempFilePath) return { file: input.tempFilePath, contentSha256, shared, submittedSha256, dispose };
     const copy = await stagingPath("plate");
@@ -1254,7 +1257,7 @@ async function createPlateIdempotently(
   const attempt = await prisma.plateUploadAttempt.findUnique({ where });
   // An upload ID names one file: other bytes under it are another file, which a replay would report as saved.
   if (attempt && attempt.contentSha256 !== contentSha256) {
-    throw new HttpError(409, "This upload ID was already used for a different file");
+    throw new HttpError(409, "This upload ID was already used for a different file", "operation_key_reused");
   }
   if (attempt?.status === "complete") {
     const completedPlate = attempt.plateId
