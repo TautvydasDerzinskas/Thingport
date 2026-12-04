@@ -18,6 +18,7 @@ import {
   loadFixtureHtml,
   redirect,
   stl,
+  zip,
   type FetchHandler,
   type RecordedCall,
 } from "./support";
@@ -87,6 +88,9 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
       if (scenario === "file-fails" && name === Object.values(DOWNLOADS)[1]) {
         return html("<!doctype html><title>Error</title>", 500);
       }
+      if (scenario === "zip-name" && name === Object.values(DOWNLOADS)[0]) {
+        return binary(await zip("youmagine-zip-name", { "shock mount.stl": stl("shock mount") }));
+      }
       return binary(stl(name));
     }
     if (url.hostname !== "youmagine.com") return undefined;
@@ -113,7 +117,12 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
               ? "free-page"
               : null;
       if (!page) return html("<!doctype html><title>Not found</title>", 404);
-      return answer(html(loadFixtureHtml("youmagine", page)), call);
+      const body = loadFixtureHtml("youmagine", page);
+      // Its first file, named as a zip with a trailing dot, which normalises to `….zip`.
+      if (scenario === "zip-name") {
+        return answer(html(body.replaceAll(">element enduro rear shock mount.stl<", ">shock mounts.zip.<")), call);
+      }
+      return answer(html(body), call);
     }
     if (path === "/wishlists") {
       if (!signedIn(call)) return toSignIn();
@@ -207,6 +216,18 @@ describe("YouMagine specifics", () => {
     expect(res.status).toBe(502);
     expect(JSON.stringify(res.body)).toContain("didn't hand over one of this design's files");
     expect(await ctx.prints()).toHaveLength(0);
+  });
+
+  it("takes a zip whose name the page gives with a trailing dot, as the name normalises", async () => {
+    await connect(ctx.userId);
+    ctx.stub("zip-name");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const plates = await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
+    expect(plates.map((plate) => plate.filename)).toEqual([
+      "shock mount.stl",
+      "element enduro rear shock mount (countersunk).stl",
+    ]);
   });
 
   it("refuses a paid design the user hasn't bought, saying its price", async () => {
@@ -305,17 +326,17 @@ describe("YouMagine specifics", () => {
     );
   });
 
-  it("leaves a disconnect or another sign-in saved while a sign-in is checked as it is", async () => {
+  it("leaves a disconnect or another sign-in saved while a sign-in is checked as it is, and says it wasn't stored", async () => {
     const meanwhile = (run: () => Promise<unknown>) => ({ path: /^\/profile$/, run: async () => void (await run()) });
     // Disconnected while YouMagine is asked whose the sign-in is: the disconnect stays.
     await connect(ctx.userId, OTHER);
     ctx.install(handlerFor("ok", { before: meanwhile(() => setUserYoumagineSession(ctx.userId, null)) }));
-    expect(await youmagineConnection.save(ctx.userId, { session: SESSION })).toEqual({ configured: false });
+    await expect(youmagineConnection.save(ctx.userId, { session: SESSION })).rejects.toMatchObject({ status: 409 });
     expect(await storedSession(ctx.userId)).toBeNull();
 
     // Another sign-in saved meanwhile, as Grab sends one from each page it opens: that one stays.
     ctx.install(handlerFor("ok", { before: meanwhile(() => connect(ctx.userId, OTHER)) }));
-    expect(await youmagineConnection.save(ctx.userId, { session: SESSION })).toEqual({ configured: true });
+    await expect(youmagineConnection.save(ctx.userId, { session: SESSION })).rejects.toMatchObject({ status: 409 });
     expect(await storedSession(ctx.userId)).toEqual({ session: OTHER });
   });
 });

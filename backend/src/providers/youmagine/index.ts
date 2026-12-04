@@ -10,6 +10,7 @@
 
 import fs from "node:fs/promises";
 import { z } from "zod";
+import { normalizeFileName } from "../../files/names";
 import type { NewPlateInput } from "../../services/printCreation";
 import { HttpError } from "../../utils/fileUtils";
 import { detailsOf } from "../details";
@@ -82,8 +83,9 @@ export const youmagineImport: SourcedImport<YoumagineSession, YoumagineModelReso
       if (!own) return [];
       // A page that isn't a signed-in user's lists no downloads at all: the sign-in didn't take.
       if (!own.signedIn) throw new YoumagineAuthError();
+      // Its name as Thingport would keep it, as isImportableFile reads it: `models.zip.` is a zip too.
       const wanted = own.files.filter(
-        (file) => file.download && (kit.isImportableFile(file.name) || /\.zip$/i.test(file.name)),
+        (file) => file.download && (kit.isImportableFile(file.name) || /\.zip$/i.test(normalizeFileName(file.name))),
       );
       if (!wanted.length) {
         // A sold design's page offers its files for sale until it's bought, in place of each download.

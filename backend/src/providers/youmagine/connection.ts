@@ -4,12 +4,13 @@ import { parseBody } from "../../utils/validate";
 import type { ConnectionSlot } from "../types";
 import { checkYoumagineAuth, type YoumagineAccount } from "./api";
 import {
-  getUserYoumagineSession,
   getYoumagineConnection,
   normalizeYoumagineSession,
   readYoumagineConnection,
   replaceUserYoumagineSession,
 } from "./session";
+
+const CHANGED = "Your YouMagine sign-in changed while this one was checked. Try again.";
 
 const schema = z.object({
   session: z.string().max(20_000).nullable(),
@@ -52,8 +53,8 @@ export const youmagineConnection: ConnectionSlot = {
         throw new HttpError(503, "Couldn't reach YouMagine to check this sign-in. Try again in a moment.");
       if (typeof check === "object") account = check;
     }
-    if (await replaceUserYoumagineSession(userId, session, account, read)) return { configured: Boolean(session) };
-    // Not this one's: what's stored now, written meanwhile.
-    return { configured: Boolean(await getUserYoumagineSession(userId)) };
+    // Written meanwhile, so this one wasn't stored: a 409 says so, and Grab sends it again from the next page.
+    if (!(await replaceUserYoumagineSession(userId, session, account, read))) throw new HttpError(409, CHANGED);
+    return { configured: Boolean(session) };
   },
 };
