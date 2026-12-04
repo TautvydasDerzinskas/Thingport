@@ -89,12 +89,16 @@ export function useStudioAssistant({
 
   // While it works: its steps as they land, and the design with them; then its answer.
   const seenSteps = useRef(0);
+  // Counted up with each prompt sent: a look sent before it answers for the run before, and can't end the new one.
+  const prompts = useRef(0);
   useEffect(() => {
     if (!running || !designId) return;
     seenSteps.current = 0;
     const timer = window.setInterval(() => {
+      const sentAt = prompts.current;
       studioApi.assistant(designId).then(
         (next) => {
+          if (sentAt !== prompts.current) return;
           const count = next.run?.steps.length ?? 0;
           if (count !== seenSteps.current || next.run?.status !== "running") onProgress();
           seenSteps.current = count;
@@ -119,6 +123,7 @@ export function useStudioAssistant({
   /** Starts a run, with pictures the design keeps; false when it didn't start. */
   const send = async (prompt: string, pictures: StudioPicture[] = []): Promise<boolean> => {
     if (!designId || !prompt || running || sending) return false;
+    prompts.current += 1;
     setSending(true);
     try {
       const { run } = await studioApi.ask(designId, {

@@ -207,6 +207,17 @@ describe("a model's links on its page", () => {
     ]);
   });
 
+  it("takes nothing from a run's list read before the last list taken whole", () => {
+    const links = pageSiteLinks();
+    // A load at 13 without "p", removed elsewhere; the run's answer, read at 12, comes after it.
+    const loaded = model(["a"], { revision: 13 });
+    links.loaded(loaded);
+    expect(ids(links.withAddedLinks(loaded, "m", [link("p")], 12))).toEqual(["a"]);
+    expect(ids(links.loaded(model(["a"], { revision: 14 })))).toEqual(["a"]);
+    // One read after it is added.
+    expect(ids(links.withAddedLinks(loaded, "m", [link("q")], 15))).toEqual(["a", "q"]);
+  });
+
   it("drops an answer for the model before", () => {
     const links = pageSiteLinks();
     const shown = model(["a"], { id: "next" });

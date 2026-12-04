@@ -117,6 +117,8 @@ export function pageSiteLinks() {
     /** A publish run's links as it ended, joined to those shown (withLinksAdded), past those removed here. */
     withAddedLinks: (shown: Print | null, printId: string, added: SiteLink[], revision?: number) => {
       if (!shown || shown.id !== printId) return shown;
+      // A run's list read no later than the last list taken whole has nothing that list lacks but ones removed since.
+      if (revision !== undefined && listAt?.id === printId && listAt.revision >= revision) return shown;
       const have = new Set((shown.site_links ?? []).map((page) => page.id));
       const fresh = added.filter((page) => !removed.has(page.id));
       for (const page of fresh) if (!have.has(page.id)) published.set(page.id, { printId, page, at: revision });

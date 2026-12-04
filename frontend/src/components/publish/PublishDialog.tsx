@@ -151,7 +151,7 @@ export default function PublishDialog({
   const { recover, lost, unread } = useLostStarts(print.id, {
     onRun: (_, run) => setJob((shown) => (shown && shown.id !== run.id ? shown : run)),
     onRefused: (_, code) => setRefusal(code),
-    onLinksChanged: (links) => onLinksChangedRef.current(links),
+    onLinksChanged: (links, revision) => onLinksChangedRef.current(links, revision),
     onUnauthorized: () => onUnauthorizedRef.current?.(),
   });
   const sending = starting || provider in lost;
