@@ -42,7 +42,7 @@ import {
 } from "../modelFiles/template";
 import { printTemplateValues } from "../modelFiles/templateValues";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
-import { fileState, sameEntry } from "../modelFiles/storageFs";
+import { entryState, sameEntry } from "../modelFiles/storageFs";
 import { abort, beginOp, commit, move, type Op } from "../modelFiles/journal";
 import { createLogger } from "../logger";
 import { assertLane, inTurnOf, withModel, type Lane } from "../modelFiles/lane";
@@ -92,10 +92,10 @@ async function pathTaken(relative: string, owner: PathOwner = {}): Promise<boole
   if (file) return file.id !== owner.printFileId;
   const assets = await prisma.print.findUnique({ where: { assetsPath: relative }, select: { id: true } });
   if (assets) return assets.id !== owner.assetsOf;
-  // Anything there is in the way, a folder too, unless it's the owner's own file. A look that fails throws: nothing is
-  // saved over a file it couldn't see.
+  // Anything there is in the way, a folder or a link that leads nowhere too, unless it's the owner's own file. A look
+  // that fails throws: nothing is saved over a file it couldn't see.
   const abs = path.join(STORAGE, relative);
-  if ((await fileState(abs, "path.taken")).state === "missing") return false;
+  if ((await entryState(abs, "path.taken")).state === "missing") return false;
   return !(owner.at && (await sameEntry(owner.at, abs, "path.taken")));
 }
 

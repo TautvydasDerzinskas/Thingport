@@ -567,6 +567,39 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
+  it("refuses a copy across disks that's gone from where it landed before the change commits", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["extra.stl", "solid e\nendsolid e\n"]], { as: "plate" })).body.results;
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    faults.at("rename:journal.move", 1, "EXDEV");
+    const landing = pauseAt("fileState:journal.landed");
+    // A supporting file, which reads no facts of its own to catch it.
+    const res = Promise.resolve(patch(print.id, plate.id, { name: "spare.stl", role: "supporting" }));
+    await landing.reachedBy(res);
+    fs.rmSync(path.join(STORAGE, path.dirname(row.storagePath), "spare.stl"));
+    landing.release();
+    const done = await res;
+    expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
+    expect(fs.existsSync(path.join(STORAGE, row.storagePath))).toBe(true);
+    expect(await prisma.plate.findUnique({ where: { id: plate.id } })).not.toBeNull();
+  });
+
+  it("takes a link that leads nowhere for a taken place, and renames to a free one", async () => {
+    const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
+    const [notes] = made.files;
+    const link = path.join(STORAGE, path.dirname(notes.storagePath), "manual.txt");
+    fs.symlinkSync(path.join(dir, "nowhere.txt"), link);
+    try {
+      const res = await patch(made.print.id, notes.id, { name: "manual.txt" });
+      expect(res.status).toBe(200);
+      const after = await prisma.printFile.findUniqueOrThrow({ where: { id: notes.id } });
+      expect(path.join(STORAGE, after.storagePath)).not.toBe(link);
+      expect(fs.existsSync(path.join(STORAGE, after.storagePath))).toBe(true);
+    } finally {
+      fs.unlinkSync(link);
+    }
+  });
+
   it("puts a renamed file back, or never moves it, when the disk fails a move's looks", async () => {
     const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
     const [notes] = made.files;

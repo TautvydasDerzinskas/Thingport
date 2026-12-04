@@ -308,6 +308,8 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
       if (!sameStamp(await fileState(from, "journal.move"), was)) {
         throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
       }
+      // And the copy still where it landed, as a rename's file is looked at.
+      if (!sameStamp(await fileState(to, "journal.landed"), { ...copied, ino })) throw changed();
       now = { ...copied, ino };
     }
     await syncChain(path.dirname(to));
