@@ -131,7 +131,9 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
   };
 }
 
-const connect = (userId: string, session = SESSION) => setUserYoumagineSession(userId, { session }, { ...ACCOUNT });
+const connect = async (userId: string, session = SESSION) => {
+  await setUserYoumagineSession(userId, { session }, { ...ACCOUNT });
+};
 
 const storedSession = async (userId: string) =>
   (await prisma.providerConnection.findFirstOrThrow({ where: { userId, provider: "youmagine" } })).secret;
