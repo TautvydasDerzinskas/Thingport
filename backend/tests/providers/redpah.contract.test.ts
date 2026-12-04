@@ -1,9 +1,12 @@
+import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
+import { createApp } from "../../src/app";
 import { prisma } from "../../src/db";
 import { REDPAH_LIKES_MAX_PAGES, fetchRedpahPopular, redpahMetaFromDetail } from "../../src/providers/redpah/api";
 import {
   getRedpahAccountName,
   getRedpahConnection,
+  getUserRedpahAuth,
   markRedpahSessionRejected,
   normalizeRedpahToken,
   setUserRedpahSession,
@@ -51,7 +54,8 @@ const LIKED = likes().data.map((model: { id: number }) => String(model.id));
 type Overrides = { paid?: Record<string, unknown>; free?: Record<string, unknown>; refuseFiles?: boolean };
 
 /** Redpah's API as recorded, the free model's details and the paid one's with `overrides` applied. Scenario
- *  "rejected-files" turns the token down at the file downloads only; "endless-likes" lists a new like on every page. */
+ *  "rejected-files" turns the token down at the file downloads only; "endless-likes" lists a new like on every page;
+ *  "repeating-likes" gives the first page again for the second of three. */
 function handlerFor(scenario: string, overrides: Overrides = {}): FetchHandler {
   return async ({ url, headers }) => {
     if (url.hostname === "s3.amazonaws.com" && url.pathname.startsWith("/redpah/products/")) {
@@ -73,6 +77,10 @@ function handlerFor(scenario: string, overrides: Overrides = {}): FetchHandler {
         const [like] = listed.data;
         like.id = 500000 + page;
         return json({ ...listed, data: [like], meta: { ...listed.meta, current_page: page, last_page: 9999 } });
+      }
+      if (scenario === "repeating-likes") {
+        const listed = likes();
+        return json({ ...listed, meta: { ...listed.meta, last_page: 3 } });
       }
       if (Number(url.searchParams.get("page") ?? 1) > 1) {
         return json({ ...likes(), data: [], meta: { ...likes().meta, current_page: 2, from: null, to: null } });
@@ -261,8 +269,16 @@ describe("Redpah specifics", () => {
     await spec.connect(ctx.userId);
     const stub = ctx.stub("endless-likes");
     const sync: SyncedList = { userId: ctx.userId, externalId: "likes", sourceUrl: LIKES_URL };
-    await expect(redpahSync.fetchListing(sync)).rejects.toThrow(/more likes than Thingport reads/);
+    await expect(redpahSync.fetchListing(sync)).rejects.toThrow(/Couldn't read all of your Redpah likes/);
     expect(stub.calls.filter((call) => call.url.pathname === "/api/me/favorites")).toHaveLength(REDPAH_LIKES_MAX_PAGES);
+  });
+
+  it("reports a page that adds nothing before the last as an error too, rather than as the end of the list", async () => {
+    await spec.connect(ctx.userId);
+    const stub = ctx.stub("repeating-likes");
+    const sync: SyncedList = { userId: ctx.userId, externalId: "likes", sourceUrl: LIKES_URL };
+    await expect(redpahSync.fetchListing(sync)).rejects.toThrow(/Couldn't read all of your Redpah likes/);
+    expect(stub.calls.filter((call) => call.url.pathname === "/api/me/favorites")).toHaveLength(2);
   });
 });
 
@@ -316,6 +332,37 @@ describe("Redpah sign-in", () => {
     await markRedpahSessionRejected(ctx.userId, { token: TOKEN });
     await setUserRedpahSession(ctx.userId, OTHER);
     expect(await getRedpahConnection(ctx.userId)).toBe("connected");
+  });
+
+  it("forgets the sign-in Grab saw signed out, but not one pasted in Thingport since", async () => {
+    const app = createApp();
+    const res = await request(app)
+      .post("/api/register")
+      .send({
+        displayName: "Grab sign-out",
+        email: `redpah-signout-${Date.now()}@example.com`,
+        password: "password123",
+      });
+    const userId: string = res.body.user.id;
+    const patch = (body: Record<string, unknown>) =>
+      request(app)
+        .patch("/api/providers/redpah/connection")
+        .set({ Authorization: `Bearer ${res.body.token}` })
+        .send(body);
+    try {
+      await setUserRedpahSession(userId, TOKEN);
+      expect((await patch({ token: null, signed_out_of: TOKEN })).body).toEqual({ configured: false });
+      expect(await getRedpahConnection(userId)).toBe("disconnected");
+
+      await setUserRedpahSession(userId, OTHER);
+      expect((await patch({ token: null, signed_out_of: TOKEN })).body).toEqual({ configured: true });
+      expect(await getUserRedpahAuth(userId)).toEqual({ token: OTHER });
+
+      // Disconnecting in Thingport clears whatever is there.
+      expect((await patch({ token: null })).body).toEqual({ configured: false });
+    } finally {
+      await prisma.user.delete({ where: { id: userId } }).catch(() => undefined);
+    }
   });
 
   it("forgets whose sign-in it was for a new unchecked token, and names no one once disconnected", async () => {

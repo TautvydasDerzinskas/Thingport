@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Redpah keeps its sign-in in page storage, so Grab asks each open redpah.com tab for it.
-type Tab = { id?: number; url?: string; token?: string | null; fails?: boolean };
+type Tab = { id?: number; url?: string; token?: string | null; fails?: boolean; storageFails?: boolean };
 let tabs: Tab[] = [];
 const queried: unknown[] = [];
 
@@ -13,10 +13,17 @@ vi.stubGlobal("chrome", {
     },
   },
   scripting: {
-    executeScript: async ({ target }: { target: { tabId: number } }) => {
+    executeScript: async ({ target, func }: { target: { tabId: number }; func: () => unknown }) => {
       const tab = tabs.find((t) => t.id === target.tabId)!;
       if (tab.fails) throw new Error("Cannot access contents of the page");
-      return [{ result: tab.token ?? null }];
+      // The injected function itself, run against the tab's storage, as it runs in the page.
+      vi.stubGlobal("localStorage", {
+        getItem: (key: string) => {
+          if (tab.storageFails) throw new DOMException("The operation is insecure.", "SecurityError");
+          return key === "redpah_auth_token" ? (tab.token ?? null) : null;
+        },
+      });
+      return [{ result: func() }];
     },
   },
 });
@@ -55,6 +62,16 @@ describe("Redpah's sign-in, read from an open tab's storage", () => {
     expect(await redpahSession.read()).toBeUndefined();
     tabs = [{ id: 1, url: "https://www.redpah.com/", token: TOKEN }];
     expect((await redpahSession.read())?.value).toBe(TOKEN);
+  });
+
+  it("knows nothing from a redpah.com tab whose storage can't be read, rather than call it signed out", async () => {
+    tabs = [{ id: 1, storageFails: true }];
+    expect(await redpahSession.read()).toBeUndefined();
+    tabs = [
+      { id: 1, storageFails: true },
+      { id: 2, token: null },
+    ];
+    expect(await redpahSession.read()).toBeNull();
   });
 
   it("knows nothing with no tab to ask, or none that answered", async () => {

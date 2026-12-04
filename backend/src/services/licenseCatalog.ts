@@ -302,8 +302,9 @@ const SITE: LicenseDef[] = [
       "For personal use only. No sharing, sub-licensing, selling, renting or hosting the files or their prints, no " +
       "remixes, and no use that earns money.",
   }),
-  // Redpah's own, which its sellers keep their commercial rights under; its upload form's default.
-  site("redpah", "Redpah License", "Redpah License", [], {
+  // Redpah's own, which its sellers keep their commercial rights under; its upload form's default. Edits for personal
+  // use count as remixing, as GrabCAD's do; passing the file on and selling don't.
+  site("redpah", "Redpah License", "Redpah License", ["remix"], {
     url: "https://redpah.com/license",
     text:
       "Print it for your own use, or as a gift, but not for resale, promotion or marketing. Edit it for personal use " +

@@ -24,8 +24,8 @@ Thingport reads the same API the site's pages do.
 - **Likes.** Your likes are at `https://redpah.com/account/favorites`, Redpah's only list of yours: import or sync them
   from there, or pick **Redpah likes** in the sync dialog's Browse tab. Redpah has no collections.
 - **Categories.** A model's category is mapped to Thingport's own.
-- **Licences.** A model is under the Redpah License -- print it for yourself or as a gift, never resell it or pass the
-  file on -- a Creative Commons licence or the public domain, as its seller chose.
+- **Licences.** A model is under the Redpah License -- print it for yourself or as a gift and edit it for yourself,
+  but never resell it or pass the file on -- a Creative Commons licence or the public domain, as its seller chose.
 - **Trending.** The dashboard's panel shows its free models, those most often taken first.
 
 ## What needs a sign-in

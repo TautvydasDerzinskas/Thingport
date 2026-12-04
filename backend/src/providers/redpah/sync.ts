@@ -25,8 +25,10 @@ export const redpahSync: ProviderSync = {
     // All of them, not the import dialog's first 600, or likes past those would never be found.
     const likes = await fetchRedpahLikes(auth, Number.POSITIVE_INFINITY);
     // Not the whole list: an error, which leaves the synced models as they are, rather than a list missing the rest.
-    if (likes.capped) {
-      throw new Error(`Redpah lists more likes than Thingport reads (${REDPAH_LIKES_MAX_PAGES} pages)`);
+    if (likes.partial) {
+      throw new Error(
+        `Couldn't read all of your Redpah likes: a page repeated, or there are more than ${REDPAH_LIKES_MAX_PAGES} pages`,
+      );
     }
     return likes.entries.map((e) => e.productId);
   },

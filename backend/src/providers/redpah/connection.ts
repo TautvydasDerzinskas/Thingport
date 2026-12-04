@@ -3,7 +3,13 @@ import { HttpError } from "../../utils/fileUtils";
 import { parseBody } from "../../utils/validate";
 import type { ConnectionSlot } from "../types";
 import { checkRedpahAuth } from "./api";
-import { getRedpahAccountName, getRedpahConnection, normalizeRedpahToken, setUserRedpahSession } from "./session";
+import {
+  clearRedpahSessionIf,
+  getRedpahAccountName,
+  getRedpahConnection,
+  normalizeRedpahToken,
+  setUserRedpahSession,
+} from "./session";
 
 const schema = z.object({ token: z.string().max(10_000).nullable(), verify: z.boolean().optional() });
 
@@ -40,5 +46,12 @@ export const redpahConnection: ConnectionSlot = {
       account = { id: check.userId, name: check.name };
     }
     return { configured: await setUserRedpahSession(userId, token, account) };
+  },
+  // Grab saw the browser sign out: the token it sent goes, while it's still the one stored. One pasted in Thingport
+  // since is someone's own choice, and stays.
+  async signOut(userId, lastSent) {
+    const sent = normalizeRedpahToken(lastSent);
+    if (sent) await clearRedpahSessionIf(userId, sent);
+    return { configured: (await getRedpahConnection(userId)) !== "disconnected" };
   },
 };

@@ -50,7 +50,11 @@ describe("Redpah licences", () => {
     expect(redpahLicenseFrom({ id: 9 })).toEqual({ id: null, raw: "9", label: "Redpah licence 9" });
   });
 
-  it("allows nothing under its own Redpah License", () => {
-    expect(licenseById("redpah")).toMatchObject({ family: "site", allows: [], url: "https://redpah.com/license" });
+  it("allows only edits for personal use under its own Redpah License", () => {
+    expect(licenseById("redpah")).toMatchObject({
+      family: "site",
+      allows: ["remix"],
+      url: "https://redpah.com/license",
+    });
   });
 });

@@ -7,12 +7,13 @@ import { MANIFESTS } from "../index.generated";
 
 const { redpah } = MANIFESTS;
 
-/** Runs in the page, so it must stand on its own. */
-function readToken(): string | null {
+/** Runs in the page, so it must stand on its own. False when the page's storage can't be read: that says nothing about
+ *  the sign-in either way. */
+function readToken(): string | null | false {
   try {
     return localStorage.getItem("redpah_auth_token");
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -35,9 +36,10 @@ export const redpahSession: SessionSource = {
       if (tab.id === undefined) continue;
       try {
         const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readToken });
-        siteAnswered ||= onSite(tab.url);
-        const token = result?.result as string | null | undefined;
+        const token = result?.result as string | null | false | undefined;
         if (typeof token === "string" && TOKEN.test(token)) return { value: token, body: { token }, userId: null };
+        // Only the site's storage, read, says signed out: no token there, or something that isn't one.
+        if (token === null || typeof token === "string") siteAnswered ||= onSite(tab.url);
       } catch {} // A tab still loading, or one Grab may not reach: another may answer.
     }
     // Signed out only when a redpah.com tab said so; with none of those to ask, nothing is known.

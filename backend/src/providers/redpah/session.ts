@@ -1,3 +1,5 @@
+import { Prisma } from "@prisma/client";
+import { prisma } from "../../db";
 import {
   connectionState,
   readConnection,
@@ -55,6 +57,14 @@ export async function setUserRedpahSession(
 }
 
 /** Only while the token Redpah turned down is still the one stored, so one sent since stays good. */
+/** Forgets the stored token only while it's still `token`, in one statement, so one saved since stays. */
+export async function clearRedpahSessionIf(userId: string, token: string): Promise<void> {
+  await prisma.providerConnection.updateMany({
+    where: { userId, provider: ID, slot: "default", secret: { equals: { token } satisfies Secret } },
+    data: { secret: Prisma.DbNull, expiresAt: null, rejectedAt: null },
+  });
+}
+
 export async function markRedpahSessionRejected(userId: string, auth?: RedpahAuth): Promise<void> {
   await rejectConnection(userId, ID, "default", auth ? { token: auth.token } : undefined);
 }

@@ -255,8 +255,10 @@ export function isRedpahFileHost(hostname: string): boolean {
 export const REDPAH_LIKES_NAME = "Redpah likes";
 
 export type RedpahModelSummary = { productId: string; title: string; cover: string | null };
-/** `capped`: it stopped at REDPAH_LIKES_MAX_PAGES with pages still left, so it isn't the whole list. */
-export type RedpahListing = { entries: RedpahModelSummary[]; total: number; truncated: boolean; capped: boolean };
+/** `partial`: it stopped before the last page for a reason other than `maxItems`: at REDPAH_LIKES_MAX_PAGES, or at a
+ *  page that added nothing new (the list moved while it was read, or the site ignored the page number). So it isn't
+ *  the whole list. */
+export type RedpahListing = { entries: RedpahModelSummary[]; total: number; truncated: boolean; partial: boolean };
 
 const LISTING_MAX_ENTRIES = 600;
 const CARD_THUMBNAILS = 4;
@@ -300,16 +302,17 @@ export async function fetchRedpahLikes(
       if (entries.length >= maxItems) break;
     }
     const lastPage = asCount(meta?.last_page) ?? page;
-    if (page >= lastPage || entries.length === before) {
+    if (page >= lastPage) {
       complete = true;
       break;
     }
+    if (entries.length === before) break;
   }
   return {
     entries,
     total: Math.max(total, entries.length),
     truncated: entries.length < total,
-    capped: !complete && entries.length < maxItems,
+    partial: !complete && entries.length < maxItems,
   };
 }
 
