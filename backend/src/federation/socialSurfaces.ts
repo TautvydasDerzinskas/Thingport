@@ -109,17 +109,31 @@ export const SOCIAL_SURFACES: Record<string, FederationPlan> = {
   },
   "POST /chats/rooms": {
     kind: "federates",
-    how: "A room hosted here with partners' people: Update(Group) with its members to each of their instances",
+    how: "A room hosted here with partners' people: Update(Group) with its members to each of their instances; a public room's to every partner, the Update addressed to the room and its Group's `to` naming Public, which lists it",
   },
-  "PATCH /chats/rooms/:id": { kind: "federates", how: "Update(Group) to every partner with people in it, or who had" },
-  "DELETE /chats/rooms/:id": { kind: "federates", how: "Delete(Group) to the partners with people in it" },
+  "PATCH /chats/rooms/:id": {
+    kind: "federates",
+    how: "Update(Group) to every partner with people in it, or who had; to every partner while it's public, or stops being",
+  },
+  "DELETE /chats/rooms/:id": {
+    kind: "federates",
+    how: "Delete(Group) to the partners with people in it, and to every partner for a public room",
+  },
+  "GET /chats/partner-rooms": {
+    kind: "federates",
+    how: "Partners' public rooms, as they list them: Update of a public room's Group, and /api/ap/rooms read with what each shares",
+  },
+  "POST /chats/partner-rooms/:id/join": {
+    kind: "federates",
+    how: "Add of the person to the room's Group, to its host, which answers with Update(Group) and the room's latest messages (Add of each Note), Reject when it can't take them, or Delete of the room when it's gone there",
+  },
   "GET /chats/:id": {
     kind: "federates",
     how: "Members on partners shown with their instance; a room hosted elsewhere's as its host said",
   },
   "GET /chats/:id/messages": {
     kind: "federates",
-    how: "Partners' messages, kept here as they arrive (Create, or Announce from a room's host)",
+    how: "Partners' messages, kept here as they arrive (Create, or Announce from a room's host), and a room's history from its host (Add of each Note) when someone here comes into it",
   },
   "POST /chats/:id/messages": {
     kind: "federates",
@@ -131,8 +145,8 @@ export const SOCIAL_SURFACES: Record<string, FederationPlan> = {
   },
   "PATCH /chats/:id/membership": { kind: "local", why: "A person's own favourite, muted and read state" },
   "POST /chats/:id/join": {
-    kind: "local",
-    why: "Public rooms are this instance's; a partner's people are added to a room by its admin, never join on their own",
+    kind: "federates",
+    how: "A public room hosted here: Update(Group) to its partners; a copy of a partner's public room: Add of the person to its host, as POST /chats/partner-rooms/:id/join",
   },
   "POST /chats/:id/leave": {
     kind: "federates",

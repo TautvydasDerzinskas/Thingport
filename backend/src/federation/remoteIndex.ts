@@ -89,6 +89,7 @@ export async function forgetPeerContent(peerId: string): Promise<void> {
   });
   const copies = await prisma.chat.findMany({ where: { hostPeerId: peerId }, select: { id: true } });
   await prisma.chat.deleteMany({ where: { hostPeerId: peerId } });
+  await prisma.remoteRoom.deleteMany({ where: { peerId } });
   for (const copy of copies) {
     await prisma.notification.deleteMany({ where: { type: "chat", group: { path: ["chatId"], equals: copy.id } } });
   }
@@ -450,10 +451,25 @@ type Shared = {
 async function sync(peerId: string): Promise<void> {
   const peer = await prisma.peer.findUnique({ where: { id: peerId } });
   if (!peer || peer.status !== "ACTIVE" || !(await isFederationLive())) return;
+  // Kept once made; one that couldn't be made is tried again by the next read, the directory's after failed rooms.
+  let runtime: ReturnType<typeof getRuntime> | undefined;
+  const runtimeNow = () =>
+    (runtime ??= getRuntime().catch((err: unknown) => {
+      runtime = undefined;
+      throw err;
+    }));
+  const read = async (url: string) => (await (await runtimeNow()).signedLoader(url)).document;
+  // The public rooms it lists first, for people here to join: asked for on their own, and quick, so a slow crawl of what
+  // its people share doesn't hold a new room back from Rooms on partners. One that can't say (an older Thingport) lists
+  // none. Its writes check the partner is still ACTIVE under a lock on its row, so none outlives its being forgotten.
+  const { readListedRooms } = await import("./chats");
+  await readListedRooms(peer, read).catch((err: unknown) => {
+    // No room list there (an older Thingport): nothing to warn of, and what it listed before stays as it was.
+    if (err instanceof FederationFetchError && err.status === 404) return;
+    console.warn(`[federation] Couldn't read the rooms ${peer.origin} lists:`, (err as Error).message);
+  });
   try {
-    const runtime = await getRuntime();
     const own = (url: string | undefined): url is string => Boolean(url) && originOf(url!) === peer.origin;
-    const read = async (url: string) => (await runtime.signedLoader(url)).document;
 
     // Before anything of this read is asked for: what was withdrawn before then can't come back by it (storeIn).
     const askedFrom = askedAt();

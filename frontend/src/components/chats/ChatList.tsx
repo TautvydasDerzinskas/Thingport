@@ -2,6 +2,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { keyframes } from "@emotion/react";
+import { alpha } from "@mui/material/styles";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -19,9 +20,11 @@ import CloseIcon from "@mui/icons-material/Close";
 import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
 import NotificationsOffOutlinedIcon from "@mui/icons-material/NotificationsOffOutlined";
 import SearchIcon from "@mui/icons-material/Search";
-import { chatsApi, type Chat, type ChatPerson } from "../../api/chats";
+import TravelExploreIcon from "@mui/icons-material/TravelExplore";
+import { chatsApi, type Chat, type ChatPerson, type PartnerRoom } from "../../api/chats";
 import { UnauthorizedError } from "../../api/client";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
+import { useSocialStatus } from "../../hooks/useSocialStatus";
 import { ListRowSkeletons } from "../ListSkeleton";
 import { useToast } from "../ToastProvider";
 import ChatAvatar, { PersonAvatar } from "./ChatAvatar";
@@ -30,6 +33,7 @@ import { chatTitle, shortTime } from "./chatFormat";
 import ChatMenuHost from "./ChatMenuHost";
 import { useChats } from "./ChatsContext";
 import NewChatDialog from "./NewChatDialog";
+import PartnerRoomsDialog from "./PartnerRoomsDialog";
 import RoomDialog from "./RoomDialog";
 
 const appear = keyframes`
@@ -164,6 +168,8 @@ function ChatRow({
   );
 }
 
+const PARTNER_ROOMS_POLL_MS = 60_000;
+
 type Props = {
   onUnauthorized?: () => void;
   /** After a chat's been opened, as a phone's menu closes. */
@@ -185,6 +191,52 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
   const [menu, setMenu] = React.useState<{ chat: Chat; anchor: ChatMenuAnchor } | null>(null);
   const [newChat, setNewChat] = React.useState(false);
   const [newRoom, setNewRoom] = React.useState(false);
+  const [browsing, setBrowsing] = React.useState(false);
+  // Partners' public rooms, for the way to them: none while connected instances are off. One that can't be read still
+  // shows the way, to the dialog's Retry.
+  const [partnerRooms, setPartnerRooms] = React.useState<PartnerRoom[]>([]);
+  const [partnerRoomsFailed, setPartnerRoomsFailed] = React.useState(false);
+  // Only the latest read counts: one started before it and answered after can't put back an older list.
+  const partnerRoomsRead = React.useRef(0);
+  const loadPartnerRooms = React.useCallback(() => {
+    const read = ++partnerRoomsRead.current;
+    chatsApi.partnerRooms().then(
+      (found) => {
+        if (read !== partnerRoomsRead.current) return;
+        setPartnerRooms(found);
+        setPartnerRoomsFailed(false);
+      },
+      (err) => {
+        if (read !== partnerRoomsRead.current) return;
+        if (err instanceof UnauthorizedError) onUnauthorized?.();
+        else setPartnerRoomsFailed(true);
+      },
+    );
+  }, [onUnauthorized]);
+  const federation = useSocialStatus()?.federation === true;
+  // Read again now and then, and on coming back to the tab: a partner's first room shows up while Chats stays open.
+  // Not while connected instances are off, when there are none: what was read goes, and one on its way doesn't count.
+  React.useEffect(() => {
+    if (!federation) {
+      partnerRoomsRead.current += 1;
+      setPartnerRooms([]);
+      setPartnerRoomsFailed(false);
+      setBrowsing(false);
+      return;
+    }
+    loadPartnerRooms();
+    const onReturn = () => {
+      if (document.visibilityState === "visible") loadPartnerRooms();
+    };
+    const interval = window.setInterval(onReturn, PARTNER_ROOMS_POLL_MS);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onReturn);
+      // One still on its way when the list goes (or reads again) doesn't count: no late 401 from a list no longer shown.
+      partnerRoomsRead.current += 1;
+    };
+  }, [federation, loadPartnerRooms]);
 
   // People to write to, for a search: those not already in the user's direct messages.
   React.useEffect(() => {
@@ -210,6 +262,10 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
     navigate(`/chats/${chatId}`);
     onNavigate?.();
   };
+  const closeBrowsing = () => {
+    setBrowsing(false);
+    loadPartnerRooms();
+  };
   const openPerson = async (person: ChatPerson) => {
     try {
       const chat = await chatsApi.openDirect(person);
@@ -226,6 +282,9 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
   const favorites = matching.filter((chat) => chat.favorite);
   const direct = matching.filter((chat) => !chat.favorite && chat.kind === "direct");
   const rooms = matching.filter((chat) => !chat.favorite && chat.kind === "room");
+  const joinedIds = new Set((chats ?? []).map((chat) => chat.id));
+  const toJoin = partnerRooms.filter((room) => !room.chat_id || !joinedIds.has(room.chat_id)).length;
+  const canBrowse = partnerRooms.length > 0 || partnerRoomsFailed;
   const directWith = new Set(
     (chats ?? []).flatMap((chat) => (chat.kind === "direct" && chat.other ? [chat.other.id] : [])),
   );
@@ -245,12 +304,34 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
       ))}
     </List>
   );
-  const addButton = (label: string, onClick: () => void) => (
+  const addButton = (label: string, onClick: () => void, icon = <AddIcon sx={{ fontSize: 18 }} />) => (
     <Tooltip title={label}>
       <IconButton size="small" onClick={onClick} aria-label={label} sx={{ p: 0.25 }}>
-        <AddIcon sx={{ fontSize: 18 }} />
+        {icon}
       </IconButton>
     </Tooltip>
+  );
+  const browseRow = (
+    <ListItemButton
+      onClick={() => setBrowsing(true)}
+      sx={{
+        borderRadius: 1,
+        mt: 0.5,
+        gap: 1.25,
+        py: 0.75,
+        px: 1,
+        color: "primary.main",
+        border: 1,
+        borderStyle: "dashed",
+        borderColor: (theme) => alpha(theme.palette.primary.main, 0.45),
+      }}
+    >
+      <TravelExploreIcon sx={{ fontSize: 20 }} />
+      <Typography variant="body2" fontWeight={600} sx={{ flex: 1, minWidth: 0 }} noWrap>
+        {t("chats.partnerRooms")}
+      </Typography>
+      {toJoin > 0 && <UnreadPill count={toJoin} muted />}
+    </ListItemButton>
   );
 
   let body: React.ReactNode;
@@ -290,6 +371,11 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
               {t("chats.newRoom")}
             </Button>
           )}
+          {canBrowse && (
+            <Button size="small" variant="outlined" startIcon={<TravelExploreIcon />} onClick={() => setBrowsing(true)}>
+              {t("chats.partnerRooms")}
+            </Button>
+          )}
         </Stack>
       </Stack>
     );
@@ -317,19 +403,30 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
             )}
           </>
         )}
-        {(!term || rooms.length > 0) && (rooms.length > 0 || isAdmin) && (
+        {(!term || rooms.length > 0) && (rooms.length > 0 || isAdmin || canBrowse) && (
           <>
             <SectionHeading
               label={t("chats.rooms")}
-              action={isAdmin ? addButton(t("chats.newRoom"), () => setNewRoom(true)) : undefined}
+              action={
+                <Stack direction="row" spacing={0.25}>
+                  {canBrowse &&
+                    addButton(
+                      t("chats.partnerRooms"),
+                      () => setBrowsing(true),
+                      <TravelExploreIcon sx={{ fontSize: 18 }} />,
+                    )}
+                  {isAdmin && addButton(t("chats.newRoom"), () => setNewRoom(true))}
+                </Stack>
+              }
             />
             {rooms.length ? (
               rows(rooms)
-            ) : (
+            ) : !canBrowse ? (
               <Typography variant="caption" color="text.secondary" sx={{ display: "block", px: 1, pb: 1 }}>
                 {t("chats.noRooms")}
               </Typography>
-            )}
+            ) : null}
+            {!term && canBrowse && browseRow}
           </>
         )}
         {term && newPeople.length > 0 && (
@@ -400,6 +497,16 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
         onUnauthorized={onUnauthorized}
       />
       {newChat && <NewChatDialog onClose={() => setNewChat(false)} onUnauthorized={onUnauthorized} />}
+      {browsing && (
+        <PartnerRoomsDialog
+          onClose={closeBrowsing}
+          onOpen={(chatId) => {
+            closeBrowsing();
+            open(chatId);
+          }}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
       {newRoom && (
         <RoomDialog
           viewerId={viewerId}

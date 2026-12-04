@@ -96,7 +96,7 @@ export const API_TOKEN_SCOPES: readonly ApiTokenScope[] = [
     id: "chats",
     title: "Chats",
     description: "Your chats and the messages in them.",
-    paths: ["/chats", "/chats/unread", "/chats/people", "/chats/:id", "/chats/:id/messages"],
+    paths: ["/chats", "/chats/unread", "/chats/people", "/chats/partner-rooms", "/chats/:id", "/chats/:id/messages"],
     optIn: true,
   },
   {
