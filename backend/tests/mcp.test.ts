@@ -982,6 +982,7 @@ describe("the tools that write", () => {
       files: [
         { name: " Base.stl ", base64: b64("solid d\nendsolid d\n") },
         { name: "bad.stl", base64: "!" },
+        { name: "__MACOSX/._Frog.stl", base64: b64("junk") },
       ],
     });
     expect(res.isError).toBe(false);
@@ -991,6 +992,8 @@ describe("the tools that write", () => {
     ).toEqual([
       [" Base.stl ", true, "Base.stl"],
       ["bad.stl", false, undefined],
+      // Left out as junk by the name it was sent as, as the REST route leaves it.
+      ["__MACOSX/._Frog.stl", false, undefined],
     ]);
   });
 

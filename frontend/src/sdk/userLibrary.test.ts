@@ -6,6 +6,7 @@ const get = vi.fn<(id: string) => Promise<Print>>();
 const listFiles = vi.fn<(id: string) => Promise<PrintFile[]>>();
 const addFiles = vi.fn<(id: string, files: File[], options: object) => Promise<{ print: Print; results: object[] }>>();
 vi.mock("../api/prints", () => ({
+  FilesRefusedError: class FilesRefusedError extends Error {},
   printsApi: {
     get: (id: string) => get(id),
     listFiles: (id: string) => listFiles(id),
@@ -17,6 +18,7 @@ vi.mock("../api/collections", () => ({ collectionsApi: {} }));
 vi.mock("../api/search", () => ({ searchApi: {} }));
 
 const { buildUserLibrary } = await import("./userLibrary");
+const { FilesRefusedError } = await import("../api/prints");
 
 const plate = (over: Partial<Plate>): Plate => ({
   id: "p",
@@ -161,7 +163,7 @@ describe("addRelatedFiles", () => {
   });
 
   it("throws the first input's error when none is added, one that never went up included", async () => {
-    addFiles.mockRejectedValue(new Error("Only a model file can be a plate"));
+    addFiles.mockRejectedValue(new FilesRefusedError("Only a model file can be a plate"));
     const models = buildUserLibrary({ openModel: () => undefined }).models;
     await expect(
       models.addRelatedFiles("m1", [
@@ -172,5 +174,13 @@ describe("addRelatedFiles", () => {
     await expect(models.addRelatedFiles("m1", [{ name: "guide.pdf", data: "%PDF" }])).rejects.toThrow(
       "Only a model file can be a plate",
     );
+    // An answer that couldn't be read says nothing of what was saved: told as it is.
+    addFiles.mockRejectedValue(new SyntaxError("Unexpected end of JSON input"));
+    await expect(
+      models.addRelatedFiles("m1", [
+        { name: "", data: "x" },
+        { name: "guide.pdf", data: "%PDF" },
+      ]),
+    ).rejects.toThrow("Unexpected end of JSON input");
   });
 });

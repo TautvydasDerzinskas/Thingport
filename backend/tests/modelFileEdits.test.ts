@@ -401,6 +401,13 @@ describe("changing what a file is", () => {
     // Read as the print before the role change landed: nothing goes.
     await expect(deletePreparedFile(owner.id, print.id, first.id)).rejects.toMatchObject({ code: "not_prepared" });
     expect(await prisma.printFile.count({ where: { id: { in: [first.id, second.id] } } })).toBe(2);
+    // Nor once a role change has emptied the slot.
+    await prisma.$transaction([
+      prisma.print.update({ where: { id: print.id }, data: { preparedFileId: null } }),
+      prisma.printFile.update({ where: { id: second.id }, data: { role: "SUPPORTING" } }),
+    ]);
+    await expect(deletePreparedFile(owner.id, print.id, second.id)).rejects.toMatchObject({ code: "not_prepared" });
+    expect((await patch(print.id, second.id, { role: "prepared" })).body.file.kind).toBe("prepared");
     await deletePreparedFile(owner.id, print.id, second.id);
     expect(await prisma.printFile.findMany({ where: { printId: print.id }, select: { id: true } })).toEqual([
       { id: first.id },

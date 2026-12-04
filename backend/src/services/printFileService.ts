@@ -507,10 +507,12 @@ export async function deletePreparedFile(userId: string, printId: string, fileId
 export async function deletePreparedFileIn(lane: Lane, printId: string, fileId?: string): Promise<Print> {
   assertLane(lane, printId);
   const print = await prisma.print.findUnique({ where: { id: printId } });
-  if (!print || !print.preparedFileId) throw new HttpError(404, "No prepared print file");
+  if (!print) throw new HttpError(404, "No prepared print file");
+  // Asked for by id, an emptied slot is a change landing first too.
   if (fileId !== undefined && print.preparedFileId !== fileId) {
     throw new HttpError(409, "That file isn't the model's prepared print any more", "not_prepared");
   }
+  if (!print.preparedFileId) throw new HttpError(404, "No prepared print file");
   const record = await prisma.printFile.findUnique({ where: { id: print.preparedFileId } });
   if (!record || record.printId !== printId || record.role !== "PREPARED") {
     throw new HttpError(404, "No prepared print file");

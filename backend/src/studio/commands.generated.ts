@@ -3103,8 +3103,8 @@ export const STUDIO_COMMANDS = {
         .boolean()
         .optional()
         .describe(
-          "Import all the model's plates as separate profiles on a new design; supporting files are left out. Leave " +
-            "out file_id and placement options.",
+          "Import each of the model's 3D plates as separate profiles on a new design; sliced and laser plates and " +
+            "supporting files are left out. Leave out file_id and placement options.",
         ),
       defer_plates: z.boolean().optional().describe("On a new design, load each source 3MF plate on demand."),
       ...placement,

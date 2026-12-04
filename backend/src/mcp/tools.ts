@@ -1045,7 +1045,8 @@ const addModelFiles: McpToolDefinition = {
     const tooBig = (file: DecodedFile) => file.buffer.length > IMPORT_MAX_BYTES;
     for (const [at, { base64, ...file }] of sent.entries()) {
       try {
-        decoded.push({ ...file, name: normalizeFileName(file.name), buffer: decodeBase64(base64, file.name), at });
+        // As sent: the addition reads junk by the name sent as well as kept, and keeps the name it normalises.
+        decoded.push({ ...file, buffer: decodeBase64(base64, file.name), at });
       } catch (error) {
         if (!(error instanceof HttpError)) throw error;
         answers.set(at, { name: file.name, ok: false, status: error.status, error: error.message });

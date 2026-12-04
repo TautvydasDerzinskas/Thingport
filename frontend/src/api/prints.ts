@@ -168,6 +168,9 @@ export type Author = {
 };
 
 /** A zip the server won't make: more files, or more bytes, than a zip holds. */
+/** An addition the server refused, none of its files saved (printsApi.addFiles). */
+export class FilesRefusedError extends Error {}
+
 export class ZipTooLargeError extends Error {
   constructor() {
     super("zip_too_large");
@@ -1053,7 +1056,11 @@ export const printsApi = {
     for (const file of files) body.append("files", file, file.name);
     const res = await fetch(`${apiBase()}/print/${printId}/files`, { method: "POST", headers: authHeaders(), body });
     if (res.status === 401) throw new UnauthorizedError();
-    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to add files"));
+    if (!res.ok) {
+      const message = await readErrorMessage(res, "Failed to add files");
+      // A 4xx saved none of them; a server error says nothing either way.
+      throw res.status < 500 ? new FilesRefusedError(message) : new Error(message);
+    }
     return res.json();
   },
 

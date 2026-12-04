@@ -1,5 +1,5 @@
 import { collectionsApi, type Collection } from "../api/collections";
-import { printsApi, type Plate, type Print, type ProfileFilament } from "../api/prints";
+import { FilesRefusedError, printsApi, type Plate, type Print, type ProfileFilament } from "../api/prints";
 import { searchApi } from "../api/search";
 import type {
   SdkCollection,
@@ -208,8 +208,10 @@ export function buildUserLibrary({
           { as: "supporting" },
         )
         .catch((error: unknown) => {
-          // None added: the first input's error, which may be one that never went up.
-          if (failed.length && failed[0].index < sent[0].index) throw new Error(failed[0].error);
+          // Refused, none added: the first input's error, which may be one that never went up. Anything else (the
+          // network, an answer that couldn't be read) is told as it is, as files may have been saved.
+          const refused = error instanceof FilesRefusedError;
+          if (refused && failed.length && failed[0].index < sent[0].index) throw new Error(failed[0].error);
           throw error;
         });
       // One answer a file, in the order they were sent.
