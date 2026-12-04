@@ -11,9 +11,8 @@ import sharp from "sharp";
 import { readMetadata } from "../../adapter/xml";
 import { prisma } from "../../db";
 import { createLogger } from "../../logger";
-import { previewImagePath } from "../../services/previewImageService";
 import { descriptionHtml, paragraphHtml } from "../../services/publish/description";
-import { plateFileToPublish } from "../../services/publish/files";
+import { copyToPublish, readToPublish } from "../../services/publish/files";
 import {
   PublishFailure,
   type ProviderPublisher,
@@ -269,14 +268,14 @@ type Profile = {
 async function profileOf(
   call: Call,
   dir: string,
-  plate: { id: string; filename: string; storagePath: string; sourcePath: string | null },
+  plate: { id: string; printId: string; filename: string },
   printer: PublishInput["profiles"][number]["printer"],
   blocked: Blocked[],
   checkpoint: () => Promise<void>,
 ): Promise<Profile> {
   // Read once, into a file of the run's own: what's checked is what's sent, whatever happens to the plate's file meanwhile.
   const src = path.join(dir, `${plate.id}.source.3mf`);
-  await fs.copyFile(plateFileToPublish(plate), src);
+  await copyToPublish({ printId: plate.printId, kind: "plate", id: plate.id }, src);
   const copy = path.join(dir, `${plate.id}.3mf`);
   const fixed = await fixThreeMf(src, copy, snapmakerThreeMfRules, { printer });
   // One that's no project whatever the copy changes, as the wizard holds back too: nothing of it goes.
@@ -469,8 +468,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   const print = await prisma.print.findUnique({
     where: { id: run.printId },
     select: {
-      assetsPath: true,
-      plates: { select: { id: true, filename: true, storagePath: true, sourcePath: true } },
+      plates: { select: { id: true, printId: true, filename: true } },
     },
   });
   if (!print) throw new PublishFailure("model-gone");
@@ -490,14 +488,14 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     state.pictures ??= {};
     for (const [i, id] of input.pictures.entries()) {
       if (state.pictures[id]) continue;
-      const bytes = await fs.readFile(previewImagePath(id, print.assetsPath));
+      const bytes = await readToPublish({ printId: run.printId, kind: "picture", id });
       state.pictures[id] = (await uploadPicture(call, bytes, `picture-${i + 1}`, checkpoint)) ?? notShown();
       await run.save({ state });
     }
     state.profilePictures ??= {};
     for (const id of new Set(sending.flatMap((p) => p.pictures))) {
       if (state.profilePictures[id]) continue;
-      const bytes = await fs.readFile(previewImagePath(id, print.assetsPath));
+      const bytes = await readToPublish({ printId: run.printId, kind: "picture", id });
       state.profilePictures[id] = (await uploadPicture(call, bytes, "profile-picture", checkpoint)) ?? notShown();
       await run.save({ state });
     }

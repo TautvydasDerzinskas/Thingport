@@ -2570,6 +2570,40 @@ describe("3MF check for publishing", () => {
       });
     });
 
+    it("keeps an object's own support mode, fuzzy skin and seam, which PrusaSlicer names its own way", async () => {
+      // The project's supports everywhere they'd help; the coin's own only where painted or enforced.
+      const bytes = await bambuProject({
+        objects: [
+          {
+            ...coin(),
+            settings: {
+              enable_support: "1",
+              support_type: "normal(manual)",
+              fuzzy_skin: "allwalls",
+              seam_position: "back",
+            },
+          },
+        ],
+        items: [{ object: 0, at: [128, 128] }],
+        settings: {
+          ...P1S_SETTINGS,
+          enable_support: "1",
+          support_type: "normal(auto)",
+          different_settings_to_system: ["enable_support;support_type", "", ""],
+        },
+      });
+      const { config, objects } = await filesOf((await copyFor(bytes, { printer: M5C })).copy!);
+      expect(config.support_material_auto).toBe("1");
+      const own = (key: string) =>
+        new RegExp(`<metadata type="object" key="${key}" value="([^"]*)"/>`).exec(objects)?.[1] ?? null;
+      expect(["support_material", "support_material_auto", "fuzzy_skin", "seam_position"].map(own)).toEqual([
+        "1",
+        "0",
+        "all",
+        "rear",
+      ]);
+    });
+
     it("prints paint past the project's filaments in the part's own, as Bambu Studio does", async () => {
       // On filament 2, all of it painted 9 of a project of two.
       const bytes = await bambuProject({

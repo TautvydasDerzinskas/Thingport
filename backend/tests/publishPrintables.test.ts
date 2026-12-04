@@ -10,6 +10,7 @@ import { licenseData } from "../src/services/licenseService";
 import { PENDING_STORAGE_PATH } from "../src/modelFiles/pending";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
 import { crc32c } from "../src/utils/crc32c";
+import { moveModelOnFirstFile } from "./helpers/publishMove";
 
 // Publishing to Printables against its recorded answers: what its upload page calls on its GraphQL API, and the
 // storage its files go to, with the sign-in Thingport Grab sends. The real site is never called.
@@ -299,6 +300,15 @@ describe("publishing a model to Printables", () => {
       expect([res.status, res.body.code]).toEqual([400, code]);
     }
     expect(calls.filter((c) => c.op !== "Licenses" && c.op !== "Categories")).toEqual([]);
+  });
+
+  it("reads the model's files where they are now, though they moved as the run went", async () => {
+    const printId = await model();
+    const body = await answers(printId);
+    const moving = moveModelOnFirstFile(printId);
+    const job = await finish((await start(printId, body)).body.id);
+    expect(moving.moved()).toBe(true);
+    expect(job).toMatchObject({ status: "done" });
   });
 
   it("saves a draft with the files in their folders and the pictures, as the user", async () => {

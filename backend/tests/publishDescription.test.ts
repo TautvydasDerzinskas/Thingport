@@ -3,6 +3,7 @@ import {
   descriptionHtml,
   descriptionHtmlWithin,
   descriptionMarkdown,
+  descriptionShowsAnything,
   descriptionText,
   htmlTextLength,
 } from "../src/services/publish/description";
@@ -112,6 +113,9 @@ describe("a description to publish", () => {
     expect(descriptionText("![**Coin** &amp; *x*](https://example.com/p.png)")).toBe("Coin & x");
     // Raw HTML's text as it was written, as the HTML version shows it.
     expect(descriptionText("A <code>a &amp; b</code>")).toBe("A a &amp; b");
+    // An HTML block's words as a browser shows them, its blocks and lines apart, and no script.
+    expect(descriptionText("<div>Print at 200&deg;C.</div>\n\nEnjoy.")).toBe("Print at 200°C.\n\nEnjoy.");
+    expect(descriptionText("<p>Sand</p><p>Paint<br>dry</p>\n<script>alert(1)</script>")).toBe("Sand\n\nPaint\ndry");
     expect(descriptionText("  ")).toBe("");
   });
 
@@ -163,6 +167,22 @@ describe("a description to publish", () => {
     expect(descriptionMarkdown(text)).toBe(
       "manual, [site](https://e.com), [mail](mailto:a@b.c), [top](#setup), **bold**",
     );
+  });
+
+  it("tells a description that shows nothing on a site from one that shows words or a picture off the web", () => {
+    expect(descriptionShowsAnything('![render](/api/print/x/images/y)\n\n<img src="/api/x">')).toBe(false);
+    expect(descriptionShowsAnything("![p][pic]\n\n[pic]: /api/i")).toBe(false);
+    expect(descriptionShowsAnything("![render](https://example.com/p.png)")).toBe(true);
+    expect(descriptionShowsAnything("![render](/api/print/x/images/y) Print flat.")).toBe(true);
+    expect(descriptionShowsAnything("![render](<https://example.com/p.png>)")).toBe(true);
+    // Raw HTML doesn't go, a picture off the web in it neither.
+    expect(descriptionShowsAnything('<img src="https://example.com/p.png">')).toBe(false);
+    expect(descriptionShowsAnything("<p>Print flat.</p>")).toBe(false);
+    // A reference to a space is one; in code it shows as written.
+    expect(descriptionShowsAnything("&nbsp;")).toBe(false);
+    expect(descriptionShowsAnything("&#160;&#x20; &ThickSpace;")).toBe(false);
+    expect(descriptionShowsAnything("`&nbsp;`")).toBe(true);
+    expect(descriptionShowsAnything("&#0;")).toBe(true);
   });
 
   it("leaves nothing of a description that's only pictures by definitions", () => {

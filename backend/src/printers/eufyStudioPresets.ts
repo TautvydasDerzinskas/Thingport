@@ -105,6 +105,10 @@ function firstFinishOf(text: string): string | null {
 const NAMED_MATERIAL =
   /\b(PA(?:\d+|HT)?[\s-]*CF|PLA[\s-]*[CG]F|(?:PETG|PCTG|PET|ABS|ASA)[\s-]*[CG]F|PLA\+?|PETG|PCTG|PET|ABS|ASA|TPU|TPE|PA(?:\d+|HT)?)\b/i;
 
+// Materials besides those, as PrusaSlicer 2.5 and Bambu Studio type filaments, which the printers have no print of.
+const OTHER_MATERIAL =
+  /\b(?:HIPS|FLEX|NGEN|NYLON|PVA|BVOH|PC|PP|PE|PEI|PEEK|PEKK|POM|PSU|PVDF|PPS|PPA|EVA|PHA|SCAFF)\b/i;
+
 const NEAREST_MATERIAL: Record<string, string> = { PCTG: "PETG", PET: "PETG", ASA: "ABS", TPE: "TPU" };
 
 function families(type: string, name: string): string[] {
@@ -192,7 +196,9 @@ export function chooseEufyPresets(printer: EufyPrinter, wanted: EufyFilamentWant
     at++;
   }
   // The everyday print only counts for a material the project names: one that names none is the everyday one's anyway.
-  const nearest = candidates.length ? at > 0 : Boolean(wanted.type.trim() || NAMED_MATERIAL.test(wanted.name));
+  const nearest = candidates.length
+    ? at > 0
+    : Boolean(wanted.type.trim() || NAMED_MATERIAL.test(wanted.name) || OTHER_MATERIAL.test(wanted.name));
   if (!candidates.length) {
     const fallback = printer.prints.find((p) => p.name === printer.defaultPrint);
     candidates = fallback ? [fallback] : printer.prints.filter((p) => p.notes.includes("F_PLA__Basic"));

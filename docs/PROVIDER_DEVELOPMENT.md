@@ -403,7 +403,7 @@ slicer; a site whose servers read only that slicer's own projects names its Appl
 
 A PrusaSlicer project holds every setting rather than naming presets to load, so the copy for such a site
 (`services/threeMfCheck/prusaCopy.ts`) carries all of the slicer's own presets' values for the printer, with the
-designer's changes laid over them (support mode, fuzzy skin, ironing mode and seam too), a layer height only where the
+designer's changes laid over them (support mode, fuzzy skin, ironing mode and seam too, the project's and each object's), a layer height only where the
 printer prints it: one it can't gives way to the print preset's for the plate, and to the plate's for an object. What's
 on the plate is checked against the printer preset's bed and height, not ones the project sets. Thingport has those for
 eufyMake Studio 3D alone:
@@ -470,6 +470,9 @@ the wizard's starting point from the model, the checks, the `PublishJob` row and
   each may take, `options.remixLicenses`. A model from another site goes as a remix or a reupload of its page, under
   what that page's licence allows.
 - A run that ends on the site's page adds it to the model's links, `addedBy: "publish"`; a draft adds none.
+- Read the model's files and pictures with `services/publish/files.ts` (`readToPublish`, `copyToPublish`,
+  `withFileToPublish`), by id, as each is read: a path worked out when the run began is gone once the model's files move
+  (a rename), and these go through the file door, with a file that went as it was read tried again.
 
 Prove publishing on the real site with a model of yours, private or as a draft, and delete what it made afterwards: a
 site's private API can only be trusted once it has worked. Contract tests with recorded answers come on top

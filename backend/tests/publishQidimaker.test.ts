@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { setUserQidimakerSession } from "../src/providers/qidimaker/session";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
 import { withInlay } from "./helpers/inlay";
+import { moveModelOnFirstFile } from "./helpers/publishMove";
 
 /** What the 3MF check does: the real one, unless a test puts something around it. */
 const checker = vi.hoisted(() => ({ around: null as null | (() => Promise<void>) }));
@@ -411,6 +412,15 @@ describe("publishing a model to QIDI Maker", () => {
       name: "3D Printer Accessories",
       parent_id: "1985613162227736577",
     });
+  });
+
+  it("reads the model's files where they are now, though they moved as the run went", async () => {
+    const own = await model();
+    const body = await answers(own.id, { visibility: "draft" });
+    const moving = moveModelOnFirstFile(own.id);
+    const job = await finish((await start(own.id, body)).body.id);
+    expect(moving.moved()).toBe(true);
+    expect(job).toMatchObject({ status: "done" });
   });
 
   it("leaves a draft: its first 3MF a QIDI Studio project for the printer picked, put where it signs", async () => {

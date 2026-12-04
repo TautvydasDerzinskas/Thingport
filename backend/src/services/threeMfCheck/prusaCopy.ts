@@ -102,13 +102,18 @@ function designerChanges(settings: Settings): Record<string, string> {
     .map((key) => key.trim())
     .filter(Boolean);
   const picked: Settings = Object.fromEntries(changed.map((key) => [key, settings[key]]));
-  const out = prusaObjectSettings(picked);
+  return { ...prusaObjectSettings(picked), ...choiceSettings(picked) };
+}
+
+/** What the shared object table leaves out of settings, as PrusaSlicer names them: supports only where painted or
+ *  enforced ("normal(manual)"), fuzzy skin, the ironing mode (whether it irons at all is the table's) and the seam. The
+ *  project's and an object's own alike. */
+function choiceSettings(settings: Settings): Record<string, string> {
+  const out: Record<string, string> = {};
   const text = (key: string) =>
-    String(firstValue(picked[key]) ?? "")
+    String(firstValue(settings[key]) ?? "")
       .trim()
       .toLowerCase();
-  // Besides those an object takes: supports only where painted or enforced ("normal(manual)"), fuzzy skin, the ironing
-  // mode (whether it irons at all is the table's) and the seam.
   const mode = /\((auto|manual)\)/.exec(text("support_type"))?.[1];
   if (mode) out.support_material_auto = mode === "auto" ? "1" : "0";
   for (const [key, [prusaKey, values]] of Object.entries(CHOICES))
@@ -247,6 +252,9 @@ export async function writePrusaCopy(
   out.file("_rels/.rels", relsXml(Boolean(thumb)));
   out.file("3D/3dmodel.model", joinModelXml(flat.modelXml()) as string);
   out.file("Metadata/Slic3r_PE.config", prusaConfigText(config, `Thingport for ${app} ${version ?? ""}`.trim(), when));
-  out.file("Metadata/Slic3r_PE_model.config", slic3rModelConfig(objects, {}));
+  out.file(
+    "Metadata/Slic3r_PE_model.config",
+    slic3rModelConfig(objects, {}, (obj) => choiceSettings(obj.settings)),
+  );
   return { zip: out, presets };
 }

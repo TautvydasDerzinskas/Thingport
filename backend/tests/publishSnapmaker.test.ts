@@ -10,6 +10,7 @@ import { prisma } from "../src/db";
 import { snapmakerReviewTiming } from "../src/providers/snapmaker/publish";
 import { normalizeSnapmakerToken, setUserSnapmakerToken } from "../src/providers/snapmaker/session";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
+import { moveModelOnFirstFile } from "./helpers/publishMove";
 
 /** What the 3MF check does: the real one, unless a test puts something around it. */
 const checker = vi.hoisted(() => ({ around: null as null | (() => Promise<void>) }));
@@ -536,6 +537,15 @@ describe("publishing a model to Snapmaker Space", () => {
     ]);
   });
 
+  it("reads the model's files where they are now, though they moved as the run went", async () => {
+    const own = await model();
+    const body = await answers(own.id, { visibility: "draft" });
+    const moving = moveModelOnFirstFile(own.id);
+    const job = await settle((await start(own.id, body)).body.id);
+    expect(moving.moved()).toBe(true);
+    expect(job).toMatchObject({ status: "done" });
+  });
+
   it("leaves a draft: its first 3MF made a project for the U1, put where it signs, with its plate and its picture", async () => {
     const own = await model();
     const res = await start(own.id, await answers(own.id, { visibility: "draft" }));
@@ -723,6 +733,9 @@ describe("publishing a model to Snapmaker Space", () => {
     const own = await model();
     const res = await start(own.id, await answers(own.id, { description: "  " }));
     expect([res.status, res.body.code]).toEqual([400, "DESCRIPTION"]);
+    // Nor one of only pictures from this instance, which don't go there.
+    const pictures = await start(own.id, await answers(own.id, { description: "![render](/api/print/x/images/y)\n" }));
+    expect([pictures.status, pictures.body.code]).toEqual([400, "DESCRIPTION_PICTURES_ONLY"]);
   });
 
   it("sends a picture its pages don't take as a JPEG", async () => {

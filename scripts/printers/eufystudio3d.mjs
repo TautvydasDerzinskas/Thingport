@@ -187,8 +187,9 @@ export function savedValue(key, raw) {
     const items = listItems(value);
     return items ? items.map(listItem).join(";") : listItem(value);
   }
-  if (TEXT_ITEMS.has(key)) {
-    // Read as the slicer reads the list, escapes and all, then written as it writes one: an id bare.
+  if (READ_AS_LISTS.has(key)) {
+    // Any other list (ids, colours) read as the slicer reads it, escapes and all, then written as it writes one: an id
+    // or a colour bare.
     const items = listItems(value);
     return items ? items.map(listItem).join(";") : unquote(value);
   }
@@ -197,7 +198,7 @@ export function savedValue(key, raw) {
   if (items.every((item) => /^-?\d+\.\d+$/.test(item.trim())))
     return items.map((item) => String(Number(item.trim()))).join(",");
   // Any other single text (`printer_vendor = "Anker"`) keeps its quotes too.
-  return READ_AS_LISTS.has(key) ? unquote(value) : value;
+  return value;
 }
 
 function walk(dir) {
@@ -353,6 +354,14 @@ function compatible(list, name, condition, env, unreadable) {
   return names.length ? names.includes(name) : fits(condition, env, unreadable.conditions);
 }
 
+/** The condition a copy carries for a preset taken (compatible above): none where its list named what it's for, as the
+ *  slicer doesn't evaluate the condition then, and a copy carries no list. Its own otherwise. One the slicer won't load
+ *  is noted either way. */
+function decidedCondition(list, condition, unreadable) {
+  const saved = savedCondition(condition, unreadable);
+  return String(list ?? "").trim() ? "" : saved;
+}
+
 // PrusaSlicer 2.5's options that are true or false (PrintConfig.cpp's coBool and coBools), saved as 1 and 0.
 const BOOLEANS = new Set(
   `
@@ -387,6 +396,9 @@ const FLOAT_OR_PERCENT = new Set(
     .split(/\s+/),
 );
 
+/** Whether text is a number in a form the slicer reads one: decimal, signed or not, `1.5e1` too, but not `0xDC`. */
+const isNumber = (text) => /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) && Number.isFinite(Number(text));
+
 /** A preset's settings as a condition reads them: a true-or-false option's as true or false, numbers (a percent's and
  *  lists of them too) as numbers, text lists item by item, the rest as text. The slicer types each by its option; a number and its text compare
  *  alike in a condition, a boolean and its 1 or 0 don't. */
@@ -416,7 +428,7 @@ function settingsEnv(keys) {
       env[key] = flags.length > 1 ? flags : flags[0];
       continue;
     }
-    const numbers = items.every((item) => /^-?(?:\d+\.?\d*|\.\d+)$/.test(item)) ? items.map(Number) : null;
+    const numbers = items.every(isNumber) ? items.map(Number) : null;
     env[key] = numbers ? (numbers.length > 1 ? numbers : numbers[0]) : value;
   }
   return env;
@@ -520,14 +532,16 @@ export function buildPresets(dir) {
   // A text list the slicer won't load (`"PLA"x`, `"#FFFFFF"x`) or a text ending in a lone backslash, in any preset,
   // which the copies would carry as it is; or parents it can't read, whose settings would be left out. A condition
   // that can't be read is noted as one.
-  for (const section of sections.values())
-    for (const [key, value] of Object.entries(section)) {
-      const text = value.trim();
-      const unloadable = READ_AS_LISTS.has(key)
-        ? text !== "" && !listItems(text)
-        : !key.endsWith("_condition") && settingText(text) === null;
-      if (unloadable) unreadable.values.add(text);
-    }
+  // Only the presets' sections: PrusaSlicer reads the vendor's and the models' as no settings, and skips any other.
+  for (const [name, section] of sections)
+    if (/^(?:print|filament|printer):/.test(name))
+      for (const [key, value] of Object.entries(section)) {
+        const text = value.trim();
+        const unloadable = READ_AS_LISTS.has(key)
+          ? text !== "" && !listItems(text)
+          : !key.endsWith("_condition") && settingText(text) === null;
+        if (unloadable) unreadable.values.add(text);
+      }
   const vendor = sections.get("vendor:") ?? {};
 
   const printers = [];
@@ -543,10 +557,8 @@ export function buildPresets(dir) {
     const fitting = printNames
       .filter((name) => {
         const print = resolve("print", name);
-        return (
-          print.layer_height &&
-          compatible(print.compatible_printers, preset, print.compatible_printers_condition, env, unreadable)
-        );
+        // One with no layer height too, which catalogueProblems reports: the slicer would print it at its default.
+        return compatible(print.compatible_printers, preset, print.compatible_printers_condition, env, unreadable);
       })
       .sort();
     const entry = {
@@ -555,7 +567,8 @@ export function buildPresets(dir) {
       model: env.printer_model,
       nozzle: String(env.nozzle_diameter[0]),
       bed: keys.bed_shape,
-      height: Number(keys.max_print_height) || null,
+      // A decimal, as the slicer reads it: JavaScript would read `0xFA` as 250.
+      height: isNumber(String(keys.max_print_height ?? "").trim()) ? Number(keys.max_print_height) : null,
       // Its name as the slicer reads it, escapes decoded (`N\-PLA` is N-PLA); one it can't read is refused.
       defaultPrint: keys.default_print_profile === undefined ? null : settingText(keys.default_print_profile.trim()),
       // Its first name, as the presets are named: the setting may quote it.
@@ -567,7 +580,10 @@ export function buildPresets(dir) {
       const notes = notesText(print.notes, unreadable);
       // A filament's condition on prints reads the print's settings alone, as PrusaSlicer evaluates it (Preset.cpp):
       // a printer's setting there is one it can't read.
-      const printEnv = { ...settingsEnv(print), notes, layer_height: Number(print.layer_height) };
+      // A height it doesn't save is none to a condition, which then can't be read: not NaN, which compares as false.
+      const { layer_height: _height, ...printSettings } = settingsEnv(print);
+      const height = Number(print.layer_height);
+      const printEnv = { ...printSettings, notes, ...(Number.isFinite(height) ? { layer_height: height } : {}) };
       const filamentsFor = filamentNames
         .filter((f) => {
           const filament = resolve("filament", f);
@@ -592,7 +608,7 @@ export function buildPresets(dir) {
         name,
         layerHeight: Number(print.layer_height),
         notes: notes.split(/\s+/).filter(Boolean),
-        condition: savedCondition(print.compatible_printers_condition, unreadable),
+        condition: decidedCondition(print.compatible_printers, print.compatible_printers_condition, unreadable),
         filaments: filamentsFor,
       });
     }
@@ -613,8 +629,8 @@ export function buildPresets(dir) {
       {
         type: unquote(keys.filament_type ?? ""),
         colour: keys.filament_colour ?? null,
-        printersCondition: savedCondition(keys.compatible_printers_condition, unreadable),
-        printsCondition: savedCondition(keys.compatible_prints_condition, unreadable),
+        printersCondition: decidedCondition(keys.compatible_printers, keys.compatible_printers_condition, unreadable),
+        printsCondition: decidedCondition(keys.compatible_prints, keys.compatible_prints_condition, unreadable),
       },
     ]),
   );
@@ -638,10 +654,12 @@ export function buildPresets(dir) {
 /** Whether a bed_shape is a rectangle with some area ("0x0,220x0,220x220,0x220"), as the check reads a bed by its
  *  bounds: its four corners, each once, round its edge either way. A line, a round bed or a corner left out isn't. */
 function bedOf(shape) {
-  const points = String(shape ?? "")
+  const written = String(shape ?? "")
     .split(",")
-    .map((point) => point.split("x").map(Number));
-  if (points.length !== 4 || !points.every((p) => p.length === 2 && p.every(Number.isFinite))) return false;
+    .map((point) => point.split("x").map((n) => n.trim()));
+  // Decimal coordinates, as the slicer reads them: JavaScript would read `0XDC` as 220.
+  if (written.length !== 4 || !written.every((p) => p.length === 2 && p.every(isNumber))) return false;
+  const points = written.map((p) => p.map(Number));
   const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
   const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   if (!(maxX > minX && maxY > minY)) return false;
@@ -694,10 +712,19 @@ export function catalogueProblems(built) {
           problems.push(`${printer.preset} doesn't save its bed_shape and max_print_height`);
       }
     }
-  // The printer's nozzle, layer heights and bed alone, and the print's layer height: a copy takes a print's settings
-  // over the printer's, and a filament's over both.
+  // The printer's nozzle, layer heights, bed and who and which it is (PrusaSlicer 2.5 keeps those to a printer preset)
+  // alone, and the print's layer height: a copy takes a print's settings over the printer's, and a filament's over both.
   const alsoRefused = { print: [], filament: ["layer_height"] };
-  const printerOnly = ["nozzle_diameter", "min_layer_height", "max_layer_height", "bed_shape", "max_print_height"];
+  const printerOnly = [
+    "nozzle_diameter",
+    "min_layer_height",
+    "max_layer_height",
+    "bed_shape",
+    "max_print_height",
+    "printer_vendor",
+    "printer_model",
+    "printer_variant",
+  ];
   for (const kind of ["print", "filament"])
     for (const [name, settings] of Object.entries(built.configs[kind].presets))
       for (const key of [...printerOnly, ...alsoRefused[kind]])

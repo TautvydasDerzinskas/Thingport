@@ -10,7 +10,7 @@ import {
 } from "@prisma/client";
 import { prisma } from "../db";
 import type { UserCardOut } from "../dto";
-import type { Arrival, PersonCard } from "../federation/chats";
+import type { Arrival, IncomingPerson, PersonCard } from "../federation/chats";
 import { originOf } from "../federation/addresses";
 import { mediaAddress } from "../federation/media";
 import { createKeyedLock } from "../utils/concurrency";
@@ -155,6 +155,17 @@ export type ChatOut = {
   can_manage: boolean;
 };
 
+/** A public room on a partner, to join. */
+export type PartnerRoomOut = {
+  id: string;
+  name: string;
+  description: string | null;
+  member_count: number;
+  instance: { name: string; origin: string };
+  /** The viewer's copy of it, once they're in it. */
+  chat_id: string | null;
+};
+
 export type ChatDetailOut = ChatOut & {
   /** A room's members, by name; for direct messages, the two of them. */
   members: ChatPersonOut[];
@@ -251,8 +262,14 @@ async function messageOuts(messages: ChatMessage[], viewerId?: string): Promise<
         })
       : ([] as ChatAttachment[]),
   ]);
-  const printIds = [...new Set(attachments.flatMap((attachment) => attachment.printId ?? []))];
   const remoteModelIds = [...new Set(attachments.flatMap((attachment) => attachment.remoteModelApId ?? []))];
+  // This instance's own models a partner's message links to (a room's history bringing back what its people sent):
+  // shown to whoever may read them anyway. Kept as links, not as models sent here, so they share nothing.
+  const own =
+    viewerId && remoteModelIds.length
+      ? await (await federation()).localModelIds(remoteModelIds)
+      : new Map<string, string>();
+  const printIds = [...new Set([...attachments.flatMap((attachment) => attachment.printId ?? []), ...own.values()])];
   const [models, remoteModels] = await Promise.all([
     viewerId && printIds.length
       ? readablePrintOuts(viewerId, printIds).then((outs) => new Map(outs.map((out) => [out.id, out])))
@@ -282,7 +299,8 @@ async function messageOuts(messages: ChatMessage[], viewerId?: string): Promise<
     attachments: attachments
       .filter((attachment) => attachment.messageId === message.id)
       .map((attachment) => {
-        const model = attachment.printId ? models.get(attachment.printId) : undefined;
+        const printId = attachment.printId ?? own.get(attachment.remoteModelApId ?? "");
+        const model = printId ? models.get(printId) : undefined;
         const remote = attachment.remoteModelApId ? remoteModels.get(attachment.remoteModelApId) : undefined;
         return {
           id: attachment.id,
@@ -311,6 +329,13 @@ async function messageOuts(messages: ChatMessage[], viewerId?: string): Promise<
     deleted: message.deletedAt !== null,
     created_at: message.createdAt.toISOString(),
   }));
+}
+
+/** Every partner a public room hosted here is listed to. What changes while connected instances are off is queued
+ *  for them, so one made private or deleted meanwhile is unlisted once they're back on. */
+async function listedTo(): Promise<string[]> {
+  const peers = await prisma.peer.findMany({ where: { status: { in: ["ACTIVE", "PAUSED"] } }, select: { id: true } });
+  return peers.map((peer) => peer.id);
 }
 
 // Writing a chat notification for someone, and everything that would make it stale -- their reading the chat, leaving
@@ -371,6 +396,19 @@ async function chatOuts(viewer: Viewer, chats: ChatRow[]): Promise<ChatOut[]> {
   const ids = chats.map((chat) => chat.id);
   const directIds = chats.filter((chat) => chat.kind === "DIRECT").map((chat) => chat.id);
   const withRemote = chats.filter((chat) => chat._count.remoteMembers > 0).map((chat) => chat.id);
+  const copies = chats.flatMap((chat) => (chat.hostPeer && chat.remoteApId ? [chat.remoteApId] : []));
+  // A room hosted elsewhere is public while its host lists it, and named as listed when that's newer than its copy
+  // (an update missed, the room list read since).
+  const listed = new Map(
+    copies.length
+      ? (
+          await prisma.remoteRoom.findMany({
+            where: { apId: { in: copies }, listed: true },
+            select: { apId: true, name: true, description: true, hostUpdatedAt: true },
+          })
+        ).map((room) => [room.apId, room])
+      : [],
+  );
   const [unread, latest, others, remotes] = await Promise.all([
     unreadCounts(viewer.id, ids),
     lastMessages(ids),
@@ -396,6 +434,8 @@ async function chatOuts(viewer: Viewer, chats: ChatRow[]): Promise<ChatOut[]> {
   return chats.map((chat) => {
     const own = chat.members[0];
     const room = chat.kind === "ROOM";
+    const listing = chat.hostPeer ? listed.get(chat.remoteApId ?? "") : undefined;
+    const fresher = listing && (!chat.hostUpdatedAt || listing.hostUpdatedAt > chat.hostUpdatedAt) ? listing : null;
     const otherId = otherOf.get(chat.id);
     const canRead = Boolean(own) || (room && chat.isPublic);
     const remoteHere = remotes.filter((row) => row.chatId === chat.id);
@@ -407,9 +447,9 @@ async function chatOuts(viewer: Viewer, chats: ChatRow[]): Promise<ChatOut[]> {
     return {
       id: chat.id,
       kind: room ? "room" : "direct",
-      name: room ? chat.name : null,
-      description: chat.description,
-      is_public: room && chat.isPublic,
+      name: room ? (fresher ? fresher.name : chat.name) : null,
+      description: fresher ? fresher.description : chat.description,
+      is_public: room && (chat.hostPeer ? Boolean(listing) : chat.isPublic),
       other: otherId ? (persons.get(otherId) ?? null) : remoteOther,
       member_count: chat.hostPeer
         ? Math.max(hosted.length, chat._count.members)
@@ -533,8 +573,9 @@ export type MessagePage = {
 
 /**
  * A chat's messages: the latest page; or with `before`, the page before that message; or with `after`, a poll for what
- * came since (a little before it, POLL_OVERLAP_MS). `since` adds the ids deleted since then. `seen` says the chat is
- * open in front of a member, which reads it.
+ * came since (a little before it, POLL_OVERLAP_MS). `since` adds the ids deleted since then, and to a poll what got
+ * here since then though said before (a room's history from its host). `seen` says the chat is open in front of a
+ * member, which reads it.
  */
 export async function listMessages(
   viewer: Viewer,
@@ -554,7 +595,7 @@ export async function listMessages(
   let hasMore = false;
   if (options.after && anchor) {
     // Read apart, so however many fall in the overlap, a poll always gets past the last message it has.
-    const [overlap, newer] = await Promise.all([
+    const [overlap, newer, earlier] = await Promise.all([
       prisma.chatMessage.findMany({
         where: {
           chatId,
@@ -571,8 +612,24 @@ export async function listMessages(
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take: POLL_PAGE_SIZE,
       }),
+      // And what got here since the last poll though it was said before: a room's history, from its host.
+      options.since
+        ? prisma.chatMessage.findMany({
+            where: { chatId, receivedAt: { gte: new Date(options.since.getTime() - POLL_OVERLAP_MS) } },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            take: POLL_PAGE_SIZE,
+          })
+        : [],
     ]);
-    const byId = new Map([...overlap, ...newer].map((message) => [message.id, message]));
+    // Only history said up to the newest message the forward read gave (the anchor, given none): history said after it,
+    // or anything saved between these reads, is found by the next poll, which starts from the newest message given.
+    const bound = newer.at(-1) ?? anchor;
+    const within = earlier.filter(
+      (message) =>
+        message.createdAt < bound.createdAt ||
+        (message.createdAt.getTime() === bound.createdAt.getTime() && message.id.localeCompare(bound.id) <= 0),
+    );
+    const byId = new Map([...overlap, ...newer, ...within].map((message) => [message.id, message]));
     messages = [...byId.values()].toSorted(
       (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
     );
@@ -633,6 +690,9 @@ async function memberOf(viewer: Viewer, chatId: string): Promise<ChatRow> {
   return chat;
 }
 
+/** Partners' people came into a room hosted here, or left it, since a change read who's in it. */
+class RosterChanged extends Error {}
+
 /** A message: text, models from the sender's own library (whoever can read the chat can then open them), or both. */
 export async function postMessage(
   viewer: Viewer,
@@ -646,6 +706,18 @@ export async function postMessage(
   if (body.length > MESSAGE_MAX_LENGTH)
     throw new HttpError(400, `A message is at most ${MESSAGE_MAX_LENGTH} characters`);
   if (wanted.length > MAX_ATTACHMENTS) throw new HttpError(400, `A message carries at most ${MAX_ATTACHMENTS} models`);
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await postOnce(viewer, chatId, body, wanted);
+    } catch (err) {
+      // Partners' people came into the room, or left it, while this was being saved: read it again.
+      if (err instanceof RosterChanged && attempt < 3) continue;
+      throw err;
+    }
+  }
+}
+
+async function postOnce(viewer: Viewer, chatId: string, body: string, wanted: string[]): Promise<ChatMessageOut> {
   const chat = await memberOf(viewer, chatId);
   const elsewhere = Boolean(chat.hostPeer) || chat._count.remoteMembers > 0;
   if (chat.kind === "DIRECT" && chat._count.members < 2 && !chat._count.remoteMembers) {
@@ -673,6 +745,26 @@ export async function postMessage(
   }
   const nameOf = new Map(models.map((model) => [model.id, model.title || model.name]));
   const message = await withPartners(elsewhere, async (tx, wire) => {
+    await rosterHeld(tx, chat, elsewhere);
+    if (chat.kind === "ROOM") {
+      // Still in it, under the room's lock (a copy's too, as its host's update taking someone out holds it): someone an
+      // admin took out while this waited doesn't write in it.
+      if (chat.hostPeer) await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR NO KEY UPDATE`;
+      const still = await tx.chatMember.findUnique({
+        where: { chatId_userId: { chatId, userId: viewer.id } },
+        select: { userId: true },
+      });
+      if (!still) throw new HttpError(403, "Join this room to write in it", "not_member");
+    }
+    // What it carries still shared, read under the room's lock: one withdrawn while this waited isn't sent on.
+    if (elsewhere && wanted.length) {
+      const shared = await tx.print.count({
+        where: { id: { in: wanted }, AND: [await sharedModelsWhere(viewer.id, tx)] },
+      });
+      if (shared !== wanted.length) {
+        throw new HttpError(400, "Only models you share on Explore can be sent elsewhere", "not_shared_model");
+      }
+    }
     const created = await tx.chatMessage.create({
       data: {
         chatId,
@@ -695,6 +787,17 @@ export async function postMessage(
   return (await messageOuts([message], viewer.id))[0];
 }
 
+/** In a room hosted here, its row held from here to the commit, as a partner's person coming in takes it: a message
+ *  saved before they're in is in the history they're sent, and one saved after goes to their instance as it's said (or,
+ *  deleted, its deletion does). Partners' people came or went since `elsewhere` was read: RosterChanged, read again.
+ *  The lock is the one the room's own update takes, as saving a message updates it too. */
+async function rosterHeld(tx: Prisma.TransactionClient, chat: ChatRow, elsewhere: boolean): Promise<void> {
+  if (chat.kind !== "ROOM" || chat.hostPeer) return;
+  await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${chat.id} FOR NO KEY UPDATE`;
+  const remote = await tx.chatRemoteMember.count({ where: { chatId: chat.id } });
+  if (remote > 0 !== elsewhere) throw new RosterChanged();
+}
+
 /** A chat with partners' people is written in only while their instance is connected: what's sent meanwhile would be
  *  read here only. */
 async function assertPartnerThere(chat: ChatRow): Promise<void> {
@@ -713,6 +816,18 @@ async function assertPartnerThere(chat: ChatRow): Promise<void> {
 
 /** Their own message, or for an admin any message in a room. Its text goes; that there was one stays. */
 export async function deleteMessage(viewer: Viewer, chatId: string, messageId: string): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await deleteOnce(viewer, chatId, messageId);
+    } catch (err) {
+      // Partners' people came into the room as this was saved: deleted again, with them told (their history had it).
+      if (err instanceof RosterChanged && attempt < 3) continue;
+      throw err;
+    }
+  }
+}
+
+async function deleteOnce(viewer: Viewer, chatId: string, messageId: string): Promise<void> {
   const chat = await visibleChat(viewer, chatId);
   const message = await prisma.chatMessage.findFirst({ where: { id: messageId, chatId } });
   if (!message) throw new HttpError(404, "Message not found");
@@ -721,9 +836,21 @@ export async function deleteMessage(viewer: Viewer, chatId: string, messageId: s
   const moderates = chat.kind === "ROOM" && viewer.isAdmin && !chat.hostPeer;
   if (!own && !moderates) throw new HttpError(403, "Only its sender can delete it");
   if (message.deletedAt) return;
+  const involved = Boolean(chat.hostPeer) || chat._count.remoteMembers > 0;
   await withPartners(
-    Boolean(chat.hostPeer) || chat._count.remoteMembers > 0,
+    involved,
     async (tx, wire) => {
+      await rosterHeld(tx, chat, involved);
+      if (!moderates && chat.kind === "ROOM") {
+        // Its sender still in it, under the room's lock (a copy's too, as its host's update taking someone out holds
+        // it): someone taken out while this waited deletes nothing. An admin tidying a room hosted here needn't be in it.
+        if (chat.hostPeer) await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR NO KEY UPDATE`;
+        const still = await tx.chatMember.findUnique({
+          where: { chatId_userId: { chatId, userId: viewer.id } },
+          select: { userId: true },
+        });
+        if (!still) throw new HttpError(403, "Only its sender can delete it");
+      }
       await erase(tx, messageId);
       if (wire) await wire.messageDeleted(chatId, messageId, undefined, tx);
     },
@@ -758,14 +885,35 @@ export async function updateMembership(
 }
 
 export async function joinRoom(viewer: Viewer, chatId: string): Promise<ChatOut> {
+  // A copy of a partner's room shows only to its members, but anyone joins it through its host while it's listed.
+  const copy = await prisma.chat.findFirst({
+    where: { id: chatId, hostPeerId: { not: null } },
+    select: { remoteApId: true },
+  });
+  if (copy) {
+    const listing = await prisma.remoteRoom.findFirst({
+      where: { apId: copy.remoteApId ?? "", listed: true },
+      include: { peer: true },
+    });
+    if (listing) return joinHosted(viewer, listing);
+  }
   const chat = await visibleChat(viewer, chatId);
-  if (chat.kind !== "ROOM" || !chat.isPublic) throw new HttpError(403, "Only a public room can be joined");
-  // What was said before they came isn't news to them.
+  if (chat.kind !== "ROOM" || chat.hostPeerId || !chat.isPublic) {
+    throw new HttpError(403, "Only a public room can be joined");
+  }
+  // What was said before they came isn't news to them. Partners listing it hear its member count.
   await withPartners(
-    chat._count.remoteMembers > 0,
+    chat._count.remoteMembers > 0 || (await listedTo()).length > 0,
     async (tx, wire) => {
-      await tx.chatMember.createMany({ data: [{ chatId, userId: viewer.id }], skipDuplicates: true });
-      if (wire) {
+      // Under the room's lock, as leaving and an admin's change take it: someone joining or leaving at the same moment
+      // is in the member count told after this, or this in theirs, and a room made private meanwhile isn't joined.
+      const [held] = await tx.$queryRaw<{ isPublic: boolean }[]>`
+        SELECT "isPublic" FROM "Chat" WHERE id = ${chatId} FOR UPDATE`;
+      if (!held) throw new HttpError(404, "Chat not found");
+      if (!held.isPublic) throw new HttpError(403, "Only a public room can be joined");
+      const { count } = await tx.chatMember.createMany({ data: [{ chatId, userId: viewer.id }], skipDuplicates: true });
+      // In it already: nothing for partners to hear.
+      if (wire && count) {
         await assertRoomSize(tx, chatId);
         await wire.roomChanged(chatId, [], tx);
       }
@@ -779,10 +927,18 @@ export async function joinRoom(viewer: Viewer, chatId: string): Promise<ChatOut>
 export async function leaveRoom(viewer: Viewer, chatId: string): Promise<void> {
   const chat = await memberOf(viewer, chatId);
   if (chat.kind !== "ROOM") throw new HttpError(400, "Direct messages can't be left");
+  // Partners listing rooms, though it was private when read: made public before this takes its lock, they hear who's
+  // left in it (roomChanged picks who's told by the room as it is then, so one still private tells none of them).
   await withPartners(
-    Boolean(chat.hostPeer) || chat._count.remoteMembers > 0,
+    Boolean(chat.hostPeer) || chat._count.remoteMembers > 0 || (await listedTo()).length > 0,
     async (tx, wire) => {
-      await tx.chatMember.delete({ where: { chatId_userId: { chatId, userId: viewer.id } } });
+      // Under its row's lock first, as joining and a refusal take it: someone joining a copy meanwhile is seen, and
+      // keeps it, a refusal never waits on this the other way round, and partners are told who's left in it after
+      // each. Gone meanwhile: nothing's left to leave.
+      const held = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR UPDATE`;
+      if (!held.length) return;
+      // Out of it already (a refusal, or its host's update no longer naming them, came meanwhile): nothing to leave.
+      if (!(await tx.chatMember.deleteMany({ where: { chatId, userId: viewer.id } })).count) return;
       if (chat.hostPeer) {
         // Its host takes them out; with none of this instance's people left in it, so does the copy here.
         if (wire) await wire.roomLeft(chat, viewer.id, tx);
@@ -794,6 +950,157 @@ export async function leaveRoom(viewer: Viewer, chatId: string): Promise<void> {
     "queue",
   );
   await forget(chatId, [viewer.id]);
+}
+
+/** The public rooms partners list, for joining: by instance, then name, with the viewer's copy of those they're in. */
+export async function listPartnerRooms(viewer: Viewer): Promise<PartnerRoomOut[]> {
+  const { isFederationLive } = await import("../federation/settings");
+  if (!(await isFederationLive())) return [];
+  const rooms = await prisma.remoteRoom.findMany({
+    where: { listed: true, peer: { status: "ACTIVE" } },
+    include: { peer: { select: { name: true, origin: true } } },
+  });
+  const copies = rooms.length
+    ? await prisma.chat.findMany({
+        where: { remoteApId: { in: rooms.map((room) => room.apId) }, members: { some: { userId: viewer.id } } },
+        select: { id: true, remoteApId: true },
+      })
+    : [];
+  const copyOf = new Map(copies.map((copy) => [copy.remoteApId, copy.id]));
+  return rooms
+    .map((room) => ({
+      id: room.id,
+      name: room.name,
+      description: room.description,
+      member_count: room.memberCount,
+      instance: { name: room.peer.name ?? hostOf(room.peer.origin), origin: room.peer.origin },
+      chat_id: copyOf.get(room.apId) ?? null,
+    }))
+    .toSorted((a, b) => a.instance.name.localeCompare(b.instance.name) || a.name.localeCompare(b.name));
+}
+
+export async function joinPartnerRoom(viewer: Viewer, roomId: string): Promise<ChatOut> {
+  const listing = await prisma.remoteRoom.findFirst({ where: { id: roomId, listed: true }, include: { peer: true } });
+  if (!listing) throw new HttpError(404, "Room not found");
+  return joinHosted(viewer, listing);
+}
+
+/** Joining a partner's public room: in its copy here at once (made now if nobody here is in it yet), and its host asked
+ *  to add them. Until it answers they stay in it; refused, they're taken out (federation/chats.ts). */
+async function joinHosted(viewer: Viewer, listing: Prisma.RemoteRoomGetPayload<{ include: { peer: true } }>) {
+  if (listing.peer.status === "PAUSED") {
+    throw new HttpError(409, "Their instance isn't connected right now", "partner_unavailable");
+  }
+  if (listing.peer.status !== "ACTIVE") throw new HttpError(404, "Room not found");
+  const join = () =>
+    withPartners(true, async (tx, wire) => {
+      // Still connected, and kept so until this is saved: a block waits for it, then forgets the copy (remoteIndex.ts).
+      const [host] = await tx.$queryRaw<{ status: string }[]>`
+        SELECT status FROM "Peer" WHERE id = ${listing.peerId} FOR SHARE`;
+      if (host?.status === "PAUSED") {
+        throw new HttpError(409, "Their instance isn't connected right now", "partner_unavailable");
+      }
+      if (host?.status !== "ACTIVE") throw new HttpError(404, "Room not found");
+      // Still listed by that host, and kept so until this is saved: an update unlisting it waits for it.
+      const [listed] = await tx.$queryRaw<{ peerId: string; name: string; description: string | null }[]>`
+        SELECT "peerId", name, description FROM "RemoteRoom" WHERE id = ${listing.id} AND listed = true FOR SHARE`;
+      if (listed?.peerId !== listing.peerId) throw new HttpError(404, "Room not found");
+      // Its copy held while they're put in it, alone: an update taking it away waits, then finds them (roomFrom), and two
+      // joins at once go one after the other, so their Adds reach the host in the order they're dated (the host gives a
+      // room's last place to the first it gets). Only the one held: one made after this looked is made again below, and
+      // that goes again against it (P2002).
+      const [held] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Chat" WHERE "remoteApId" = ${listing.apId} FOR UPDATE`;
+      const found = held ? await tx.chat.findUnique({ where: { id: held.id } }) : null;
+      if (found && found.hostPeerId !== listing.peerId) throw new HttpError(404, "Room not found");
+      const copy =
+        found ??
+        (await tx.chat.create({
+          data: {
+            kind: "ROOM",
+            remoteApId: listing.apId,
+            hostPeerId: listing.peerId,
+            // As it's listed now, under that lock: renamed since it was read, the copy has the new name.
+            name: listed.name,
+            description: listed.description,
+            hostMembers: [],
+          },
+        }));
+      const member = await tx.chatMember.findUnique({
+        where: { chatId_userId: { chatId: copy.id, userId: viewer.id } },
+      });
+      if (!member) {
+        await tx.chatMember.create({ data: { chatId: copy.id, userId: viewer.id, joinAskedAt: new Date() } });
+        await wire!.roomJoined(copy, viewer.id, tx);
+      }
+      // What they're shown, read here: a refusal coming at once may take them out before it could be read after.
+      return tx.chat.findUniqueOrThrow({ where: { id: copy.id }, include: CHAT_INCLUDE(viewer.id) });
+    });
+  for (let attempt = 1; ; attempt += 1) {
+    let joined: ChatRow;
+    try {
+      joined = await join();
+    } catch (err) {
+      // Its copy made at the same moment, by someone else here joining or its host's update: this goes again, against
+      // it, every check made anew. A few times, as one can be made and taken away again meanwhile; past that, asked to
+      // try again.
+      if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
+      if (attempt >= JOIN_ATTEMPTS)
+        throw new HttpError(409, "That room was changing just then: try again", "room_busy");
+      continue;
+    }
+    return (await chatOuts(viewer, [joined]))[0];
+  }
+}
+
+// How many times joining a partner's room goes again when its copy was made by someone else at the same moment.
+const JOIN_ATTEMPTS = 3;
+
+/** Someone on a partner asking to join a public room hosted here: added, and their instance sent who's in it now and
+ *  what was said lately; refused once it isn't public, or is full; one that isn't here, gone for that partner. */
+export async function joinAskedThere(asked: {
+  peer: Peer;
+  chatId: string | null;
+  person: IncomingPerson;
+  room: string;
+}): Promise<void> {
+  const { peer, chatId, person, room } = asked;
+  const wire = await federation();
+  let outcome: "joined" | "gone" | "away" = "gone";
+  try {
+    outcome = await prisma.$transaction(
+      async (tx): Promise<typeof outcome> => {
+        // Still connected, and kept so until this is saved: a block waits for it, then takes its people out of rooms
+        // here (remoteIndex.ts). One blocked meanwhile is sent nothing; one paused asks again once it's resumed.
+        const [partner] = await tx.$queryRaw<{ status: string }[]>`
+          SELECT status FROM "Peer" WHERE id = ${peer.id} FOR SHARE`;
+        if (partner?.status === "PAUSED") throw new wire.RetryLater("That partner is paused here");
+        if (partner?.status !== "ACTIVE") return "away";
+        if (!chatId) return "gone";
+        // Under the room's lock, as an admin changing it takes it: one made private or deleted before is refused.
+        const [chat] = await tx.$queryRaw<{ isPublic: boolean }[]>`
+          SELECT "isPublic" FROM "Chat" WHERE id = ${chatId} AND kind = 'ROOM' AND "hostPeerId" IS NULL FOR UPDATE`;
+        if (!chat) return "gone";
+        if (!chat.isPublic) throw new HttpError(403, "Only a public room can be joined");
+        const member = await wire.personOn(peer, person, tx);
+        if (!member) throw new HttpError(403, "Not theirs to ask for");
+        await tx.chatRemoteMember.createMany({
+          data: [{ chatId, personId: member.id }],
+          skipDuplicates: true,
+        });
+        await assertRoomSize(tx, chatId);
+        await wire.roomChanged(chatId, [], tx);
+        await wire.historyTo(chatId, peer, tx);
+        return "joined";
+      },
+      { timeout: 30_000 },
+    );
+    if (outcome === "gone") await wire.roomGoneFor(peer, room);
+  } catch (err) {
+    if (!(err instanceof HttpError)) throw err;
+    await wire.joinRefused(peer, person.id, room);
+  }
+  wire.kick();
 }
 
 const directKey = (a: string, b: string) => [a, b].toSorted().join(":");
@@ -928,8 +1235,8 @@ async function existingRemoteIds(ids: string[]): Promise<string[]> {
 }
 
 /** The partners with people in a room hosted here. */
-async function partnerIdsOf(chatId: string): Promise<string[]> {
-  const rows = await prisma.chatRemoteMember.findMany({
+async function partnerIdsOf(chatId: string, db: Prisma.TransactionClient = prisma): Promise<string[]> {
+  const rows = await db.chatRemoteMember.findMany({
     where: { chatId },
     select: { person: { select: { peerId: true } } },
   });
@@ -959,24 +1266,30 @@ export async function createRoom(admin: Viewer, input: RoomInput): Promise<ChatO
     ? [admin.id]
     : [admin.id, ...(await existingUserIds(input.member_ids ?? []))].filter((id, i, all) => all.indexOf(id) === i);
   const remote = input.is_public ? [] : await existingRemoteIds(input.remote_member_ids ?? []);
-  const chat = await withPartners(remote.length > 0, async (tx, wire) => {
-    const created = await tx.chat.create({
-      data: {
-        kind: "ROOM",
-        ...roomText(input),
-        isPublic: input.is_public,
-        createdById: admin.id,
-        members: { create: members.map((userId) => ({ userId })) },
-        remoteMembers: { create: remote.map((personId) => ({ personId })) },
-      },
-      include: CHAT_INCLUDE(admin.id),
-    });
-    if (wire) {
-      await assertRoomSize(tx, created.id);
-      await wire.roomChanged(created.id, [], tx);
-    }
-    return created;
-  });
+  const listed = input.is_public && (await listedTo()).length > 0;
+  // Listed to partners later, while connected instances are off; partners' people are only added while they're on.
+  const chat = await withPartners(
+    remote.length > 0 || listed,
+    async (tx, wire) => {
+      const created = await tx.chat.create({
+        data: {
+          kind: "ROOM",
+          ...roomText(input),
+          isPublic: input.is_public,
+          createdById: admin.id,
+          members: { create: members.map((userId) => ({ userId })) },
+          remoteMembers: { create: remote.map((personId) => ({ personId })) },
+        },
+        include: CHAT_INCLUDE(admin.id),
+      });
+      if (wire) {
+        await assertRoomSize(tx, created.id);
+        await wire.roomChanged(created.id, [], tx);
+      }
+      return created;
+    },
+    remote.length ? "refuse" : "queue",
+  );
   const [out] = await chatOuts(admin, [chat]);
   return out;
 }
@@ -986,23 +1299,38 @@ export async function createRoom(admin: Viewer, input: RoomInput): Promise<ChatO
 export async function updateRoom(admin: Viewer, chatId: string, patch: RoomPatch): Promise<ChatOut> {
   const chat = await prisma.chat.findFirst({ where: { id: chatId, kind: "ROOM", hostPeerId: null } });
   if (!chat) throw new HttpError(404, "Room not found");
-  const isPublic = patch.is_public ?? chat.isPublic;
-  const added = isPublic ? [] : await existingUserIds(patch.add_member_ids ?? []);
+  // Its members change only while it's private, as read under its lock below: an edit making it private just before
+  // has both the additions and the removals.
+  const added = await existingUserIds(patch.add_member_ids ?? []);
   const formerPartners = await partnerIdsOf(chatId);
-  const addedRemote = isPublic ? [] : await existingRemoteIds(patch.add_remote_member_ids ?? []);
+  const addedRemote = await existingRemoteIds(patch.add_remote_member_ids ?? []);
   const removedRemote = (patch.remove_remote_member_ids ?? []).filter((id) => !addedRemote.includes(id));
+  // Listed to every partner while public, and when it stops being: whether it was is read under its lock, below.
+  const listed = (await listedTo()).length > 0;
   // Its partners told what it is now, those whose people are gone from it too. Partners' people are only added while
   // connected instances are on.
   const removed = await withPartners(
-    formerPartners.length > 0 || addedRemote.length > 0,
+    formerPartners.length > 0 || addedRemote.length > 0 || listed,
     async (tx, wire) => {
+      // Whether it was public, under its row's lock: another edit making it so just before is seen, and partners hear.
+      const [locked] = await tx.$queryRaw<{ isPublic: boolean }[]>`
+        SELECT "isPublic" FROM "Chat" WHERE id = ${chatId} FOR UPDATE`;
+      if (!locked) throw new HttpError(404, "Room not found");
+      const wasPublic = locked.isPublic;
+      // Read under that lock: a partner whose first person was put in by an edit that went first is one to tell.
+      const partnersThen = await partnerIdsOf(chatId, tx);
       await tx.chat.update({
         where: { id: chatId },
         data: { ...roomText(patch), ...(patch.is_public !== undefined ? { isPublic: patch.is_public } : {}) },
       });
-      if (isPublic) {
-        if (wire) await wire.roomChanged(chatId, formerPartners, tx);
+      if (patch.is_public ?? wasPublic) {
+        if (wire) await wire.roomChanged(chatId, partnersThen, tx, wasPublic);
         return [];
+      }
+      // Partners' people are only added while connected instances are on.
+      const { isFederationLive } = await import("../federation/settings");
+      if (addedRemote.length && !(await isFederationLive(tx))) {
+        throw new HttpError(409, "Connected instances are off", "federation_off");
       }
       const leaving = (
         await tx.chatMember.findMany({
@@ -1013,17 +1341,28 @@ export async function updateRoom(admin: Viewer, chatId: string, patch: RoomPatch
       await tx.chatMember.deleteMany({ where: { chatId, userId: { in: leaving } } });
       await tx.chatMember.createMany({ data: added.map((userId) => ({ chatId, userId })), skipDuplicates: true });
       await tx.chatRemoteMember.deleteMany({ where: { chatId, personId: { in: removedRemote } } });
+      // Partners whose people come into it now, sent what was said lately: one with others in it too, as its last may
+      // have left meanwhile and its copy gone with them. It keeps each message once.
+      const already = await tx.chatRemoteMember.findMany({
+        where: { chatId, personId: { in: addedRemote } },
+        select: { personId: true },
+      });
+      const coming = addedRemote.filter((id) => !already.some((member) => member.personId === id));
+      const arriving = coming.length
+        ? await tx.peer.findMany({ where: { people: { some: { id: { in: coming } } } } })
+        : [];
       await tx.chatRemoteMember.createMany({
         data: addedRemote.map((personId) => ({ chatId, personId })),
         skipDuplicates: true,
       });
       if (wire) {
         await assertRoomSize(tx, chatId);
-        await wire.roomChanged(chatId, formerPartners, tx);
+        await wire.roomChanged(chatId, partnersThen, tx, wasPublic);
+        for (const peer of arriving) await wire.historyTo(chatId, peer, tx);
       }
       return leaving;
     },
-    addedRemote.length ? "refuse" : "queue",
+    "queue",
   );
   await forget(chatId, removed);
   return (await chatOuts(admin, [await visibleChat(admin, chatId)]))[0];
@@ -1034,11 +1373,17 @@ export async function deleteRoom(chatId: string): Promise<Chat> {
   const chat = await prisma.chat.findFirst({ where: { id: chatId, kind: "ROOM", hostPeerId: null } });
   if (!chat) throw new HttpError(404, "Room not found");
   const members = await prisma.chatMember.findMany({ where: { chatId }, select: { userId: true } });
-  const partners = await partnerIdsOf(chatId);
+  // A public room's every partner lists it, and stops: whether it's public is read under its lock, below.
+  const listed = await listedTo();
   await withPartners(
-    partners.length > 0,
+    listed.length > 0 || (await partnerIdsOf(chatId)).length > 0,
     async (tx, wire) => {
-      if (wire) await wire.roomDeleted(chatId, partners, tx);
+      // Under its row's lock: another edit making it public just before is seen, and partners hear it's gone.
+      const [locked] = await tx.$queryRaw<{ isPublic: boolean }[]>`
+        SELECT "isPublic" FROM "Chat" WHERE id = ${chatId} FOR UPDATE`;
+      if (!locked) throw new HttpError(404, "Room not found");
+      const partners = [...new Set([...(await partnerIdsOf(chatId, tx)), ...(locked.isPublic ? listed : [])])];
+      if (wire && partners.length) await wire.roomDeleted(chatId, partners, tx);
       await tx.chat.delete({ where: { id: chatId } });
     },
     "queue",
@@ -1220,31 +1565,59 @@ export async function notifyRecipient(
 // ---------------------------------------------------------------------------------------------------------------------
 // From partners: what federation/chats.ts placed, kept and told here.
 
+/** Whether the partner `peerId` is still ACTIVE, under a share lock on its row taken before any chat's: a block or pause
+ *  waits for what this applies, and one paused since the inbox let its activity through has it sent again once it's
+ *  resumed (RetryLater). */
+async function partnerHeld(tx: Prisma.TransactionClient, peerId: string): Promise<boolean> {
+  const [from] = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM "Peer" WHERE id = ${peerId} FOR SHARE`;
+  if (from?.status === "PAUSED") {
+    const { RetryLater } = await federation();
+    throw new RetryLater("That partner is paused here");
+  }
+  return from?.status === "ACTIVE";
+}
+
 const linkable = (href: string) => /^https?:\/\//i.test(href) && href.length <= 500;
 
 /** A message from a partner: kept once (by its id across instances, so a retried delivery isn't kept twice), with the
  *  partner models it names, and its chat's members told. From a member of a room hosted here, it's sent on to the
  *  room's other partners. */
-export async function messageArrived(arrival: Arrival & { peerId: string; hostedHere: boolean }): Promise<void> {
+export async function messageArrived(
+  arrival: Arrival & { peerId: string; hostedHere: boolean; earlier?: boolean },
+): Promise<void> {
   const { chatId, note, sender, card } = arrival;
+  // Said before someone here came into it (its host's history of the room): at the time it was said, and not news.
+  const now = new Date();
+  const saidAt = arrival.earlier && note.published && note.published < now ? note.published : undefined;
   const body = note.text.trim().slice(0, MESSAGE_MAX_LENGTH);
   const attachments = note.attachments.filter((item) => linkable(item.href)).slice(0, MAX_ATTACHMENTS);
   if (!body && !attachments.length) return;
   // Passed on with it, from a room hosted here: in the same transaction, so it's never kept and not passed on.
   const wire = arrival.hostedHere ? await federation() : null;
-  let message: ChatMessage;
+  let message: ChatMessage | null;
   try {
     message = await prisma.$transaction(async (tx) => {
+      // One blocked or disconnected since placeNote looked gets nothing kept.
+      if (!(await partnerHeld(tx, arrival.peerId))) return null;
+      // From a partner's person, in a room hosted here: under its row's lock, as taking them out takes it, and only while
+      // they're still in it (placeNote looked before this, and they may have been taken out since).
+      if (arrival.hostedHere && sender) {
+        await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR NO KEY UPDATE`;
+        if (!(await tx.chatRemoteMember.count({ where: { chatId, personId: sender.id } }))) return null;
+      }
       const created = await tx.chatMessage.create({
         data: {
           chatId,
           body,
           apId: note.id,
+          ...(saidAt ? { createdAt: saidAt } : {}),
           remoteSenderId: sender?.id ?? null,
-          remoteSenderCard: card as unknown as Prisma.InputJsonValue,
+          remoteSenderCard: card ? (card as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
           attachments: {
             create: attachments.map((item, position) => ({
               name: item.name.trim().slice(0, 300) || "Model",
+              // Kept as a link, one of this instance's own too: a model sent here shares it with who reads the chat,
+              // and a partner can't share what's this instance's (shown to who may read it anyway, messageOuts).
               remoteModelApId: item.href,
               position,
             })),
@@ -1259,11 +1632,23 @@ export async function messageArrived(arrival: Arrival & { peerId: string; hosted
       return created;
     });
   } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return;
-    throw err;
+    if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
+    // Kept already. As history whose stamp didn't follow (the delivery is retried for that): stamped now.
+    if (saidAt) {
+      await prisma.chatMessage.updateMany({
+        where: { apId: note.id, chatId, createdAt: saidAt, receivedAt: null },
+        data: { receivedAt: new Date() },
+      });
+    }
+    return;
   }
+  if (!message) return;
+  // History stamped once it's saved, however long that took: a poll that ran meanwhile finds it on the next one.
+  // Its copy may have gone meanwhile with its last member here, the message with it: nothing to stamp, and nothing to
+  // try again for.
+  if (saidAt) await prisma.chatMessage.updateMany({ where: { id: message.id }, data: { receivedAt: new Date() } });
   wire?.kick();
-  const chat = await prisma.chat.findUnique({ where: { id: chatId } });
+  const chat = arrival.earlier ? null : await prisma.chat.findUnique({ where: { id: chatId } });
   if (chat)
     void notifyMessage(chat, message).catch((err) => console.error("Failed to notify about a chat message:", err));
   // A model it names that the index doesn't have yet: read again what the partner it's on shares, which may not be the
@@ -1298,10 +1683,16 @@ export async function messageDeletedThere(
   options: { hostedHere: boolean; peerId: string },
 ): Promise<void> {
   const wire = options.hostedHere ? await federation() : null;
-  await prisma.$transaction(async (tx) => {
+  const erased = await prisma.$transaction(async (tx) => {
+    if (!(await partnerHeld(tx, options.peerId))) return false;
+    // In a room hosted here, under its row's lock, as a partner's person coming in takes it: the history they're sent
+    // hasn't the message, or they're among those told it's gone.
+    if (options.hostedHere) await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${chatId} FOR NO KEY UPDATE`;
     await erase(tx, messageId);
     if (wire) await wire.messageDeleted(chatId, messageId, options.peerId, tx);
+    return true;
   });
+  if (!erased) return;
   wire?.kick();
   await unquote(messageId);
 }
