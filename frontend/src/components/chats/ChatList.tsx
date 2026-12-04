@@ -233,6 +233,8 @@ export default function ChatList({ onUnauthorized, onNavigate }: Props) {
     return () => {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onReturn);
+      // One still on its way when the list goes (or reads again) doesn't count: no late 401 from a list no longer shown.
+      partnerRoomsRead.current += 1;
     };
   }, [federation, loadPartnerRooms]);
 

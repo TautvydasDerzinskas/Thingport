@@ -1516,30 +1516,33 @@ describe("public rooms on partners", () => {
       .send({ name: "Opening up", is_public: false });
     const roomId = created.body.id;
     const room = `${ORIGIN}/api/ap/rooms/${roomId}`;
-    await prisma.chatMember.create({ data: { chatId: roomId, userId: local.id } });
-    // An admin's change making it public, not saved yet when Linas leaves.
-    const making = holdOpen((tx) => tx.chat.update({ where: { id: roomId }, data: { isPublic: true } }));
-    let leaving: Promise<unknown> = Promise.resolve(0);
     try {
-      await making.held;
-      leaving = request(app)
-        .post(`/api/chats/${roomId}/leave`)
-        .set(auth(local))
-        .then(
-          (res) => res.status,
-          (err: unknown) => err,
-        );
-      await making.waitedOn();
-      expect(await making.done()).toBeNull();
-      expect(await leaving).toBe(200);
-      const last = (await updatesOf(PARTNER, room)).at(-1);
-      expect(last?.object.to).toEqual([PUBLIC]);
-      expect((last!.object.attachment as { id: string }[]).map((member) => member.id)).toEqual([
-        `${ORIGIN}/api/ap/actors/${admin.id}`,
-      ]);
+      await prisma.chatMember.create({ data: { chatId: roomId, userId: local.id } });
+      // An admin's change making it public, not saved yet when Linas leaves.
+      const making = holdOpen((tx) => tx.chat.update({ where: { id: roomId }, data: { isPublic: true } }));
+      let leaving: Promise<unknown> = Promise.resolve(0);
+      try {
+        await making.held;
+        leaving = request(app)
+          .post(`/api/chats/${roomId}/leave`)
+          .set(auth(local))
+          .then(
+            (res) => res.status,
+            (err: unknown) => err,
+          );
+        await making.waitedOn();
+        expect(await making.done()).toBeNull();
+        expect(await leaving).toBe(200);
+        const last = (await updatesOf(PARTNER, room)).at(-1);
+        expect(last?.object.to).toEqual([PUBLIC]);
+        expect((last!.object.attachment as { id: string }[]).map((member) => member.id)).toEqual([
+          `${ORIGIN}/api/ap/actors/${admin.id}`,
+        ]);
+      } finally {
+        await making.done();
+        await leaving;
+      }
     } finally {
-      await making.done();
-      await leaving;
       await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
     }
   });
@@ -2768,7 +2771,8 @@ describe("public rooms on partners", () => {
         () => null,
         (err: unknown) => err,
       );
-      await Promise.race([reading, relisting.waitedOn().catch(() => {})]);
+      // The read waits on the listing's lock: it decides only once it holds it.
+      await relisting.waitedOn();
       expect(await relisting.done()).toBeNull();
       expect(await reading).toBeNull();
       // Seen under the listing's lock: the admin keeps their place.
@@ -2979,6 +2983,58 @@ describe("public rooms on partners", () => {
     }
   });
 
+  it("sends on no model its sender stopped sharing while their message waited for the room's lock", async () => {
+    const created = await request(app)
+      .post("/api/chats/rooms")
+      .set(auth(admin))
+      .send({ name: "Withdrawn meanwhile", is_public: false, remote_member_ids: [rutaId] });
+    const roomId = created.body.id;
+    const name = `Shared for now ${Date.now()}`;
+    let collectionId: string | null = null;
+    let printId: string | null = null;
+    let release: () => Promise<unknown> = async () => null;
+    let posting: Promise<unknown> = Promise.resolve(null);
+    try {
+      const print = await prisma.print.create({ data: { userId: admin.id, name, nameNormalized: name.toLowerCase() } });
+      printId = print.id;
+      collectionId = (
+        await prisma.collection.create({
+          data: {
+            userId: admin.id,
+            name,
+            nameNormalized: name.toLowerCase(),
+            visibility: "PUBLIC",
+            items: { create: [{ printId: print.id }] },
+          },
+        })
+      ).id;
+      // The room held, as a partner's person coming in holds it while their history is queued.
+      const joining = holdOpen((tx) => tx.$queryRaw`SELECT 1 FROM "Chat" WHERE id = ${roomId} FOR UPDATE`);
+      release = joining.done;
+      await joining.held;
+      posting = request(app)
+        .post(`/api/chats/${roomId}/messages`)
+        .set(auth(admin))
+        .send({ body: "Have a look", print_ids: [print.id] })
+        .then(
+          (res) => ({ status: res.status, code: res.body.code }),
+          (err: unknown) => err,
+        );
+      await joining.waitedOn();
+      // No longer shared on Explore, while the message waits.
+      await prisma.collection.update({ where: { id: collectionId }, data: { visibility: "PRIVATE" } });
+      expect(await joining.done()).toBeNull();
+      expect(await posting).toEqual({ status: 400, code: "not_shared_model" });
+      expect(await prisma.chatMessage.count({ where: { chatId: roomId, body: "Have a look" } })).toBe(0);
+    } finally {
+      await release();
+      await posting;
+      await request(app).delete(`/api/chats/rooms/${roomId}`).set(auth(admin));
+      if (collectionId) await prisma.collection.delete({ where: { id: collectionId } });
+      if (printId) await prisma.print.delete({ where: { id: printId } });
+    }
+  });
+
   it("refuses partners' people added by an edit as connected instances are turned off at the same moment", async () => {
     const created = await request(app)
       .post("/api/chats/rooms")
@@ -3027,10 +3083,12 @@ describe("public rooms on partners", () => {
       public: false,
     };
     const chatId = (await roomFrom(actorOf(PARTNER), group))!.chatId;
-    const print = await prisma.print.create({
-      data: { userId: local.id, name: "Spool holder", nameNormalized: "spool holder" },
-    });
+    let printId: string | null = null;
     try {
+      const print = await prisma.print.create({
+        data: { userId: local.id, name: "Spool holder", nameNormalized: "spool holder" },
+      });
+      printId = print.id;
       const theirs = `${PARTNER}/api/ap/models/x2`;
       const earlier = note({
         to: [group.id],
@@ -3066,8 +3124,8 @@ describe("public rooms on partners", () => {
       expect(await modelsFor(local)).toEqual([{ id: print.id, remote: false }, null]);
       expect(await modelsFor(admin)).toEqual([null, null]);
     } finally {
-      await prisma.chat.delete({ where: { id: chatId } });
-      await prisma.print.delete({ where: { id: print.id } });
+      await prisma.chat.deleteMany({ where: { id: chatId } });
+      if (printId) await prisma.print.delete({ where: { id: printId } });
     }
   });
 

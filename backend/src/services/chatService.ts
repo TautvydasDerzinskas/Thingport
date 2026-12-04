@@ -621,16 +621,14 @@ export async function listMessages(
           })
         : [],
     ]);
-    // A whole page of what's newer: history said after its last waits for the next poll, which reads on from there and
-    // finds it, as the newest message given is where that poll starts.
-    const last = newer.length === POLL_PAGE_SIZE ? newer.at(-1)! : null;
-    const within = last
-      ? earlier.filter(
-          (message) =>
-            message.createdAt < last.createdAt ||
-            (message.createdAt.getTime() === last.createdAt.getTime() && message.id.localeCompare(last.id) <= 0),
-        )
-      : earlier;
+    // Only history said up to the newest message the forward read gave (the anchor, given none): history said after it,
+    // or anything saved between these reads, is found by the next poll, which starts from the newest message given.
+    const bound = newer.at(-1) ?? anchor;
+    const within = earlier.filter(
+      (message) =>
+        message.createdAt < bound.createdAt ||
+        (message.createdAt.getTime() === bound.createdAt.getTime() && message.id.localeCompare(bound.id) <= 0),
+    );
     const byId = new Map([...overlap, ...newer, ...within].map((message) => [message.id, message]));
     messages = [...byId.values()].toSorted(
       (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
@@ -757,6 +755,15 @@ async function postOnce(viewer: Viewer, chatId: string, body: string, wanted: st
         select: { userId: true },
       });
       if (!still) throw new HttpError(403, "Join this room to write in it", "not_member");
+    }
+    // What it carries still shared, read under the room's lock: one withdrawn while this waited isn't sent on.
+    if (elsewhere && wanted.length) {
+      const shared = await tx.print.count({
+        where: { id: { in: wanted }, AND: [await sharedModelsWhere(viewer.id, tx)] },
+      });
+      if (shared !== wanted.length) {
+        throw new HttpError(400, "Only models you share on Explore can be sent elsewhere", "not_shared_model");
+      }
     }
     const created = await tx.chatMessage.create({
       data: {

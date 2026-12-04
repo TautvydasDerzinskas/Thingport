@@ -72,6 +72,15 @@ function InstanceBadge({ instance, size }: { instance: { name: string; origin: s
   );
 }
 
+/** An instance's address as people read it: its host, without the scheme. */
+const addressOf = (origin: string) => {
+  try {
+    return new URL(origin).host;
+  } catch {
+    return origin;
+  }
+};
+
 /** A room's mark, # or a padlock for a private one, on a colour of its own; its host's badge for one on a partner. */
 export function RoomMark({
   seed,
@@ -92,9 +101,10 @@ export function RoomMark({
         <Icon sx={{ fontSize: Math.round(size * 0.55) }} />
       </Avatar>
       {host && (
-        // Read out with its name, so two rooms of the same name on different instances are told apart.
+        // Read out with its name and address, so two rooms of the same name on different instances are told apart, also
+        // when those instances share a name.
         <Box component="span" sx={visuallyHiddenSx}>
-          {host.name}
+          {`${host.name} (${addressOf(host.origin)})`}
         </Box>
       )}
       {host && <InstanceBadge instance={host} size={size} />}

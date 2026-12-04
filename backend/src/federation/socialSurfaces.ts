@@ -109,7 +109,7 @@ export const SOCIAL_SURFACES: Record<string, FederationPlan> = {
   },
   "POST /chats/rooms": {
     kind: "federates",
-    how: "A room hosted here with partners' people: Update(Group) with its members to each of their instances; a public room's to every partner, addressed to Public, which lists it",
+    how: "A room hosted here with partners' people: Update(Group) with its members to each of their instances; a public room's to every partner, the Update addressed to the room and its Group's `to` naming Public, which lists it",
   },
   "PATCH /chats/rooms/:id": {
     kind: "federates",
