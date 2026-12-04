@@ -92,6 +92,12 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
       if (scenario === "zip-name" && name === Object.values(DOWNLOADS)[0]) {
         return binary(await zip("youmagine-zip-name", { "shock mount.stl": stl("shock mount") }));
       }
+      // What a Mac leaves beside a file it copies: AppleDouble metadata, not a zip.
+      if (scenario === "junk-names" && name === Object.values(DOWNLOADS)[0]) {
+        return binary(
+          Buffer.from([0x00, 0x05, 0x16, 0x07, 0x00, 0x02, 0x00, 0x00, ...Buffer.from("Mac OS X        ")]),
+        );
+      }
       return binary(stl(name));
     }
     if (url.hostname !== "youmagine.com") return undefined;
@@ -122,6 +128,10 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
       // Its first file, named as a zip with a trailing dot, which normalises to `….zip`.
       if (scenario === "zip-name") {
         return answer(html(body.replaceAll(">element enduro rear shock mount.stl<", ">shock mounts.zip.<")), call);
+      }
+      // Its first file named as the sidecar a Mac leaves beside a zip it copies.
+      if (scenario === "junk-names") {
+        return answer(html(body.replaceAll(">element enduro rear shock mount.stl<", ">._shock mounts.zip<")), call);
       }
       // Its first file's name with an upload number behind a control character, which normalising takes off.
       if (scenario === "control-name") {
@@ -237,6 +247,17 @@ describe("YouMagine specifics", () => {
       "shock mount.stl",
       "element enduro rear shock mount (countersunk).stl",
     ]);
+  });
+
+  it("leaves out what a computer left beside the files, rather than fail unpacking it as a zip", async () => {
+    await connect(ctx.userId);
+    const stub = ctx.stub("junk-names");
+    expectStatus(await ctx.importUrl(), 200);
+    const downloads = stub.callsTo("youmagine.com").filter((call) => call.url.pathname.includes("/download/"));
+    expect(downloads.map((call) => call.url.pathname.split("/").pop())).toEqual([Object.keys(DOWNLOADS)[1]]);
+    const [print] = await ctx.prints();
+    const plates = await prisma.plate.findMany({ where: { printId: print.id } });
+    expect(plates.map((plate) => plate.filename)).toEqual(["element enduro rear shock mount (countersunk).stl"]);
   });
 
   it("takes the upload number off a file's name once the name is normalised", async () => {
