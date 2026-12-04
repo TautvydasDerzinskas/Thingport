@@ -41,6 +41,9 @@ function entryNamed(zip: JSZip, name: string): JSZip.JSZipObject | null {
   return Object.values(zip.files).find((file) => !file.dir && file.name.toLowerCase() === name.toLowerCase()) ?? null;
 }
 
+// A PrusaSlicer project's layer ranges, its objects numbered from 1 in its order of them.
+const PRUSA_RANGES = "Metadata/Prusa_Slicer_layer_config_ranges.xml";
+
 async function textOf(zip: JSZip, name: string): Promise<string | null> {
   return (await entryNamed(zip, name)?.async("string")) ?? null;
 }
@@ -593,9 +596,14 @@ export async function runThreeMfCheck(
     if (copy.presets.nearest)
       issues.push({ check: "project", problem: "no-material-preset", plate: index + 1, fix: "nearest-preset" });
     // PrusaSlicer's layout keeps no layer ranges of Bambu Studio's: a range changing more than the filament (a wall
-    // count, a layer height, for some heights) is lost, which the user is told too.
+    // count, a layer height, for some heights) is lost, which the user is told too. A PrusaSlicer project's own, which
+    // the adapter doesn't carry across, as well: on its one bed, whatever object it's for.
     const rangeSettings = rangeSettingPlaces(sideFiles);
-    if (layout.plates[index]?.items.some((item) => rangeSettings.has(placeOf(item) ?? 0)))
+    const prusaRanges = format.kind === "prusa" ? await textOf(source, PRUSA_RANGES) : null;
+    if (
+      (prusaRanges !== null && rangeSettingPlaces({ [PRUSA_RANGES]: prusaRanges }).size > 0) ||
+      layout.plates[index]?.items.some((item) => rangeSettings.has(placeOf(item) ?? 0))
+    )
       issues.push({ check: "project", problem: "height-ranges", plate: index + 1, fix: "drop-height-ranges" });
     return { result: { printer, needsPrinter: false, issues, plates }, zip: copy.zip };
   }

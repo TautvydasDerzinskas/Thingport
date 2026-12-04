@@ -203,6 +203,13 @@ export async function writePrusaCopy(
     zip.file(entry.relativePath, withoutComments(before.modelSettingsXml));
     before = await readBambuPackage(zip);
   }
+  // Its parts' model files too, as the check read them: a commented-out object isn't taken over the live one it
+  // repeats. The root's are blanked as its build is written.
+  for (const [key, rec] of Object.entries(before.filesByKey)) {
+    if (!key.endsWith(".model") || rec === before.root) continue;
+    const text = await rec.entry.async("string");
+    if (text.includes("<!--")) zip.file(rec.relativePath, withoutComments(text));
+  }
   const chosen = before.plates[plate.index] ?? null;
   zip.file(
     before.root.relativePath,

@@ -118,6 +118,9 @@ function namedMaterial(name: string): string {
   return (other && (!known || other.index < known.index) ? other[0] : (known?.[1] ?? "")).toUpperCase();
 }
 
+/** What a type or name says a filament is, not what it's for: "Workshop spool for PLA-CF parts" says no material. */
+const designation = (text: string) => text.toLowerCase().split(/\bfor\b/)[0];
+
 function families(type: string, name: string): string[] {
   // AnkerMake's own filaments name their brand first ("AnkerMake PLA+ Silk").
   const named = namedMaterial(name);
@@ -127,12 +130,14 @@ function families(type: string, name: string): string[] {
     .replace(/^ANKERMAKE\s+/, "");
   // A type that says no more than a plain material takes the filled one of it its name says first ("Generic PLA-GF",
   // "Generic PETG-CF", "Generic PA-CF"), not one it says later: a PLA named "PLA Silk for PLA-CF parts" is a silk one,
-  // as with no type. "PETG for PLA-CF parts" is a PETG, and a "PLA+ Matte" named "for PLA-CF parts" a matte PLA. With
-  // no material anywhere, a name that says PLA-CF.
+  // as with no type. "PETG for PLA-CF parts" is a PETG, and a "PLA+ Matte" named "for PLA-CF parts" a matte PLA, and a
+  // PLA named "Workshop spool for PLA-CF parts" a plain one: what it's for isn't what it is. With no material anywhere,
+  // a name that says PLA-CF.
   const plain = /^(PLA|PETG|PCTG|PET|ABS|ASA|PA(?:\d+|HT)?)\+?$/.exec(typed)?.[1];
   // A nylon type takes any filled nylon its name says first: a PA named "Generic PA6-CF" is a PA6-CF.
   const filledOf = plain?.startsWith("PA") ? "PA(?:\\d+|HT)?" : plain;
-  const material = plain && new RegExp(`^${filledOf}[\\s-]*[CG]F`).test(named) ? named : typed || named;
+  const filled = namedMaterial(designation(name));
+  const material = plain && new RegExp(`^${filledOf}[\\s-]*[CG]F`).test(filled) ? filled : typed || named;
   if (/^PLA[\s-]*CF/.test(material) || (material === "" && /pla[\s-]*cf/.test(name.toLowerCase())))
     return ["F_PLA__CF"];
   // The printers' only nylon is carbon filled (PA-CF, PA6-CF, PAHT-CF): plain PA has no preset.
@@ -140,8 +145,8 @@ function families(type: string, name: string): string[] {
   if (material.startsWith("PA")) return [];
   // Filled with carbon or glass where only PLA and nylon have prints of that (a PLA-CF's taken above): its own, then
   // its plain material's.
-  const filled = /^(PETG|PCTG|PET|ABS|ASA|PLA)[\s-]*[CG]F\b/.exec(material);
-  if (filled) return [filled[0], ...families(filled[1], "")];
+  const fibre = /^(PETG|PCTG|PET|ABS|ASA|PLA)[\s-]*[CG]F\b/.exec(material);
+  if (fibre) return [fibre[0], ...families(fibre[1], "")];
   // One the printers have no print of, then the nearest they have, whose settings aren't its own (an ASA on ABS's).
   const own = /^(PCTG|PET|ASA|TPE)\b/.exec(material)?.[1];
   if (own) return [own, NEAREST_MATERIAL[own]];
@@ -151,7 +156,6 @@ function families(type: string, name: string): string[] {
   if (material.startsWith("PLA")) {
     // The type's own finish first, then its name's: a "PLA+ Matte" named "for silk trim" is matte. Each from what it
     // is, not what it's for: "Generic PLA for metal parts" is a plain PLA, as is a type "PLA (for silk trim)".
-    const designation = (text: string) => text.toLowerCase().split(/\bfor\b/)[0];
     const finish = finishOf(designation(type)) ?? firstFinishOf(designation(name));
     return [...new Set([finish ?? "F_PLA__Basic", "F_PLA__Basic"])];
   }

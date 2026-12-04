@@ -296,6 +296,16 @@ function notesText(src, unreadable) {
 
 /** A condition as the catalogue keeps it, decoded: one the slicer won't load is noted, even where a list of names
  *  decides instead, as the copies carry it. */
+/** The settings a condition reads, each once: none for one it can't read, which is reported as that. */
+function conditionReads(text) {
+  try {
+    const ids = new Condition(String(text ?? "")).tokens.filter((t) => t.kind === "id").map((t) => t.value);
+    return [...new Set(ids)].sort();
+  } catch {
+    return [];
+  }
+}
+
 function savedCondition(src, unreadable) {
   const text = conditionText(src ?? "");
   if (text === null) unreadable.conditions.add(String(src).trim());
@@ -565,12 +575,25 @@ export function buildPresets(dir) {
   const colours = Object.create(null);
   // The printers that would take other presets once their default print is mended.
   const defaultMismatches = new Set();
+  // The printer models the vendor declares, each with its variants, as PrusaSlicer reads them (VendorProfile): one with
+  // no variants isn't declared.
+  const declared = new Map();
+  for (const [name, section] of sections)
+    if (name.startsWith("printer_model:")) {
+      const variants = listItems(String(section.variants ?? "")) ?? [];
+      if (variants.length) declared.set(name.slice("printer_model:".length), variants);
+    }
+  // The printers PrusaSlicer skips as system presets (PresetBundle.cpp): not of a declared model, or not in a variant
+  // declared for it, each matched as text (a 0.40 isn't the 0.4 declared).
+  const undeclared = new Set();
   const printNames = names(sections, "print");
   const filamentNames = names(sections, "filament");
   for (const preset of names(sections, "printer").sort()) {
     const keys = resolve("printer", preset);
     if ((keys.printer_technology ?? "FFF") !== "FFF") continue;
     const env = printerEnv(keys, preset, unreadable);
+    const [model, variant] = [keys.printer_model, keys.printer_variant].map((v) => settingText(String(v ?? "").trim()));
+    if (!model || !variant || !declared.get(model)?.includes(variant)) undeclared.add(preset);
     // The prints it takes by the printer's settings `penv`, each with the filaments that go with both.
     const takenWith = (penv) =>
       printNames
@@ -694,6 +717,7 @@ export function buildPresets(dir) {
     unreadable: [...unreadable.conditions].sort(),
     unreadableValues: [...unreadable.values].sort(),
     defaultMismatches: [...defaultMismatches].sort(),
+    undeclared: [...undeclared].sort(),
   };
 }
 
@@ -730,6 +754,13 @@ export function catalogueProblems(built) {
   for (const value of built.unreadableValues ?? []) problems.push(`a value it can't read: ${value}`);
   for (const preset of built.defaultMismatches ?? [])
     problems.push(`${preset} takes other presets once its default print is mended`);
+  // A copy can save the designer's layer height and other settings over its print's: a filament's condition on prints
+  // may read the print's notes alone, which a copy keeps, or the filament it names could be one the print doesn't take.
+  for (const [name, filament] of Object.entries(built.filaments ?? {})) {
+    const others = conditionReads(filament.printsCondition).filter((variable) => variable !== "notes");
+    if (others.length)
+      problems.push(`filament ${name}'s condition on prints reads ${others.join(", ")}, which a copy may change`);
+  }
   for (const [model, nozzles] of Object.entries(REQUIRED))
     for (const nozzle of nozzles) {
       // The one the backend picks (eufyPrinter): the first of the model's within a millionth of the nozzle.
@@ -754,6 +785,9 @@ export function catalogueProblems(built) {
         // Its variant, which names the nozzle as eufyMake Studio's printers are told apart by, the same one.
         if (decimal(settingText(String(saved.printer_variant ?? "").trim())) !== Number(nozzle))
           problems.push(`${printer.preset} doesn't save printer_variant ${nozzle}`);
+        // One the slicer loads: of a model, and in a variant of it, that the bundle declares.
+        if ((built.undeclared ?? []).includes(printer.preset))
+          problems.push(`${printer.preset} isn't of a model and variant the bundle declares`);
         // The heights a copy keeps the designer's within: without them every height would pass.
         const [min, max] = [decimal(saved.min_layer_height), decimal(saved.max_layer_height)];
         if (!(min > 0 && Number.isFinite(max) && max >= min))
@@ -823,9 +857,9 @@ function main() {
     process.exit(1);
   }
   const dir = bundleDir(path.resolve(input));
-  const { missing, cycles, unreadable, unreadableValues, defaultMismatches, ...built } = buildPresets(dir);
+  const { missing, cycles, unreadable, unreadableValues, defaultMismatches, undeclared, ...built } = buildPresets(dir);
   // A bundle missing what the backend needs leaves the catalogue as it is.
-  const problems = catalogueProblems({ ...built, cycles, unreadable, unreadableValues, defaultMismatches });
+  const problems = catalogueProblems({ ...built, cycles, unreadable, unreadableValues, defaultMismatches, undeclared });
   if (problems.length) {
     console.error(`Not written, the bundle lacks: ${problems.join("; ")}`);
     process.exit(1);

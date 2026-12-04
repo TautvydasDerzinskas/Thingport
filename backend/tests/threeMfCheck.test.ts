@@ -2784,6 +2784,28 @@ describe("3MF check for publishing", () => {
       expect(pla.issues.map((issue) => issue.problem)).not.toContain("no-material-preset");
     });
 
+    it("copies the objects the check read, past a commented-out one in a part's file", async () => {
+      const zip = await JSZip.loadAsync(
+        await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] }),
+      );
+      const vertices = async () => {
+        const { copy } = await copyFor(await zip.generateAsync({ type: "uint8array" }), { printer: M5C });
+        return (await filesOf(copy!)).model.match(/<vertex /g)?.length;
+      };
+      const live = await vertices();
+      // An old version of the coin's mesh, commented out before it with its id: a frame of four boxes.
+      const part = await zip.file("3D/Objects/object_1.model")!.async("string");
+      zip.file(
+        "3D/Objects/object_1.model",
+        part.replace(
+          "<resources>",
+          `<resources><!-- <object id="1" type="model">${meshXml(frame(30, 10, 2))}</object> -->`,
+        ),
+      );
+      expect(live).toBe(8);
+      expect(await vertices()).toBe(live);
+    });
+
     it("says when the copy leaves out settings an object has for some heights, but not a range that only changes filament", async () => {
       const project = (options: string) =>
         bambuProject({
@@ -2803,6 +2825,29 @@ describe("3MF check for publishing", () => {
       expect(walls.copy).not.toBeNull();
       const filament = await copyFor(await project('<option opt_key="extruder">1</option>'), { printer: M5C });
       expect(filament.issues.map((issue) => issue.problem)).not.toContain("height-ranges");
+      // A PrusaSlicer project's own ranges too, which the adapter doesn't carry across: on its one bed.
+      const m5 = await copyFor(await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] }), {
+        printer: { id: "ankermake-m5", nozzle: "0.4" },
+      });
+      const prusaRanged = async (options: string) => {
+        const zip = await JSZip.loadAsync(m5.copy!);
+        zip.file(
+          "Metadata/Prusa_Slicer_layer_config_ranges.xml",
+          `<?xml version="1.0" encoding="utf-8"?>\n<objects>\n <object id="1">\n  <range min_z="0" max_z="1">${options}</range>\n </object>\n</objects>\n`,
+        );
+        return copyFor(await zip.generateAsync({ type: "uint8array" }), { printer: M5C });
+      };
+      const height = await prusaRanged(
+        '<option opt_key="extruder">1</option><option opt_key="layer_height">0.1</option>',
+      );
+      expect(height.issues).toContainEqual({
+        check: "project",
+        problem: "height-ranges",
+        plate: 1,
+        fix: "drop-height-ranges",
+      });
+      const prusaFilament = await prusaRanged('<option opt_key="extruder">1</option>');
+      expect(prusaFilament.issues.map((issue) => issue.problem)).not.toContain("height-ranges");
       // Read as the slicer reads the ranges: a place's first entry, and only a place that's one.
       const ranges = (objects: string) =>
         rangeSettingPlaces({ "Metadata/layer_config_ranges.xml": `<objects>${objects}</objects>` });

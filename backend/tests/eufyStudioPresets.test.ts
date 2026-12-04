@@ -317,6 +317,23 @@ describe("eufyMake Studio presets", () => {
     expect(catalogueProblems(limitless({ ...m5c04Settings, printer_variant: "0.6" }))).toEqual([
       "AnkerMake M5C 0.4 mm Nozzle doesn't save printer_variant 0.4",
     ]);
+    // One the slicer skips: of a model, or in a variant, the bundle doesn't declare.
+    expect(catalogueProblems({ ...committed, undeclared: ["AnkerMake M5C 0.4 mm Nozzle"] })).toEqual([
+      "AnkerMake M5C 0.4 mm Nozzle isn't of a model and variant the bundle declares",
+    ]);
+    // A filament whose condition on prints reads more than the print's notes: a copy may save other values of those.
+    const petg = committed.filaments["PETG (White)"];
+    const heightBound = {
+      ...committed,
+      filaments: {
+        ...committed.filaments,
+        "PETG (White)": { ...petg, printsCondition: `layer_height == 0.2 and ${petg.printsCondition}` },
+      },
+    };
+    expect(petg.printsCondition).toMatch(/notes/);
+    expect(catalogueProblems(heightBound)).toEqual([
+      "filament PETG (White)'s condition on prints reads layer_height, which a copy may change",
+    ]);
     // A limit the slicer reads as no number (it takes 0x1 for 0, not 1).
     for (const limits of [{ max_layer_height: "0x1" }, { min_layer_height: "0x1" }])
       expect(catalogueProblems(limitless({ ...m5c04Settings, ...limits }))).toEqual([
@@ -413,6 +430,27 @@ describe("eufyMake Studio presets", () => {
     }
   }
   const PRINTER = ["[printer:P]", "printer_model = M5C", "nozzle_diameter = 0.4"];
+
+  it("notes a printer of a model or variant the bundle doesn't declare, each read as text as PrusaSlicer reads them", () => {
+    const undeclared = (models: string[], ...printer: string[]) =>
+      built([
+        ...models,
+        ...PRINTER,
+        ...printer,
+        "[print:N]",
+        "layer_height = 0.2",
+        "[filament:F]",
+        "filament_type = PLA",
+      ]).undeclared;
+    const declaredM5C = ["[printer_model:M5C]", "variants = 0.4; 0.6"];
+    expect(undeclared(declaredM5C, "printer_variant = 0.4")).toEqual([]);
+    expect(undeclared(declaredM5C, "printer_variant = 0.6")).toEqual([]);
+    expect(undeclared(declaredM5C, "printer_variant = 0.40")).toEqual(["P"]);
+    expect(undeclared(declaredM5C)).toEqual(["P"]);
+    expect(undeclared(["[printer_model:M5]", "variants = 0.4"], "printer_variant = 0.4")).toEqual(["P"]);
+    // A model with no variants isn't one.
+    expect(undeclared(["[printer_model:M5C]", "variants ="], "printer_variant = 0.4")).toEqual(["P"]);
+  });
 
   it("saves no colour for a filament the bundle gives none", () => {
     const bundle = built([...PRINTER, "[print:N]", "layer_height = 0.2", "[filament:F]", "filament_type = PLA"]);
@@ -1172,6 +1210,11 @@ describe("eufyMake Studio presets", () => {
       nearest: false,
     });
     expect(pick({ type: "PLA", name: "PLA for PLA-CF parts" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
+    // Nor one it's only for, with no material before it: a plain PLA, on its own print.
+    expect(pick({ type: "PLA", name: "Workshop spool for PLA-CF parts" })).toMatchObject({
+      print: "Normal - M5C 0.4mm - PLA+ Basic",
+      nearest: false,
+    });
     expect(pick({ type: "PLA", name: "Generic PLA-CF" }).print).toBe("Normal - M5C 0.4mm - PLA-CF");
     // A glass-filled one too, which has no print of its own, and another material's filled one.
     expect(pick({ type: "PLA", name: "Generic PLA-GF" })).toMatchObject({
