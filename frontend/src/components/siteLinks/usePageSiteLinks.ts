@@ -38,9 +38,10 @@ const linksOf = (print: Print) => ({ site_links: print.site_links, site_link_pro
  *  and a copy can finish then), is dropped. */
 export function pageSiteLinks() {
   const removed = new Set<string>();
-  /** A publish run's links, shown without a revision, by id with the model they're on: a newer answer may have been
-   *  read before they were saved. */
-  const published = new Map<string, { printId: string; page: SiteLink }>();
+  /** A publish run's links, by id with the model they're on and the model's revision the run's list was read at (`at`,
+   *  when the server says): a list read before that, without one, may have been read before it was saved, and one
+   *  read at or after it, without it, says it was removed since. */
+  const published = new Map<string, { printId: string; page: SiteLink; at?: number }>();
   /** The model and revision of the last list of its links taken whole. */
   let listAt: { id: string; revision: number } | null = null;
   const takeList = (print: Print) => {
@@ -65,6 +66,11 @@ export function pageSiteLinks() {
     if (!own.site_links) return own;
     takeList(answer);
     confirm(own.site_links);
+    // One the run's list had and this list, read at or after it, lacks went since: removed elsewhere.
+    for (const [id, kept] of published) {
+      const after = kept.at !== undefined && answer.revision !== undefined && answer.revision >= kept.at;
+      if (kept.printId === answer.id && after) published.delete(id);
+    }
     return withLinksAdded(
       own,
       [...published.values()]
@@ -109,11 +115,11 @@ export function pageSiteLinks() {
       return { ...shown, ...sourceOf(answer), ...linksOf(links) };
     },
     /** A publish run's links as it ended, joined to those shown (withLinksAdded), past those removed here. */
-    withAddedLinks: (shown: Print | null, printId: string, added: SiteLink[]) => {
+    withAddedLinks: (shown: Print | null, printId: string, added: SiteLink[], revision?: number) => {
       if (!shown || shown.id !== printId) return shown;
       const have = new Set((shown.site_links ?? []).map((page) => page.id));
       const fresh = added.filter((page) => !removed.has(page.id));
-      for (const page of fresh) if (!have.has(page.id)) published.set(page.id, { printId, page });
+      for (const page of fresh) if (!have.has(page.id)) published.set(page.id, { printId, page, at: revision });
       return withLinksAdded(shown, fresh);
     },
     /** A load the page showed: its links are a list taken whole, and a publish run's link it has is the model's. What
@@ -150,7 +156,8 @@ export function usePageSiteLinks(snapshot: ModelSnapshot) {
   );
   /** A publish run's links as it ended. */
   const addLinks = useCallback(
-    (printId: string, added: SiteLink[]) => snapshot.edit((shown) => links.withAddedLinks(shown, printId, added)),
+    (printId: string, added: SiteLink[], revision?: number) =>
+      snapshot.edit((shown) => links.withAddedLinks(shown, printId, added, revision)),
     [links, snapshot],
   );
   const remove = useCallback((linkId: string) => snapshot.edit(links.remove(linkId)), [links, snapshot]);

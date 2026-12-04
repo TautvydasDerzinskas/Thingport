@@ -193,6 +193,20 @@ describe("a model's links on its page", () => {
     expect(ids(links.loaded(model(["a", "b"], { revision: 5 })))).toEqual(["a", "b"]);
   });
 
+  it("drops a publish run's link once a list read at or after the run's lacks it: removed elsewhere", () => {
+    const links = pageSiteLinks();
+    // The run's list was read at 12, the model shown at 10.
+    links.withAddedLinks(model(["a"], { revision: 10 }), "m", [link("p")], 12);
+    // A load read before it, at 11, lacks it: kept.
+    expect(ids(links.loaded(model(["a"], { revision: 11 })))).toEqual(["a", "p"]);
+    // Another tab removed it at 13: a load at 13 lacks it, and so does every list after.
+    expect(ids(links.loaded(model(["a"], { revision: 13 })))).toEqual(["a"]);
+    expect(ids(links.withLinks(model(["a"], { revision: 13 }), model(["a", "b"], { revision: 14 })))).toEqual([
+      "a",
+      "b",
+    ]);
+  });
+
   it("drops an answer for the model before", () => {
     const links = pageSiteLinks();
     const shown = model(["a"], { id: "next" });

@@ -70,8 +70,9 @@ export type ModelActionsOptions = {
   /** Linking its source's answer, which sets the source and can take a page out of its links; onLinksUpdated's
    *  otherwise. */
   onSourceLinked?: (print: Print, removedSiteLinks: string[]) => void;
-  /** A publish run's links as it ended, to join to those shown; onLinksUpdated's otherwise. */
-  onLinksAdded?: (printId: string, links: SiteLink[]) => void;
+  /** A publish run's links as it ended, with the model's revision they were read at, to join to those shown;
+   *  onLinksUpdated's otherwise. */
+  onLinksAdded?: (printId: string, links: SiteLink[], revision?: number) => void;
   /** Only for a real collection; adds "Remove from collection". */
   collectionId?: string;
   onRemovedFromCollection?: () => void;
@@ -665,8 +666,8 @@ export function useModelActions({
 
   // A publish run's links: joined to those shown by the page's own handler, else to the model as shown here, as a look
   // at a run can answer after a later one, with fewer.
-  const publishLinks = (links: SiteLink[]) => {
-    if (onLinksAdded) return onLinksAdded(print.id, links);
+  const publishLinks = (links: SiteLink[], revision?: number) => {
+    if (onLinksAdded) return onLinksAdded(print.id, links, revision);
     const next = withLinksAdded(print, links);
     if (next !== print) onLinksUpdated?.(next);
   };
