@@ -198,6 +198,8 @@ describe("the publish wizard's steps", () => {
       "<img src='https://example.com/p.png'>",
       "<p>Print flat.</p>",
       "- ![Print flat](/api/i)\n\n| ![a](/api/j) |\n| - |",
+      "&nbsp;",
+      "&#160;&#x20; &ThickSpace;",
     ]) {
       expect(missingByStep(form(), input({ description: nothing }), voxelshare, { p1: ready }).details).toEqual([
         "descriptionPicturesOnly",
@@ -211,6 +213,9 @@ describe("the publish wizard's steps", () => {
       "| Print flat |\n| - |",
       "- [x] Print flat",
       "`M600`",
+      "`&nbsp;`",
+      "&amp;",
+      "&#0;",
     ]) {
       expect(missingByStep(form(), input({ description: kept }), voxelshare, { p1: ready }).details).toEqual([]);
     }

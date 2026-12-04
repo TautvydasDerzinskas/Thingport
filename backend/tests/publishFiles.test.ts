@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { withModel } from "../src/modelFiles/lane";
@@ -18,7 +18,7 @@ import {
   withFileToPublish,
 } from "../src/services/publish/files";
 import { PublishFailure } from "../src/services/publish/types";
-import { faults } from "./harness/lifecycle";
+import { faults, hits } from "./harness/lifecycle";
 import { moveModel } from "./helpers/publishMove";
 
 // What a publish reads of a model, found as it's about to be read: where its row says now, through the file door for
@@ -122,7 +122,7 @@ describe("a model's files as a publish reads them", () => {
     await hasRenamed;
     const found = findToPublish(plate);
     // Looked where the row still says, and found nothing there.
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await vi.waitFor(() => expect(hits("fileState:publish.file")).toBeGreaterThan(0));
     release();
     await move;
     expect(await found).toBe(to);

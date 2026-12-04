@@ -113,6 +113,11 @@ describe("a description to publish", () => {
     // Raw HTML doesn't go, a picture off the web in it neither.
     expect(descriptionShowsAnything('<img src="https://example.com/p.png">')).toBe(false);
     expect(descriptionShowsAnything("<p>Print flat.</p>")).toBe(false);
+    // A reference to a space is one; in code it shows as written.
+    expect(descriptionShowsAnything("&nbsp;")).toBe(false);
+    expect(descriptionShowsAnything("&#160;&#x20; &ThickSpace;")).toBe(false);
+    expect(descriptionShowsAnything("`&nbsp;`")).toBe(true);
+    expect(descriptionShowsAnything("&#0;")).toBe(true);
   });
 
   it("leaves nothing of a description that's only pictures by definitions", () => {

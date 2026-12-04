@@ -24,6 +24,36 @@ export const stepsFor = (rules: PublishRules): PublishStep[] => [
 const markdown = new Marked({ gfm: true, breaks: true });
 const PUBLIC_IMAGE = /^https:\/\//i;
 
+// Named references to a space, which HTML reads as one; any other reference stands for something seen.
+const SPACE_REFS = new Set([
+  "Tab",
+  "NewLine",
+  "nbsp",
+  "NonBreakingSpace",
+  "ensp",
+  "emsp",
+  "emsp13",
+  "emsp14",
+  "numsp",
+  "puncsp",
+  "thinsp",
+  "ThinSpace",
+  "hairsp",
+  "VeryThinSpace",
+  "MediumSpace",
+  "ThickSpace",
+]);
+
+/** Text with its character references to a space read as one, as a browser shows it: blank only if that's blank. A
+ *  reference to a character HTML can't have is shown as one (U+FFFD). */
+const spacesRead = (text: string) =>
+  text.replace(/&(?:#(\d{1,7})|#[xX]([\da-fA-F]{1,6})|(\w+));/g, (ref, dec?: string, hex?: string, name?: string) => {
+    if (name) return SPACE_REFS.has(name) ? " " : ref;
+    const code = dec ? Number(dec) : Number.parseInt(hex ?? "", 16);
+    const valid = code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
+    return valid && !String.fromCodePoint(code).trim() ? " " : ref;
+  });
+
 /** Whether some of these show on a site: words, or a picture off the open web. Raw HTML doesn't go, nor a picture this
  *  instance keeps, whose alt text goes with it. */
 function showsAnything(tokens: Token[]): boolean {
@@ -36,7 +66,10 @@ function showsAnything(tokens: Token[]): boolean {
       return cells.some((cell: Tokens.TableCell) => showsAnything(cell.tokens));
     }
     if ("tokens" in token && token.tokens) return showsAnything(token.tokens);
-    return "text" in token && typeof token.text === "string" && token.text.trim() !== "";
+    if (!("text" in token) || typeof token.text !== "string") return false;
+    // Code shows its references as written; text shows what they stand for.
+    const literal = token.type === "code" || token.type === "codespan" || ("escaped" in token && token.escaped);
+    return (literal ? token.text : spacesRead(token.text)).trim() !== "";
   });
 }
 
