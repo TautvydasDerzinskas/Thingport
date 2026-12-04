@@ -115,10 +115,10 @@ function families(type: string, name: string): string[] {
     .toUpperCase()
     .replace(/^ANKERMAKE\s+/, "");
   // A type that says no more than a plain material takes the filled one of it its name says first ("Generic PLA-GF",
-  // "Generic PETG-CF"), not one it says later: a PLA named "PLA Silk for PLA-CF parts" is a silk one, as with no type.
-  // "PETG for PLA-CF parts" is a PETG, and a "PLA+ Matte" named "for PLA-CF parts" a matte PLA. With no material
-  // anywhere, a name that says PLA-CF.
-  const plain = /^(PLA|PETG|PCTG|PET|ABS|ASA)\+?$/.exec(typed)?.[1];
+  // "Generic PETG-CF", "Generic PA-CF"), not one it says later: a PLA named "PLA Silk for PLA-CF parts" is a silk one,
+  // as with no type. "PETG for PLA-CF parts" is a PETG, and a "PLA+ Matte" named "for PLA-CF parts" a matte PLA. With
+  // no material anywhere, a name that says PLA-CF.
+  const plain = /^(PLA|PETG|PCTG|PET|ABS|ASA|PA(?:\d+|HT)?)\+?$/.exec(typed)?.[1];
   const material = plain && new RegExp(`^${plain}[\\s-]*[CG]F`).test(named) ? named : typed || named;
   if (/^PLA[\s-]*CF/.test(material) || (material === "" && /pla[\s-]*cf/.test(name.toLowerCase())))
     return ["F_PLA__CF"];

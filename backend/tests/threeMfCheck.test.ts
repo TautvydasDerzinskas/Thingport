@@ -2542,8 +2542,17 @@ describe("3MF check for publishing", () => {
         await configWith({ fuzzy_skin: "allwalls", fuzzy_skin_thickness: "0.2", fuzzy_skin_point_distance: "0.5" }),
       ).toMatchObject({ fuzzy_skin: "all", fuzzy_skin_thickness: "0.2", fuzzy_skin_point_dist: "0.5" });
       expect((await configWith({ fuzzy_skin: "external" })).fuzzy_skin).toBe("external");
+      // The ironing mode as well as ironing, and the seam: Bambu Studio's back is PrusaSlicer's rear.
+      expect(await configWith({ ironing_type: "topmost" })).toMatchObject({ ironing: "1", ironing_type: "topmost" });
+      expect((await configWith({ seam_position: "back" })).seam_position).toBe("rear");
+      expect((await configWith({ seam_position: "random" })).seam_position).toBe("random");
       // Left as they were, the preset's.
-      expect(await configWith({ wall_loops: "3" })).toMatchObject({ fuzzy_skin: "none", support_material_auto: "1" });
+      expect(await configWith({ wall_loops: "3" })).toMatchObject({
+        fuzzy_skin: "none",
+        support_material_auto: "1",
+        ironing_type: "no ironing",
+        seam_position: "aligned",
+      });
     });
 
     it("prints paint past the project's filaments in the part's own, as Bambu Studio does", async () => {

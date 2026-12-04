@@ -272,6 +272,8 @@ function settingText(text) {
   return text.replace(/\\([\s\S])/g, (_, c) => ({ n: "\n", r: "\r" })[c] ?? c);
 }
 const conditionText = (src) => settingText(src.trim());
+// A text as PrusaSlicer 2.5 writes it (escape_string_cstyle): line breaks and backslashes escaped.
+const escapedText = (text) => text.replace(/[\\\r\n]/g, (c) => ({ "\\": "\\\\", "\r": "\\r", "\n": "\\n" })[c]);
 /** Notes, read the same way: those the slicer won't load are noted, so the catalogue isn't written. */
 function notesText(src, unreadable) {
   const text = settingText(src ?? "");
@@ -305,7 +307,8 @@ function fits(src, env, unreadable) {
     return false;
   }
   // A setting the bundle doesn't give: the slicer reads its default, which isn't here, or takes the preset as compatible
-  // with everything for a name it doesn't know (Preset.cpp). Neither can be told here, so it's one it can't read. So is
+  // with everything for a name it doesn't know (Preset.cpp). Neither can be told here, so it's one it can't read, as is
+  // one given as a percent of another, which the slicer works out from that one (left out of `env`). So is
   // a pattern that isn't one (`=~ /[/`), which the slicer refuses as it reads the condition, even where an earlier
   // operand decides it.
   if (condition.tokens.some((token) => (token.kind === "id" ? !Object.hasOwn(env, token.value) : !pattern(token)))) {
@@ -365,6 +368,21 @@ const BOOLEANS = new Set(
     .split(/\s+/),
 );
 
+// PrusaSlicer 2.5's options that are a number or a percent of another (PrintConfig.cpp's coFloatOrPercent), which a
+// condition reads worked out from that other one, through its own (`ratio_over`).
+const FLOAT_OR_PERCENT = new Set(
+  `
+  avoid_crossing_perimeters_max_detour external_perimeter_extrusion_width external_perimeter_speed extrusion_width
+  first_layer_extrusion_width first_layer_height first_layer_speed first_layer_speed_over_raft infill_anchor
+  infill_anchor_max infill_extrusion_width infill_overlap min_bead_width min_feature_size perimeter_extrusion_width
+  small_perimeter_speed solid_infill_extrusion_width solid_infill_speed support_material_extrusion_width
+  support_material_interface_speed support_material_xy_spacing top_infill_extrusion_width top_solid_infill_speed
+  wall_transition_filter_deviation wall_transition_length
+  `
+    .trim()
+    .split(/\s+/),
+);
+
 /** A preset's settings as a condition reads them: a true-or-false option's as true or false, numbers (a percent's and
  *  lists of them too) as numbers, text lists item by item, the rest as text. The slicer types each by its option; a number and its text compare
  *  alike in a condition, a boolean and its 1 or 0 don't. */
@@ -386,6 +404,8 @@ function settingsEnv(keys) {
       env[key] = value;
       continue;
     }
+    // A percent of another setting isn't worked out here: a condition naming it is one it can't read.
+    if (FLOAT_OR_PERCENT.has(key) && value.endsWith("%")) continue;
     const items = value.split(",").map((item) => item.trim().replace(/%$/, ""));
     if (BOOLEANS.has(key)) {
       const flags = items.map((item) => item === "1" || item === "true");
@@ -528,7 +548,8 @@ export function buildPresets(dir) {
       nozzle: String(env.nozzle_diameter[0]),
       bed: keys.bed_shape,
       height: Number(keys.max_print_height) || null,
-      defaultPrint: keys.default_print_profile ?? null,
+      // Its name as the slicer reads it, escapes decoded (`N\-PLA` is N-PLA); one it can't read is refused.
+      defaultPrint: keys.default_print_profile === undefined ? null : settingText(keys.default_print_profile.trim()),
       // Its first name, as the presets are named: the setting may quote it.
       defaultFilament: listItems(keys.default_filament_profile?.trim() ?? "")?.[0] || null,
       prints: [],
@@ -572,7 +593,9 @@ export function buildPresets(dir) {
       entry.nozzle,
       entry.prints.map((print) => print.name),
     );
-    const config = entry.defaultPrint === null ? keys : { ...keys, default_print_profile: entry.defaultPrint };
+    // Saved escaped again, as the slicer writes it.
+    const config =
+      entry.defaultPrint === null ? keys : { ...keys, default_print_profile: escapedText(entry.defaultPrint) };
     if (entry.prints.length) printers.push({ ...entry, config });
   }
 
@@ -602,6 +625,16 @@ export function buildPresets(dir) {
     unreadable: [...unreadable.conditions].sort(),
     unreadableValues: [...unreadable.values].sort(),
   };
+}
+
+/** Whether a bed_shape is an area: two or more points ("0x0,220x0,220x220,0x220") spanning some width and depth. */
+function bedOf(shape) {
+  const points = String(shape ?? "")
+    .split(",")
+    .map((point) => point.split("x").map(Number))
+    .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
+  const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
+  return points.length >= 2 && Math.max(...xs) > Math.min(...xs) && Math.max(...ys) > Math.min(...ys);
 }
 
 // The printers and nozzles the backend makes copies for (eufyStudioPresets.ts's MODELS, eufyMake's nozzles rule).
@@ -635,14 +668,18 @@ export function catalogueProblems(built) {
         const [min, max] = [Number(saved.min_layer_height), Number(saved.max_layer_height)];
         if (!(min > 0 && Number.isFinite(max) && max >= min))
           problems.push(`${printer.preset} doesn't save its min and max layer heights`);
+        // The bed and height what's on a plate is checked against, and the copy prints on.
+        if (!bedOf(printer.bed) || !(printer.height > 0))
+          problems.push(`${printer.preset} doesn't save its bed_shape and max_print_height`);
       }
     }
-  // The printer's nozzle and layer heights alone, and the print's layer height: a copy takes a print's settings over
-  // the printer's, and a filament's over both.
+  // The printer's nozzle, layer heights and bed alone, and the print's layer height: a copy takes a print's settings
+  // over the printer's, and a filament's over both.
   const alsoRefused = { print: [], filament: ["layer_height"] };
+  const printerOnly = ["nozzle_diameter", "min_layer_height", "max_layer_height", "bed_shape", "max_print_height"];
   for (const kind of ["print", "filament"])
     for (const [name, settings] of Object.entries(built.configs[kind].presets))
-      for (const key of ["nozzle_diameter", "min_layer_height", "max_layer_height", ...alsoRefused[kind]])
+      for (const key of [...printerOnly, ...alsoRefused[kind]])
         if (key in { ...built.configs[kind].common, ...settings }) problems.push(`${kind} ${name} saves ${key}`);
   for (const printer of built.printers) {
     // Each print at a height its printer prints, which a copy keeps where the project gives none it can.

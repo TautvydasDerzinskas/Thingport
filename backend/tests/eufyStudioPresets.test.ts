@@ -109,6 +109,13 @@ describe("eufyMake Studio presets", () => {
     expect(catalogueProblems(limited("filament", "PETG (White)", "layer_height"))).toEqual([
       "filament PETG (White) saves layer_height",
     ]);
+    // Nor a bed, which would take the place of the one the plate is checked against.
+    expect(catalogueProblems(limited("print", "Normal - M5C 0.4mm - PLA+ Basic", "bed_shape"))).toEqual([
+      "print Normal - M5C 0.4mm - PLA+ Basic saves bed_shape",
+    ]);
+    expect(catalogueProblems(limited("filament", "PETG (White)", "max_print_height"))).toEqual([
+      "filament PETG (White) saves max_print_height",
+    ]);
     // A print without a height it prints at.
     const atHeight = (layerHeight: number) =>
       committed.printers.map((p: { preset: string; prints: { name: string }[] }) =>
@@ -136,6 +143,14 @@ describe("eufyMake Studio presets", () => {
     expect(catalogueProblems({ ...committed, printers })).toEqual([
       "no default print Gone for AnkerMake M5C 0.4 mm Nozzle",
     ]);
+    // A printer copies are made for has the bed and height they're checked against.
+    for (const lacking of [{ bed: undefined }, { bed: "0x0" }, { height: null }])
+      expect(
+        catalogueProblems({
+          ...committed,
+          printers: committed.printers.map((p: object, i: number) => (i === m5c04 ? { ...p, ...lacking } : p)),
+        }),
+      ).toEqual(["AnkerMake M5C 0.4 mm Nozzle doesn't save its bed_shape and max_print_height"]);
 
     // A bare list's items are between its semicolons, as PrusaSlicer reads them; a quoted one is kept as it is.
     expect(savedValue("gcode_substitutions", "M104;M109;r;note")).toBe("M104;M109;r;note");
@@ -368,6 +383,25 @@ describe("eufyMake Studio presets", () => {
       "filament_type = PLA",
     ]);
     expect(listed.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["First", "Second"]);
+    // A speed as a percent of another is that one's share, which isn't worked out here: a condition on it is one it
+    // can't read. A speed given as one, and a percent of nothing else (fill_density), are read.
+    const speeds = (speed: string) =>
+      built([
+        ...PRINTER,
+        "[print:N]",
+        "layer_height = 0.2",
+        "perimeter_speed = 60",
+        `external_perimeter_speed = ${speed}`,
+        "fill_density = 15%",
+        "[filament:F]",
+        "filament_type = PLA",
+        "compatible_prints_condition = external_perimeter_speed < 40 and fill_density < 20",
+        "[filament:G]",
+        "filament_type = PLA",
+      ]);
+    expect(speeds("50%").unreadable).toEqual(["external_perimeter_speed < 40 and fill_density < 20"]);
+    expect(speeds("30").printers[0].prints[0].filaments).toEqual(["F", "G"]);
+    expect(speeds("30").unreadable).toEqual([]);
     // A single text that reads as a number is text: a preset named 0.20 isn't 0.2.
     const named = built([
       ...PRINTER,
@@ -379,6 +413,18 @@ describe("eufyMake Studio presets", () => {
       "filament_type = PLA",
     ]);
     expect(named.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["0.20"]);
+    // The default print by the name the slicer reads, escapes decoded, and saved as the slicer writes it.
+    const escaped = built([
+      ...PRINTER,
+      "default_print_profile = N\\-PLA",
+      "[print:N-PLA]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(escaped.printers[0].defaultPrint).toBe("N-PLA");
+    const savedPrinter = { ...escaped.configs.printer.common, ...escaped.configs.printer.presets.P };
+    expect(savedPrinter.default_print_profile).toBe("N-PLA");
   });
 
   it("reads a list of one empty name as naming no printer, and true-or-false settings as true or false", () => {
@@ -801,6 +847,12 @@ describe("eufyMake Studio presets", () => {
       nearest: true,
     });
     expect(pick({ type: "PETG", name: "PETG for PETG-CF parts" }).nearest).toBe(false);
+    // A plain nylon named for its carbon-filled kind is that, which has a print; named for it later, plain.
+    expect(pick({ type: "PA", name: "Generic PA-CF" })).toMatchObject({
+      print: "Normal - M5C 0.4mm - PA-CF",
+      nearest: false,
+    });
+    expect(pick({ type: "PA", name: "PA for PA-CF parts" }).print).toBe("Normal - M5C 0.4mm - PLA+ Basic");
     // The first finish its name says, not one it's for.
     expect(pick({ type: "PLA", name: "Workshop PLA Matte for silk trim" })).toMatchObject({
       print: "Fast - M5C 0.4mm - PLA+ Matte",

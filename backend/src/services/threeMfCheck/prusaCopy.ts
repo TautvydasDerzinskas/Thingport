@@ -37,7 +37,7 @@ export function prusaCopyBed(
   printer: ThreeMfPrinter,
 ): { bed: BedBox; height: number | null; exclude: [] } | null {
   const own = slicer === "eufystudio3d" ? eufyPrinter(printer.id, printer.nozzle) : null;
-  const bed = own ? bedBoxOf(own.bed.split(",")) : null;
+  const bed = typeof own?.bed === "string" ? bedBoxOf(own.bed.split(",")) : null;
   return own && bed ? { bed, height: own.height, exclude: [] } : null;
 }
 
@@ -82,8 +82,17 @@ export function buildOffsets(rootXml: string): [number, number][] {
 
 const textAt = (value: unknown, index: number) => String(asArray(value)[index] ?? firstValue(value) ?? "");
 
-// Bambu Studio's fuzzy skin by PrusaSlicer 2.5's, which has no all walls: its nearest, the outer ones of holes too.
-const FUZZY_SKIN: Record<string, string> = { none: "none", external: "external", all: "all", allwalls: "all" };
+// Choices the shared object table leaves out, by Bambu Studio's key: eufyMake Studio's key and its value for each of
+// Bambu Studio's. PrusaSlicer 2.5 has no fuzzy skin on all walls, nor a seam aligned at the back: their nearest, the
+// outer walls of holes too and an aligned seam. Its back is PrusaSlicer's rear.
+const CHOICES: Record<string, [string, Record<string, string>]> = {
+  fuzzy_skin: ["fuzzy_skin", { none: "none", external: "external", all: "all", allwalls: "all" }],
+  ironing_type: ["ironing_type", { top: "top", topmost: "topmost", solid: "solid" }],
+  seam_position: [
+    "seam_position",
+    { nearest: "nearest", aligned: "aligned", aligned_back: "aligned", back: "rear", random: "random" },
+  ],
+};
 
 /** The settings the designer changed from the process preset they started from (`different_settings_to_system`'s
  *  first slot), as PrusaSlicer names them: what the copy keeps over eufyMake Studio's print preset. */
@@ -98,10 +107,12 @@ function designerChanges(settings: Settings): Record<string, string> {
     String(firstValue(picked[key]) ?? "")
       .trim()
       .toLowerCase();
-  // Besides those an object takes: supports only where painted or enforced ("normal(manual)"), and fuzzy skin.
+  // Besides those an object takes: supports only where painted or enforced ("normal(manual)"), fuzzy skin, the ironing
+  // mode (whether it irons at all is the table's) and the seam.
   const mode = /\((auto|manual)\)/.exec(text("support_type"))?.[1];
   if (mode) out.support_material_auto = mode === "auto" ? "1" : "0";
-  if (Object.hasOwn(FUZZY_SKIN, text("fuzzy_skin"))) out.fuzzy_skin = FUZZY_SKIN[text("fuzzy_skin")];
+  for (const [key, [prusaKey, values]] of Object.entries(CHOICES))
+    if (Object.hasOwn(values, text(key))) out[prusaKey] = values[text(key)];
   for (const [key, prusaKey] of [
     ["fuzzy_skin_thickness", "fuzzy_skin_thickness"],
     ["fuzzy_skin_point_distance", "fuzzy_skin_point_dist"],
