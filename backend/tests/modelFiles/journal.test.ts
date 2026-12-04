@@ -185,17 +185,17 @@ describe("a supporting file's save", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
-  it("removes a replaced prepared print's file after the commit, or at the next start when it couldn't", async () => {
+  it("keeps the prepared print a given role takes the place of, as a supporting file with its file", async () => {
     const { owner, model } = await newModel();
     await saveFileFromTemp(owner.id, model.print.id, await staged(), "first.gcode", null, { role: "PREPARED" });
     const first = await prisma.printFile.findFirstOrThrow({ where: { printId: model.print.id, role: "PREPARED" } });
-    faults.at("remove:journal.remove", 1, "EIO");
     await saveFileFromTemp(owner.id, model.print.id, await staged(), "second.gcode", null, { role: "PREPARED" });
-    // Saved, its row gone with the commit; the file waits for the removal the commit journalled.
-    expect(await prisma.printFile.findUnique({ where: { id: first.id } })).toBeNull();
-    expect(fs.existsSync(managedPrintFilePath(first))).toBe(true);
-    await reconcileAtBoot({ bootIds: [BOOT_ID] });
-    expect(fs.existsSync(managedPrintFilePath(first))).toBe(false);
+    // Nothing is removed: the print before is one of the model's files still.
+    const kept = await prisma.printFile.findUniqueOrThrow({ where: { id: first.id } });
+    expect(kept.role).toBe("SUPPORTING");
+    expect(fs.existsSync(managedPrintFilePath(kept))).toBe(true);
+    const print = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
+    expect(print.preparedFileId).not.toBe(first.id);
     expect(await operations(model.print.id)).toEqual([]);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });

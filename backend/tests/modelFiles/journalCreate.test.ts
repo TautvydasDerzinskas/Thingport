@@ -197,8 +197,9 @@ describe("a new model", () => {
     const title = `Same name ${kit.nonce()}`;
     const made = await createPrint(owner.id, { title }, title, plates("Part.stl"), { files: files("Part.stl") });
 
+    // Named apart from the plate, as one added later would be, and placed by that name.
     const [file] = await prisma.printFile.findMany({ where: { printId: made.print.id } });
-    expect(file.filename).toBe("Part.stl");
+    expect(file.filename).toBe("Part (2).stl");
     expect(path.basename(file.storagePath)).toBe("Part (2).stl");
     expect(file.storagePath).not.toBe(made.plates[0].storagePath);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
