@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Alert,
@@ -17,6 +17,7 @@ import {
 import PrintIcon from "@mui/icons-material/Print";
 import { printsApi, type Print, type PrintRecord } from "../../api/prints";
 import { UnauthorizedError } from "../../api/client";
+import { printRecordHistoryReader } from "./printRecordHistory";
 import RollingNumber from "../../components/RollingNumber";
 
 export function localPrintDate(date = new Date()): string {
@@ -65,26 +66,39 @@ function PrintRecordDialog({ print, onUpdated, onUnauthorized, onClose }: Props 
   const [notes, setNotes] = useState("");
   const [records, setRecords] = useState<PrintRecord[] | null>(null);
   const [error, setError] = useState("");
+  const [historyError, setHistoryError] = useState("");
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const active = useRef(true);
+  const historyGeneration = useRef(0);
+  const refreshHistory = useCallback(
+    () =>
+      printRecordHistoryReader({
+        generation: historyGeneration,
+        read: () => printsApi.printRecords(print.id),
+        isActive: () => active.current,
+        onStart: () => {
+          setRecords(null);
+          setHistoryError("");
+        },
+        onRecords: setRecords,
+        onError: (err) => {
+          setHistoryError(t("printRecord.loadFailed"));
+          if (err instanceof UnauthorizedError) onUnauthorized?.();
+        },
+      }).refresh(),
+    [print.id, onUnauthorized, t],
+  );
   useEffect(() => {
     active.current = true;
-    printsApi
-      .printRecords(print.id)
-      .then((value) => {
-        if (active.current) setRecords(value);
-      })
-      .catch((err) => {
-        if (!active.current) return;
-        if (err instanceof UnauthorizedError) onUnauthorized?.();
-        else setError(t("printRecord.loadFailed"));
-      });
+    void refreshHistory();
     return () => {
       active.current = false;
+      // Also reject reads from an earlier effect when Strict Mode or changed dependencies start another.
+      historyGeneration.current += 1;
     };
-  }, [print.id, onUnauthorized, t]);
+  }, [refreshHistory]);
 
   const valid =
     /^\d{4}-\d{2}-\d{2}$/.test(printedOn) &&
@@ -106,12 +120,7 @@ function PrintRecordDialog({ print, onUpdated, onUnauthorized, onClose }: Props 
       setSaved(!recordId);
       if (!recordId) setNotes("");
       // A failed refresh must not make a successful write look like it needs to be submitted again.
-      try {
-        const history = await printsApi.printRecords(print.id);
-        if (active.current) setRecords(history);
-      } catch {
-        if (active.current) setError(t("printRecord.loadFailed"));
-      }
+      await refreshHistory();
     } catch (err) {
       if (!active.current) return;
       if (err instanceof UnauthorizedError) onUnauthorized?.();
@@ -186,7 +195,8 @@ function PrintRecordDialog({ print, onUpdated, onUnauthorized, onClose }: Props 
               disabled={busy}
             />
             <Typography variant="subtitle2">{t("printRecord.history")}</Typography>
-            {records === null && !error && <Typography variant="body2">{t("printRecord.loading")}</Typography>}
+            {historyError && <Alert severity="error">{historyError}</Alert>}
+            {records === null && !historyError && <Typography variant="body2">{t("printRecord.loading")}</Typography>}
             {records?.length === 0 && (
               <Typography variant="body2" color="text.secondary">
                 {t("printRecord.empty")}
