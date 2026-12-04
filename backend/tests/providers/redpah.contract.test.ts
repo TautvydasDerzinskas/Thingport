@@ -246,17 +246,20 @@ describe("Redpah specifics", () => {
     expect(plates.map((plate) => plate.filename)).toContain("inner part.stl");
   });
 
-  it("leaves out files no plate takes, such as a seller's PDF and notes", async () => {
+  it("leaves out files no plate takes, such as a seller's PDF and notes, and what a computer left beside them", async () => {
     const detail = loadFixture("redpah", "product-free").data;
     const files = [
       ...detail.files,
       { id: 9001, original_filename: "Instructions.pdf", ext: "pdf", filesize: 100 },
       { id: 9002, original_filename: "readme.txt", ext: "txt", filesize: 10 },
+      // What a Mac leaves beside the files it zips or copies.
+      { id: 9004, original_filename: "._parts.zip", ext: "zip", filesize: 4 },
+      { id: 9005, original_filename: "._EU-OICx2-v2_CILINDRO.stl", ext: "stl", filesize: 4 },
     ];
     const stub = ctx.install(handlerFor("ok", { free: { files } }));
     expectStatus(await ctx.importUrl(), 200);
     const asked = stub.calls.filter((call) => call.url.pathname.endsWith("/download")).map((call) => call.url.pathname);
-    expect(asked.some((path) => path.includes("/9001/") || path.includes("/9002/"))).toBe(false);
+    expect(asked.some((path) => /\/900[1245]\//.test(path))).toBe(false);
     expect(asked).toHaveLength(3);
   });
 

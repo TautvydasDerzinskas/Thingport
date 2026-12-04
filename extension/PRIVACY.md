@@ -265,11 +265,13 @@ from the image servers of the sites you viewed them on, without saying which pag
   when Thingport looks one up or fills in a model's details, and the site's featured designs are read without it.
 - If you're signed in to Redpah in this browser, and have allowed the extension there: your Redpah sign-in (the
   `redpah_auth_token` the site keeps in the page's own storage, which the extension reads from an open redpah.com tab
-  the way the site does), when it changed since last sent; when you've signed out there, the extension tells your
-  instance to forget the one it sent. Your Thingport instance sends it to Redpah to read your likes there; when it
-  imports a model, with the request for the model's details and for each of its files, the free ones' included (a paid
-  model's need it, to show you bought it); and when you connect it in Thingport, to see whose account it is. A model's details, when
-  Thingport looks one up or fills in a model's details, and the site's free models on the dashboard are read without it.
+  the way the site does), when it changed since last sent; when it next finds you signed out there, on a redpah.com
+  page it reads, the extension tells your instance to forget the one it sent (closing the site after signing out
+  doesn't, until a redpah.com page is open again). Your Thingport instance sends it to Redpah to read your likes there;
+  when it imports a model, with the request for the model's details and for each of its files, the free ones' included
+  (a paid model's need it, to show you bought it); and when you connect it in Thingport, to see whose account it is. A
+  model's details, when Thingport looks one up or fills in a model's details, and the site's free models on the
+  dashboard are read without it.
 - On MakerOnline: the download links MakerOnline gives the page for the files of a model you import, or of the models
   waiting on your Thingport instance for the extension (it asks your instance for that list on each MakerOnline page).
   Your instance downloads the files from those links.

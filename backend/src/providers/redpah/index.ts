@@ -10,7 +10,7 @@
 
 import fs from "node:fs/promises";
 import { z } from "zod";
-import { normalizeFileName } from "../../files/names";
+import { isJunk, normalizeFileName } from "../../files/names";
 import type { NewPlateInput } from "../../services/printCreation";
 import { HttpError } from "../../utils/fileUtils";
 import { detailsOf } from "../details";
@@ -86,9 +86,10 @@ export const redpahImport: SourcedImport<ImportAuth, RedpahModelResolution> = {
   async downloadModel({ userId }, resolved, who, _requested, kit) {
     let { auth } = who;
     if (resolved.price > 0 && !resolved.purchased) throw paidRefusal(resolved.price, Boolean(auth));
-    // Its name as Thingport would keep it, as isImportableFile reads it: `parts.zip.` is a zip too.
+    // What a computer left beside the files (`._parts.zip`) isn't downloaded at all. The rest go by their names as
+    // Thingport would keep them, as isImportableFile reads them: `parts.zip.` is a zip too.
     const wanted = resolved.files.filter(
-      (file) => kit.isImportableFile(file.name) || /\.zip$/i.test(normalizeFileName(file.name)),
+      (file) => !isJunk(file.name) && (kit.isImportableFile(file.name) || /\.zip$/i.test(normalizeFileName(file.name))),
     );
     const downloaded: NewPlateInput[] = [];
     try {
