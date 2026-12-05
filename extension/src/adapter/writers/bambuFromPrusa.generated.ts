@@ -100,6 +100,18 @@ function designChoices(settings: Record<string, string>, standIn: boolean): Reco
   return out;
 }
 
+/** An object's own PrusaSlicer settings with its brim read whole: a brim type or width it sets goes with the project's
+ *  other, as the slicer reads them, before a brim of no width is taken for none. The project's no brim isn't added,
+ *  as the project's settings already say it where they're kept. */
+function withProjectBrim(own: Record<string, string>, project: Record<string, string>): Record<string, string> {
+  if (!Object.hasOwn(own, "brim_type") && !Object.hasOwn(own, "brim_width")) return own;
+  const out = { ...own };
+  if (!Object.hasOwn(out, "brim_width") && Object.hasOwn(project, "brim_width")) out.brim_width = project.brim_width;
+  if (!Object.hasOwn(out, "brim_type") && Object.hasOwn(project, "brim_type") && project.brim_type.trim() !== "no_brim")
+    out.brim_type = project.brim_type;
+  return out;
+}
+
 // PrusaSlicer projects don't name a build plate, and the slicers would take Cool Plate, which PETG and ABS presets
 // refuse. This is the one Bambu Lab's printer profiles start with (default_bed_type), with a temperature in every
 // filament preset.
@@ -417,7 +429,7 @@ export async function writeBambuFromPrusa(
       ].join("\n"),
     );
     // Without project settings, the project's own settings go on each object, under its own.
-    const own = withinNozzle(bambuSettingsFromPrusa(info.settings, dialect), target);
+    const own = withinNozzle(bambuSettingsFromPrusa(withProjectBrim(info.settings, config), dialect), target);
     const objectValues = target ? own : { ...globals, ...own };
     objectSettings += Object.keys(objectValues).length;
     const name = info.name || parts[0].volume.name || `Object ${parentId}`;
