@@ -1,4 +1,4 @@
-import { toolsApi, type ToolLocales, type ToolManifest, type ToolPerson } from "../../api/tools";
+import { toolsApi, type ToolAudience, type ToolLocales, type ToolManifest, type ToolPerson } from "../../api/tools";
 import { applyLabels, translator, type Translate } from "../../sdk/labels";
 import { LIBRARIES, library } from "../../sdk/libraries";
 import type {
@@ -8,6 +8,7 @@ import type {
   SdkLanguage,
   SdkModel,
   SdkPerson,
+  SdkShareLabels,
   SdkShared,
   SdkStorage,
   SdkTheme,
@@ -19,6 +20,7 @@ import { apiAsUser, downloadFile } from "../../sdk/widgetSdk";
 import { buildAchievements } from "../../sdk/achievements";
 import { onToolSharedChange, toolSharedChanged } from "./toolSharedEvents";
 import { readUser } from "../../utils/auth";
+import { readSocialStatus } from "../../hooks/useSocialStatus";
 
 // The `thingport` object a tool's script gets. Most of it is the SDK a dashboard widget gets as well — the theme,
 // the libraries, the labels and the user's library all come from `src/sdk/` — and what's added here is what only a
@@ -80,12 +82,21 @@ type Build = {
   size: () => { width: number; height: number };
   onResize: (listener: (size: { width: number; height: number }) => void) => () => void;
   ui: ToolUi;
-  /** Thingport's dialog asking whom the user's shared entries reach; what they chose, or null when closed. */
-  pickAudience: () => Promise<SdkAudience | null>;
+  /** Thingport's dialog asking whom the user's shared entries reach, in the tool's words where it gave them; what they
+   *  chose, or null when closed. */
+  pickAudience: (labels?: SdkShareLabels) => Promise<SdkAudience | null>;
 };
 
 const person = (p: ToolPerson | null): SdkPerson | null =>
   p && { id: p.id, name: p.display_name, avatarUrl: p.avatar_url };
+
+/** Whom the user's entries reach, as a tool sees it. */
+export const toSdkAudience = (audience: ToolAudience): SdkAudience => ({
+  everyone: audience.everyone,
+  people: audience.people.flatMap((p) => person(p) ?? []),
+  helpers: audience.helpers,
+  lendsModels: audience.lends_models,
+});
 
 /** The object a tool's default export is called with. */
 export function buildToolSdk({
@@ -139,6 +150,7 @@ export function buildToolSdk({
             value: entry.value,
             user: person(entry.user),
             mine: entry.mine,
+            editable: entry.editable,
             modelId: entry.model_id,
             previewMatch: entry.preview_match,
             updatedAt: entry.updated_at,
@@ -147,13 +159,13 @@ export function buildToolSdk({
         : [],
     set: async (key, value, options) => {
       const id = saved("thingport.shared");
-      await toolsApi.sharedSet(id, key, { value, model: options?.model ?? null });
+      await toolsApi.sharedSet(id, key, { value, model: options?.model ?? null, lend: options?.lend });
       toolSharedChanged(id);
     },
     replace: tool.id
-      ? async (previous, next) => {
+      ? async (previous, next, options) => {
           const id = saved("thingport.shared");
-          const replaced = await toolsApi.replaceEntry(id, previous, next);
+          const replaced = await toolsApi.replaceEntry(id, previous, next, options);
           if (replaced && (previous.store === "shared" || next?.store === "shared")) toolSharedChanged(id);
           return replaced;
         }
@@ -163,13 +175,10 @@ export function buildToolSdk({
       await toolsApi.sharedDelete(id, key);
       toolSharedChanged(id);
     },
-    audience: async () => {
-      const audience = await toolsApi.audience(saved("thingport.shared"));
-      return { everyone: audience.everyone, people: audience.people.flatMap((p) => person(p) ?? []) };
-    },
-    share: () => {
+    audience: async () => toSdkAudience(await toolsApi.audience(saved("thingport.shared"))),
+    share: (labels) => {
       saved("thingport.shared");
-      return pickAudience();
+      return pickAudience(labels);
     },
     onChange: (listener) => (tool.id ? onToolSharedChange(tool.id, listener) : () => undefined),
   };
@@ -207,6 +216,10 @@ export function buildToolSdk({
       tool.id ? toolsApi.fetchNeededModels(tool.id, keys) : { ready: [], failed: [] },
     storage,
     shared,
+    social: async () => {
+      const { enabled, chats } = await readSocialStatus();
+      return { enabled, chats };
+    },
     fetch: (url: string, init?: RequestInit) => toolsApi.fetchVia(saved("thingport.fetch"), url, init),
     api: apiAsUser,
     download: downloadFile,

@@ -54,6 +54,11 @@ function load(): Promise<SocialStatus> {
   return request;
 }
 
+/** The status as last known, asked for when nothing is: for code outside React, such as a tool's `thingport.social()`. */
+export function readSocialStatus(): Promise<SocialStatus> {
+  return load();
+}
+
 /** Asks again, as after an admin changed the setting: whatever was asked before doesn't count. Answers with the fresh
  *  status, for a caller that needs it as well as everything showing it. */
 export function refreshSocialStatus(): Promise<SocialStatus> {

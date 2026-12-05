@@ -22,9 +22,12 @@ import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
 import HubOutlinedIcon from "@mui/icons-material/HubOutlined";
 import FolderSharedOutlinedIcon from "@mui/icons-material/FolderSharedOutlined";
 import EmojiEventsOutlinedIcon from "@mui/icons-material/EmojiEventsOutlined";
+import HandymanOutlinedIcon from "@mui/icons-material/HandymanOutlined";
+import { matchLanguage } from "../../constants/languages";
+import { useTools } from "../../hooks/useTools";
 import type { Notification, NotificationType } from "../../api/notifications";
 import { isNew } from "./useNotificationFeed";
-import { notificationTitle } from "./notificationTitle";
+import { notificationTitle, toolNotificationTitle } from "./notificationTitle";
 
 type Palette = "primary" | "info" | "warning" | "secondary" | "success" | "error";
 
@@ -40,8 +43,25 @@ const TYPE_STYLE: Record<NotificationType, { Icon: typeof SyncIcon; color: Palet
   federation: { Icon: HubOutlinedIcon, color: "success" },
   share: { Icon: FolderSharedOutlinedIcon, color: "primary" },
   achievement: { Icon: EmojiEventsOutlinedIcon, color: "warning" },
+  tool: { Icon: HandymanOutlinedIcon, color: "primary" },
   general: { Icon: NotificationsNoneIcon, color: null },
 };
+
+const TONES: Record<string, Palette> = { success: "success", error: "error", warning: "warning", info: "info" };
+
+/** Its icon's colour: a tool's notification says how its news went. */
+function colorOf(notification: Notification): Palette | null {
+  const style = TYPE_STYLE[notification.type] ?? TYPE_STYLE.general;
+  const tone = notification.type === "tool" ? notification.message?.values?.tone : undefined;
+  return (typeof tone === "string" && TONES[tone]) || style.color;
+}
+
+/** A tool's notification's title, from the tool's labels: the tools are read only where one is shown. */
+function ToolTitle({ notification }: { notification: Notification }) {
+  const { i18n } = useTranslation("app");
+  const tools = useTools();
+  return <>{toolNotificationTitle(notification, tools?.tools, matchLanguage(i18n.language))}</>;
+}
 
 function typeColor(theme: Theme, color: Palette | null): string {
   return color ? theme.palette[color].main : theme.palette.text.secondary;
@@ -115,7 +135,8 @@ function NotificationRow({
   onDelete: (notification: Notification) => void;
 }) {
   const { t } = useTranslation("app");
-  const { Icon, color } = TYPE_STYLE[notification.type] ?? TYPE_STYLE.general;
+  const { Icon } = TYPE_STYLE[notification.type] ?? TYPE_STYLE.general;
+  const color = colorOf(notification);
   const clickable = Boolean(notification.internal_path);
 
   return (
@@ -171,7 +192,11 @@ function NotificationRow({
         </Box>
         <Stack spacing={0.25} sx={{ minWidth: 0, flex: 1 }}>
           <Typography variant="body2" fontWeight={highlighted ? 700 : 500} sx={{ wordBreak: "break-word" }}>
-            {notificationTitle(notification, t)}
+            {notification.type === "tool" && notification.message?.key === "tool" ? (
+              <ToolTitle notification={notification} />
+            ) : (
+              notificationTitle(notification, t)
+            )}
           </Typography>
           {notification.body && (
             <Typography variant="caption" color="text.secondary" sx={{ wordBreak: "break-word" }}>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createInstance } from "i18next";
 import type { Notification } from "../../api/notifications";
-import { notificationTitle } from "./notificationTitle";
+import { notificationTitle, toolNotificationTitle } from "./notificationTitle";
 
 const base: Notification = {
   id: "1",
@@ -50,5 +50,38 @@ describe("notificationTitle", () => {
     expect(title("Imported 3 models", null)).toBe("Imported 3 models");
     // A key this app doesn't know, from a newer server: still the English.
     expect(title("Something new", { key: "somethingNew" })).toBe("Something new");
+  });
+});
+
+describe("toolNotificationTitle", () => {
+  const told: Notification = {
+    ...base,
+    type: "tool",
+    title: "Dad printed Bracket",
+    message: {
+      key: "tool",
+      values: { name: "Bracket", who: "Dad", toolId: "queue", toolKey: "notify.printed", tone: "success" },
+    },
+  };
+  const tools = [
+    {
+      id: "queue",
+      locales: {
+        en: { "notify.printed": "{who} printed {name}" },
+        lt: { "notify.printed": "{who} atspausdino {name}" },
+      },
+    },
+  ];
+
+  it("reads the tool's own words in the reader's language, English where it has none", () => {
+    expect(toolNotificationTitle(told, tools, "lt")).toBe("Dad atspausdino Bracket");
+    expect(toolNotificationTitle(told, tools, "de")).toBe("Dad printed Bracket");
+  });
+
+  it("shows the English title once the tool, or its label, is gone", () => {
+    expect(toolNotificationTitle(told, [], "lt")).toBe("Dad printed Bracket");
+    expect(toolNotificationTitle(told, undefined, "lt")).toBe("Dad printed Bracket");
+    const relabelled = [{ id: "queue", locales: { en: {} } }];
+    expect(toolNotificationTitle(told, relabelled, "lt")).toBe("Dad printed Bracket");
   });
 });

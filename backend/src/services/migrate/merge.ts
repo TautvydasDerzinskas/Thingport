@@ -122,6 +122,7 @@ export const MERGED_TABLES = new Set<Prisma.ModelName>([
   "ToolData",
   "ToolSharedData",
   "ToolAudience",
+  "ToolHelpers",
   "StudioDesign",
   "StudioRevision",
   "StudioMessage",
@@ -1069,6 +1070,23 @@ export class Merge {
             SELECT id FROM unnest(COALESCE("ToolAudience"."userIds", '{}')) AS id WHERE id = ANY(EXCLUDED."userIds")
           ),
           "updatedAt" = now()`;
+    }
+    // Who let the people theirs reach change them: a new account as it was there; an account here only where both
+    // did, as with whom they reach, so neither's entries are opened to helpers the other didn't allow.
+    const helping = await this.source.toolHelpers.findMany({ where: { userId: { in: sourceIds } } });
+    const helpedThere = new Set(helping.map((row) => `${row.toolId}:${row.userId}`));
+    const helpersKept = helping.flatMap((row) => {
+      const toolId = this.tools.get(row.toolId);
+      return toolId && this.created.has(row.userId)
+        ? [{ toolId, userId: this.users.get(row.userId)!, updatedAt: row.updatedAt }]
+        : [];
+    });
+    if (helpersKept.length) await prisma.toolHelpers.createMany({ data: helpersKept, skipDuplicates: true });
+    for (const userId of sourceIds) {
+      if (this.created.has(userId)) continue;
+      const notThere = [...this.tools].flatMap(([from, to]) => (helpedThere.has(`${from}:${userId}`) ? [] : [to]));
+      if (notThere.length)
+        await prisma.toolHelpers.deleteMany({ where: { userId: this.users.get(userId)!, toolId: { in: notThere } } });
     }
     // What they share through tools, still about the same models: an original that's another model here is known
     // by that one's first original, as its copies are. A page at a time, as each writer may keep 5 MB.

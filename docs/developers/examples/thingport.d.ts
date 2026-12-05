@@ -242,6 +242,28 @@ export interface SdkConfirmOptions {
   destructive?: boolean;
 }
 
+/** What Thingport's question dialog (`ui.prompt`) asks. */
+export interface SdkPromptOptions {
+  title: string;
+  /** A line under the title. */
+  message?: string;
+  /** A model to show under the title, by its picture and name: one the user can open. */
+  model?: string;
+  /** The text box's label. */
+  label?: string;
+  placeholder?: string;
+  /** What's in the box to start with. */
+  value?: string;
+  /** Words a click adds to the end of the text, such as "Colour: ", for a reply that has a usual shape. */
+  suggestions?: string[];
+  /** The answering button's label: "OK" when left out. */
+  confirmLabel?: string;
+  /** A second button that answers with no text, such as "Skip"; without it, there's only the answering button. */
+  skipLabel?: string;
+  /** The longest answer, 2,000 characters when left out (at most 10,000). */
+  maxLength?: number;
+}
+
 /** How a toast looks. */
 export type SdkSeverity = "success" | "info" | "warning" | "error";
 
@@ -788,6 +810,16 @@ export interface ToolUi extends SdkUi {
   selectFile(fileId: string): void;
   /** Opens the tool's own window, on the model when there is one. */
   openWindow(): void;
+  /**
+   * Asks for a line or a few of text in Thingport's own dialog, such as a note to go with something.
+   *
+   * @param options What to ask, and how.
+   * @returns The text, trimmed (`""` from `skipLabel`'s button or an empty box), or `null` when the user closes it.
+   * @example
+   * const note = await thingport.ui.prompt({ title: t("add.title"), model: modelId, confirmLabel: t("add.confirm"), skipLabel: t("add.skip") });
+   * if (note === null) return;
+   */
+  prompt(options: SdkPromptOptions): Promise<string | null>;
 }
 
 /** JSON kept for this user and this tool. */
@@ -838,8 +870,13 @@ export interface SdkSharedEntry {
   value: any;
   /** Who wrote it. */
   user: SdkPerson | null;
-  /** Whether the reader wrote it, and so may change it. */
+  /** Whether the reader wrote it. */
   mine: boolean;
+  /**
+   * Whether the reader may change it: their own, or, in a tool that allows helpers, one whose writer lets the people
+   * theirs reach change them (`replace` with `owner`).
+   */
+  editable: boolean;
   /** The model it's about, as its writer has it: another user's id may not be one the reader can open. */
   modelId: string | null;
   /** Whether the entry refers to the requested preview, including on an equivalent model copy. */
@@ -849,16 +886,33 @@ export interface SdkSharedEntry {
   cursor: string;
 }
 
+/** A tool's own words for the sharing dialog's helpers choice, each in place of Thingport's general one. */
+export interface SdkShareLabels {
+  /** Only seeing the user's entries, as "See my prints". */
+  see?: string;
+  /** Seeing and changing them, as "See and print them". */
+  help?: string;
+  /** What helpers may do, shown once they're allowed. Say whether models open to them (`lendsModels`). */
+  hint?: string;
+}
+
 /** Whom the user's shared entries in this tool reach: everyone who can use it, or only `people`. */
 export interface SdkAudience {
   everyone: boolean;
   people: SdkPerson[];
+  /** Whether those people may change the user's entries too; `null` where the tool doesn't allow helpers. */
+  helpers: boolean | null;
+  /** Whether the user's entries can open their models to those people now: the tool lends models, and the instance's
+   *  social features are on. */
+  lendsModels: boolean;
 }
 
 /**
  * JSON the tool's users share with each other, such as a print queue a household keeps together. Each entry belongs to
  * whoever wrote it, so a user changes and removes only their own; they all read each other's, unless someone keeps
- * theirs to the people they picked (`share()`).
+ * theirs to the people they picked (`share()`). A repository tool can do more, as its metadata's `shared` says:
+ * `helpers` lets each user allow the people theirs reach to change them too (never remove them), and `lendModels` lets
+ * an entry open the writer's own model to those people while the instance's social features are on.
  */
 export interface SdkShared {
   /**
@@ -888,22 +942,40 @@ export interface SdkShared {
    * @param key 1 to 200 letters, digits, `.`, `-`, `:` and `_`, but not `.` or `..` alone.
    * @param value Anything JSON can hold.
    * @param options `model`: the model it's about, one the user can open, so `list({ model })` finds it from that model
-   * or any copy of it.
+   * or any copy of it. `lend`: in a tool whose metadata lends models, whether the entry opens that model (when it's the
+   * user's own) to the people their entries reach, to view, download and open in a slicer; `false` when left out.
    * @example
-   * await thingport.shared.set(`job:${id}`, job, { model: modelId });
+   * await thingport.shared.set(`job:${id}`, job, { model: modelId, lend: true });
    */
-  set(key: string, value: unknown, options?: { model?: string }): Promise<void>;
+  set(key: string, value: unknown, options?: { model?: string; lend?: boolean }): Promise<void>;
   /**
    * Replaces one of the user's existing entries if its value still matches. Changing its key or store moves it
    * atomically, with the destination store's normal limits. An occupied destination is left alone. Available for saved tools.
    *
+   * With `owner`, it changes someone else's shared entry instead, one the reader may change (`editable`): only its value
+   * and `lend`, under the same key, never removing it or giving it another model; it counts against the writer's space.
+   *
    * @param previous The entry the user read, including its original JSON value.
-   * @param next Where to keep the new value, or `null` to delete the entry. A shared entry can name a model the user can open.
+   * @param next Where to keep the new value, or `null` to delete the entry. A shared entry can name a model the user can
+   * open, and `lend` it as `set` does.
+   * @param options `owner`: the writer's user id, for their entry. `notify`: with `owner`, a notification for the writer
+   * in your words, `key` one of your labels and `values` its placeholders; `{who}` is filled in with the helper's name.
+   * `tone` colours its icon.
    * @returns Whether the change succeeded. If the source is gone, has changed, or the move's destination is occupied, returns `false`.
+   * @example
+   * await thingport.shared.replace(
+   *   { key: entry.key, store: "shared", value: entry.value },
+   *   { key: entry.key, store: "shared", value: { ...entry.value, status: "printed" } },
+   *   { owner: entry.user.id, notify: { key: "notify.printed", values: { name: entry.value.name }, tone: "success" } },
+   * );
    */
   replace?(
     previous: { key: string; store: "storage" | "shared"; value: unknown },
-    next: { key: string; store: "storage" | "shared"; value: unknown; model?: string } | null,
+    next: { key: string; store: "storage" | "shared"; value: unknown; model?: string; lend?: boolean } | null,
+    options?: {
+      owner?: string;
+      notify?: { key: string; values?: Record<string, string | number>; tone?: SdkSeverity };
+    },
   ): Promise<boolean>;
   /**
    * Removes one of the user's entries.
@@ -917,11 +989,12 @@ export interface SdkShared {
   audience(): Promise<SdkAudience>;
   /**
    * Opens Thingport's own dialog asking whom the user's entries reach: everyone who can use the tool, or only the
-   * people they pick.
+   * people they pick; in a tool that allows helpers, also whether those people may change them.
    *
+   * @param labels The tool's own words for the helpers choice.
    * @returns What they chose, or `null` when they closed it.
    */
-  share(): Promise<SdkAudience | null>;
+  share(labels?: SdkShareLabels): Promise<SdkAudience | null>;
   /**
    * Calls `listener` when this tool's shared entries are changed on this page: by its window, a command, or one of its
    * parts of a model's page. A part uses it to show the change at once.
@@ -1256,6 +1329,15 @@ export interface ToolSdk extends SdkBase {
    * @group Tool only
    */
   shared: SdkShared;
+  /**
+   * Whether the instance's social features are on now (`enabled`), and chats with them (`chats`): what lets users see
+   * each other's models, so a tool can offer what depends on that only while it works.
+   *
+   * @group Tool only
+   * @example
+   * const { enabled } = await thingport.social();
+   */
+  social(): Promise<{ enabled: boolean; chats: boolean }>;
   /**
    * The models a tool from the repository brings, by the keys its metadata gives them. An admin may install a tool
    * without them, which is usual where they're large, so `printId` is null for one that isn't here yet. A user's own

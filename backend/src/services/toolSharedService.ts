@@ -1,7 +1,9 @@
 // What a tool keeps for a user that the tool's other users may read, such as a print queue the household shares.
-// Each entry is its writer's alone to change, and who reads it follows the writer's audience: everyone who can use
-// the tool, or only the people they picked. An entry may be about a model, so that model's page shows it, and so do
-// everyone else's copies of the model, recognised by their first original or the page they were imported from.
+// Each entry is its writer's to change, and who reads it follows the writer's audience: everyone who can use the tool,
+// or only the people they picked. Where the tool allows helpers, a writer may let those people change their entries
+// too, never remove them. An entry may be about a model, so that model's page shows it, and so do everyone else's
+// copies of the model, recognised by their first original or the page they were imported from; where the tool lends
+// models, an entry can also open the writer's own model to the people it reaches (toolLending.ts).
 
 import { Prisma } from "@prisma/client";
 import { isDeepStrictEqual } from "node:util";
@@ -9,10 +11,14 @@ import { z } from "zod";
 import type { UserCardOut } from "../dto";
 import { prisma } from "../db";
 import { HttpError } from "../utils/fileUtils";
+import { createNotification } from "./notificationService";
+import { getSocialSettings } from "./settingsService";
 import { readablePrintWhere, userCards } from "./socialService";
+import { sharedRulesOf } from "./toolLending";
 import { matchingSharedPreviews } from "./toolSharedPreviews";
 import {
   assertToolDataKey,
+  localesOf,
   lockToolStorage,
   toolUsers,
   usableTool,
@@ -32,6 +38,8 @@ export const sharedSetSchema = z.object({
   value: z.unknown(),
   /** The model it's about: one the writer can read. */
   model: z.string().min(1).max(100).nullable().optional(),
+  /** Whether it opens that model to the people it reaches, where the tool lends models and it's the writer's own. */
+  lend: z.boolean().optional(),
 });
 
 const entrySchema = z.object({
@@ -39,17 +47,32 @@ const entrySchema = z.object({
   store: z.enum(["storage", "shared"]),
   value: z.unknown(),
 });
+
+/** A notification for the entry's writer when a helper changes it: words from the tool's labels, `who` added here. */
+const notifySchema = z.object({
+  key: z.string().regex(/^[\w.-]{1,100}$/),
+  values: z.record(z.string().regex(/^\w{1,40}$/), z.union([z.string().max(200), z.number()])).optional(),
+  tone: z.enum(["info", "success", "warning", "error"]).optional(),
+});
+
 export const replaceEntrySchema = z.object({
   previous: entrySchema,
-  next: entrySchema.extend({ model: sharedSetSchema.shape.model }).nullable(),
+  next: entrySchema.extend({ model: sharedSetSchema.shape.model, lend: sharedSetSchema.shape.lend }).nullable(),
+  /** Whose shared entry it is, when not the caller's: one who lets the caller help. */
+  owner: z.string().min(1).max(100).optional(),
+  notify: notifySchema.optional(),
 });
 
 export const audienceSchema = z.object({
   everyone: z.boolean(),
   userIds: z.array(z.string().min(1)).max(AUDIENCE_MAX).default([]),
+  /** Whether those people may change the user's entries too, where the tool allows helpers; left as it is when out. */
+  helpers: z.boolean().optional(),
 });
 
 type ModelKeys = { originKey: string; sourceKey: string | null };
+/** The model an entry is about as it's kept: an entry saved before keys were kept may have no origin key. */
+type StoredModel = { id: string; originKey: string | null; sourceKey: string | null };
 
 /** How a model is known in anyone's library: its first original, and the page it was imported from. */
 export function modelKeysOf(print: {
@@ -96,12 +119,33 @@ async function visibleTo(
   return hidden.length ? { NOT: hidden.map(({ toolId, userId }) => ({ toolId, userId })) } : {};
 }
 
+/** Which of these writers let the people their entries reach change them, in a tool that allows helpers. */
+async function helpingWriters(db: Prisma.TransactionClient, toolId: string, writerIds: string[]): Promise<Set<string>> {
+  if (!writerIds.length) return new Set();
+  const rows = await db.toolHelpers.findMany({
+    where: { toolId, userId: { in: [...new Set(writerIds)] } },
+    select: { userId: true },
+  });
+  return new Set(rows.map((row) => row.userId));
+}
+
+/** Whether `ownerId` lets `helperId` change their entries in the tool: they allow helpers, and theirs reach them. */
+async function letsHelp(db: Prisma.TransactionClient, toolId: string, ownerId: string, helperId: string) {
+  const [helping, audience] = await Promise.all([
+    db.toolHelpers.findUnique({ where: { toolId_userId: { toolId, userId: ownerId } }, select: { userId: true } }),
+    db.toolAudience.findUnique({ where: { toolId_userId: { toolId, userId: ownerId } }, select: { userIds: true } }),
+  ]);
+  return Boolean(helping) && (!audience || audience.userIds.includes(helperId));
+}
+
 export type SharedEntryOut = {
   key: string;
   value: unknown;
   /** Who wrote it. */
   user: UserCardOut | null;
   mine: boolean;
+  /** Whether the reader may change it: their own, or one whose writer lets them help. */
+  editable: boolean;
   /** The model it's about, as its writer has it. */
   model_id: string | null;
   preview_match?: boolean;
@@ -130,11 +174,12 @@ export async function listSharedData(
 ): Promise<SharedEntryOut[]> {
   const tool = await usableTool(user, toolId);
   const keys = options.model ? await readableModel(user, options.model) : null;
-  // Who keeps theirs from the user, and the entries, read in one snapshot: an entry written just after its writer
-  // narrowed whom theirs reach is never read under what reached the user before.
-  const rows = await prisma.$transaction(
-    async (tx) =>
-      tx.toolSharedData.findMany({
+  const rules = sharedRulesOf(tool);
+  // Who keeps theirs from the user, who lets them help, and the entries, read in one snapshot: an entry written just
+  // after its writer narrowed whom theirs reach is never read under what reached the user before.
+  const { rows, helping } = await prisma.$transaction(
+    async (tx) => {
+      const found = await tx.toolSharedData.findMany({
         where: {
           AND: [
             { toolId: tool.id },
@@ -146,7 +191,13 @@ export async function listSharedData(
         },
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
         take: LIST_MAX,
-      }),
+      });
+      const others = found.flatMap((row) => (row.userId === user.id ? [] : [row.userId]));
+      return {
+        rows: found,
+        helping: rules.helpers ? await helpingWriters(tx, tool.id, others) : new Set<string>(),
+      };
+    },
     { isolationLevel: "RepeatableRead" },
   );
   const [cards, matches] = await Promise.all([
@@ -161,6 +212,8 @@ export async function listSharedData(
       value: row.value,
       user: cards.get(row.userId) ?? null,
       mine: row.userId === user.id,
+      // Read with the entries, so they reach the user: a writer who lets helpers lets the people theirs reach.
+      editable: row.userId === user.id || helping.has(row.userId),
       model_id: row.printId,
       updated_at: row.updatedAt.toISOString(),
       cursor: cursorOf(row),
@@ -182,9 +235,10 @@ export async function setSharedData(
   const tool = await usableTool(user, toolId);
   const model = input.model ? await readableModel(user, input.model) : null;
   const where = { toolId: tool.id, userId: user.id };
+  const lends = Boolean(input.lend && model) && sharedRulesOf(tool).lendModels;
   await prisma.$transaction(async (tx) => {
     await lockSharedStorage(tx, where);
-    await writeSharedData(tx, where, key, input.value, model);
+    await writeSharedData(tx, where, key, input.value, model, lends);
   }, COUNTED_AFTER_LOCK);
 }
 
@@ -197,7 +251,8 @@ async function writeSharedData(
   where: { toolId: string; userId: string },
   key: string,
   value: unknown,
-  model: (ModelKeys & { id: string }) | null,
+  model: StoredModel | null,
+  lends = false,
 ) {
   const size = Buffer.byteLength(JSON.stringify(value));
   if (size > SHARED_VALUE_MAX_BYTES) throw new HttpError(413, "A shared value is at most 256 KB as JSON");
@@ -207,6 +262,7 @@ async function writeSharedData(
     printId: model?.id ?? null,
     originKey: model?.originKey ?? null,
     sourceKey: model?.sourceKey ?? null,
+    lends: lends && Boolean(model),
   };
   const used = await tx.toolSharedData.aggregate({ where: { ...where, key: { not: key } }, _sum: { size: true } });
   const count = await tx.toolSharedData.count({ where: { ...where, key: { not: key } } });
@@ -225,18 +281,20 @@ async function writeSharedData(
   });
 }
 
-/** Updates, moves, or deletes an entry only if it still matches the caller's read. */
+/** Updates, moves, or deletes an entry only if it still matches the caller's read; someone else's, as their helper. */
 export async function replaceToolEntry(
   user: ToolUser,
   toolId: string,
-  { previous, next }: z.infer<typeof replaceEntrySchema>,
+  { previous, next, owner, notify }: z.infer<typeof replaceEntrySchema>,
 ): Promise<boolean> {
   assertToolDataKey(previous.key);
   if (next) assertToolDataKey(next.key);
   if (previous.value === undefined || (next && next.value === undefined))
     throw new HttpError(400, "The entry values are required");
   const tool = await usableTool(user, toolId);
+  if (owner && owner !== user.id) return replaceAsHelper(user, tool, owner, { previous, next, notify });
   const model = next?.store === "shared" && next.model ? await readableModel(user, next.model) : null;
+  const lends = Boolean(next?.lend && model) && sharedRulesOf(tool).lendModels;
   const where = { toolId: tool.id, userId: user.id };
   return prisma.$transaction(async (tx) => {
     // Take the locks in the same order for moves in either direction.
@@ -255,9 +313,75 @@ export async function replaceToolEntry(
       else await tx.toolSharedData.deleteMany({ where: source });
     }
     if (next?.store === "storage") await writeToolData(tx, where, next.key, next.value);
-    if (next?.store === "shared") await writeSharedData(tx, where, next.key, next.value, model);
+    if (next?.store === "shared") await writeSharedData(tx, where, next.key, next.value, model, lends);
     return true;
   }, COUNTED_AFTER_LOCK);
+}
+
+type UsableTool = Awaited<ReturnType<typeof usableTool>>;
+
+/**
+ * A helper's change to someone else's shared entry: its value and whether it lends, compared with what they read; never
+ * a removal, a move or another model, and counted against the writer's space. The writer is told when the tool asks,
+ * in the same transaction, so a change that isn't kept tells nobody.
+ */
+async function replaceAsHelper(
+  user: ToolUser,
+  tool: UsableTool,
+  ownerId: string,
+  { previous, next, notify }: Omit<z.infer<typeof replaceEntrySchema>, "owner">,
+): Promise<boolean> {
+  const rules = sharedRulesOf(tool);
+  if (!rules.helpers) throw new HttpError(403, "This tool doesn't let people change each other's entries");
+  if (previous.store !== "shared" || next?.store !== "shared" || next.key !== previous.key)
+    throw new HttpError(400, "Someone else's entry can only be given a new value, under the same key");
+  const where = { toolId: tool.id, userId: ownerId };
+  return prisma.$transaction(async (tx) => {
+    await lockSharedStorage(tx, where);
+    if (!(await letsHelp(tx, tool.id, ownerId, user.id)))
+      throw new HttpError(403, "They don't let you change their entries in this tool");
+    const current = await tx.toolSharedData.findUnique({
+      where: { toolId_userId_key: { ...where, key: previous.key } },
+    });
+    if (!current || !isDeepStrictEqual(current.value, previous.value)) return false;
+    if (next.model && next.model !== current.printId)
+      throw new HttpError(400, "Someone else's entry stays about the model they gave it");
+    const model = current.printId
+      ? { id: current.printId, originKey: current.originKey, sourceKey: current.sourceKey }
+      : null;
+    await writeSharedData(tx, where, previous.key, next.value, model, Boolean(next.lend) && rules.lendModels);
+    if (notify) await notifyWriter(tx, tool, user, ownerId, notify, current.printId);
+    return true;
+  }, COUNTED_AFTER_LOCK);
+}
+
+/** The writer's notification about a helper's change, in the tool's words: the English title kept for anything that
+ *  reads it, and the key and values for the app to show in the writer's language. */
+async function notifyWriter(
+  tx: Prisma.TransactionClient,
+  tool: UsableTool,
+  helper: ToolUser,
+  ownerId: string,
+  notify: NonNullable<z.infer<typeof replaceEntrySchema>["notify"]>,
+  printId: string | null,
+) {
+  const who = (await userCards([helper.id], tx)).get(helper.id)?.display_name ?? "";
+  // Ours last, so a value the tool sent can't stand in for who did it.
+  const values: Record<string, string | number> = {
+    ...notify.values,
+    who,
+    toolId: tool.id,
+    toolKey: notify.key,
+    ...(notify.tone ? { tone: notify.tone } : {}),
+  };
+  const english = localesOf(tool).en?.[notify.key] ?? notify.key;
+  const title = english.replace(/\{(\w+)\}/g, (whole, name: string) => (name in values ? String(values[name]) : whole));
+  const query = new URLSearchParams({ open: tool.id, ...(printId ? { model: printId } : {}) });
+  await createNotification(
+    ownerId,
+    { type: "tool", title, message: { key: "tool", values }, internalPath: `/tools?${query}` },
+    tx,
+  );
 }
 
 export async function deleteSharedData(user: ToolUser, toolId: string, key: string): Promise<void> {
@@ -270,15 +394,30 @@ export async function deleteSharedData(user: ToolUser, toolId: string, key: stri
   });
 }
 
-export type AudienceOut = { everyone: boolean; people: UserCardOut[] };
+export type AudienceOut = {
+  everyone: boolean;
+  people: UserCardOut[];
+  /** Whether they may change the user's entries too; null where the tool doesn't allow helpers. */
+  helpers: boolean | null;
+  /** Whether the user's entries can open their models to them now: the tool lends models and social features are on. */
+  lends_models: boolean;
+};
 
-/** Whom the user's entries in the tool reach. */
+/** Whom the user's entries in the tool reach, and whether those people may help. */
 export async function getAudience(user: ToolUser, toolId: string): Promise<AudienceOut> {
   const tool = await usableTool(user, toolId);
-  const row = await prisma.toolAudience.findUnique({ where: { toolId_userId: { toolId: tool.id, userId: user.id } } });
-  if (!row) return { everyone: true, people: [] };
+  const rules = sharedRulesOf(tool);
+  const key = { toolId_userId: { toolId: tool.id, userId: user.id } };
+  const [row, helping, social] = await Promise.all([
+    prisma.toolAudience.findUnique({ where: key }),
+    rules.helpers ? prisma.toolHelpers.findUnique({ where: key, select: { userId: true } }) : null,
+    rules.lendModels ? getSocialSettings() : null,
+  ]);
+  const helpers = rules.helpers ? Boolean(helping) : null;
+  const lends_models = Boolean(social?.enabled);
+  if (!row) return { everyone: true, people: [], helpers, lends_models };
   const cards = await userCards(row.userIds);
-  return { everyone: false, people: row.userIds.flatMap((id) => cards.get(id) ?? []) };
+  return { everyone: false, people: row.userIds.flatMap((id) => cards.get(id) ?? []), helpers, lends_models };
 }
 
 /** Everyone who can use the tool, or only these people, who must be able to. */
@@ -289,6 +428,11 @@ export async function setAudience(
 ): Promise<AudienceOut> {
   const tool = await usableTool(user, toolId);
   const where = { toolId_userId: { toolId: tool.id, userId: user.id } };
+  if (input.helpers !== undefined && sharedRulesOf(tool).helpers) {
+    if (input.helpers)
+      await prisma.toolHelpers.upsert({ where, create: { toolId: tool.id, userId: user.id }, update: {} });
+    else await prisma.toolHelpers.deleteMany({ where: { toolId: tool.id, userId: user.id } });
+  }
   if (input.everyone) {
     await prisma.toolAudience.deleteMany({ where: { toolId: tool.id, userId: user.id } });
   } else {
