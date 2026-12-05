@@ -295,7 +295,9 @@ export function readOrcaProfiles(sourceDir, source) {
       const env = {
         printer_notes: String(first(r.printer_notes) ?? ""),
         printer_model: r.printer_model ?? "",
-        nozzle_diameter: nozzles.length ? nozzles.map(Number) : [0.4],
+        // A size that isn't a number is left out, as the slicer won't read it; with none left, a condition reading one
+        // throws, so its presets aren't taken.
+        nozzle_diameter: nozzles.length ? nozzles.map(Number).filter(Number.isFinite) : [0.4],
         num_extruders: Math.max(1, nozzles.length),
         printer_variant: String(r.printer_variant ?? ""),
         printer_technology: "FFF",

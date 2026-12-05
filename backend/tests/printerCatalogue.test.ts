@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -13,6 +14,7 @@ import {
 // The generator's own parts (scripts/printers), which the committed catalogue is made with.
 import { Condition } from "../../scripts/printers/lib/condition.mjs";
 import { alternatives, nameKey, splitConfig, stripBrand } from "../../scripts/printers/lib/identity.mjs";
+import { readOrcaProfiles } from "../../scripts/printers/lib/orca.mjs";
 
 const DIR = path.resolve(__dirname, "../assets/printers");
 
@@ -147,6 +149,52 @@ describe("the catalogue generator", () => {
     expect(() => new Condition("printer_notes =~ /.*MK4.*")).toThrow(/unterminated regex/);
     expect(() => new Condition("nozzle_diameter[num_extruders] == 0.4")).toThrow(/whole number/);
     expect(() => new Condition("nozzle_diameter[0.5] == 0.4")).toThrow(/whole number/);
+    // A sign on text is refused even past an operand that decides the rest, as the slicers read every one; one on a
+    // number there is fine.
+    const fff = { printer_technology: "FFF", printer_notes: "MK4", num_extruders: 1 };
+    const sla = 'printer_technology == "SLA"';
+    expect(() => new Condition(`${sla} and -printer_notes > 0`).test(fff)).toThrow(/isn't a number/);
+    expect(() => new Condition(`!(${sla}) or +printer_notes > 0`).test(fff)).toThrow(/isn't a number/);
+    expect(new Condition(`${sla} and -num_extruders < 0`).test(fff)).toBe(false);
+  });
+
+  it("leaves an Orca printer's nozzle size that isn't a number out of the conditions it's matched by", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-profiles-"));
+    const write = (file: string, json: object) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), JSON.stringify(json));
+    };
+    try {
+      write("Acme.json", {
+        name: "Acme",
+        machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
+      });
+      write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
+      for (const [name, size] of [
+        ["Acme One 0.4 nozzle", "0.4"],
+        ["Acme One odd nozzle", "abc"],
+      ])
+        write(`Acme/machine/${name}.json`, {
+          type: "machine",
+          name,
+          instantiation: "true",
+          printer_model: "Acme One",
+          nozzle_diameter: [size],
+        });
+      write("Acme/process/Fine.json", {
+        type: "process",
+        name: "Fine",
+        instantiation: "true",
+        compatible_printers_condition: "nozzle_diameter[0] <= 0.5",
+      });
+      const { variants } = readOrcaProfiles(dir, {}).vendors[0].models[0];
+      expect(Object.fromEntries(variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name)]))).toEqual({
+        "Acme One 0.4 nozzle": ["Fine"],
+        "Acme One odd nozzle": [],
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("names the same printer alike whatever the slicer calls it", () => {

@@ -128,7 +128,16 @@ export class Condition {
 
   /** Whether the printer whose settings are `env` matches. */
   test(env) {
+    // The slicers read every operand, even past one that decides the rest, so a sign on something that isn't a number
+    // is refused wherever it stands.
+    this.checkSigns(env, this.ast);
     return Boolean(this.evaluate(env, this.ast));
+  }
+
+  checkSigns(env, node) {
+    if (node[0] === "lit" || node[0] === "var") return;
+    for (const child of node.slice(1)) if (Array.isArray(child)) this.checkSigns(env, child);
+    if (node[0] === "neg" || node[0] === "pos") this.evaluate(env, node);
   }
 
   evaluate(env, node) {
