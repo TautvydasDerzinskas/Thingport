@@ -1,4 +1,4 @@
-import type { Print, PrintRecord } from "../../api/prints";
+import type { Print } from "../../api/prints";
 
 type Ask = NonNullable<Print["print_ask"]>;
 export type PrintAskMode = { kind: "ask"; ask: Ask } | { kind: "done" };
@@ -15,10 +15,13 @@ export function printAskMode(
   return ask && ask.at !== laterAt ? { kind: "ask", ask } : null;
 }
 
-/** The record made last, which "Add details" opens. */
-export function newestRecord(records: PrintRecord[]): PrintRecord | null {
-  return records.reduce<PrintRecord | null>(
-    (latest, record) => (!latest || record.createdAt > latest.createdAt ? record : latest),
-    null,
-  );
+/** Where Escape belongs to something else: typing, or a dialog, menu or list that closes on it. */
+const OWNS_ESCAPE =
+  'input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="dialog"], [role="menu"], [role="listbox"]';
+
+/** Whether Escape pressed anywhere on the page puts the question away, as × does. */
+export function escapeHidesAsk(event: Pick<KeyboardEvent, "key" | "defaultPrevented" | "target">): boolean {
+  if (event.key !== "Escape" || event.defaultPrevented) return false;
+  const target = event.target as { closest?: (selector: string) => unknown } | null;
+  return !target?.closest?.(OWNS_ESCAPE);
 }

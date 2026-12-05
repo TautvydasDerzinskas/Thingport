@@ -8180,7 +8180,9 @@
       "askNo": "No",
       "askYes": "Sí, impreso",
       "askLater": "Preguntar más tarde",
-      "askDetails": "Añadir detalles"
+      "askDetails": "Añadir detalles",
+      "detailsFailed": "No se pudo abrir el registro de impresión. Búscalo en el historial de impresión.",
+      "filamentChip": "{{name}}, color {{color}}"
     }
   },
   "providers": {

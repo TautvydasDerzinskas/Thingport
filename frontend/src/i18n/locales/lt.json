@@ -8370,7 +8370,9 @@
       "askNo": "Ne",
       "askYes": "Taip, atspausdinau",
       "askLater": "Paklausti vėliau",
-      "askDetails": "Pridėti detales"
+      "askDetails": "Pridėti detales",
+      "detailsFailed": "Nepavyko atidaryti spausdinimo įrašo. Raskite jį spausdinimo istorijoje.",
+      "filamentChip": "{{name}}, spalva {{color}}"
     }
   },
   "providers": {

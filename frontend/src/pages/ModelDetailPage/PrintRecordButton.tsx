@@ -22,7 +22,7 @@ import { useToast } from "../../components/ToastProvider";
 import { useUserPrinters } from "../../hooks/useUserPrinters";
 import type { ProfileEntry } from "./PrintProfiles/entries";
 import PrintAskToast from "./PrintAskToast";
-import { newestRecord, printAskMode } from "./printAsk";
+import { printAskMode } from "./printAsk";
 import PrintRecordDialog from "./PrintRecordDialog";
 import { localPrintDate } from "./printRecordHistory";
 
@@ -49,14 +49,17 @@ type Props = {
 export default function PrintRecordButton({ print, onUpdated, onUnauthorized, profileEntries }: Props) {
   const { t } = useTranslation(["models", "common"]);
   const showToast = useToast();
-  const { printers: myPrinters } = useUserPrinters(onUnauthorized);
+  const { printers: myPrinters, loaded: printersLoaded, failed: printersFailed } = useUserPrinters(onUnauthorized);
+  // A quick record takes the active printer, so it waits for the list (an empty one is fine).
+  const printersReady = printersLoaded || printersFailed;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [dialog, setDialog] = useState<"record" | "history" | null>(null);
   const [recent, setRecent] = useState<RecentPrintRecords | null>(null);
   const [marking, setMarking] = useState(false);
   const recentRead = useRef<Promise<RecentPrintRecords> | null>(null);
-  // The record "Add details" opens the dialog on.
+  // The record "Add details" opens the dialog on, and the one "Yes, printed" made.
   const [editRecord, setEditRecord] = useState<PrintRecord | null>(null);
+  const quickRecordId = useRef<string | null>(null);
   // The question × put away for this visit; a later download or slicer open asks again.
   const [laterAt, setLaterAt] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -93,11 +96,11 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
   /** `fromAsk`: the question's "Yes", which confirms in its place rather than in a toast. */
   const markPrinted = async (fromAsk = false) => {
     setAnchor(null);
-    if (marking) return;
+    if (marking || !printersReady) return;
     setMarking(true);
     try {
       const printer = preselectPrinter(myPrinters, (await readRecent()).printerIds);
-      const updated = await printsApi.recordPrint(print.id, {
+      const { print: updated, recordId } = await printsApi.recordPrint(print.id, {
         printedOn: localPrintDate(),
         quantity: 1,
         printer: printer?.name ?? "",
@@ -106,6 +109,7 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
         notes: "",
       });
       recorded(updated);
+      quickRecordId.current = recordId;
       if (fromAsk) setConfirming(true);
       else showToast({ message: t("printRecord.marked") });
     } catch (err) {
@@ -133,18 +137,18 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
     }
   };
 
-  // The record "Yes" made: the newest one.
   const addDetails = async () => {
     setConfirming(false);
     try {
-      const records = await printsApi.printRecords(print.id);
-      const newest = newestRecord(records);
+      const record = (await printsApi.printRecords(print.id)).find((r) => r.id === quickRecordId.current);
+      // Gone already, as another tab can remove it.
+      if (!record) throw new Error("Quick record not found");
       void readRecent();
-      setEditRecord(newest);
+      setEditRecord(record);
       setDialog("record");
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
-      else showToast({ message: t("printRecord.loadFailed"), severity: "error" });
+      else showToast({ message: t("printRecord.detailsFailed"), severity: "error" });
     }
   };
 
@@ -226,7 +230,7 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
         transformOrigin={{ vertical: "top", horizontal: "right" }}
       >
         {!printed && (
-          <MenuItem onClick={() => void markPrinted(false)}>
+          <MenuItem disabled={!printersReady} onClick={() => void markPrinted(false)}>
             <ListItemIcon>
               <CheckCircleOutlineIcon fontSize="small" />
             </ListItemIcon>
@@ -268,7 +272,7 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
         <PrintAskToast
           print={print}
           mode={askMode}
-          busy={marking}
+          busy={marking || !printersReady}
           onNo={() => void answerNo()}
           onYes={() => void markPrinted(true)}
           onLater={() => ask && setLaterAt(ask.at)}

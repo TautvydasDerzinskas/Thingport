@@ -7845,7 +7845,9 @@
       "askNo": "Nein",
       "askYes": "Ja, gedruckt",
       "askLater": "Später fragen",
-      "askDetails": "Details ergänzen"
+      "askDetails": "Details ergänzen",
+      "detailsFailed": "Der Druckeintrag konnte nicht geöffnet werden. Du findest ihn im Druckverlauf.",
+      "filamentChip": "{{name}}, Farbe {{color}}"
     }
   },
   "providers": {

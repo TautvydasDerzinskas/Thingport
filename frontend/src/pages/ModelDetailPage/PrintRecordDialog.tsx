@@ -36,7 +36,13 @@ import { preselectPrinter, type PrinterChoice } from "../../components/printers/
 import { useToast } from "../../components/ToastProvider";
 import { dotSx } from "./PrintProfiles/parts";
 import type { ProfileEntry } from "./PrintProfiles/entries";
-import { profileFilaments, recentFilaments, sameFilament, type FilamentSuggestion } from "./printRecordFilaments";
+import {
+  filamentChipLabel,
+  profileFilaments,
+  recentFilaments,
+  sameFilament,
+  type FilamentSuggestion,
+} from "./printRecordFilaments";
 import { localPrintDate, printRecordHistoryReader } from "./printRecordHistory";
 
 const MAX_COPIES = 999;
@@ -73,6 +79,7 @@ function FilamentChips({
   disabled: boolean;
   onPick: (filament: FilamentSuggestion) => void;
 }) {
+  const { t } = useTranslation("models");
   if (!filaments.length) return null;
   return (
     <Stack direction="row" flexWrap="wrap" useFlexGap spacing={0.75} alignItems="center">
@@ -86,6 +93,7 @@ function FilamentChips({
             key={`${filament.name}|${filament.color}`}
             disabled={disabled}
             aria-pressed={on}
+            aria-label={filamentChipLabel(filament, (name, color) => t("printRecord.filamentChip", { name, color }))}
             onClick={() => onPick(filament)}
             sx={(theme) => ({
               gap: 0.75,
@@ -257,7 +265,9 @@ export default function PrintRecordDialog({
     };
     return run(
       () =>
-        editing ? printsApi.updatePrintRecord(print.id, editing.id, input) : printsApi.recordPrint(print.id, input),
+        editing
+          ? printsApi.updatePrintRecord(print.id, editing.id, input)
+          : printsApi.recordPrint(print.id, input).then(({ print: updated }) => updated),
       () => {
         showToast({ message: t(editing ? "printRecord.updated" : "printRecord.saved") });
         onClose();
@@ -270,7 +280,8 @@ export default function PrintRecordDialog({
       () => printsApi.removePrintRecord(print.id, record.id),
       () => {
         if (editing?.id === record.id) fill(null);
-        // A failed refresh must not make a successful removal look undone.
+        // Gone from the list at once: a failed refresh must not make a successful removal look undone.
+        setRecords((current) => current && current.filter((r) => r.id !== record.id));
         void refreshHistory();
       },
     );

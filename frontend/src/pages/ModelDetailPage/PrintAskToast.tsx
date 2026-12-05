@@ -15,7 +15,7 @@ import type { Print } from "../../api/prints";
 import { useBottomBarsHeight } from "../../components/Layout/useBottomBarsHeight";
 import { ModelThumb } from "../../components/ModelPickerDialog";
 import { relativeTime } from "../../utils/relativeTime";
-import type { PrintAskMode } from "./printAsk";
+import { escapeHidesAsk, type PrintAskMode } from "./printAsk";
 
 /** How long "Marked as printed" stays, unless the pointer or focus is on it. */
 const DONE_MS = 8000;
@@ -45,11 +45,25 @@ export default function PrintAskToast({ print, mode, busy, onNo, onYes, onLater,
   // Kept while it slides away, so it doesn't empty first.
   const [shown, setShown] = useState(mode);
   if (mode && mode !== shown) setShown(mode);
-  const [held, setHeld] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const paper = useRef<HTMLElement | null>(null);
   const expired = useRef(onDoneExpired);
+  const later = useRef(onLater);
   useEffect(() => {
     expired.current = onDoneExpired;
+    later.current = onLater;
   });
+
+  // Escape puts the question away wherever the focus is, as it rarely is on the question itself.
+  const asking = mode?.kind === "ask";
+  useEffect(() => {
+    if (!asking) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (escapeHidesAsk(event)) later.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [asking]);
 
   const done = mode?.kind === "done";
   // "Yes" pressed from the keyboard hands focus to "Add details", as "Yes" goes.
@@ -60,11 +74,20 @@ export default function PrintAskToast({ print, mode, busy, onNo, onYes, onLater,
     yesByKeyboard.current = false;
     detailsButton.current?.focus();
   }, [done]);
+  // Not while the pointer is on it, nor while the keyboard is: focus is read from the page when the time is up, as a
+  // button taken away with focus on it doesn't always say it lost it.
   useEffect(() => {
-    if (!done || held) return;
-    const timer = window.setTimeout(() => expired.current(), DONE_MS);
+    if (!done || hovered) return;
+    let timer = 0;
+    const arm = () => {
+      timer = window.setTimeout(() => {
+        if (paper.current?.contains(document.activeElement)) arm();
+        else expired.current();
+      }, DONE_MS);
+    };
+    arm();
     return () => window.clearTimeout(timer);
-  }, [done, held]);
+  }, [done, hovered]);
 
   const thumb = print.thumb_url || print.preview_images[0]?.url;
   const titleId = `print-ask-${print.id}`;
@@ -84,12 +107,9 @@ export default function PrintAskToast({ print, mode, busy, onNo, onYes, onLater,
           aria-labelledby={titleId}
           aria-live="polite"
           elevation={8}
-          onMouseEnter={() => setHeld(true)}
-          onMouseLeave={() => setHeld(false)}
-          onFocus={() => setHeld(true)}
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHeld(false);
-          }}
+          ref={paper}
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
             event.stopPropagation();

@@ -7839,7 +7839,9 @@
       "askNo": "No",
       "askYes": "Yes, printed",
       "askLater": "Ask me later",
-      "askDetails": "Add details"
+      "askDetails": "Add details",
+      "detailsFailed": "Could not open the print record. Find it in Print history.",
+      "filamentChip": "{{name}}, colour {{color}}"
     }
   },
   "providers": {

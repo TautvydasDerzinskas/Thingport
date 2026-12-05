@@ -1358,14 +1358,15 @@ export const printsApi = {
     assertOk(res, "Failed to load print history");
     return res.json();
   },
-  recordPrint: async (id: string, input: PrintRecordInput): Promise<Print> => {
+  /** The model as it is now, and the new record's id (null from a server that doesn't say). */
+  recordPrint: async (id: string, input: PrintRecordInput): Promise<{ print: Print; recordId: string | null }> => {
     const res = await fetch(`${apiBase()}/print/${id}/print-records`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(input),
     });
     assertOk(res, "Failed to record print");
-    return res.json();
+    return { print: await res.json(), recordId: recordIdFromLocation(res.headers.get("Location")) };
   },
   /** Replaces every field of one record; the model's count follows its copies. */
   updatePrintRecord: async (id: string, recordId: string, input: PrintRecordInput): Promise<Print> => {
@@ -1453,4 +1454,10 @@ export type PrintRecordInput = {
   notes: string;
 };
 export type PrintRecord = Required<PrintRecordInput> & { id: string; createdAt: string };
+/** The record id at the end of a new record's Location ("/api/print/{id}/print-records/{recordId}"). */
+export function recordIdFromLocation(location: string | null): string | null {
+  const match = /\/print-records\/([^/?#]+)$/.exec(location ?? "");
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 export type RecentPrintRecords = { printerIds: string[]; filaments: { name: string; color: string | null }[] };

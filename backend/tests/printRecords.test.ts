@@ -145,6 +145,35 @@ it("edits a record in place, its copies moving the count, and only its owner's",
   await request(app).delete(`/api/print/${id}/print-records/${record.id}`).set(auth());
 });
 
+it("says where a new record is, and removes one whose edit is in flight by its edited copies", async () => {
+  const saved = await request(app)
+    .post(`/api/print/${id}/print-records`)
+    .set(auth())
+    .send({ ...input, quantity: 1 });
+  const [record] = (await request(app).get(`/api/print/${id}/print-records`).set(auth())).body;
+  expect(saved.headers.location).toBe(`/api/print/${id}/print-records/${record.id}`);
+
+  let removal: Promise<{ status: number; body: { print_count: number } }> | undefined;
+  // An edit to 3 copies holds the model, as the edit route does, while the removal comes in.
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Print" WHERE id = ${id} FOR UPDATE`;
+      await tx.printRecord.update({ where: { id: record.id }, data: { quantity: 3 } });
+      await tx.print.update({ where: { id }, data: { printCount: 3 } });
+      removal = request(app)
+        .delete(`/api/print/${id}/print-records/${record.id}`)
+        .set(auth())
+        .then((res) => res);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    },
+    { timeout: 10_000 },
+  );
+  const removed = await removal!;
+  expect(removed.status).toBe(200);
+  expect(removed.body.print_count).toBe(0);
+  expect((await prisma.print.findUniqueOrThrow({ where: { id } })).printCount).toBe(0);
+});
+
 it("names a catalogue printer by the catalogue, keeps the filament's colour, and offers both again", async () => {
   const saved = await request(app)
     .post(`/api/print/${id}/print-records`)

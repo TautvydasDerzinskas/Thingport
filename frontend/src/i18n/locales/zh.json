@@ -7504,7 +7504,9 @@
       "askNo": "没有",
       "askYes": "是的，已打印",
       "askLater": "稍后再问",
-      "askDetails": "补充详情"
+      "askDetails": "补充详情",
+      "detailsFailed": "无法打开打印记录。请在打印历史中查找。",
+      "filamentChip": "{{name}}，颜色 {{color}}"
     }
   },
   "providers": {

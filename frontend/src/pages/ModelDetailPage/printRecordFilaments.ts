@@ -43,3 +43,11 @@ export function recentFilaments(
 }
 
 export const sameFilament = (a: FilamentSuggestion, b: FilamentSuggestion) => keyOf(a) === keyOf(b);
+
+/** A chip's name for screen readers: with its colour, as two chips can share a material ("PLA, colour #1E1E1E"). */
+export function filamentChipLabel(
+  filament: FilamentSuggestion,
+  withColor: (name: string, color: string) => string,
+): string {
+  return filament.color ? withColor(filament.name, filament.color.toUpperCase()) : filament.name;
+}

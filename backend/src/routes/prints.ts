@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { requireAuth } from "../auth";
 import { attachmentDisposition, HttpError } from "../utils/fileUtils";
@@ -481,19 +482,29 @@ function printRecordData(body: unknown) {
   };
 }
 
+/** Locks the user's model for the rest of the transaction. Every change to its records takes this lock first, so they
+ *  run one at a time and each reads the quantities the others committed. False when the model isn't theirs. */
+async function lockOwnPrint(tx: Prisma.TransactionClient, printId: string, userId: string): Promise<boolean> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "Print" WHERE id = ${printId} AND "userId" = ${userId} FOR UPDATE`;
+  return rows.length > 0;
+}
+
 router.post(
   "/print/:id/print-records",
   asyncHandler(async (req, res) => {
     const data = printRecordData(req.body);
-    await prisma.$transaction(async (tx) => {
-      const updated = await tx.print.updateMany({
-        where: { id: req.params.id, userId: req.userId },
+    const record = await prisma.$transaction(async (tx) => {
+      if (!(await lockOwnPrint(tx, req.params.id, req.userId!))) throw new HttpError(404, "Print not found");
+      await tx.print.update({
+        where: { id: req.params.id },
         // A recorded print answers the page's "Did you print it?".
         data: { printCount: { increment: data.quantity }, printAskAt: null, printAskKind: null },
       });
-      if (!updated.count) throw new HttpError(404, "Print not found");
-      await tx.printRecord.create({ data: { ...data, printId: req.params.id } });
+      return tx.printRecord.create({ data: { ...data, printId: req.params.id }, select: { id: true } });
     });
+    // Where the new record is, so the page can open the one it made.
+    res.location(`/api/print/${req.params.id}/print-records/${record.id}`);
     res.status(201).json(await printOutById(req.userId!, req.params.id));
   }),
 );
@@ -503,12 +514,12 @@ router.put(
   asyncHandler(async (req, res) => {
     const data = printRecordData(req.body);
     await prisma.$transaction(async (tx) => {
+      if (!(await lockOwnPrint(tx, req.params.id, req.userId!))) throw new HttpError(404, "Print record not found");
       const updated = await tx.printRecord.updateMany({
-        where: { id: req.params.recordId, printId: req.params.id, print: { userId: req.userId } },
+        where: { id: req.params.recordId, printId: req.params.id },
         data,
       });
       if (!updated.count) throw new HttpError(404, "Print record not found");
-      // Summed again rather than moved by the difference, so two edits at once can't leave it off.
       const { _sum } = await tx.printRecord.aggregate({ where: { printId: req.params.id }, _sum: { quantity: true } });
       await tx.print.update({ where: { id: req.params.id }, data: { printCount: _sum.quantity ?? 0 } });
     });
@@ -520,17 +531,15 @@ router.delete(
   "/print/:id/print-records/:recordId",
   asyncHandler(async (req, res) => {
     await prisma.$transaction(async (tx) => {
-      const record = await tx.printRecord.findFirst({
-        where: { id: req.params.recordId, printId: req.params.id, print: { userId: req.userId } },
-      });
+      // Locked before the record is read: an edit of it in flight would otherwise leave its old quantity to take off.
+      if (!(await lockOwnPrint(tx, req.params.id, req.userId!))) throw new HttpError(404, "Print record not found");
+      const record = await tx.printRecord.findFirst({ where: { id: req.params.recordId, printId: req.params.id } });
       if (!record) throw new HttpError(404, "Print record not found");
-      // Delete first: two concurrent removals must never decrement the count twice.
-      const removed = await tx.printRecord.deleteMany({ where: { id: record.id } });
-      if (removed.count)
-        await tx.print.update({
-          where: { id: req.params.id },
-          data: { printCount: { decrement: record.quantity } },
-        });
+      await tx.printRecord.delete({ where: { id: record.id } });
+      await tx.print.update({
+        where: { id: req.params.id },
+        data: { printCount: { decrement: record.quantity } },
+      });
     });
     res.json(await printOutById(req.userId!, req.params.id));
   }),

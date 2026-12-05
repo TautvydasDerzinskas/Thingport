@@ -328,15 +328,18 @@ export default function ModelCard({
                     alignItems="center"
                     spacing={0.4}
                     sx={{ color: muiTheme.thingport.selectedNavText }}
-                    aria-label={
-                      item.print_count > 1
-                        ? t("models:printRecord.printedCopies", { count: item.print_count })
-                        : t("models:printRecord.printed")
-                    }
                   >
-                    <CheckCircleIcon sx={{ fontSize: 14 }} />
+                    {/* Named on the icon, which a screen reader reads as an image; a name on the row it may skip. */}
+                    <CheckCircleIcon
+                      sx={{ fontSize: 14 }}
+                      titleAccess={
+                        item.print_count > 1
+                          ? t("models:printRecord.printedCopies", { count: item.print_count })
+                          : t("models:printRecord.printed")
+                      }
+                    />
                     {item.print_count > 1 && (
-                      <Typography variant="caption" fontWeight={600}>
+                      <Typography variant="caption" fontWeight={600} aria-hidden>
                         ×<RollingNumber value={item.print_count} />
                       </Typography>
                     )}

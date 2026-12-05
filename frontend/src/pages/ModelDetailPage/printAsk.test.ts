@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { PrintRecord } from "../../api/prints";
-import { newestRecord, printAskMode } from "./printAsk";
+import { recordIdFromLocation } from "../../api/prints";
+import { escapeHidesAsk, printAskMode } from "./printAsk";
 
 const ask = { at: "2026-12-05T10:00:00.000Z", kind: "slicer" as const };
 
@@ -26,17 +26,25 @@ describe("printAskMode", () => {
   });
 });
 
-describe("newestRecord", () => {
-  const record = (id: string, createdAt: string) => ({ id, createdAt }) as PrintRecord;
+describe("escapeHidesAsk", () => {
+  const on = (owner: boolean) => ({ closest: () => (owner ? {} : null) }) as unknown as EventTarget;
 
-  it("picks the record made last, whatever its print date", () => {
-    expect(
-      newestRecord([
-        record("a", "2026-12-01T09:00:00.000Z"),
-        record("b", "2026-12-05T09:00:00.000Z"),
-        record("c", "2026-12-03T09:00:00.000Z"),
-      ])?.id,
-    ).toBe("b");
-    expect(newestRecord([])).toBeNull();
+  it("puts the question away on Escape wherever the focus is", () => {
+    expect(escapeHidesAsk({ key: "Escape", defaultPrevented: false, target: on(false) })).toBe(true);
+    expect(escapeHidesAsk({ key: "Escape", defaultPrevented: false, target: null })).toBe(true);
+  });
+
+  it("leaves Escape to typing, dialogs and menus, and to anything that took it already", () => {
+    expect(escapeHidesAsk({ key: "Escape", defaultPrevented: false, target: on(true) })).toBe(false);
+    expect(escapeHidesAsk({ key: "Escape", defaultPrevented: true, target: on(false) })).toBe(false);
+    expect(escapeHidesAsk({ key: "Enter", defaultPrevented: false, target: on(false) })).toBe(false);
+  });
+});
+
+describe("recordIdFromLocation", () => {
+  it("reads the new record's id from where the server says it is", () => {
+    expect(recordIdFromLocation("/api/print/p1/print-records/r1")).toBe("r1");
+    expect(recordIdFromLocation(null)).toBeNull();
+    expect(recordIdFromLocation("/api/print/p1")).toBeNull();
   });
 });

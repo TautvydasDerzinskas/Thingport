@@ -1,7 +1,7 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { PrintProfile } from "../../api/prints";
 import type { ProfileEntry } from "./PrintProfiles/entries";
-import { profileFilaments, recentFilaments, sameFilament } from "./printRecordFilaments";
+import { filamentChipLabel, profileFilaments, recentFilaments, sameFilament } from "./printRecordFilaments";
 
 const entry = (filaments: PrintProfile["filaments"] | null): ProfileEntry =>
   ({ profile: filaments ? ({ filaments } as PrintProfile) : null }) as ProfileEntry;
@@ -43,4 +43,14 @@ it("leaves out recent filaments the profiles already offer, and blank ones", () 
   ).toEqual([{ name: "Prusament PETG", color: "#3b3f46" }]);
   expect(sameFilament({ name: "PLA", color: null }, { name: "pla", color: null })).toBe(true);
   expect(sameFilament({ name: "PLA", color: "#000000" }, { name: "PLA", color: null })).toBe(false);
+});
+
+describe("filamentChipLabel", () => {
+  const withColor = (name: string, color: string) => `${name}, colour ${color}`;
+
+  it("names the colour too, so two chips of one material can be told apart", () => {
+    expect(filamentChipLabel({ name: "PLA", color: "#1e1e1e" }, withColor)).toBe("PLA, colour #1E1E1E");
+    expect(filamentChipLabel({ name: "PLA", color: "#ffffff" }, withColor)).toBe("PLA, colour #FFFFFF");
+    expect(filamentChipLabel({ name: "PETG", color: null }, withColor)).toBe("PETG");
+  });
 });
