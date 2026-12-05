@@ -257,7 +257,12 @@ async function saveStagedFileIn(
   const mime = mimeFromContentType(contentType, staged.safeName);
   const folder = normalizeFolder(givenFolder);
 
-  const begun = await beginOp(lane, "add-files", { printId, userId, clientKey });
+  const begun = await beginOp(lane, "add-files", {
+    printId,
+    userId,
+    clientKey,
+    fingerprint: staged.keyedSha256 ?? staged.contentSha256,
+  });
   if ("replay" in begun) {
     const first = begun.replay as {
       fileId?: string;

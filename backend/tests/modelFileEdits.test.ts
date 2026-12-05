@@ -67,6 +67,10 @@ async function withGlbWritesFailing<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** `cp -p` keeps a file's nanosecond modified time, which Node can't set; where there's no such `cp` (Windows), the
+ *  tests that need such a copy are skipped. */
+const lookalikesPossible = process.platform !== "win32";
+
 /** Puts a copy of `to` in its place with the same bytes, size and nanosecond modified time and another inode, which a
  *  check by size and time alone can't tell apart; checked, so a copy that doesn't keep the time fails here. */
 function replaceWithLookalike(to: string): bigint {
@@ -740,6 +744,18 @@ describe("changing what a file is", () => {
     expect([res.status, res.body.code]).toEqual([409, "file_missing"]);
     expect((await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } })).filename).toBe("part.stl");
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
+  it("refuses other bytes under the key of a file whose save failed, and saves the same bytes again", async () => {
+    const { print } = await model();
+    const fields = { op_id: "failed-key-1" };
+    faults.at("fileState:journal.place", 1, "EIO");
+    expect((await add(print.id, [["notes.txt", "first"]], fields)).status).toBe(500);
+    const other = await add(print.id, [["notes.txt", "other"]], fields);
+    expect([other.status, other.body.code]).toEqual([409, "operation_key_reused"]);
+    const same = await add(print.id, [["notes.txt", "first"]], fields);
+    expect(same.status).toBe(200);
+    expect(same.body.results[0]).toMatchObject({ ok: true, filename: "notes.txt" });
   });
 
   it("refuses a keyed repeat whose bytes differ only in line endings, as the bytes sent differ", async () => {
@@ -1462,10 +1478,17 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
-  it("puts a case-only rename's file back in its old spelling when its journal can't record a write", async () => {
+  it("puts a case-only rename's file back in its old spelling when its journal can't record a write", async (ctx) => {
     const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
     const [notes] = made.files;
     const from = path.join(STORAGE, notes.storagePath);
+    if (!fs.existsSync(path.join(path.dirname(from), "NOTES.TXT"))) ctx.skip();
+    const real = fsPromises.rename.bind(fsPromises);
+    const renamed: string[] = [];
+    const watching = vi.spyOn(fsPromises, "rename").mockImplementation(async (a, b) => {
+      renamed.push(String(b));
+      return real(a, b);
+    });
     const renaming = pauseAt("rename:journal.move");
     const res = kit.start(() => patch(made.print.id, notes.id, { name: "Notes.txt" }));
     await renaming.reachedBy(res);
@@ -1482,7 +1505,12 @@ describe("changing what a file is", () => {
     } finally {
       failing.mockRestore();
     }
+    watching.mockRestore();
     expect(done.status).toBe(500);
+    // Back through the journalled name, then to its old spelling.
+    const [through, back] = renamed.slice(-2);
+    expect(through.endsWith(".move")).toBe(true);
+    expect(back).toBe(from);
     const names = fs.readdirSync(path.dirname(from));
     expect(names).toContain("notes.txt");
     expect(names).not.toContain("Notes.txt");
@@ -1492,7 +1520,8 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
-  it("leaves a file that looks like a copy across disks, put in its place, when the copy is refused", async () => {
+  it("leaves a file that looks like a copy across disks, put in its place, when the copy is refused", async (ctx) => {
+    if (!lookalikesPossible) ctx.skip();
     const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
     const [notes] = made.files;
     const to = path.join(STORAGE, path.dirname(notes.storagePath), "readme.txt");
@@ -1654,7 +1683,8 @@ describe("changing what a file is", () => {
     expect(print.preparedFileId).toBe(job.id);
   });
 
-  it("leaves a file that looks like the moved one, put in its place, when the move is refused", async () => {
+  it("leaves a file that looks like the moved one, put in its place, when the move is refused", async (ctx) => {
+    if (!lookalikesPossible) ctx.skip();
     const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
     const [notes] = made.files;
     const from = path.join(STORAGE, notes.storagePath);

@@ -756,6 +756,38 @@ describe("plate add/remove/reorder/rename", () => {
     await auth(request(app).delete(`/api/print/${modelId}`)).expect(200);
   });
 
+  it("finishes a rename though another plate waits aside for a place in a folder a file stands in the way of", async () => {
+    const uploaded = await auth(request(app).post("/api/upload"))
+      .field("mode", "multiplate")
+      .attach("files", Buffer.from("solid side a endsolid"), "side-a.stl")
+      .attach("files", Buffer.from("solid side b endsolid"), "side-b.stl")
+      .attach("files", Buffer.from("solid side c endsolid"), "side-c.stl");
+    const modelId: string = uploaded.body.prints[0].id;
+    await trackPrint(modelId);
+    const [a, , c] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
+    const dir = path.dirname(c.storagePath);
+    const aside = path.join(dir, modelId, c.id, "side-c.stl");
+    fs.mkdirSync(path.join(STORAGE, path.dirname(aside)), { recursive: true });
+    fs.renameSync(path.join(STORAGE, c.storagePath), path.join(STORAGE, aside));
+    await prisma.plate.update({ where: { id: c.id }, data: { storagePath: aside, folder: "parts" } });
+    const blocker = path.join(STORAGE, dir, "parts");
+    fs.writeFileSync(blocker, "in the way");
+    try {
+      const res = await auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
+        renames: [{ plate_id: a.id, filename: "arm.stl" }],
+      });
+      expect(res.status).toBe(200);
+      expect(path.basename((await prisma.plate.findUniqueOrThrow({ where: { id: a.id } })).storagePath)).toBe(
+        "arm.stl",
+      );
+      // The other plate keeps waiting where it is.
+      expect((await prisma.plate.findUniqueOrThrow({ where: { id: c.id } })).storagePath).toBe(aside);
+    } finally {
+      fs.rmSync(blocker);
+    }
+    await auth(request(app).delete(`/api/print/${modelId}`)).expect(200);
+  });
+
   it("refuses a rename whose plate waits aside for a place in a folder a file stands in the way of", async () => {
     const uploaded = await auth(request(app).post("/api/upload"))
       .field("mode", "multiplate")

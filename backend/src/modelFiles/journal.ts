@@ -108,7 +108,7 @@ function identityOf(state: FileState): Identity | null {
 export async function beginOp(
   lane: Lane,
   kind: string,
-  o: { printId: string; userId?: string | null; clientKey?: string },
+  o: { printId: string; userId?: string | null; clientKey?: string; fingerprint?: string | null },
 ): Promise<{ op: Op } | { replay: Prisma.JsonValue | null }> {
   assertLane(lane, o.printId);
   await settleUnknown(o.printId);
@@ -125,12 +125,27 @@ export async function beginOp(
     }
     const now = prior && (await prisma.modelOperation.findUnique({ where: { id: prior.id } }));
     if (now?.status === "COMMITTED") return { replay: now.result };
+    // A try that failed is tried again only with what it was sent: other bytes under its key are another file.
+    const sent = (now?.result as { fingerprint?: string } | null)?.fingerprint;
+    if (now?.status === "ABORTED" && sent && o.fingerprint && sent !== o.fingerprint) {
+      throw new HttpError(409, "This request's key was already used for a different file", "operation_key_reused");
+    }
     // Run again only once what it placed is taken back: an undo that fails throws here, and the key waits.
     if (now?.status === "ABORTED") await undo(now.id, now.entries, null);
   }
   const id = randomUUID();
   await prisma.modelOperation.create({
-    data: { id, printId: o.printId, userId: o.userId ?? null, kind, bootId: BOOT_ID, clientKey: o.clientKey ?? null },
+    data: {
+      id,
+      printId: o.printId,
+      userId: o.userId ?? null,
+      kind,
+      bootId: BOOT_ID,
+      clientKey: o.clientKey ?? null,
+      // What a keyed try was sent, kept from its start so a try again after it fails is told by it; a commit's own
+      // result takes its place.
+      ...(o.clientKey && o.fingerprint ? { result: { fingerprint: o.fingerprint } } : {}),
+    },
   });
   live.set(id, []);
   return { op: { id, printId: o.printId } };

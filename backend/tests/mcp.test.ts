@@ -982,6 +982,36 @@ describe("the tools that write", () => {
     expect(data.results[2].id).not.toBe(data.results[0].id);
   });
 
+  it("add_model_files keeps a scene's file sent without a folder in the scene on a repeat that can't pack it", async () => {
+    const id = await upload(writer.session, "beacon.stl");
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "mesh.bin" }] });
+    const args = {
+      model_id: id,
+      op_id: "loose-repeat-1",
+      files: [
+        { name: "left/scene.gltf", base64: b64(scene) },
+        { name: "mesh.bin", base64: Buffer.from([1, 1, 1, 1]).toString("base64") },
+      ],
+    };
+    const first = await callTool(writer.token, "add_model_files", args);
+    expect(first.data.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, true]);
+    const real = fs.promises.writeFile.bind(fs.promises);
+    const writing = vi.spyOn(fs.promises, "writeFile").mockImplementation((async (
+      file: Parameters<typeof real>[0],
+      ...rest: [Parameters<typeof real>[1], Parameters<typeof real>[2]]
+    ) => {
+      if (String(file).endsWith(".glb")) throw Object.assign(new Error("disk failing"), { code: "EIO" });
+      return real(file, ...rest);
+    }) as typeof real);
+    try {
+      await callTool(writer.token, "add_model_files", args);
+    } finally {
+      writing.mockRestore();
+    }
+    // In the scene saved the first time, not saved again beside it.
+    expect(await prisma.printFile.count({ where: { printId: id, filename: "mesh.bin" } })).toBe(0);
+  });
+
   it("add_model_files leaves out as junk a scene whose name in a folder is a dot file once kept", async () => {
     const id = await upload(writer.session, "lantern.stl");
     const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "mesh.bin" }] });

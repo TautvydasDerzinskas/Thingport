@@ -139,11 +139,12 @@ export async function printFilePathFree(relative: string, printFileId: string): 
 }
 
 /** Whether a plate waiting aside for `relative` keeps waiting: while another file has it. A file in the way of its
- *  folder is refused (409), as no name in that folder gets past it. */
-async function stillWaits(relative: string, owner: PathOwner): Promise<boolean> {
+ *  folder is refused (409), as no name in that folder gets past it, unless `refuse` is off: a plate the request didn't
+ *  name then keeps waiting. */
+async function stillWaits(relative: string, owner: PathOwner, refuse: boolean): Promise<boolean> {
   const place = await placeAt(relative, owner);
-  if (place === "blocked") throw new HttpError(409, `A file is in the way of the folder for ${relative}`);
-  return place === "taken";
+  if (place === "blocked" && refuse) throw new HttpError(409, `A file is in the way of the folder for ${relative}`);
+  return place !== "free";
 }
 
 /** `relative`, unless another file has it: a template that doesn't tell two models apart (one saved before the
@@ -586,6 +587,7 @@ async function relocatePlates(
   safeTemplate: string,
   printValues: Awaited<ReturnType<typeof printTemplateValues>>,
   leaving?: ReadonlySet<string>,
+  requested = true,
 ): Promise<void> {
   for (const plate of plates) {
     // A tool's plate reads the tool's file, which isn't the model's to move.
@@ -603,7 +605,7 @@ async function relocatePlates(
           ? path.join(path.dirname(rendered), print.id, plate.id, path.basename(rendered))
           : // One waiting aside keeps waiting there while its target is still taken; a file in the way of its folder
             // is refused (409), as it is for any plate.
-            isWaitingAside(plate, print.id) && (await stillWaits(rendered, owner))
+            isWaitingAside(plate, print.id) && (await stillWaits(rendered, owner, requested))
             ? plate.storagePath
             : await freePlatePath(rendered, print.id, owner);
     const newPath = path.join(STORAGE, newRelative);
@@ -664,7 +666,7 @@ export async function relocateRenamedPlates(
   const unresolved = new Set<string>();
   const pass = async (these: Plate[], away?: ReadonlySet<string>, requested = true) => {
     const done = await relocating(lane, print.id, (moves) =>
-      relocatePlates(moves, print, these, safeTemplate, printValues, away),
+      relocatePlates(moves, print, these, safeTemplate, printValues, away, requested),
     );
     // Another plate's file gone isn't this rename's: it's logged, and the rename stands.
     for (const from of done.missing) {

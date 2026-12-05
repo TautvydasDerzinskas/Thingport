@@ -199,8 +199,13 @@ function findReferenced<T extends PackableFile>(
   const byPath = files.filter((file) => pathOf(file) === wanted);
   if (byPath.length === 1) return byPath[0];
   if (byPath.length > 1) return undefined;
-  // Then by its whole path as it'll be kept, each part of it: "textures/base.png " sent for "textures/base.png",
-  // before any file of its name alone is taken.
+  // Then the whole path in any case, when that finds one file: "Base.png" for a scene's "base.png".
+  const byCase = files.filter((file) => pathOf(file).toLowerCase() === wanted.toLowerCase());
+  if (byCase.length === 1) return byCase[0];
+  if (byCase.length > 1) return undefined;
+  // Then by its whole path as it'll be kept: "textures/base.png " sent for "textures/base.png", before any file of
+  // its name alone is taken. From a folder read from disk only the name is read as kept, as a folder spelled
+  // otherwise is another folder.
   const kept = (name: string) => normalizeFileName(name).normalize("NFC").toLowerCase();
   // ".." stays itself: kept, it would read as a folder of that name ("imported-file").
   const keptPath = (relative: string) =>
@@ -208,24 +213,32 @@ function findReferenced<T extends PackableFile>(
       .split("/")
       .map((part) => (part === ".." ? part : kept(part)))
       .join("/");
-  const byKeptPath = files.filter((file) => keptPath(pathOf(file)) === keptPath(wanted));
+  const rawDir = (relative: string) => path.posix.dirname(relative).toLowerCase();
+  const keptName = (relative: string) => kept(path.posix.basename(relative));
+  const byKeptPath = files.filter((file) =>
+    looseNames
+      ? keptPath(pathOf(file)) === keptPath(wanted)
+      : rawDir(pathOf(file)) === rawDir(wanted) && keptName(pathOf(file)) === keptName(wanted),
+  );
   if (byKeptPath.length) return byKeptPath.length === 1 ? byKeptPath[0] : undefined;
   // By its name alone, then by its name as it'll be kept ("buffer.bin " sent for a scene's "buffer.bin"), each when
   // that finds one file: among files that came without folders, wherever the scene is, and those in the folder the
-  // scene names, so one in another folder is never taken for it.
+  // scene names, so one in another folder is never taken for it. That folder is read as kept only from a caller's
+  // names; on disk a folder spelled otherwise is another.
   const base = path.posix.basename(wanted).toLowerCase();
   const inFolder = (file: T) => folder === "." || pathOf(file).startsWith(`${folder}/`);
   const bare = (file: T) => !pathOf(file).includes("/");
   const near = (file: T, dirOf: (relative: string) => string) =>
     (looseNames && bare(file)) || (inFolder(file) && (bare(file) || dirOf(pathOf(file)) === dirOf(wanted)));
-  const rawDir = (relative: string) => path.posix.dirname(relative).toLowerCase();
   const byName = files.filter((file) => path.posix.basename(pathOf(file)).toLowerCase() === base && near(file, rawDir));
   if (byName.length) return byName.length === 1 ? byName[0] : undefined;
   const keptDir = (relative: string) => {
     const parent = path.posix.dirname(relative);
     return parent === "." ? "" : keptPath(parent);
   };
-  const byKept = files.filter((file) => kept(path.posix.basename(pathOf(file))) === kept(base) && near(file, keptDir));
+  const byKept = files.filter(
+    (file) => kept(path.posix.basename(pathOf(file))) === kept(base) && near(file, looseNames ? keptDir : rawDir),
+  );
   return byKept.length === 1 ? byKept[0] : undefined;
 }
 
@@ -235,14 +248,18 @@ function findReferenced<T extends PackableFile>(
  * shape). The packed files leave the list but stay on disk, for the caller to clean up with the rest.
  */
 /** The files among `files` the .gltf `gltf` points at, found as packing finds them; none when it can't be read. */
-export async function gltfReferencedFiles<T extends PackableFile>(files: T[], gltf: T): Promise<T[]> {
+export async function gltfReferencedFiles<T extends PackableFile>(
+  files: T[],
+  gltf: T,
+  options: PackOptions = {},
+): Promise<T[]> {
   let uris: string[];
   try {
     uris = gltfFileReferences(await fs.readFile(gltf.path), path.basename(gltf.name));
   } catch {
     return [];
   }
-  const found = uris.map((uri) => findReferenced(files, gltf.name, uri));
+  const found = uris.map((uri) => findReferenced(files, gltf.name, uri, options));
   return [...new Set(found.filter((file): file is T => !!file && !isGltfName(file.name)))];
 }
 

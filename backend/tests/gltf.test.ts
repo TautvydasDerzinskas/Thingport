@@ -317,6 +317,34 @@ describe("finding what a .gltf points at among files", () => {
     ).rejects.toThrow("mesh.bin");
   });
 
+  it("takes the one file of a scene's path in another case before a padded one of the same name", async () => {
+    const { gltf, bin } = cubeGltf({ imageUri: "Base.png" });
+    const exact = write("base.png", await png());
+    const padded = write("base.png ", Buffer.from("not this one"));
+    const { files: left, packed } = await packGltfFiles(
+      [write("scene.gltf", gltf), write("scene.bin", bin), exact, padded],
+      tempPath,
+      made,
+    );
+    expect(packed).toContain(exact);
+    expect(left).toContain(padded);
+  });
+
+  it("reads only a file's name as kept in a folder read from disk, never its folders", async () => {
+    const { gltf, bin } = cubeGltf({ imageUri: "textures/base.png" });
+    const elsewhere = () => write("left/textures /base.png", Buffer.from("another folder"));
+    const scene = () => [write("left/scene.gltf", gltf), write("left/scene.bin", bin)];
+    // "textures " is another folder on disk.
+    const strict = await packGltfFiles([...scene(), elsewhere()], tempPath, made);
+    expect(strict.packed.map((f) => f.name)).not.toContain("left/textures /base.png");
+    // A caller's names may have been padded on the way.
+    const loose = await packGltfFiles([...scene(), elsewhere()], tempPath, made, { looseNames: true });
+    expect(loose.packed.map((f) => f.name)).toContain("left/textures /base.png");
+    // A padded name in the right folder is still taken.
+    const padded = await packGltfFiles([...scene(), write("left/textures/base.png ", await png())], tempPath, made);
+    expect(padded.packed.map((f) => f.name)).toContain("left/textures/base.png ");
+  });
+
   it("never reads a scene's way up out of its folder as a folder of its own", async () => {
     const { gltf, bin } = cubeGltf({ binUri: "scene.bin", imageUri: "../../base.png" });
     const other = write("imported-file/base.png", await png());

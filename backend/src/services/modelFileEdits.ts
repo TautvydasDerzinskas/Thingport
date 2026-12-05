@@ -314,11 +314,12 @@ async function packEach<T extends UploadedFile>(
     } catch (error) {
       answers.set(atOf.get(gltf)!, failure(gltf.originalname, error));
       const packables = others.map((file) => ({ name: sentFile(file).originalname, path: file.path, file }));
-      const named = await gltfReferencedFiles(packables, {
-        name: sentFile(gltf).originalname,
-        path: gltf.path,
-        file: gltf,
-      });
+      // Read as packing reads them.
+      const named = await gltfReferencedFiles(
+        packables,
+        { name: sentFile(gltf).originalname, path: gltf.path, file: gltf },
+        { looseNames: true },
+      );
       unpacked.set(
         gltf,
         named.map((one) => one.file),
