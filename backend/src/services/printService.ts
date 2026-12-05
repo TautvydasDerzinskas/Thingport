@@ -404,6 +404,8 @@ const log = createLogger("relocate");
  *  puts every file back. The operation is begun at the first move, so a pass with nothing to move writes nothing. */
 class Relocation {
   moved = 0;
+  /** Files that weren't there to move, their rows left as they were. */
+  missing = 0;
   private op: Op | null = null;
   private readonly writes: ((tx: Prisma.TransactionClient) => Promise<unknown>)[] = [];
   constructor(
@@ -429,6 +431,7 @@ class Relocation {
     const moved = await move(await this.begun(), from, to);
     if (moved === "missing") {
       log.warn("a file to move isn't there; its record keeps the old place", { from, to });
+      this.missing += 1;
       return;
     }
     this.writes.push((tx) => write(tx, moved));
@@ -462,7 +465,7 @@ async function relocating<T>(
   lane: Lane,
   printId: string,
   fn: (moves: Relocation) => Promise<T>,
-): Promise<{ value: T; moved: number }> {
+): Promise<{ value: T; moved: number; missing: number }> {
   const moves = new Relocation(lane, printId);
   let value: T;
   try {
@@ -472,7 +475,7 @@ async function relocating<T>(
     throw err;
   }
   await moves.commit();
-  return { value, moved: moves.moved };
+  return { value, moved: moves.moved, missing: moves.missing };
 }
 
 const samePath = (relative: string, other: string) => path.resolve(STORAGE, relative) === path.resolve(STORAGE, other);
@@ -632,9 +635,14 @@ export async function relocateRenamedPlates(
       .filter((plate) => !plate.sourcePath && path.resolve(managedPlatePath(plate)) !== target(plate))
       .map((plate) => path.resolve(managedPlatePath(plate))),
   );
-  const pass = async (these: Plate[], away?: ReadonlySet<string>) =>
-    (await relocating(lane, print.id, (moves) => relocatePlates(moves, print, these, safeTemplate, printValues, away)))
-      .moved;
+  let missing = 0;
+  const pass = async (these: Plate[], away?: ReadonlySet<string>) => {
+    const done = await relocating(lane, print.id, (moves) =>
+      relocatePlates(moves, print, these, safeTemplate, printValues, away),
+    );
+    missing += done.missing;
+    return done.moved;
+  };
   let moved = await pass(plates, leaving);
   // Once they've all moved, a second pass puts each plate that waited where its name says. A target an unrelated file
   // holds keeps the move aside, at the fallback.
@@ -644,6 +652,9 @@ export async function relocateRenamedPlates(
   // freed. The rename looked at its file before recording any name, and a move of it that fails fails the rename.
   const others = await prisma.plate.findMany({ where: { printId: print.id, id: { notIn: ids } } });
   moved += await pass(others.filter((other) => isWaitingAside(other, print.id)));
+  // A file gone since the rename looked at it: its name is saved, and the same rename again finishes the move once the
+  // file is back at its place.
+  if (missing) throw new HttpError(409, "A renamed plate's file is missing from storage", "file_missing");
   return moved;
 }
 

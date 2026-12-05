@@ -520,6 +520,33 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
+  it("says a plate's rename is unfinished when its file goes after the name is saved, and finishes it once back", async () => {
+    const made = await kit.model(owner, { plates: ["part.stl", "other.stl"] });
+    const [plate] = made.plates;
+    const from = path.join(STORAGE, plate.storagePath);
+    const bytes = fs.readFileSync(from);
+    // The move's first look at the file, after the names' commit.
+    const moving = pauseAt("fileState:journal.move", 1);
+    const res = kit.start(() => patch(made.print.id, plate.id, { name: "arm.stl" }));
+    await moving.reachedBy(res);
+    try {
+      fs.rmSync(from);
+    } finally {
+      moving.release();
+    }
+    const done = await res;
+    expect([done.status, done.body.code]).toEqual([409, "rename_unfinished"]);
+    expect(await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } })).toMatchObject({
+      filename: "arm.stl",
+      storagePath: plate.storagePath,
+    });
+    fs.writeFileSync(from, bytes);
+    expect((await patch(made.print.id, plate.id, { name: "arm.stl" })).status).toBe(200);
+    const moved = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    expect(path.basename(moved.storagePath)).toBe("arm.stl");
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
   it("refuses to rename a plate whose file is gone, keeping its name", async () => {
     const made = await kit.model(owner, { plates: ["part.stl", "other.stl"] });
     const [plate] = made.plates;

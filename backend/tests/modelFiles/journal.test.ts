@@ -45,6 +45,12 @@ async function newModel() {
 
 const operations = (printId: string) => prisma.modelOperation.findMany({ where: { printId } });
 
+/** A file's inode, size and modified time, as a copy across disks is journalled. */
+function stampOf(at: string) {
+  const stat = fs.statSync(at, { bigint: true });
+  return { path: at, ino: String(stat.ino), size: Number(stat.size), mtimeNs: String(stat.mtimeNs) };
+}
+
 /** An operation an earlier boot committed and didn't finish cleaning up after. */
 async function committedWith(printId: string, entries: Entry[]) {
   await prisma.modelOperation.create({
@@ -296,7 +302,7 @@ describe("settling at start-up", () => {
     const to = path.join(folder, "copy.txt");
     fs.writeFileSync(from, "the bytes");
     fs.writeFileSync(to, "the bytes");
-    const copy = { path: to, ino: String(fs.statSync(to, { bigint: true }).ino) };
+    const copy = stampOf(to);
     const removal = (await removalOf(from)) as Extract<Entry, { t: "remove" }>;
     fs.rmSync(to);
     await committedWith(model.print.id, [{ ...removal, copy }]);
@@ -307,6 +313,26 @@ describe("settling at start-up", () => {
     fs.rmSync(from);
   });
 
+  it("keeps the original of a move across disks whose copy changed in place since, and counts it", async () => {
+    const { model } = await newModel();
+    const folder = path.join(STORAGE, path.dirname(model.plates[0].storagePath));
+    const from = path.join(folder, "original.txt");
+    const to = path.join(folder, "copy.txt");
+    fs.writeFileSync(from, "the bytes");
+    fs.writeFileSync(to, "the bytes");
+    const copy = stampOf(to);
+    const removal = (await removalOf(from)) as Extract<Entry, { t: "remove" }>;
+    // Cut short where it is: the same inode, other bytes.
+    fs.truncateSync(to, 3);
+    await committedWith(model.print.id, [{ ...removal, copy }]);
+    const before = mismatchedFiles();
+    await reconcileAtBoot({ bootIds: ["crashed"] });
+    expect(fs.readFileSync(from, "utf8")).toBe("the bytes");
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(from);
+    fs.rmSync(to);
+  });
+
   it("looks at a copied original last, after its copy, so one put in its place meanwhile is left", async () => {
     const { model } = await newModel();
     const folder = path.join(STORAGE, path.dirname(model.plates[0].storagePath));
@@ -314,7 +340,7 @@ describe("settling at start-up", () => {
     const to = path.join(folder, "copy.txt");
     fs.writeFileSync(from, "the bytes");
     fs.writeFileSync(to, "the bytes");
-    const copy = { path: to, ino: String(fs.statSync(to, { bigint: true }).ino) };
+    const copy = stampOf(to);
     const removal = (await removalOf(from)) as Extract<Entry, { t: "remove" }>;
     await committedWith(model.print.id, [{ ...removal, copy }]);
     const atCopy = pauseAt("fileState:journal.remove", 1, { path: to });

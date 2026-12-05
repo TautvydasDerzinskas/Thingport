@@ -60,8 +60,8 @@ export type Entry =
    *  where the file is still `staged`, the same inode included. */
   | { t: "place"; candidates: string[]; staged: Staged }
   /** A file removed once the operation commits, only while it's still `identity`, its inode too where recorded (Journal
-   *  5). `copy`: a move across disks' original, removed only while its copy is still that inode at that place. */
-  | { t: "remove"; path: string; identity: Staged | null; copy?: { path: string; ino: string } }
+   *  5). `copy`: a move across disks' original, removed only while its copy at that place is still as it landed. */
+  | { t: "remove"; path: string; identity: Staged | null; copy?: Stamp & { path: string } }
   /** A copy across disks under way, at a name carrying the operation's id: undone whatever it holds. */
   | { t: "temp"; path: string }
   /** Where a placement went: undone only while the file there is still `staged`, and reported when it isn't. */
@@ -355,7 +355,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
       const { copied, ino } = await placeAcross(op, from, to);
       await intend(op, [
         { t: "placed", path: to, staged: { ...copied, ino } },
-        { t: "remove", path: from, identity: was, copy: { path: to, ino } },
+        { t: "remove", path: from, identity: was, copy: { path: to, ...copied, ino } },
       ]);
       // The copy is of the file found only while the original is still that file after it: a row keeps nothing read
       // of other bytes.
@@ -705,12 +705,11 @@ async function finishCommitted(opId: string): Promise<void> {
   await cleanedUp(opId, row.clientKey);
 }
 
-/** Whether a removal's original may go as far as its copy is concerned: none recorded, or the copy still at its place.
- *  One gone since would leave the row naming no file and the original the last of it. */
+/** Whether a removal's original may go as far as its copy is concerned: none recorded, or the copy still at its place
+ *  as it landed (inode, size and modified time). One gone or changed since would leave the original the last of it. */
 async function copyStillThere(entry: Extract<Entry, { t: "remove" }>): Promise<boolean> {
   if (!entry.copy) return true;
-  const copy = await fileState(entry.copy.path, "journal.remove");
-  return copy.state === "file" && copy.ino === entry.copy.ino;
+  return sameStamp(await fileState(entry.copy.path, "journal.remove"), entry.copy);
 }
 
 function entriesOf(value: Prisma.JsonValue): Entry[] {

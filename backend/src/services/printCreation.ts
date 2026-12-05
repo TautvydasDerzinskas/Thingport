@@ -106,7 +106,8 @@ export type NewPlateInput = {
 
 /** A file that is a script a model can be generated from, rather than geometry to print. */
 export function isGeneratorScript(filename: string): boolean {
-  return PARAMETRIC_SOURCE_EXTS.has(path.extname(filename).toLowerCase());
+  // By the name it will be stored under, so "part.scad " is the script it's saved as, never a plate of that name.
+  return PARAMETRIC_SOURCE_EXTS.has(path.extname(normalizeFileName(filename)).toLowerCase());
 }
 
 export type PrintMetaInput = {

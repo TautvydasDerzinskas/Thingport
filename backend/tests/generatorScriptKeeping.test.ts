@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { createApp } from "../src/app";
 import { makePrint, nonce, register, tempFile } from "./helpers/fileReuse";
-import { keepGeneratorScripts } from "../src/services/printCreation";
+import { isGeneratorScript, keepGeneratorScripts } from "../src/services/printCreation";
 import { prisma } from "../src/db";
 
 // A generator script reaches a model as a supporting file, never as a plate, and reaches it once however many
@@ -71,6 +71,12 @@ describe("keepGeneratorScripts", () => {
     await keepGeneratorScripts(userId, print.id, [{ filename: "  box.scad  ", tempFilePath: tempFile(dir, SCRIPT) }]);
 
     expect(await filesOf(print.id)).toEqual(["box.scad"]);
+  });
+
+  it("tells a script by the name it's stored under, so a padded one is never taken for a plate", () => {
+    expect(isGeneratorScript("part.scad ")).toBe(true);
+    expect(isGeneratorScript(" part.SCAD")).toBe(true);
+    expect(isGeneratorScript("part.stl ")).toBe(false);
   });
 
   it("leaves the model made when a script won't store", async () => {

@@ -143,6 +143,8 @@ function Library({
     if (!open) return;
     let cancelled = false;
     setModels(null);
+    // A new search starts from its own first page, never the last one's place, also when that page fails.
+    setNext(null);
     studioApi.library(search).then(
       (page) => {
         if (cancelled) return;
