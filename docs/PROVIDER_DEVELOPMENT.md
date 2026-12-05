@@ -452,7 +452,7 @@ goes (`content`: its 3MFs as print profiles, MakerWorld's, or its files as they 
 how long a title, a summary and a print profile's title may be, how many tags it takes and how long each may be
 (`tagsMax`, `tagMax`, where the site limits them), whether it keeps only the tags it has already (`listedTagsOnly`),
 needs a description (`descriptionRequired`) and how long one may be (`descriptionMax`, counted as the site gets it,
-`descriptionAs`: HTML's text, Markdown, or plain text with each link's address written out), how many pictures it takes,
+`descriptionAs`: HTML's text, Markdown, or plain text with each web or email link's address written out), how many pictures it takes,
 whose a model may be
 (`sources`: `original`, `remix`, `reupload`), whether a remix says what it changed apart (`remixNote`), whether it asks
 about AI (`aiGenerated`), and how it may go (`visibilities`: a `draft` left on the site, `private`, `public`). The

@@ -58,7 +58,7 @@ It has four steps, and opens on the last one when nothing is missing.
    was **made with AI**, as MakerOnline does. Thingiverse, VoxelShare, Snapmaker Space, MakerOnline and eufyMake need a
    **description** that shows something there: words, or a picture on the web. Pictures from this instance and HTML's
    tags don't go to a site; the words in HTML go as text. eufyMake takes up to 3,000 characters of it, counted as the plain
-   text it gets, each link's address written out, as the wizard counts it. On any site, a description's links and
+   text it gets, each web or email link's address written out, as the wizard counts it. On any site, a description's links and
    pictures may come to up to 1,000,000 characters written out. VoxelShare keeps only the **tags** it has
    already: the others are left out. Snapmaker Space takes up to 20 tags, leaving out one shorter than two characters;
    MakerOnline takes tags of up to 20 characters. eufyMake takes up to 20, and splits one at a space or a punctuation

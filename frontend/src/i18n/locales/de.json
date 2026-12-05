@@ -6268,7 +6268,7 @@
         "countedAs": {
           "html": "So gezählt, wie {{site}} sie zeigt: nur der Text, ohne Markdown-Zeichen und Linkadressen.",
           "markdown": "So gezählt, wie {{site}} sie bekommt: Markdown, ohne Bilder von dieser Thingport-Instanz.",
-          "text": "So gezählt, wie {{site}} sie bekommt: reiner Text ohne Markdown-Zeichen, die Adresse jedes Links ausgeschrieben.",
+          "text": "So gezählt, wie {{site}} sie bekommt: reiner Text ohne Markdown-Zeichen, die Adresse jedes Web- oder E-Mail-Links ausgeschrieben.",
           "typed": "Wie eingegeben gezählt: Sie ließ sich nicht so messen, wie {{site}} zählt, und kann dort länger ausfallen."
         },
         "summary": "Zusammenfassung",

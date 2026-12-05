@@ -6265,7 +6265,7 @@
         "countedAs": {
           "html": "Counted as {{site}} shows it: its text, without Markdown's marks or links' addresses.",
           "markdown": "Counted as {{site}} gets it: Markdown, without pictures from this Thingport instance.",
-          "text": "Counted as {{site}} gets it: plain text without Markdown's marks, each link's address written out.",
+          "text": "Counted as {{site}} gets it: plain text without Markdown's marks, each web or email link's address written out.",
           "typed": "Counted as typed: it couldn't be measured as {{site}} counts it, which can come out longer."
         },
         "summary": "Summary",

@@ -6514,7 +6514,7 @@
         "countedAs": {
           "html": "Comptée comme {{site}} l'affiche : son texte, sans les marques Markdown ni les adresses des liens.",
           "markdown": "Comptée comme {{site}} la reçoit : en Markdown, sans les images de cette instance Thingport.",
-          "text": "Comptée comme {{site}} la reçoit : en texte brut sans les marques Markdown, l'adresse de chaque lien écrite en entier.",
+          "text": "Comptée comme {{site}} la reçoit : en texte brut sans les marques Markdown, l'adresse de chaque lien web ou e-mail écrite en entier.",
           "typed": "Comptée telle que saisie : impossible de la mesurer comme {{site}} la compte, où elle peut être plus longue."
         },
         "summary": "Résumé",

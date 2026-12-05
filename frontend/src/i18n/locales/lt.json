@@ -6640,7 +6640,7 @@
         "countedAs": {
           "html": "Skaičiuojama taip, kaip rodo {{site}}: tik tekstas, be Markdown ženklų ir nuorodų adresų.",
           "markdown": "Skaičiuojama taip, kaip gauna {{site}}: Markdown, be nuotraukų iš šio Thingport serverio.",
-          "text": "Skaičiuojama taip, kaip gauna {{site}}: paprastas tekstas be Markdown ženklų, kiekvienos nuorodos adresas išrašytas.",
+          "text": "Skaičiuojama taip, kaip gauna {{site}}: paprastas tekstas be Markdown ženklų, kiekvienos žiniatinklio ar el. pašto nuorodos adresas išrašytas.",
           "typed": "Skaičiuojama kaip įvesta: nepavyko išmatuoti taip, kaip skaičiuoja {{site}}, o ten gali išeiti ilgiau."
         },
         "summary": "Santrauka",

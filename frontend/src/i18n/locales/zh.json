@@ -6033,7 +6033,7 @@
         "countedAs": {
           "html": "按 {{site}} 显示的方式计数：仅计文字，不含 Markdown 标记和链接地址。",
           "markdown": "按 {{site}} 收到的方式计数：Markdown，不含此 Thingport 实例中的图片。",
-          "text": "按 {{site}} 收到的方式计数：不含 Markdown 标记的纯文本，每个链接的地址都会完整写出。",
+          "text": "按 {{site}} 收到的方式计数：不含 Markdown 标记的纯文本，每个网页或邮件链接的地址都会完整写出。",
           "typed": "按输入计数：无法按 {{site}} 的方式计算，在那里可能更长。"
         },
         "summary": "简介",

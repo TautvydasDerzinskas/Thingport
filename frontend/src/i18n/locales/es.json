@@ -6501,7 +6501,7 @@
         "countedAs": {
           "html": "Se cuenta como la muestra {{site}}: solo el texto, sin las marcas de Markdown ni las direcciones de los enlaces.",
           "markdown": "Se cuenta como la recibe {{site}}: Markdown, sin las imágenes de esta instancia de Thingport.",
-          "text": "Se cuenta como la recibe {{site}}: texto sin formato, sin las marcas de Markdown y con la dirección de cada enlace escrita.",
+          "text": "Se cuenta como la recibe {{site}}: texto sin formato, sin las marcas de Markdown y con la dirección de cada enlace web o de correo escrita.",
           "typed": "Contada tal como se escribió: no se pudo medir como la cuenta {{site}}, donde puede resultar más larga."
         },
         "summary": "Resumen",
