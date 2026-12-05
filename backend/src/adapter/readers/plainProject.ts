@@ -216,18 +216,19 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
     }
   }
 
+  // Each placed object from the model file its build item names, as it's placed.
   const items = rootFile.parsed.buildItems.length
-    ? rootFile.parsed.buildItems.map((item) => item.objectid)
-    : rootFile.parsed.objects.map((o) => o.id);
+    ? rootFile.parsed.buildItems.map((item) => ({ file: fileOf(item.path ?? null, rootFile), id: item.objectid }))
+    : rootFile.parsed.objects.map((o) => ({ file: rootFile, id: o.id }));
   const modelSettings: Record<string, ObjectSettings> = {};
-  for (const id of items) {
-    const obj = objectIn(rootFile, id);
-    if (!obj || modelSettings[id]) continue;
-    const name = rootFile.attrs.get(id)?.name ?? "";
+  for (const { file, id } of items) {
+    const obj = file ? objectIn(file, id) : null;
+    if (!file || !obj || modelSettings[id]) continue;
+    const name = file.attrs.get(id)?.name ?? "";
     const parts: PartSettings[] = [];
-    if (obj.hasMesh) visit(rootFile, id, null, new Set());
+    if (obj.hasMesh) visit(file, id, null, new Set());
     for (const c of obj.hasMesh ? [] : obj.components) {
-      const child = fileOf(c.path, rootFile);
+      const child = fileOf(c.path, file);
       if (!child) continue;
       const colour = firstColour(child, c.objectid, new Set());
       visit(child, c.objectid, colour, new Set());
@@ -239,7 +240,7 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
         settings: {},
       });
     }
-    const extruder = extruderOf(obj.hasMesh ? (ownColour(rootFile, id) ?? firstColour(rootFile, id, new Set())) : null);
+    const extruder = extruderOf(obj.hasMesh ? (ownColour(file, id) ?? firstColour(file, id, new Set())) : null);
     modelSettings[id] = { id, name, extruder: extruder || parts[0]?.extruder || 1, parts, settings: {} };
   }
 

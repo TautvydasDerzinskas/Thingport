@@ -5,6 +5,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { ORCA_BOOLEANS } from "./booleans.mjs";
 import { Condition, slicerFloats } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
 
@@ -36,10 +37,11 @@ const CONDITION_FLOATS = { nozzle_diameter: "0.4", min_layer_height: "0.07", max
 /** A machine setting's numbers as OrcaSlicer reads them: a JSON list joined with commas first (load_from_json). */
 const orcaFloats = (v, fallback) =>
   slicerFloats(v == null ? fallback : Array.isArray(v) ? v.map(String).join(",") : String(v), { emptyIsZero: true });
-/** Any other machine setting as a condition reads it: a number where its text is one (a true-or-false setting as its 1
- *  or 0), its text otherwise, a JSON list item by item. */
-const settingValue = (v) => {
+/** Any other machine setting's value as a condition reads it: true or false for an option the slicer reads so, a
+ *  number where its text is one, its text otherwise. */
+const settingValue = (key, v) => {
   const text = String(v).trim();
+  if (ORCA_BOOLEANS.has(key)) return text === "1" || text.toLowerCase() === "true";
   return /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) ? Number(text) : String(v);
 };
 
@@ -315,7 +317,10 @@ export function readOrcaProfiles(sourceDir, source) {
       const env = {
         // Every setting the machine gives, so a condition reading one isn't refused; these as the slicer types them.
         ...Object.fromEntries(
-          Object.entries(r).map(([key, v]) => [key, Array.isArray(v) ? v.map(settingValue) : settingValue(v)]),
+          Object.entries(r).map(([key, v]) => [
+            key,
+            Array.isArray(v) ? v.map((item) => settingValue(key, item)) : settingValue(key, v),
+          ]),
         ),
         printer_notes: String(first(r.printer_notes) ?? ""),
         printer_model: r.printer_model ?? "",

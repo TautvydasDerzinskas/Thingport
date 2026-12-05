@@ -207,6 +207,7 @@ describe("the catalogue generator", () => {
             single_extruder_multi_material: "0",
             printer_structure: "corexy",
             extruder_type: ["Direct Drive"],
+            use_relative_e_distances: "0",
           },
         ],
         ["Acme One odd nozzle", { nozzle_diameter: ["abc"] }],
@@ -230,6 +231,8 @@ describe("the catalogue generator", () => {
           '!single_extruder_multi_material and printer_structure == "corexy" and extruder_type[0] == "Direct Drive"',
         ],
         ["Multi", "single_extruder_multi_material"],
+        // A true-or-false setting compares as one, not as the 0 the profile saves.
+        ["Absolute E", "use_relative_e_distances == false"],
       ])
         write(`Acme/process/${name}.json`, {
           type: "process",
@@ -242,7 +245,7 @@ describe("the catalogue generator", () => {
       // A size that isn't a number, or is blank, is 0 in its place; any other setting the machine gives is read, and
       // a layer height or single-extruder multi-material it doesn't give is the slicer's default.
       expect(Object.fromEntries(fits)).toEqual({
-        "Acme One 0.4 nozzle": ["Fine", "Own layers", "Single"],
+        "Acme One 0.4 nozzle": ["Absolute E", "Fine", "Own layers", "Single"],
         "Acme One odd nozzle": ["Default layers", "Fine", "Multi", "Unread"],
         "Acme One three nozzles": ["Default layers", "Fine", "Multi", "Third"],
       });
@@ -268,9 +271,12 @@ technology = FFF
 
 [printer:Acme One own]
 printer_model = ONE
-nozzle_diameter = 0.4,abc,,0.6
+nozzle_diameter = 0.4mm,abc,,0.6
 min_layer_height = 0.08,0.08,0.08,0.08
 max_layer_height = 0.28
+max_print_height = 210
+use_relative_e_distances = 1
+retract_length = 0.8,0.8,0.8,0.8
 
 [printer:Acme One default]
 printer_model = ONE
@@ -280,15 +286,24 @@ compatible_printers_condition = min_layer_height[0] == 0.08 and max_layer_height
 
 [print:Default]
 compatible_printers_condition = min_layer_height[0] == 0.07 and max_layer_height[0] == 0 and nozzle_diameter[0] == 0.4 and num_extruders == 1
+
+[print:Own settings]
+compatible_printers_condition = use_relative_e_distances == true and max_print_height == 210 and retract_length[3] == 0.8
+
+[print:Default settings]
+compatible_printers_condition = printer_technology == "FFF" and use_relative_e_distances == false and max_print_height == 200
 `,
       );
       const { variants } = readPrusaProfiles(dir).vendors[0].models[0];
       expect(Object.fromEntries(variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name)]))).toEqual({
-        "Acme One own": ["Own"],
-        "Acme One default": ["Default"],
+        "Acme One own": ["Own", "Own settings"],
+        "Acme One default": ["Default", "Default settings"],
       });
-      // As many extruders as the conditions count.
-      expect(variants.map((v: any) => v.extruders)).toEqual([4, 1]);
+      // As many extruders as the conditions count, the nozzle named from the size they read.
+      expect(variants.map((v: any) => [v.extruders, v.nozzle])).toEqual([
+        [4, "0.4"],
+        [1, "0.4"],
+      ]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

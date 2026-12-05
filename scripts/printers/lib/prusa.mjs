@@ -5,6 +5,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { PRUSA_BOOLEANS } from "./booleans.mjs";
 import { Condition, slicerFloats } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
 
@@ -77,11 +78,6 @@ function resolveAll(sections) {
 }
 
 const isAbstract = (name) => name.startsWith("*") && name.endsWith("*");
-const numbers = (s) =>
-  String(s ?? "")
-    .split(",")
-    .map(Number)
-    .filter((n) => Number.isFinite(n));
 const unquote = (s) => {
   if (!(s.length >= 2 && s.startsWith('"') && s.endsWith('"'))) return s;
   try {
@@ -91,6 +87,20 @@ const unquote = (s) => {
   }
 };
 /** `"a"; "b"` (or a bare `a`) as its names. */
+/** A printer setting as a condition reads it, as PrusaSlicer types it by its option: true or false for one it reads
+ *  so, numbers (a list of them item by item) where each is one, its text otherwise. */
+function settingValue(key, raw) {
+  const text = String(raw).trim();
+  const items = text.split(",").map((item) => item.trim());
+  if (PRUSA_BOOLEANS.has(key)) {
+    const flags = items.map((item) => item === "1" || item === "true");
+    return flags.length > 1 ? flags : flags[0];
+  }
+  if (text && items.every((item) => /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(item)))
+    return items.length > 1 ? items.map(Number) : Number(items[0]);
+  return unquote(text);
+}
+
 const quotedList = (s) => {
   const quoted = [...String(s ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
   return quoted.length ? quoted : String(s ?? "").trim() ? [String(s).trim()] : [];
@@ -138,7 +148,6 @@ export function readPrusaProfiles(sourceDir) {
       if (get("printer_technology") !== "FFF") continue;
       const model = models.get(keys.printer_model);
       if (!model) continue;
-      const nozzles = numbers(get("nozzle_diameter"));
       const highFlow = String(keys.nozzle_high_flow ?? "")
         .split(",")
         .filter((x) => x.trim())
@@ -151,6 +160,9 @@ export function readPrusaProfiles(sourceDir) {
       // One per nozzle size, as the slicer counts them (Preset.cpp); never fewer than one.
       const extruders = Math.max(1, sizes.length);
       const env = {
+        // Every setting the printer gives, and the slicer's default (DEFAULTS) for those it doesn't, so a condition
+        // reading one isn't refused; the ones below as the slicer reads them.
+        ...Object.fromEntries(Object.entries({ ...DEFAULTS, ...keys }).map(([k, v]) => [k, settingValue(k, v)])),
         printer_notes: notes,
         printer_model: keys.printer_model ?? "",
         nozzle_diameter: sizes,
@@ -185,7 +197,7 @@ export function readPrusaProfiles(sourceDir) {
       }
       model.variants.push({
         preset: name,
-        nozzle: keys.printer_variant || nozzleName(nozzles[0]),
+        nozzle: keys.printer_variant || nozzleName(sizes[0]),
         extruders,
         bed: bedGeometry(parsePoints(get("bed_shape"))),
         exclude: null,

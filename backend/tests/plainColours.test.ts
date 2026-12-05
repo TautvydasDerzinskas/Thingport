@@ -203,4 +203,23 @@ describe("a plain 3MF's colours", () => {
     expect([...model.matchAll(/name="cura:extruder_nr">(\d+)</g)].map((m) => m[1])).toEqual(["0", "1", "1", "2"]);
     expect(JSON.parse(await text("Cura/user-settings.json"))).toEqual({ global: {} });
   });
+
+  it("are read from the model file a build item names, its parts each on its colour's filament", async () => {
+    // The keyring in a model file of its own, placed from the root's build.
+    const zip = new JSZip();
+    zip.file(
+      "3D/3dmodel.model",
+      `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" ${NS} xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+ <resources/>
+ <build><item objectid="4" p:path="/3D/Objects/keyring.model" transform="1 0 0 0 1 0 0 0 1 10 20 0"/></build>
+</model>`,
+    );
+    zip.file("3D/Objects/keyring.model", plainModel().replace(/<build>[\s\S]*<\/build>/, "<build/>"));
+    zip.file("[Content_Types].xml", '<?xml version="1.0"?><Types/>');
+    zip.file("_rels/.rels", '<?xml version="1.0"?><Relationships/>');
+    const { text } = await copyOf(await zip.generateAsync({ type: "uint8array" }), { output: "cura", from: "plain" });
+    const model = await text("3D/3dmodel.model");
+    expect([...model.matchAll(/name="cura:extruder_nr">(\d+)</g)].map((m) => m[1])).toEqual(["0", "1", "1"]);
+  });
 });
