@@ -115,11 +115,11 @@ export class Condition {
     if (t.kind === "id") {
       if (this.isOp("[")) {
         this.take();
-        const index = this.take();
-        if (index.kind !== "num" || !Number.isInteger(index.value)) throw new Error("an index is a whole number");
+        // An expression, as there (nozzle_diameter[num_extruders]): whether it's a whole number is known only once read.
+        const index = this.primary();
         const close = this.take();
         if (close.kind !== "op" || close.value !== "]") throw new Error("missing ]");
-        return ["var", t.value, index.value];
+        return ["var", t.value, index];
       }
       return ["var", t.value, null];
     }
@@ -155,9 +155,10 @@ export class Condition {
         const value = env[node[1]];
         if (!Array.isArray(value)) return value;
         if (!value.length) throw new Error(`indexing an empty vector variable ${node[1]}`);
-        // Past the end, the first value, as the slicers read it.
-        const index = node[2] ?? 0;
-        return index < value.length ? value[index] : value[0];
+        const index = node[2] ? this.evaluate(env, node[2]) : 0;
+        if (!Number.isInteger(index)) throw new Error("an index is a whole number");
+        // Before the start or past the end, the first value, as the slicers read it.
+        return index >= 0 && index < value.length ? value[index] : value[0];
       }
       case "cmp": {
         const a = this.evaluate(env, node[2]);

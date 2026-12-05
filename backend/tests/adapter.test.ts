@@ -981,6 +981,14 @@ describe("the PrusaSlicer copy's objects", () => {
     });
     const { zip: kept } = await generate(commented, { output: "prusa" });
     expect(vertices(await readOut(kept, "3D/3dmodel.model"))).toHaveLength(3);
+    // Nor is one in a processing instruction.
+    const instructed = await projectZip({
+      root: triangleMesh("1"),
+      build: `<?note <item objectid="5" printable="1"/> ?><item objectid="1" printable="1"/>`,
+      meshes: "",
+    });
+    const { zip: noted } = await generate(instructed, { output: "prusa" });
+    expect(vertices(await readOut(noted, "3D/3dmodel.model"))).toHaveLength(3);
     // A comment's marks in a CDATA section are text: nothing up to the next comment's end is taken for one.
     const cdata = await projectZip({
       head: '<metadata name="Description"><![CDATA[Fits a <!-- marked slot]]></metadata>',

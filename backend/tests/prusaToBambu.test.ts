@@ -633,6 +633,23 @@ describe("a PrusaSlicer project's copy for a printer", () => {
     }
   });
 
+  it("reads a brim the project leaves out as PrusaSlicer does, an outer one of no width", async () => {
+    const brimOf = async (brim: string, forPlan: AdaptPlan) => {
+      const project = await prusaProject({ config: CONFIG.replace("; brim_width = 0", brim) });
+      const { text } = await copyOf(project, forPlan);
+      return parseModelSettings(await text("Metadata/model_settings.config"))["3"].settings;
+    };
+    const standIn = { ...plan, standIn: true } as AdaptPlan;
+    // No width: no brim, which a stand-in says and Bambu's automatic one isn't.
+    for (const brim of ["", "; brim_type = outer_only"]) {
+      expect(await brimOf(brim, standIn)).toMatchObject({ brim_type: "no_brim", brim_width: "0" });
+      expect(await brimOf(brim, plan)).not.toHaveProperty("brim_type");
+    }
+    // A width without a type: an outer brim, for a designer's copy too.
+    for (const forPlan of [plan, standIn])
+      expect(await brimOf("; brim_width = 3", forPlan)).toMatchObject({ brim_type: "outer_only", brim_width: "3" });
+  });
+
   it("names a stand-in's seam and brim off as its settings, not as changes the designer made", async () => {
     const { text } = await copyOf(await prusaProject(), { ...plan, standIn: true } as AdaptPlan, RECIPE);
     const settings = JSON.parse(await text("Metadata/project_settings.config"));

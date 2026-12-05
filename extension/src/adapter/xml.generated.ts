@@ -12,13 +12,15 @@ export function pathKey(p: string): string {
   return normalizePath(p).toLowerCase();
 }
 
-/** The text as an XML reader reads it: its comments left out and its CDATA sections as escaped text, so a tag in
- *  either isn't taken for an element, and a CDATA section's text reads as any other. As it is, without a copy, when it
- *  has neither. */
+/** The text as an XML reader reads it: its comments and processing instructions left out and its CDATA sections as
+ *  escaped text, so a tag in any of them isn't taken for an element, and a CDATA section's text reads as any other. As
+ *  it is, without a copy, when it has none past the declaration it opens with. */
 export function plainXml(xml: string): string {
-  if (!xml.includes("<!--") && !xml.includes("<![CDATA[")) return xml;
-  return xml.replace(/<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->/g, (span: string, text: string | undefined) =>
-    span.startsWith("<!--") ? "" : escapeXml(text ?? ""),
+  const declaration = /^\uFEFF?\s*<\?xml\b[^>]*\?>/.exec(xml)?.[0].length ?? 0;
+  if (!xml.includes("<!--") && !xml.includes("<![CDATA[") && !xml.includes("<?", declaration)) return xml;
+  return xml.replace(
+    /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g,
+    (span: string, text: string | undefined) => (span.startsWith("<![CDATA[") ? escapeXml(text ?? "") : ""),
   );
 }
 

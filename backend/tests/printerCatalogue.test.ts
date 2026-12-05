@@ -142,13 +142,15 @@ describe("the catalogue generator", () => {
     expect(test("num_extruders == 1.0000001")).toBe(false);
     expect(test("num_extruders < 1.000000001 and num_extruders > 0.999999999")).toBe(true);
     expect(test("num_extruders <= 1 and num_extruders >= 1 and !(num_extruders < 1)")).toBe(true);
-    // Past a list's end, its first value; an empty one has none.
+    // Past a list's end or before its start, its first value; an empty one has none.
     expect(test("nozzle_diameter[5] == 0.4")).toBe(true);
+    expect(test("nozzle_diameter[-1] == 0.4")).toBe(true);
     expect(() => test("bed_shape[0] == 0")).toThrow(/empty vector/);
-    // A regex ends with its slash, and an index is a whole number.
+    // A regex ends with its slash. An index is any expression that comes to a whole number.
     expect(() => new Condition("printer_notes =~ /.*MK4.*")).toThrow(/unterminated regex/);
-    expect(() => new Condition("nozzle_diameter[num_extruders] == 0.4")).toThrow(/whole number/);
-    expect(() => new Condition("nozzle_diameter[0.5] == 0.4")).toThrow(/whole number/);
+    expect(test("nozzle_diameter[num_extruders] == 0.6 and nozzle_diameter[(num_extruders)] == 0.6")).toBe(true);
+    expect(() => test("nozzle_diameter[0.5] == 0.4")).toThrow(/whole number/);
+    expect(() => test("nozzle_diameter[nozzle_diameter[0]] == 0.4")).toThrow(/whole number/);
     // A sign on text is refused even past an operand that decides the rest, as the slicers read every one; one on a
     // number there is fine.
     const fff = { printer_technology: "FFF", printer_notes: "MK4", num_extruders: 1 };
