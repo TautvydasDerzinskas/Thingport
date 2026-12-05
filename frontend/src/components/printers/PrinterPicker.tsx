@@ -9,6 +9,7 @@ import PrinterPicture from "./PrinterPicture";
 import {
   MINE,
   matchesPrinter,
+  nextPrinterInput,
   printerOptions,
   RECORD_TEXT_MAX,
   type PrinterChoice,
@@ -88,7 +89,7 @@ export default function PrinterPicker({ value, onChange, mine, label, disabled }
         else onChange({ id: next.printer.id, name: next.name });
       }}
       onInputChange={(_, text, reason) => {
-        setInput(text);
+        setInput((current) => nextPrinterInput(current, text, reason));
         // Typing names a printer of its own; picking one from the list arrives through onChange.
         if (reason === "input") onChange(text.trim() ? { id: null, name: text.trim() } : null);
       }}

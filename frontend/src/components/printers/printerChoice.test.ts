@@ -4,6 +4,7 @@ import {
   fitsRecordText,
   matchesPrinter,
   MINE,
+  nextPrinterInput,
   preselectPrinter,
   printerOptions,
   RECORD_TEXT_MAX,
@@ -78,4 +79,12 @@ it("fits a printer or filament name the server keeps, trimmed as it trims", () =
   expect(fitsRecordText("x".repeat(RECORD_TEXT_MAX))).toBe(true);
   expect(fitsRecordText(` ${"x".repeat(RECORD_TEXT_MAX)} `)).toBe(true);
   expect(fitsRecordText("x".repeat(RECORD_TEXT_MAX + 1))).toBe(false);
+});
+
+it("keeps the spaces typed when the field is reset to the same name, and takes any other reset or typing", () => {
+  // A space typed after a picked printer turns the value into the trimmed name, and MUI resets the field to it.
+  expect(nextPrinterInput("Bambu Lab P1S ", "Bambu Lab P1S", "reset")).toBe("Bambu Lab P1S ");
+  expect(nextPrinterInput("bambu p1s", "Bambu Lab P1S", "reset")).toBe("Bambu Lab P1S");
+  expect(nextPrinterInput("Bambu Lab P1S ", "", "clear")).toBe("");
+  expect(nextPrinterInput("Bambu Lab P1S", "Bambu Lab P1S ", "input")).toBe("Bambu Lab P1S ");
 });

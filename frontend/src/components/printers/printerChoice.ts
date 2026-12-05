@@ -44,6 +44,12 @@ export function preselectPrinter(mine: UserPrinter[], recentIds: string[]): Prin
   return pick ? { id: pick.printer.id, name: `${pick.brandName} ${pick.printer.model}` } : null;
 }
 
+/** The picker's text after an input change. MUI resets the field when its value changes, as from a picked printer
+ *  to the name typed over it; a reset to that text without its spaces keeps the spaces typed. */
+export function nextPrinterInput(current: string, text: string, reason: string): string {
+  return reason === "reset" && text === current.trim() ? current : text;
+}
+
 /** The longest printer or filament name a print record keeps, as the server checks it. */
 export const RECORD_TEXT_MAX = 200;
 
