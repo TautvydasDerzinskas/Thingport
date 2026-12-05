@@ -38,19 +38,21 @@ type Props = {
 /** An imported author's name, bio and links. Nothing is kept until Save. */
 export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthorized }: Props) {
   const { t } = useTranslation(["models", "common"]);
-  const [name, setName] = useState(author.name ?? "");
-  const [bio, setBio] = useState(author.bio ?? "");
-  const [links, setLinks] = useState(() => (author.links ?? []).map((value) => ({ id: newLocalId(), value })));
+  // What the author looked like when the dialog opened: drafts are compared to this, not to a later `author`.
+  const [initial] = useState(() => ({ name: author.name ?? "", bio: author.bio ?? "", links: author.links ?? [] }));
+  const [name, setName] = useState(initial.name);
+  const [bio, setBio] = useState(initial.bio);
+  const [links, setLinks] = useState(() => initial.links.map((value) => ({ id: newLocalId(), value })));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const trimmedBio = bio.trim();
-  const bioChanged = trimmedBio !== (author.bio ?? "").trim();
+  const bioChanged = trimmedBio !== initial.bio.trim();
   const cleanLinks = links.map((link) => withScheme(link.value)).filter(Boolean);
-  const linksChanged = cleanLinks.join("\n") !== (author.links ?? []).join("\n");
+  const linksChanged = cleanLinks.join("\n") !== initial.links.join("\n");
   const linksValid = cleanLinks.every(isWebAddress);
   const trimmedName = name.trim();
-  const nameChanged = trimmedName !== (author.name ?? "").trim();
+  const nameChanged = trimmedName !== initial.name.trim();
   const dirty = bioChanged || linksChanged || nameChanged;
 
   const setLink = (id: string, value: string) =>

@@ -82,6 +82,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const isBackgroundReload = useBackgroundReload(finishedVersion);
   // A page on its way when the list reloads belongs to the old list, and is dropped.
   const listRun = useRef(0);
+  // Counts saves of the author: a read started before one would put back what the save replaced.
+  const authorSaves = useRef(0);
   const { items, setItems, hasMore, setHasMore, loading, setLoading, returning, restored } = useRememberedList<
     Print,
     AuthorAlongside
@@ -134,6 +136,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   useEffect(() => {
     if (!authorId) return;
     let cancelled = false;
+    const savesAtStart = authorSaves.current;
     listRun.current += 1;
     setLoadingMore(false);
     // Back to this list puts it back as it was left, then checks it quietly, like a reload nobody asked for.
@@ -187,7 +190,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         ]);
         if (cancelled) return;
         setMyLinks(linkedAuthors);
-        setAuthor(authorResult);
+        if (authorSaves.current === savesAtStart) setAuthor(authorResult);
         setItems(printsResult.items);
         setOffset(printsResult.items.length);
         setHasMore(printsResult.hasMore);
@@ -537,6 +540,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
           author={author}
           onClose={() => setEditingAuthor(false)}
           onSaved={(saved) => {
+            authorSaves.current += 1;
             setAuthor(saved);
             setEditingAuthor(false);
             showToast({ message: t("models:author.editAuthor.saved") });
