@@ -20,6 +20,12 @@ import { recordActivity } from "./activityService";
 import { createLog } from "./auditLog";
 import { isGltfName, packGltfFiles, type PackOptions } from "./gltfPacker";
 import { bootStaging } from "../modelFiles/staging";
+import { LEGACY, kindOfStored, standAloneOf } from "../files/kinds";
+import { byFolderAndName, nothingStandsAlone } from "../modelFiles/standAlone";
+import { PICTURE_MAX_BYTES } from "../uploadMiddleware";
+import { createLogger } from "../logger";
+
+const log = createLogger("upload");
 
 // A model made from the user's own files, as + Add > Upload makes it. Shared by POST /upload and the MCP
 // upload_model tool, so both build the same model and leave the same trail.
@@ -66,9 +72,11 @@ export async function withGltfPacked<T extends UploadedFile>(
 
 const removeAll = (paths: string[]) => Promise.all(paths.map((p) => fs.rm(p, { force: true }).catch(() => undefined)));
 
-/** One model from `files`: the renderable ones become its plates and the rest supporting files. If nothing is
- *  renderable, every file becomes a plate so the model still has one. All or nothing: a file that can't be stored
- *  takes the model with it. */
+/** One model from `files`, each where its kind says (D4-A K3, D4-I): its model files are its plates, or with none its
+ *  laser and sliced files; with neither it has no plates and stands on its scripts and CAD files. Beside them, a raster
+ *  picture up to the gallery's limit is a photo and the rest are supporting files. Files none of which stands on its
+ *  own are refused, named (D4-B). All or nothing: a file that can't be stored takes the model with it; only its photos
+ *  are added after. */
 export async function createUploadedModel(
   userId: string,
   meta: PrintMetaInput,
@@ -83,10 +91,29 @@ export async function createUploadedModel(
   }
 }
 
-async function createModelFrom(userId: string, meta: PrintMetaInput, files: UploadedFile[]): Promise<Print> {
+/** Where each of a model's files goes: its plates, the photos for its gallery and the files kept beside them. */
+export async function sortUpload(
+  files: UploadedFile[],
+): Promise<{ plates: UploadedFile[]; photos: UploadedFile[]; supporting: UploadedFile[] }> {
+  const kindOf = (f: UploadedFile) => kindOfStored(normalizeFileName(f.originalname));
+  // A zip stays a plate until the server plans how archives become models.
+  const zip = (f: UploadedFile) => path.extname(normalizeFileName(f.originalname)).toLowerCase() === ".zip";
   const renderable = files.filter(isRenderable);
-  const supporting = renderable.length ? files.filter((f) => !isRenderable(f)) : [];
-  const plateFiles = renderable.length ? renderable : files;
+  const plates = renderable.length ? renderable : files.filter((f) => standAloneOf(kindOf(f)) === "plate" || zip(f));
+  if (!plates.length && !files.some((f) => standAloneOf(kindOf(f)) === "p0")) {
+    throw nothingStandsAlone(files.map((f) => normalizeFileName(f.originalname)));
+  }
+  const rest = files.filter((f) => !plates.includes(f));
+  const photos: UploadedFile[] = [];
+  for (const f of rest) {
+    const ext = path.extname(normalizeFileName(f.originalname)).toLowerCase();
+    if (LEGACY.photo.has(ext) && (await fs.stat(f.path)).size <= PICTURE_MAX_BYTES) photos.push(f);
+  }
+  return { plates, photos, supporting: rest.filter((f) => !photos.includes(f)) };
+}
+
+async function createModelFrom(userId: string, meta: PrintMetaInput, files: UploadedFile[]): Promise<Print> {
+  const { plates: plateFiles, photos, supporting } = await sortUpload(files);
 
   const plateInputs: NewPlateInput[] = plateFiles.map((f) => {
     const safeName = normalizeFileName(f.originalname);
@@ -98,11 +125,30 @@ async function createModelFrom(userId: string, meta: PrintMetaInput, files: Uplo
       profile: f.profile?.stored,
     };
   });
-  const nameHint = path.parse(plateInputs[0].filename).name;
+  // Named after its first plate, or with none the script, then the CAD file, it stands on.
+  const standing = supporting
+    .map((f) => ({ id: f.path, filename: normalizeFileName(f.originalname) }))
+    .map((f) => ({ ...f, kind: kindOfStored(f.filename) }))
+    .filter((f) => standAloneOf(f.kind) === "p0")
+    .toSorted((a, b) => (a.kind === b.kind ? byFolderAndName(a, b) : a.kind === "script" ? -1 : 1));
+  const nameHint = path.parse(plateInputs[0]?.filename ?? standing[0].filename).name;
   // The rest saved in the same create: the first sliced file is the prepared print, any others supporting (D4-J).
   const { print } = await createPrint(userId, meta, nameHint, plateInputs, {
     files: supporting.map((f) => ({ tempFilePath: f.path, filename: f.originalname, mime: f.mimetype })),
   });
+  // Its photos once it's made: a gallery photo isn't what the model is, so one that can't be added doesn't undo it.
+  if (photos.length) {
+    try {
+      await addUploadedPreviewImages(
+        print.id,
+        (async function* () {
+          for (const f of photos) yield await fs.readFile(f.path);
+        })(),
+      );
+    } catch (error) {
+      log.warn("couldn't add an upload's photos to its model", { printId: print.id, error });
+    }
+  }
 
   void recordActivity(userId, "upload", print.id, print.name);
   void createLog({ userId, action: "model_uploaded", targetId: print.id, details: { name: print.name } });

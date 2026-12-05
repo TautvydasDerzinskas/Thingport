@@ -53,6 +53,10 @@ export default function EditModelFiles({
   const [menu, setMenu] = useState<{ plate: Plate; anchor: FileMenuAnchor } | null>(null);
   const [moving, setMoving] = useState(false);
   const plates = print.plates.toSorted((a, b) => a.position - b.position);
+  // The last plate can go while a script or CAD file stays for the model to stand on (Q1).
+  const standsWithout = (print.supporting_files ?? []).some(
+    (file) => file.content_kind === "script" || file.content_kind === "cad",
+  );
   const supporting = supportingItems(print);
   const target = (item: SupportingItem) => ({ id: item.key, name: item.name });
 
@@ -233,7 +237,7 @@ export default function EditModelFiles({
         </MenuItem>
         <Divider />
         <MenuItem
-          disabled={plates.length <= 1}
+          disabled={plates.length <= 1 && !standsWithout}
           onClick={run(() => opened && void actions.removePlate({ id: opened.id, name: opened.filename }))}
           sx={{ color: "error.main" }}
         >

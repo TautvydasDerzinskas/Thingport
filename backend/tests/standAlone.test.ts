@@ -7,7 +7,7 @@ import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { filesInOrder } from "../src/federation/publish";
 import { splitFiles } from "../src/federation/remoteCopy";
-import { canRemove, primaryFile, standAloneFiles } from "../src/modelFiles/standAlone";
+import { canRemove, nothingStandsAlone, primaryFile, standAloneFiles } from "../src/modelFiles/standAlone";
 import { scanMissingFiles } from "../src/services/missingFilesService";
 import { createPrint } from "../src/services/printCreation";
 import { replaceModelPlates } from "../src/services/modelFilesReplace";
@@ -44,15 +44,45 @@ describe("what a model stands on", () => {
     );
   });
 
-  it("keeps the last plate, and a model with no plates its last script or CAD file", () => {
+  it("keeps the last plate unless a script or CAD file stays, and a model with no plates its last of those", () => {
     const plates = [plate("p1", "Base.stl", 0)];
     expect(canRemove({ plates, files: [] }, { id: "p1", role: "plate" })).toBe("last-plate");
+    expect(canRemove({ plates, files: [file("f9", "notes.pdf")] }, { id: "p1", role: "plate" })).toBe("last-plate");
+    expect(canRemove({ plates, files: [file("f9", "box.scad")] }, { id: "p1", role: "plate" })).toBe(true);
     const files = [file("f1", "box.scad"), file("f2", "notes.pdf")];
     expect(canRemove({ plates: [], files }, { id: "f1", role: "file" })).toBe("last-stand-alone-file");
     expect(canRemove({ plates: [], files }, { id: "f2", role: "file" })).toBe(true);
     expect(canRemove({ plates, files }, { id: "f1", role: "file" })).toBe(true);
     const two = [...files, file("f3", "box.f3d")];
     expect(canRemove({ plates: [], files: two }, { id: "f1", role: "file" })).toBe(true);
+  });
+});
+
+describe("files that make no model on their own", () => {
+  it("are refused, named, a few at most", () => {
+    expect(nothingStandsAlone(["photo.png"]).message).toBe(
+      "photo.png can't make a model on its own: add a model, script or CAD file with it",
+    );
+    expect(nothingStandsAlone(["a.pdf", "b.txt"]).message).toMatch(
+      /^a\.pdf and b\.txt can't make a model on their own/,
+    );
+    expect(nothingStandsAlone(["a", "b", "c", "d", "e"]).message).toMatch(/^a, b, c and 2 more can't/);
+    expect(nothingStandsAlone(["a"]).code).toBe("nothing_stands_alone");
+  });
+
+  it("are skipped, each with why, when other files of an upload make models one each", async () => {
+    const owner = await kit.user();
+    const res = await request(app)
+      .post("/api/upload")
+      .set({ Authorization: `Bearer ${owner.token}` })
+      .field("mode", "separate")
+      .attach("files", Buffer.from(`solid ${kit.nonce()}\nendsolid\n`), "Frog.stl")
+      .attach("files", Buffer.from("%PDF-1.4"), "Guide.pdf")
+      .expect(200);
+    expect(res.body.prints.map((print: { name: string }) => print.name)).toEqual(["Frog"]);
+    expect(res.body.skipped).toEqual([
+      { name: "Guide.pdf", reason: "Guide.pdf can't make a model on its own: add a model, script or CAD file with it" },
+    ]);
   });
 });
 
@@ -288,6 +318,27 @@ describe("a model with no plates", () => {
       fs.mkdirSync(path.dirname(at), { recursive: true });
       fs.writeFileSync(at, kept);
     }
+  });
+});
+
+describe("a model's last plate", () => {
+  it("goes while a script stays for the model to stand on, and not otherwise", async () => {
+    const owner = await kit.user();
+    const auth = { Authorization: `Bearer ${owner.token}` };
+    const made = await kit.model(owner, { plates: ["Box.stl"], supporting: ["box.scad"] });
+    // What plate 0 said of its print goes with it.
+    await prisma.print.update({
+      where: { id: made.print.id },
+      data: { preparedMetadata: { printer: "Bambu Lab X1C" } },
+    });
+    await request(app).delete(`/api/print/${made.print.id}/plates/${made.plates[0].id}`).set(auth).expect(200);
+    const detail = (await request(app).get(`/api/print/${made.print.id}`).set(auth).expect(200)).body;
+    expect([detail.plates, detail.primary_file.filename]).toEqual([[], "box.scad"]);
+    expect((await prisma.print.findUniqueOrThrow({ where: { id: made.print.id } })).preparedMetadata).toBeNull();
+
+    const alone = await kit.model(owner, { plates: ["Lid.stl"], supporting: ["notes.txt"] });
+    const refused = await request(app).delete(`/api/print/${alone.print.id}/plates/${alone.plates[0].id}`).set(auth);
+    expect(refused.status).toBe(409);
   });
 });
 

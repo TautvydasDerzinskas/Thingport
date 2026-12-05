@@ -191,18 +191,20 @@ test("a zip inside a folder unzips into that folder", async ({ page, api }, test
   expect(pin.category_id).toBe(pins!.id);
 });
 
-test("a folder of only images uploads each image, without asking", async ({ page, api }, testInfo) => {
+test("a folder of only images makes no model, each image refused by name, without asking", async ({
+  page,
+  api,
+}, testInfo) => {
   const dir = writeTree(path.join(testInfo.outputPath(), "Fold Gallery"), {
     "Shots/Gallery A.png": png([0, 0, 255]),
     "Shots/Gallery B.png": png([255, 0, 0]),
   });
+  const before = await api.summary();
 
   await page.goto("/models");
   await pickFolder(page, dir);
-  await expectUploaded(page, 2);
+  const refused = page.getByText(/Gallery A\.png can't make a model on its own.*Gallery B\.png can't make a model/);
+  await expect(refused).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("dialog")).toHaveCount(0);
-
-  const shots = await api.folderAt("Fold Gallery", "Shots");
-  const prints = await api.printsNamed("Gallery A", "Gallery B");
-  expect(prints.map((p) => p.category_id)).toEqual([shots!.id, shots!.id]);
+  expect((await api.summary()).model_count).toBe(before.model_count);
 });

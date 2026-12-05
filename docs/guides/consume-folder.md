@@ -39,10 +39,11 @@ Open **Administration → Storage → Consume Folder**. If the volume is mounted
 - **Import into the library of** chooses whose library the models go to. It starts as the first admin account. On a
   shared server, switch it to the person whose library you're importing, then switch it back.
 - **Import mode** works like the choice you get when [uploading a folder](upload-folders.md):
-  - **Each file is a model** (the default): every STL, 3MF, STEP, OBJ or glTF becomes a model, and images
-    become models too, except the textures a `.gltf` uses, which go into its model ([glTF files](upload-files.md#upload-a-gltf-model)).
-  - **Each folder is a model**: a folder of model files becomes one model named after the folder, with its images as
-    photos and its other files attached.
+  - **Each file is a model** (the default): every STL, 3MF, STEP, OBJ or glTF becomes a model, and so does a laser or
+    sliced file, a script or a CAD file; the textures a `.gltf` uses go into its model
+    ([glTF files](upload-files.md#upload-a-gltf-model)).
+  - **Each folder is a model**: a folder of model files, or with none of a script or CAD file, becomes one model named
+    after the folder, with its images as photos and its other files attached.
 
 Click **Save consume settings**. You only need to do this again when you want to change something.
 
@@ -76,8 +77,8 @@ the result.
 Anything Thingport can't import is moved into a **Not imported** folder inside the consume folder, keeping its path,
 and the notification says how many files ended up there. That covers:
 
-- files that can't be a model on their own, like a loose `notes.txt` (in "each folder is one model" mode, such files
-  inside a model's folder are attached instead)
+- files that can't be a model on their own, like a loose `notes.txt` or a picture (in "each folder is one model"
+  mode, such files inside a model's folder are attached instead)
 - ZIPs that are damaged or not really ZIPs
 - files over the size limit, 512 MB per file by default (`IMPORT_MAX_MB`)
 - glTF scenes that can't be packed because a file they name is missing. The scene goes in with the files it names,

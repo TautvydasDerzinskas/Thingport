@@ -3,9 +3,9 @@ import fsSync from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { prisma } from "../db";
-import { CONSUME_DIR, IMPORT_MAX_BYTES, RENDERABLE_MODEL_EXTS, UPLOADABLE_EXTS } from "../config";
+import { CONSUME_DIR, IMPORT_MAX_BYTES, RENDERABLE_MODEL_EXTS } from "../config";
 import { HttpError, guessMimeFromPath } from "../utils/fileUtils";
-import { LEGACY } from "../files/kinds";
+import { LEGACY, kindOfStored, standAloneOf } from "../files/kinds";
 import { isJunk, normalizeFileName, numberedName, type NormalName } from "../files/names";
 import { listZipEntries, readZipEntry } from "../utils/zipReader";
 import { normalizeZipEntryPath, resolveZipCategoryId } from "./zipService";
@@ -781,8 +781,14 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     ...pictures.map((picture) => `picture:${picture.source}`),
   ];
 
+  /** What a file makes on its own (D4-A K3): a plate, a model with no plates (a script or CAD file), or nothing. */
+  const standsAs = (item: Item) => standAloneOf(kindOfStored(path.basename(item.rel)));
+
   const importEach = async (item: Item) => {
-    if (!UPLOADABLE_EXTS.has(extOf(item.rel))) return notImported(item);
+    // A zip inside a zip stays a plate until the server plans how archives become models.
+    const zip = extOf(item.rel) === ".zip";
+    // A picture or document on its own makes no model (D4-B): it's set aside.
+    if (!zip && !standsAs(item)) return notImported(item);
     const copies: string[] = [];
     const key = modelKey(userId, [item]);
     const counted = (printId: string) => {
@@ -792,6 +798,9 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     };
     try {
       const filename = normalizeFileName(path.basename(item.rel));
+      const file = { filename, mime: guessMimeFromPath(filename), tempFilePath: await checkedCopy(item, copies) };
+      // A script or CAD file is a model with no plates, standing on it.
+      const p0 = standsAs(item) === "p0";
       const { print } = await createPrint(
         userId,
         {
@@ -799,8 +808,8 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
           categorySource: "MANUAL",
         },
         path.parse(filename).name,
-        [{ filename, mime: guessMimeFromPath(filename), tempFilePath: await checkedCopy(item, copies) }],
-        { clientKey: key, sources: sourcesOf([item]) },
+        p0 ? [] : [file],
+        { clientKey: key, sources: sourcesOf([item]), files: p0 ? [file] : [] },
       );
       await gone(item);
       counted(print.id);
@@ -822,11 +831,13 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     }
   };
 
-  /** One model from a folder: its 3D files the plates, its other files saved with them in the one create (the first
+  /** One model from a folder: its 3D files the plates, or with none its laser and sliced files, or with neither none
+   *  (it stands on its scripts and CAD files, D4-A K3); its other files saved with them in the one create (the first
    *  sliced file its prepared print, D4-J), and its pictures added after. */
   const importFolder = async (folders: string[], group: Item[]) => {
     const sorted = group.toSorted(byName);
-    const plates = sorted.filter((i) => RENDERABLE_MODEL_EXTS.has(extOf(i.rel)));
+    const renderable = sorted.filter((i) => RENDERABLE_MODEL_EXTS.has(extOf(i.rel)));
+    const plates = renderable.length ? renderable : sorted.filter((i) => standsAs(i) === "plate");
     const pictures = sorted.filter(
       (i) => !plates.includes(i) && PREVIEW_IMAGE_EXTS.has(extOf(i.rel)) && i.size <= PREVIEW_IMAGE_MAX_BYTES,
     );
@@ -933,7 +944,8 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       groups.set(key, [...(groups.get(key) ?? []), item]);
     }
     for (const [key, group] of groups) {
-      if (key && group.some((i) => RENDERABLE_MODEL_EXTS.has(extOf(i.rel)))) {
+      // A folder with a file that stands on its own is a model; the files of one without are each tried alone.
+      if (key && group.some((i) => standsAs(i))) {
         await importFolder(key.split("/"), group);
       } else {
         for (const item of group) await importEach(item);

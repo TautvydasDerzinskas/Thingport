@@ -92,8 +92,6 @@ export const LEGACY = {
   zipFolder: new Set([...mesh, ...extensionsOf("laser"), ...extensionsOf("script")]),
   /** The script a model is generated from. */
   parametricSource: new Set(extensionsOf("script")),
-  /** What an upload makes a model of on its own: pictures, meshes, laser files, a zip, and of CAD only F3D. */
-  uploadable: new Set([...extensionsOf("picture"), ...extensionsOf("mesh"), ".f3d", ...extensionsOf("laser"), ".zip"]),
   /** A sliced file, a prepared print. */
   prepared: extensionsOf("sliced"),
   /** A picture kept as a photo: a raster one, not a GIF. */

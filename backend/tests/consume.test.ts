@@ -117,6 +117,25 @@ describe("consume folder", () => {
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
+  it("makes a script or CAD file a model with no plates, and sets aside a document on its own", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    put("Hook.scad", "cube(10);");
+    put("Guide.pdf", "pdf");
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: ["Guide.pdf"] });
+    const [hook] = await printsNamed("Hook");
+    expect([hook.plates, hook.files.map((f) => [f.filename, f.role])]).toEqual([[], [["Hook.scad", "SUPPORTING"]]]);
+
+    await setConsumeSettings({ mode: "folder" });
+    put("Bracket/Bracket.f3d", "f3d");
+    put("Bracket/readme.pdf", "pdf");
+    put("Notes/todo.txt", "todo");
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: ["Notes/todo.txt"] });
+    const [bracket] = await printsNamed("Bracket");
+    expect(bracket.plates).toEqual([]);
+    expect(bracket.files.map((f) => f.filename).toSorted()).toEqual(["Bracket.f3d", "readme.pdf"]);
+  });
+
   it("unpacks a zip as a folder named after it", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "folder" });

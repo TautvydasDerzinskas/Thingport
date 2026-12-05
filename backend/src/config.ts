@@ -86,7 +86,6 @@ export const RENDERABLE_MODEL_EXTS = LEGACY.renderable;
 // geometry until something runs it, so it is never a plate: it comes along as a SUPPORTING file.
 export const PARAMETRIC_SOURCE_EXTS = LEGACY.parametricSource;
 // Mirrors frontend's UPLOAD_EXTS: what becomes a model on its own.
-export const UPLOADABLE_EXTS = LEGACY.uploadable;
 export const IMPORT_EXT_PRIORITY = [".3mf", ".stl", ".step", ".stp", ".lbrn2", ".lbrn", ".zip"];
 export const IMPORT_BLOCKED_EXTS = new Set([
   ".jpg",

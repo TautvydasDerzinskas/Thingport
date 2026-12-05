@@ -370,10 +370,13 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
   const { app } = ctx;
   const account = await register(app, seed);
   const made = () => modelsOf(account.id);
-  const answer = async (res: { status: number; body: { detail?: string } }): Promise<Outcome> =>
-    res.status === 200 || res.status === 202
-      ? { models: await made() }
+  // What an upload skipped among files that made models is what it set aside, named.
+  const answer = async (res: { status: number; body: { detail?: string; skipped?: { name: string }[] } }) => {
+    const left = res.body.skipped?.map((one) => one.name) ?? [];
+    return res.status === 200 || res.status === 202
+      ? { models: await made(), ...(left.length ? { left } : {}) }
       : { refused: refusal(res), models: await made() };
+  };
 
   switch (way) {
     case "upload":

@@ -63,7 +63,7 @@
   {
     "name": "remove_model_file",
     "title": "Remove a model file",
-    "description": "Delete one of a model's files for good: a plate, a supporting file or its sliced print, by its id from list_model_files. A model's only plate can't be removed, nor the last script or CAD file of a model with no plates. Only remove what the user asked to.",
+    "description": "Delete one of a model's files for good: a plate, a supporting file or its sliced print, by its id from list_model_files. A model's only plate can't be removed unless a script or CAD file stays beside it, nor the last script or CAD file of a model with no plates. Only remove what the user asked to.",
     "inputs": {
       "model_id": "The model's id.",
       "file_id": "The file's id, from list_model_files."

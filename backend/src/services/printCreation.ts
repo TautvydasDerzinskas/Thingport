@@ -26,6 +26,7 @@ import {
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { stagingPath } from "../modelFiles/staging";
 import { newRowId } from "../modelFiles/newId";
+import { canRemove, nothingStandsAlone } from "../modelFiles/standAlone";
 import type { PrintLike } from "../modelFiles/template";
 import { createLogger } from "../logger";
 import { HttpError, guessMimeFromPath, mimeFromContentType } from "../utils/fileUtils";
@@ -623,7 +624,7 @@ export async function createPrint(
   const standsOn = (file: NewModelFile) =>
     file.role !== "PREPARED" && standAloneOf(kindOfStored(file.filename)) === "p0";
   if (!plates.length && !scripts.length && !files.some(standsOn)) {
-    throw new HttpError(400, "A model needs a model, script or CAD file to stand on", "nothing_stands_alone");
+    throw nothingStandsAlone(files.map((file) => normalizeFileName(file.filename)));
   }
   // categoryId may come straight from a request body, so verify ownership here.
   if (meta.categoryId) {
@@ -1397,7 +1398,8 @@ async function createPlateIdempotently(
   throw new HttpError(409, "The matching plate upload is still processing", "operation_in_progress");
 }
 
-/** Removes one of the model's plates and its file. The only plate can't go: the model is deleted instead. */
+/** Removes one of the model's plates and its file. The only plate goes only while a script or CAD file stays (Q1):
+ *  otherwise the model is deleted instead. */
 export async function removePlate(print: Pick<Print, "id" | "assetsPath">, plateId: string): Promise<void> {
   // A rename moves its files after its names commit, in its turn: so the file this row names is the one removed.
   await withModel(print.id, "remove-plate", (lane) => removePlateIn(lane, print, plateId));
@@ -1418,7 +1420,11 @@ export async function removePlateIn(
     await lockPlateList(tx, print.id);
     const plates = await tx.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
     if (!plates.some((p) => p.id === plateId)) throw new HttpError(404, "Plate not found");
-    if (plates.length <= 1) {
+    const files = await tx.printFile.findMany({
+      where: { printId: print.id, role: "SUPPORTING" },
+      select: { id: true, filename: true, folder: true, role: true },
+    });
+    if (canRemove({ plates, files }, { id: plateId, role: "plate" }) === "last-plate") {
       throw new HttpError(409, "Cannot remove the only plate of a print; delete the print instead.");
     }
     // The model's print facts read of its first plate go with it, in the same commit: the read of the next first plate
