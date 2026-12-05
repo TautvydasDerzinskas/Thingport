@@ -14,7 +14,7 @@ import {
 import { decodeXml } from "./xml.generated";
 
 /** Bumped when classification changes, so stored formats are read again. */
-export const FORMAT_VERSION = 4;
+export const FORMAT_VERSION = 5;
 
 /**
  * - bambu: Bambu Studio's layout (project_settings.config, model_settings.config, parts in 3D/Objects), which Orca

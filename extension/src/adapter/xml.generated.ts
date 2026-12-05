@@ -12,6 +12,11 @@ export function pathKey(p: string): string {
   return normalizePath(p).toLowerCase();
 }
 
+/** The text without its comments, which an XML reader skips; as it is, without a copy, when it has none. */
+export function withoutComments(xml: string): string {
+  return xml.includes("<!--") ? xml.replace(/<!--[\s\S]*?-->/g, "") : xml;
+}
+
 export function escapeXml(value: unknown): string {
   return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }

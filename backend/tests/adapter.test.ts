@@ -13,6 +13,7 @@ import {
   planAdaptation,
   planKey,
   slicerProfile,
+  storedFormat,
   versionAtMost,
   type AdaptPlan,
   type ThreeMfFormat,
@@ -523,6 +524,18 @@ describe("classify3mf", () => {
       { type: "PLA", color: "#3C3C3C", brand: null },
       { type: "PLA", color: "#FFFFFF", brand: "Bambu Lab" },
     ]);
+    // A colour list PrusaSlicer can't read counts no filaments, and formats stored before lists were read so are read
+    // again.
+    const unreadable = classify3mf({
+      ...base,
+      projectSettings: null,
+      entries: ["3D/3dmodel.model", "Metadata/Slic3r_PE.config"],
+      modelHead: '<model><metadata name="Application">PrusaSlicer-2.9.2</metadata>',
+      prusaConfig: '; filament_colour = "#FF8000;#3C3C3C',
+    });
+    expect(unreadable.filaments).toBeNull();
+    expect(storedFormat(quoted)).not.toBeNull();
+    expect(storedFormat({ ...quoted, v: 4 })).toBeNull();
   });
 
   it("tells PrusaSlicer projects, sliced files, Cura projects and plain 3MFs apart", () => {
@@ -960,6 +973,14 @@ describe("the PrusaSlicer copy's objects", () => {
       meshes: "",
     });
     await expect(generate(missing, { output: "prusa" })).rejects.toThrow(/object 5, which it hasn't got/);
+    // An item in a comment isn't one: the slicers skip it.
+    const commented = await projectZip({
+      root: triangleMesh("1"),
+      build: `<!-- <item objectid="5" printable="1"/> --><item objectid="1" printable="1"/>`,
+      meshes: "",
+    });
+    const { zip: kept } = await generate(commented, { output: "prusa" });
+    expect(vertices(await readOut(kept, "3D/3dmodel.model"))).toHaveLength(3);
   });
 
   it("gives an item from another model file its settings row, as the slicer finds it by id alone", async () => {
