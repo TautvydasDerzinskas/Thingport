@@ -59,8 +59,9 @@ export type Entry =
   /** A file placed at one of `candidates`: undone only at the one its "placed" entry names, or, with none recorded,
    *  where the file is still `staged`, the same inode included. */
   | { t: "place"; candidates: string[]; staged: Staged }
-  /** A file removed once the operation commits, only while it's still `identity` (Journal 5). */
-  | { t: "remove"; path: string; identity: Identity | null }
+  /** A file removed once the operation commits, only while it's still `identity`, its inode too where recorded (Journal
+   *  5). `copy`: a move across disks' original, removed only while its copy is still that inode at that place. */
+  | { t: "remove"; path: string; identity: Staged | null; copy?: { path: string; ino: string } }
   /** A copy across disks under way, at a name carrying the operation's id: undone whatever it holds. */
   | { t: "temp"; path: string }
   /** Where a placement went: undone only while the file there is still `staged`, and reported when it isn't. */
@@ -354,7 +355,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
       const { copied, ino } = await placeAcross(op, from, to);
       await intend(op, [
         { t: "placed", path: to, staged: { ...copied, ino } },
-        { t: "remove", path: from, identity },
+        { t: "remove", path: from, identity: was, copy: { path: to, ino } },
       ]);
       // The copy is of the file found only while the original is still that file after it: a row keeps nothing read
       // of other bytes.
@@ -404,7 +405,9 @@ async function syncChain(dir: string): Promise<void> {
 
 /** The files the operation removes once it commits, as they are now. */
 export async function removalOf(abs: string): Promise<Entry> {
-  return { t: "remove", path: abs, identity: identityOf(await fileState(abs, "journal.remove")) };
+  const state = await fileState(abs, "journal.remove");
+  const identity = state.state === "file" ? { size: state.size, mtimeNs: state.mtimeNs, ino: state.ino } : null;
+  return { t: "remove", path: abs, identity };
 }
 
 /** Removes rows and their files in one operation of the caller's turn: the files journalled first, each looked at, so a
@@ -691,13 +694,22 @@ async function finishCommitted(opId: string): Promise<void> {
     if (entry.identity) {
       const there = await fileState(entry.path, "journal.remove");
       if (there.state !== "missing") {
-        if (sameIdentity(there, entry.identity)) await removeFile(entry.path, "journal.remove");
-        else reportMismatch(opId, entry.path, "remove");
+        if (journalledFile(there, entry.identity) && (await copyStillThere(entry))) {
+          await removeFile(entry.path, "journal.remove");
+        } else reportMismatch(opId, entry.path, "remove");
       }
     }
     await pruneEmptyFolders(path.dirname(entry.path), STORAGE);
   }
   await cleanedUp(opId, row.clientKey);
+}
+
+/** Whether a removal's original may go as far as its copy is concerned: none recorded, or the copy still at its place.
+ *  One gone since would leave the row naming no file and the original the last of it. */
+async function copyStillThere(entry: Extract<Entry, { t: "remove" }>): Promise<boolean> {
+  if (!entry.copy) return true;
+  const copy = await fileState(entry.copy.path, "journal.remove");
+  return copy.state === "file" && copy.ino === entry.copy.ino;
 }
 
 function entriesOf(value: Prisma.JsonValue): Entry[] {

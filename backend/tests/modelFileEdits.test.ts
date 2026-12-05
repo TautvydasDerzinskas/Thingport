@@ -435,6 +435,16 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
+  it("refuses to rename a plate whose file is gone, keeping its name", async () => {
+    const made = await kit.model(owner, { plates: ["part.stl", "other.stl"] });
+    const [plate] = made.plates;
+    fs.rmSync(path.join(STORAGE, plate.storagePath));
+    const res = await patch(made.print.id, plate.id, { name: "arm.stl" });
+    expect([res.status, res.body.code]).toEqual([409, "file_missing"]);
+    expect((await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } })).filename).toBe("part.stl");
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
   it("refuses a keyed repeat whose bytes differ only in line endings, as the bytes sent differ", async () => {
     const { print } = await model();
     await add(print.id, [["box.scad", "cube(1);\r\n"]], { op_id: "endings-1" });
@@ -602,13 +612,45 @@ describe("changing what a file is", () => {
   it("keeps a sliced plate's facts when making it the print copies it across disks", async () => {
     const { print } = await model();
     const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    const original = path.join(
+      STORAGE,
+      (await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } })).storagePath,
+    );
     faults.at("rename:journal.move", 1, "EXDEV");
     const made = await patch(print.id, plate.id, { name: "print.3mf", role: "prepared" });
     expect(made.status).toBe(200);
+    // Its original goes once the copy is the row's.
+    expect(fs.existsSync(original)).toBe(false);
     expect(made.body.file).toMatchObject({ filename: "print.3mf", kind: "prepared" });
     // What was read of it before the copy is its row's.
     const row = await prisma.printFile.findUniqueOrThrow({ where: { id: made.body.file.id } });
     expect(row.metadata).toMatchObject({ format: "gcode_3mf" });
+  });
+
+  it("keeps a plate's original copied across disks when the copy goes before the original is removed", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    const original = path.join(
+      STORAGE,
+      (await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } })).storagePath,
+    );
+    faults.at("rename:journal.move", 1, "EXDEV");
+    // The clean-up's look at the copy, after its look at the original.
+    const cleaning = pauseAt("fileState:journal.remove", 2);
+    const before = mismatchedFiles();
+    const res = kit.start(() => patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
+    await cleaning.reachedBy(res);
+    try {
+      const copy = await prisma.printFile.findFirstOrThrow({ where: { printId: print.id, role: "PREPARED" } });
+      fs.rmSync(path.join(STORAGE, copy.storagePath));
+    } finally {
+      cleaning.release();
+    }
+    expect((await res).status).toBe(200);
+    expect(fs.existsSync(original)).toBe(true);
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(original);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
   it("puts a file's own name back, not a numbered one, when its role change fails after the rename", async () => {

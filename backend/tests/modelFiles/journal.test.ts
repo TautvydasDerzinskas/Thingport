@@ -14,6 +14,7 @@ import {
   reconcileAtBoot,
   removalOf,
   unsettledOperations,
+  type Entry,
   type Op,
 } from "../../src/modelFiles/journal";
 import { withModel } from "../../src/modelFiles/lane";
@@ -43,6 +44,20 @@ async function newModel() {
 }
 
 const operations = (printId: string) => prisma.modelOperation.findMany({ where: { printId } });
+
+/** An operation an earlier boot committed and didn't finish cleaning up after. */
+async function committedWith(printId: string, entries: Entry[]) {
+  await prisma.modelOperation.create({
+    data: {
+      id: `op-${kit.nonce()}`,
+      printId,
+      kind: "remove",
+      status: "COMMITTED",
+      bootId: "crashed",
+      entries: entries as never,
+    },
+  });
+}
 
 describe("a supporting file's save", () => {
   it("places the staged upload by a rename, keeping its inode, and leaves no operation behind", async () => {
@@ -248,6 +263,45 @@ describe("settling at start-up", () => {
     expect(fs.readFileSync(at, "utf8")).toBe("changed since, by something else");
     expect(mismatchedFiles()).toBe(before + 1);
     fs.rmSync(at);
+  });
+
+  it("leaves a file to remove that another took the place of, though its size and modified time match", async () => {
+    const { model } = await newModel();
+    const at = path.join(STORAGE, path.dirname(model.plates[0].storagePath), "replaced.txt");
+    fs.writeFileSync(at, "as journalled");
+    const removal = (await removalOf(at)) as Extract<Entry, { t: "remove" }>;
+    fs.rmSync(at);
+    fs.writeFileSync(at, "another file!");
+    const now = fs.statSync(at, { bigint: true });
+    // Only its inode tells it apart.
+    const entry = {
+      ...removal,
+      identity: { ...removal.identity!, size: Number(now.size), mtimeNs: String(now.mtimeNs) },
+    };
+    await committedWith(model.print.id, [entry]);
+    const before = mismatchedFiles();
+    await reconcileAtBoot({ bootIds: ["crashed"] });
+    expect(fs.readFileSync(at, "utf8")).toBe("another file!");
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(at);
+  });
+
+  it("keeps the original of a move across disks whose copy is gone, and counts it", async () => {
+    const { model } = await newModel();
+    const folder = path.join(STORAGE, path.dirname(model.plates[0].storagePath));
+    const from = path.join(folder, "original.txt");
+    const to = path.join(folder, "copy.txt");
+    fs.writeFileSync(from, "the bytes");
+    fs.writeFileSync(to, "the bytes");
+    const copy = { path: to, ino: String(fs.statSync(to, { bigint: true }).ino) };
+    const removal = (await removalOf(from)) as Extract<Entry, { t: "remove" }>;
+    fs.rmSync(to);
+    await committedWith(model.print.id, [{ ...removal, copy }]);
+    const before = mismatchedFiles();
+    await reconcileAtBoot({ bootIds: ["crashed"] });
+    expect(fs.readFileSync(from, "utf8")).toBe("the bytes");
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(from);
   });
 
   it("counts an earlier boot's operation whose clean-up hasn't finished as unsettled", async () => {

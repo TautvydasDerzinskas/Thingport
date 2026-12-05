@@ -1583,10 +1583,14 @@ async function applyPlateRenamesIn(lane: Lane, print: Print, edits: PlateRename[
       }
       return { plate, target: normalizeFileName(filename) };
     });
-    // Every file the new names will move is looked at first, so a disk that can't answer stops this with no name
-    // recorded. A move that fails after the commit keeps its source readable, and the same rename again retries it.
+    // Every file the new names will move is looked at first, so a disk that can't answer, or a file that's gone, stops
+    // this with no name recorded. A move that fails after the commit keeps its source readable, and the same rename
+    // again retries it.
     for (const { plate } of planned) {
-      if (!plate.sourcePath) await fileState(managedPlatePath(plate), "rename.look");
+      if (plate.sourcePath) continue;
+      if ((await fileState(managedPlatePath(plate), "rename.look")).state !== "file") {
+        throw new HttpError(409, "The file is missing from storage", "file_missing");
+      }
     }
     // So is each plate a swap left waiting aside, which the moves after the commit may put in place.
     const renaming = new Set(planned.map(({ plate }) => plate.id));
@@ -1607,21 +1611,22 @@ async function applyPlateRenamesIn(lane: Lane, print: Print, edits: PlateRename[
       where: { printId: print.id, role: { not: "LICENSE" }, storagePath: { not: PENDING_STORAGE_PATH } },
       select: { filename: true, folder: true },
     });
+    // How many of the plates and files staying keep each name in a folder, counted once for every plate's check.
+    const keptCount = new Map<string, number>();
+    const keptKey = (folder: string | null, filename: string) => JSON.stringify([folder, filename.toLowerCase()]);
     for (const one of [...plates.filter((plate) => !movingNames.has(plate.id)), ...files]) {
       const taken = takenByFolder.get(one.folder) ?? new Set<string>();
       taken.add(one.filename.toLowerCase());
       takenByFolder.set(one.folder, taken);
+      keptCount.set(keptKey(one.folder, one.filename), (keptCount.get(keptKey(one.folder, one.filename)) ?? 0) + 1);
     }
     const updated: Plate[] = [];
     for (const { plate, target } of planned) {
       const taken = takenByFolder.get(plate.folder) ?? new Set<string>();
       // Only its case changing: kept, unless another plate or file of its folder keeps that name (as a model from
-      // before the names were numbered apart can). A plate this request moves to another name leaves it.
-      const clash =
-        !movingNames.has(plate.id) &&
-        [...plates.filter((other) => other.id !== plate.id && !movingNames.has(other.id)), ...files].some(
-          (other) => other.folder === plate.folder && other.filename.toLowerCase() === target.toLowerCase(),
-        );
+      // before the names were numbered apart can), past the plate's own count. A plate this request moves to another
+      // name leaves it.
+      const clash = !movingNames.has(plate.id) && (keptCount.get(keptKey(plate.folder, target)) ?? 0) > 1;
       const filename = movingNames.has(plate.id) || clash ? freePlateFilename(target, taken) : target;
       taken.add(filename.toLowerCase());
       takenByFolder.set(plate.folder, taken);

@@ -1007,7 +1007,8 @@ const addModelFiles: McpToolDefinition = {
     "kept as a supporting file (make one the print with set_model_file_role). `kind` says otherwise. A name another " +
     "of the model's files has gets a number, and a LICENSE.txt is kept as 'LICENSE (original).txt'. Each file is " +
     "answered on its own in `results`: one that fails leaves the others added. Sent again with the same `op_id`, the " +
-    "same files answer with what the first call saved instead of being added twice. " +
+    "files the first call saved answer with what it saved instead of being added twice, and those it couldn't store " +
+    "are tried again. " +
     `Files go as base64, up to ${MCP_UPLOAD_MAX_BYTES / MB} MB in all.`,
   readOnly: false,
   destructive: false,
