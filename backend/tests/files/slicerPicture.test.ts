@@ -87,6 +87,8 @@ describe("the picture a slicer embedded", () => {
     const picture = await png(20);
     const text = `;Header Start\n;thumbnail: data:image/png;base64,${picture.toString("base64")}\nG28\n`;
     expect(await slicerPicture(temp("Part.gcode", text), "Part.gcode")).toEqual(picture);
+    // Only a sliced file's: the same lines in notes are notes.
+    expect(await slicerPicture(temp("Notes.txt", text), "Notes.txt")).toBeNull();
   });
 
   it("is read from a binary G-code file's thumbnail block", async () => {

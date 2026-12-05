@@ -17,7 +17,8 @@ a model: picked on its own, it's named in a toast as not added. Each file can be
 
 The model is named after the file (`Benchy.stl` becomes "Benchy") and opens straight in its edit dialog, so you can
 fix the title, add tags and notes, and choose a category or folder before you move on. A 3MF that carries a thumbnail, as most
-slicer projects do, uses it right away. For an STL, OBJ, STEP or glTF file, Thingport renders a thumbnail the first time
+slicer projects do, uses it right away, and so does a G-code or binary G-code file with the preview its slicer
+embedded: the card shows it centred, until the model has a picture of its own. For an STL, OBJ, STEP or glTF file, Thingport renders a thumbnail the first time
 the model is shown.
 
 No photos of the print yet? **Generate** under Pictures in the edit dialog renders the model on photo-scanned surfaces

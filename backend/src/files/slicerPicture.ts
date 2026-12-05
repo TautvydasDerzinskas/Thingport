@@ -1,4 +1,6 @@
 import fs from "node:fs/promises";
+import { preparedFormat } from "../services/preparedPrint";
+import { kindOfStored } from "./kinds";
 
 // The pictures slicers embed in a print they prepared, read offline from the file's start, where they write them. PNG
 // and JPEG only: nothing here decodes QOI, which some write as well.
@@ -14,12 +16,15 @@ type Found = { width: number; height: number; data: Buffer };
 /** The largest picture a slicer embedded in a G-code (`.gcode`, `.gco`) or binary G-code (`.bgcode`) file, as PNG or
  *  JPEG bytes; null when it has none, or for any other file. */
 export async function slicerPicture(file: string, filename: string): Promise<Buffer | null> {
-  const name = filename.toLowerCase();
-  const found = name.endsWith(".bgcode")
-    ? await bgcodePictures(file)
-    : name.endsWith(".gcode") || name.endsWith(".gco")
-      ? gcodePictures(await readHead(file, GCODE_HEAD_BYTES))
-      : [];
+  if (kindOfStored(filename) !== "sliced") return null;
+  // A sliced 3MF's picture is read as a 3MF's.
+  const format = preparedFormat(filename);
+  const found =
+    format === "bgcode"
+      ? await bgcodePictures(file)
+      : format === "gcode"
+        ? gcodePictures(await readHead(file, GCODE_HEAD_BYTES))
+        : [];
   const largest = found.toSorted((a, b) => b.width * b.height - a.width * a.height)[0];
   return largest?.data ?? null;
 }
