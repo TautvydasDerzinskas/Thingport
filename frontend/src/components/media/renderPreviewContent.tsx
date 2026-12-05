@@ -10,6 +10,7 @@ import { extOf } from "../../utils/fileExtensions";
 import ModelViewer from "./ModelViewer";
 import { ModelSnapshot } from "./ModelViewer/ModelSnapshot";
 import KindTile from "./KindTile";
+import SlicerPicture from "./SlicerPicture";
 import LightBurnPreview from "./LightBurnPreview";
 import ModelRender from "./ModelRender";
 import { ownPictureUrl } from "./modelPicture";
@@ -124,7 +125,11 @@ export function renderPreviewContent(
 
   if (variant === "card") {
     let fallback: ReactNode;
-    if (thumbUrl) {
+    // The picture its slicer embedded, when the model has none of its own in its gallery.
+    const slicers = plate.content_kind === "sliced" && !print.preview_images?.length;
+    if (thumbUrl && slicers) {
+      fallback = <SlicerPicture src={thumbUrl} alt={plate.filename} />;
+    } else if (thumbUrl) {
       fallback = <Box component="img" src={thumbUrl} alt={plate.filename} sx={imgSx} />;
     } else if (ext === "svg") {
       fallback = <Box component="img" src={plateUrl} alt={plate.filename} sx={imgSx} />;

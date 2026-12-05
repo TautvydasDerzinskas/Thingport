@@ -59,6 +59,7 @@ import {
   availablePlateFilename,
   freePlateFilename,
   ensurePlateThumbnail,
+  extractSlicerThumbnail,
   managedPlatePath,
   newAssetHome,
   plateStoragePaths,
@@ -242,6 +243,9 @@ async function thumbnailAndSniff(
     // "on-demand" builds the preview on first view, "disabled" never. After the turn: it can be slow.
     if ((await getPreviewMode()) === "automatic")
       later(lane, "preview", () => generateModelPreviewGlb(plateId, effectivePath));
+  } else if (kindOfStored(filename) === "sliced") {
+    // A G-code's own picture, the one its slicer drew.
+    await extractSlicerThumbnail(plateId, effectivePath, filename, lane);
   }
   // Queued behind the GLB, which the model page needs first.
   if (canRenderModelImage(filename) && (await getPreviewMode()) === "automatic") {

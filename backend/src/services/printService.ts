@@ -5,6 +5,7 @@ import { HttpError } from "../utils/fileUtils";
 import { normalizeFileName, numberedName } from "../files/names";
 import { STORAGE } from "../config";
 import { prisma } from "../db";
+import { slicerPicture } from "../files/slicerPicture";
 import { listZipEntries, readZipEntry } from "../utils/zipReader";
 import { photoJpeg } from "./imageProcessing";
 import {
@@ -1042,6 +1043,23 @@ export async function extract3mfThumbnail(plateId: string, srcPath: string, lane
 export async function ensurePlateThumbnail(plateId: string, srcPath: string, lane?: Lane): Promise<boolean> {
   if (plateThumbExists(plateId, await plateAssetHome(plateId))) return true;
   return extract3mfThumbnail(plateId, srcPath, lane);
+}
+
+/** The picture a slicer embedded in a sliced plate's G-code or binary G-code file, as the plate's thumbnail. Read and
+ *  encoded before the write's turn; `lane` is the caller's turn of the plate's model, if it holds one. */
+export async function extractSlicerThumbnail(
+  plateId: string,
+  srcPath: string,
+  filename: string,
+  lane?: Lane,
+): Promise<boolean> {
+  if (plateThumbExists(plateId, await plateAssetHome(plateId))) return true;
+  const picture = await slicerPicture(srcPath, filename).catch(() => null);
+  const jpeg = picture && (await encodeThumb(picture).catch(() => null));
+  if (!jpeg) return false;
+  const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } });
+  if (!plate) return false;
+  return inTurnOf(lane, plate.printId, "plate-thumbnail", (turn) => writeThumb(plateId, jpeg, undefined, turn));
 }
 
 /** `home` is the plate's model's Print.assetsPath. */
