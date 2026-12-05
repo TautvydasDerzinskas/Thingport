@@ -5099,6 +5099,7 @@
         "help": "Números con nombre que pueden seguir las medidas del diseño. En cualquier campo de medida, escribe = y una fórmula, como =wall * 2 + 10. Al cambiar aquí un parámetro, se vuelven a calcular todas las fórmulas que lo usan.",
         "follows": "Sigue = {{expression}}",
         "name": "Nombre",
+        "namePlaceholder": "holgura",
         "value": "Valor",
         "add": "Añadir parámetro",
         "delete": "Eliminar {{name}}",

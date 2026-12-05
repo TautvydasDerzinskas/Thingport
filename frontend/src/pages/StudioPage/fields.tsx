@@ -154,7 +154,8 @@ export function NumberField({
         onBlur={commit}
         onKeyDown={(event) => {
           // Only the number's own keys: a menu opened from the field's end, such as a unit's, is inside it for React.
-          if (!(event.target instanceof HTMLInputElement)) return;
+          // None while an IME is composing either: its keys pick and confirm what it writes.
+          if (!(event.target instanceof HTMLInputElement) || event.nativeEvent.isComposing) return;
           if (step && (event.key === "ArrowUp" || event.key === "ArrowDown") && !formula) {
             event.preventDefault();
             const from = fieldNumber(text.trim(), shown(), parse);
@@ -168,8 +169,7 @@ export function NumberField({
             onCommit(next);
             return;
           }
-          // Enter that confirms an IME's composition isn't the field's.
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) (event.target as HTMLInputElement).blur();
+          if (event.key === "Enter") (event.target as HTMLInputElement).blur();
           if (event.key === "Escape") {
             stepped.current = null;
             stepsSent.current = false;

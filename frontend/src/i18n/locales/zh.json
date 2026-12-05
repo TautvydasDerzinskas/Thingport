@@ -4700,6 +4700,7 @@
         "help": "设计中的尺寸可以引用的命名数值。在任意尺寸字段中输入 = 和公式，例如 =wall * 2 + 10。在这里修改参数后，所有用到它的公式都会重新计算。",
         "follows": "按公式 = {{expression}}",
         "name": "名称",
+        "namePlaceholder": "clearance",
         "value": "值",
         "add": "添加参数",
         "delete": "删除 {{name}}",

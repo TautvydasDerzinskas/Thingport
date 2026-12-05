@@ -4901,6 +4901,7 @@
         "help": "Benannte Zahlen, denen die Maße des Designs folgen können. Gib in einem Maßfeld = und eine Formel ein, etwa =wall * 2 + 10. Änderst du hier einen Parameter, wird jede Formel, die ihn nutzt, neu berechnet.",
         "follows": "Folgt = {{expression}}",
         "name": "Name",
+        "namePlaceholder": "spiel",
         "value": "Wert",
         "add": "Parameter hinzufügen",
         "delete": "{{name}} löschen",

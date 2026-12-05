@@ -29,6 +29,7 @@ import {
 } from "../../studio/expressions";
 import { NumberField } from "./fields";
 import type { ParameterQueue } from "./parameterQueue";
+import { EMPTY_PARAMETER_DRAFT, type ParameterDraft } from "./parametersPlace";
 import { featureLabel } from "./labels";
 import type { RunCommand } from "./useStudioDesign";
 import { useDesignUnits } from "./units";
@@ -45,12 +46,15 @@ type Props = {
   /** The design's values on their way to set_parameter. The page keeps it, so a value waiting outlasts the panel moving
    *  between floating and docked. */
   queue: ParameterQueue;
+  /** The parameter being added, null when none is; kept by the page for the same reason. */
+  draft: ParameterDraft | null;
+  onDraft: React.Dispatch<React.SetStateAction<ParameterDraft | null>>;
 };
 
-export default function ParametersPanel({ doc, run, queue }: Props) {
+export default function ParametersPanel({ doc, run, queue, draft, onDraft }: Props) {
   const { t } = useTranslation("app");
   const parameters = doc?.parameters ?? [];
-  const [adding, setAdding] = useState(false);
+  const adding = draft !== null;
   const [menu, setMenu] = useState<{ name: string; at: HTMLElement | { top: number; left: number } } | null>(null);
 
   // Which fields follow each parameter, as "Box 1 width".
@@ -174,9 +178,14 @@ export default function ParametersPanel({ doc, run, queue }: Props) {
         )
       )}
       {adding ? (
-        <AddRow names={parameters.map((parameter) => parameter.name)} run={run} onDone={() => setAdding(false)} />
+        <AddRow names={parameters.map((parameter) => parameter.name)} run={run} draft={draft} onDraft={onDraft} />
       ) : (
-        <Button size="small" startIcon={<AddRoundedIcon />} onClick={() => setAdding(true)} sx={{ mt: 0.5, ml: 0.25 }}>
+        <Button
+          size="small"
+          startIcon={<AddRoundedIcon />}
+          onClick={() => onDraft(EMPTY_PARAMETER_DRAFT)}
+          sx={{ mt: 0.5, ml: 0.25 }}
+        >
           {t("studio.parameters.add")}
         </Button>
       )}
@@ -271,21 +280,22 @@ function UnitButton({
 }
 
 /** A new parameter's name, value and unit, added on Enter or its button. */
-type Draft = { name: string; value: string; unit: ParameterUnit | null };
-const EMPTY_DRAFT: Draft = { name: "", value: "", unit: null };
-
-function AddRow({ names, run, onDone }: { names: string[]; run: RunCommand; onDone: () => void }) {
+function AddRow({
+  names,
+  run,
+  draft,
+  onDraft,
+}: {
+  names: string[];
+  run: RunCommand;
+  draft: ParameterDraft;
+  onDraft: React.Dispatch<React.SetStateAction<ParameterDraft | null>>;
+}) {
   const { t } = useTranslation("app");
   const designUnits = useDesignUnits();
   const nameField = useRef<HTMLInputElement>(null);
-  // A new parameter starts in the design's units (unit null). The draft as last typed is kept beside it for an add
-  // that finishes later to tell whether it's still the one it sent.
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
-  const latest = useRef(EMPTY_DRAFT);
-  const edit = (change: Partial<Draft>) => {
-    latest.current = { ...latest.current, ...change };
-    setDraft(latest.current);
-  };
+  const edit = (change: Partial<ParameterDraft>) => onDraft((now) => now && { ...now, ...change });
+  const onDone = () => onDraft(null);
   const { name, value, unit } = draft;
   const newUnit = unit ?? designUnits;
   const typed = Number(value.replace(",", "."));
@@ -302,21 +312,20 @@ function AddRow({ names, run, onDone }: { names: string[]; run: RunCommand; onDo
   const canAdd = Boolean(name) && !nameProblem && value.trim() !== "" && Number.isFinite(typed);
   const add = async () => {
     if (!canAdd) return;
-    const sent = latest.current;
+    const sent = draft;
     if ((await run("set_parameter", { name, value: typed, unit: newUnit })) === null) return;
-    // One typed while it was on its way stays.
-    if (latest.current !== sent) return;
-    edit(EMPTY_DRAFT);
-    // Ready for the next one.
-    nameField.current?.focus();
+    // Emptied for the next one, unless that's already being typed: each change makes the draft anew.
+    onDraft((now) => (now === sent ? EMPTY_PARAMETER_DRAFT : now));
   };
-  // Opened to type a name in.
-  useEffect(() => nameField.current?.focus(), []);
+  // Opened, or emptied by an add, it's ready for a name; a draft brought along by the panel moving keeps its place.
+  useEffect(() => {
+    if (draft === EMPTY_PARAMETER_DRAFT) nameField.current?.focus();
+  }, [draft]);
   const keys = (event: React.KeyboardEvent) => {
-    // The fields' own keys only: the unit button and its menu are inside the value field for React.
-    if (!(event.target instanceof HTMLInputElement)) return;
-    // Enter that confirms an IME's composition isn't a request to add.
-    if (event.key === "Enter" && !event.nativeEvent.isComposing) void add();
+    // The fields' own keys only: the unit button and its menu are inside the value field for React. None while an IME
+    // is composing either: its Enter confirms what it writes.
+    if (!(event.target instanceof HTMLInputElement) || event.nativeEvent.isComposing) return;
+    if (event.key === "Enter") void add();
     if (event.key === "Escape") {
       event.stopPropagation();
       onDone();
@@ -339,7 +348,7 @@ function AddRow({ names, run, onDone }: { names: string[]; run: RunCommand; onDo
         inputRef={nameField}
         size="small"
         label={t("studio.parameters.name")}
-        placeholder="clearance"
+        placeholder={t("studio.parameters.namePlaceholder")}
         value={name}
         onChange={(event) => edit({ name: event.target.value.trim() })}
         onKeyDown={keys}

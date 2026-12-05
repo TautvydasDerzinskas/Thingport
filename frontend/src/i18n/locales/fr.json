@@ -5112,6 +5112,7 @@
         "help": "Des nombres nommés que les cotes du design peuvent suivre. Dans n'importe quel champ de cote, tapez = et une formule, comme =wall * 2 + 10. Modifiez un paramètre ici et toutes les formules qui l'utilisent sont recalculées.",
         "follows": "Suit = {{expression}}",
         "name": "Nom",
+        "namePlaceholder": "jeu",
         "value": "Valeur",
         "add": "Ajouter un paramètre",
         "delete": "Supprimer {{name}}",

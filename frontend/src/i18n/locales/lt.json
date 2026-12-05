@@ -5215,6 +5215,7 @@
         "help": "Pavadinti skaičiai, pagal kuriuos gali keistis dizaino matmenys. Bet kuriame matmens laukelyje įrašykite = ir formulę, pvz., =wall * 2 + 10. Pakeitus parametrą čia, perskaičiuojamos visos jį naudojančios formulės.",
         "follows": "Pagal formulę = {{expression}}",
         "name": "Pavadinimas",
+        "namePlaceholder": "tarpas",
         "value": "Reikšmė",
         "add": "Pridėti parametrą",
         "delete": "Ištrinti {{name}}",
