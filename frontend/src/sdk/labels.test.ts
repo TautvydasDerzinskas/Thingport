@@ -63,4 +63,10 @@ describe("translator", () => {
     const vars = Object.create({ count: 2 }) as Record<string, unknown>;
     expect(translator(LOCALES, "en")("only.en", vars)).toBe("2 boxes");
   });
+
+  it("fills true and false in as words, as it always has", () => {
+    expect(translator({ en: { status: "Enabled: {enabled}" } }, "en")("status", { enabled: true })).toBe(
+      "Enabled: true",
+    );
+  });
 });

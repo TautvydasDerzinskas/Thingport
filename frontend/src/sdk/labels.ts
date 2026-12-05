@@ -78,11 +78,11 @@ export function translator(locales: Locales, language: string): Translate {
   const plural = (words: Record<string, string>, key: string, form: string) =>
     own(words, `${key}.${form}`) ?? own(words, `${key}.other`);
   return (key, vars) => {
-    // One rule for every value, `count` included: text or a number, wherever the object keeps it, so a value that picks
-    // a plural form is the one that fills it in, and a name every object has (a function) fills nothing.
+    // One rule for every value, `count` included: text, a number or true/false, wherever the object keeps it, so a value
+    // that picks a plural form is the one that fills it in, and a name every object has (a function) fills nothing.
     const valueOf = (name: string) => {
       const value = vars?.[name];
-      return typeof value === "string" || typeof value === "number" ? value : undefined;
+      return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? value : undefined;
     };
     const given = valueOf("count");
     const count = typeof given === "number" ? given : null;

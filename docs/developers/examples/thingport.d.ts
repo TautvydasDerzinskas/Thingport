@@ -970,7 +970,7 @@ export interface SdkShared {
    * @example
    * await thingport.shared.replace(
    *   { key: entry.key, store: "shared", value: entry.value, lend: entry.lend },
-   *   { key: entry.key, store: "shared", value: { ...entry.value, status: "printed" } },
+   *   { key: entry.key, store: "shared", value: { ...entry.value, status: "printed" }, lend: entry.lend },
    *   { owner: entry.user.id, notify: { key: "notify.printed", values: { name: entry.value.name }, tone: "success" } },
    * );
    */
@@ -1083,7 +1083,8 @@ export interface SdkBase {
    *
    * @group Words
    * @param key The label's key.
-   * @param vars Values for the `{name}` placeholders in it, and `count` to pick a plural form.
+   * @param vars Values for the `{name}` placeholders in it (text, numbers, `true` or `false`), and `count` to pick a
+   * plural form.
    * @returns The sentence.
    * @example
    * t("rings.ring", { n: 2 }); // "Ring 2", or "Žiedas 2" in Lithuanian
