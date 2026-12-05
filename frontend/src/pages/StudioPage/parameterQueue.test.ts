@@ -17,9 +17,9 @@ describe("parameterQueue", () => {
 
   it("sends a run of values as one change once they stop coming", () => {
     const queue = parameterQueue(send, 300);
-    queue.later("wall", 3);
+    queue.later("wall", 3, 2);
     vi.advanceTimersByTime(200);
-    queue.later("wall", 4);
+    queue.later("wall", 4, 2);
     vi.advanceTimersByTime(200);
     expect(sent).toEqual([]);
     vi.advanceTimersByTime(100);
@@ -28,9 +28,9 @@ describe("parameterQueue", () => {
 
   it("sends at once on flush, and nothing when dropped", () => {
     const queue = parameterQueue(send, 300);
-    queue.later("wall", 3);
+    queue.later("wall", 3, 2);
     queue.flush("wall");
-    queue.later("gap", 1);
+    queue.later("gap", 1, 0);
     queue.drop("gap");
     vi.advanceTimersByTime(1000);
     expect(sent).toEqual([{ name: "wall", value: 3 }]);
@@ -38,7 +38,7 @@ describe("parameterQueue", () => {
 
   it("keeps the value on its way when the unit changes before the design shows it", async () => {
     const queue = parameterQueue(send, 300);
-    queue.later("p", 3);
+    queue.later("p", 3, 2);
     // The field is left for the unit menu, which sends 3; the design still shows 2.
     queue.flush("p");
     queue.unit("p", "in", 2);
@@ -58,7 +58,7 @@ describe("parameterQueue", () => {
       sent.push(change);
       return new Promise((resolve) => answers.push(resolve));
     }, 300);
-    queue.later("p", 3);
+    queue.later("p", 3, 2);
     queue.flush("p");
     queue.unit("p", "in", 2);
     // The first send is refused while the one with the unit is still on its way.
@@ -75,7 +75,7 @@ describe("parameterQueue", () => {
       return new Promise((resolve) => answers.push(resolve));
     }, 300);
     for (const value of [2, 7, 2]) {
-      queue.later("p", value);
+      queue.later("p", value, 0);
       queue.flush("p");
     }
     // The first 2 and the 7 are answered, so the design shows 7; the last 2 is still on its way.
@@ -93,7 +93,7 @@ describe("parameterQueue", () => {
       return new Promise((resolve) => (reply = resolve));
     }, 300);
     expect(queue.held("p")).toBeUndefined();
-    queue.later("p", 11);
+    queue.later("p", 11, 10);
     expect(queue.held("p")).toBe(11);
     vi.advanceTimersByTime(300);
     expect(sent).toEqual([{ name: "p", value: 11 }]);
@@ -101,15 +101,44 @@ describe("parameterQueue", () => {
     reply([]);
     await vi.runAllTimersAsync();
     expect(queue.held("p")).toBeUndefined();
-    queue.later("p", 12);
+    queue.later("p", 12, 10);
     queue.drop("p");
     expect(queue.held("p")).toBeUndefined();
+  });
+
+  it("sends nothing for a value the parameter comes to anyway", async () => {
+    const answers: ((result: unknown) => void)[] = [];
+    const queue = parameterQueue((change) => {
+      sent.push(change);
+      return new Promise((resolve) => answers.push(resolve));
+    }, 300);
+    // A step up and back down again, with the design at 2.
+    queue.later("p", 3, 2);
+    queue.later("p", 2, 2);
+    vi.advanceTimersByTime(1000);
+    expect(sent).toEqual([]);
+    // A step sent, then the field left on it, while it's on its way and once the design shows it.
+    queue.later("p", 3, 2);
+    vi.advanceTimersByTime(300);
+    queue.later("p", 3, 2);
+    vi.advanceTimersByTime(300);
+    answers[0]([]);
+    await vi.runAllTimersAsync();
+    queue.later("p", 3, 3);
+    vi.advanceTimersByTime(300);
+    expect(sent).toEqual([{ name: "p", value: 3 }]);
+    // Typed back to 3 while a step to 4 is still on its way: 3 goes too, to take it back.
+    queue.later("p", 4, 3);
+    vi.advanceTimersByTime(300);
+    queue.later("p", 3, 3);
+    vi.advanceTimersByTime(300);
+    expect(sent.map((change) => change.value)).toEqual([3, 4, 3]);
   });
 
   it("forgets a refused value", async () => {
     const queue = parameterQueue(send, 300);
     answer = null;
-    queue.later("p", -5);
+    queue.later("p", -5, 2);
     queue.flush("p");
     await vi.runAllTimersAsync();
     queue.unit("p", "cm", 2);

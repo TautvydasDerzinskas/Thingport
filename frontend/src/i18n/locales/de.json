@@ -3835,7 +3835,7 @@
       "move": "{{panel}} verschieben",
       "moveHint": "Ziehen oder die Pfeiltasten verwenden",
       "resize": "Größe von {{panel}} ändern",
-      "resizeHint": "Ziehen oder die Pfeiltasten verwenden. Doppelklick stellt die Standardgröße her."
+      "resizeHint": "Ziehen oder die Pfeiltasten verwenden. Doppelklick oder Eingabetaste stellt die Standardgröße her."
     },
     "codeBlock": {
       "copy": "Kopieren",

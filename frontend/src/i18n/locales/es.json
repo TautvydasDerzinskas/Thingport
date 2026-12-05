@@ -4002,7 +4002,7 @@
       "move": "Mover {{panel}}",
       "moveHint": "Arrastra o usa las flechas del teclado",
       "resize": "Cambiar el tamaño de {{panel}}",
-      "resizeHint": "Arrastra o usa las flechas del teclado. Doble clic para el tamaño predeterminado."
+      "resizeHint": "Arrastra o usa las flechas del teclado. Doble clic o Intro para el tamaño predeterminado."
     },
     "codeBlock": {
       "copy": "Copiar",

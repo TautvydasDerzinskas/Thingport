@@ -4113,7 +4113,7 @@
       "move": "Perkelti: {{panel}}",
       "moveHint": "Vilkite arba naudokite rodyklių klavišus",
       "resize": "Keisti dydį: {{panel}}",
-      "resizeHint": "Vilkite arba naudokite rodyklių klavišus. Dukart spustelėkite – numatytasis dydis."
+      "resizeHint": "Vilkite arba naudokite rodyklių klavišus. Dukart spustelėkite arba paspauskite Enter – numatytasis dydis."
     },
     "codeBlock": {
       "copy": "Kopijuoti",

@@ -132,7 +132,7 @@ export default function ParametersPanel({ doc, run, queue }: Props) {
                     // A field made while a value is waiting or on its way, as pinning makes one, starts from that.
                     value={queue.held(parameter.name) ?? parameter.value}
                     step={1}
-                    onCommit={(next) => queue.later(parameter.name, next)}
+                    onCommit={(next) => queue.later(parameter.name, next, parameter.value)}
                     // Put back, the field drops what ↑ / ↓ left waiting and shows what's still to come.
                     onPutBack={() => {
                       queue.drop(parameter.name);
@@ -271,14 +271,22 @@ function UnitButton({
 }
 
 /** A new parameter's name, value and unit, added on Enter or its button. */
+type Draft = { name: string; value: string; unit: ParameterUnit | null };
+const EMPTY_DRAFT: Draft = { name: "", value: "", unit: null };
+
 function AddRow({ names, run, onDone }: { names: string[]; run: RunCommand; onDone: () => void }) {
   const { t } = useTranslation("app");
   const designUnits = useDesignUnits();
   const nameField = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState("");
-  const [value, setValue] = useState("");
-  // A new parameter starts in the design's units.
-  const [unit, setUnit] = useState<ParameterUnit | null>(null);
+  // A new parameter starts in the design's units (unit null). The draft as last typed is kept beside it for an add
+  // that finishes later to tell whether it's still the one it sent.
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const latest = useRef(EMPTY_DRAFT);
+  const edit = (change: Partial<Draft>) => {
+    latest.current = { ...latest.current, ...change };
+    setDraft(latest.current);
+  };
+  const { name, value, unit } = draft;
   const newUnit = unit ?? designUnits;
   const typed = Number(value.replace(",", "."));
   const nameProblem = (() => {
@@ -294,10 +302,11 @@ function AddRow({ names, run, onDone }: { names: string[]; run: RunCommand; onDo
   const canAdd = Boolean(name) && !nameProblem && value.trim() !== "" && Number.isFinite(typed);
   const add = async () => {
     if (!canAdd) return;
+    const sent = latest.current;
     if ((await run("set_parameter", { name, value: typed, unit: newUnit })) === null) return;
-    setName("");
-    setValue("");
-    setUnit(null);
+    // One typed while it was on its way stays.
+    if (latest.current !== sent) return;
+    edit(EMPTY_DRAFT);
     // Ready for the next one.
     nameField.current?.focus();
   };
@@ -332,7 +341,7 @@ function AddRow({ names, run, onDone }: { names: string[]; run: RunCommand; onDo
         label={t("studio.parameters.name")}
         placeholder="clearance"
         value={name}
-        onChange={(event) => setName(event.target.value.trim())}
+        onChange={(event) => edit({ name: event.target.value.trim() })}
         onKeyDown={keys}
         error={Boolean(nameProblem)}
         helperText={nameProblem ?? undefined}
@@ -348,14 +357,20 @@ function AddRow({ names, run, onDone }: { names: string[]; run: RunCommand; onDo
           label={t("studio.parameters.value")}
           placeholder="2"
           value={value}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => edit({ value: event.target.value })}
           onKeyDown={keys}
           slotProps={{
             htmlInput: { inputMode: "decimal" },
             inputLabel: { shrink: true },
             input: {
               sx: { pr: 0.25 },
-              endAdornment: <UnitButton label={t("studio.parameters.unit")} value={newUnit} onChange={setUnit} />,
+              endAdornment: (
+                <UnitButton
+                  label={t("studio.parameters.unit")}
+                  value={newUnit}
+                  onChange={(next) => edit({ unit: next })}
+                />
+              ),
             },
           }}
           sx={{ flex: 1, "& input": { py: 0.75, fontSize: "0.85rem" } }}

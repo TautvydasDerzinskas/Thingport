@@ -203,6 +203,8 @@ export default function FloatingPanel({
     if (dragged.current) keep(dragged.current);
     dragged.current = null;
   };
+  // Its first size again, fitting what it holds where that had no height of its own.
+  const toDefaultSize = () => keep({ ...rect, width: defaultRect.width, height: defaultRect.height });
   const dragHandlers = { onPointerMove: follow, onPointerUp: end, onPointerCancel: end, onLostPointerCapture: end };
 
   const moveLabel = t("floatingPanel.move", { panel: title });
@@ -294,8 +296,12 @@ export default function FloatingPanel({
           aria-label={resizeLabel}
           onPointerDown={(event: React.PointerEvent<HTMLElement>) => start("resize", event)}
           {...dragHandlers}
-          onDoubleClick={() => keep({ ...rect, width: defaultRect.width, height: defaultRect.height })}
+          onDoubleClick={toDefaultSize}
           onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              return toDefaultSize();
+            }
             const step = event.shiftKey ? BIG_STEP : STEP;
             const wider = event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0;
             const taller = event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0;

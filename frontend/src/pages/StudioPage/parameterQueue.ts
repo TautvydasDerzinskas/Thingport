@@ -23,6 +23,11 @@ export function parameterQueue(send: (change: ParameterChange) => Promise<unknow
       if (sent.get(change.name)?.send === own) sent.delete(change.name);
     });
   };
+  const drop = (name: string) => {
+    const entry = waiting.get(name);
+    if (entry) clearTimeout(entry.timer);
+    waiting.delete(name);
+  };
   const flush = (name: string) => {
     const entry = waiting.get(name);
     if (!entry) return;
@@ -31,20 +36,20 @@ export function parameterQueue(send: (change: ParameterChange) => Promise<unknow
     put({ name, value: entry.value });
   };
   return {
-    /** Sends this value for the parameter once no other has come for it in `waitMs`. */
-    later(name: string, value: number) {
-      const was = waiting.get(name);
-      if (was) clearTimeout(was.timer);
+    /**
+     * Sends this value for the parameter once no other has come for it in `waitMs`. One the parameter comes to anyway,
+     * the value on its way or else `shown`, only drops what's waiting: a step back, or a field left on a step already
+     * sent, isn't another change to undo.
+     */
+    later(name: string, value: number, shown: number) {
+      drop(name);
+      if (value === (sent.get(name)?.value ?? shown)) return;
       waiting.set(name, { value, timer: setTimeout(() => flush(name), waitMs) });
     },
     /** Sends what's waiting for the parameter now. */
     flush,
     /** Forgets what's waiting for the parameter, as Escape puts its field back. */
-    drop(name: string) {
-      const entry = waiting.get(name);
-      if (entry) clearTimeout(entry.timer);
-      waiting.delete(name);
-    },
+    drop,
     /** Changes the parameter's unit, keeping its number: the one on its way if there is one, else `shown`. */
     unit(name: string, unit: ParameterUnit, shown: number) {
       flush(name);

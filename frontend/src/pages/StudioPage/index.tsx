@@ -102,6 +102,7 @@ import HiddenPlateNotice from "./HiddenPlateNotice";
 import OperationPanel from "./OperationPanel";
 import ParametersPanel from "./ParametersPanel";
 import { PARAMETER_WAIT_MS, parameterQueue } from "./parameterQueue";
+import { parametersAcross, type RightTab } from "./parametersPlace";
 import StudioSettingsDialog from "./StudioSettingsDialog";
 import PathDialog from "./PathDialog";
 import TraceDialog, { type TraceRequest } from "./TraceDialog";
@@ -147,7 +148,6 @@ const PARAMETERS_PINNED_KEY = "thingport_studio_parameters_pinned";
 const PARAMETERS_RECT_KEY = "thingport_studio_parameters_rect";
 /** Clear of the view cube in the view's top-right corner. */
 const PARAMETERS_RECT: FloatingRect = { right: 120, top: 12, width: 300, height: null };
-type RightTab = "properties" | "print" | "parameters";
 const BOTH_PANELS: Record<StudioPanel, boolean> = { features: true, properties: true };
 
 // A panel slides in from its side as it's shown again.
@@ -386,6 +386,17 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
     if (!panels.properties) togglePanel("properties");
     setRightTab("parameters");
   };
+  // Crossing the width it floats from takes an open panel between floating and its tab, as pinning does.
+  const floatedBefore = useRef(canFloat);
+  useEffect(() => {
+    if (floatedBefore.current === canFloat) return;
+    floatedBefore.current = canFloat;
+    if (parametersPinned) return;
+    const next = parametersAcross(canFloat, { open: parametersOpen, rightTab, panelOpen: panels.properties });
+    setParametersOpen(next.open);
+    if (next.rightTab !== rightTab) setRightTab(next.rightTab);
+    if (next.panelOpen !== panels.properties) togglePanel("properties");
+  }, [canFloat, parametersPinned, parametersOpen, rightTab, panels.properties]);
   // A tool that takes more than a click, while its panel is open, and what making its preview said.
   const [operation, setOperation] = useState<Operation | null>(null);
   const handModeSuspended = Boolean(operation || sketch || measureTool);

@@ -3832,7 +3832,7 @@
       "move": "Move {{panel}}",
       "moveHint": "Drag to move, or use the arrow keys",
       "resize": "Resize {{panel}}",
-      "resizeHint": "Drag to resize, or use the arrow keys. Double-click for the default size."
+      "resizeHint": "Drag to resize, or use the arrow keys. Double-click or press Enter for the default size."
     },
     "codeBlock": {
       "copy": "Copy",

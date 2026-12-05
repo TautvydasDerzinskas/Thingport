@@ -3667,7 +3667,7 @@
       "move": "移动{{panel}}",
       "moveHint": "拖动或使用方向键移动",
       "resize": "调整{{panel}}大小",
-      "resizeHint": "拖动或使用方向键调整大小，双击恢复默认大小。"
+      "resizeHint": "拖动或使用方向键调整大小，双击或按 Enter 恢复默认大小。"
     },
     "codeBlock": {
       "copy": "复制",

@@ -4015,7 +4015,7 @@
       "move": "Déplacer {{panel}}",
       "moveHint": "Faites glisser ou utilisez les flèches du clavier",
       "resize": "Redimensionner {{panel}}",
-      "resizeHint": "Faites glisser ou utilisez les flèches du clavier. Double-cliquez pour la taille par défaut."
+      "resizeHint": "Faites glisser ou utilisez les flèches du clavier. Double-cliquez ou appuyez sur Entrée pour la taille par défaut."
     },
     "codeBlock": {
       "copy": "Copier",
