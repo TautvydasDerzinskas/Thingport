@@ -4166,7 +4166,7 @@
         "see": "Verlo",
         "help": "Verlo y cambiarlo",
         "helpHint": "Pueden cambiar lo que compartes aquí, pero no eliminarlo.",
-        "helpHintModels": "Pueden cambiar lo que compartes aquí, pero no eliminarlo, y abrir los modelos de los que trata."
+        "helpHintModels": "Pueden cambiar lo que compartes aquí, pero no eliminarlo, y abrir los modelos que se les prestan."
       },
       "picker": {
         "title": "Elige una colección",

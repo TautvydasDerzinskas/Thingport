@@ -366,9 +366,10 @@ async function notifyWriter(
   printId: string | null,
 ) {
   const who = (await userCards([helper.id], tx)).get(helper.id)?.display_name ?? "";
-  // Ours last, so a value the tool sent can't stand in for who did it.
+  // Ours last, so a value the tool sent can't stand in for who did it; and how it went is `tone` alone, as the app
+  // colours the icon from it.
   const values: Record<string, string | number> = {
-    ...notify.values,
+    ...Object.fromEntries(Object.entries(notify.values ?? {}).filter(([name]) => name !== "tone")),
     who,
     toolId: tool.id,
     toolKey: notify.key,
@@ -427,24 +428,28 @@ export async function setAudience(
   input: z.infer<typeof audienceSchema>,
 ): Promise<AudienceOut> {
   const tool = await usableTool(user, toolId);
-  const where = { toolId_userId: { toolId: tool.id, userId: user.id } };
-  if (input.helpers !== undefined && sharedRulesOf(tool).helpers) {
-    if (input.helpers)
-      await prisma.toolHelpers.upsert({ where, create: { toolId: tool.id, userId: user.id }, update: {} });
-    else await prisma.toolHelpers.deleteMany({ where: { toolId: tool.id, userId: user.id } });
-  }
-  if (input.everyone) {
-    await prisma.toolAudience.deleteMany({ where: { toolId: tool.id, userId: user.id } });
-  } else {
+  const key = { toolId: tool.id, userId: user.id };
+  // The people picked are checked before anything is written, so a refused save changes nothing.
+  let userIds: string[] | null = null;
+  if (!input.everyone) {
     const users = new Set(await toolUsers());
-    const userIds = [...new Set(input.userIds)].filter((id) => id !== user.id);
+    userIds = [...new Set(input.userIds)].filter((id) => id !== user.id);
     if (userIds.some((id) => !users.has(id))) throw new HttpError(400, "Someone picked can't use tools");
-    await prisma.toolAudience.upsert({
-      where,
-      create: { toolId: tool.id, userId: user.id, userIds },
-      update: { userIds },
-    });
   }
+  const helpers = sharedRulesOf(tool).helpers ? input.helpers : undefined;
+  // Under the lock a helper's change takes, so it reads both settings from before the save or both from after.
+  await prisma.$transaction(async (tx) => {
+    await lockSharedStorage(tx, key);
+    if (helpers === true) await tx.toolHelpers.upsert({ where: { toolId_userId: key }, create: key, update: {} });
+    else if (helpers === false) await tx.toolHelpers.deleteMany({ where: key });
+    if (userIds) {
+      await tx.toolAudience.upsert({
+        where: { toolId_userId: key },
+        create: { ...key, userIds },
+        update: { userIds },
+      });
+    } else await tx.toolAudience.deleteMany({ where: key });
+  });
   return getAudience(user, toolId);
 }
 

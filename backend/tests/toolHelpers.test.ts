@@ -197,6 +197,36 @@ describe("helpers", () => {
     expect(await prisma.notification.count({ where: { userId: dad.id, type: "tool" } })).toBe(0);
   });
 
+  it("colours a notification by the tool's tone only, never by one of its values", async () => {
+    writeRepo();
+    toolId = await install();
+    const job = { status: "printing", name: "Clip" };
+    await share(mum, "job:2", { value: job });
+    await audience(mum, { everyone: true, userIds: [], helpers: true });
+    const previous = { key: "job:2", store: "shared", value: job };
+    const next = { ...previous, value: { ...job, status: "printed" } };
+    const notify = { key: "notify.printed", values: { name: "Clip", tone: "constructor" } };
+    expect((await replace(dad, { previous, next, owner: mum.id, notify })).status).toBe(204);
+    const told = await prisma.notification.findFirst({
+      where: { userId: mum.id, type: "tool" },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(told?.message).toEqual({
+      key: "tool",
+      values: { name: "Clip", who: "dad", toolId, toolKey: "notify.printed" },
+    });
+  });
+
+  it("saves the helpers choice and whom entries reach together: a refused save changes neither", async () => {
+    writeRepo();
+    toolId = await install();
+    await audience(mum, { everyone: true, userIds: [], helpers: false });
+    const refused = await audience(mum, { everyone: false, userIds: [dad.id, "nobody-here"], helpers: true });
+    expect(refused.status).toBe(400);
+    expect(await prisma.toolHelpers.count({ where: { toolId, userId: mum.id } })).toBe(0);
+    expect(await prisma.toolAudience.count({ where: { toolId, userId: mum.id } })).toBe(0);
+  });
+
   it("is offered only by a repository tool whose metadata allows it", async () => {
     writeRepo(null);
     toolId = await install();

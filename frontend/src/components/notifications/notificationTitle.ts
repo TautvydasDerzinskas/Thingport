@@ -31,6 +31,15 @@ export function toolNotificationTitle(
   return text === key ? notification.title : text;
 }
 
+export type ToolTone = "success" | "error" | "warning" | "info";
+const TOOL_TONES: readonly string[] = ["success", "error", "warning", "info"];
+
+/** How a tool's notification says its news went, for its icon's colour: null for any other notification or word. */
+export function toolNotificationTone(notification: Notification): ToolTone | null {
+  const tone = notification.type === "tool" ? notification.message?.values?.tone : undefined;
+  return typeof tone === "string" && TOOL_TONES.includes(tone) ? (tone as ToolTone) : null;
+}
+
 /** An achievement's name and tier, from its id: names are this app's to translate, not the server's to send. */
 function achievementValues(message: NonNullable<Notification["message"]>, t: TFunction): Record<string, string> {
   if (message.key !== "achievementUnlocked") return {};

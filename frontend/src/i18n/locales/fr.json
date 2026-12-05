@@ -4179,7 +4179,7 @@
         "see": "Voir",
         "help": "Voir et modifier",
         "helpHint": "Elles peuvent modifier ce que vous partagez ici, mais pas le supprimer.",
-        "helpHintModels": "Elles peuvent modifier ce que vous partagez ici, mais pas le supprimer, et ouvrir les modèles concernés."
+        "helpHintModels": "Elles peuvent modifier ce que vous partagez ici, mais pas le supprimer, et ouvrir les modèles qui leur sont prêtés."
       },
       "picker": {
         "title": "Choisir une collection",

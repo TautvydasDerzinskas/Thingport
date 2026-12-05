@@ -40,6 +40,11 @@ export function withSuggestion(text: string, suggestion: string): string {
   return `${kept}${/[,;]$/.test(kept) ? " " : ", "}${suggestion}`;
 }
 
+/** What the box starts with: the tool's value, within the longest answer. */
+function startingText(question: PromptQuestion | null): string {
+  return typeof question?.value === "string" ? question.value.slice(0, promptLimit(question.maxLength)) : "";
+}
+
 /** The model a question shows, by its picture and name: null while it's read, or when it can't be. */
 function useModelLook(id: string | undefined, onUnauthorized?: () => void) {
   const [look, setLook] = useState<{ id: string; name: string; thumbnail: string | null } | null>(null);
@@ -78,11 +83,11 @@ export default function ToolPromptDialog({
   const { t } = useTranslation("app");
   // Kept while it closes, so its words don't vanish under the fade.
   const [shown, setShown] = useState(question);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => startingText(question));
   const input = useRef<HTMLTextAreaElement | null>(null);
   if (question && question.id !== shown?.id) {
     setShown(question);
-    setText(question.value ?? "");
+    setText(startingText(question));
   }
   const look = useModelLook(shown?.model, onUnauthorized);
   const max = promptLimit(shown?.maxLength);

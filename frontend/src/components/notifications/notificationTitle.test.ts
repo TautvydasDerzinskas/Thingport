@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createInstance } from "i18next";
 import type { Notification } from "../../api/notifications";
-import { notificationTitle, toolNotificationTitle } from "./notificationTitle";
+import { notificationTitle, toolNotificationTitle, toolNotificationTone } from "./notificationTitle";
 
 const base: Notification = {
   id: "1",
@@ -83,5 +83,18 @@ describe("toolNotificationTitle", () => {
     expect(toolNotificationTitle(told, undefined, "lt")).toBe("Dad printed Bracket");
     const relabelled = [{ id: "queue", locales: { en: {} } }];
     expect(toolNotificationTitle(told, relabelled, "lt")).toBe("Dad printed Bracket");
+  });
+
+  it("colours it by a tone it knows, and by nothing a tool made up, such as an object's own property names", () => {
+    const toned = (tone: string | undefined): Notification => ({
+      ...told,
+      message: { key: "tool", values: { ...told.message?.values, tone } as Record<string, string | number> },
+    });
+    expect(toolNotificationTone(told)).toBe("success");
+    expect(toolNotificationTone(toned("error"))).toBe("error");
+    expect(toolNotificationTone(toned("constructor"))).toBeNull();
+    expect(toolNotificationTone(toned("toString"))).toBeNull();
+    expect(toolNotificationTone(toned(undefined))).toBeNull();
+    expect(toolNotificationTone({ ...told, type: "import" })).toBeNull();
   });
 });
