@@ -611,11 +611,11 @@ async function putBack(op: Op, from: string, to: string, ino: string, via?: stri
       if (there.state !== "file" || there.ino !== ino) return false;
       if (through) {
         await renameEntry(to, through, "journal.undo");
-        // Looked at again before the second step: a file put at the journalled name, or at the old spelling,
-        // meanwhile stays where it is, for the undo to find.
+        // Looked at again before the second step, the old spelling first and the file at the journalled name last,
+        // right before the rename: one put at either meanwhile stays where it is, for the undo to find.
+        if ((await entryState(from, "journal.undo")).state !== "missing") return false;
         const between = await fileState(through, "journal.undo");
         if (between.state !== "file" || between.ino !== ino) return false;
-        if ((await entryState(from, "journal.undo")).state !== "missing") return false;
         await renameEntry(through, from, "journal.undo");
         return true;
       }

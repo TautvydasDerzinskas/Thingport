@@ -613,9 +613,9 @@ export interface SdkModels {
    * another of its files has gets a number, and none of them becomes a plate or the model's prepared print. Each file
    * goes in on its own: one that can't be saved is in `failed`, by its place in `files` (`index`, as two files may
    * share a name), and the others are added all the same, so send only those again. One with `maybeSaved` failed in a
-   * way that doesn't say it wasn't saved (the server erred or timed out): look for it among the model's files before
-   * sending it again. When none of them can be added, it throws instead: the error of one whose outcome is unknown
-   * (the server erred or timed out, so it may be saved), else the first one's. It also throws when the files went in
+   * way that doesn't say it wasn't saved (the server erred or timed out, or an earlier try of it is still being
+   * saved): look for it among the model's files before sending it again. When none of them can be added, it throws
+   * instead: the error of one whose outcome is unknown (so it may be saved), else the first one's. It also throws when the files went in
    * but the model couldn't be read after them, naming the files added, so they aren't sent again.
    *
    * @param id The model's id.

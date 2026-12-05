@@ -8,8 +8,9 @@ const addFiles =
   vi.fn<
     (id: string, files: File[], options: object) => Promise<{ print?: Print; print_error?: string; results: object[] }>
   >();
-vi.mock("../api/prints", () => ({
+vi.mock("../api/prints", async (importOriginal) => ({
   FilesRefusedError: class FilesRefusedError extends Error {},
+  outcomeUnknown: (await importOriginal<typeof import("../api/prints")>()).outcomeUnknown,
   printsApi: {
     get: (id: string) => get(id),
     listFiles: (id: string) => listFiles(id),
@@ -143,6 +144,7 @@ describe("addRelatedFiles", () => {
         { name: "notes.txt", ok: true, id: "f1" },
         { name: "notes.txt", ok: false, status: 413, error: "Too big" },
         { name: "guide.txt", ok: false, status: 503, error: "Still settling", code: "still_settling" },
+        { name: "steps.txt", ok: false, status: 409, error: "Still saving", code: "operation_in_progress" },
       ],
     });
     const models = buildUserLibrary({ openModel: () => undefined }).models;
@@ -152,15 +154,21 @@ describe("addRelatedFiles", () => {
       { name: "notes.txt", data: "hi" },
       { name: "notes.txt", data: "x".repeat(10) },
       { name: "guide.txt", data: "steps" },
+      { name: "steps.txt", data: "one" },
     ]);
-    expect(addFiles).toHaveBeenCalledWith("m1", [expect.any(File), expect.any(File), expect.any(File)], {
-      as: "supporting",
-    });
+    expect(addFiles).toHaveBeenCalledWith(
+      "m1",
+      [expect.any(File), expect.any(File), expect.any(File), expect.any(File)],
+      {
+        as: "supporting",
+      },
+    );
     expect(added.model.id).toBe("m1");
     // One whose outcome is unknown is told apart from a refusal: it may be on the model already.
     expect(added.failed).toEqual([
       { index: 1, name: "notes.txt", error: "Too big" },
       { index: 2, name: "guide.txt", error: "Still settling", maybeSaved: true },
+      { index: 3, name: "steps.txt", error: "Still saving", maybeSaved: true },
     ]);
 
     // One that can't be made a file is told by its place; the others still go up.

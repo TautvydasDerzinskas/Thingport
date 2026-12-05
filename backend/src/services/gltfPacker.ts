@@ -200,22 +200,21 @@ function findReferenced<T extends PackableFile>(files: T[], gltfName: string, ur
   const keptPath = (relative: string) => relative.split("/").map(kept).join("/");
   const byKeptPath = files.filter((file) => keptPath(pathOf(file)) === keptPath(wanted));
   if (byKeptPath.length) return byKeptPath.length === 1 ? byKeptPath[0] : undefined;
+  // By its name alone, then by its name as it'll be kept ("buffer.bin " sent for a scene's "buffer.bin"), each when
+  // that finds one file: among files that came without folders, wherever the scene is, and those in the folder the
+  // scene names, so one in another folder is never taken for it.
   const base = path.posix.basename(wanted).toLowerCase();
   const inFolder = (file: T) => folder === "." || pathOf(file).startsWith(`${folder}/`);
-  const byName = files.filter((file) => path.posix.basename(pathOf(file)).toLowerCase() === base && inFolder(file));
+  const near = (file: T, dirOf: (relative: string) => string) =>
+    !pathOf(file).includes("/") || (inFolder(file) && dirOf(pathOf(file)) === dirOf(wanted));
+  const rawDir = (relative: string) => path.posix.dirname(relative).toLowerCase();
+  const byName = files.filter((file) => path.posix.basename(pathOf(file)).toLowerCase() === base && near(file, rawDir));
   if (byName.length) return byName.length === 1 ? byName[0] : undefined;
-  // Last, by its name as it'll be kept, when that finds one file ("buffer.bin " sent for a scene's "buffer.bin"):
-  // among files that came without folders, wherever the scene is, and those in the folder the scene names, so one in
-  // another folder is never taken for it.
-  const folderOf = (relative: string) => {
+  const keptDir = (relative: string) => {
     const parent = path.posix.dirname(relative);
     return parent === "." ? "" : keptPath(parent);
   };
-  const byKept = files.filter(
-    (file) =>
-      kept(path.posix.basename(pathOf(file))) === kept(base) &&
-      (!pathOf(file).includes("/") || (inFolder(file) && folderOf(pathOf(file)) === folderOf(wanted))),
-  );
+  const byKept = files.filter((file) => kept(path.posix.basename(pathOf(file))) === kept(base) && near(file, keptDir));
   return byKept.length === 1 ? byKept[0] : undefined;
 }
 

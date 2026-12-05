@@ -1340,6 +1340,37 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
+  it("leaves a file put at a case-only rename's journalled name while its put-back looked at the old spelling", async (ctx) => {
+    const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
+    const [notes] = made.files;
+    const from = path.join(STORAGE, notes.storagePath);
+    if (!fs.existsSync(path.join(path.dirname(from), "NOTES.TXT"))) ctx.skip();
+    // The landed file can't be looked at, so it's put back at once: paused at the put-back's look at the old spelling
+    // between its two steps.
+    faults.at("fileState:journal.landed", 1, "EIO");
+    const looking = pauseAt("fileState:journal.undo", 3, { path: from });
+    const res = kit.start(() => patch(made.print.id, notes.id, { name: "Notes.txt" }));
+    await looking.reachedBy(res);
+    let between: string | undefined;
+    try {
+      between = path.join(
+        path.dirname(from),
+        fs.readdirSync(path.dirname(from)).find((name) => name.endsWith(".move"))!,
+      );
+      fs.writeFileSync(`${between}.other`, "another file");
+      fs.renameSync(`${between}.other`, between);
+    } finally {
+      looking.release();
+    }
+    expect((await res).status).toBe(500);
+    // Not taken to the old spelling, where the row would serve it: left at the journalled name, as it was put there.
+    const back = fs.existsSync(from) ? fs.readFileSync(from, "utf8") : null;
+    expect(back).not.toBe("another file");
+    expect(fs.readFileSync(between!, "utf8")).toBe("another file");
+    fs.rmSync(between!);
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
   it("puts a case-only rename's file back in its old spelling when its journal can't record a write", async () => {
     const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
     const [notes] = made.files;
@@ -1717,6 +1748,28 @@ describe("changing what a file is", () => {
       fs.writeFileSync(abs, "; estimated printing time (normal mode) = 2h\nG28\nG1\n");
     } finally {
       reading.release();
+    }
+    const done = await res;
+    expect(done.status).toBe(200);
+    const made = await prisma.printFile.findUniqueOrThrow({ where: { id: done.body.file.id } });
+    expect([made.role, made.contentSha256, made.metadata]).toEqual(["PREPARED", null, null]);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("clears the hash of a plate with no print facts written over after they were looked at, as it's made the print", async () => {
+    const { print } = await model();
+    // Named as a sliced file, though nothing can be read of it.
+    const [job] = (await add(print.id, [["job.gcode.3mf", "not a zip"]], { as: "plate" })).body.results;
+    const row = await prisma.plate.update({ where: { id: job.id }, data: { contentSha256: "f".repeat(64) } });
+    const abs = path.join(STORAGE, row.storagePath);
+    // Its look in place, after the facts were found to hold in the turn: the file is written over between the two.
+    const moving = pauseAt("fileState:rename.look", 4, { path: abs });
+    const res = kit.start(() => patch(print.id, job.id, { role: "prepared" }));
+    await moving.reachedBy(res);
+    try {
+      fs.writeFileSync(abs, "still not a zip");
+    } finally {
+      moving.release();
     }
     const done = await res;
     expect(done.status).toBe(200);

@@ -1422,16 +1422,22 @@ export async function plateToFileIn(
   if ("replay" in begun) throw new Error("A role change has no key to replay");
   const { op } = begun;
   let moved: Moved | "stayed";
+  // Written over after its facts were looked at and before the move first saw it: the move takes those bytes as the
+  // file's, so its hash is cleared here, as the move can't tell.
+  let overBeforeMove = false;
   try {
     // Staying where it is, it's looked at as a move would: no row is written for a file that isn't there.
     const found = from === to ? await stayed(from) : await move(op, from, to);
     if (found === "missing") throw new HttpError(409, "The file is missing from storage", "file_missing");
     moved = found;
     // Its facts are kept only while it's the file they were read from, right up to the commit; across disks, while
-    // it's the copy the move made of that file.
-    if (metadata && !(await factsStill(factsMoved(facts, moved), path.relative(STORAGE, to)))) {
+    // it's the copy the move made of that file. A rewrite during the move is the move's own row's (`bytesAfter`).
+    const after = held ? factsMoved(facts, moved) : null;
+    const stillHeld = !!after && (await factsHold(after, path.relative(STORAGE, to)));
+    if (metadata && !stillHeld) {
       throw new HttpError(409, "The file changed while it was being made the print; try again", "file_changed");
     }
+    overBeforeMove = !!after && !stillHeld;
   } catch (err) {
     await abort(op);
     throw err;
@@ -1462,7 +1468,7 @@ export async function plateToFileIn(
           role,
           storagePath,
           ...bytesAfter(moved, row),
-          ...(writtenOver ? { contentSha256: null } : {}),
+          ...(writtenOver || overBeforeMove ? { contentSha256: null } : {}),
           metadata: (metadata as Prisma.InputJsonValue | null) ?? undefined,
         },
       });

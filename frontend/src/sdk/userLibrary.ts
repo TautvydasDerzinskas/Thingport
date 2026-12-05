@@ -1,5 +1,12 @@
 import { collectionsApi, type Collection } from "../api/collections";
-import { FilesRefusedError, printsApi, type Plate, type Print, type ProfileFilament } from "../api/prints";
+import {
+  FilesRefusedError,
+  outcomeUnknown,
+  printsApi,
+  type Plate,
+  type Print,
+  type ProfileFilament,
+} from "../api/prints";
 import { searchApi } from "../api/search";
 import type {
   SdkCollection,
@@ -217,8 +224,9 @@ export function buildUserLibrary({
       // One answer a file, in the order they were sent.
       for (const [at, result] of results.entries()) {
         if (result.ok) continue;
-        // A server error or a timeout doesn't say it wasn't saved: told apart, so it isn't simply sent again.
-        const unknown = result.status >= 500 || result.status === 408;
+        // A server error, a timeout or a first try still under way doesn't say it wasn't saved: told apart, so it isn't
+        // simply sent again.
+        const unknown = outcomeUnknown(result);
         failed.push({
           index: sent[at].index,
           name: result.name,

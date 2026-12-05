@@ -290,6 +290,18 @@ describe("finding what a .gltf points at among files", () => {
     expect(alone.files).toContain(preview);
   });
 
+  it("doesn't take a file of a texture's name from another folder for a scene at the top", async () => {
+    const { gltf, bin } = cubeGltf({ imageUri: "textures/base.png" });
+    const preview = write("previews/base.png", await png());
+    const { files: left, packed } = await packGltfFiles(
+      [write("scene.gltf", gltf), write("scene.bin", bin), preview],
+      tempPath,
+      made,
+    );
+    expect(packed).not.toContain(preview);
+    expect(left).toContain(preview);
+  });
+
   it("takes a file sent without a folder, with a space, for a scene in a folder, but not one from another folder", async () => {
     const { gltf, bin } = cubeGltf({ binUri: "mesh.bin", imageUri: "base.png" });
     const bare = write("mesh.bin ", bin);
