@@ -6680,6 +6680,7 @@
         "sites": "Sites où publier",
         "going": "Il est déjà en route vers {{site}}",
         "checkFailed": "Impossible de vérifier les profils d'impression",
+        "measuring": "Mesure de la description…",
         "checkAgain": "Vérifier à nouveau",
         "siteFailed": "Impossible de charger ce dont {{site}} a besoin. Veuillez réessayer.",
         "finding": "Vérification du démarrage…",

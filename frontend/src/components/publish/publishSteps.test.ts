@@ -207,6 +207,7 @@ describe("the publish wizard's steps", () => {
       '<div><script title="</script>"></script></div>',
       "<p>&nbsp</p>",
       "<p>&#160 &#x20</p>",
+      "<p>&#000000032; &#x00000000a0;</p>",
       "<p data-a='>' title = \">\">&nbsp;</p>",
       "- ![Print flat](/api/i)\n\n| ![a](/api/j) |\n| - |",
       "&nbsp;",

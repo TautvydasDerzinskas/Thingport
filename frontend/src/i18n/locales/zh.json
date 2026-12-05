@@ -6195,6 +6195,7 @@
         "sites": "要发布的网站",
         "going": "它已在发往 {{site}} 的路上",
         "checkFailed": "无法检查打印配置",
+        "measuring": "正在计算描述长度…",
         "checkAgain": "重新检查",
         "siteFailed": "无法加载 {{site}} 所需的内容。请重试。",
         "finding": "正在确认是否已开始…",

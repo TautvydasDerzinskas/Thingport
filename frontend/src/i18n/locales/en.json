@@ -6429,6 +6429,7 @@
         "sites": "Sites to publish to",
         "going": "It's already on its way to {{site}}",
         "checkFailed": "Couldn't check its print profiles",
+        "measuring": "Measuring the description…",
         "checkAgain": "Check again",
         "siteFailed": "Couldn't load what {{site}} needs. Please try again.",
         "finding": "Checking whether it started…",

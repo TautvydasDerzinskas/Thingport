@@ -45,10 +45,10 @@ const SPACE_REFS = new Set([
   "ThickSpace",
 ]);
 
-// Character references, as Markdown reads them: each ends in `;`. HTML also reads a number without one, and the
-// one space of the names it reads so (nbsp).
+// Character references, as Markdown reads them: each ends in `;`, a number of up to 7 digits (6 in hex). HTML reads a
+// number of any length, also without its `;`, and the one space of the names it reads without one (nbsp).
 const TEXT_REF = /&(?:#(?<dec>\d{1,7})|#[xX](?<hex>[\da-fA-F]{1,6})|(?<name>\w+));/g;
-const HTML_REF = /&(?:#(?<dec>\d{1,7});?|#[xX](?<hex>[\da-fA-F]{1,6});?|(?<name>\w+);|(?<bare>nbsp))/g;
+const HTML_REF = /&(?:#(?<dec>\d+);?|#[xX](?<hex>[\da-fA-F]+);?|(?<name>\w+);|(?<bare>nbsp))/g;
 
 /** Text with its character references to a space read as one, as a browser shows it: blank only if that's blank. A
  *  reference to a character HTML can't have is shown as one (U+FFFD). */

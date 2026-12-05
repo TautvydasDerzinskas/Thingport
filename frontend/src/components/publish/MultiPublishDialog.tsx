@@ -256,7 +256,10 @@ export default function MultiPublishDialog({
   const missingOf = (s: SiteForm) => missingByStep(s.form, s.input, s.rules, checksOf(s), measured ?? null);
   const stepOf = (key: MultiStep): PublishStep[] => (key === "profiles" ? ["profiles", "files"] : [key]);
   const stepMissing = (key: MultiStep) => siteForms.some((s) => stepOf(key).some((k) => missingOf(s)[k].length));
-  /** Why a site can't go yet: a problem with the site, else the first thing a step lacks. */
+  // A site counting the description other than as typed goes once it's measured, a moment after typing stops.
+  const measuring = (s: SiteForm) => measured === undefined && Boolean(s.rules.descriptionAs);
+  /** Why a site can't go yet: a problem with the site, else the first thing a step lacks, else its description being
+   *  measured. */
   const blockerOf = (s: SiteForm): string | null => {
     if (s.form.problems.length) return t(`models:publish.problems.${s.form.problems[0]}`, { site: s.name });
     if (checkFailed[s.site]) return t("models:publish.multi.checkFailed");
@@ -271,11 +274,11 @@ export default function MultiPublishDialog({
           tagMax: tagMaxOf(s.rules),
           descriptionMax: descriptionMaxOf(s.rules),
         })
-      : null;
+      : measuring(s)
+        ? t("models:publish.multi.measuring")
+        : null;
   };
-  // A site counting the description other than as typed goes once it's measured, a moment after typing stops.
-  const measuring = (s: SiteForm) => measured === undefined && Boolean(s.rules.descriptionAs);
-  const ready = siteForms.filter((s) => !blockerOf(s) && !measuring(s) && !jobs[s.site] && !lost[s.site]);
+  const ready = siteForms.filter((s) => !blockerOf(s) && !jobs[s.site] && !lost[s.site]);
 
   const changeSite = (site: ProviderId, changes: Partial<PublishInput>) =>
     setInputs((prev) => ({ ...prev, [site]: { ...prev[site]!, ...changes } }));

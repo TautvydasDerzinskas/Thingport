@@ -236,6 +236,7 @@ describe("a description to publish", () => {
     // an attribute is the tag's.
     expect(descriptionShowsAnything("<p>&nbsp</p>")).toBe(false);
     expect(descriptionShowsAnything("<p>&#160 &#x20</p>")).toBe(false);
+    expect(descriptionShowsAnything("<p>&#000000032; &#x00000000a0;</p>")).toBe(false);
     expect(descriptionShowsAnything("&nbsp")).toBe(true);
     expect(descriptionShowsAnything('<div><script title="</script>"></script></div>')).toBe(false);
     expect(descriptionShowsAnything('<p title="<!--">Print flat.</p>')).toBe(true);

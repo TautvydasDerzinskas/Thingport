@@ -6808,6 +6808,7 @@
         "sites": "Svetainės, kuriose paskelbti",
         "going": "Jis jau siunčiamas į {{site}}",
         "checkFailed": "Nepavyko patikrinti spausdinimo profilių",
+        "measuring": "Matuojamas aprašymas…",
         "checkAgain": "Tikrinti dar kartą",
         "siteFailed": "Nepavyko įkelti, ko reikia {{site}}. Bandykite dar kartą.",
         "finding": "Tikrinama, ar pradėta…",

@@ -6667,6 +6667,7 @@
         "sites": "Sitios donde publicar",
         "going": "Ya va camino de {{site}}",
         "checkFailed": "No se pudieron comprobar los perfiles de impresión",
+        "measuring": "Midiendo la descripción…",
         "checkAgain": "Comprobar de nuevo",
         "siteFailed": "No se pudo cargar lo que necesita {{site}}. Inténtalo de nuevo.",
         "finding": "Comprobando si ha empezado…",

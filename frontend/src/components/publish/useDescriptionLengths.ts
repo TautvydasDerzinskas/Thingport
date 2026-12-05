@@ -13,8 +13,10 @@ const NONE: DescriptionLengths = { html: 0, markdown: 0, text: 0 };
 export function useDescriptionLengths(description: string, wanted: boolean): DescriptionLengths | null | undefined {
   const settled = useDebouncedValue(description, 300);
   const [answer, setAnswer] = useState<{ text: string; lengths: DescriptionLengths | null } | null>(null);
+  // Answered for this text already, measured or not: asked again only once it changes.
+  const known = answer?.text === settled;
   useEffect(() => {
-    if (!wanted || !settled.trim()) return;
+    if (!wanted || !settled.trim() || known) return;
     // An older answer arriving after a newer ask is let go.
     let live = true;
     publishApi
@@ -24,7 +26,7 @@ export function useDescriptionLengths(description: string, wanted: boolean): Des
     return () => {
       live = false;
     };
-  }, [settled, wanted]);
+  }, [settled, wanted, known]);
   if (!wanted) return null;
   if (!description.trim()) return NONE;
   return answer?.text === description ? answer.lengths : undefined;

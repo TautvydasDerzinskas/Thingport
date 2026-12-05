@@ -63,6 +63,16 @@ describe("a description measured as sites count it", () => {
     expect(asked.map((a) => a.text)).toEqual([long, "x"]);
   });
 
+  it("is asked for once a text, an answer that failed standing until the text changes", async () => {
+    expect(render("Print flat.")).toBeUndefined();
+    await answered(null);
+    expect(render("Print flat.")).toBeNull();
+    // Its only site unticked and ticked again: nothing asked again, so nothing pending.
+    expect(render("Print flat.", false)).toBeNull();
+    expect(render("Print flat.")).toBeNull();
+    expect(asked.map((a) => a.text)).toEqual(["Print flat."]);
+  });
+
   it("is nothing for a blank one, and not asked for where no site counts it other than as typed", () => {
     expect(render("  ")).toEqual({ html: 0, markdown: 0, text: 0 });
     expect(render("Print flat.", false)).toBeNull();

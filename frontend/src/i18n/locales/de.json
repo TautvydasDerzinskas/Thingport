@@ -6432,6 +6432,7 @@
         "sites": "Seiten zum Veröffentlichen",
         "going": "Es ist schon auf dem Weg zu {{site}}",
         "checkFailed": "Die Druckprofile konnten nicht geprüft werden",
+        "measuring": "Die Beschreibung wird gemessen…",
         "checkAgain": "Erneut prüfen",
         "siteFailed": "Was {{site}} braucht, konnte nicht geladen werden. Bitte versuche es erneut.",
         "finding": "Wird geprüft, ob es gestartet ist…",
