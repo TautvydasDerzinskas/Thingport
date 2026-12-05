@@ -884,6 +884,8 @@ export interface SdkSharedEntry {
   editable: boolean;
   /** The model it's about, as its writer has it: another user's id may not be one the reader can open. */
   modelId: string | null;
+  /** Whether it lends that model to the people it reaches (`set` with `lend`). Pass it back in `replace`'s `previous`. */
+  lend: boolean;
   /** Whether the entry refers to the requested preview, including on an equivalent model copy. */
   previewMatch?: boolean;
   updatedAt: string;
@@ -961,7 +963,9 @@ export interface SdkShared {
    * and `lend`, under the same key, never removing it or giving it another model. The entry stays its writer's, so it
    * counts against the writer's space, not the helper's.
    *
-   * @param previous The entry the user read, including its original JSON value.
+   * @param previous The entry the user read, including its original JSON value, and for a shared entry its `lend`: a
+   * change to either since then refuses the replacement. Someone else's entry always compares `lend` (`false` when left
+   * out); the user's own compares it when it's given.
    * @param next Where to keep the new value, or `null` to delete the entry. A shared entry can name a model the user can
    * open, and `lend` it as `set` does.
    * @param options `owner`: the writer's user id, for their entry. `notify`: with `owner`, a notification for the writer
@@ -970,13 +974,13 @@ export interface SdkShared {
    * @returns Whether the change succeeded. If the source is gone, has changed, or the move's destination is occupied, returns `false`.
    * @example
    * await thingport.shared.replace(
-   *   { key: entry.key, store: "shared", value: entry.value },
+   *   { key: entry.key, store: "shared", value: entry.value, lend: entry.lend },
    *   { key: entry.key, store: "shared", value: { ...entry.value, status: "printed" } },
    *   { owner: entry.user.id, notify: { key: "notify.printed", values: { name: entry.value.name }, tone: "success" } },
    * );
    */
   replace?(
-    previous: { key: string; store: "storage" | "shared"; value: unknown },
+    previous: { key: string; store: "storage" | "shared"; value: unknown; lend?: boolean },
     next: { key: string; store: "storage" | "shared"; value: unknown; model?: string; lend?: boolean } | null,
     options?: {
       owner?: string;

@@ -56,7 +56,8 @@ const notifySchema = z.object({
 });
 
 export const replaceEntrySchema = z.object({
-  previous: entrySchema,
+  /** With `lend` as read: compared too where given, and always for someone else's entry (false when left out). */
+  previous: entrySchema.extend({ lend: z.boolean().optional() }),
   next: entrySchema.extend({ model: sharedSetSchema.shape.model, lend: sharedSetSchema.shape.lend }).nullable(),
   /** Whose shared entry it is, when not the caller's: one who lets the caller help. */
   owner: z.string().min(1).max(100).optional(),
@@ -148,6 +149,8 @@ export type SharedEntryOut = {
   editable: boolean;
   /** The model it's about, as its writer has it. */
   model_id: string | null;
+  /** Whether it lends that model to the people it reaches. */
+  lend: boolean;
   preview_match?: boolean;
   updated_at: string;
   /** Where it is in the order, for reading the entries after it. */
@@ -215,6 +218,7 @@ export async function listSharedData(
       // Read with the entries, so they reach the user: a writer who lets helpers lets the people theirs reach.
       editable: row.userId === user.id || helping.has(row.userId),
       model_id: row.printId,
+      lend: row.lends,
       updated_at: row.updatedAt.toISOString(),
       cursor: cursorOf(row),
     };
@@ -307,12 +311,15 @@ export async function replaceToolEntry(
     // Take the locks in the same order for moves in either direction.
     if (previous.store === "storage" || next?.store === "storage") await lockToolStorage(tx, where);
     if (previous.store === "shared" || next?.store === "shared") await lockSharedStorage(tx, where);
-    const read = (entry: typeof previous) => {
-      const query = { where: { toolId_userId_key: { ...where, key: entry.key } }, select: { value: true } } as const;
-      return entry.store === "storage" ? tx.toolData.findUnique(query) : tx.toolSharedData.findUnique(query);
+    const read = async (entry: { key: string; store: "storage" | "shared" }) => {
+      const at = { toolId_userId_key: { ...where, key: entry.key } };
+      if (entry.store === "storage") return tx.toolData.findUnique({ where: at, select: { value: true } });
+      return tx.toolSharedData.findUnique({ where: at, select: { value: true, lends: true } });
     };
     const current = await read(previous);
     if (!current || !isDeepStrictEqual(current.value, previous.value)) return false;
+    // Lending is compared where the tool says what it read, as a tool written before it doesn't.
+    if (previous.lend !== undefined && "lends" in current && current.lends !== previous.lend) return false;
     if (!next || previous.store !== next.store || previous.key !== next.key) {
       if (next && (await read(next))) return false;
       const source = { ...where, key: previous.key };
@@ -350,7 +357,9 @@ async function replaceAsHelper(
     const current = await tx.toolSharedData.findUnique({
       where: { toolId_userId_key: { ...where, key: previous.key } },
     });
-    if (!current || !isDeepStrictEqual(current.value, previous.value)) return false;
+    // Its lending is part of what the helper read: a writer who stopped it meanwhile isn't overruled.
+    if (!current || !isDeepStrictEqual(current.value, previous.value) || current.lends !== Boolean(previous.lend))
+      return false;
     if (next.model && next.model !== current.printId)
       throw new HttpError(400, "Someone else's entry stays about the model they gave it");
     const model = current.printId

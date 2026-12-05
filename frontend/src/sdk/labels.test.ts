@@ -58,4 +58,9 @@ describe("translator", () => {
     expect(translator({ en: {} }, "en")("toString", { who: "Dad" })).toBe("toString");
     expect(translator({ en: { hi: "Hi {constructor}" } }, "en")("hi", {})).toBe("Hi {constructor}");
   });
+
+  it("picks a plural form and fills {count} in from the same value, wherever the object keeps it", () => {
+    const vars = Object.create({ count: 2 }) as Record<string, unknown>;
+    expect(translator(LOCALES, "en")("only.en", vars)).toBe("2 boxes");
+  });
 });

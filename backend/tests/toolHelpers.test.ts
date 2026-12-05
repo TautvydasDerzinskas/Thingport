@@ -248,6 +248,27 @@ describe("helpers", () => {
     expect(refused.body.detail).toBe("Their entries in this tool already fill the 5 MB it shares for them");
   });
 
+  it("compares lending with what was read: a writer who stopped it meanwhile isn't overruled", async () => {
+    writeRepo();
+    toolId = await install();
+    const model = await upload(mum, "helpers-lend.stl");
+    const job = { status: "printing", name: "Hook" };
+    await share(mum, "job:5", { value: job, model, lend: true });
+    await audience(mum, { everyone: true, userIds: [], helpers: true });
+    expect((await list(dad)).find((entry) => entry.key === "job:5")).toMatchObject({ lend: true });
+    // Mum stops lending it, keeping its value.
+    await share(mum, "job:5", { value: job, model, lend: false });
+    const previous = { key: "job:5", store: "shared", value: job, lend: true };
+    const next = { ...previous, value: { ...job, status: "printed" } };
+    expect((await replace(dad, { previous, next, owner: mum.id })).status).toBe(409);
+    const kept = await prisma.toolSharedData.findFirst({ where: { toolId, userId: mum.id, key: "job:5" } });
+    expect(kept?.lends).toBe(false);
+    // Her own replace compares lending where it says what it read, and not where it doesn't, as before.
+    expect((await replace(mum, { previous, next: { ...next, model } })).status).toBe(409);
+    const unsaid = { key: "job:5", store: "shared", value: job };
+    expect((await replace(mum, { previous: unsaid, next: { ...unsaid, model } })).status).toBe(204);
+  });
+
   it("saves the helpers choice and whom entries reach together: a refused save changes neither", async () => {
     writeRepo();
     toolId = await install();

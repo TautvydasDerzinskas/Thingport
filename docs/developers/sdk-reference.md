@@ -1423,18 +1423,18 @@ await thingport.shared.set(`job:${id}`, job, { model: modelId, lend: true });
 #### `shared.replace(previous, next, options?)`
 
 ```ts
-thingport.shared.replace(previous: { key: string; store: "storage" | "shared"; value: unknown }, next: { key: string; store: "storage" | "shared"; value: unknown; model?: string; lend?: boolean } | null, options?: { owner?: string; notify?: { key: string; values?: Record<string, string | number>; tone?: SdkSeverity }; }): Promise<boolean>
+thingport.shared.replace(previous: { key: string; store: "storage" | "shared"; value: unknown; lend?: boolean }, next: { key: string; store: "storage" | "shared"; value: unknown; model?: string; lend?: boolean } | null, options?: { owner?: string; notify?: { key: string; values?: Record<string, string | number>; tone?: SdkSeverity }; }): Promise<boolean>
 ```
 
 Replaces one of the user's existing entries if its value still matches. Changing its key or store moves it atomically, with the destination store's normal limits. An occupied destination is left alone. Available for saved tools.
 
 With `owner`, it changes someone else's shared entry instead, one the reader may change (`editable`): only its value and `lend`, under the same key, never removing it or giving it another model. The entry stays its writer's, so it counts against the writer's space, not the helper's.
 
-| Parameter  | What it is                                                                                                                                                                                                                                         |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `previous` | The entry the user read, including its original JSON value.                                                                                                                                                                                        |
-| `next`     | Where to keep the new value, or `null` to delete the entry. A shared entry can name a model the user can open, and `lend` it as `set` does.                                                                                                        |
-| `options`  | `owner`: the writer's user id, for their entry. `notify`: with `owner`, a notification for the writer in your words, `key` one of your labels and `values` its placeholders; `{who}` is filled in with the helper's name. `tone` colours its icon. |
+| Parameter  | What it is                                                                                                                                                                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `previous` | The entry the user read, including its original JSON value, and for a shared entry its `lend`: a change to either since then refuses the replacement. Someone else's entry always compares `lend` (`false` when left out); the user's own compares it when it's given. |
+| `next`     | Where to keep the new value, or `null` to delete the entry. A shared entry can name a model the user can open, and `lend` it as `set` does.                                                                                                                            |
+| `options`  | `owner`: the writer's user id, for their entry. `notify`: with `owner`, a notification for the writer in your words, `key` one of your labels and `values` its placeholders; `{who}` is filled in with the helper's name. `tone` colours its icon.                     |
 
 **Returns:** Whether the change succeeded. If the source is gone, has changed, or the move's destination is occupied, returns `false`.
 
@@ -1442,7 +1442,7 @@ See [`SdkSeverity`](#sdkseverity).
 
 ```js
 await thingport.shared.replace(
-  { key: entry.key, store: "shared", value: entry.value },
+  { key: entry.key, store: "shared", value: entry.value, lend: entry.lend },
   { key: entry.key, store: "shared", value: { ...entry.value, status: "printed" } },
   { owner: entry.user.id, notify: { key: "notify.printed", values: { name: entry.value.name }, tone: "success" } },
 );
@@ -1972,6 +1972,7 @@ One of the entries the tool's users share, as the reader sees it.
 | `mine`          | `boolean`           | Whether the reader wrote it.                                                                                                                                        |
 | `editable`      | `boolean`           | Whether the reader may change it: their own, or, in a tool that allows helpers, one whose writer lets the people theirs reach change them (`replace` with `owner`). |
 | `modelId`       | `string \| null`    | The model it's about, as its writer has it: another user's id may not be one the reader can open.                                                                   |
+| `lend`          | `boolean`           | Whether it lends that model to the people it reaches (`set` with `lend`). Pass it back in `replace`'s `previous`.                                                   |
 | `previewMatch?` | `boolean`           | Whether the entry refers to the requested preview, including on an equivalent model copy.                                                                           |
 | `updatedAt`     | `string`            |                                                                                                                                                                     |
 | `cursor`        | `string`            | Where it is in the order a read gives: `before` in the next read, for the entries after it.                                                                         |

@@ -156,9 +156,9 @@ queue the household keeps together:
   the same page. That's how a tool warns that someone else has the model queued.
 - **Helpers, where the metadata says `"shared": { "helpers": true }`.** The sharing dialog then also asks whether the
   people a user's entries reach may change them. `list()` marks those entries `editable`, and
-  `replace(previous, next, { owner })` changes one: only its value and `lend`, under the same key, over the value the
-  helper read, never removing it or giving it another model. As with `set`, a `next` without `lend: true` stops it
-  lending. `{ notify: { key, values, tone } }` tells its writer, in a notification
+  `replace(previous, next, { owner })` changes one: only its value and `lend`, under the same key, over the value and
+  `lend` the helper read (pass the entry's `lend` in `previous`), never removing it or giving it another model. As with
+  `set`, a `next` without `lend: true` stops it lending. `{ notify: { key, values, tone } }` tells its writer, in a notification
   written from the tool's label `key` in their language, with `{who}` filled in with the helper's name.
 - **Lending models, where the metadata says `"shared": { "lendModels": true }`.** `set(key, value, { model, lend: true })`
   opens the writer's own model to the people their entries reach, to view, download and open in a slicer, while social

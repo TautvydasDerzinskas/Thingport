@@ -78,7 +78,14 @@ export function translator(locales: Locales, language: string): Translate {
   const plural = (words: Record<string, string>, key: string, form: string) =>
     own(words, `${key}.${form}`) ?? own(words, `${key}.other`);
   return (key, vars) => {
-    const count = typeof vars?.count === "number" ? vars.count : null;
+    // One rule for every value, `count` included: text or a number, wherever the object keeps it, so a value that picks
+    // a plural form is the one that fills it in, and a name every object has (a function) fills nothing.
+    const valueOf = (name: string) => {
+      const value = vars?.[name];
+      return typeof value === "string" || typeof value === "number" ? value : undefined;
+    };
+    const given = valueOf("count");
+    const count = typeof given === "number" ? given : null;
     // The user's own words first, plural or plain, so a translation behind English's plural forms still shows.
     const text =
       (count === null ? undefined : plural(chosen, key, rules.select(count))) ??
@@ -87,8 +94,9 @@ export function translator(locales: Locales, language: string): Translate {
       own(fallback, key) ??
       key;
     if (!vars) return text;
-    return text.replace(/\{(\w+)\}/g, (whole, name: string) =>
-      Object.hasOwn(vars, name) ? String(vars[name as keyof typeof vars]) : whole,
-    );
+    return text.replace(/\{(\w+)\}/g, (whole, name: string) => {
+      const value = valueOf(name);
+      return value === undefined ? whole : String(value);
+    });
   };
 }
