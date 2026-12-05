@@ -305,11 +305,29 @@ describe("finding what a .gltf points at among files", () => {
   it("takes a file sent without a folder, with a space, for a scene in a folder, but not one from another folder", async () => {
     const { gltf, bin } = cubeGltf({ binUri: "mesh.bin", imageUri: "base.png" });
     const bare = write("mesh.bin ", bin);
-    const { packed } = await packGltfFiles([write("left/scene.gltf", gltf), bare], tempPath, made);
+    const loose = { looseNames: true };
+    const { packed } = await packGltfFiles([write("left/scene.gltf", gltf), bare], tempPath, made, loose);
     expect(packed).toContain(bare);
     await expect(
-      packGltfFiles([write("left/scene.gltf", gltf), write("right/mesh.bin ", bin)], tempPath, made),
+      packGltfFiles([write("left/scene.gltf", gltf), write("right/mesh.bin ", bin)], tempPath, made, loose),
     ).rejects.toThrow("mesh.bin");
+    // From a folder read from disk, as the consume folder's, a file at the top is the top's, not the scene's.
+    await expect(
+      packGltfFiles([write("left/scene.gltf", gltf), write("mesh.bin", bin)], tempPath, made),
+    ).rejects.toThrow("mesh.bin");
+  });
+
+  it("never reads a scene's way up out of its folder as a folder of its own", async () => {
+    const { gltf, bin } = cubeGltf({ binUri: "scene.bin", imageUri: "../../base.png" });
+    const other = write("imported-file/base.png", await png());
+    const { files: left, packed } = await packGltfFiles(
+      [write("left/scene.gltf", gltf), write("left/scene.bin", bin), other],
+      tempPath,
+      made,
+      { looseNames: true },
+    );
+    expect(packed).not.toContain(other);
+    expect(left).toContain(other);
   });
 
   it("matches by file name alone when the files came without folders, as an upload's do", async () => {

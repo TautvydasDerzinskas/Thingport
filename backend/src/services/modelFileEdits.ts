@@ -296,7 +296,8 @@ async function packEach<T extends UploadedFile>(
     try {
       // The .gltf as sent, which packing writes out again.
       const sent = await sha256OfRegularFile(gltf.path);
-      const packed = await withGltfPacked([sentFile(gltf), ...others.map(sentFile)]);
+      // A caller's names, which may have lost their folders.
+      const packed = await withGltfPacked([sentFile(gltf), ...others.map(sentFile)], { looseNames: true });
       glbs.push(...packed.glbs);
       const sentOthers = new Set(others.map(sentFile));
       const made = packed.files.find((file) => !sentOthers.has(file));

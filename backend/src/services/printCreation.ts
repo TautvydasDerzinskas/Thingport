@@ -29,7 +29,16 @@ import type { PrintLike } from "../modelFiles/template";
 import { createLogger } from "../logger";
 import { HttpError, guessMimeFromPath, mimeFromContentType } from "../utils/fileUtils";
 import { LEGACY, kindOfStored } from "../files/kinds";
-import { isJunk, keptFileName, nameKey, normalizeFileName, preservesFileExtension, splitName } from "../files/names";
+import {
+  isJunk,
+  keptFileName,
+  nameKey,
+  normalizeFileName,
+  numberedName,
+  preservesFileExtension,
+  splitName,
+  type NormalName,
+} from "../files/names";
 import { normalizeFolder } from "../utils/fileFolder";
 import { normalizeTags } from "../utils/tagNormalization";
 import { fileState, fileStateSync, isMissingError, type StorageSite } from "../modelFiles/storageFs";
@@ -474,7 +483,10 @@ export async function keepGeneratorScriptsIn(
   };
   const copyOf = (name: string, wanted: string) => {
     const { stem, ext } = splitName(name);
-    return stemKey(`${stem.replace(/ \(\d+\)$/, "")}${ext}`) === stemKey(wanted);
+    if (stemKey(`${stem.replace(/ \(\d+\)$/, "")}${ext}`) === stemKey(wanted)) return true;
+    // Numbered with its stem cut to fit the name's limit: the name numbering gives the wanted one.
+    const n = / \((\d+)\)$/.exec(stem)?.[1];
+    return !!n && stemKey(name) === stemKey(numberedName(wanted as NormalName, Number(n)));
   };
   const hashes = new Map<string, Promise<string>>();
   const keptAlready = async (tempFilePath: string, filename: string, folder: string | null | undefined) => {

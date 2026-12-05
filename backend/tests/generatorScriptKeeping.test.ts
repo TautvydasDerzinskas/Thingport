@@ -86,6 +86,22 @@ describe("keepGeneratorScripts", () => {
     expect(await filesOf(print.id)).toEqual(["part (2).scad"]);
   });
 
+  it("knows a repeat by its numbered copy when numbering cut its name to fit", async () => {
+    const { print } = await makePrint(dir, userId, "Long");
+    const name = `${"a".repeat(235)}.scad`;
+    const [plate] = await prisma.plate.findMany({ where: { printId: print.id } });
+    await prisma.plate.update({ where: { id: plate.id }, data: { filename: name } });
+    const script = () => ({ filename: name, tempFilePath: tempFile(dir, SCRIPT) });
+
+    await keepGeneratorScripts(userId, print.id, [script()]);
+    await keepGeneratorScripts(userId, print.id, [script()]);
+
+    const kept = await filesOf(print.id);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatch(/^a+ \(2\)\.scad$/);
+    expect(kept[0].length).toBeLessThan(name.length + 4);
+  });
+
   it("knows a repeat beside a plate of its name by its bytes as stored, line endings and all", async () => {
     const { print } = await makePrint(dir, userId, "Endings");
     const [plate] = await prisma.plate.findMany({ where: { printId: print.id } });

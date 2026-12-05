@@ -732,6 +732,30 @@ describe("plate add/remove/reorder/rename", () => {
     expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
   });
 
+  it("finishes a rename though another plate waiting aside has lost its file", async () => {
+    const uploaded = await auth(request(app).post("/api/upload"))
+      .field("mode", "multiplate")
+      .attach("files", Buffer.from("solid lone a endsolid"), "lone-a.stl")
+      .attach("files", Buffer.from("solid lone b endsolid"), "lone-b.stl")
+      .attach("files", Buffer.from("solid lone c endsolid"), "lone-c.stl");
+    const modelId: string = uploaded.body.prints[0].id;
+    await trackPrint(modelId);
+    const [a, , c] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
+    // Another plate left aside by a failed swap, its file gone since.
+    const aside = path.join(path.dirname(c.storagePath), modelId, c.id, "lone-c.stl");
+    fs.rmSync(path.join(STORAGE, c.storagePath));
+    await prisma.plate.update({ where: { id: c.id }, data: { storagePath: aside } });
+    const res = await auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
+      renames: [{ plate_id: a.id, filename: "arm.stl" }],
+    });
+    expect(res.status).toBe(200);
+    const renamed = await prisma.plate.findUniqueOrThrow({ where: { id: a.id } });
+    expect(path.basename(renamed.storagePath)).toBe("arm.stl");
+    expect(fs.readFileSync(path.join(STORAGE, renamed.storagePath), "utf8")).toBe("solid lone a endsolid");
+    // Gone, so its lost file isn't left for the checks after.
+    await auth(request(app).delete(`/api/print/${modelId}`)).expect(200);
+  });
+
   it("refuses a rename whose plate waits aside for a place in a folder a file stands in the way of", async () => {
     const uploaded = await auth(request(app).post("/api/upload"))
       .field("mode", "multiplate")

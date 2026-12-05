@@ -662,11 +662,15 @@ export async function relocateRenamedPlates(
   );
   // The places of files a pass found missing, until a later pass moves them after all.
   const unresolved = new Set<string>();
-  const pass = async (these: Plate[], away?: ReadonlySet<string>) => {
+  const pass = async (these: Plate[], away?: ReadonlySet<string>, requested = true) => {
     const done = await relocating(lane, print.id, (moves) =>
       relocatePlates(moves, print, these, safeTemplate, printValues, away),
     );
-    for (const from of done.missing) unresolved.add(from);
+    // Another plate's file gone isn't this rename's: it's logged, and the rename stands.
+    for (const from of done.missing) {
+      if (requested) unresolved.add(from);
+      else log.warn("a plate waiting aside is missing its file", { print: print.id, from });
+    }
     for (const from of done.movedFrom) unresolved.delete(from);
     return done.moved;
   };
@@ -678,7 +682,11 @@ export async function relocateRenamedPlates(
   // A swap a failed request left halfway has a plate still waiting aside, whose way this rename of its partner may have
   // freed. The rename looked at its file before recording any name, and a move of it that fails fails the rename.
   const others = await prisma.plate.findMany({ where: { printId: print.id, id: { notIn: ids } } });
-  moved += await pass(others.filter((other) => isWaitingAside(other, print.id)));
+  moved += await pass(
+    others.filter((other) => isWaitingAside(other, print.id)),
+    undefined,
+    false,
+  );
   // A file gone since the rename looked at it: its name is saved, and the same rename again finishes the move once the
   // file is back at its place.
   if (unresolved.size) throw new HttpError(409, "A renamed plate's file is missing from storage", "file_missing");

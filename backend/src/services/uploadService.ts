@@ -18,7 +18,7 @@ import {
 } from "./previewImageService";
 import { recordActivity } from "./activityService";
 import { createLog } from "./auditLog";
-import { isGltfName, packGltfFiles } from "./gltfPacker";
+import { isGltfName, packGltfFiles, type PackOptions } from "./gltfPacker";
 import { bootStaging } from "../modelFiles/staging";
 
 // A model made from the user's own files, as + Add > Upload makes it. Shared by POST /upload and the MCP
@@ -42,7 +42,10 @@ function isRenderable(file: UploadedFile): boolean {
 
 /** `files` with each .gltf packed, with the files it points at, into one .glb that takes its place. The files it
  *  used leave the list, for the caller to clean up with the rest; the .glbs are new temp files. */
-export async function withGltfPacked<T extends UploadedFile>(files: T[]): Promise<{ files: T[]; glbs: string[] }> {
+export async function withGltfPacked<T extends UploadedFile>(
+  files: T[],
+  options: PackOptions = {},
+): Promise<{ files: T[]; glbs: string[] }> {
   if (!files.some((f) => isGltfName(f.originalname))) return { files, glbs: [] };
   const named = files.map((file) => ({ name: file.originalname, path: file.path, file }));
   // Staged on the storage disk, as the uploads they're packed from are (Staging 1).
@@ -55,6 +58,7 @@ export async function withGltfPacked<T extends UploadedFile>(files: T[]): Promis
       path: glbPath,
       file: { ...gltf.file, path: glbPath, originalname: glbName, mimetype: "model/gltf-binary" },
     }),
+    options,
   );
   const glbs = left.filter((f) => !files.includes(f.file)).map((f) => f.path);
   return { files: left.map((f) => f.file), glbs };

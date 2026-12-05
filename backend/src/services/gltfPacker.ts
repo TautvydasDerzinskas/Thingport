@@ -174,7 +174,12 @@ export type PackableFile = { name: string; path: string };
 /** `uri`, as written in the .gltf at `gltfName`, among `files`: by its path from the .gltf's folder, else by its
  *  file name alone, when only one file in that folder or below has it (an upload carries names, not folders), so a
  *  scene doesn't take a file that belongs to another model's folder. */
-function findReferenced<T extends PackableFile>(files: T[], gltfName: string, uri: string): T | undefined {
+function findReferenced<T extends PackableFile>(
+  files: T[],
+  gltfName: string,
+  uri: string,
+  { looseNames = false }: PackOptions = {},
+): T | undefined {
   let decoded = uri;
   try {
     decoded = decodeURIComponent(uri);
@@ -197,7 +202,12 @@ function findReferenced<T extends PackableFile>(files: T[], gltfName: string, ur
   // Then by its whole path as it'll be kept, each part of it: "textures/base.png " sent for "textures/base.png",
   // before any file of its name alone is taken.
   const kept = (name: string) => normalizeFileName(name).normalize("NFC").toLowerCase();
-  const keptPath = (relative: string) => relative.split("/").map(kept).join("/");
+  // ".." stays itself: kept, it would read as a folder of that name ("imported-file").
+  const keptPath = (relative: string) =>
+    relative
+      .split("/")
+      .map((part) => (part === ".." ? part : kept(part)))
+      .join("/");
   const byKeptPath = files.filter((file) => keptPath(pathOf(file)) === keptPath(wanted));
   if (byKeptPath.length) return byKeptPath.length === 1 ? byKeptPath[0] : undefined;
   // By its name alone, then by its name as it'll be kept ("buffer.bin " sent for a scene's "buffer.bin"), each when
@@ -205,8 +215,9 @@ function findReferenced<T extends PackableFile>(files: T[], gltfName: string, ur
   // scene names, so one in another folder is never taken for it.
   const base = path.posix.basename(wanted).toLowerCase();
   const inFolder = (file: T) => folder === "." || pathOf(file).startsWith(`${folder}/`);
+  const bare = (file: T) => !pathOf(file).includes("/");
   const near = (file: T, dirOf: (relative: string) => string) =>
-    !pathOf(file).includes("/") || (inFolder(file) && dirOf(pathOf(file)) === dirOf(wanted));
+    (looseNames && bare(file)) || (inFolder(file) && (bare(file) || dirOf(pathOf(file)) === dirOf(wanted)));
   const rawDir = (relative: string) => path.posix.dirname(relative).toLowerCase();
   const byName = files.filter((file) => path.posix.basename(pathOf(file)).toLowerCase() === base && near(file, rawDir));
   if (byName.length) return byName.length === 1 ? byName[0] : undefined;
@@ -235,10 +246,16 @@ export async function gltfReferencedFiles<T extends PackableFile>(files: T[], gl
   return [...new Set(found.filter((file): file is T => !!file && !isGltfName(file.name)))];
 }
 
+/** `looseNames`: the names may have lost their folders on the way (a caller's own, as MCP and the API take them), so
+ *  a file without one is taken for a scene wherever it is. Without, as a folder read from disk is, a file is only
+ *  taken from the scene's folder or the one it names: a file at the top isn't another folder's. */
+export type PackOptions = { looseNames?: boolean };
+
 export async function packGltfFiles<T extends PackableFile>(
   files: T[],
   tempPath: () => string,
   made: (gltf: T, glbPath: string, glbName: string) => T,
+  options: PackOptions = {},
 ): Promise<{ files: T[]; packed: T[] }> {
   const gltfs = files.filter((file) => isGltfName(file.name));
   if (!gltfs.length) return { files, packed: [] };
@@ -250,7 +267,7 @@ export async function packGltfFiles<T extends PackableFile>(
     for (const gltf of gltfs) {
       const bytes = await fs.readFile(gltf.path);
       const glb = await packGltf(bytes, path.basename(gltf.name), async (uri) => {
-        const file = findReferenced(files, gltf.name, uri);
+        const file = findReferenced(files, gltf.name, uri, options);
         if (!file || isGltfName(file.name)) return null;
         used.add(file);
         return { data: await fs.readFile(file.path), name: file.name };
