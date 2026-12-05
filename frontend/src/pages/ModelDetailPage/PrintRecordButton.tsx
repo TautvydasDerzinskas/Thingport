@@ -22,7 +22,7 @@ import { useToast } from "../../components/ToastProvider";
 import { useUserPrinters } from "../../hooks/useUserPrinters";
 import type { ProfileEntry } from "./PrintProfiles/entries";
 import PrintAskToast from "./PrintAskToast";
-import { printAskMode } from "./printAsk";
+import { failureFeedback, printAskMode } from "./printAsk";
 import PrintRecordDialog from "./PrintRecordDialog";
 import { localPrintDate, sharedReader } from "./printRecordHistory";
 
@@ -93,6 +93,11 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
       mounted.current = false;
     };
   }, []);
+  const failed = (err: unknown, message: string) => {
+    const feedback = failureFeedback(err, mounted.current);
+    if (feedback === "signIn") onUnauthorized?.();
+    else if (feedback === "error") showToast({ message, severity: "error" });
+  };
   const recorded = (updated: Print) => {
     recentReader.invalidate();
     if (mounted.current) onUpdated?.(updated);
@@ -119,8 +124,7 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
       if (fromAsk) setConfirming(true);
       else showToast({ message: t("printRecord.marked") });
     } catch (err) {
-      if (err instanceof UnauthorizedError) onUnauthorized?.();
-      else showToast({ message: t("printRecord.saveFailed"), severity: "error" });
+      failed(err, t("printRecord.saveFailed"));
     } finally {
       setMarking(false);
     }
@@ -145,8 +149,7 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
     } catch (err) {
       // Back, so No can be pressed again.
       setLaterAt((current) => (current === at ? null : current));
-      if (err instanceof UnauthorizedError) onUnauthorized?.();
-      else showToast({ message: t("printRecord.saveFailed"), severity: "error" });
+      failed(err, t("printRecord.saveFailed"));
     }
   };
 
@@ -155,6 +158,7 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
     const opened = dialogsOpened.current;
     try {
       const record = (await printsApi.printRecords(print.id)).find((r) => r.id === quickRecordId.current);
+      if (!mounted.current) return;
       // A dialog the user opened while this loaded stays as it is.
       if (dialogsOpened.current !== opened) return;
       // Gone already, as another tab can remove it.
@@ -163,8 +167,7 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
       setEditRecord(record);
       open("record");
     } catch (err) {
-      if (err instanceof UnauthorizedError) onUnauthorized?.();
-      else showToast({ message: t("printRecord.detailsFailed"), severity: "error" });
+      failed(err, t("printRecord.detailsFailed"));
     }
   };
 

@@ -22,7 +22,6 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import HistoryIcon from "@mui/icons-material/History";
-import RemoveIcon from "@mui/icons-material/Remove";
 import {
   printsApi,
   type Print,
@@ -49,7 +48,8 @@ import {
   sameFilament,
   type FilamentSuggestion,
 } from "./printRecordFilaments";
-import { copiesFrom, localPrintDate, MAX_COPIES, printRecordHistoryReader } from "./printRecordHistory";
+import { copiesFrom, localPrintDate, printRecordHistoryReader } from "./printRecordHistory";
+import PrintCopiesField from "./PrintCopiesField";
 
 type Props = {
   print: Print;
@@ -239,7 +239,6 @@ export default function PrintRecordDialog({
   const filamentFits = fitsRecordText(filament.name);
   const valid =
     /^\d{4}-\d{2}-\d{2}$/.test(printedOn) && count !== null && fitsRecordText(printer?.name ?? "") && filamentFits;
-  const step = (by: number) => setCopies(String(Math.min(MAX_COPIES, Math.max(1, (count ?? 1) + by))));
 
   async function run(write: () => Promise<Print>, after: (updated: Print) => void) {
     if (pending.current) return;
@@ -325,45 +324,7 @@ export default function PrintRecordDialog({
                 InputLabelProps={{ shrink: true }}
                 disabled={busy}
               />
-              <TextField
-                required
-                label={t("printRecord.copies")}
-                value={copies}
-                // Kept as typed: "1.5" or "1000" stays invalid rather than turning into another number.
-                onChange={(e) => setCopies(e.target.value.slice(0, 10))}
-                error={count === null}
-                disabled={busy}
-                sx={{ width: 150, flex: "none" }}
-                inputProps={{
-                  inputMode: "numeric",
-                  style: { textAlign: "center" },
-                  "aria-label": t("printRecord.copies"),
-                }}
-                InputProps={{
-                  startAdornment: (
-                    <IconButton
-                      size="small"
-                      edge="start"
-                      aria-label={t("printRecord.fewer")}
-                      disabled={busy || (count ?? 1) <= 1}
-                      onClick={() => step(-1)}
-                    >
-                      <RemoveIcon fontSize="small" />
-                    </IconButton>
-                  ),
-                  endAdornment: (
-                    <IconButton
-                      size="small"
-                      edge="end"
-                      aria-label={t("printRecord.more")}
-                      disabled={busy || (count ?? 0) >= MAX_COPIES}
-                      onClick={() => step(1)}
-                    >
-                      <AddIcon fontSize="small" />
-                    </IconButton>
-                  ),
-                }}
-              />
+              <PrintCopiesField value={copies} onChange={setCopies} disabled={busy} />
             </Stack>
             <PrinterPicker
               label={t("printRecord.printer")}

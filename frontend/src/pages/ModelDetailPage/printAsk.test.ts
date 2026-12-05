@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { recordIdFromLocation } from "../../api/prints";
-import { escapeHidesAsk, printAskMode } from "./printAsk";
+import { UnauthorizedError } from "../../api/client";
+import { escapeHidesAsk, failureFeedback, printAskMode } from "./printAsk";
 
 const ask = { at: "2026-12-05T10:00:00.000Z", kind: "slicer" as const };
 
@@ -46,5 +47,15 @@ describe("recordIdFromLocation", () => {
     expect(recordIdFromLocation("/api/print/p1/print-records/r1")).toBe("r1");
     expect(recordIdFromLocation(null)).toBeNull();
     expect(recordIdFromLocation("/api/print/p1")).toBeNull();
+  });
+});
+
+describe("failureFeedback", () => {
+  it("shows an error only while the model is still shown, and an ended session either way", () => {
+    expect(failureFeedback(new Error("offline"), true)).toBe("error");
+    // The page moved to another model meanwhile: its error isn't that model's.
+    expect(failureFeedback(new Error("offline"), false)).toBeNull();
+    expect(failureFeedback(new UnauthorizedError(), false)).toBe("signIn");
+    expect(failureFeedback(new UnauthorizedError(), true)).toBe("signIn");
   });
 });

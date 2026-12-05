@@ -1,3 +1,4 @@
+import { UnauthorizedError } from "../../api/client";
 import type { Print } from "../../api/prints";
 
 type Ask = NonNullable<Print["print_ask"]>;
@@ -24,4 +25,11 @@ export function escapeHidesAsk(event: Pick<KeyboardEvent, "key" | "defaultPreven
   if (event.key !== "Escape" || event.defaultPrevented) return false;
   const target = event.target as { closest?: (selector: string) => unknown } | null;
   return !target?.closest?.(OWNS_ESCAPE);
+}
+
+/** What a failed request of the printed chip shows: an ended session goes to the page wherever the user is now; an
+ *  error only while the chip's model is still the one shown (`shown`), not over the next model's page. */
+export function failureFeedback(err: unknown, shown: boolean): "signIn" | "error" | null {
+  if (err instanceof UnauthorizedError) return "signIn";
+  return shown ? "error" : null;
 }
