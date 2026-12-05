@@ -175,7 +175,7 @@ describe("the catalogue generator", () => {
     expect(new Condition("+num_extruders == 1 or printer_notes =~ /.*XL.*/").test(fff)).toBe(true);
   });
 
-  it("leaves an Orca printer's nozzle size that isn't a number out of the conditions it's matched by", () => {
+  it("reads an Orca printer's own settings in a process's condition, a nozzle size that isn't a number as none", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-profiles-"));
     const write = (file: string, json: object) => {
       fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -198,11 +198,14 @@ describe("the catalogue generator", () => {
           instantiation: "true",
           printer_model: "Acme One",
           nozzle_diameter: sizes,
+          // Read beside the nozzle sizes, as the slicer reads the machine's own.
+          ...(name === "Acme One 0.4 nozzle" ? { min_layer_height: ["0.07"], max_layer_height: ["0.28"] } : {}),
         });
       for (const [name, condition] of [
         ["Fine", "nozzle_diameter[0] <= 0.5"],
         ["Second", "nozzle_diameter[1] == 0.6"],
         ["Third", "nozzle_diameter[2] == 0.6"],
+        ["Layers", 'printer_technology == "FFF" or min_layer_height[0] > 0 and max_layer_height[0] < 0.3'],
       ])
         write(`Acme/process/${name}.json`, {
           type: "process",
@@ -214,7 +217,7 @@ describe("the catalogue generator", () => {
       const fits = variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name).toSorted()]);
       // The sizes after one that isn't a number keep their places.
       expect(Object.fromEntries(fits)).toEqual({
-        "Acme One 0.4 nozzle": ["Fine"],
+        "Acme One 0.4 nozzle": ["Fine", "Layers"],
         "Acme One odd nozzle": [],
         "Acme One three nozzles": ["Fine", "Third"],
       });

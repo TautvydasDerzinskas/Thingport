@@ -220,14 +220,15 @@ describe("a copy's plates", () => {
     expect(moves.get("2:1")).toEqual([216 - 420 - 85, -70]);
     const build = `<build>
   <item objectid="2" transform='1 0 0 0 1 0 0 0 1 175 160 0' printable="1"/>
-  <item objectid="2" transform="1 0 0 0 1 0 0 0 1 600 150 0"/>
+  <item objectid='2' partnumber="A > B" transform="1 0 0 0 1 0 0 0 1 600 150 0"/>
   <item objectid="4" partnumber="transform='x'" ext:é="transform='y'" printable="1"/>
   <item objectid="9" transform="1 0 0 0 1 0 0 0 1 5 5 0"/>
  </build>`;
     const out = moveBuildItems(build, moves) ?? "";
     // A transform in single quotes is replaced too, not left beside a second one.
     expect(out).toContain('<item objectid="2" transform="1 0 0 0 1 0 0 0 1 90 90 0" printable="1"/>');
-    expect(out).toContain('<item objectid="2" transform="1 0 0 0 1 0 0 0 1 311 80 0"/>');
+    // A ">" in a quoted value doesn't end the item.
+    expect(out).toContain(`<item objectid='2' partnumber="A > B" transform="1 0 0 0 1 0 0 0 1 311 80 0"/>`);
     // Another attribute's value holding the word isn't one, whatever letters that attribute's name is in.
     expect(out).toContain(
       `<item objectid="4" partnumber="transform='x'" ext:é="transform='y'" printable="1" transform="1 0 0 0 1 0 0 0 1 -289 -70 0"/>`,

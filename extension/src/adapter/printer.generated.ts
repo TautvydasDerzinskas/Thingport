@@ -214,22 +214,26 @@ export function plateMoves(plates: PlateSettings[], from: BedBox, to: BedBox): M
 export function moveBuildItems(buildXml: string, moves: Map<string, [number, number]>): string | null {
   const seen: Record<string, number> = {};
   let moved = false;
-  const out = buildXml.replace(/<item\b([^>]*?)(\/?)>/gi, (whole, attrStr: string, close: string) => {
-    const attrs = parseAttrs(attrStr);
-    if (!attrs.objectid) return whole;
-    const instance = seen[attrs.objectid] ?? 0;
-    seen[attrs.objectid] = instance + 1;
-    const move = moves.get(`${attrs.objectid}:${instance}`);
-    if (!move || (Math.abs(move[0]) < 1e-9 && Math.abs(move[1]) < 1e-9)) return whole;
-    moved = true;
-    const m = parseTransform(attrs.transform);
-    m[9] += move[0];
-    m[10] += move[1];
-    const transform = `transform="${formatTransform(m)}"`;
-    // The one parseAttrs read: a second transform beside it would be a broken file.
-    const rest = replaceAttr(attrStr, "transform", transform) ?? `${attrStr} ${transform}`;
-    return `<item${rest}${close}>`;
-  });
+  // A quoted value whole, as a ">" in one doesn't end the tag.
+  const out = buildXml.replace(
+    /<item\b((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/gi,
+    (whole, attrStr: string, close: string) => {
+      const attrs = parseAttrs(attrStr);
+      if (!attrs.objectid) return whole;
+      const instance = seen[attrs.objectid] ?? 0;
+      seen[attrs.objectid] = instance + 1;
+      const move = moves.get(`${attrs.objectid}:${instance}`);
+      if (!move || (Math.abs(move[0]) < 1e-9 && Math.abs(move[1]) < 1e-9)) return whole;
+      moved = true;
+      const m = parseTransform(attrs.transform);
+      m[9] += move[0];
+      m[10] += move[1];
+      const transform = `transform="${formatTransform(m)}"`;
+      // The one parseAttrs read: a second transform beside it would be a broken file.
+      const rest = replaceAttr(attrStr, "transform", transform) ?? `${attrStr} ${transform}`;
+      return `<item${rest}${close}>`;
+    },
+  );
   return moved ? out : null;
 }
 

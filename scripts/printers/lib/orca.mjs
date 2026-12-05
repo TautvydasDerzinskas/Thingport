@@ -24,6 +24,18 @@ const asList = (v) => {
   if (typeof v === "string" && v.includes(";")) return v.split(";").filter(Boolean);
   return [v];
 };
+/** A per-extruder setting's values, as text. */
+const extruderItems = (v) =>
+  asList(v)
+    .flatMap((x) => String(x).split(","))
+    .map((x) => x.trim())
+    .filter(Boolean);
+// A value that isn't a number keeps its place, unreadable (null), as the slicer won't read it: a condition reading it
+// throws, so its presets aren't taken, while the values after it keep their indices.
+const extruderNumbers = (items) => items.map((x) => (Number.isFinite(Number(x)) ? Number(x) : null));
+// The machine's per-extruder numbers a process's condition may read beside its nozzle sizes, where the profile gives
+// them; one it doesn't is unknown, and refused.
+const CONDITION_NUMBER_LISTS = ["min_layer_height", "max_layer_height"];
 
 function* jsonFiles(dir) {
   if (!existsSync(dir)) return;
@@ -286,22 +298,21 @@ export function readOrcaProfiles(sourceDir, source) {
         );
         continue;
       }
-      const nozzles = asList(r.nozzle_diameter)
-        .flatMap((x) => String(x).split(","))
-        .map((x) => x.trim())
-        .filter(Boolean);
+      const nozzles = extruderItems(r.nozzle_diameter);
       let exclude = parsePoints(r.bed_exclude_area);
       if (exclude.every(([x, y]) => x === 0 && y === 0)) exclude = [];
       const env = {
         printer_notes: String(first(r.printer_notes) ?? ""),
         printer_model: r.printer_model ?? "",
-        // A size that isn't a number keeps its place, unreadable (null), as the slicer won't read it: a condition
-        // reading it throws, so its presets aren't taken, while the sizes after it keep their indices.
-        nozzle_diameter: nozzles.length ? nozzles.map((x) => (Number.isFinite(Number(x)) ? Number(x) : null)) : [0.4],
+        nozzle_diameter: nozzles.length ? extruderNumbers(nozzles) : [0.4],
         num_extruders: Math.max(1, nozzles.length),
         printer_variant: String(r.printer_variant ?? ""),
         printer_technology: "FFF",
       };
+      for (const key of CONDITION_NUMBER_LISTS) {
+        const items = extruderItems(r[key]);
+        if (items.length) env[key] = extruderNumbers(items);
+      }
       const extruderBeds = asList(r.extruder_printable_area)
         .map((a) => bedGeometry(parsePoints(a)))
         .filter(Boolean);
