@@ -24,7 +24,10 @@ type Props = {
   print: Print;
   /** What it shows; null slides it away. */
   mode: PrintAskMode | null;
+  /** A quick record being saved: neither answer can be given. */
   busy: boolean;
+  /** "Yes" waits, as for the printers its record takes; "No" needn't. */
+  yesDisabled?: boolean;
   onNo: () => void;
   onYes: () => void;
   /** × or Escape: away for this visit, asked again on the next. */
@@ -38,7 +41,17 @@ type Props = {
 /** "Did you print it?" in the bottom right corner of the model page, after a download or slicer open of a model not
  *  printed yet; after "Yes", the confirmation with a way into the record's details. Left of the back-to-top button
  *  and above the progress bars along the bottom, under dialogs. */
-export default function PrintAskToast({ print, mode, busy, onNo, onYes, onLater, onDetails, onDoneExpired }: Props) {
+export default function PrintAskToast({
+  print,
+  mode,
+  busy,
+  yesDisabled = false,
+  onNo,
+  onYes,
+  onLater,
+  onDetails,
+  onDoneExpired,
+}: Props) {
   const { t, i18n } = useTranslation("models");
   const barsHeight = useBottomBarsHeight();
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)", { noSsr: true });
@@ -181,7 +194,7 @@ export default function PrintAskToast({ print, mode, busy, onNo, onYes, onLater,
                     size="small"
                     variant="contained"
                     disableElevation
-                    disabled={busy}
+                    disabled={busy || yesDisabled}
                     onClick={(event) => {
                       yesByKeyboard.current = event.detail === 0;
                       onYes();

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -84,9 +84,18 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
       if (err instanceof UnauthorizedError) onUnauthorized?.();
       return NO_RECENT;
     });
+  // Keyed by the model, this chip goes when the page moves to another: an answer for this one is left out after that,
+  // or it would replace the model shown.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const recorded = (updated: Print) => {
     recentReader.invalidate();
-    onUpdated?.(updated);
+    if (mounted.current) onUpdated?.(updated);
   };
 
   /** `fromAsk`: the question's "Yes", which confirms in its place rather than in a toast. */
@@ -105,6 +114,7 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
         notes: "",
       });
       recorded(updated);
+      if (!mounted.current) return;
       quickRecordId.current = recordId;
       if (fromAsk) setConfirming(true);
       else showToast({ message: t("printRecord.marked") });
@@ -131,7 +141,7 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
     setLaterAt(at);
     try {
       const updated = await printsApi.dismissPrintAsk(print.id, at);
-      onUpdated?.(updated);
+      if (mounted.current) onUpdated?.(updated);
     } catch (err) {
       // Back, so No can be pressed again.
       setLaterAt((current) => (current === at ? null : current));
@@ -278,7 +288,8 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
         <PrintAskToast
           print={print}
           mode={askMode}
-          busy={marking || !printersReady}
+          busy={marking}
+          yesDisabled={!printersReady}
           onNo={() => void answerNo()}
           onYes={() => void markPrinted(true)}
           onLater={() => ask && setLaterAt(ask.at)}
