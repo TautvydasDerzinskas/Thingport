@@ -1614,7 +1614,8 @@ async function applyPlateRenamesIn(lane: Lane, print: Print, edits: PlateRename[
       if (!preservesFileExtension(plate.filename, filename)) {
         throw new HttpError(400, "Keep the file's original extension");
       }
-      return { plate, target: normalizeFileName(filename) };
+      // A LICENSE.txt at the top level is kept apart from Thingport's own, as any file of the model's is (D4-O).
+      return { plate, target: keptFileName(normalizeFileName(filename), plate.folder) };
     });
     // Every file the new names will move is looked at first, so a disk that can't answer, or a file that's gone, stops
     // this with no name recorded. A move that fails after the commit keeps its source readable, and the same rename

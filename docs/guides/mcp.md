@@ -133,13 +133,14 @@ files in the same folder has gets a number, and a `LICENSE.txt` at the model's t
 file is answered on its own, so one that can't be stored leaves the others added. When none can be, the call fails
 with one file's error instead: the first whose outcome is unknown (a 5xx or 408, which doesn't say the file wasn't
 saved, so send the call again with its `op_id`), or else the first file's refusal. A call sent again with the same `op_id`, with the same files in the same order
-(each file's key comes from its place in the call), answers each file the first one saved with what it saved instead
+(each file's key comes from its place in the call, so a retry sends every file again, never only the ones that failed), answers each file the first one saved with what it saved instead
 of adding it twice, and tries again each file it couldn't store. A file removed since, or moved between plate and file,
 answers 409 in its own result when another file of the call goes in; when none does, the call fails with that error. A repeat is known only while the first call's receipts are kept: a plate's for as long as its
 model, a supporting file's for 7 days after it was saved, after which a restart may let it go and the same `op_id`
 adds the file again. `set_model_file_role` keeps a model's
-only plate a plate, and makes a plate only of a 3D, laser or sliced file. A file that changes between plate and file
-gets a new id, which its answer gives.
+only plate a plate, and makes a plate only of a 3D, laser or sliced file. Making the current prepared print a
+supporting file or a plate empties the print's place. A file that changes between plate and file gets a new id, which
+its answer gives, even when the model's files can't be read after the change (`files_error`).
 
 `get_model_file` hands a file over in the call up to 10 MB. `list_model_files` and `get_model_file` give each file an
 `api_path` on Thingport's own address and, with a public address set (below), a full `download_url`; either opens with

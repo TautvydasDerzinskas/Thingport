@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import sharp from "sharp";
 import type { Prisma } from "@prisma/client";
@@ -20,6 +20,7 @@ import {
 } from "../src/mcp/tools";
 import { setMcpAccess } from "../src/services/settingsService";
 import { faults } from "./harness";
+import { disputeTransactions } from "./helpers/transactions";
 
 // /api/mcp end to end: who gets in, which tools each token sees, and that every tool only ever
 // reads the token owner's own library.
@@ -919,7 +920,28 @@ describe("the tools that write", () => {
       ],
     });
     expect(res.isError).toBe(true);
-    expect(res.text).not.toMatch(/base64/);
+    // The placement's own error, not the refusal before it nor the server's catch-all.
+    expect(res.text).toBe("The file couldn't be saved");
+  });
+
+  it("add_model_files answers a commit left settling before an earlier refusal, when none goes in", async () => {
+    const id = await upload(writer.session, "gear.stl");
+    // The second file's commit rolled back while what it placed couldn't be taken back: left for the next turn.
+    const disputed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    faults.at("remove:journal.undo", 1, "EIO");
+    try {
+      const res = await callTool(writer.token, "add_model_files", {
+        model_id: id,
+        files: [
+          { name: "bad.txt", base64: "%%% not base64" },
+          { name: "notes.txt", base64: b64("notes") },
+        ],
+      });
+      expect(res.isError).toBe(true);
+      expect(res.text).toBe("An earlier change to this model is still settling; try again in a moment");
+    } finally {
+      disputed.mockRestore();
+    }
   });
 
   it("add_model_files and remove_model_file won't touch another user's model", async () => {
@@ -1059,6 +1081,40 @@ describe("the tools that write", () => {
     expect(only.isError).toBe(true);
     expect(only.text).toMatch(/only plate/);
     expect((await role(a, "plate")).isError).toBe(false);
+  });
+
+  it("set_model_file_role answers the new id when the model's files can't be read after the change", async () => {
+    const id = await upload(writer.session, "hook.stl");
+    const { data } = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [{ name: "hook-v2.stl", base64: b64("solid h\nendsolid h\n") }],
+    });
+    const [plate] = data.results;
+    // The tool's list of the model's files, the second time: once the change is saved.
+    const real = prisma.print.findFirst.bind(prisma.print);
+    let lists = 0;
+    const reading = vi.spyOn(prisma.print, "findFirst").mockImplementation(((args: Parameters<typeof real>[0]) => {
+      if (args?.include && "files" in args.include && ++lists === 2) return Promise.reject(new Error("database gone"));
+      return real(args);
+    }) as typeof real);
+    try {
+      const kept = await callTool(writer.token, "set_model_file_role", {
+        model_id: id,
+        file_id: plate.id,
+        role: "supporting",
+      });
+      expect(kept.isError).toBe(false);
+      expect(kept.data).toMatchObject({ kind: "supporting", name: "hook-v2.stl", previous_id: plate.id });
+      expect(kept.data.id).not.toBe(plate.id);
+      expect(kept.data.files).toBeUndefined();
+      expect(kept.data.files_error).toMatch(/list_model_files/);
+    } finally {
+      reading.mockRestore();
+    }
+    // The change was made all the same.
+    expect(await prisma.printFile.count({ where: { printId: id, filename: "hook-v2.stl", role: "SUPPORTING" } })).toBe(
+      1,
+    );
   });
 
   it("rename_model_file renames any of a model's files, keeping its extension", async () => {

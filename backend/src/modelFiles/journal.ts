@@ -657,6 +657,8 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
   // for it): only the folder made for it goes, while it's empty.
   const backByInode = entry.identity.ino !== undefined && putBackThere(opId, entry.from, atFrom);
   if (journalledFile(atFrom, entry.identity) || backByInode) {
+    // Synced before the journal goes, as every put-back is: one at once whose own sync failed only logged it.
+    await syncChain(path.dirname(entry.from));
     await pruneEmptyFolders(path.dirname(entry.to), STORAGE);
     return;
   }

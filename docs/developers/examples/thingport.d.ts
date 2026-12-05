@@ -609,7 +609,8 @@ export interface SdkModels {
    * goes in on its own: one that can't be saved is in `failed`, by its place in `files` (`index`, as two files may
    * share a name), and the others are added all the same, so send only those again. One with `maybeSaved` failed in a
    * way that doesn't say it wasn't saved (the server erred or timed out): look for it among the model's files before
-   * sending it again. When none of them can be added, it throws the first one's error instead.
+   * sending it again. When none of them can be added, it throws instead: the error of one whose outcome is unknown
+   * (the server erred or timed out, so it may be saved), else the first one's.
    *
    * @param id The model's id.
    * @param files The files to add.

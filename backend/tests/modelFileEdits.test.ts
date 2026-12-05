@@ -250,6 +250,16 @@ describe("adding files", () => {
 });
 
 describe("renaming a file", () => {
+  it("keeps a plate renamed LICENSE.txt at the top level apart from Thingport's own, and not in a folder", async () => {
+    const made = await kit.model(owner, { plates: ["notes.txt", { name: "readme.txt", folder: "Docs" }] });
+    const [top, inFolder] = made.plates;
+    const res = await patch(made.print.id, top.id, { name: "LICENSE.txt" });
+    expect(res.status).toBe(200);
+    expect(res.body.file.filename).toBe("LICENSE (original).txt");
+    const kept = await patch(made.print.id, inFolder.id, { name: "LICENSE.txt" });
+    expect(kept.body.file.filename).toBe("LICENSE.txt");
+  });
+
   it("renames a supporting file and moves it, keeping its extension, numbered apart from the plates", async () => {
     const { print, plate } = await model();
     const [notes] = (await add(print.id, [["notes.txt", "keep me"]])).body.results;

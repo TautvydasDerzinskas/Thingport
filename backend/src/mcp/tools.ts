@@ -1007,9 +1007,10 @@ const addModelFiles: McpToolDefinition = {
     "kept as a supporting file (make one the print with set_model_file_role). `kind` says otherwise. A name another " +
     "of the model's files in the same folder has gets a number, and a LICENSE.txt at the top level is kept as " +
     "'LICENSE (original).txt'. Each file is " +
-    "answered on its own in `results`: one that fails leaves the others added. Sent again with the same `op_id`, the " +
-    "files the first call saved answer with what it saved instead of being added twice, and those it couldn't store " +
-    "are tried again. " +
+    "answered on its own in `results`: one that fails leaves the others added. Sent again with the same `op_id` and " +
+    "the whole list in its order (each file is keyed by its place, so never only the ones that failed), the files " +
+    "the first call saved answer with what it saved instead of being added twice, and those it couldn't store are " +
+    "tried again. " +
     `Files go as base64, up to ${MCP_UPLOAD_MAX_BYTES / MB} MB in all.`,
   readOnly: false,
   destructive: false,
@@ -1036,7 +1037,10 @@ const addModelFiles: McpToolDefinition = {
       .max(100)
       .regex(/^[\w.:-]+$/)
       .optional()
-      .describe("A key of your own for this call (letters, digits, '.', ':', '_' or '-'), to retry it safely."),
+      .describe(
+        "A key of your own for this call (letters, digits, '.', ':', '_' or '-'), to retry it safely: a retry sends " +
+          "every file again, in the same order.",
+      ),
   },
   async run(ctx, args) {
     const { userId } = ctx;
@@ -1288,10 +1292,11 @@ const setModelFileRoleTool: McpToolDefinition = {
     "Make one of a model's files, by its id from list_model_files, a plate (a 3D, laser or sliced file to print), " +
     "a supporting file (kept beside the plates) or the model's prepared print (a sliced file ready to print as it " +
     "is). Making a file the prepared print keeps the one before as a supporting file; making the current prepared " +
-    "print a supporting file empties the print's place, and any other file's role leaves it. A model's only plate, " +
-    "a tool's and a print profile's stay plates. A file that changes between plate and file gets a new id, which the " +
-    "answer gives: a retry uses it. previous_id and previous_kind are the file as this call found it before " +
-    "changing it.",
+    "print a supporting file or a plate empties the print's place, and any other file's role leaves it. A model's " +
+    "only plate, a tool's and a print profile's stay plates. A file that changes between plate and file gets a new " +
+    "id, which the answer gives: a retry uses it. previous_id and previous_kind are the file as this call found it " +
+    "before changing it. files is the model's files after the change; when they can't be read, files_error says so " +
+    "and list_model_files gives them, the change made all the same.",
   readOnly: false,
   destructive: true,
   inputSchema: {
@@ -1305,14 +1310,22 @@ const setModelFileRoleTool: McpToolDefinition = {
     const before = (await modelFiles(userId, modelId)).find((f) => f.id === args.file_id);
     if (!before) throw new HttpError(404, "File not found");
     const changed = await setModelFileRole(userId, modelId, before.id, args.role as FileRole);
-    return {
+    const answer = {
       id: changed.id,
       name: changed.filename,
       kind: changed.kind,
       previous_id: before.id,
       previous_kind: before.kind,
-      files: (await modelFiles(userId, modelId)).map((f) => fileOut(ctx, f)),
     };
+    // The change is saved: a list that can't be read after it never takes the new id out of the answer.
+    try {
+      return { ...answer, files: (await modelFiles(userId, modelId)).map((f) => fileOut(ctx, f)) };
+    } catch {
+      return {
+        ...answer,
+        files_error: "The model's files couldn't be read after the change; list_model_files gives them",
+      };
+    }
   },
 };
 
