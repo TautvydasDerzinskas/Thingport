@@ -1005,7 +1005,8 @@ const addModelFiles: McpToolDefinition = {
     "or its instructions. 3D files (STL, 3MF, STEP, OBJ) become plates and other files supporting files; the first " +
     "sliced print (G-code, a sliced 3MF) becomes the model's prepared print only when it has none, and any other is " +
     "kept as a supporting file (make one the print with set_model_file_role). `kind` says otherwise. A name another " +
-    "of the model's files has gets a number, and a LICENSE.txt is kept as 'LICENSE (original).txt'. Each file is " +
+    "of the model's files in the same folder has gets a number, and a LICENSE.txt at the top level is kept as " +
+    "'LICENSE (original).txt'. Each file is " +
     "answered on its own in `results`: one that fails leaves the others added. Sent again with the same `op_id`, the " +
     "files the first call saved answer with what it saved instead of being added twice, and those it couldn't store " +
     "are tried again. " +

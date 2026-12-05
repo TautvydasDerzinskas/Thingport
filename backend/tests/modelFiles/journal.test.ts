@@ -319,15 +319,16 @@ describe("settling at start-up", () => {
     await committedWith(model.print.id, [{ ...removal, copy }]);
     const atCopy = pauseAt("fileState:journal.remove", 1, { path: to });
     const before = mismatchedFiles();
-    const reconciling = reconcileAtBoot({ bootIds: ["crashed"] });
+    // Tracked, and waited for however the change below goes, so it never runs on into another test.
+    const reconciling = kit.start(() => reconcileAtBoot({ bootIds: ["crashed"] }));
     await atCopy.reachedBy(reconciling);
     try {
       fs.writeFileSync(`${from}.new`, "another file");
       fs.renameSync(`${from}.new`, from);
     } finally {
       atCopy.release();
+      await reconciling;
     }
-    await reconciling;
     expect(fs.readFileSync(from, "utf8")).toBe("another file");
     expect(mismatchedFiles()).toBe(before + 1);
     fs.rmSync(from);

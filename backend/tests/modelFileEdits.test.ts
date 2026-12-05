@@ -12,6 +12,7 @@ import JSZip from "jszip";
 import { addPlatesToPrint, createPrint, factsStill } from "../src/services/printCreation";
 import { deletePreparedFile, saveFile, saveFileFromTemp } from "../src/services/printFileService";
 import { checkLibraryInvariants, faults, hits, pauseAt, useStorageKit, type KitUser } from "./harness";
+import { disputeTransactions } from "./helpers/transactions";
 
 // A model's files one request at a time: POST /print/:id/files adds many, each where its kind says and answered on its
 // own; PATCH renames any of them or changes what it is to the model (D4-J, D4-L, D4-O).
@@ -94,13 +95,26 @@ describe("adding files", () => {
       { as: "plate" },
     );
     expect(first.body.code).toBe("not_a_plate");
-    // But a file whose outcome is unknown answers for them all: another's refusal doesn't say none was saved.
+    // But a file whose outcome is unknown answers for them all: another's refusal doesn't say none was saved. A disk
+    // error placing it...
     faults.at("fileState:journal.place", 1, "EIO");
     const unknown = await add(print.id, [
       [".DS_Store", "junk"],
       ["notes.txt", "notes"],
     ]);
     expect(unknown.status).toBe(500);
+    // ...or a commit that rolled back while what it placed couldn't be taken back, left for the model's next turn.
+    const disputed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    faults.at("remove:journal.undo", 1, "EIO");
+    try {
+      const unsettled = await add(print.id, [
+        [".DS_Store", "junk"],
+        ["more.txt", "more"],
+      ]);
+      expect([unsettled.status, unsettled.body.code]).toEqual([503, "still_settling"]);
+    } finally {
+      disputed.mockRestore();
+    }
     const some = await add(
       print.id,
       [
@@ -268,6 +282,34 @@ describe("changing what a file is", () => {
       expect(hits("fileState:path.taken") - looks).toBeLessThan(5);
     } finally {
       fs.rmSync(blocker);
+    }
+  });
+
+  it("refuses at once a file whose folder is taken by a file, though a row reserves its first name", async () => {
+    const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
+    const [notes] = made.files;
+    const folder = path.dirname(notes.storagePath);
+    // A row whose place was docs/guide.txt before a file took the folder's place.
+    await prisma.printFile.update({
+      where: { id: notes.id },
+      data: { storagePath: path.join(folder, "docs", "guide.txt") },
+    });
+    const blocker = path.join(STORAGE, folder, "docs");
+    fs.writeFileSync(blocker, "in the way");
+    const source = path.join(dir, `guide-${Date.now()}.txt`);
+    fs.writeFileSync(source, "a guide");
+    try {
+      // The reserved place is looked at on disk too, where its folder is found blocked.
+      const looked = pauseAt("fileState:path.taken", 1, { path: path.join(blocker, "guide.txt") });
+      const saving = kit.start(() =>
+        saveFileFromTemp(owner.id, made.print.id, source, "guide.txt", null, { folder: "docs" }),
+      );
+      await looked.reachedBy(saving);
+      looked.release();
+      await expect(saving).rejects.toMatchObject({ status: 409, message: expect.stringContaining("in the way") });
+    } finally {
+      fs.rmSync(blocker);
+      await prisma.printFile.update({ where: { id: notes.id }, data: { storagePath: notes.storagePath } });
     }
   });
 

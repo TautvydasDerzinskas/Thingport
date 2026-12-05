@@ -127,7 +127,8 @@ free text, so a new tag is made just by giving it. Its changes show up in the ad
 sliced print (G-code, a sliced 3MF) becomes the model's prepared print only when it has none; any other is kept as a
 supporting file, and `set_model_file_role` makes it the print, keeping the one before as a supporting file. A file's
 `kind` (plate, supporting or prepared) says otherwise: a sliced file sent as `supporting` stays one, print or not. A name another of the model's
-files has gets a number, and a `LICENSE.txt` is kept as `LICENSE (original).txt`, since Thingport writes its own. Each
+files in the same folder has gets a number, and a `LICENSE.txt` at the model's top level is kept as
+`LICENSE (original).txt`, since Thingport writes its own; one in a folder keeps its name. Each
 file is answered on its own, so one that can't be stored leaves the others added; when none can be, the call answers
 with the first one's error instead. A call sent again with the same `op_id` answers each file the first one saved
 with what it saved instead of adding it twice (a 409 for one removed since or moved between plate and file), and tries
