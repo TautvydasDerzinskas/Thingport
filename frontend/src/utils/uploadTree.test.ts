@@ -4,7 +4,10 @@ import type { Print, printsApi } from "../api/prints";
 
 const upload = vi.fn<typeof printsApi.upload>();
 const addPreviewImages = vi.fn<typeof printsApi.addPreviewImages>();
-vi.mock("../api/prints", () => ({ printsApi: { upload, addPreviewImages } }));
+vi.mock("../api/prints", () => ({
+  printsApi: { upload, addPreviewImages },
+  NothingStandsAloneError: class NothingStandsAloneError extends Error {},
+}));
 vi.mock("../api/categories", () => ({
   categoriesApi: {
     list: vi.fn<typeof CategoriesApi.list>(async () => []),
@@ -16,6 +19,7 @@ const { gltfBundles, hasModelFolders, isSystemFile, uploadEntriesToCategory, upl
   await import("./uploadTree");
 const { buildUploadEntriesFromZip, readZipEntries, startingSelection } = await import("./zipUtils");
 const { categoriesApi } = await import("../api/categories");
+const { NothingStandsAloneError } = await import("../api/prints");
 
 const entry = (relativePath: string, contents: string | Uint8Array = "x") => ({
   file: new File([contents as BlobPart], relativePath.split("/").pop()!),
@@ -153,6 +157,32 @@ describe("uploading a glTF download", () => {
 });
 
 describe("a file the server refuses", () => {
+  it("is set apart when it makes no model on its own, from the files that failed", async () => {
+    upload.mockImplementation(async (files) => {
+      const [{ name }] = files as File[];
+      if (name === "guide.pdf") throw new NothingStandsAloneError("guide.pdf can't make a model on its own");
+      if (name === "b.stl") throw new Error("Disk full");
+      return { prints: [printOf(name)] };
+    });
+    const result = await uploadEntriesToCategory(
+      [entry("a.stl"), entry("guide.pdf"), entry("b.stl")],
+      null,
+      undefined,
+      {
+        anyFile: true,
+      },
+    );
+    expect([result.uploaded, result.refused, result.failed]).toEqual([1, ["guide.pdf"], ["b.stl (Disk full)"]]);
+  });
+
+  it("is sent from a pick whatever it is, though a folder's go by their extensions", async () => {
+    await uploadEntriesToCategory([entry("guide.pdf"), entry(".DS_Store")], null, undefined, { anyFile: true });
+    expect(namesSent()).toEqual([["guide.pdf"]]);
+    upload.mockClear();
+    await uploadEntriesToCategory([entry("Docs/guide.pdf")], null);
+    expect(namesSent()).toEqual([]);
+  });
+
   it("is listed by its refusal when that names it, else by name with the reason after", async () => {
     upload.mockImplementation(async (files) => {
       const [{ name }] = files as File[];
@@ -167,8 +197,9 @@ describe("a file the server refuses", () => {
 // pick of separate files and an unzipped zip send for the table's shapes of files, which the server then makes models
 // of as the table's own cells say. Each is fed what useUploadImport feeds it: a folder pick without its system files,
 // and a zip's entries as its dialog ticks them; a zip in a pick goes to that dialog, so it's only unzipped here.
-// Two steps of the supporting-files work change them: the upload picker taking any file, and the server reading
-// uploaded zips and planning folders, when these cells move to the backend's table.
+// A pick of files sends every file, for the server to say what each makes. One step of the supporting-files work
+// changes them still: the server reading uploaded zips and planning folders, when these cells move to the backend's
+// table.
 describe("the cases the browser plans", () => {
   /** The table's shapes, by path; a nested record is a zip of those entries. */
   type Tree = { [path: string]: Tree | null };
@@ -280,18 +311,18 @@ describe("the cases the browser plans", () => {
   const FILES: [string, string[]][] = [
     ["1", ["upload Benchy.stl"]],
     ["2", ["upload Lid.stl", "upload Base.3mf"]],
-    ["3", ["upload Frog.stl"]],
+    ["3", ["upload Frog.stl", "upload Assembly.pdf", "upload notes.txt"]],
     ["4", ["upload frog.stl (in Frog)", "upload a.jpg (in Frog/photos)", "upload vase.stl (in Vase)"]],
     ["4b", ["upload body.stl (in Model/STL)", "upload lid.stl (in Model/STL)", "upload photo.jpg (in Model/Images)"]],
-    ["5", []],
-    ["6", []],
-    ["7", ["upload Bracket.f3d"]],
-    ["8", ["upload Benchy.gcode.3mf"]],
-    ["9", ["upload Benchy.stl", "upload Benchy.gcode.3mf"]],
+    ["5", ["upload Manual.pdf", "upload readme.txt"]],
+    ["6", ["upload box.scad"]],
+    ["7", ["upload Bracket.f3d", "upload Clamp.iges"]],
+    ["8", ["upload Benchy.gcode.3mf", "upload Tower.gcode"]],
+    ["9", ["upload Benchy.stl", "upload Benchy.gcode.3mf", "upload Benchy_PLA.gcode", "upload Benchy_PETG.gcode"]],
     ["10", ["upload photo.png", "upload art.svg"]],
     ["10b", ["upload Vase.stl", "upload photo.jpg"]],
     ["12", ["upload scene.gltf, scene.bin, wood.png (one model)"]],
-    ["13", ["upload Frog.stl"]],
+    ["13", ["upload Frog.stl", "upload LICENSE.txt"]],
     ["14", ["upload Frog.stl"]],
   ];
 
@@ -319,7 +350,10 @@ describe("the cases the browser plans", () => {
   });
 
   it.each(FILES)("files, shape %s", async (shape, today) => {
-    expect(await plan(async () => uploadEntriesToCategory(picked(SHAPES[shape]), null))).toEqual(today);
+    const entries = picked(SHAPES[shape]);
+    // As useUploadImport sends them: a pick of files whatever they are, a folder's by their extensions.
+    const anyFile = entries.every((each) => each.relativePath === each.file.name);
+    expect(await plan(async () => uploadEntriesToCategory(entries, null, undefined, { anyFile }))).toEqual(today);
   });
 
   it.each(UNZIPPED)("unzipped, shape %s", async (shape, today) => {

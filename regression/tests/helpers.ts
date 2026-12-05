@@ -70,6 +70,8 @@ export type Print = {
   preview_images: { id: string; position: number; generated?: boolean }[];
   supporting_file_count: number;
   thumb_url: string | null;
+  /** What a model with no plates stands on: its script, else its CAD file. */
+  primary_file: { role: "plate" | "supporting"; filename: string } | null;
 };
 export type Category = { id: string; name: string; parent_id: string | null; kind: "category" | "folder" };
 export type Summary = { model_count: number; category_count: number; collection_count: number };

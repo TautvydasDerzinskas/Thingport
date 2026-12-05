@@ -37,16 +37,30 @@ test("a 3MF uses the thumbnail embedded in it", async ({ page, api }) => {
   expect(print.thumb_url).toBe(print.plates[0].thumb_url);
 });
 
-test("a picture on its own makes no model, and is refused by name", async ({ page, api }) => {
+test("a picture on its own makes no model, and is named as not added", async ({ page, api }) => {
   const before = await api.summary();
   await page.goto("/models");
   await pickFiles(page, file("Files Poster.png", png(), "image/png"));
-  await expect(page.getByText("Files Poster.png can't make a model on its own", { exact: false })).toBeVisible({
+  await expect(page.getByText("Files Poster.png wasn't added: it needs a model to go with")).toBeVisible({
     timeout: 30_000,
   });
   expect(page.url()).not.toMatch(/\?edit=/);
   expect((await api.summary()).model_count).toBe(before.model_count);
 });
+
+for (const [name, kind] of [
+  ["Files Hook.scad", "script"],
+  ["Files Bracket.f3d", "CAD file"],
+] as const) {
+  test(`a ${kind} on its own is a model with no plates, standing on it`, async ({ page, api }) => {
+    await page.goto("/models");
+    await pickFiles(page, file(name, text(kind === "script" ? "cube(10);" : "f3d")));
+    await page.waitForURL(/\/models\/[^/?]+\?edit=/);
+    const print = await api.print(page.url().match(/\/models\/([^/?]+)/)![1]);
+    expect(print.plates).toEqual([]);
+    expect(print.primary_file).toMatchObject({ role: "supporting", filename: name });
+  });
+}
 
 test("several files can become separate models", async ({ page, api }) => {
   const before = await api.summary();
@@ -61,8 +75,8 @@ test("several files can become separate models", async ({ page, api }) => {
   const mode = page.getByRole("dialog", { name: /Import 4 files/ });
   await expect(mode).toContainText("Sep Hinge.stl, Sep Clip.3mf, Sep Knob.obj, Sep Photo.png");
   await mode.getByRole("button", { name: /Import as separate prints/ }).click();
-  // The picture has no model to go with, so it's refused by name while the others make theirs.
-  await expect(page.getByText("Sep Photo.png can't make a model on its own", { exact: false })).toBeVisible({
+  // The picture has no model to go with, so it's named as not added while the others make theirs.
+  await expect(page.getByText("Sep Photo.png wasn't added: it needs a model to go with")).toBeVisible({
     timeout: 30_000,
   });
   await expect(mode).toBeHidden();
