@@ -1001,6 +1001,19 @@ describe("the PrusaSlicer copy's objects", () => {
     const out = await readOut(described, "3D/3dmodel.model");
     expect(vertices(out)).toHaveLength(3);
     expect(out).toContain("Fits &lt;item objectid=&quot;5&quot; printable=&quot;1&quot;/&gt; too");
+    // An assembly in another model file is placed whole, and refused with a part it hasn't got, as a build item is.
+    const assembly = (parts: string) =>
+      projectZip({
+        root: "",
+        build: `<item p:path="/3D/Objects/object_1.model" objectid="4" printable="1"/>`,
+        meshes: `${triangleMesh("1", 7)}${triangleMesh("2", 20)}
+  <object id="4" type="model"><components>${parts}</components></object>`,
+      });
+    const { zip: whole } = await generate(await assembly(component("1") + component("2")), { output: "prusa" });
+    expect(vertices(await readOut(whole, "3D/3dmodel.model"))).toHaveLength(6);
+    await expect(generate(await assembly(component("1") + component("3")), { output: "prusa" })).rejects.toThrow(
+      /object 3 of 3D\/Objects\/object_1\.model, which it hasn't got/,
+    );
   });
 
   it("gives an item from another model file its settings row, as the slicer finds it by id alone", async () => {
