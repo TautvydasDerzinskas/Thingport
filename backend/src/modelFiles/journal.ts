@@ -161,7 +161,9 @@ export async function beginOp(
         prisma.modelOperation.update({ where: { id }, data: { clientKey: o.clientKey } }),
       ]);
     } catch (err) {
-      await prisma.modelOperation.deleteMany({ where: { id } }).catch(() => undefined);
+      // Removed only while the key never reached it: a handover whose answer was lost may have committed, and that
+      // row, keyed, is the key's now, for the next try to settle.
+      await prisma.modelOperation.deleteMany({ where: { id, clientKey: null } }).catch(() => undefined);
       throw err;
     }
   }

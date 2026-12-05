@@ -794,6 +794,23 @@ describe("changing what a file is", () => {
     expect((await add(print.id, [["notes.txt", "first"]], fields)).status).toBe(200);
   });
 
+  it("keeps a failed file's key with the try again whose handover's answer was lost", async () => {
+    const { print } = await model();
+    const fields = { op_id: "failed-key-3" };
+    faults.at("fileState:journal.place", 1, "EIO");
+    expect((await add(print.id, [["notes.txt", "first"]], fields)).status).toBe(500);
+    // The same bytes again: the key passes to its row, but the answer to that is lost.
+    const disputed = disputeTransactions({ caller: "beginOp", outcome: "commit unanswered" });
+    try {
+      expect((await add(print.id, [["notes.txt", "first"]], fields)).status).toBeGreaterThanOrEqual(500);
+      expect(disputed.unconsumed()).toEqual([]);
+    } finally {
+      disputed.mockRestore();
+    }
+    const other = await add(print.id, [["notes.txt", "other"]], fields);
+    expect([other.status, other.body.code]).toEqual([409, "operation_key_reused"]);
+  });
+
   it("refuses a keyed repeat whose bytes differ only in line endings, as the bytes sent differ", async () => {
     const { print } = await model();
     await add(print.id, [["box.scad", "cube(1);\r\n"]], { op_id: "endings-1" });
@@ -1826,15 +1843,15 @@ describe("changing what a file is", () => {
     expect(row.metadata).not.toBeNull();
     const queued = holdLane(print.id);
     const res = kit.start(() => patch(print.id, spare.id, { role: "prepared" }));
-    await queued.reachedBy(res);
     try {
+      await queued.reachedBy(res);
       // Read before its turn, then written over: what was read is of other bytes.
       fs.writeFileSync(
         path.join(STORAGE, row.storagePath),
         "; estimated printing time (normal mode) = 1h 30m\nG28\nG1\n",
       );
     } finally {
-      queued.release();
+      await queued.release();
     }
     expect((await res).status).toBe(200);
     const after = await prisma.printFile.findUniqueOrThrow({ where: { id: spare.id } });
@@ -1857,12 +1874,12 @@ describe("changing what a file is", () => {
     const row = await prisma.printFile.update({ where: { id: spare.id }, data: { contentSha256: "f".repeat(64) } });
     const queued = holdLane(print.id);
     const res = kit.start(() => patch(print.id, spare.id, { name: "final.gcode", role: "prepared" }));
-    await queued.reachedBy(res);
     try {
+      await queued.reachedBy(res);
       // Read before its turn, then written over: the move finds the new bytes, but the facts and hash are the old ones'.
       fs.writeFileSync(path.join(STORAGE, row.storagePath), "; estimated printing time (normal mode) = 2h\nG28\nG1\n");
     } finally {
-      queued.release();
+      await queued.release();
     }
     expect((await res).status).toBe(200);
     const after = await prisma.printFile.findUniqueOrThrow({ where: { id: spare.id } });
@@ -1880,11 +1897,11 @@ describe("changing what a file is", () => {
     const row = await prisma.plate.update({ where: { id: job.id }, data: { contentSha256: "f".repeat(64) } });
     const queued = holdLane(print.id);
     const res = kit.start(() => patch(print.id, job.id, { role: "prepared" }));
-    await queued.reachedBy(res);
     try {
+      await queued.reachedBy(res);
       fs.writeFileSync(path.join(STORAGE, row.storagePath), "; estimated printing time (normal mode) = 2h\nG28\nG1\n");
     } finally {
-      queued.release();
+      await queued.release();
     }
     const done = await res;
     expect(done.status).toBe(200);

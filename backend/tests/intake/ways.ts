@@ -136,7 +136,7 @@ async function base64Files(tree: FileTree, seed: string) {
   }));
 }
 
-type FileAnswer = { name: string; ok: boolean; code?: string };
+type FileAnswer = { name: string; ok: boolean; code?: string; id?: string; filename?: string; kind?: string };
 
 /** The files a call adding them left out, by each one's own answer. Each file is answered at its place by the name it
  *  was sent as, and refused as junk only when it's junk (left out by design): a file left unanswered, answered for
@@ -148,9 +148,37 @@ function leftOut(sent: string[], results: FileAnswer[]): string[] {
     // Junk as the server reads it: by the name as sent or as it'd be kept (" .DS_Store ").
     const junk = isJunk(result.name) || isJunk(normalizeFileName(result.name));
     if (result.code === "junk" && !junk) throw new Error(`${result.name} refused as junk`);
-    if (junk && (result.ok || result.code !== "junk")) throw new Error(`${result.name} is junk, not refused as junk`);
+    if (junk && (result.ok !== false || result.code !== "junk")) {
+      throw new Error(`${result.name} is junk, not refused as junk`);
+    }
   }
   return results.filter((result) => !result.ok && result.code !== "junk").map((result) => result.name);
+}
+
+/** A scene packed with the files it names answers each of them with what it saved: the .glb's id, name and kind. A
+ *  file it took has no row of its own, so nothing else would tell a wrong answer for it. */
+function companionsAnswerAsScene(sent: { name: string; bytes: Buffer }[], results: FileAnswer[]): void {
+  for (const [at, file] of sent.entries()) {
+    const scene = results[at];
+    if (!file.name.toLowerCase().endsWith(".gltf") || !scene?.ok) continue;
+    let uris: string[] = [];
+    try {
+      const sceneJson = JSON.parse(file.bytes.toString("utf8")) as {
+        buffers?: { uri?: string }[];
+        images?: { uri?: string }[];
+      };
+      uris = [...(sceneJson.buffers ?? []), ...(sceneJson.images ?? [])].flatMap((one) => (one.uri ? [one.uri] : []));
+    } catch {
+      continue;
+    }
+    const named = new Set(uris.map((uri) => path.posix.basename(decodeURIComponent(uri))));
+    for (const [other, part] of sent.entries()) {
+      if (other === at || !named.has(part.name)) continue;
+      const got = results[other];
+      const same = got?.ok && got.id === scene.id && got.filename === scene.filename && got.kind === scene.kind;
+      if (!same) throw new Error(`${part.name} answered as ${JSON.stringify(got)}, not as its scene ${scene.name}`);
+    }
+  }
 }
 
 function mcpCall(app: Express, token: string, name: string, args: Record<string, unknown>) {
@@ -320,11 +348,18 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
         req = req.attach("files", file.bytes, { filename: path.basename(file.path) });
       }
       const res = await req;
+      // An addition answers each file at once: a 202 would be an answer with none of theirs.
+      if (res.status === 202) throw new Error("add-file answered 202, without each file's answer");
       if (res.status !== 200) return answer(res);
       // A 200 is one file saved at least: each file's own answer tells the rest.
+      const results = res.body.results as FileAnswer[];
       const left = leftOut(
         sent.map((file) => path.basename(file.path)),
-        res.body.results as FileAnswer[],
+        results,
+      );
+      companionsAnswerAsScene(
+        sent.map((file) => ({ name: path.basename(file.path), bytes: file.bytes })),
+        results,
       );
       return { models: await made(), ...(left.length ? { left } : {}) };
     }
@@ -339,6 +374,10 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
       const { results } = JSON.parse(result.text) as { results: FileAnswer[] };
       const left = leftOut(
         files.map((file) => file.name),
+        results,
+      );
+      companionsAnswerAsScene(
+        files.map((file) => ({ name: file.name, bytes: Buffer.from(file.base64, "base64") })),
         results,
       );
       return { models: await made(), ...(left.length ? { left } : {}) };

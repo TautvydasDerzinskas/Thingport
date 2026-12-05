@@ -359,16 +359,19 @@ describe("finding what a .gltf points at among files", () => {
   });
 
   it("never reads a scene's way up out of its folder as a folder of its own", async () => {
-    const { gltf, bin } = cubeGltf({ binUri: "scene.bin", imageUri: "../../base.png" });
-    const other = write("imported-file/base.png", await png());
-    const { files: left, packed } = await packGltfFiles(
-      [write("left/scene.gltf", gltf), write("left/scene.bin", bin), other],
-      tempPath,
-      made,
-      { looseNames: true },
-    );
-    expect(packed).not.toContain(other);
-    expect(left).toContain(other);
+    const other = write("imported-file/base.png ", await png());
+    const pack = (imageUri: string) => {
+      const { gltf, bin } = cubeGltf({ binUri: "scene.bin", imageUri });
+      return packGltfFiles([write("left/scene.gltf", gltf), write("left/scene.bin", bin), other], tempPath, made, {
+        looseNames: true,
+      });
+    };
+    // Named by its path, padded: taken by its path as kept.
+    expect((await pack("../imported-file/base.png")).packed).toContain(other);
+    // A way up out of the scene's folder names no folder: the same file isn't taken for it.
+    const up = await pack("../../base.png");
+    expect(up.packed).not.toContain(other);
+    expect(up.files).toContain(other);
   });
 
   it("matches by file name alone when the files came without folders, as an upload's do", async () => {
