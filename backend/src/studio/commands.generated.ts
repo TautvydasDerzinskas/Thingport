@@ -3087,7 +3087,8 @@ export const STUDIO_COMMANDS = {
       "printable object as its own body, retaining its name, layout and uniform color where given; an object made of " +
       "several parts, each one color, brings each part as its own body in its color. The first plate " +
       "imports into plate_id or plate-1; additional populated plates are created. Use all_files on a new design " +
-      "to put every importable file into its own profile, with 3MF plates loaded on demand. Each loose piece " +
+      "to put each of the model's plates (its 3D files; a supporting file isn't one) into its own profile, with 3MF " +
+      "plates loaded on demand. Each loose piece " +
       "within a body can be split with separate_parts. A closed mesh can be combined, rounded, drilled and " +
       `hollowed. Up to ${LIMITS.meshTriangles.toLocaleString("en")} triangles. The design keeps its own copy.`,
     kind: "import",
@@ -3097,11 +3098,17 @@ export const STUDIO_COMMANDS = {
         .string()
         .min(1)
         .optional()
-        .describe("Which of its 3D files, by its id from list_model_files. Default: its first one."),
+        .describe(
+          'Which of its 3D plates (STL, 3MF, STEP, OBJ or GLB), by a plate\'s id (kind: "plate" in list_model_files); ' +
+            "a sliced or laser plate can't be imported. Default: its first 3D plate.",
+        ),
       all_files: z
         .boolean()
         .optional()
-        .describe("Import all 3D files as separate profiles on a new design. Leave out file_id and placement options."),
+        .describe(
+          "Import each of the model's 3D plates as separate profiles on a new design; sliced and laser plates and " +
+            "supporting files are left out. Leave out file_id and placement options.",
+        ),
       defer_plates: z.boolean().optional().describe("On a new design, load each source 3MF plate on demand."),
       ...placement,
     },

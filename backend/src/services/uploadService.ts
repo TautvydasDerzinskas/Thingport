@@ -18,7 +18,7 @@ import {
 } from "./previewImageService";
 import { recordActivity } from "./activityService";
 import { createLog } from "./auditLog";
-import { isGltfName, packGltfFiles } from "./gltfPacker";
+import { isGltfName, packGltfFiles, type PackOptions } from "./gltfPacker";
 import { bootStaging } from "../modelFiles/staging";
 
 // A model made from the user's own files, as + Add > Upload makes it. Shared by POST /upload and the MCP
@@ -42,7 +42,10 @@ function isRenderable(file: UploadedFile): boolean {
 
 /** `files` with each .gltf packed, with the files it points at, into one .glb that takes its place. The files it
  *  used leave the list, for the caller to clean up with the rest; the .glbs are new temp files. */
-async function withGltfPacked<T extends UploadedFile>(files: T[]): Promise<{ files: T[]; glbs: string[] }> {
+export async function withGltfPacked<T extends UploadedFile>(
+  files: T[],
+  options: PackOptions = {},
+): Promise<{ files: T[]; glbs: string[] }> {
   if (!files.some((f) => isGltfName(f.originalname))) return { files, glbs: [] };
   const named = files.map((file) => ({ name: file.originalname, path: file.path, file }));
   // Staged on the storage disk, as the uploads they're packed from are (Staging 1).
@@ -55,6 +58,7 @@ async function withGltfPacked<T extends UploadedFile>(files: T[]): Promise<{ fil
       path: glbPath,
       file: { ...gltf.file, path: glbPath, originalname: glbName, mimetype: "model/gltf-binary" },
     }),
+    options,
   );
   const glbs = left.filter((f) => !files.includes(f.file)).map((f) => f.path);
   return { files: left.map((f) => f.file), glbs };
@@ -107,8 +111,10 @@ async function createModelFrom(userId: string, meta: PrintMetaInput, files: Uplo
 
 export type FileKind = "plate" | "supporting";
 
-/** Adds files to one of the user's models: 3D files become plates, the rest supporting files (a sliced print takes
- *  the place of the model's own), unless `kind` says otherwise. All or nothing, bar a sliced print already replaced. */
+/** Adds files to one of the user's models in one turn of its lane, as Studio's save to the library does, and on a
+ *  failure takes back the ones saved before it as far as it can (one whose undo fails stays): 3D files become
+ *  plates and the rest supporting files unless `kind` says otherwise, and a sliced print takes the prepared slot only
+ *  while it's empty (D4-J). One request at a time, each file answered on its own, is modelFileEdits.addModelFiles. */
 export async function addUploadedFiles(
   userId: string,
   printId: string,

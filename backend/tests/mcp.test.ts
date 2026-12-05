@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import sharp from "sharp";
 import type { Prisma } from "@prisma/client";
@@ -19,6 +19,8 @@ import {
   storedMcpTools,
 } from "../src/mcp/tools";
 import { setMcpAccess } from "../src/services/settingsService";
+import { faults } from "./harness";
+import { disputeTransactions } from "./helpers/transactions";
 
 // /api/mcp end to end: who gets in, which tools each token sees, and that every tool only ever
 // reads the token owner's own library.
@@ -435,6 +437,7 @@ describe("the tools that write", () => {
     "add_model_files",
     "remove_model_file",
     "rename_model_file",
+    "set_model_file_role",
     "delete_model",
     "create_category",
     "create_collection",
@@ -445,9 +448,9 @@ describe("the tools that write", () => {
   const DESTRUCTIVE_TOOLS = [
     "edit_model",
     "edit_model_images",
-    "add_model_files",
     "remove_model_file",
     "rename_model_file",
+    "set_model_file_role",
     "delete_model",
     "remove_from_collection",
   ];
@@ -879,7 +882,11 @@ describe("the tools that write", () => {
       ],
     });
     expect(added.isError).toBe(false);
-    expect(added.data).toMatchObject({ plates_added: 1, files_added: 2 });
+    expect(added.data.results.map((r: { ok: boolean; kind: string }) => [r.ok, r.kind])).toEqual([
+      [true, "plate"],
+      [true, "supporting"],
+      [true, "supporting"],
+    ]);
     const kinds = (files: { name: string; kind: string }[]) => files.map((f) => [f.name, f.kind]);
     expect(kinds(added.data.files)).toEqual([
       ["gear.stl", "plate"],
@@ -899,6 +906,150 @@ describe("the tools that write", () => {
     const last = await callTool(writer.token, "remove_model_file", { model_id: id, file_id: byName("gear-v2.stl") });
     expect(last.isError).toBe(true);
     expect(last.text).toMatch(/only plate/);
+  });
+
+  it("add_model_files answers a failure whose outcome is unknown before an earlier refusal, when none goes in", async () => {
+    const id = await upload(writer.session, "cog.stl");
+    // The second file's save fails on the disk, after the first was refused.
+    faults.at("fileState:journal.place", 1, "EIO");
+    const res = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [
+        { name: "bad.txt", base64: "%%% not base64" },
+        { name: "notes.txt", base64: b64("notes") },
+      ],
+    });
+    expect(res.isError).toBe(true);
+    // The placement's own error, not the refusal before it nor the server's catch-all.
+    expect(res.text).toBe("The file couldn't be saved");
+  });
+
+  it("add_model_files answers a commit left settling before an earlier refusal, when none goes in", async () => {
+    const id = await upload(writer.session, "gear.stl");
+    // The second file's commit rolled back while what it placed couldn't be taken back: left for the next turn.
+    const disputed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    faults.at("remove:journal.undo", 1, "EIO");
+    try {
+      const res = await callTool(writer.token, "add_model_files", {
+        model_id: id,
+        files: [
+          { name: "bad.txt", base64: "%%% not base64" },
+          { name: "notes.txt", base64: b64("notes") },
+        ],
+      });
+      expect(res.isError).toBe(true);
+      expect(res.text).toBe("An earlier change to this model is still settling; try again in a moment");
+    } finally {
+      disputed.mockRestore();
+    }
+  });
+
+  it("add_model_files packs a scene with a file it names sent with spaces around its name", async () => {
+    const id = await upload(writer.session, "lamp.stl");
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "buffer.bin" }] });
+    const { data } = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [
+        { name: "scene.gltf", base64: b64(scene) },
+        { name: "buffer.bin ", base64: Buffer.from([0, 0, 0, 0]).toString("base64") },
+      ],
+    });
+    expect(data.results.map((r: { ok: boolean; filename: string }) => [r.ok, r.filename])).toEqual([
+      [true, "scene.glb"],
+      [true, "scene.glb"],
+    ]);
+  });
+
+  it("add_model_files finds a scene's files from the folder it was sent in, its name sent with a space after", async () => {
+    const id = await upload(writer.session, "lamp.stl");
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "mesh.bin" }] });
+    const { data, isError } = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [
+        { name: "left/scene.gltf ", base64: b64(scene) },
+        { name: "left/mesh.bin", base64: Buffer.from([1, 1, 1, 1]).toString("base64") },
+        { name: "right/mesh.bin", base64: Buffer.from([2, 2, 2, 2]).toString("base64") },
+      ],
+    });
+    expect(isError).toBe(false);
+    // The scene took the buffer in its own folder; the other is kept on its own.
+    expect(data.results.map((r: { ok: boolean; kind: string }) => [r.ok, r.kind])).toEqual([
+      [true, "plate"],
+      [true, "plate"],
+      [true, "supporting"],
+    ]);
+    expect(data.results[1].id).toBe(data.results[0].id);
+    expect(data.results[2].id).not.toBe(data.results[0].id);
+  });
+
+  it("add_model_files keeps a scene's file sent without a folder in the scene on a repeat that can't pack it", async () => {
+    const id = await upload(writer.session, "beacon.stl");
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "mesh.bin" }] });
+    const args = {
+      model_id: id,
+      op_id: "loose-repeat-1",
+      files: [
+        { name: "left/scene.gltf", base64: b64(scene) },
+        { name: "mesh.bin", base64: Buffer.from([1, 1, 1, 1]).toString("base64") },
+      ],
+    };
+    const first = await callTool(writer.token, "add_model_files", args);
+    expect(first.data.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, true]);
+    const real = fs.promises.writeFile.bind(fs.promises);
+    const writing = vi.spyOn(fs.promises, "writeFile").mockImplementation((async (
+      file: Parameters<typeof real>[0],
+      ...rest: [Parameters<typeof real>[1], Parameters<typeof real>[2]]
+    ) => {
+      if (String(file).endsWith(".glb")) throw Object.assign(new Error("disk failing"), { code: "EIO" });
+      return real(file, ...rest);
+    }) as typeof real);
+    try {
+      await callTool(writer.token, "add_model_files", args);
+    } finally {
+      writing.mockRestore();
+    }
+    // In the scene saved the first time, not saved again beside it.
+    expect(await prisma.printFile.count({ where: { printId: id, filename: "mesh.bin" } })).toBe(0);
+  });
+
+  it("add_model_files leaves out as junk a scene whose name in a folder is a dot file once kept", async () => {
+    const id = await upload(writer.session, "lantern.stl");
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "mesh.bin" }] });
+    const { data, isError } = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [
+        { name: "a/ .gltf ", base64: b64(scene) },
+        { name: "a/notes.txt", base64: b64("notes") },
+      ],
+    });
+    expect(isError).toBe(false);
+    expect(data.results.map((r: { ok: boolean; code?: string }) => [r.ok, r.code])).toEqual([
+      [false, "junk"],
+      [true, undefined],
+    ]);
+    expect(await prisma.printFile.count({ where: { printId: id, filename: { contains: "gltf" } } })).toBe(0);
+  });
+
+  it('add_model_files keeps a file sent from its own folder ("./") by its name, and a dot file so sent as junk', async () => {
+    const id = await upload(writer.session, "lantern.stl");
+    const { data, isError } = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [
+        { name: "./part.stl", base64: b64("solid part\nendsolid part\n") },
+        { name: "./._part.stl", base64: b64("junk") },
+      ],
+    });
+    expect(isError).toBe(false);
+    expect(
+      data.results.map((r: { ok: boolean; code?: string; filename?: string }) => [
+        r.ok,
+        r.code ?? null,
+        r.filename ?? null,
+      ]),
+    ).toEqual([
+      [true, null, "part.stl"],
+      [false, "junk", null],
+    ]);
   });
 
   it("add_model_files and remove_model_file won't touch another user's model", async () => {
@@ -937,7 +1088,167 @@ describe("the tools that write", () => {
     expect(plain.body.result.content).toHaveLength(1);
   });
 
-  it("rename_model_file renames a plate, and only a plate", async () => {
+  it("add_model_files makes the first G-code the print only when there's none, and answers a retry with the same files", async () => {
+    const id = await upload(writer.session, "hook.stl");
+    const files = [
+      { name: "guide.pdf", base64: b64("%PDF-1.4 guide") },
+      { name: "hook-pla.gcode", base64: b64("; generated by PrusaSlicer\nG28\n") },
+      { name: "hook-petg.gcode", base64: b64("; generated by PrusaSlicer\nG28 X\n") },
+      { name: "LICENSE.txt", base64: b64("CC BY 4.0") },
+      { name: "hook.stl", base64: b64("solid h2\nendsolid h2\n"), kind: "supporting" },
+    ];
+    const first = await callTool(writer.token, "add_model_files", { model_id: id, files, op_id: "hook-1" });
+    expect(first.data.results.map((r: { filename: string; kind: string }) => [r.filename, r.kind])).toEqual([
+      ["guide.pdf", "supporting"],
+      ["hook-pla.gcode", "prepared"],
+      ["hook-petg.gcode", "supporting"],
+      ["LICENSE (original).txt", "supporting"],
+      // Numbered apart from the plate of that name.
+      ["hook (2).stl", "supporting"],
+    ]);
+    const again = await callTool(writer.token, "add_model_files", { model_id: id, files, op_id: "hook-1" });
+    expect(again.data.results.map((r: { id: string }) => r.id)).toEqual(
+      first.data.results.map((r: { id: string }) => r.id),
+    );
+    expect(await prisma.printFile.count({ where: { printId: id, role: { not: "LICENSE" } } })).toBe(5);
+
+    // A model with a print keeps it: the next G-code is a supporting file.
+    const later = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [{ name: "hook-asa.gcode", base64: b64("; generated by PrusaSlicer\nG28 Y\n") }],
+    });
+    expect(later.data.results[0]).toMatchObject({ ok: true, kind: "supporting" });
+    expect((await prisma.print.findUniqueOrThrow({ where: { id } })).preparedFileId).toBe(first.data.results[1].id);
+  });
+
+  it("add_model_files answers a file it can't decode at its place and adds the others", async () => {
+    const id = await upload(writer.session, "decode.stl");
+    const res = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [
+        { name: " Base.stl ", base64: b64("solid d\nendsolid d\n") },
+        { name: "bad.stl", base64: "!" },
+        { name: "__MACOSX/._Frog.stl", base64: b64("junk") },
+        { name: "cup.\u0000stl", base64: b64("solid n\nendsolid n\n") },
+      ],
+    });
+    expect(res.isError).toBe(false);
+    // Each told by the name it was sent under, and saved under the name kept.
+    expect(
+      res.data.results.map((r: { name: string; ok: boolean; filename?: string }) => [r.name, r.ok, r.filename]),
+    ).toEqual([
+      [" Base.stl ", true, "Base.stl"],
+      ["bad.stl", false, undefined],
+      // Left out as junk by the name it was sent as, as the REST route leaves it.
+      ["__MACOSX/._Frog.stl", false, undefined],
+      // A NUL in a name sent is no path's: kept as a name without it.
+      ["cup.\u0000stl", true, "cup.stl"],
+    ]);
+  });
+
+  it("add_model_files answers an error when no file could be added", async () => {
+    const id = await upload(writer.session, "lone.stl");
+    const none = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [{ name: "guide.pdf", base64: b64("%PDF-1.4"), kind: "plate" }],
+    });
+    expect(none.isError).toBe(true);
+    expect(none.text).toMatch(/plate/);
+  });
+
+  it("set_model_file_role makes a file the print, a plate a supporting file and back, never the only plate", async () => {
+    const id = await upload(writer.session, "clip.stl");
+    const { data } = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [
+        { name: "clip-a.gcode", base64: b64("; generated by PrusaSlicer\nG28\n") },
+        { name: "clip-b.gcode", base64: b64("; generated by PrusaSlicer\nG28 X\n") },
+        { name: "clip-v2.stl", base64: b64("solid v2\nendsolid v2\n") },
+      ],
+    });
+    const [a, b, v2] = data.results.map((r: { id: string }) => r.id);
+    const role = (file_id: string, to: string) =>
+      callTool(writer.token, "set_model_file_role", { model_id: id, file_id, role: to });
+
+    const print = await role(b, "prepared");
+    expect(print.data).toMatchObject({ id: b, kind: "prepared", previous_kind: "supporting" });
+    const kinds = (files: { name: string; kind: string }[]) => Object.fromEntries(files.map((f) => [f.name, f.kind]));
+    expect(kinds(print.data.files)).toMatchObject({ "clip-a.gcode": "supporting", "clip-b.gcode": "prepared" });
+
+    const kept = await role(v2, "supporting");
+    expect(kept.data.kind).toBe("supporting");
+    expect(kept.data.id).not.toBe(v2);
+    expect(await prisma.plate.count({ where: { printId: id } })).toBe(1);
+    const back = await role(kept.data.id, "plate");
+    expect(back.data).toMatchObject({ kind: "plate", name: "clip-v2.stl" });
+    expect(await prisma.plate.count({ where: { printId: id } })).toBe(2);
+
+    const plates = await prisma.plate.findMany({ where: { printId: id } });
+    await role(plates[0].id, "supporting");
+    const only = await role(plates[1].id, "supporting");
+    expect(only.isError).toBe(true);
+    expect(only.text).toMatch(/only plate/);
+    expect((await role(a, "plate")).isError).toBe(false);
+  });
+
+  it("set_model_file_role answers the new id when the model's files can't be read after the change", async () => {
+    const id = await upload(writer.session, "hook.stl");
+    const { data } = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [{ name: "hook-v2.stl", base64: b64("solid h\nendsolid h\n") }],
+    });
+    const [plate] = data.results;
+    // The tool's list of the model's files, the second time: once the change is saved.
+    const real = prisma.print.findFirst.bind(prisma.print);
+    let lists = 0;
+    const reading = vi.spyOn(prisma.print, "findFirst").mockImplementation(((args: Parameters<typeof real>[0]) => {
+      if (args?.include && "files" in args.include && ++lists === 2) return Promise.reject(new Error("database gone"));
+      return real(args);
+    }) as typeof real);
+    try {
+      const kept = await callTool(writer.token, "set_model_file_role", {
+        model_id: id,
+        file_id: plate.id,
+        role: "supporting",
+      });
+      expect(kept.isError).toBe(false);
+      expect(kept.data).toMatchObject({ kind: "supporting", name: "hook-v2.stl", previous_id: plate.id });
+      expect(kept.data.id).not.toBe(plate.id);
+      expect(kept.data.files).toBeUndefined();
+      expect(kept.data.files_error).toMatch(/list_model_files/);
+    } finally {
+      reading.mockRestore();
+    }
+    // The change was made all the same.
+    expect(await prisma.printFile.count({ where: { printId: id, filename: "hook-v2.stl", role: "SUPPORTING" } })).toBe(
+      1,
+    );
+  });
+
+  it("add_model_files answers its results when the model's files can't be read after them", async () => {
+    const id = await upload(writer.session, "hook.stl");
+    const real = prisma.print.findFirst.bind(prisma.print);
+    const reading = vi.spyOn(prisma.print, "findFirst").mockImplementation(((args: Parameters<typeof real>[0]) => {
+      if (args?.include && "files" in args.include) return Promise.reject(new Error("database gone"));
+      return real(args);
+    }) as typeof real);
+    let added;
+    try {
+      added = await callTool(writer.token, "add_model_files", {
+        model_id: id,
+        files: [{ name: "notes.txt", base64: b64("notes") }],
+      });
+    } finally {
+      reading.mockRestore();
+    }
+    expect(added.isError).toBe(false);
+    expect(added.data.results).toEqual([expect.objectContaining({ name: "notes.txt", ok: true, kind: "supporting" })]);
+    expect(added.data.files).toBeUndefined();
+    expect(added.data.files_error).toMatch(/list_model_files/);
+    expect(await prisma.printFile.count({ where: { printId: id, filename: "notes.txt" } })).toBe(1);
+  });
+
+  it("rename_model_file renames any of a model's files, keeping its extension", async () => {
     const id = await upload(writer.session, "arm.stl");
     const { data } = await callTool(writer.token, "add_model_files", {
       model_id: id,
@@ -962,9 +1273,15 @@ describe("the tools that write", () => {
     const readme = await callTool(writer.token, "rename_model_file", {
       model_id: id,
       file_id: byName("readme.txt"),
-      name: "x.txt",
+      name: "notes.txt",
     });
-    expect(readme.text).toMatch(/only a plate/i);
+    expect(readme.data).toEqual({ id: byName("readme.txt"), name: "notes.txt", previous_name: "readme.txt" });
+    const format = await callTool(writer.token, "rename_model_file", {
+      model_id: id,
+      file_id: byName("readme.txt"),
+      name: "notes.md",
+    });
+    expect(format.text).toMatch(/extension/);
   });
 
   it("delete_model deletes the user's own model, and only theirs", async () => {

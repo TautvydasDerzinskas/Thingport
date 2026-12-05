@@ -130,7 +130,11 @@ describe("a move of a model's files", () => {
     await withModel(model.print.id, "crashing", async (lane) => {
       const begun = await beginOp(lane, "relocate", { printId: model.print.id });
       if (!("op" in begun)) throw new Error("no operation");
-      expect(await move(begun.op, from, to)).toBe("moved");
+      // A rename: the file found is the one at its new place.
+      const moved = await move(begun.op, from, to);
+      expect(moved).not.toBe("missing");
+      if (moved === "missing") return;
+      expect(moved.now).toEqual(moved.was);
       await prisma.modelOperation.update({ where: { id: begun.op.id }, data: { bootId: "crashed" } });
     });
     expect([fs.existsSync(from), fs.existsSync(to)]).toEqual([false, true]);
@@ -198,6 +202,35 @@ describe("a move of a model's files", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
+  it("leaves an original written to as it's copied across disks, refusing the move without counting it", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Far.stl"] });
+    const from = at(model.plates[0].storagePath);
+    const before = mismatchedFiles();
+    faults.at("rename:journal.move", 1, "EXDEV");
+    // The look at the original once it's copied: the move's second.
+    const copied = pauseAt("fileState:journal.move", 2);
+    const moving = kit.start(() => relocate(model));
+    await copied.reachedBy(moving);
+    try {
+      try {
+        fs.appendFileSync(from, "more");
+      } finally {
+        copied.release();
+      }
+      await expect(moving).rejects.toMatchObject({ status: 409, code: "file_changed" });
+      expect(fs.readFileSync(from, "utf8").endsWith("more")).toBe(true);
+      // Its copy is taken back, and the original, never renamed, isn't a file the undo couldn't put back.
+      expect(mismatchedFiles()).toBe(before);
+      expect((await rows(model.print.id)).plates[0].storagePath).toBe(model.plates[0].storagePath);
+    } finally {
+      await moving.catch(() => undefined);
+      fs.writeFileSync(from, model.plates[0].bytes);
+    }
+    // Once its bytes are back, nothing left in the user's folder that no row has: a copy left behind would be.
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
   it("renames a file whose name only changes case in place (through a journalled name where the disk folds case)", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { plates: ["part.stl", "other.stl"] });
@@ -241,7 +274,11 @@ describe("a move of a model's files", () => {
     const print = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
     const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
     try {
-      await expect(renamePlate(print, model.plates[0].id, "Part.stl")).rejects.toThrow("rolled back");
+      // The name is saved, so it's coded as unfinished, its cause kept.
+      await expect(renamePlate(print, model.plates[0].id, "Part.stl")).rejects.toMatchObject({
+        code: "rename_unfinished",
+        cause: expect.objectContaining({ message: expect.stringContaining("rolled back") }),
+      });
     } finally {
       failed.mockRestore();
     }

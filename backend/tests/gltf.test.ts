@@ -6,6 +6,7 @@ import request from "supertest";
 import sharp from "sharp";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
+import { STORAGE } from "../src/config";
 import { HttpError } from "../src/utils/fileUtils";
 import { gltfFileReferences, packGltf, packGltfFiles } from "../src/services/gltfPacker";
 import { glbWithoutTextures, loadGlbScene } from "../src/services/gltfScene";
@@ -248,6 +249,168 @@ describe("finding what a .gltf points at among files", () => {
     expect(packed).not.toContain(composed);
   });
 
+  it("types a texture by the file it was found as, not by how the scene or the upload spells its name", async () => {
+    const { gltf, bin } = cubeGltf({ imageUri: "base.jpg%20" });
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]);
+    for (const sent of ["base.jpg", "base.jpg "]) {
+      const files = [write("scene.gltf", gltf), write("scene.bin", bin), write(sent, jpeg)];
+      const { files: left } = await packGltfFiles(files, tempPath, made);
+      expect(readGlb(fs.readFileSync(left[0].path)).json.images[0].mimeType).toBe("image/jpeg");
+    }
+  });
+
+  it("finds a file sent with spaces by its whole path, never one of its name in another folder", async () => {
+    const { gltf, bin } = cubeGltf({ imageUri: "textures/base.png" });
+    const texture = await png();
+    const preview = write("previews/base.png ", Buffer.from("not this one"));
+    const files = [write("scene.gltf", gltf), write("scene.bin", bin), write("textures/base.png ", texture), preview];
+    const { files: left, packed } = await packGltfFiles(files, tempPath, made);
+    expect(packed.map((f) => f.name)).toContain("textures/base.png ");
+    expect(left).toContain(preview);
+    // Its whole path over a file of its name that came without a folder.
+    const bare = write("base.png ", Buffer.from("nor this one"));
+    const both = await packGltfFiles(
+      [write("scene.gltf", gltf), write("scene.bin", bin), write("textures/base.png ", texture), bare],
+      tempPath,
+      made,
+    );
+    expect(both.packed.map((f) => f.name)).toContain("textures/base.png ");
+    expect(both.files).toContain(bare);
+    // Its whole path, sent with a space, over a file of its exact name that came without a folder.
+    const exactBare = write("base.png", Buffer.from("not this either"));
+    const named = await packGltfFiles(
+      [write("scene.gltf", gltf), write("scene.bin", bin), write("textures/base.png ", texture), exactBare],
+      tempPath,
+      made,
+    );
+    expect(named.packed.map((f) => f.name)).toContain("textures/base.png ");
+    expect(named.files).toContain(exactBare);
+    // Only the preview, sent with a space: another folder's, so the scene goes without it.
+    const alone = await packGltfFiles([write("scene.gltf", gltf), write("scene.bin", bin), preview], tempPath, made);
+    expect(alone.files).toContain(preview);
+  });
+
+  it("doesn't take a file of a texture's name from another folder for a scene at the top", async () => {
+    const { gltf, bin } = cubeGltf({ imageUri: "textures/base.png" });
+    const preview = write("previews/base.png", await png());
+    const { files: left, packed } = await packGltfFiles(
+      [write("scene.gltf", gltf), write("scene.bin", bin), preview],
+      tempPath,
+      made,
+    );
+    expect(packed).not.toContain(preview);
+    expect(left).toContain(preview);
+  });
+
+  it("takes a file sent without a folder, with a space, for a scene in a folder, but not one from another folder", async () => {
+    const { gltf, bin } = cubeGltf({ binUri: "mesh.bin", imageUri: "base.png" });
+    const bare = write("mesh.bin ", bin);
+    const loose = { looseNames: true };
+    const { packed } = await packGltfFiles([write("left/scene.gltf", gltf), bare], tempPath, made, loose);
+    expect(packed).toContain(bare);
+    await expect(
+      packGltfFiles([write("left/scene.gltf", gltf), write("right/mesh.bin ", bin)], tempPath, made, loose),
+    ).rejects.toThrow("mesh.bin");
+    // From a folder read from disk, as the consume folder's, a file at the top is the top's, not the scene's.
+    await expect(
+      packGltfFiles([write("left/scene.gltf", gltf), write("mesh.bin", bin)], tempPath, made),
+    ).rejects.toThrow("mesh.bin");
+  });
+
+  it("takes the one file of a scene's path in another case before a padded one of the same name", async () => {
+    const { gltf, bin } = cubeGltf({ imageUri: "Base.png" });
+    const exact = write("base.png", await png());
+    const padded = write("base.png ", Buffer.from("not this one"));
+    const { files: left, packed } = await packGltfFiles(
+      [write("scene.gltf", gltf), write("scene.bin", bin), exact, padded],
+      tempPath,
+      made,
+    );
+    expect(packed).toContain(exact);
+    expect(left).toContain(padded);
+  });
+
+  it("matches a folder read from disk as spelled, a file's name in any case", async () => {
+    const { gltf, bin } = cubeGltf({ imageUri: "base.png" });
+    const scene = () => [write("left/scene.gltf", gltf), write("left/scene.bin", bin)];
+    for (const name of ["Left/base.png", "Left/base.png "]) {
+      const other = write(name, Buffer.from("another folder"));
+      const { packed } = await packGltfFiles([...scene(), other], tempPath, made);
+      expect(packed).not.toContain(other);
+    }
+    const ours = write("left/Base.png", await png());
+    const { packed } = await packGltfFiles([...scene(), ours], tempPath, made);
+    expect(packed).toContain(ours);
+  });
+
+  it("tells a folder read from disk composed otherwise apart, its own folder's padded file still taken", async () => {
+    const composed = "caf\u00e9";
+    const decomposed = "cafe\u0301";
+    const { gltf, bin } = cubeGltf({ imageUri: "base.png" });
+    const scene = () => [write(`${composed}/scene.gltf`, gltf), write(`${composed}/scene.bin`, bin)];
+    // Another folder where names aren't composed on disk: neither its file of the name, its padded file nor one in
+    // another case is taken.
+    for (const name of [`${decomposed}/base.png`, `${decomposed}/base.png `, `${decomposed}/Base.png`]) {
+      const other = write(name, Buffer.from("another folder"));
+      const { packed } = await packGltfFiles([...scene(), other], tempPath, made);
+      expect(packed).not.toContain(other);
+    }
+    const ours = write(`${composed}/base.png `, await png());
+    expect((await packGltfFiles([...scene(), ours], tempPath, made)).packed).toContain(ours);
+    // Past the scene's own folder, what it writes may be composed either way.
+    const written = cubeGltf({ imageUri: "te\u0301x/base.png" });
+    const inside = write(`${composed}/t\u00e9x/base.png`, await png());
+    const { packed } = await packGltfFiles(
+      [write(`${composed}/scene.gltf`, written.gltf), write(`${composed}/scene.bin`, written.bin), inside],
+      tempPath,
+      made,
+    );
+    expect(packed).toContain(inside);
+  });
+
+  it("takes a file for a bare name only from the scene's own folder, never a folder below it", async () => {
+    const { gltf, bin } = cubeGltf({ imageUri: "base.png" });
+    const below = write("left/textures/base.png", await png());
+    const { files: left, packed } = await packGltfFiles(
+      [write("left/scene.gltf", gltf), write("left/scene.bin", bin), below],
+      tempPath,
+      made,
+    );
+    expect(packed).not.toContain(below);
+    expect(left).toContain(below);
+  });
+
+  it("reads only a file's name as kept in a folder read from disk, never its folders", async () => {
+    const { gltf, bin } = cubeGltf({ imageUri: "textures/base.png" });
+    const elsewhere = () => write("left/textures /base.png", Buffer.from("another folder"));
+    const scene = () => [write("left/scene.gltf", gltf), write("left/scene.bin", bin)];
+    // "textures " is another folder on disk.
+    const strict = await packGltfFiles([...scene(), elsewhere()], tempPath, made);
+    expect(strict.packed.map((f) => f.name)).not.toContain("left/textures /base.png");
+    // A caller's names may have been padded on the way.
+    const loose = await packGltfFiles([...scene(), elsewhere()], tempPath, made, { looseNames: true });
+    expect(loose.packed.map((f) => f.name)).toContain("left/textures /base.png");
+    // A padded name in the right folder is still taken.
+    const padded = await packGltfFiles([...scene(), write("left/textures/base.png ", await png())], tempPath, made);
+    expect(padded.packed.map((f) => f.name)).toContain("left/textures/base.png ");
+  });
+
+  it("never reads a scene's way up out of its folder as a folder of its own", async () => {
+    const other = write("imported-file/base.png ", await png());
+    const pack = (imageUri: string) => {
+      const { gltf, bin } = cubeGltf({ binUri: "scene.bin", imageUri });
+      return packGltfFiles([write("left/scene.gltf", gltf), write("left/scene.bin", bin), other], tempPath, made, {
+        looseNames: true,
+      });
+    };
+    // Named by its path, padded: taken by its path as kept.
+    expect((await pack("../imported-file/base.png")).packed).toContain(other);
+    // A way up out of the scene's folder names no folder: the same file isn't taken for it.
+    const up = await pack("../../base.png");
+    expect(up.packed).not.toContain(other);
+    expect(up.files).toContain(other);
+  });
+
   it("matches by file name alone when the files came without folders, as an upload's do", async () => {
     const { gltf, bin } = cubeGltf();
     const files = [write("scene.gltf", gltf), write("scene.bin", bin), write("base.png", await png())];
@@ -386,6 +549,59 @@ describe("uploading and consuming a .gltf", () => {
     return p;
   }
 
+  it("packs a scene whose name came with stray spaces, as it would be kept", async () => {
+    const made = await auth(request(app).post("/api/upload")).attach(
+      "files",
+      upload("base.stl", Buffer.from("solid b\nendsolid b\n")),
+    );
+    const id = made.body.prints[0].id as string;
+    const { gltf, bin } = cubeGltf({ imageUri: "base.png" });
+    const res = await auth(request(app).post(`/api/print/${id}/files`))
+      .attach("files", upload("lamp.gltf ", gltf))
+      .attach("files", upload("scene.bin", bin))
+      .attach("files", upload("base.png", await png()));
+    expect(res.status).toBe(200);
+    expect(res.body.results[0]).toMatchObject({ name: "lamp.gltf ", ok: true, filename: "lamp.glb", kind: "plate" });
+  });
+
+  it("packs two scenes added in one request that share a buffer and a texture, each with both", async () => {
+    const made = await auth(request(app).post("/api/upload")).attach(
+      "files",
+      upload("base.stl", Buffer.from("solid b\nendsolid b\n")),
+    );
+    const id = made.body.prints[0].id as string;
+    const { gltf: on, bin } = cubeGltf({ imageUri: "base.png" });
+    const { gltf: off } = cubeGltf({ imageUri: "base.png" });
+    const texture = await png();
+    const res = await auth(request(app).post(`/api/print/${id}/files`))
+      .attach("files", upload("lamp-on.gltf", on))
+      .attach("files", upload("lamp-off.gltf", off))
+      .attach("files", upload("scene.bin", bin))
+      .attach("files", upload("base.png", texture));
+    expect(res.status).toBe(200);
+    expect(
+      res.body.results.map((r: { name: string; ok: boolean; filename: string }) => [r.name, r.ok, r.filename]),
+    ).toEqual([
+      ["lamp-on.gltf", true, "lamp-on.glb"],
+      ["lamp-off.gltf", true, "lamp-off.glb"],
+      ["scene.bin", true, "lamp-on.glb"],
+      ["base.png", true, "lamp-on.glb"],
+    ]);
+    const print = await prisma.print.findUniqueOrThrow({ where: { id }, include: { plates: true, files: true } });
+    expect(print.plates.map((plate) => plate.filename).toSorted()).toEqual(["base.stl", "lamp-off.glb", "lamp-on.glb"]);
+    // In both scenes, so not kept beside them as well.
+    expect(print.files.filter((file) => file.role === "SUPPORTING")).toEqual([]);
+    // Each stored scene holds the texture itself, not only the first: the answers name the first alone.
+    for (const plate of print.plates.filter((one) => one.filename.endsWith(".glb"))) {
+      const { json, bin: packed } = readGlb(fs.readFileSync(path.join(STORAGE, plate.storagePath)));
+      expect(json.images).toEqual([{ bufferView: expect.any(Number), mimeType: "image/png" }]);
+      const view = json.bufferViews[json.images[0].bufferView];
+      expect(packed.subarray(view.byteOffset, view.byteOffset + view.byteLength).equals(texture)).toBe(true);
+      // And the geometry: the shared buffer first in each, whole.
+      expect(packed.subarray(0, bin.length).equals(bin)).toBe(true);
+    }
+  });
+
   it("makes one model with a .glb plate from a .gltf uploaded with its files", async () => {
     const { gltf, bin } = cubeGltf();
     const res = await auth(request(app).post("/api/upload"))
@@ -401,7 +617,10 @@ describe("uploading and consuming a .gltf", () => {
       include: { plates: true, files: true },
     });
     expect(print.plates.map((p) => p.filename)).toEqual(["scene.glb"]);
-    expect(print.files.filter((f) => f.role === "SUPPORTING").map((f) => f.filename)).toEqual(["license.txt"]);
+    // Kept apart from the LICENSE.txt Thingport writes beside the model's files.
+    expect(print.files.filter((f) => f.role === "SUPPORTING").map((f) => f.filename)).toEqual([
+      "LICENSE (original).txt",
+    ]);
 
     const file = await auth(request(app).get(`/api${res.body.prints[0].plates[0].url}`))
       .buffer(true)
@@ -444,7 +663,9 @@ describe("uploading and consuming a .gltf", () => {
       include: { plates: true, files: true, previewImages: true },
     });
     expect(laptop.plates.map((p) => p.filename)).toEqual(["scene.glb"]);
-    expect(laptop.files.filter((f) => f.role === "SUPPORTING").map((f) => f.filename)).toEqual(["license.txt"]);
+    expect(laptop.files.filter((f) => f.role === "SUPPORTING").map((f) => f.filename)).toEqual([
+      "LICENSE (original).txt",
+    ]);
     // The texture is in the .glb, not the gallery.
     expect(laptop.previewImages).toHaveLength(0);
     expect(fs.readdirSync(dir)).toEqual([]);

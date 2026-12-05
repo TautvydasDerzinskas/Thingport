@@ -296,7 +296,7 @@
             },
             "add_model_files": {
               "title": "Pridėti failų prie modelio",
-              "description": "Pridėti plokščių ar papildomų failų prie vieno iš jūsų modelių."
+              "description": "Pridėti plokščių, papildomų failų ar paruoštą spaudinį prie vieno iš jūsų modelių."
             },
             "remove_model_file": {
               "title": "Pašalinti modelio failą",
@@ -304,7 +304,11 @@
             },
             "rename_model_file": {
               "title": "Pervadinti modelio failą",
-              "description": "Pervadinti vieną modelio plokštę."
+              "description": "Pervadinti bet kurį modelio failą."
+            },
+            "set_model_file_role": {
+              "title": "Pakeisti, kuo failas yra modeliui",
+              "description": "Padaryti failą plokšte, papildomu failu ar modelio paruoštu spaudiniu."
             },
             "delete_model": {
               "title": "Ištrinti modelį",

@@ -151,14 +151,15 @@ const VIEWS: Readonly<Record<string, FileView>> = {
 };
 
 /** What a file can do, by its kind, its name and what it is to its model. The 3D viewer reads a name's last extension, as
- *  Bridge does, so a sliced .gcode.3mf plate is drawn as the 3MF it also is. Junk can do nothing. */
+ *  Bridge does, so a sliced .gcode.3mf plate is drawn as the 3MF it also is, though Studio, which edits models, never
+ *  takes one (studioImportable). Junk can do nothing. */
 export function capsOf(kind: Kind, name: string, role: FileRole): Caps {
   const ext = path.extname(name).toLowerCase();
   const drawn = kind !== "junk" && role === "plate" && LEGACY.renderable.has(ext);
   return {
     preview3d: drawn,
     openInSlicer: role !== "supporting" && FOR_SLICERS.has(kind) && BRIDGE_OPENS.has(ext),
-    openInStudio: drawn,
+    openInStudio: drawn && kind !== "sliced",
     customize: kind === "script",
     view: kind === "junk" ? null : (VIEWS[ext] ?? null),
   };

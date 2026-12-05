@@ -40,7 +40,6 @@ describe("the file door", () => {
     "src/services/buildPlatePreviewCache.ts": [2, "a build-plate preview ready or failed: PR 12"],
     "src/services/modelAssets.ts": [5, "where a picture is (PR 12), and relocation adopting a legacy one (PR 11)"],
     "src/services/printService.ts": [1, "the prune climbing while a folder is there: PR 19"],
-    "src/routes/printFiles.ts": [1, "an upload's temp file: PR 16"],
     "src/services/importService.ts": [5, "temp files: PR 16"],
     "src/services/toolsService.ts": [2, "a tool's model picture (PR 14), and the tools checkout, which isn't storage"],
     "src/services/customWidgetsService.ts": [1, "the widgets checkout, which isn't storage"],

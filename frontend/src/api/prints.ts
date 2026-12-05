@@ -167,6 +167,9 @@ export type Author = {
   is_linked: boolean;
 };
 
+/** An addition the server refused, none of its files saved (printsApi.addFiles). */
+export class FilesRefusedError extends Error {}
+
 /** A zip the server won't make: more files, or more bytes, than a zip holds. */
 export class ZipTooLargeError extends Error {
   constructor() {
@@ -607,6 +610,20 @@ export type PrintQuality = {
   files: FileQuality[];
 };
 
+/** What a file is to its model. */
+export type ModelFileRole = "plate" | "supporting" | "prepared";
+
+/** One added file's answer (printsApi.addFiles). */
+export type AddedFileResult =
+  | { name: string; ok: true; id: string; filename: string; kind: ModelFileRole }
+  | { name: string; ok: false; status: number; error: string; code?: string };
+
+/** Whether a failure leaves it unknown whether the file was saved: a server error, a timeout (one a proxy answered
+ *  too), or the same request's first try still under way, which can still save it. */
+export function outcomeUnknown(failure: { status: number; code?: string | null }): boolean {
+  return failure.status >= 500 || failure.status === 408 || failure.code === "operation_in_progress";
+}
+
 export const printsApi = {
   fileUrl: (rel: string) => {
     if (!rel) return rel;
@@ -1019,17 +1036,65 @@ export const printsApi = {
     return res.text();
   },
 
-  uploadFile: async (id: string, file: File): Promise<Print> => {
+  /** Adds files to a model, each going where its kind says unless `as` says otherwise, and each answered on its own.
+   *  `opId`: the request's own key. Sent again with the same files in the same order (each file is keyed by its place,
+   *  so never only the ones that failed), it answers with what the first one saved while its receipts are kept (a
+   *  plate's with its model, a file's 7 days), and tries again the files it couldn't store. */
+  addFiles: async (
+    printId: string,
+    files: File[],
+    options: { as?: "plate" | "supporting"; opId?: string } = {},
+  ): Promise<{
+    /** The model after the files went in; absent, with `print_error`, when it couldn't be read after them. */
+    print?: Print;
+    print_error?: string;
+    results: AddedFileResult[];
+  }> => {
     const body = new FormData();
-    body.set("file", file, file.name);
-    const res = await fetch(`${apiBase()}/print/${id}/files`, {
-      method: "POST",
-      headers: authHeaders(),
-      body,
+    if (options.opId) body.set("op_id", options.opId);
+    if (options.as) body.set("as", options.as);
+    for (const file of files) body.append("files", file, file.name);
+    const res = await fetch(`${apiBase()}/print/${printId}/files`, { method: "POST", headers: authHeaders(), body });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) {
+      // A refusal saved none of them; an unknown outcome says nothing either way. A 409 whose body can't be read could
+      // be a first try still under way, which can still save them: not called a refusal.
+      const readable = await res
+        .clone()
+        .json()
+        .then(
+          (parsed: unknown) => typeof parsed === "object" && parsed !== null,
+          () => false,
+        );
+      const { message, code } = await readCodedError(res, "Failed to add files");
+      const unknown = outcomeUnknown({ status: res.status, code }) || (res.status === 409 && !readable);
+      throw unknown ? new Error(message) : new FilesRefusedError(message);
+    }
+    return res.json();
+  },
+
+  /** Renames one of a model's files or changes what it is to the model: a plate, a supporting file or its prepared
+   *  print. A file that changes between plate and file comes back with a new id. */
+  changeFile: async (
+    printId: string,
+    fileId: string,
+    change: { name?: string; role?: ModelFileRole },
+  ): Promise<{
+    /** The model after the change; absent, with `print_error`, when it couldn't be read after it. */
+    print?: Print;
+    print_error?: string;
+    file: { id: string; filename: string; kind: ModelFileRole };
+  }> => {
+    const res = await fetch(`${apiBase()}/print/${printId}/files/${fileId}`, {
+      method: "PATCH",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(change),
     });
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) {
-      throw new Error(await readErrorMessage(res, "Failed to add file"));
+      // With its code: a rename saved whose file couldn't be moved yet (`rename_unfinished`) is sent again, not refused.
+      const { message, code } = await readCodedError(res, "Failed to change the file");
+      throw new PrintApiError(message, res.status, code);
     }
     return res.json();
   },

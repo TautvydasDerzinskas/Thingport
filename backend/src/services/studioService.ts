@@ -51,6 +51,7 @@ import {
 import { applyMatrix } from "../studio/vec.generated";
 import { boundsOnBed, DEFAULT_PRINT_BED } from "../studio/printLayout.generated";
 import type { StudioPrintProfile } from "../studio/printProfile.generated";
+import { kindOfStored } from "../files/kinds";
 import { resolvePlateFilePath } from "./printCreation";
 import { profileOut } from "./printProfileService";
 import { readablePrintWhere } from "./socialService";
@@ -267,27 +268,37 @@ export async function studioPicturePath(userId: string, designId: string, pictur
 
 const extOf = (filename: string) => path.extname(filename).toLowerCase();
 
-/** The user's library models with a 3D file Studio can import, newest first or best match for `q`. */
+/** How many models a page of the library looks at, and how many pages one answer reads past models it can't list. */
+const LIBRARY_PAGE = 30;
+const LIBRARY_PAGES_AT_MOST = 10;
+
+/** The user's library models with a 3D file Studio can import, newest first or best match for `q`. A page with none
+ *  goes on to the next, so an answer is empty only at the library's end, or past ten pages with `next_offset` left. */
 export async function listStudioLibrary(userId: string, q: string | undefined, offset: number) {
-  const page = await listPrints(
+  const query = q?.trim() || undefined;
+  // One read of the library for the pages an answer may look at: each read loads every match to sort it.
+  const window = await listPrints(
     userId,
-    { q: q?.trim() || undefined },
-    { sort: q?.trim() ? "relevance" : "newest", limit: 30, offset },
+    { q: query },
+    { sort: query ? "relevance" : "newest", limit: LIBRARY_PAGE * LIBRARY_PAGES_AT_MOST, offset },
   );
-  return {
-    models: page.prints
-      .map((print) => ({
-        id: print.id,
-        title: print.title || print.name,
-        thumb_url: print.thumb_url,
-        files: print.plates
-          .filter((plate) => RENDERABLE_MODEL_EXTS.has(extOf(plate.filename)))
-          .map((plate) => ({ id: plate.id, name: plate.filename, size: plate.size })),
-      }))
-      .filter((model) => model.files.length > 0),
-    next_offset: page.hasMore ? page.nextOffset : null,
-  };
+  const models: { id: string; title: string; thumb_url: string | null; files: StudioLibraryFile[] }[] = [];
+  let looked = 0;
+  while (looked < window.prints.length && !models.length) {
+    for (const print of window.prints.slice(looked, looked + LIBRARY_PAGE)) {
+      const files = print.plates
+        .filter((plate) => studioImportable(plate.filename))
+        .map((plate) => ({ id: plate.id, name: plate.filename, size: plate.size }));
+      if (files.length)
+        models.push({ id: print.id, title: print.title || print.name, thumb_url: print.thumb_url, files });
+    }
+    looked = Math.min(looked + LIBRARY_PAGE, window.prints.length);
+  }
+  const more = looked < window.prints.length || window.hasMore;
+  return { models, next_offset: more ? offset + looked : null };
 }
+
+type StudioLibraryFile = { id: string; name: string; size: number | null };
 
 type ImportedMesh = Parameters<typeof addMesh>[1];
 type ImportedMeshFile = { kind: "mesh"; destinations: string[]; mesh: ImportedMesh };
@@ -561,8 +572,14 @@ async function libraryModelFiles(userId: string, modelId: string) {
     include: { plates: { orderBy: { position: "asc" } } },
   });
   if (!print) throw new HttpError(404, "Model not found", "studio_model_not_found");
-  const plates = print.plates.filter((plate) => RENDERABLE_MODEL_EXTS.has(extOf(plate.filename)));
+  const plates = print.plates.filter((plate) => studioImportable(plate.filename));
   return { print, plates };
+}
+
+/** Whether Studio can import a plate, as its library lists it: a 3D one. A sliced .gcode.3mf ends in .3mf too, but is
+ *  a print, not a model to edit. */
+function studioImportable(filename: string): boolean {
+  return RENDERABLE_MODEL_EXTS.has(extOf(filename)) && kindOfStored(filename) !== "sliced";
 }
 
 function noImportableFile(fileId?: string): never {

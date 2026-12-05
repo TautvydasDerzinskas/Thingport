@@ -65,6 +65,21 @@ describe("a new model", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
+  it("gives the prepared slot to the file given the role, over a sliced one without it before", async () => {
+    const owner = await kit.user();
+    const title = `Chosen ${kit.nonce()}`;
+    const [auto, chosen] = files("auto.gcode", "chosen.gcode");
+    const { print } = await createPrint(owner.id, { title }, title, plates("Part.stl"), {
+      files: [auto, { ...chosen, role: "PREPARED" }],
+    });
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id }, orderBy: { filename: "asc" } });
+    expect(kept.map((file) => [file.filename, file.role])).toEqual([
+      ["auto.gcode", "SUPPORTING"],
+      ["chosen.gcode", "PREPARED"],
+    ]);
+    expect(print.preparedFileId).toBe(kept[1].id);
+  });
+
   it("numbers the second of two files of one name, rather than refuse the create", async () => {
     const owner = await kit.user();
     const title = `Two notes ${kit.nonce()}`;
@@ -197,8 +212,9 @@ describe("a new model", () => {
     const title = `Same name ${kit.nonce()}`;
     const made = await createPrint(owner.id, { title }, title, plates("Part.stl"), { files: files("Part.stl") });
 
+    // Named apart from the plate, as one added later would be, and placed by that name.
     const [file] = await prisma.printFile.findMany({ where: { printId: made.print.id } });
-    expect(file.filename).toBe("Part.stl");
+    expect(file.filename).toBe("Part (2).stl");
     expect(path.basename(file.storagePath)).toBe("Part (2).stl");
     expect(file.storagePath).not.toBe(made.plates[0].storagePath);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);

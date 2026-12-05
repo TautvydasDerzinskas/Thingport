@@ -293,7 +293,7 @@
             },
             "add_model_files": {
               "title": "Dateien zu einem Modell hinzufügen",
-              "description": "Platten oder Zusatzdateien zu einem deiner Modelle hinzufügen."
+              "description": "Platten, Zusatzdateien oder einen vorbereiteten Druck zu einem deiner Modelle hinzufügen."
             },
             "remove_model_file": {
               "title": "Modelldatei entfernen",
@@ -301,7 +301,11 @@
             },
             "rename_model_file": {
               "title": "Modelldatei umbenennen",
-              "description": "Eine Platte eines Modells umbenennen."
+              "description": "Eine beliebige Datei eines Modells umbenennen."
+            },
+            "set_model_file_role": {
+              "title": "Ändern, was eine Datei für ihr Modell ist",
+              "description": "Eine Datei zur Platte, zur Zusatzdatei oder zum vorbereiteten Druck des Modells machen."
             },
             "delete_model": {
               "title": "Modell löschen",

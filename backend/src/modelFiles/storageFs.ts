@@ -33,6 +33,8 @@ export const STORAGE_SITES = [
   "journal.remove",
   "journal.move",
   "journal.target",
+  "journal.landed",
+  "journal.source",
 ] as const;
 export type StorageSite = (typeof STORAGE_SITES)[number];
 
@@ -78,10 +80,13 @@ export function lockQueued(site: LockSite, key: string): void {
 }
 
 export type FileState =
-  { state: "file"; size: number; mtimeNs: string; ino: string } | { state: "missing" } | { state: "not-a-file" };
+  | { state: "file"; size: number; mtimeNs: string; ino: string }
+  | { state: "missing" }
+  // `blocked`: a folder on the way is a file (ENOTDIR), so nothing can be put there under any name.
+  | { state: "not-a-file"; blocked?: true };
 
 /** A stored file opened to be read, and what it was when it was opened. */
-export type OpenedFile = { handle: FileHandle; size: number; mtimeNs: string };
+export type OpenedFile = { handle: FileHandle; size: number; mtimeNs: string; ino: string };
 
 /** The codes that mean nothing is there. */
 export function isMissingError(err: unknown): boolean {
@@ -134,7 +139,9 @@ export async function openStored(abs: string, site: StorageSite): Promise<Opened
   try {
     await checkpoint(`opened:${site}`, { path: abs });
     const stat = await handle.stat({ bigint: true });
-    if (stat.isFile()) return { handle, size: Number(stat.size), mtimeNs: String(stat.mtimeNs) };
+    if (stat.isFile()) {
+      return { handle, size: Number(stat.size), mtimeNs: String(stat.mtimeNs), ino: String(stat.ino) };
+    }
   } catch (err) {
     await handle.close().catch(() => undefined);
     throw err;
@@ -161,7 +168,7 @@ export async function entryState(abs: string, site: StorageSite): Promise<FileSt
     return stateOf(await fs.lstat(abs, { bigint: true }));
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return { state: "missing" };
-    if ((err as NodeJS.ErrnoException)?.code === "ENOTDIR") return { state: "not-a-file" };
+    if ((err as NodeJS.ErrnoException)?.code === "ENOTDIR") return { state: "not-a-file", blocked: true };
     throw err;
   }
 }
@@ -255,8 +262,24 @@ export async function removeTree(abs: string): Promise<void> {
 }
 
 /** A copy of `from` at `to`, never over a file there: a placement across disks (EXDEV). */
-export async function copyExclusive(from: string, to: string): Promise<void> {
-  await fs.copyFile(from, to, fsSync.constants.COPYFILE_EXCL);
+/** Copies what `source` holds, from its start, to a new file at `to` (EEXIST when one is there): the bytes of the file
+ *  opened, whatever its path holds by now. The handle stays open, for its caller to close. */
+export async function copyOpened(source: FileHandle, to: string): Promise<void> {
+  const target = await fs.open(to, "wx");
+  try {
+    // Read and written by position, so neither handle is closed by a stream's end.
+    const chunk = Buffer.allocUnsafe(1 << 20);
+    let at = 0;
+    for (;;) {
+      const { bytesRead } = await source.read(chunk, 0, chunk.length, at);
+      if (!bytesRead) break;
+      let written = 0;
+      while (written < bytesRead) written += (await target.write(chunk, written, bytesRead - written)).bytesWritten;
+      at += bytesRead;
+    }
+  } finally {
+    await target.close();
+  }
 }
 
 /** Removes `from` and the folders above it while they're empty, up to (never) `root`: rmdir only, so a folder with

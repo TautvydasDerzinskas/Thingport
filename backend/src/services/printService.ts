@@ -27,7 +27,7 @@ import {
   type AssetFile,
   type AssetHome,
 } from "./modelAssets";
-import type { Plate, Prisma, Print } from "@prisma/client";
+import { Prisma, type Plate, type Print } from "@prisma/client";
 import {
   DEFAULT_STORAGE_TEMPLATE,
   renderAssetsPath,
@@ -41,8 +41,9 @@ import {
   PATH_SEGMENT_MAX,
 } from "../modelFiles/template";
 import { printTemplateValues } from "../modelFiles/templateValues";
-import { fileState, sameEntry } from "../modelFiles/storageFs";
-import { abort, beginOp, commit, move, type Op } from "../modelFiles/journal";
+import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
+import { entryState, fileState, sameEntry } from "../modelFiles/storageFs";
+import { abort, beginOp, bytesAfter, commit, move, type Moved, type Op } from "../modelFiles/journal";
 import { createLogger } from "../logger";
 import { assertLane, inTurnOf, withModel, type Lane } from "../modelFiles/lane";
 
@@ -85,17 +86,35 @@ type PathOwner = {
 };
 
 async function pathTaken(relative: string, owner: PathOwner = {}): Promise<boolean> {
-  const plate = await prisma.plate.findUnique({ where: { storagePath: relative }, select: { id: true } });
-  if (plate && !owner.replacing?.has(plate.id)) return plate.id !== owner.plateId;
-  const file = await prisma.printFile.findUnique({ where: { storagePath: relative }, select: { id: true } });
-  if (file) return file.id !== owner.printFileId;
-  const assets = await prisma.print.findUnique({ where: { assetsPath: relative }, select: { id: true } });
-  if (assets) return assets.id !== owner.assetsOf;
-  // Anything there is in the way, a folder too, unless it's the owner's own file. A look that fails throws: nothing is
-  // saved over a file it couldn't see.
+  return (await placeAt(relative, owner)) !== "free";
+}
+
+/** What's at `relative`: free, taken, or `blocked`, a folder on its way being a file, which no other name in that
+ *  folder gets past either. */
+async function placeAt(relative: string, owner: PathOwner): Promise<"free" | "taken" | "blocked"> {
   const abs = path.join(STORAGE, relative);
-  if ((await fileState(abs, "path.taken")).state === "missing") return false;
-  return !(owner.at && (await sameEntry(owner.at, abs, "path.taken")));
+  const reserved = await reservedBy(relative, owner);
+  if (reserved === "own") return "free";
+  // Anything there is in the way, a folder or a link that leads nowhere too, unless it's the owner's own file. A look
+  // that fails throws: nothing is saved over a file it couldn't see. A folder on the way being a file blocks every
+  // name in it, also one a row reserves, so no numbered name is tried.
+  const there = await entryState(abs, "path.taken");
+  if (there.state === "not-a-file" && there.blocked) return "blocked";
+  if (reserved === "other") return "taken";
+  if (there.state === "missing") return "free";
+  return owner.at && (await sameEntry(owner.at, abs, "path.taken")) ? "free" : "taken";
+}
+
+/** Whose row reserves `relative`: the owner's own, another's, or none. */
+async function reservedBy(relative: string, owner: PathOwner): Promise<"own" | "other" | null> {
+  const whose = (own: boolean) => (own ? "own" : "other");
+  const plate = await prisma.plate.findUnique({ where: { storagePath: relative }, select: { id: true } });
+  if (plate && !owner.replacing?.has(plate.id)) return whose(plate.id === owner.plateId);
+  const file = await prisma.printFile.findUnique({ where: { storagePath: relative }, select: { id: true } });
+  if (file) return whose(file.id === owner.printFileId);
+  const assets = await prisma.print.findUnique({ where: { assetsPath: relative }, select: { id: true } });
+  if (assets) return whose(assets.id === owner.assetsOf);
+  return null;
 }
 
 /** renderPlateStoragePath for each plate of a model, with the template and its values read once. */
@@ -119,6 +138,15 @@ export async function printFilePathFree(relative: string, printFileId: string): 
   return !(await pathTaken(relative, { printFileId }));
 }
 
+/** Whether a plate waiting aside for `relative` keeps waiting: while another file has it. A file in the way of its
+ *  folder is refused (409), as no name in that folder gets past it, unless `refuse` is off: a plate the request didn't
+ *  name then keeps waiting. */
+async function stillWaits(relative: string, owner: PathOwner, refuse: boolean): Promise<boolean> {
+  const place = await placeAt(relative, owner);
+  if (place === "blocked" && refuse) throw new HttpError(409, `A file is in the way of the folder for ${relative}`);
+  return place !== "free";
+}
+
 /** `relative`, unless another file has it: a template that doesn't tell two models apart (one saved before the
  *  rules), or names that only differ in characters a path can't hold. The file then goes in a folder named
  *  after its model's ID, beside where it would have been. */
@@ -136,14 +164,20 @@ async function freePrintFilePath(
   printFileId?: string,
   at?: string,
   taken?: ReadonlySet<string>,
+  plateId?: string,
 ): Promise<string> {
   const name = normalizeFileName(path.basename(relative));
   let candidate = relative;
-  for (let suffix = 2; taken?.has(candidate) || (await pathTaken(candidate, { printFileId, at })); suffix++) {
+  for (let suffix = 2; ; suffix++) {
+    if (!taken?.has(candidate)) {
+      const place = await placeAt(candidate, { printFileId, plateId, at });
+      if (place === "free") return candidate;
+      // Every number goes in the same folder: a file in that folder's way is in the way of them all.
+      if (place === "blocked") throw new HttpError(409, `A file is in the way of the folder for ${relative}`);
+    }
     if (suffix > 1000) throw new HttpError(409, `Storage path already exists: ${relative}`);
     candidate = path.join(path.dirname(relative), numberedName(name, suffix, PATH_SEGMENT_MAX));
   }
-  return candidate;
 }
 
 /** Where a new supporting or prepared file goes; `taken` holds places chosen for files not yet placed. */
@@ -161,6 +195,40 @@ export async function renderPrintFileStoragePath(
     undefined,
     taken,
   );
+}
+
+/** Where one of the model's files goes as a supporting or prepared file under `filename`: a renamed one, or a plate
+ *  that becomes one. Its own place again when that's where the name puts it, case aside (the move then goes through a
+ *  temporary name); else the next free place, its own file and row not counting as in the way. */
+export async function printFileStoragePathFor(
+  print: PrintLike,
+  file: { storagePath: string; folder: string | null; printFileId?: string; plateId?: string },
+  filename: string,
+): Promise<string> {
+  const template = validateStorageTemplate(await getStorageTemplate());
+  const values = await printTemplateValues(print, template);
+  const relative = renderFilePath(print, template, values, filename, null, file.folder);
+  const at = path.join(STORAGE, file.storagePath);
+  // Its own place under another case, unless another file has that spelling, as a case-sensitive disk allows.
+  const own = { printFileId: file.printFileId, plateId: file.plateId, at };
+  if (relative.toLowerCase() === file.storagePath.toLowerCase() && !(await pathTaken(relative, own))) return relative;
+  return freePrintFilePath(relative, file.printFileId, at, undefined, file.plateId);
+}
+
+/** Where one of the model's supporting or prepared files goes as a plate under `filename` at `position`: its own place
+ *  again when the name puts it there, case aside, else a plate's next free place, its own file and row not in the way. */
+export async function plateStoragePathFor(
+  print: PrintLike,
+  file: { id: string; storagePath: string; folder: string | null },
+  filename: string,
+  position: number,
+): Promise<string> {
+  const template = validateStorageTemplate(await getStorageTemplate());
+  const values = await printTemplateValues(print, template);
+  const relative = renderFilePath(print, template, values, filename, position, file.folder);
+  const own = { printFileId: file.id, at: path.join(STORAGE, file.storagePath) };
+  if (relative.toLowerCase() === file.storagePath.toLowerCase() && !(await pathTaken(relative, own))) return relative;
+  return freePlatePath(relative, print.id, own);
 }
 
 /** The model's pictures folder, chosen now if it has none yet: a model from before gets one the first time a
@@ -270,11 +338,36 @@ export async function availablePlateFilename(
   folder?: string | null,
   db: Prisma.TransactionClient = prisma,
 ): Promise<string> {
-  const siblings = await db.plate.findMany({
-    where: { printId, folder: folder ?? null, ...(excludePlateId ? { id: { not: excludePlateId } } : {}) },
-    select: { filename: true },
-  });
-  return freePlateFilename(desiredFilename, new Set(siblings.map((p) => p.filename.toLowerCase())));
+  return availableFilename(printId, desiredFilename, folder, { plateId: excludePlateId }, db);
+}
+
+/** `desiredFilename`, numbered apart from the model's other files in `folder`, its plates and the files beside them
+ *  alike, so a name says which one it is. Thingport's own LICENSE.txt isn't one of them, and `except` leaves out the
+ *  file being renamed. */
+export async function availableFilename(
+  printId: string,
+  desiredFilename: string,
+  folder: string | null | undefined,
+  except: { plateId?: string; fileId?: string } = {},
+  db: Prisma.TransactionClient = prisma,
+): Promise<string> {
+  const [plates, files] = await Promise.all([
+    db.plate.findMany({
+      where: { printId, folder: folder ?? null, ...(except.plateId ? { id: { not: except.plateId } } : {}) },
+      select: { filename: true },
+    }),
+    db.printFile.findMany({
+      where: {
+        printId,
+        folder: folder ?? null,
+        role: { not: "LICENSE" },
+        storagePath: { not: PENDING_STORAGE_PATH },
+        ...(except.fileId ? { id: { not: except.fileId } } : {}),
+      },
+      select: { filename: true },
+    }),
+  ]);
+  return freePlateFilename(desiredFilename, new Set([...plates, ...files].map((one) => one.filename.toLowerCase())));
 }
 
 /** `desiredFilename`, or "name (2).ext" and on where it's in `taken`, which holds lowercased names. */
@@ -320,6 +413,9 @@ const log = createLogger("relocate");
  *  puts every file back. The operation is begun at the first move, so a pass with nothing to move writes nothing. */
 class Relocation {
   moved = 0;
+  /** Where the files that weren't there to move were, their rows left as they were; and where the moved ones were. */
+  readonly missing: string[] = [];
+  readonly movedFrom: string[] = [];
   private op: Op | null = null;
   private readonly writes: ((tx: Prisma.TransactionClient) => Promise<unknown>)[] = [];
   constructor(
@@ -335,15 +431,28 @@ class Relocation {
     return this.op;
   }
 
-  /** Moves the file at `from` to `to`, and writes its row with `write` at the commit. A file that isn't there keeps its
-   *  row, and is reported. */
-  async move(from: string, to: string, write: (tx: Prisma.TransactionClient) => Promise<unknown>): Promise<void> {
-    if ((await move(await this.begun(), from, to)) === "missing") {
+  /** Moves the file at `from` to `to`, and writes its row with `write` at the commit, told what was moved. A file that
+   *  isn't there keeps its row, and is reported. */
+  async move(
+    from: string,
+    to: string,
+    write: (tx: Prisma.TransactionClient, moved: Moved) => Promise<unknown>,
+  ): Promise<void> {
+    const moved = await move(await this.begun(), from, to);
+    if (moved === "missing") {
       log.warn("a file to move isn't there; its record keeps the old place", { from, to });
+      this.missing.push(path.resolve(from));
       return;
     }
-    this.writes.push(write);
+    this.writes.push((tx) => write(tx, moved));
     this.moved += 1;
+    this.movedFrom.push(path.resolve(from));
+  }
+
+  /** A file that stays where it is, looked at as a move would: one that isn't there is reported. */
+  async stays(at: string): Promise<void> {
+    // A folder there isn't the file either.
+    if ((await fileState(at, "rename.look")).state !== "file") this.missing.push(path.resolve(at));
   }
 
   /** A row change with no file to move, written at the commit. */
@@ -373,7 +482,7 @@ async function relocating<T>(
   lane: Lane,
   printId: string,
   fn: (moves: Relocation) => Promise<T>,
-): Promise<{ value: T; moved: number }> {
+): Promise<{ value: T; moved: number; missing: string[]; movedFrom: string[] }> {
   const moves = new Relocation(lane, printId);
   let value: T;
   try {
@@ -383,7 +492,7 @@ async function relocating<T>(
     throw err;
   }
   await moves.commit();
-  return { value, moved: moves.moved };
+  return { value, moved: moves.moved, missing: moves.missing, movedFrom: moves.movedFrom };
 }
 
 const samePath = (relative: string, other: string) => path.resolve(STORAGE, relative) === path.resolve(STORAGE, other);
@@ -404,8 +513,15 @@ async function relocatePrintFiles(
       ? rendered
       : await freePrintFilePath(rendered, file.id, at);
     if (file.storagePath === newRelative) continue;
-    await moves.move(at, path.join(STORAGE, newRelative), (tx) =>
-      tx.printFile.update({ where: { id: file.id }, data: { storagePath: newRelative } }),
+    await moves.move(at, path.join(STORAGE, newRelative), (tx, moved) =>
+      tx.printFile.update({
+        where: { id: file.id },
+        // Written to as it moved: what was read of its old bytes isn't kept.
+        data: {
+          storagePath: newRelative,
+          ...(moved.rewritten ? { ...bytesAfter(moved, file), metadata: Prisma.DbNull } : {}),
+        },
+      }),
     );
   }
 }
@@ -477,6 +593,7 @@ async function relocatePlates(
   safeTemplate: string,
   printValues: Awaited<ReturnType<typeof printTemplateValues>>,
   leaving?: ReadonlySet<string>,
+  requested = true,
 ): Promise<void> {
   for (const plate of plates) {
     // A tool's plate reads the tool's file, which isn't the model's to move.
@@ -492,14 +609,43 @@ async function relocatePlates(
         ? rendered
         : leaving?.has(path.resolve(STORAGE, rendered))
           ? path.join(path.dirname(rendered), print.id, plate.id, path.basename(rendered))
-          : // One waiting aside keeps waiting there while its target is still taken.
-            isWaitingAside(plate, print.id) && (await pathTaken(rendered, owner))
+          : // One waiting aside keeps waiting there while its target is still taken; a file in the way of its folder
+            // is refused (409), as it is for any plate.
+            isWaitingAside(plate, print.id) && (await stillWaits(rendered, owner, requested))
             ? plate.storagePath
             : await freePlatePath(rendered, print.id, owner);
     const newPath = path.join(STORAGE, newRelative);
-    const write = (tx: Prisma.TransactionClient) =>
-      tx.plate.update({ where: { id: plate.id }, data: { storagePath: newRelative } });
-    if (plate.storagePath === newRelative) continue;
+    const write = async (tx: Prisma.TransactionClient, moved?: Moved) => {
+      const written = await tx.plate.update({
+        where: { id: plate.id },
+        // Written to as it moved: its size is the file's now, and what was read of bytes it no longer has goes (its
+        // hash, format and check), each read again when next needed.
+        data: {
+          storagePath: newRelative,
+          ...(moved?.rewritten
+            ? { ...bytesAfter(moved, plate), format: Prisma.DbNull, qualityCheck: Prisma.DbNull }
+            : {}),
+        },
+      });
+      if (moved?.rewritten) {
+        // The model's print facts read of its first plate (what it shows with no prepared print): read of bytes that
+        // plate no longer has, they go too (Fs 3). A prepared print's own facts are its row's.
+        const first = await tx.plate.findFirst({
+          where: { printId: plate.printId },
+          orderBy: { position: "asc" },
+          select: { id: true },
+        });
+        if (first?.id === plate.id) {
+          await tx.print.update({ where: { id: plate.printId }, data: { preparedMetadata: Prisma.JsonNull } });
+        }
+      }
+      return written;
+    };
+    if (plate.storagePath === newRelative) {
+      // One the request named, still waiting aside, has to have its file there: one gone is reported as a move's is.
+      if (requested && isWaitingAside(plate, print.id)) await moves.stays(oldPath);
+      continue;
+    }
     if (path.resolve(oldPath) === path.resolve(newPath)) moves.record(write);
     else await moves.move(oldPath, newPath, write);
   }
@@ -526,9 +672,20 @@ export async function relocateRenamedPlates(
       .filter((plate) => !plate.sourcePath && path.resolve(managedPlatePath(plate)) !== target(plate))
       .map((plate) => path.resolve(managedPlatePath(plate))),
   );
-  const pass = async (these: Plate[], away?: ReadonlySet<string>) =>
-    (await relocating(lane, print.id, (moves) => relocatePlates(moves, print, these, safeTemplate, printValues, away)))
-      .moved;
+  // The places of files a pass found missing, until a later pass moves them after all.
+  const unresolved = new Set<string>();
+  const pass = async (these: Plate[], away?: ReadonlySet<string>, requested = true) => {
+    const done = await relocating(lane, print.id, (moves) =>
+      relocatePlates(moves, print, these, safeTemplate, printValues, away, requested),
+    );
+    // Another plate's file gone isn't this rename's: it's logged, and the rename stands.
+    for (const from of done.missing) {
+      if (requested) unresolved.add(from);
+      else log.warn("a plate waiting aside is missing its file", { print: print.id, from });
+    }
+    for (const from of done.movedFrom) unresolved.delete(from);
+    return done.moved;
+  };
   let moved = await pass(plates, leaving);
   // Once they've all moved, a second pass puts each plate that waited where its name says. A target an unrelated file
   // holds keeps the move aside, at the fallback.
@@ -537,7 +694,14 @@ export async function relocateRenamedPlates(
   // A swap a failed request left halfway has a plate still waiting aside, whose way this rename of its partner may have
   // freed. The rename looked at its file before recording any name, and a move of it that fails fails the rename.
   const others = await prisma.plate.findMany({ where: { printId: print.id, id: { notIn: ids } } });
-  moved += await pass(others.filter((other) => isWaitingAside(other, print.id)));
+  moved += await pass(
+    others.filter((other) => isWaitingAside(other, print.id)),
+    undefined,
+    false,
+  );
+  // A file gone since the rename looked at it: its name is saved, and the same rename again finishes the move once the
+  // file is back at its place.
+  if (unresolved.size) throw new HttpError(409, "A renamed plate's file is missing from storage", "file_missing");
   return moved;
 }
 

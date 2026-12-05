@@ -298,7 +298,7 @@
             },
             "add_model_files": {
               "title": "Ajouter des fichiers à un modèle",
-              "description": "Ajoute des plateaux ou des fichiers annexes à l'un de vos modèles."
+              "description": "Ajoute des plateaux, des fichiers annexes ou une impression préparée à l'un de vos modèles."
             },
             "remove_model_file": {
               "title": "Supprimer un fichier du modèle",
@@ -306,7 +306,11 @@
             },
             "rename_model_file": {
               "title": "Renommer un fichier du modèle",
-              "description": "Renomme l'un des plateaux d'un modèle."
+              "description": "Renomme n'importe quel fichier d'un modèle."
+            },
+            "set_model_file_role": {
+              "title": "Changer ce qu'est un fichier pour son modèle",
+              "description": "Fait d'un fichier un plateau, un fichier annexe ou l'impression préparée du modèle."
             },
             "delete_model": {
               "title": "Supprimer un modèle",
