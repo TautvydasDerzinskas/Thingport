@@ -53,6 +53,22 @@ describe("parameterQueue", () => {
     expect(sent.at(-1)).toEqual({ name: "p", value: 2, unit: "mm" });
   });
 
+  it("keeps a value a later send still carries when an earlier send of it is refused", async () => {
+    const answers: ((result: unknown) => void)[] = [];
+    const queue = parameterQueue((change) => {
+      sent.push(change);
+      return new Promise((resolve) => answers.push(resolve));
+    }, 300);
+    queue.later("p", 3);
+    queue.flush("p");
+    queue.unit("p", "in", 2);
+    // The first send is refused while the one with the unit is still on its way.
+    answers[0](null);
+    await vi.runAllTimersAsync();
+    queue.unit("p", "cm", 2);
+    expect(sent.at(-1)).toEqual({ name: "p", value: 3, unit: "cm" });
+  });
+
   it("forgets a refused value", async () => {
     const queue = parameterQueue(send, 300);
     answer = null;

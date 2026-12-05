@@ -165,7 +165,8 @@ export default function FloatingPanel({
   };
 
   const start = (kind: "move" | "resize", event: React.PointerEvent<HTMLElement>) => {
-    if (event.button !== 0) return;
+    // One drag at a time: a second finger mid-drag would take the page's user-select it set as the one to put back.
+    if (event.button !== 0 || drag.current) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = {

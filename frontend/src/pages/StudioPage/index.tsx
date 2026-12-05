@@ -101,6 +101,7 @@ import StudioSourcePlate, { useSourcePlate } from "./StudioSourcePlate";
 import HiddenPlateNotice from "./HiddenPlateNotice";
 import OperationPanel from "./OperationPanel";
 import ParametersPanel from "./ParametersPanel";
+import { PARAMETER_WAIT_MS, parameterQueue } from "./parameterQueue";
 import StudioSettingsDialog from "./StudioSettingsDialog";
 import PathDialog from "./PathDialog";
 import TraceDialog, { type TraceRequest } from "./TraceDialog";
@@ -372,6 +373,14 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
       setRightTab("parameters");
     } else if (rightTab === "parameters") setRightTab("properties");
   };
+  // Parameter values on their way to the server, kept here rather than in the panel so one waiting outlasts the panel
+  // moving between floating and docked. `run` is made again for another design, and so is this.
+  const parameterChanges = useMemo(
+    () => parameterQueue((change) => run("set_parameter", change), PARAMETER_WAIT_MS),
+    [run],
+  );
+  useEffect(() => parameterChanges.seen(doc?.parameters ?? []), [parameterChanges, doc?.parameters]);
+  useEffect(() => () => parameterChanges.clear(), [parameterChanges]);
   const toggleParameters = () => {
     if (!parametersDocked) return setParametersOpen((open) => !open);
     if (parametersShown) return setRightTab("properties");
@@ -1495,7 +1504,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
                   </Tooltip>
                 }
               >
-                <ParametersPanel key={design.id} doc={doc} run={run} />
+                <ParametersPanel key={design.id} doc={doc} run={run} queue={parameterChanges} />
               </FloatingPanel>
             )}
           </Box>
@@ -1534,7 +1543,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
                 >
                   {doc && shownRightTab === "parameters" && (
                     <Box sx={{ height: "100%", overflowY: "auto" }}>
-                      <ParametersPanel key={design!.id} doc={doc} run={run} />
+                      <ParametersPanel key={design!.id} doc={doc} run={run} queue={parameterChanges} />
                     </Box>
                   )}
                   {doc && shownRightTab === "properties" && (

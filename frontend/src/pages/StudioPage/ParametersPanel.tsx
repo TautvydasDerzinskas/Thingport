@@ -28,7 +28,7 @@ import {
   type ParameterUnit,
 } from "../../studio/expressions";
 import { NumberField } from "./fields";
-import { parameterQueue, type ParameterChange } from "./parameterQueue";
+import type { ParameterQueue } from "./parameterQueue";
 import { featureLabel } from "./labels";
 import type { RunCommand } from "./useStudioDesign";
 import { useDesignUnits } from "./units";
@@ -38,15 +38,16 @@ import { useDesignUnits } from "./units";
 // out again, as set_parameter does for an assistant.
 
 const appear = keyframes`from { opacity: 0; transform: translateY(-4px); }`;
-/** How long a run of ↑ / ↓ presses waits for the next before it's kept, as one change to undo. */
-const NUDGE_WAIT_MS = 300;
 
 type Props = {
   doc: StudioDocument | null;
   run: RunCommand;
+  /** The design's values on their way to set_parameter. The page keeps it, so a value waiting outlasts the panel moving
+   *  between floating and docked. */
+  queue: ParameterQueue;
 };
 
-export default function ParametersPanel({ doc, run }: Props) {
+export default function ParametersPanel({ doc, run, queue }: Props) {
   const { t } = useTranslation("app");
   const parameters = doc?.parameters ?? [];
   const [adding, setAdding] = useState(false);
@@ -67,17 +68,6 @@ export default function ParametersPanel({ doc, run }: Props) {
       }
     return found;
   }, [doc, t]);
-
-  // Values on their way to set_parameter: a run of ↑ / ↓ presses goes as one change, and leaving the field sends it at
-  // once.
-  // `run` is the same for as long as a design is open, and the panel is made again for another.
-  const queue = useMemo(
-    () => parameterQueue((change: ParameterChange) => run("set_parameter", change), NUDGE_WAIT_MS),
-    [run],
-  );
-  useEffect(() => queue.seen(doc?.parameters ?? []), [queue, doc?.parameters]);
-  // Whatever closes it takes the focus first, which sent what was waiting; anything left was for a design that's gone.
-  useEffect(() => () => queue.clear(), [queue]);
 
   const menuParameter = menu && parameters.find((parameter) => parameter.name === menu.name);
   const menuUses = menu ? (uses.get(menu.name) ?? []) : [];
@@ -102,7 +92,9 @@ export default function ParametersPanel({ doc, run }: Props) {
                 }}
                 // Leaving the field keeps what ↑ / ↓ left in it now; Escape, which puts the field back, drops it.
                 onBlur={() => queue.flush(parameter.name)}
-                onKeyDownCapture={(event) => event.key === "Escape" && queue.drop(parameter.name)}
+                onKeyDownCapture={(event) =>
+                  event.key === "Escape" && event.target instanceof HTMLInputElement && queue.drop(parameter.name)
+                }
                 sx={{
                   pl: 0.75,
                   pr: 0.25,
@@ -309,6 +301,8 @@ function AddRow({ names, run, onDone }: { names: string[]; run: RunCommand; onDo
   // Opened to type a name in.
   useEffect(() => nameField.current?.focus(), []);
   const keys = (event: React.KeyboardEvent) => {
+    // The fields' own keys only: the unit button and its menu are inside the value field for React.
+    if (!(event.target instanceof HTMLInputElement)) return;
     if (event.key === "Enter") void add();
     if (event.key === "Escape") {
       event.stopPropagation();

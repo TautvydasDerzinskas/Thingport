@@ -90,8 +90,10 @@ export function NumberField({
   const valid = (number: number) => Number.isFinite(number) && (validate?.(number) ?? true);
   const [text, setText] = useState(show(value));
   const [editing, setEditing] = useState(false);
-  // What the last ↑ / ↓ left in the field, unrounded, until it's typed over.
+  // What the last ↑ / ↓ left in the field, unrounded, until it's typed over; and whether a step went to onCommit since
+  // the field was last left, so leaving it hands on what it ends with even when that's back where it started.
   const stepped = useRef<{ text: string; value: number } | null>(null);
+  const stepsSent = useRef(false);
   const shown = () => [...(stepped.current ? [stepped.current] : []), { text: show(value), value }];
   useEffect(() => {
     // While typing a live field, "1." is still 1: only an outside change rewrites it.
@@ -107,8 +109,10 @@ export function NumberField({
       return setText(show(value));
     }
     const next = fieldNumber(text.trim(), shown(), parse);
+    const afterSteps = stepsSent.current;
     stepped.current = null;
-    if (next === value) return setText(show(value));
+    stepsSent.current = false;
+    if (next === value && !afterSteps) return setText(show(value));
     if (!valid(next)) return setText(show(value));
     onCommit(next);
     setText(show(next));
@@ -145,6 +149,8 @@ export function NumberField({
         }}
         onBlur={commit}
         onKeyDown={(event) => {
+          // Only the number's own keys: a menu opened from the field's end, such as a unit's, is inside it for React.
+          if (!(event.target instanceof HTMLInputElement)) return;
           if (step && (event.key === "ArrowUp" || event.key === "ArrowDown") && !formula) {
             event.preventDefault();
             const from = fieldNumber(text.trim(), shown(), parse);
@@ -153,6 +159,7 @@ export function NumberField({
             const next = Number(((Number.isFinite(from) ? from : value) + by).toFixed(6));
             if (!valid(next)) return;
             stepped.current = { text: show(next), value: next };
+            stepsSent.current = true;
             setText(show(next));
             onCommit(next);
             return;
@@ -160,6 +167,7 @@ export function NumberField({
           if (event.key === "Enter") (event.target as HTMLInputElement).blur();
           if (event.key === "Escape") {
             stepped.current = null;
+            stepsSent.current = false;
             setText(expression !== undefined ? `=${expression}` : show(value));
             event.stopPropagation();
           }

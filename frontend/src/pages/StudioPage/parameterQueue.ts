@@ -6,15 +6,20 @@ import type { ParameterUnit } from "../../studio/expressions";
 
 export type ParameterChange = { name: string; value: number; unit?: ParameterUnit };
 
+/** How long a run of ↑ / ↓ presses waits for the next before it's sent, as one change to undo. */
+export const PARAMETER_WAIT_MS = 300;
+
 /** `send` resolves to null when the change was refused. */
 export function parameterQueue(send: (change: ParameterChange) => Promise<unknown>, waitMs: number) {
   const waiting = new Map<string, { value: number; timer: ReturnType<typeof setTimeout> }>();
-  const sent = new Map<string, number>();
+  // The value last sent for each parameter, with the send it went in.
+  const sent = new Map<string, { value: number; send: symbol }>();
   const put = (change: ParameterChange) => {
-    sent.set(change.name, change.value);
+    const own = Symbol(change.name);
+    sent.set(change.name, { value: change.value, send: own });
     void send(change).then((result) => {
-      // Refused, it isn't on its way any more: the design keeps its own value.
-      if (result === null && sent.get(change.name) === change.value) sent.delete(change.name);
+      // Refused, it isn't on its way any more and the design keeps its own value; unless a later send has it now.
+      if (result === null && sent.get(change.name)?.send === own) sent.delete(change.name);
     });
   };
   const flush = (name: string) => {
@@ -42,11 +47,12 @@ export function parameterQueue(send: (change: ParameterChange) => Promise<unknow
     /** Changes the parameter's unit, keeping its number: the one on its way if there is one, else `shown`. */
     unit(name: string, unit: ParameterUnit, shown: number) {
       flush(name);
-      put({ name, value: sent.get(name) ?? shown, unit });
+      put({ name, value: sent.get(name)?.value ?? shown, unit });
     },
     /** The design's parameters as they are now: a value they show has arrived. */
     seen(parameters: { name: string; value: number }[]) {
-      for (const parameter of parameters) if (sent.get(parameter.name) === parameter.value) sent.delete(parameter.name);
+      for (const parameter of parameters)
+        if (sent.get(parameter.name)?.value === parameter.value) sent.delete(parameter.name);
     },
     /** Stops everything waiting. */
     clear() {
@@ -55,3 +61,5 @@ export function parameterQueue(send: (change: ParameterChange) => Promise<unknow
     },
   };
 }
+
+export type ParameterQueue = ReturnType<typeof parameterQueue>;
