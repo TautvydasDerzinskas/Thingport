@@ -962,6 +962,19 @@ describe("the PrusaSlicer copy's objects", () => {
     await expect(generate(missing, { output: "prusa" })).rejects.toThrow(/object 5, which it hasn't got/);
   });
 
+  it("gives an item from another model file its settings row, as the slicer finds it by id alone", async () => {
+    const input = await projectZip({
+      root: "",
+      build: `<item p:path="/3D/Objects/object_1.model" objectid="4" printable="1"/>`,
+      meshes: triangleMesh("4", 7),
+      objects: `<object id="4"><metadata key="name" value="Extra"/><metadata key="extruder" value="2"/></object>`,
+    });
+    const { zip } = await generate(input, { output: "prusa" });
+    expect(volumesOf(await readOut(zip, "Metadata/Slic3r_PE_model.config"))).toEqual([
+      expect.objectContaining({ volume_type: "ModelPart", extruder: "2" }),
+    ]);
+  });
+
   it("places parts as the 3MF spec turns and moves them, through every wrapper on the way", async () => {
     const input = await projectZip({
       root: `<object id="8" type="model"><components>${component("1", "1 0 0 0 1 0 0 0 1 10 0 0")}</components></object>

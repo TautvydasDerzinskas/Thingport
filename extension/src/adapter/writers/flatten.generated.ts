@@ -485,10 +485,11 @@ export function flattenProject({
 
   for (const item of items) {
     // An item names its object by id in its own model file, the root one unless it says another; the slicers refuse a
-    // project with one that isn't there, rather than print it without.
+    // project with one that isn't there, rather than print it without. Its settings row goes by the id alone, as Bambu
+    // Studio finds it (and the check: threeMfCheck/layout.ts), whichever file the object is in.
     const itemPath = item.path ?? rootPath;
     const inRoot = pathKey(itemPath) === pathKey(rootPath);
-    const wrapper: Partial<ObjectSettings> = (inRoot && modelSettings[String(item.objectid)]) || {};
+    const wrapper: Partial<ObjectSettings> = modelSettings[String(item.objectid)] || {};
     const own = wrapper.settings ?? {};
     const resolved = resolveTarget(parsedModels, itemPath, item.objectid, item.transform, new Set());
     if (!resolved)
