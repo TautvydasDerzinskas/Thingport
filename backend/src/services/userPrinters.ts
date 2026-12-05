@@ -40,6 +40,12 @@ function brandName(id: string): string {
   return brandNames.get(id) ?? id;
 }
 
+/** "Bambu Lab P1S" for a printer of the catalogue's, null for an id it doesn't have. */
+export function cataloguePrinterName(id: string): string | null {
+  const summary = printerSummary(id);
+  return summary ? `${brandName(summary.brand)} ${summary.model}` : null;
+}
+
 /** The nozzle as the printer has it: `wanted` when it's one of its nozzles, else the nearest, else its first. */
 function fitNozzle(summary: PrinterSummary, wanted: string | number | null | undefined): string {
   const nozzles = summary.nozzles.length ? summary.nozzles : ["0.4"];

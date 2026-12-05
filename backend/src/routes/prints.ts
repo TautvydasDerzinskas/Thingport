@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { requireAuth } from "../auth";
 import { attachmentDisposition, HttpError } from "../utils/fileUtils";
@@ -35,6 +36,7 @@ import { adapt3mfStatus, adapted3mfFor, isAdaptable3mf } from "../services/adapt
 import { ensurePlateFormat, fillPlateFormats } from "../services/threeMfFormat";
 import { planAdaptation, slicerProfile, type AdaptPlan, type PrinterRecipe } from "../adapter";
 import { printerTarget } from "../printers/targets";
+import { cataloguePrinterName } from "../services/userPrinters";
 import {
   listPrints,
   listPrintSources,
@@ -416,9 +418,39 @@ const printRecordSchema = z.object({
     }, "Enter a valid date"),
   quantity: z.number().int().min(1).max(999),
   printer: z.string().trim().max(200).default(""),
+  /** A printer of the catalogue's, whose name then stands in for `printer`. */
+  printerId: z.string().trim().min(1).max(100).nullish(),
   filament: z.string().trim().max(200).default(""),
+  filamentColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .nullish(),
   notes: z.string().trim().max(5000).default(""),
 });
+
+/** The printers and filaments of the user's latest records, newest first, for the record dialog to offer again. */
+router.get(
+  "/print-records/recent",
+  asyncHandler(async (req, res) => {
+    const records = await prisma.printRecord.findMany({
+      where: { print: { userId: req.userId } },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      select: { printerId: true, filament: true, filamentColor: true },
+    });
+    const printerIds = [...new Set(records.flatMap((record) => (record.printerId ? [record.printerId] : [])))];
+    const seen = new Set<string>();
+    const filaments: { name: string; color: string | null }[] = [];
+    for (const { filament, filamentColor } of records) {
+      const key = `${filament.toLowerCase()}|${filamentColor?.toLowerCase() ?? ""}`;
+      if (!filament || seen.has(key)) continue;
+      seen.add(key);
+      filaments.push({ name: filament, color: filamentColor });
+      if (filaments.length === 6) break;
+    }
+    res.json({ printerIds, filaments });
+  }),
+);
 
 router.get(
   "/print/:id/print-records",
@@ -434,19 +466,64 @@ router.get(
   }),
 );
 
+/** A record's fields as stored: a catalogue printer named by the catalogue. */
+function printRecordData(body: unknown) {
+  const { printedOn, printerId, filamentColor, ...metadata } = parseBody(printRecordSchema, body);
+  if (printerId) {
+    const name = cataloguePrinterName(printerId);
+    if (!name) throw new HttpError(400, "Unknown printer");
+    metadata.printer = name;
+  }
+  return {
+    ...metadata,
+    printedOn: new Date(printedOn),
+    printerId: printerId || null,
+    filamentColor: filamentColor?.toLowerCase() ?? null,
+  };
+}
+
+/** Locks the user's model for the rest of the transaction. Every change to its records takes this lock first, so they
+ *  run one at a time and each reads the quantities the others committed. False when the model isn't theirs. */
+async function lockOwnPrint(tx: Prisma.TransactionClient, printId: string, userId: string): Promise<boolean> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "Print" WHERE id = ${printId} AND "userId" = ${userId} FOR UPDATE`;
+  return rows.length > 0;
+}
+
 router.post(
   "/print/:id/print-records",
   asyncHandler(async (req, res) => {
-    const { printedOn, ...metadata } = parseBody(printRecordSchema, req.body);
-    await prisma.$transaction(async (tx) => {
-      const updated = await tx.print.updateMany({
-        where: { id: req.params.id, userId: req.userId },
-        data: { printCount: { increment: metadata.quantity } },
+    const data = printRecordData(req.body);
+    const record = await prisma.$transaction(async (tx) => {
+      if (!(await lockOwnPrint(tx, req.params.id, req.userId!))) throw new HttpError(404, "Print not found");
+      await tx.print.update({
+        where: { id: req.params.id },
+        // A recorded print answers the page's "Did you print it?".
+        data: { printCount: { increment: data.quantity }, printAskAt: null, printAskKind: null },
       });
-      if (!updated.count) throw new HttpError(404, "Print not found");
-      await tx.printRecord.create({ data: { printId: req.params.id, printedOn: new Date(printedOn), ...metadata } });
+      return tx.printRecord.create({ data: { ...data, printId: req.params.id }, select: { id: true } });
     });
+    // Where the new record is, so the page can open the one it made.
+    res.location(`/api/print/${req.params.id}/print-records/${record.id}`);
     res.status(201).json(await printOutById(req.userId!, req.params.id));
+  }),
+);
+
+router.put(
+  "/print/:id/print-records/:recordId",
+  asyncHandler(async (req, res) => {
+    const data = printRecordData(req.body);
+    await prisma.$transaction(async (tx) => {
+      if (!(await lockOwnPrint(tx, req.params.id, req.userId!))) throw new HttpError(404, "Print record not found");
+      const updated = await tx.printRecord.updateMany({
+        where: { id: req.params.recordId, printId: req.params.id },
+        data,
+      });
+      if (!updated.count) throw new HttpError(404, "Print record not found");
+      const { _sum } = await tx.printRecord.aggregate({ where: { printId: req.params.id }, _sum: { quantity: true } });
+      await tx.print.update({ where: { id: req.params.id }, data: { printCount: _sum.quantity ?? 0 } });
+    });
+    res.json(await printOutById(req.userId!, req.params.id));
   }),
 );
 
@@ -454,17 +531,36 @@ router.delete(
   "/print/:id/print-records/:recordId",
   asyncHandler(async (req, res) => {
     await prisma.$transaction(async (tx) => {
-      const record = await tx.printRecord.findFirst({
-        where: { id: req.params.recordId, printId: req.params.id, print: { userId: req.userId } },
-      });
+      // Locked before the record is read: an edit of it in flight would otherwise leave its old quantity to take off.
+      if (!(await lockOwnPrint(tx, req.params.id, req.userId!))) throw new HttpError(404, "Print record not found");
+      const record = await tx.printRecord.findFirst({ where: { id: req.params.recordId, printId: req.params.id } });
       if (!record) throw new HttpError(404, "Print record not found");
-      // Delete first: two concurrent removals must never decrement the count twice.
-      const removed = await tx.printRecord.deleteMany({ where: { id: record.id } });
-      if (removed.count)
-        await tx.print.update({
-          where: { id: req.params.id },
-          data: { printCount: { decrement: record.quantity } },
-        });
+      await tx.printRecord.delete({ where: { id: record.id } });
+      await tx.print.update({
+        where: { id: req.params.id },
+        data: { printCount: { decrement: record.quantity } },
+      });
+    });
+    res.json(await printOutById(req.userId!, req.params.id));
+  }),
+);
+
+const printAskAnswerSchema = z.object({ at: z.string().datetime({ offset: true }).optional() });
+
+/** "No" to the page's "Did you print it?": not asked again until the next download or slicer open. With `at`, the
+ *  question's own time, only that question is answered: a newer download's stays. */
+router.delete(
+  "/print/:id/print-ask",
+  asyncHandler(async (req, res) => {
+    const { at } = parseBody(printAskAnswerSchema, req.query);
+    const owned = await prisma.print.findFirst({
+      where: { id: req.params.id, userId: req.userId },
+      select: { id: true },
+    });
+    if (!owned) throw new HttpError(404, "Print not found");
+    await prisma.print.updateMany({
+      where: { id: owned.id, ...(at ? { printAskAt: new Date(at) } : {}) },
+      data: { printAskAt: null, printAskKind: null },
     });
     res.json(await printOutById(req.userId!, req.params.id));
   }),
@@ -477,16 +573,21 @@ router.post(
   asyncHandler(async (req, res) => {
     // Recorded explicitly by the detail page: the file/zip routes also serve the viewer, snapshots
     // and bulk zips, which aren't downloads of this model.
+    // A model is printed once a print of it is recorded, not when it's downloaded: an unprinted one's page asks.
     const { kind } = parseBody(recordUseSchema, req.body ?? {});
-    const result = await prisma.print.updateMany({
+    const owned = await prisma.print.findFirst({
       where: { id: req.params.id, userId: req.userId },
-      data: { printCount: { increment: 1 } },
+      select: { id: true },
     });
-    // A shared model's counts and activity are its owner's, so another user's use of it records nothing.
-    if (result.count === 0) {
+    // A shared model's activity is its owner's, so another user's use of it records nothing.
+    if (!owned) {
       res.json(await readablePrintOutById(req.userId!, req.params.id));
       return;
     }
+    await prisma.print.updateMany({
+      where: { id: owned.id, printCount: 0 },
+      data: { printAskAt: new Date(), printAskKind: kind },
+    });
     const print = await printOutById(req.userId!, req.params.id);
     void recordActivity(req.userId!, kind, req.params.id, print.name);
     res.json(print);

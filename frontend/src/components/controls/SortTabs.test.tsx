@@ -23,7 +23,7 @@ describe("sort labels", () => {
   it.each([
     ["newest", "desc", "Newest", "Oldest"],
     ["popular", "desc", "Popular", "Least popular"],
-    ["downloads", "desc", "Downloads", "Fewest downloads"],
+    ["downloads", "desc", "Most printed", "Least printed"],
     ["relevance", "desc", "Relevance", "Least relevant"],
     ["name", "asc", "Name", "Name (Z–A)"],
   ] as const)(
@@ -41,7 +41,7 @@ describe("sort labels", () => {
 
   it("keeps inactive sort labels at their defaults", () => {
     const html = render(<PrintSortTabs search value="popular" direction="asc" {...callbacks} />);
-    expect(labels(html)).toEqual(["Relevance", "Newest", "Least popular", "Downloads", "Name"]);
+    expect(labels(html)).toEqual(["Relevance", "Newest", "Least popular", "Most printed", "Name"]);
   });
 
   it("preserves Oldest as the default label where dates start ascending", () => {
@@ -54,7 +54,7 @@ describe("sort labels", () => {
 
   it("has one button per option and no separate direction button", () => {
     const html = render(<PrintSortTabs value="newest" direction="desc" {...callbacks} />);
-    expect(labels(html)).toEqual(["Newest", "Popular", "Downloads", "Name"]);
+    expect(labels(html)).toEqual(["Newest", "Popular", "Most printed", "Name"]);
     expect(html).not.toContain("aria-label");
   });
 

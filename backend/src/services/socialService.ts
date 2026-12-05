@@ -322,6 +322,7 @@ function sharedPrintOut(out: PrintOut, owner: UserCardOut, libraryCopyId: string
     storage_path: null,
     view_count: 0,
     print_count: 0,
+    print_ask: null,
     is_favorite: false,
     source_gaps: null,
     owner,
