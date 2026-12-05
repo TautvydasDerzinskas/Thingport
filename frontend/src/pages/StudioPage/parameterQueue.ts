@@ -26,8 +26,10 @@ export function savingSend<C>(run: (change: C) => Promise<unknown>, saved: () =>
 /** `send` resolves once the server has the change, or to null when it was refused: see `savingSend`. */
 export function parameterQueue(send: (change: ParameterChange) => Promise<unknown>, waitMs: number) {
   const waiting = new Map<string, { value: number; timer: ReturnType<typeof setTimeout> }>();
-  // The value last sent for each parameter, with the send it went in and the unit on its way with it or before it.
-  const sent = new Map<string, { value: number; unit?: ParameterUnit; send: symbol }>();
+  // The value last sent for each parameter, with the send it went in; and the unit last sent, with its own send, which
+  // a value sent after it doesn't take over: refused, that unit isn't on its way any more.
+  const sent = new Map<string, { value: number; send: symbol }>();
+  const units = new Map<string, { unit: ParameterUnit; send: symbol }>();
   let version = 0;
   const listeners = new Set<() => void>();
   const changed = () => {
@@ -36,14 +38,15 @@ export function parameterQueue(send: (change: ParameterChange) => Promise<unknow
   };
   const put = (change: ParameterChange) => {
     const own = Symbol(change.name);
-    sent.set(change.name, { value: change.value, unit: change.unit ?? sent.get(change.name)?.unit, send: own });
+    sent.set(change.name, { value: change.value, send: own });
+    if (change.unit) units.set(change.name, { unit: change.unit, send: own });
     changed();
     void send(change).then(() => {
       // Answered, the design shows it; refused, it keeps its own value. Either way it isn't on its way any more, unless
       // a later send has the parameter now: an earlier answer showing the same number doesn't speak for that one.
-      if (sent.get(change.name)?.send !== own) return;
-      sent.delete(change.name);
-      changed();
+      const value = sent.get(change.name)?.send === own && sent.delete(change.name);
+      const unit = units.get(change.name)?.send === own && units.delete(change.name);
+      if (value || unit) changed();
     });
   };
   const drop = (name: string) => {
@@ -87,7 +90,7 @@ export function parameterQueue(send: (change: ParameterChange) => Promise<unknow
     },
     /** The unit on its way for the parameter, if one is: what a choice of unit is weighed against. */
     unitHeld(name: string): ParameterUnit | undefined {
-      return sent.get(name)?.unit;
+      return units.get(name)?.unit;
     },
     /** For useSyncExternalStore: told of every change to what's waiting or on its way. */
     subscribe(listener: () => void) {

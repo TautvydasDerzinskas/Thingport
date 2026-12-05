@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { keyframes } from "@mui/material/styles";
 import Box from "@mui/material/Box";
@@ -57,6 +57,12 @@ export default function ParametersPanel({ doc, run, queue, draft, onDraft }: Pro
   const adding = draft !== null;
   // Drawn again as what's waiting or on its way changes, so each field and unit shows it.
   useSyncExternalStore(queue.subscribe, queue.version);
+  // The parameters as last drawn, for a field taken away to tell whether its parameter went with it. Set before a
+  // removed field's own effects end, which is when it asks.
+  const present = useRef(new Set<string>());
+  useLayoutEffect(() => {
+    present.current = new Set(parameters.map((parameter) => parameter.name));
+  });
   const [menu, setMenu] = useState<{ name: string; at: HTMLElement | { top: number; left: number } } | null>(null);
 
   // Which fields follow each parameter, as "Box 1 width".
@@ -152,7 +158,13 @@ export default function ParametersPanel({ doc, run, queue, draft, onDraft }: Pro
                     // A field made while a value is waiting or on its way, as pinning makes one, starts from that.
                     value={queue.held(parameter.name) ?? parameter.value}
                     step={1}
-                    commitOnUnmount
+                    // Moved with the panel, what was typed goes at once, before an undo can come between; gone with its
+                    // parameter, as an assistant deleting it takes it, nothing's kept to set it again.
+                    onUnmountEdit={(keep) => {
+                      if (!present.current.has(parameter.name)) return;
+                      keep();
+                      queue.flush(parameter.name);
+                    }}
                     onCommit={(next) => queue.later(parameter.name, next, parameter.value)}
                     // Put back, the field drops what ↑ / ↓ left waiting and shows what's still to come.
                     onPutBack={() => {

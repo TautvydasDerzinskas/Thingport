@@ -135,7 +135,7 @@ describe("parameterQueue", () => {
     expect(sent.map((change) => change.value)).toEqual([3, 4, 3]);
   });
 
-  it("holds the unit on its way, through a later send of the value alone, until it's answered", async () => {
+  it("holds a unit until its own send is answered, whatever a later send of the value alone does", async () => {
     const answers: ((result: unknown) => void)[] = [];
     const queue = parameterQueue((change) => {
       sent.push(change);
@@ -147,8 +147,16 @@ describe("parameterQueue", () => {
     queue.later("p", 5, 2);
     queue.flush("p");
     expect(queue.unitHeld("p")).toBe("in");
-    answers[0]([]);
-    answers[1]([]);
+    // The unit is refused while the value after it is still on its way: it isn't held any more, the value is.
+    answers[0](null);
+    await vi.runAllTimersAsync();
+    expect(queue.unitHeld("p")).toBeUndefined();
+    expect(queue.held("p")).toBe(5);
+    // Another unit, answered, while a value sent after it is still on its way.
+    queue.unit("p", "cm", 2);
+    queue.later("p", 6, 2);
+    queue.flush("p");
+    answers[2]([]);
     await vi.runAllTimersAsync();
     expect(queue.unitHeld("p")).toBeUndefined();
   });

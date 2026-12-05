@@ -59,7 +59,7 @@ export function NumberField({
   adornment,
   labelHidden,
   onPutBack,
-  commitOnUnmount,
+  onUnmountEdit,
 }: {
   label: string;
   value: number;
@@ -85,8 +85,8 @@ export function NumberField({
    *  gives the number to show then, in place of `value`. */
   onPutBack?: () => number;
   /** Taken away while it's being edited, as a panel moving elsewhere can take it without a blur (Firefox sends none
-   *  then), it keeps what was typed as leaving it would. */
-  commitOnUnmount?: boolean;
+   *  then): given `keep`, which keeps what was typed as leaving it would. Without this, nothing typed is kept. */
+  onUnmountEdit?: (keep: () => void) => void;
 }) {
   const { t } = useTranslation("app");
   const units = useDesignUnits();
@@ -103,8 +103,8 @@ export function NumberField({
   const stepped = useRef<{ text: string; value: number } | null>(null);
   const stepsSent = useRef(false);
   const shown = () => [...(stepped.current ? [stepped.current] : []), { text: show(value), value }];
-  // Typed over, its text is read as typed: "1.234" typed over 1.2345 shown rounded is 1.234. Otherwise it stands for the
-  // number it was shown for.
+  // Typed over, its text is read as typed: "1.234" typed over 1.2345 shown rounded is 1.234. Otherwise it stands
+  // for the number it was shown for.
   const typedOver = useRef(false);
   const read = () => fieldNumber(text.trim(), typedOver.current ? [] : shown(), parse);
   useEffect(() => {
@@ -144,7 +144,7 @@ export function NumberField({
   // What leaving it would keep, while it's being edited, for its going to keep too.
   const onGone = useRef<(() => void) | null>(null);
   useEffect(() => {
-    onGone.current = editing && commitOnUnmount ? commit : null;
+    onGone.current = editing && onUnmountEdit ? () => onUnmountEdit(commit) : null;
   });
   useEffect(() => () => onGone.current?.(), []);
   const follows = expression !== undefined && !editing;

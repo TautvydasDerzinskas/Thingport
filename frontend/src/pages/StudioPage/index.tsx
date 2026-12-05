@@ -103,6 +103,7 @@ import OperationPanel from "./OperationPanel";
 import ParametersPanel from "./ParametersPanel";
 import { PARAMETER_WAIT_MS, parameterQueue, savingSend, type ParameterChange } from "./parameterQueue";
 import { parametersAcross, type ParameterDraft, type RightTab } from "./parametersPlace";
+import { typing } from "./typing";
 import StudioSettingsDialog from "./StudioSettingsDialog";
 import PathDialog from "./PathDialog";
 import TraceDialog, { type TraceRequest } from "./TraceDialog";
@@ -198,16 +199,6 @@ function slideIn(frames: ReturnType<typeof keyframes>) {
     animation: `${frames} 200ms ease-out`,
     "@media (prefers-reduced-motion: reduce)": { animation: "none" },
   };
-}
-
-/** Typing in a field, or in a dialog or menu: the page's keys stay out of the way. */
-function typing(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return Boolean(
-    target.closest(
-      "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu'], [role='listbox']",
-    ),
-  );
 }
 
 export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
