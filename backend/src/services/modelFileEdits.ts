@@ -32,7 +32,7 @@ import {
 } from "./printFileService";
 import { managedPlatePath } from "./printService";
 import { withGltfPacked, type UploadedFile } from "./uploadService";
-import { isGltfName } from "./gltfPacker";
+import { gltfReferencedFiles, isGltfName } from "./gltfPacker";
 import { sha256OfRegularFile } from "./fileReuse";
 
 // A model's files changed one request at a time, as its page, the REST API and the MCP tools do it: an addition answers
@@ -65,6 +65,15 @@ export function additionRole(name: string, as?: AddAs): AddAs {
   return LEGACY.renderable.has(path.extname(kept).toLowerCase()) && !isPreparedPrintFilename(kept)
     ? "plate"
     : "supporting";
+}
+
+/** additionRole, with an unroled 3MF read for what it holds: one with G-code in it is a print whatever its name, so it
+ *  goes beside the plates, as the model's prepared print while it has none (D4-J). */
+async function roleOfAddition(filePath: string, name: string, as?: AddAs): Promise<AddAs> {
+  const role = additionRole(name, as);
+  const kept = normalizeFileName(name);
+  if (as || role !== "plate" || path.extname(kept).toLowerCase() !== ".3mf") return role;
+  return (await inspectPreparedPrint(filePath, kept)) ? "supporting" : "plate";
 }
 
 /** What a file's keys were used as before, if they were: a plate (its upload ID) or a file beside the plates (its
@@ -123,22 +132,36 @@ export async function addModelFiles(
     });
     return false;
   });
-  const { files, glbs, partsOf, sentOf } = await packEach(
+  const { files, glbs, partsOf, sentOf, unpacked } = await packEach(
     kept,
     atOf,
     (file) => uploads[atOf.get(file)!].originalname,
     answers,
   );
   try {
-    // A file a scene took that an earlier try of this request saved on its own, when the scene couldn't be packed,
-    // answers as it was saved: the scene takes it again, and its own receipt stands.
+    // The files a scene took that an earlier try of this request saved on their own answer from their own receipts.
+    const replayed = new Set<(typeof files)[number]>();
     if (opId) {
-      const replayed = new Set<(typeof files)[number]>();
-      for (const part of new Set([...partsOf.values()].flat())) {
-        const at = atOf.get(part)!;
-        if (await keyUsedAs(printId, keysOf(userId, printId, opId, uploads[at].keyAt ?? at))) replayed.add(part);
+      const keyOf = (file: (typeof files)[number]) => {
+        const at = atOf.get(file)!;
+        return keysOf(userId, printId, opId, uploads[at].keyAt ?? at);
+      };
+      // A scene an earlier try saved that can't be packed this time: the files it names went in with it, so they're
+      // answered as it is now, not saved again beside it.
+      const held = new Set<(typeof files)[number]>();
+      for (const [gltf, parts] of unpacked) {
+        if (!(await keyUsedAs(printId, keyOf(gltf)))) continue;
+        const answer = answers.get(atOf.get(gltf)!)!;
+        for (const part of parts) {
+          held.add(part);
+          answers.set(atOf.get(part)!, { ...answer, name: uploads[atOf.get(part)!].originalname });
+        }
       }
-      files.push(...replayed);
+      for (const part of new Set([...[...partsOf.values()].flat(), ...held])) {
+        if (await keyUsedAs(printId, keyOf(part))) replayed.add(part);
+      }
+      const now = [...files.filter((file) => !held.has(file)), ...replayed];
+      files.splice(0, files.length, ...new Set(now));
       files.sort((a, b) => atOf.get(a)! - atOf.get(b)!);
     }
     for (const file of files) {
@@ -162,7 +185,7 @@ export async function addModelFiles(
             : undefined;
         // A key used before goes the way it went then, so its check of the bytes is the one that saved them.
         const usedAs = keys ? await keyUsedAs(printId, keys) : null;
-        if ((usedAs ?? additionRole(name, file.as)) === "plate") {
+        if ((usedAs ?? (await roleOfAddition(file.path, name, file.as))) === "plate") {
           const filename = normalizeFileName(name);
           const [plate] = await addPlatesToPrint(userId, printId, [
             {
@@ -192,6 +215,8 @@ export async function addModelFiles(
       // The files a scene was packed with are answered as it is.
       // A part in a scene that went in is in, whatever another scene that shares it does.
       for (const part of partsOf.get(file) ?? []) {
+        // One with a receipt of its own answers from it, an error too.
+        if (replayed.has(part)) continue;
         const partAt = atOf.get(part)!;
         if (!answers.get(partAt)?.ok) answers.set(partAt, { ...answer, name: uploads[partAt].originalname });
       }
@@ -212,7 +237,7 @@ async function packEach<T extends UploadedFile>(
   atOf: Map<T, number>,
   sentName: (file: T) => string,
   answers: Map<number, AddedFile>,
-): Promise<{ files: T[]; glbs: string[]; partsOf: Map<T, T[]>; sentOf: Map<T, string> }> {
+): Promise<{ files: T[]; glbs: string[]; partsOf: Map<T, T[]>; sentOf: Map<T, string>; unpacked: Map<T, T[]> }> {
   // Packed under the names they were sent as, which a scene names them by and a kept name may have changed; a scene
   // keeps its kept name when the one sent doesn't read as a .gltf (a trailing space).
   const asSent = new Map(
@@ -230,6 +255,8 @@ async function packEach<T extends UploadedFile>(
   const glbs: string[] = [];
   const partsOf = new Map<T, T[]>();
   const sentOf = new Map<T, string>();
+  // Each .gltf that couldn't be packed, with the files it names.
+  const unpacked = new Map<T, T[]>();
   for (const gltf of files.filter((file) => isGltfName(file.originalname))) {
     try {
       // The .gltf as sent, which packing writes out again.
@@ -250,11 +277,27 @@ async function packEach<T extends UploadedFile>(
       }
     } catch (error) {
       answers.set(atOf.get(gltf)!, failure(gltf.originalname, error));
+      const packables = others.map((file) => ({ name: sentFile(file).originalname, path: file.path, file }));
+      const named = await gltfReferencedFiles(packables, {
+        name: sentFile(gltf).originalname,
+        path: gltf.path,
+        file: gltf,
+      });
+      unpacked.set(
+        gltf,
+        named.map((one) => one.file),
+      );
     }
   }
   // A file a scene took is in it, not kept beside it as well.
   const left = others.filter((file) => !used.has(file));
-  return { files: [...out, ...left].toSorted((a, b) => atOf.get(a)! - atOf.get(b)!), glbs, partsOf, sentOf };
+  return {
+    files: [...out, ...left].toSorted((a, b) => atOf.get(a)! - atOf.get(b)!),
+    glbs,
+    partsOf,
+    sentOf,
+    unpacked,
+  };
 }
 
 function roleOf(file: Pick<PrintFile, "role">): FileRole {

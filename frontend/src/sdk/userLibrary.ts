@@ -187,7 +187,7 @@ export function buildUserLibrary({
       toModel((await printsApi.addPlates(id, files.map(toFile))).print),
     addRelatedFiles: async (id: string, files: SdkFileInput[]) => {
       // Each made a file on its own: one that can't be is told by its place, and the others still go up.
-      const failed: { index: number; name: string; error: string }[] = [];
+      const failed: { index: number; name: string; error: string; maybeSaved?: true }[] = [];
       const sent: { index: number; file: File }[] = [];
       for (const [index, input] of files.entries()) {
         try {
@@ -216,7 +216,15 @@ export function buildUserLibrary({
         });
       // One answer a file, in the order they were sent.
       for (const [at, result] of results.entries()) {
-        if (!result.ok) failed.push({ index: sent[at].index, name: result.name, error: result.error });
+        if (result.ok) continue;
+        // A server error or a timeout doesn't say it wasn't saved: told apart, so it isn't simply sent again.
+        const unknown = result.status >= 500 || result.status === 408;
+        failed.push({
+          index: sent[at].index,
+          name: result.name,
+          error: result.error,
+          ...(unknown ? { maybeSaved: true as const } : {}),
+        });
       }
       return { model: toModel(print), failed: failed.toSorted((a, b) => a.index - b.index) };
     },

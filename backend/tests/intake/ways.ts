@@ -5,6 +5,7 @@ import type { Express } from "express";
 import request from "supertest";
 import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
+import { isJunk } from "../../src/files/names";
 import { DEFAULT_MCP_TOOL_NAMES } from "../../src/mcp/tools";
 import { consumeFolder, NOT_IMPORTED_DIR, setConsumeSettings } from "../../src/services/consumeService";
 import { binary, html, json, type FetchHandler } from "../providers/support";
@@ -133,6 +134,20 @@ async function base64Files(tree: FileTree, seed: string) {
     name: path.basename(file.path),
     base64: file.bytes.toString("base64"),
   }));
+}
+
+type FileAnswer = { name: string; ok: boolean; code?: string };
+
+/** The files a call adding them left out, by each one's own answer. Each file is answered at its place by the name it
+ *  was sent as, and refused as junk only when it's junk (left out by design): a file left unanswered, answered for
+ *  another or refused as junk when it isn't, is a finding. */
+function leftOut(sent: string[], results: FileAnswer[]): string[] {
+  if (results.length !== sent.length) throw new Error(`${sent.length} files sent, ${results.length} answered`);
+  for (const [at, result] of results.entries()) {
+    if (result.name !== sent[at]) throw new Error(`${sent[at]} answered as ${result.name}`);
+    if (result.code === "junk" && !isJunk(result.name)) throw new Error(`${result.name} refused as junk`);
+  }
+  return results.filter((result) => !result.ok && result.code !== "junk").map((result) => result.name);
 }
 
 function mcpCall(app: Express, token: string, name: string, args: Record<string, unknown>) {
@@ -303,22 +318,27 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
       }
       const res = await req;
       if (res.status !== 200) return answer(res);
-      // A 200 is one file saved at least: each file's own answer tells the rest. Junk is left out by design, and
-      // answered as such: a file left unanswered is a finding.
-      const results = res.body.results as { name: string; ok: boolean; code?: string }[];
-      if (results.length !== sent.length) throw new Error(`${sent.length} files sent, ${results.length} answered`);
-      const left = results.filter((result) => !result.ok && result.code !== "junk").map((result) => result.name);
+      // A 200 is one file saved at least: each file's own answer tells the rest.
+      const left = leftOut(
+        sent.map((file) => path.basename(file.path)),
+        res.body.results as FileAnswer[],
+      );
       return { models: await made(), ...(left.length ? { left } : {}) };
     }
 
     case "mcp-add": {
       const id = await baseModel(app, account, seed);
       const token = await mcpToken(app, account);
-      const result = await mcpCall(app, token, "add_model_files", {
-        model_id: id,
-        files: await base64Files(tree, seed),
-      });
-      return result.isError ? { refused: result.text, models: await made() } : { models: await made() };
+      const files = await base64Files(tree, seed);
+      const result = await mcpCall(app, token, "add_model_files", { model_id: id, files });
+      if (result.isError) return { refused: result.text, models: await made() };
+      // Answered as the REST route is: a file of the call can fail without the call being an error.
+      const { results } = JSON.parse(result.text) as { results: FileAnswer[] };
+      const left = leftOut(
+        files.map((file) => file.name),
+        results,
+      );
+      return { models: await made(), ...(left.length ? { left } : {}) };
     }
 
     case "link":

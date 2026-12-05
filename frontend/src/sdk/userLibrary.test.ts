@@ -139,6 +139,7 @@ describe("addRelatedFiles", () => {
       results: [
         { name: "notes.txt", ok: true, id: "f1" },
         { name: "notes.txt", ok: false, status: 413, error: "Too big" },
+        { name: "guide.txt", ok: false, status: 503, error: "Still settling", code: "still_settling" },
       ],
     });
     const models = buildUserLibrary({ openModel: () => undefined }).models;
@@ -147,10 +148,17 @@ describe("addRelatedFiles", () => {
     const added = await models.addRelatedFiles("m1", [
       { name: "notes.txt", data: "hi" },
       { name: "notes.txt", data: "x".repeat(10) },
+      { name: "guide.txt", data: "steps" },
     ]);
-    expect(addFiles).toHaveBeenCalledWith("m1", [expect.any(File), expect.any(File)], { as: "supporting" });
+    expect(addFiles).toHaveBeenCalledWith("m1", [expect.any(File), expect.any(File), expect.any(File)], {
+      as: "supporting",
+    });
     expect(added.model.id).toBe("m1");
-    expect(added.failed).toEqual([{ index: 1, name: "notes.txt", error: "Too big" }]);
+    // One whose outcome is unknown is told apart from a refusal: it may be on the model already.
+    expect(added.failed).toEqual([
+      { index: 1, name: "notes.txt", error: "Too big" },
+      { index: 2, name: "guide.txt", error: "Still settling", maybeSaved: true },
+    ]);
 
     // One that can't be made a file is told by its place; the others still go up.
     addFiles.mockResolvedValue({ print, results: [{ name: "readme.md", ok: true, id: "f2" }] });

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import fsPromises from "node:fs/promises";
 import path from "node:path";
 import request from "supertest";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -48,6 +49,23 @@ function add(printId: string, files: [name: string, contents: string | Buffer][]
   return req;
 }
 
+/** Runs `run` with every .glb a scene is packed to failing to be written, as a disk failing would. */
+async function withGlbWritesFailing<T>(run: () => Promise<T>): Promise<T> {
+  const real = fsPromises.writeFile.bind(fsPromises);
+  const writing = vi.spyOn(fsPromises, "writeFile").mockImplementation((async (
+    file: Parameters<typeof real>[0],
+    ...rest: [Parameters<typeof real>[1]]
+  ) => {
+    if (String(file).endsWith(".glb")) throw Object.assign(new Error("disk failing"), { code: "EIO" });
+    return real(file, ...rest);
+  }) as typeof real);
+  try {
+    return await run();
+  } finally {
+    writing.mockRestore();
+  }
+}
+
 /** Puts a copy of `to` in its place with the same bytes, size and nanosecond modified time and another inode, which a
  *  check by size and time alone can't tell apart; checked, so a copy that doesn't keep the time fails here. */
 function replaceWithLookalike(to: string): bigint {
@@ -89,6 +107,29 @@ describe("adding files", () => {
       ["second.gcode", "supporting"],
     ]);
     expect(res.body.print.plates).toHaveLength(2);
+  });
+
+  it("makes a sliced 3MF the print by what it holds, whatever its name, while the model has none", async () => {
+    const { print } = await model();
+    const mesh = new JSZip();
+    mesh.file("3D/3dmodel.model", "<model/>");
+    const second = new JSZip();
+    second.file("3D/3dmodel.model", "<model/>");
+    second.file("Metadata/plate_1.gcode", "; sliced\nG28 X\n");
+    const res = await add(print.id, [
+      ["job.3mf", await slicedThreeMf()],
+      ["part.3mf", await mesh.generateAsync({ type: "nodebuffer" })],
+      ["again.3mf", await second.generateAsync({ type: "nodebuffer" })],
+    ]);
+    expect(res.body.results.map((r: { filename: string; kind: string }) => [r.filename, r.kind])).toEqual([
+      ["job.3mf", "prepared"],
+      ["part.3mf", "plate"],
+      // The model has a print by then, which one read from what a file holds never replaces.
+      ["again.3mf", "supporting"],
+    ]);
+    // Asked for as a plate, it is one.
+    const [plate] = (await add(print.id, [["third.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    expect(plate.kind).toBe("plate");
   });
 
   it("answers the first error when every file fails, unless one's outcome is unknown, and the rest when only some do", async () => {
@@ -650,6 +691,51 @@ describe("changing what a file is", () => {
     expect(buffered).toMatchObject({ ok: true, id: saved.id, filename: "buffer.bin", kind: saved.kind });
   });
 
+  it("answers a scene's buffer from its own receipt on a repeat, an error too, whatever the scene does", async () => {
+    const { print } = await model();
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "buffer.bin" }] });
+    const files: [string, Buffer | string][] = [
+      ["buffer.bin", Buffer.from([0, 0, 0, 0])],
+      ["scene.gltf", scene],
+    ];
+    const fields = { op_id: "scene-gone-1" };
+    // The scene couldn't be written the first time, so its buffer went in on its own...
+    const first = await withGlbWritesFailing(() => add(print.id, files, fields));
+    const [saved, unpacked] = first.body.results;
+    expect([saved.ok, saved.filename, unpacked.ok]).toEqual([true, "buffer.bin", false]);
+    // ...and has been deleted since.
+    await request(app).delete(`/api/print/${print.id}/files/${saved.id}`).set(auth()).expect(200);
+    const again = await add(print.id, files, fields);
+    const [buffered, packed] = again.body.results;
+    expect([packed.ok, packed.filename]).toEqual([true, "scene.glb"]);
+    expect(buffered).toMatchObject({ ok: false, code: "operation_result_gone" });
+  });
+
+  it("keeps the files a scene an earlier try saved in it, not beside it, when the try again can't pack it", async () => {
+    const { print } = await model();
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "buffer.bin" }] });
+    const files: [string, Buffer | string][] = [
+      ["scene.gltf", scene],
+      ["buffer.bin", Buffer.from([0, 0, 0, 0])],
+      ["notes.txt", "notes"],
+    ];
+    const fields = { op_id: "scene-unpacked-1" };
+    const first = await add(print.id, files, fields);
+    expect(first.body.results.map((r: { ok: boolean; filename: string }) => [r.ok, r.filename])).toEqual([
+      [true, "scene.glb"],
+      [true, "scene.glb"],
+      [true, "notes.txt"],
+    ]);
+    const again = await withGlbWritesFailing(() => add(print.id, files, fields));
+    // Answered as the scene is this time, the buffer too: not saved again as a file of its own.
+    expect(again.body.results.map((r: { ok: boolean; status?: number }) => [r.ok, r.status])).toEqual([
+      [false, 500],
+      [false, 500],
+      [true, undefined],
+    ]);
+    expect(await prisma.printFile.count({ where: { printId: print.id, filename: "buffer.bin" } })).toBe(0);
+  });
+
   it("answers a .gltf that can't be packed on its own, and adds the rest", async () => {
     const { print } = await model();
     const res = await add(print.id, [
@@ -977,6 +1063,32 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
+  it("counts a file at a move's old place with its inode but not its stamp, when the move didn't put it back", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    const from = path.join(STORAGE, row.storagePath);
+    const to = path.join(path.dirname(from), "print.3mf");
+    faults.at("fileState:journal.landed", 1, "EIO");
+    const puttingBack = pauseAt("fileState:journal.undo", 1, { path: to });
+    const before = mismatchedFiles();
+    const res = kit.start(() => patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
+    await puttingBack.reachedBy(res);
+    try {
+      // Taken back by something else and written to: its inode, at its old place, but not the file the move journalled.
+      fs.renameSync(to, from);
+      fs.appendFileSync(from, "more");
+    } finally {
+      puttingBack.release();
+    }
+    expect((await res).status).toBe(500);
+    expect(fs.readFileSync(from).subarray(-4).toString()).toBe("more");
+    // Left, and counted: the move never said it put it back.
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(from);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
   it("puts a case-only rename's file back in its old spelling when its second step fails", async (ctx) => {
     const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
     const [notes] = made.files;
@@ -987,6 +1099,7 @@ describe("changing what a file is", () => {
     // Written to once the second step failed, before the undo looks at it (the move's second look at its file), so
     // the undo can't tell it by its stamp: only by its inode, at once.
     const undoing = pauseAt("fileState:journal.move", 2);
+    const before = mismatchedFiles();
     const res = kit.start(() => patch(made.print.id, notes.id, { name: "Notes.txt" }));
     await undoing.reachedBy(res);
     try {
@@ -1000,6 +1113,8 @@ describe("changing what a file is", () => {
     const names = fs.readdirSync(path.dirname(from));
     expect(names).toContain("notes.txt");
     expect(fs.readFileSync(from, "utf8").endsWith(" and more")).toBe(true);
+    // The move put it back itself, so its undo knows it, written to as it is, and counts nothing.
+    expect(mismatchedFiles()).toBe(before);
     expect(names.filter((name) => name.endsWith(".move"))).toEqual([]);
     expect((await prisma.printFile.findUniqueOrThrow({ where: { id: notes.id } })).filename).toBe("notes.txt");
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);

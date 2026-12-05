@@ -227,6 +227,8 @@ describe("a move of a model's files", () => {
       await moving.catch(() => undefined);
       fs.writeFileSync(from, model.plates[0].bytes);
     }
+    // Once its bytes are back, nothing left in the user's folder that no row has: a copy left behind would be.
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
   it("renames a file whose name only changes case in place (through a journalled name where the disk folds case)", async () => {

@@ -6,6 +6,7 @@ import request from "supertest";
 import sharp from "sharp";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
+import { STORAGE } from "../src/config";
 import { HttpError } from "../src/utils/fileUtils";
 import { gltfFileReferences, packGltf, packGltfFiles } from "../src/services/gltfPacker";
 import { glbWithoutTextures, loadGlbScene } from "../src/services/gltfScene";
@@ -409,11 +410,12 @@ describe("uploading and consuming a .gltf", () => {
     const id = made.body.prints[0].id as string;
     const { gltf: on, bin } = cubeGltf({ imageUri: "base.png" });
     const { gltf: off } = cubeGltf({ imageUri: "base.png" });
+    const texture = await png();
     const res = await auth(request(app).post(`/api/print/${id}/files`))
       .attach("files", upload("lamp-on.gltf", on))
       .attach("files", upload("lamp-off.gltf", off))
       .attach("files", upload("scene.bin", bin))
-      .attach("files", upload("base.png", await png()));
+      .attach("files", upload("base.png", texture));
     expect(res.status).toBe(200);
     expect(
       res.body.results.map((r: { name: string; ok: boolean; filename: string }) => [r.name, r.ok, r.filename]),
@@ -427,6 +429,13 @@ describe("uploading and consuming a .gltf", () => {
     expect(print.plates.map((plate) => plate.filename).toSorted()).toEqual(["base.stl", "lamp-off.glb", "lamp-on.glb"]);
     // In both scenes, so not kept beside them as well.
     expect(print.files.filter((file) => file.role === "SUPPORTING")).toEqual([]);
+    // Each stored scene holds the texture itself, not only the first: the answers name the first alone.
+    for (const plate of print.plates.filter((one) => one.filename.endsWith(".glb"))) {
+      const { json, bin: packed } = readGlb(fs.readFileSync(path.join(STORAGE, plate.storagePath)));
+      expect(json.images).toEqual([{ bufferView: expect.any(Number), mimeType: "image/png" }]);
+      const view = json.bufferViews[json.images[0].bufferView];
+      expect(packed.subarray(view.byteOffset, view.byteOffset + view.byteLength).equals(texture)).toBe(true);
+    }
   });
 
   it("makes one model with a .glb plate from a .gltf uploaded with its files", async () => {

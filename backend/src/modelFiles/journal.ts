@@ -299,6 +299,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
             (await entryState(from, "journal.move")).state === "missing"
           ) {
             await renameEntry(via, from, "journal.move");
+            rememberPutBack(op.id, from, was.ino);
           }
           throw err;
         }
@@ -574,6 +575,22 @@ async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string |
   await cleanedUp(opId, clientKey);
 }
 
+/** The files moves put back at once, by operation: each one's old place and inode. Only with this word for it does an
+ *  undo take a file at its old place by its inode alone, written to since. It's kept in memory, as what couldn't be
+ *  journalled, so after a restart such a file is left and counted, as any the undo can't recognize is. */
+const putBackAtOnce = new Map<string, Set<string>>();
+
+function rememberPutBack(opId: string, from: string, ino: string): void {
+  const files = putBackAtOnce.get(opId) ?? new Set<string>();
+  files.add(JSON.stringify([from, ino]));
+  putBackAtOnce.set(opId, files);
+}
+
+/** Whether `state`, at `from`, is the file the operation's move put back there at once. */
+function putBackThere(opId: string, from: string, state: FileState): boolean {
+  return state.state === "file" && !!putBackAtOnce.get(opId)?.has(JSON.stringify([from, state.ino]));
+}
+
 /** A move's file put back at once, when its new identity couldn't be journalled: only the inode the rename took, only
  *  into a free place, or a case-only move's old spelling through `via`. Never throws; what it can't put back is
  *  counted. */
@@ -592,6 +609,7 @@ async function putBack(op: Op, from: string, to: string, ino: string, via?: stri
       await renameEntry(to, from, "journal.undo");
       return true;
     }, op.printId);
+    if (back) rememberPutBack(op.id, from, ino);
     // Its undo looks at the same entry and counts what it can't put back, once.
     if (!back) {
       log.warn("a moved file wasn't put back at once: another is in its way, which its undo leaves", { op: op.id, to });
@@ -614,11 +632,13 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
   // through the journalled name, whether or not the rename had happened.
   const via = entry.via;
   if (via && (await sameEntry(entry.to, entry.from, "journal.undo"))) {
-    // Put back at once when a write to it as it moved couldn't be journalled: its folder lists the old spelling, and
-    // its inode is the journalled one, written to since.
+    // Already in its old spelling: never renamed, or put back at once by the move, written to since, which is taken by
+    // its inode only on the move's word for it.
     const there = await fileState(entry.from, "journal.undo");
     const spelled = (await listFolder(path.dirname(entry.from))).includes(path.basename(entry.from));
-    if (spelled && entry.identity.ino !== undefined && there.state === "file" && there.ino === entry.identity.ino) {
+    if (spelled && (journalledFile(there, entry.identity) || putBackThere(opId, entry.from, there))) {
+      // Synced, as every put-back is, before the journal goes: the move's own put-back had none.
+      await syncChain(path.dirname(entry.from));
       return;
     }
     if (!journalledFile(await fileState(entry.to, "journal.undo"), entry.identity)) {
@@ -633,9 +653,9 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
     return;
   }
   const atFrom = await fileState(entry.from, "journal.undo");
-  // Never moved, or put back at once when a write to it as it moved couldn't be journalled (its inode, written to
-  // since): only the folder made for it goes, while it's empty.
-  const backByInode = entry.identity.ino !== undefined && atFrom.state === "file" && atFrom.ino === entry.identity.ino;
+  // Never moved, or put back at once by the move (written to since, so taken by its inode, and only on the move's word
+  // for it): only the folder made for it goes, while it's empty.
+  const backByInode = entry.identity.ino !== undefined && putBackThere(opId, entry.from, atFrom);
   if (journalledFile(atFrom, entry.identity) || backByInode) {
     await pruneEmptyFolders(path.dirname(entry.to), STORAGE);
     return;
@@ -669,6 +689,7 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
 /** An operation whose files are all settled: an unkeyed one's row goes (Journal 9); a keyed one's stays, for replays,
  *  with its entries emptied, so it's known to be done and may expire. */
 async function cleanedUp(opId: string, clientKey: string | null): Promise<void> {
+  putBackAtOnce.delete(opId);
   if (clientKey) await prisma.modelOperation.updateMany({ where: { id: opId }, data: { entries: [] } });
   else await prisma.modelOperation.deleteMany({ where: { id: opId } });
 }

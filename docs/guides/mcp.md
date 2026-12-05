@@ -130,8 +130,9 @@ supporting file, and `set_model_file_role` makes it the print, keeping the one b
 one the print, use `set_model_file_role`. A name another of the model's
 files in the same folder has gets a number, and a `LICENSE.txt` at the model's top level is kept as
 `LICENSE (original).txt`, since Thingport writes its own; one in a folder keeps its name. Each
-file is answered on its own, so one that can't be stored leaves the others added; when none can be, the call answers
-with the first one's error instead. A call sent again with the same `op_id`, with the same files in the same order
+file is answered on its own, so one that can't be stored leaves the others added. When none can be, the call fails
+with one file's error instead: the first whose outcome is unknown (a 5xx or 408, which doesn't say the file wasn't
+saved, so send the call again with its `op_id`), or else the first file's refusal. A call sent again with the same `op_id`, with the same files in the same order
 (each file's key comes from its place in the call), answers each file the first one saved with what it saved instead
 of adding it twice, and tries again each file it couldn't store. A file removed since, or moved between plate and file,
 answers 409 in its own result when another file of the call goes in; when none does, the call fails with that error. A repeat is known only while the first call's receipts are kept: a plate's for as long as its
