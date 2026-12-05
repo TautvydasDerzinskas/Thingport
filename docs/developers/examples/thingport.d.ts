@@ -1331,8 +1331,9 @@ export interface ToolSdk extends SdkBase {
    */
   shared: SdkShared;
   /**
-   * Whether the instance's social features are on now (`enabled`), and chats with them (`chats`): what lets users see
-   * each other's models, so a tool can offer what depends on that only while it works.
+   * Whether the instance's social features are on (`enabled`), and chats with them (`chats`): what lets users see
+   * each other's models, so a tool can offer what depends on that only while it works. It's the status as last known, at
+   * most about a minute old, so a change an admin makes elsewhere reaches the tool within that minute.
    *
    * @group Tool only
    * @example

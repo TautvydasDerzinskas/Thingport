@@ -150,6 +150,8 @@ export default function ToolPromptDialog({
             </Stack>
           )}
           <TextField
+            // A field of its own for each question, so a second one asked while the dialog is open takes focus too.
+            key={shown?.id}
             inputRef={input}
             label={shown?.label}
             placeholder={shown?.placeholder}
