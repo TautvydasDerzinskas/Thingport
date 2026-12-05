@@ -99,14 +99,16 @@ function designChoices(settings: Record<string, string>, standIn: boolean): Reco
 }
 
 /** An object's own PrusaSlicer settings with its brim read whole: a brim type or width it sets goes with the project's
- *  other, as the slicer reads them, before a brim of no width is taken for none. The project's no brim isn't added,
- *  as the project's settings already say it where they're kept. */
+ *  other, PrusaSlicer's own where the project doesn't say (an outer brim of no width), as the slicer reads them, before
+ *  a brim of no width is taken for none. The project's no brim isn't added, as the project's settings already say it
+ *  where they're kept. */
 function withProjectBrim(own: Record<string, string>, project: Record<string, string>): Record<string, string> {
   if (!Object.hasOwn(own, "brim_type") && !Object.hasOwn(own, "brim_width")) return own;
   const out = { ...own };
-  if (!Object.hasOwn(out, "brim_width") && Object.hasOwn(project, "brim_width")) out.brim_width = project.brim_width;
-  if (!Object.hasOwn(out, "brim_type") && Object.hasOwn(project, "brim_type") && project.brim_type.trim() !== "no_brim")
-    out.brim_type = project.brim_type;
+  const said = (key: string) => (Object.hasOwn(project, key) ? project[key].trim() : "");
+  if (!Object.hasOwn(out, "brim_width")) out.brim_width = said("brim_width") || "0";
+  const type = said("brim_type") || "outer_only";
+  if (!Object.hasOwn(out, "brim_type") && type !== "no_brim") out.brim_type = type;
   return out;
 }
 

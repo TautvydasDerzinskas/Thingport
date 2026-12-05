@@ -4,7 +4,7 @@
 
 import JSZip from "jszip";
 import { extractBambuSettings, type Settings } from "../settings";
-import { decodeXml, normalizePath, parseAttrs, pathKey, readMetadata, withoutComments } from "../xml";
+import { decodeXml, normalizePath, parseAttrs, pathKey, plainXml, readMetadata } from "../xml";
 
 export const NO_MODEL = "No valid 3D model found inside the 3MF file.";
 
@@ -278,9 +278,10 @@ export async function readBambuPackage(input: Buffer | Uint8Array | JSZip): Prom
   };
 }
 
-/** A model file's objects, build items and metadata; none from inside a comment, which the slicers don't read. */
+/** A model file's objects, build items and metadata; none from inside a comment, which the slicers don't read, or a
+ *  CDATA section, which they read as text. */
 export function parseModelXml(file: string): ParsedModel {
-  const xml = withoutComments(file);
+  const xml = plainXml(file);
   return { objects: extractObjects(xml), buildItems: extractBuildItems(xml), metadata: extractModelMetadata(xml) };
 }
 

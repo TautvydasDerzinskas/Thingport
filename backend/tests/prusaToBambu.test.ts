@@ -615,19 +615,22 @@ describe("a PrusaSlicer project's copy for a printer", () => {
   });
 
   it("gives an object that only widens the brim the project's brim type, as PrusaSlicer reads it", async () => {
-    // The project's outer brim has no width, so no brim; the gear widens it to 5 mm, which PrusaSlicer prints.
-    const project = await prusaProject({
-      config: CONFIG.replace("; brim_width = 0", "; brim_type = outer_only\n; brim_width = 0"),
-      modelConfig: MODEL_CONFIG.replace(
-        '<metadata type="object" key="perimeters" value="4"/>',
-        '<metadata type="object" key="perimeters" value="4"/><metadata type="object" key="brim_width" value="5"/>',
-      ),
-    });
-    const { text } = await copyOf(project, { ...plan, standIn: true } as AdaptPlan, RECIPE);
-    expect(JSON.parse(await text("Metadata/project_settings.config"))).toMatchObject({ brim_type: "no_brim" });
-    const objects = parseModelSettings(await text("Metadata/model_settings.config"));
-    expect(objects["3"].settings).toMatchObject({ brim_type: "outer_only", brim_width: "5" });
-    expect(objects["5"].settings).not.toHaveProperty("brim_type");
+    // The project's outer brim has no width, so no brim; the gear widens it to 5 mm, which PrusaSlicer prints. An outer
+    // brim is PrusaSlicer's own where a project names no type, as one saved before brim types came.
+    for (const config of [CONFIG.replace("; brim_width = 0", "; brim_type = outer_only\n; brim_width = 0"), CONFIG]) {
+      const project = await prusaProject({
+        config,
+        modelConfig: MODEL_CONFIG.replace(
+          '<metadata type="object" key="perimeters" value="4"/>',
+          '<metadata type="object" key="perimeters" value="4"/><metadata type="object" key="brim_width" value="5"/>',
+        ),
+      });
+      const { text } = await copyOf(project, { ...plan, standIn: true } as AdaptPlan, RECIPE);
+      expect(JSON.parse(await text("Metadata/project_settings.config"))).toMatchObject({ brim_type: "no_brim" });
+      const objects = parseModelSettings(await text("Metadata/model_settings.config"));
+      expect(objects["3"].settings).toMatchObject({ brim_type: "outer_only", brim_width: "5" });
+      expect(objects["5"].settings).not.toHaveProperty("brim_type");
+    }
   });
 
   it("names a stand-in's seam and brim off as its settings, not as changes the designer made", async () => {

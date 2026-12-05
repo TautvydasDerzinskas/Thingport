@@ -156,6 +156,11 @@ describe("the catalogue generator", () => {
     expect(() => new Condition(`${sla} and -printer_notes > 0`).test(fff)).toThrow(/isn't a number/);
     expect(() => new Condition(`!(${sla}) or +printer_notes > 0`).test(fff)).toThrow(/isn't a number/);
     expect(new Condition(`${sla} and -num_extruders < 0`).test(fff)).toBe(false);
+    // So is a pattern that isn't one, past an operand that decides the rest; one that compiles and doesn't match is fine.
+    expect(() => new Condition("+num_extruders == 1 or printer_notes =~ /[/").test(fff)).toThrow(
+      /Invalid regular expression/,
+    );
+    expect(new Condition("+num_extruders == 1 or printer_notes =~ /.*XL.*/").test(fff)).toBe(true);
   });
 
   it("leaves an Orca printer's nozzle size that isn't a number out of the conditions it's matched by", () => {

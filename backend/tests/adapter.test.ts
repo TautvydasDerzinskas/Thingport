@@ -990,6 +990,17 @@ describe("the PrusaSlicer copy's objects", () => {
     });
     const { zip: text } = await generate(cdata, { output: "prusa" });
     expect(vertices(await readOut(text, "3D/3dmodel.model"))).toHaveLength(3);
+    // Nor is a tag in one taken for an element, while its words stay the description's.
+    const tagged = await projectZip({
+      head: '<metadata name="Description"><![CDATA[Fits <item objectid="5" printable="1"/> too]]></metadata>',
+      root: triangleMesh("1"),
+      build: `<item objectid="1" printable="1"/>`,
+      meshes: "",
+    });
+    const { zip: described } = await generate(tagged, { output: "prusa" });
+    const out = await readOut(described, "3D/3dmodel.model");
+    expect(vertices(out)).toHaveLength(3);
+    expect(out).toContain("Fits &lt;item objectid=&quot;5&quot; printable=&quot;1&quot;/&gt; too");
   });
 
   it("gives an item from another model file its settings row, as the slicer finds it by id alone", async () => {
