@@ -3,6 +3,7 @@
 // actions in the same places. Starlight's PageFrame gives it its height, padding, background and border.
 import Search from "@astrojs/starlight/components/Search.astro";
 import { url } from "../../lib/url";
+import DemoLink from "../DemoLink.astro";
 import GitHubStars from "../GitHubStars.astro";
 import Logo from "../Logo.astro";
 import SiteNav from "../SiteNav.astro";
@@ -14,6 +15,7 @@ import ThemeToggle from "../ThemeToggle.astro";
   <SiteNav class="header-nav" />
   <div class="search print:hidden"><Search /></div>
   <div class="actions print:hidden">
+    <DemoLink />
     <GitHubStars />
     <ThemeToggle />
   </div>
@@ -75,6 +77,17 @@ import ThemeToggle from "../ThemeToggle.astro";
     .search {
       flex: 0 1 18.75rem;
       margin-inline-start: auto;
+      container-type: inline-size;
+    }
+    /* Squeezed below room for its label: only the magnifier, as the site's search does. */
+    @container (max-width: 5.5rem) {
+      .search :global(button[data-open-modal]) {
+        justify-content: center;
+        padding: 0;
+      }
+      .search :global(button[data-open-modal] > :not(svg)) {
+        display: none;
+      }
     }
     .search :global(button[data-open-modal]) {
       justify-content: flex-start;
@@ -91,7 +104,13 @@ import ThemeToggle from "../ThemeToggle.astro";
     }
     /* As in the site's header: until there's room for it, GitHub shows its icon and stars without its name. */
     @media (max-width: 63.99rem) {
+      .bar {
+        --site-nav-pad: 0.5rem;
+      }
       .actions :global(.github-stars .name) {
+        display: none;
+      }
+      .search :global(button[data-open-modal] > kbd) {
         display: none;
       }
     }
