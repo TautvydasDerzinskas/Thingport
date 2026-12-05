@@ -3828,6 +3828,12 @@
       "thanks": "Thanks to everyone who helped with {{version}}",
       "contributor": "{{login}} on GitHub (opens in a new tab)"
     },
+    "floatingPanel": {
+      "move": "Move {{panel}}",
+      "moveHint": "Drag to move, or use the arrow keys",
+      "resize": "Resize {{panel}}",
+      "resizeHint": "Drag to resize, or use the arrow keys. Double-click or press Enter for the default size."
+    },
     "codeBlock": {
       "copy": "Copy",
       "copied": "Copied",
@@ -4891,6 +4897,7 @@
         "help": "Named numbers the design's sizes can follow. In any size field, type = and a formula, such as =wall * 2 + 10. Change a parameter here and every formula that uses it is worked out again.",
         "follows": "Follows = {{expression}}",
         "name": "Name",
+        "namePlaceholder": "clearance",
         "value": "Value",
         "add": "Add parameter",
         "delete": "Delete {{name}}",
@@ -4903,7 +4910,10 @@
         "uses_other": "Used by {{count}} fields",
         "noUnit": "None",
         "unit": "Unit",
-        "unitOf": "{{name}}'s unit"
+        "unitOf": "{{name}}'s unit",
+        "pin": "Pin beside Properties",
+        "unpin": "Float over the view",
+        "more": "More for {{name}}"
       },
       "check": {
         "title": "Check for printing",

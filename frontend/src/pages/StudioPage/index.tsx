@@ -13,18 +13,25 @@ import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
-import { keyframes, type Theme } from "@mui/material/styles";
+import IconButton from "@mui/material/IconButton";
+import Tooltip from "@mui/material/Tooltip";
+import useMediaQuery from "@mui/material/useMediaQuery";
+import { keyframes, useTheme, type Theme } from "@mui/material/styles";
 import AddBoxOutlinedIcon from "@mui/icons-material/AddBoxOutlined";
 import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import DriveFileRenameOutlineOutlinedIcon from "@mui/icons-material/DriveFileRenameOutlineOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import PushPinIcon from "@mui/icons-material/PushPin";
+import PushPinOutlinedIcon from "@mui/icons-material/PushPinOutlined";
 import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import { UnauthorizedError } from "../../api/client";
 import { studioApi, type StudioAiModels, type StudioExport } from "../../api/studio";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { usePageHeader } from "../../components/Layout/PageHeaderContext";
+import FloatingPanel, { type FloatingRect } from "../../components/FloatingPanel";
+import HelpTip from "../../components/HelpTip";
 import PanelTab from "../../components/PanelTab";
 import { useToast } from "../../components/ToastProvider";
 import {
@@ -93,7 +100,10 @@ import { openModelAsDesign, type StudioArrival } from "./openModel";
 import StudioSourcePlate, { useSourcePlate } from "./StudioSourcePlate";
 import HiddenPlateNotice from "./HiddenPlateNotice";
 import OperationPanel from "./OperationPanel";
-import ParametersDialog from "./ParametersDialog";
+import ParametersPanel from "./ParametersPanel";
+import { PARAMETER_WAIT_MS, parameterQueue, savingSend, type ParameterChange } from "./parameterQueue";
+import { parametersAcross, type ParameterDraft, type RightTab } from "./parametersPlace";
+import { typing } from "./typing";
 import StudioSettingsDialog from "./StudioSettingsDialog";
 import PathDialog from "./PathDialog";
 import TraceDialog, { type TraceRequest } from "./TraceDialog";
@@ -132,9 +142,13 @@ type Props = {
 // How far a copy lands from the original, so it isn't hidden inside it.
 const COPY_OFFSET: [number, number, number] = [10, 10, 0];
 const PANELS_KEY = "thingport_studio_panels";
-// Which of the right panel's two the browser last showed.
+// Which of the right panel's tabs the browser last showed.
 const RIGHT_TAB_KEY = "thingport_studio_right_tab";
-type RightTab = "properties" | "print";
+/** Whether the Parameters panel is pinned to the right panel, as a tab, or floats over the view; and where it floats. */
+const PARAMETERS_PINNED_KEY = "thingport_studio_parameters_pinned";
+const PARAMETERS_RECT_KEY = "thingport_studio_parameters_rect";
+/** Clear of the view cube in the view's top-right corner. */
+const PARAMETERS_RECT: FloatingRect = { right: 120, top: 12, width: 300, height: null };
 const BOTH_PANELS: Record<StudioPanel, boolean> = { features: true, properties: true };
 
 // A panel slides in from its side as it's shown again.
@@ -185,16 +199,6 @@ function slideIn(frames: ReturnType<typeof keyframes>) {
     animation: `${frames} 200ms ease-out`,
     "@media (prefers-reduced-motion: reduce)": { animation: "none" },
   };
-}
-
-/** Typing in a field, or in a dialog or menu: the page's keys stay out of the way. */
-function typing(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return Boolean(
-    target.closest(
-      "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu'], [role='listbox']",
-    ),
-  );
 }
 
 export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
@@ -296,7 +300,18 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   const [designsOpen, setDesignsOpen] = useState(false);
   const [tracing, setTracing] = useState(false);
   const [pathing, setPathing] = useState(false);
+  // The Parameters panel: floating over the view, or pinned as a tab beside Properties and Print. A phone's view is too
+  // small to float it over, so there it's always a tab.
   const [parametersOpen, setParametersOpen] = useState(false);
+  const [parametersPinned, setParametersPinnedState] = useState(() => {
+    try {
+      return window.localStorage.getItem(PARAMETERS_PINNED_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const canFloat = useMediaQuery(useTheme().breakpoints.up("md"), { noSsr: true });
+  const parametersDocked = parametersPinned || !canFloat;
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The design's units, which every size on the page reads and is typed in; and each body's size and volume as the view
   // has them.
@@ -322,7 +337,8 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   const [saveDraft, setSaveDraft] = useState<StudioSaveDraft | null>(null);
   const [rightTab, setRightTabState] = useState<RightTab>(() => {
     try {
-      return window.localStorage.getItem(RIGHT_TAB_KEY) === "print" ? "print" : "properties";
+      const stored = window.localStorage.getItem(RIGHT_TAB_KEY);
+      return stored === "print" || stored === "parameters" ? stored : "properties";
     } catch {
       return "properties";
     }
@@ -333,6 +349,59 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
       window.localStorage.setItem(RIGHT_TAB_KEY, tab);
     } catch {}
   };
+  // Parameters is a tab only while it's pinned there.
+  const shownRightTab: RightTab = rightTab === "parameters" && !parametersDocked ? "properties" : rightTab;
+  const parametersShown = parametersDocked ? panels.properties && shownRightTab === "parameters" : parametersOpen;
+  const setParametersPinned = (pinned: boolean) => {
+    setParametersPinnedState(pinned);
+    try {
+      window.localStorage.setItem(PARAMETERS_PINNED_KEY, String(pinned));
+    } catch {}
+    // It goes where it was asked to, and stays open there.
+    setParametersOpen(!pinned);
+    if (pinned) {
+      if (!panels.properties) togglePanel("properties");
+      setRightTab("parameters");
+    } else if (rightTab === "parameters") setRightTab("properties");
+  };
+  // Parameter values on their way to the server, kept here rather than in the panel so one waiting outlasts the panel
+  // moving between floating and docked. `run` is made again for another design, and so is this.
+  const parameterChanges = useMemo(
+    () =>
+      parameterQueue(
+        savingSend(
+          (change: ParameterChange) => run("set_parameter", change),
+          () => (designId ? waitForSaves(designId) : Promise.resolve()),
+        ),
+        PARAMETER_WAIT_MS,
+      ),
+    [run, designId, waitForSaves],
+  );
+  useEffect(() => () => parameterChanges.clear(), [parameterChanges]);
+  // Told as the design changes, before a step's wait can end: a parameter gone takes what's waiting for it.
+  useLayoutEffect(() => {
+    if (doc) parameterChanges.present((doc.parameters ?? []).map((parameter) => parameter.name));
+  }, [doc, parameterChanges]);
+  // The parameter being added, for the same reason; another design starts without one.
+  const [parameterDraft, setParameterDraft] = useState<ParameterDraft | null>(null);
+  useEffect(() => setParameterDraft(null), [designId]);
+  const toggleParameters = () => {
+    if (!parametersDocked) return setParametersOpen((open) => !open);
+    if (parametersShown) return setRightTab("properties");
+    if (!panels.properties) togglePanel("properties");
+    setRightTab("parameters");
+  };
+  // Crossing the width it floats from takes an open panel between floating and its tab, as pinning does.
+  const floatedBefore = useRef(canFloat);
+  useEffect(() => {
+    if (floatedBefore.current === canFloat) return;
+    floatedBefore.current = canFloat;
+    if (parametersPinned) return;
+    const next = parametersAcross(canFloat, { open: parametersOpen, rightTab, panelOpen: panels.properties });
+    setParametersOpen(next.open);
+    if (next.rightTab !== rightTab) setRightTab(next.rightTab);
+    if (next.panelOpen !== panels.properties) togglePanel("properties");
+  }, [canFloat, parametersPinned, parametersOpen, rightTab, panels.properties]);
   // A tool that takes more than a click, while its panel is open, and what making its preview said.
   const [operation, setOperation] = useState<Operation | null>(null);
   const handModeSuspended = Boolean(operation || sketch || measureTool);
@@ -1071,7 +1140,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   };
   // A profile an AI chose or changed marks the Print tab until it's looked at; nothing opens by itself.
   const [printBadge, setPrintBadge] = useState(false);
-  const printShown = editing && panels.properties && rightTab === "print";
+  const printShown = editing && panels.properties && shownRightTab === "print";
   const printSettings = doc && profileSettings(doc, printGroup?.id).print_profile;
   const profileKey = `${design?.id ?? ""}:${printGroup?.id ?? ""}`;
   const profileStamp = JSON.stringify(printSettings);
@@ -1308,7 +1377,8 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
           saving={saving}
           onSaveDesign={() => void downloadDesign()}
           onSaveToLibrary={() => setSaveOpen(true)}
-          onParameters={() => setParametersOpen(true)}
+          parametersShown={parametersShown}
+          onParameters={toggleParameters}
           measuring={Boolean(measureTool)}
           onMeasure={toggleMeasure}
           onAdd={(kind) => void add(kind)}
@@ -1429,6 +1499,36 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
             }}
           >
             {viewportArea}
+            {editing && doc && design && parametersOpen && !parametersDocked && (
+              <FloatingPanel
+                title={t("studio.parameters.title")}
+                titleExtra={<HelpTip text={t("studio.parameters.help")} />}
+                storageKey={PARAMETERS_RECT_KEY}
+                defaultRect={PARAMETERS_RECT}
+                onClose={() => setParametersOpen(false)}
+                actions={
+                  <Tooltip title={t("studio.parameters.pin")}>
+                    <IconButton
+                      size="small"
+                      aria-label={t("studio.parameters.pin")}
+                      onClick={() => setParametersPinned(true)}
+                      sx={{ p: 0.25, mr: 0.25 }}
+                    >
+                      <PushPinOutlinedIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                }
+              >
+                <ParametersPanel
+                  key={design.id}
+                  doc={doc}
+                  run={run}
+                  queue={parameterChanges}
+                  draft={parameterDraft}
+                  onDraft={setParameterDraft}
+                />
+              </FloatingPanel>
+            )}
           </Box>
           {editing && (
             <Box sx={(theme) => ({ ...panelSx(theme, "left", 3), ...slideIn(fromRight) })}>
@@ -1439,15 +1539,43 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
                     items: [
                       { id: "properties", label: t("studio.panels.properties") },
                       { id: "print", label: t("studio.panels.print"), badge: printBadge },
+                      ...(parametersDocked ? [{ id: "parameters", label: t("studio.parameters.title") }] : []),
                     ],
-                    value: rightTab,
+                    value: shownRightTab,
                     onChange: (tab) => setRightTab(tab as RightTab),
                   }}
                   side="right"
                   hideLabel={t("studio.panels.hide", { panel: t("studio.panels.rightPanel") })}
                   onHide={() => togglePanel("properties")}
+                  actions={
+                    shownRightTab === "parameters" &&
+                    canFloat && (
+                      <Tooltip title={t("studio.parameters.unpin")}>
+                        <IconButton
+                          size="small"
+                          aria-label={t("studio.parameters.unpin")}
+                          onClick={() => setParametersPinned(false)}
+                          sx={{ p: 0.25, mr: 0.25 }}
+                        >
+                          <PushPinIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    )
+                  }
                 >
-                  {doc && rightTab === "properties" && (
+                  {doc && shownRightTab === "parameters" && (
+                    <Box sx={{ height: "100%", overflowY: "auto" }}>
+                      <ParametersPanel
+                        key={design!.id}
+                        doc={doc}
+                        run={run}
+                        queue={parameterChanges}
+                        draft={parameterDraft}
+                        onDraft={setParameterDraft}
+                      />
+                    </Box>
+                  )}
+                  {doc && shownRightTab === "properties" && (
                     <PropertiesPanel
                       designId={design!.id}
                       document={doc}
@@ -1463,7 +1591,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
                       }}
                     />
                   )}
-                  {doc && design && printGroup && rightTab === "print" && (
+                  {doc && design && printGroup && shownRightTab === "print" && (
                     <Box sx={{ height: "100%", overflowY: "auto" }}>
                       <PrintProfilePanel
                         key={printGroup.id}
@@ -1482,8 +1610,11 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
                 <Box
                   sx={{ display: "flex", flexDirection: { xs: "row", md: "column" }, gap: { md: 1 }, height: "100%" }}
                 >
-                  {(["properties", "print"] as const).map((tab) => {
-                    const label = t(`studio.panels.${tab}`);
+                  {(parametersDocked
+                    ? (["properties", "print", "parameters"] as const)
+                    : (["properties", "print"] as const)
+                  ).map((tab) => {
+                    const label = tab === "parameters" ? t("studio.parameters.title") : t(`studio.panels.${tab}`);
                     return (
                       <PanelTab
                         key={tab}
@@ -1536,7 +1667,6 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
             onAdd={(d) => void run("add_sketch_shape", { sketch_id: sketch.id, shape: { type: "path", d } })}
           />
         )}
-        <ParametersDialog open={parametersOpen} doc={doc} run={run} onClose={() => setParametersOpen(false)} />
         <StudioSettingsDialog
           open={settingsOpen}
           onClose={() => setSettingsOpen(false)}

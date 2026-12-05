@@ -3663,6 +3663,12 @@
       "thanks": "感谢所有为 {{version}} 做出贡献的人",
       "contributor": "{{login}} 的 GitHub 主页（在新标签页中打开）"
     },
+    "floatingPanel": {
+      "move": "移动{{panel}}",
+      "moveHint": "拖动或使用方向键移动",
+      "resize": "调整{{panel}}大小",
+      "resizeHint": "拖动或使用方向键调整大小，双击或按 Enter 恢复默认大小。"
+    },
     "codeBlock": {
       "copy": "复制",
       "copied": "已复制",
@@ -4694,6 +4700,7 @@
         "help": "设计中的尺寸可以引用的命名数值。在任意尺寸字段中输入 = 和公式，例如 =wall * 2 + 10。在这里修改参数后，所有用到它的公式都会重新计算。",
         "follows": "按公式 = {{expression}}",
         "name": "名称",
+        "namePlaceholder": "clearance",
         "value": "值",
         "add": "添加参数",
         "delete": "删除 {{name}}",
@@ -4705,7 +4712,10 @@
         "uses_other": "被 {{count}} 个字段使用",
         "noUnit": "无",
         "unit": "单位",
-        "unitOf": "{{name}} 的单位"
+        "unitOf": "{{name}} 的单位",
+        "pin": "固定到属性旁",
+        "unpin": "浮动在视图上方",
+        "more": "{{name}} 的更多操作"
       },
       "check": {
         "title": "打印检查",
