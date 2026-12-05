@@ -208,6 +208,9 @@ describe("the publish wizard's steps", () => {
       "<p>&nbsp</p>",
       "<p>&#160 &#x20</p>",
       "<p>&#000000032; &#x00000000a0;</p>",
+      // Nor the mark the server holds code by, nor a title's space.
+      "<p>&#xE000;\uE000&#57344</p>",
+      "<div><title>&nbsp;</title></div>",
       "<p data-a='>' title = \">\">&nbsp;</p>",
       "- ![Print flat](/api/i)\n\n| ![a](/api/j) |\n| - |",
       "&nbsp;",
@@ -226,6 +229,11 @@ describe("the publish wizard's steps", () => {
       '<p title=">">Print flat.</p>',
       '<p class=a"b>Print flat.</p>',
       '<p title="<!--">Print flat.</p>',
+      // What HTML reads as text, tags and all, is words.
+      "<div><textarea><b></b></textarea></div>",
+      "<div><xmp>&nbsp;</xmp></div>",
+      "<div><noscript><b></b></noscript></div>",
+      "<div><plaintext></div>",
       // Markdown reads a reference only with its `;`.
       "&nbsp",
       // A tag that only starts like a script or a style is neither.

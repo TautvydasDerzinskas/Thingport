@@ -237,6 +237,14 @@ describe("a description to publish", () => {
     expect(descriptionShowsAnything("<p>&nbsp</p>")).toBe(false);
     expect(descriptionShowsAnything("<p>&#160 &#x20</p>")).toBe(false);
     expect(descriptionShowsAnything("<p>&#000000032; &#x00000000a0;</p>")).toBe(false);
+    // What HTML reads as text, tags and all, is words; the mark the server holds code by isn't.
+    expect(descriptionShowsAnything("<div><textarea><b></b></textarea></div>")).toBe(true);
+    expect(descriptionShowsAnything("<div><title>&nbsp;</title></div>")).toBe(false);
+    expect(descriptionShowsAnything("<div><xmp>&nbsp;</xmp></div>")).toBe(true);
+    expect(descriptionShowsAnything("<div><noscript><b></b></noscript></div>")).toBe(true);
+    expect(descriptionShowsAnything("<div><iframe><b></b></iframe></div>")).toBe(true);
+    expect(descriptionShowsAnything("<div><plaintext></div>")).toBe(true);
+    expect(descriptionShowsAnything("<p>&#xE000;</p>")).toBe(false);
     expect(descriptionShowsAnything("&nbsp")).toBe(true);
     expect(descriptionShowsAnything('<div><script title="</script>"></script></div>')).toBe(false);
     expect(descriptionShowsAnything('<p title="<!--">Print flat.</p>')).toBe(true);

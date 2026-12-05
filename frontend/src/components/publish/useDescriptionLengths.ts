@@ -3,6 +3,8 @@ import { publishApi, type DescriptionLengths } from "../../api/publish";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 
 const NONE: DescriptionLengths = { html: 0, markdown: 0, text: 0 };
+// How long a measure is waited for: past it the length as typed stands, rather than publishing held up.
+export const MEASURE_MS = 10_000;
 
 /**
  * A description's length as each kind of site counts it, measured by the server as the publish route measures it, a
@@ -17,14 +19,19 @@ export function useDescriptionLengths(description: string, wanted: boolean): Des
   const known = answer?.text === settled;
   useEffect(() => {
     if (!wanted || !settled.trim() || known) return;
-    // An older answer arriving after a newer ask is let go.
+    // An older answer arriving after a newer ask is let go, and its request stopped.
     let live = true;
+    const request = new AbortController();
+    const deadline = setTimeout(() => request.abort(), MEASURE_MS);
     publishApi
-      .descriptionLengths(settled)
+      .descriptionLengths(settled, request.signal)
       .then((lengths) => live && setAnswer({ text: settled, lengths }))
-      .catch(() => live && setAnswer({ text: settled, lengths: null }));
+      .catch(() => live && setAnswer({ text: settled, lengths: null }))
+      .finally(() => clearTimeout(deadline));
     return () => {
       live = false;
+      clearTimeout(deadline);
+      request.abort();
     };
   }, [settled, wanted, known]);
   if (!wanted) return null;

@@ -50,29 +50,50 @@ const SPACE_REFS = new Set([
 const TEXT_REF = /&(?:#(?<dec>\d{1,7})|#[xX](?<hex>[\da-fA-F]{1,6})|(?<name>\w+));/g;
 const HTML_REF = /&(?:#(?<dec>\d+);?|#[xX](?<hex>[\da-fA-F]+);?|(?<name>\w+);|(?<bare>nbsp))/g;
 
+// The private character the server holds code blocks by, which it leaves out of raw HTML's words.
+const CODE_MARK = 0xe000;
+
 /** Text with its character references to a space read as one, as a browser shows it: blank only if that's blank. A
- *  reference to a character HTML can't have is shown as one (U+FFFD). */
+ *  reference to a character HTML can't have is shown as one (U+FFFD). In raw HTML (`HTML_REF`), the server's code
+ *  mark is left out, written or referred to. */
 const spacesRead = (text: string, refs = TEXT_REF) =>
-  text.replace(refs, (ref: string, ...args: unknown[]) => {
-    const { dec, hex, name, bare } = args.at(-1) as Partial<Record<"dec" | "hex" | "name" | "bare", string>>;
-    const named = name ?? bare;
-    if (named) return SPACE_REFS.has(named) ? " " : ref;
-    const code = dec ? Number(dec) : Number.parseInt(hex ?? "", 16);
-    const valid = code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
-    return valid && !String.fromCodePoint(code).trim() ? " " : ref;
-  });
+  (refs === HTML_REF ? text.replaceAll(String.fromCodePoint(CODE_MARK), "") : text).replace(
+    refs,
+    (ref: string, ...args: unknown[]) => {
+      const { dec, hex, name, bare } = args.at(-1) as Partial<Record<"dec" | "hex" | "name" | "bare", string>>;
+      const named = name ?? bare;
+      if (named) return SPACE_REFS.has(named) ? " " : ref;
+      const code = dec ? Number(dec) : Number.parseInt(hex ?? "", 16);
+      if (code === CODE_MARK && refs === HTML_REF) return "";
+      const valid = code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
+      return valid && !String.fromCodePoint(code).trim() ? " " : ref;
+    },
+  );
 
 // A tag's attributes, to its end: a `>` inside a quoted value is still the tag's.
 const ATTRS = String.raw`(?:[^>"'=]|=\s*"[^"]*(?:"|$)|=\s*'[^']*(?:'|$)|[="'])*`;
-// What of raw HTML shows no words, read from the start as HTML is: a comment, a script or a style with all in it, any
-// other tag, a doctype. Whichever starts first is taken whole, so one inside another's attribute is that one's.
-const UNSEEN = new RegExp(
-  String.raw`<!--[\s\S]*?(?:-->|$)|<(script|style)(?=[\s/>]|$)${ATTRS}>?[\s\S]*?(?:<\/\1\s*>|$)|<\/?[A-Za-z]${ATTRS}>?|<[!?][^>]*>?`,
+// Elements whose content HTML reads as text, tags and all, to their end tag: a textarea's and a title's with their
+// references read, the others' as written. A plaintext's runs to the end.
+const RAW_TEXT = "textarea|title|xmp|iframe|noembed|noframes|noscript";
+// Raw HTML read from the start as HTML is: a comment, a script or a style with all in it, an element whose content is
+// text, a plaintext, any other tag, a doctype. Whichever starts first is taken whole, so one inside another's attribute
+// is that one's.
+const HTML_PARTS = new RegExp(
+  String.raw`<!--[\s\S]*?(?:-->|$)|<(script|style)(?=[\s/>]|$)${ATTRS}>?[\s\S]*?(?:<\/\1\s*>|$)|<(${RAW_TEXT})(?=[\s/>]|$)${ATTRS}>?([\s\S]*?)(?:<\/\2\s*>|$)|<plaintext(?=[\s/>]|$)${ATTRS}>?([\s\S]*)|<\/?[A-Za-z]${ATTRS}>?|<[!?][^>]*>?`,
   "gi",
 );
 
-/** Whether raw HTML shows words, which go as text: what's left without its tags, comments, scripts and styles. */
-const htmlShowsWords = (html: string) => spacesRead(html.replace(UNSEEN, ""), HTML_REF).trim() !== "";
+/** Raw HTML's text: without its tags, comments, scripts and styles, an element's content that's text kept. Text taken
+ *  as written has its `&` written as a reference, so nothing in it reads as a space. */
+const htmlText = (html: string) =>
+  html.replace(HTML_PARTS, (_part, _hidden?: string, raw?: string, content?: string, plain?: string) => {
+    if (raw !== undefined)
+      return /^(?:textarea|title)$/i.test(raw) ? (content ?? "") : (content ?? "").replaceAll("&", "&amp;");
+    return plain === undefined ? "" : plain.replaceAll("&", "&amp;");
+  });
+
+/** Whether raw HTML shows words, which go as text. */
+const htmlShowsWords = (html: string) => spacesRead(htmlText(html), HTML_REF).trim() !== "";
 
 /** Whether some of these show on a site: words, or a picture off the open web. Of raw HTML only a block's words go (a
  *  tag in a line of text has its words in the text), and no picture in it, nor a picture this instance keeps, whose alt
