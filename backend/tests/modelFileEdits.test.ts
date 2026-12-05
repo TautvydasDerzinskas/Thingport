@@ -480,14 +480,15 @@ describe("changing what a file is", () => {
     ]);
   });
 
-  it("never saves one key as both a plate and a supporting file when two requests overlap", async () => {
+  it("refuses a key in one store once the other has saved it, whichever saved it first", async () => {
     const { print } = await model();
     const write = (name: string, body: string) => {
       const at = path.join(dir, `${name}-${Date.now()}`);
       fs.writeFileSync(at, body);
       return at;
     };
-    // Each request picked its store before either took the model's lane: the second writer finds the key taken.
+    // Called one after the other, as two requests that picked their stores before either took the model's lane reach
+    // the writers: the second finds the key taken.
     const keyed = () => {
       const hash = crypto.randomBytes(32).toString("hex");
       return { uploadId: hash.slice(0, 32), clientKey: `files:${hash}` };
@@ -649,6 +650,7 @@ describe("changing what a file is", () => {
     await renaming.reachedBy(res);
     // The next write to the journal is the one recording the file as the rename took it.
     const failing = vi.spyOn(prisma.modelOperation, "update").mockRejectedValueOnce(new Error("database gone"));
+    const before = mismatchedFiles();
     let done: Awaited<typeof res>;
     try {
       try {
@@ -664,6 +666,8 @@ describe("changing what a file is", () => {
     expect(fs.readFileSync(from, "utf8")).toBe("replaced");
     expect(fs.existsSync(path.join(path.dirname(from), "print.3mf"))).toBe(false);
     expect(await prisma.plate.findUnique({ where: { id: plate.id } })).not.toBeNull();
+    // Put back at once, by its inode: its undo has nothing left to put back, so nothing is counted.
+    expect(mismatchedFiles()).toBe(before);
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
@@ -686,6 +690,33 @@ describe("changing what a file is", () => {
     expect(fs.readFileSync(from, "utf8")).toBe("replaced");
     expect(fs.existsSync(path.join(path.dirname(from), "print.3mf"))).toBe(false);
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("puts a case-only rename's file back in its old spelling when its second step fails", async (ctx) => {
+    const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
+    const [notes] = made.files;
+    const from = path.join(STORAGE, notes.storagePath);
+    // Only a disk that folds case renames through a name between the two.
+    if (!fs.existsSync(path.join(path.dirname(from), "NOTES.TXT"))) ctx.skip();
+    // Written to between the two steps, so the undo can't tell it by its stamp: only by its inode, at once.
+    const second = pauseAt("rename:journal.move", 2);
+    faults.at("rename:journal.move", 2, "EIO");
+    const res = kit.start(() => patch(made.print.id, notes.id, { name: "Notes.txt" }));
+    await second.reachedBy(res);
+    try {
+      const between = fs.readdirSync(path.dirname(from)).find((name) => name.endsWith(".move"));
+      fs.appendFileSync(path.join(path.dirname(from), between!), " and more");
+    } finally {
+      second.release();
+    }
+    const done = await res;
+    expect(done.status).toBe(500);
+    const names = fs.readdirSync(path.dirname(from));
+    expect(names).toContain("notes.txt");
+    expect(fs.readFileSync(from, "utf8").endsWith(" and more")).toBe(true);
+    expect(names.filter((name) => name.endsWith(".move"))).toEqual([]);
+    expect((await prisma.printFile.findUniqueOrThrow({ where: { id: notes.id } })).filename).toBe("notes.txt");
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
   it("puts a case-only rename's file back in its old spelling when its journal can't record a write", async () => {

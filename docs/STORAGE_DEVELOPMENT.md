@@ -72,7 +72,10 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   moves the file and switches its row in one journal operation; a plate's rename keeps its own order, the names
   committed first and the files moved after, which the same rename again finishes (`rename_unfinished`). The model's
   only plate, a tool's and a print profile's stay plates, and a rename with a role change the change would refuse
-  renames nothing; a plate renamed as it leaves the plates goes to its new name in the role change's own operation.
+  renames nothing; a plate renamed as it leaves the plates goes to its new name in the role change's own operation. A
+  supporting file's rename with a role change is two operations, the rename first: a role change that fails after it
+  puts the old name back, and only a second failure doing so, or a stop between the two, leaves the new name, its row
+  and file agreeing, for the same request again to finish.
   Pinned by
   `tests/modelFileEdits.test.ts`, `tests/mcp.test.ts` and `tests/apiToken.test.ts` (the `set_model_file_role` grant).
 - **A tool's plate owns no file.** A plate with a `sourcePath` reads the tool's file there and only there; nothing places,

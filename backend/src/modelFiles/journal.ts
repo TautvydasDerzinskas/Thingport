@@ -286,7 +286,20 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
       if ((await entryState(to, "journal.target")).state !== "missing") {
         if (!via || !(await sameEntry(from, to, "journal.target"))) return "taken";
         await renameEntry(from, via, "journal.move");
-        await renameEntry(via, to, "journal.move");
+        try {
+          await renameEntry(via, to, "journal.move");
+        } catch (err) {
+          // Halfway: back to its old name, while the file at the journalled one is this inode and nothing took its place.
+          const there = await fileState(via, "journal.move");
+          if (
+            there.state === "file" &&
+            there.ino === was.ino &&
+            (await entryState(from, "journal.move")).state === "missing"
+          ) {
+            await renameEntry(via, from, "journal.move");
+          }
+          throw err;
+        }
         return "moved";
       }
       try {
@@ -604,8 +617,11 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
     await syncChain(path.dirname(entry.from));
     return;
   }
-  if (journalledFile(await fileState(entry.from, "journal.undo"), entry.identity)) {
-    // Never moved: only the folder made for it goes, while it's empty.
+  const atFrom = await fileState(entry.from, "journal.undo");
+  // Never moved, or put back at once when a write to it as it moved couldn't be journalled (its inode, written to
+  // since): only the folder made for it goes, while it's empty.
+  const backByInode = entry.identity.ino !== undefined && atFrom.state === "file" && atFrom.ino === entry.identity.ino;
+  if (journalledFile(atFrom, entry.identity) || backByInode) {
     await pruneEmptyFolders(path.dirname(entry.to), STORAGE);
     return;
   }

@@ -71,7 +71,7 @@ const addSchema = z.object({
 
 /** Adds files to one of the user's models (`files`, or one as `file`, as earlier versions sent it), each going where its
  *  kind says (modelFileEdits.addModelFiles) and answered on its own in `results`. A request where every file failed
- *  answers the first one's error. */
+ *  answers the first error whose outcome is unknown (a 5xx or 408), else the first file's error. */
 router.post(
   "/print/:id/files",
   modelUpload.fields([
