@@ -79,7 +79,6 @@ describe("the older extension sets", () => {
   // What each held before the table, written out, so a change to the table that changes one shows here.
   it.each([
     ["renderable", [".stl", ".3mf", ".step", ".stp", ".obj", ".glb"]],
-    ["importAllowed", [".stl", ".3mf", ".step", ".stp", ".obj", ".glb", ".lbrn", ".lbrn2", ".zip"]],
     ["multiFilePlate", [".stl", ".3mf", ".step", ".stp", ".obj", ".glb", ".lbrn", ".lbrn2"]],
     ["zipFolder", [".stl", ".3mf", ".step", ".stp", ".obj", ".glb", ".lbrn", ".lbrn2", ".scad"]],
     ["parametricSource", [".scad"]],

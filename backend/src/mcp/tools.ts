@@ -574,7 +574,9 @@ const importModel: McpToolDefinition = {
   title: "Import a model",
   description:
     `Import a model into the library from its page on a supported site (${providerNames(() => true)}), as + Add > ` +
-    "Import does. A model already in the library isn't imported twice. " +
+    "Import does. A model already in the library isn't imported twice. A link straight to one file works too: a " +
+    "model, laser or sliced file becomes its plate, a script or CAD file a model with no plates kept beside them, " +
+    "and a document or picture on its own is refused. " +
     "Usually finishes in the call; a long import returns a task_id to check with get_import_status.",
   readOnly: false,
   idempotent: true,

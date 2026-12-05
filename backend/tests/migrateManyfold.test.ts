@@ -596,6 +596,73 @@ describe("migrating from Manyfold", () => {
     }
   });
 
+  it("brings a model of only a script, CAD or sliced files, and leaves out one of only documents", async () => {
+    const models: Model[] = [
+      {
+        id: "script7",
+        owner: "ida",
+        name: "Hook",
+        files: [{ id: "s1", path: "hook.scad", mime: "text/plain", body: "cube(1);" }],
+      },
+      {
+        id: "cad8",
+        owner: "ida",
+        name: "Bracket",
+        files: [
+          { id: "c1", path: "bracket.f3d", mime: "application/octet-stream", body: "f3d" },
+          { id: "c2", path: "notes.txt", mime: "text/plain", body: "M3" },
+        ],
+      },
+      {
+        id: "sliced9",
+        owner: "ida",
+        name: "Sliced",
+        files: [{ id: "g1", path: "part.gcode", mime: "text/x-gcode", body: "G28\n" }],
+      },
+      {
+        id: "pdf10",
+        owner: "ida",
+        name: "Manual",
+        files: [{ id: "m1", path: "manual.pdf", mime: "application/pdf", body: "pdf" }],
+      },
+    ];
+    const idaServer = await standIn(secret, { models });
+    const ida = (await prisma.user.create({ data: { email: `ida-${tag}@example.com`, displayName: "Ida" } })).id;
+    users.push(ida);
+    try {
+      const report = await new ManyfoldImport(
+        new ManyfoldClient({
+          address: `http://127.0.0.1:${(idaServer.address() as AddressInfo).port}`,
+          clientId: "app",
+          clientSecret: secret,
+        }),
+        `manyfold-${tag}-ida`,
+        { owners: [{ username: "ida", userId: ida }], collections: false },
+        adminId,
+        new Set<string>(),
+        () => undefined,
+      ).run();
+      expect(report.models).toMatchObject({ brought: 3, noFiles: 1, failed: 0 });
+      const brought = await prisma.print.findMany({
+        where: { userId: ida },
+        include: { plates: true, files: true },
+        orderBy: { name: "asc" },
+      });
+      const files = (print: (typeof brought)[number]) => [
+        print.name,
+        print.plates.map((plate) => plate.filename),
+        print.files.map((file) => file.filename).toSorted(),
+      ];
+      expect(brought.map(files)).toEqual([
+        ["Bracket", [], ["bracket.f3d", "notes.txt"]],
+        ["Hook", [], ["hook.scad"]],
+        ["Sliced", ["part.gcode"], []],
+      ]);
+    } finally {
+      idaServer.close();
+    }
+  });
+
   it("puts a model that's in its owner's library already into its collections too", async () => {
     const models: Model[] = [
       {

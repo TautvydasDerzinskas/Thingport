@@ -7,7 +7,7 @@ import fsSync from "node:fs";
 import path from "node:path";
 import { PARAMETRIC_SOURCE_EXTS, IMPORT_MAX_BYTES } from "../config";
 import { HttpError, guessMimeFromPath } from "../utils/fileUtils";
-import { LEGACY } from "../files/kinds";
+import { LEGACY, kindOfStored } from "../files/kinds";
 import { isJunk, normalizeFileName } from "../files/names";
 
 import { type ImportCookies, type ImportedPageMetadata, type ParametricSourceInfo } from "./importResolvers";
@@ -1049,7 +1049,9 @@ async function importLinkedFile(
     await fs.rm(tempPath, { force: true }).catch(() => undefined);
     throw err;
   }
-  if (!plates.length) {
+  // A CAD file on its own is a model with no plates, kept beside them (D4-Q); createPrint keeps a script so itself.
+  const beside = !plates.length && kindOfStored(filename) === "cad" ? [{ filename, mime, tempFilePath: tempPath }] : [];
+  if (!plates.length && !beside.length) {
     plates = [{ filename, mime, tempFilePath: tempPath, sourceInstanceId: meta.makerworldProfile?.instanceId ?? null }];
   }
   // A zip of raw files already gave up its scripts above; anything else has to fetch them separately.
@@ -1074,7 +1076,10 @@ async function importLinkedFile(
   try {
     let result: { print: Print; plates: Plate[] };
     try {
-      result = await createPrint(userId, printMeta, path.parse(filename).name, [...plates, ...sources], IMPORTED);
+      result = await createPrint(userId, printMeta, path.parse(filename).name, [...plates, ...sources], {
+        ...IMPORTED,
+        files: beside,
+      });
     } catch (err) {
       // Race guard: a concurrent import of the same source model won.
       if (source && isUniqueConstraintError(err)) {

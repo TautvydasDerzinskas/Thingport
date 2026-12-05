@@ -9,8 +9,8 @@ Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine and Redpah.
 
 ## Ways to import
 
-- **Paste a link.** Click **Add → Import** and paste a model link from any of them, or any direct link to a model file.
-  Paste several links, one per line, and they join the [import queue](#the-import-queue) as one import. You can also
+- **Paste a link.** Click **Add → Import** and paste a model link from any of them, or a direct link to a model,
+  sliced, script or CAD file: a script or CAD file comes in as a model with no 3D files. Paste several links, one per line, and they join the [import queue](#the-import-queue) as one import. You can also
   paste a link straight into the search bar.
 - **Use Thingport Grab.** The [browser extension](../../extension/README.md) adds a Thingport button to model pages on
   all 25 sites (MakerWorld, Printables and Thingiverse straight away, the others once you allow them, with a single
