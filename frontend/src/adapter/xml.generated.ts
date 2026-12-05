@@ -16,7 +16,8 @@ export function pathKey(p: string): string {
  *  escaped text, so a tag in any of them isn't taken for an element, and a CDATA section's text reads as any other. As
  *  it is, without a copy, when it has none past the declaration it opens with. */
 export function plainXml(xml: string): string {
-  const declaration = /^\uFEFF?\s*<\?xml\b[^>]*\?>/.exec(xml)?.[0].length ?? 0;
+  // The declaration's name is xml alone: <?xml-note ...?> is an instruction like any other.
+  const declaration = /^\uFEFF?\s*<\?xml\s[^>]*?\?>/.exec(xml)?.[0].length ?? 0;
   if (!xml.includes("<!--") && !xml.includes("<![CDATA[") && !xml.includes("<?", declaration)) return xml;
   return xml.replace(
     /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g,
@@ -40,6 +41,9 @@ export function decodeXml(text: string): string {
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
   });
 }
+
+/** A tag's attributes as a pattern's group, each quoted value read whole, as a ">" in one doesn't end the tag. */
+export const TAG_ATTRS = String.raw`((?:[^>"']|"[^"]*"|'[^']*')*?)`;
 
 // An attribute: its whole name, whatever letters it's in (XML allows most), so a value is never scanned for one, and
 // its value in either quote.

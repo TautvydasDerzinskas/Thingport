@@ -33,7 +33,7 @@ import {
 } from "../src/adapter/settings";
 import { composeTransform, mirrors, transformPoint } from "../src/adapter/transform";
 import { retagModelHead } from "../src/adapter/writers/bambu";
-import { decodeXml, parseAttrs } from "../src/adapter/xml";
+import { decodeXml, parseAttrs, plainXml } from "../src/adapter/xml";
 
 // Pure: no database. The cache test points storage at a temp dir before loading config.
 
@@ -921,6 +921,11 @@ describe("XML text", () => {
     // A name in any letters is read whole, so its value isn't taken for another attribute.
     expect(parseAttrs(`ext:é="transform='x'" objectid="1"`)).toEqual({ "ext:é": "transform='x'", objectid: "1" });
   });
+
+  it("passes over only the declaration unread, an instruction named otherwise left out", () => {
+    expect(plainXml('<?xml version="1.0"?><model/>')).toBe('<?xml version="1.0"?><model/>');
+    expect(plainXml('<?xml-note <item objectid="5"?><model/>')).toBe("<model/>");
+  });
 });
 
 describe("the PrusaSlicer copy's objects", () => {
@@ -1011,6 +1016,16 @@ describe("the PrusaSlicer copy's objects", () => {
     const out = await readOut(described, "3D/3dmodel.model");
     expect(vertices(out)).toHaveLength(3);
     expect(out).toContain("Fits &lt;item objectid=&quot;5&quot; printable=&quot;1&quot;/&gt; too");
+    // A ">" in a quoted value doesn't end the item: its transform and model file are both read.
+    const quoted = await projectZip({
+      root: "",
+      build: `<item objectid="4" p:path="/3D/Objects/object_1.model" partnumber="A > B" transform="1 0 0 0 1 0 0 0 1 10 20 0" printable="1"/>`,
+      meshes: triangleMesh("4", 7),
+    });
+    const { zip: placed } = await generate(quoted, { output: "prusa" });
+    const placedXml = await readOut(placed, "3D/3dmodel.model");
+    expect(vertices(placedXml)).toHaveLength(3);
+    expect(placedXml).toMatch(/<item objectid="\d+" transform="1 0 0 0 1 0 0 0 1 10 20 0" printable="1"\/>/);
     // An assembly in another model file is placed whole, and refused with a part it hasn't got, as a build item is.
     const assembly = (parts: string) =>
       projectZip({

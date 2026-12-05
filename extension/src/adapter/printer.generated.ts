@@ -10,7 +10,7 @@
 
 import { asArray, firstValue, type Settings } from "./settings.generated";
 import { parseTransform, formatTransform } from "./transform.generated";
-import { parseAttrs, replaceAttr } from "./xml.generated";
+import { parseAttrs, replaceAttr, TAG_ATTRS } from "./xml.generated";
 import type { PlateSettings } from "./readers/bambuProject.generated";
 
 /** A slicer's filament presets for a printer, by filament type ("PLA") and by product ("bambu pla basic"). */
@@ -214,10 +214,10 @@ export function plateMoves(plates: PlateSettings[], from: BedBox, to: BedBox): M
 export function moveBuildItems(buildXml: string, moves: Map<string, [number, number]>): string | null {
   const seen: Record<string, number> = {};
   let moved = false;
-  // A quoted value whole, as a ">" in one doesn't end the tag. Comments, processing instructions and CDATA are passed
-  // over whole: an item in one isn't one, nor counted among its object's instances.
+  // Comments, processing instructions and CDATA are passed over whole: an item in one isn't one, nor counted among its
+  // object's instances.
   const out = buildXml.replace(
-    /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<item\b((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/gi,
+    new RegExp(String.raw`<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<item\b${TAG_ATTRS}(\/?)>`, "gi"),
     (whole: string, attrStr: string | undefined, close: string | undefined) => {
       if (attrStr === undefined) return whole;
       const attrs = parseAttrs(attrStr);

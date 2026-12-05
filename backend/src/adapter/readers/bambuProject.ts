@@ -4,7 +4,7 @@
 
 import JSZip from "jszip";
 import { extractBambuSettings, type Settings } from "../settings";
-import { decodeXml, normalizePath, parseAttrs, pathKey, plainXml, readMetadata } from "../xml";
+import { decodeXml, normalizePath, parseAttrs, pathKey, plainXml, readMetadata, TAG_ATTRS } from "../xml";
 
 export const NO_MODEL = "No valid 3D model found inside the 3MF file.";
 
@@ -196,7 +196,7 @@ export function extractModelMetadata(xml: string): ModelMetadata[] {
 
 function extractComponents(body: string): Component[] {
   const comps: Component[] = [];
-  const re = /<component\b([^>]*)\/?>/gi;
+  const re = new RegExp(String.raw`<component\b${TAG_ATTRS}\/?>`, "gi");
   let m;
   while ((m = re.exec(body))) {
     const attrs = parseAttrs(m[1]);
@@ -211,7 +211,7 @@ function extractComponents(body: string): Component[] {
 
 function extractObjects(xml: string): ModelObject[] {
   const objects: ModelObject[] = [];
-  const re = /<object\b([^>]*)>([\s\S]*?)<\/object>/gi;
+  const re = new RegExp(String.raw`<object\b${TAG_ATTRS}>([\s\S]*?)<\/object>`, "gi");
   let m;
   while ((m = re.exec(xml))) {
     const body = m[2];
@@ -228,7 +228,7 @@ function extractObjects(xml: string): ModelObject[] {
 function extractBuildItems(xml: string): SourceBuildItem[] {
   const items: SourceBuildItem[] = [];
   const instanceCount: Record<string, number> = {};
-  const re = /<item\b([^>]*)\/?>/gi;
+  const re = new RegExp(String.raw`<item\b${TAG_ATTRS}\/?>`, "gi");
   let m;
   while ((m = re.exec(xml))) {
     const attrs = parseAttrs(m[1]);
