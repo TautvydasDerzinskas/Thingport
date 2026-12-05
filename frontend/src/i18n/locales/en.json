@@ -7808,6 +7808,25 @@
       "renderFailed": "Couldn't render the pictures. Your browser may not support WebGL.",
       "previewAlt": "{{background}}, {{angle}}",
       "done": "Done"
+    },
+    "printRecord": {
+      "title": "Mark as printed",
+      "help": "Record a completed print without sending it to a printer. The count also includes downloads and slicer opens. These records are separate from the Print queue tool.",
+      "date": "Date printed",
+      "quantity": "Quantity",
+      "printer": "Printer (optional)",
+      "filament": "Filament / material (optional)",
+      "notes": "Notes (optional)",
+      "history": "Recorded prints",
+      "empty": "No manually recorded prints yet.",
+      "loading": "Loading history…",
+      "copies": "Quantity: {{count}}",
+      "remove": "Remove",
+      "save": "Record print",
+      "saving": "Saving…",
+      "saved": "Print recorded.",
+      "loadFailed": "Could not load print history. Close and reopen to retry.",
+      "saveFailed": "Could not save the change. Please try again."
     }
   },
   "providers": {

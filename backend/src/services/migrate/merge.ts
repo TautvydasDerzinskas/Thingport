@@ -99,6 +99,7 @@ export const MERGED_TABLES = new Set<Prisma.ModelName>([
   "DescriptionImage",
   "PrintFile",
   "PrintSiteLink",
+  "PrintRecord",
   "Author",
   "AuthorLink",
   "Activity",
@@ -185,7 +186,14 @@ const OWN_AVATAR = /^\/api\/avatars\/([a-f0-9]{32}\.webp)$/;
 const OWN_COVER = /^\/api\/covers\/([a-f0-9]{32}\.webp)$/;
 
 type SourcePrint = Prisma.PrintGetPayload<{
-  include: { plates: true; previewImages: true; descriptionImages: true; files: true; siteLinks: true };
+  include: {
+    plates: true;
+    previewImages: true;
+    descriptionImages: true;
+    files: true;
+    siteLinks: true;
+    printRecords: true;
+  };
 }>;
 
 /** One run of the merge; `report` says what it did so far, also when it stopped part-way. */
@@ -426,7 +434,14 @@ export class Merge {
     for (;;) {
       const batch: SourcePrint[] = await this.source.print.findMany({
         where: { userId: sourceUserId, originalId: copies ? { not: null } : null },
-        include: { plates: true, previewImages: true, descriptionImages: true, files: true, siteLinks: true },
+        include: {
+          plates: true,
+          previewImages: true,
+          descriptionImages: true,
+          files: true,
+          siteLinks: true,
+          printRecords: true,
+        },
         orderBy: { id: "asc" },
         take: 25,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
@@ -492,6 +507,7 @@ export class Merge {
       descriptionImages: _descriptions,
       files: _files,
       siteLinks,
+      printRecords,
       ...row
     } = print;
     try {
@@ -552,6 +568,7 @@ export class Merge {
               ),
             });
           }
+          if (printRecords.length) await tx.printRecord.createMany({ data: printRecords });
           if (siteLinks.length) await tx.printSiteLink.createMany({ data: siteLinks });
           if (print.preparedFileId && copied.files.some((file) => file.id === print.preparedFileId)) {
             await tx.print.update({ where: { id: print.id }, data: { preparedFileId: print.preparedFileId } });

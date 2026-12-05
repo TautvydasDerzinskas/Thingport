@@ -8160,6 +8160,25 @@
       "renderFailed": "Impossible de rendre les images. Votre navigateur ne prend peut-être pas en charge WebGL.",
       "previewAlt": "{{background}}, {{angle}}",
       "done": "Terminé"
+    },
+    "printRecord": {
+      "title": "Marquer comme imprimé",
+      "help": "Enregistrez une impression terminée sans l’envoyer à une imprimante. Le compteur inclut aussi les téléchargements et les ouvertures dans le trancheur. Ces enregistrements sont indépendants de la file d’impression.",
+      "date": "Date d’impression",
+      "quantity": "Quantité",
+      "printer": "Imprimante (facultatif)",
+      "filament": "Filament / matériau (facultatif)",
+      "notes": "Notes (facultatif)",
+      "history": "Impressions enregistrées",
+      "empty": "Aucune impression enregistrée manuellement.",
+      "loading": "Chargement de l’historique…",
+      "copies": "Quantité : {{count}}",
+      "remove": "Supprimer",
+      "save": "Enregistrer l’impression",
+      "saving": "Enregistrement…",
+      "saved": "Impression enregistrée.",
+      "loadFailed": "Impossible de charger l’historique. Fermez puis rouvrez pour réessayer.",
+      "saveFailed": "Impossible d’enregistrer la modification. Veuillez réessayer."
     }
   },
   "providers": {
