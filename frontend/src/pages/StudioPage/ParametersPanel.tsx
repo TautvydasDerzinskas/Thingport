@@ -84,6 +84,9 @@ export default function ParametersPanel({ doc, run, queue, draft, onDraft }: Pro
         <Stack component="ul" spacing={0.25} sx={{ listStyle: "none", m: 0, p: 0 }}>
           {parameters.map((parameter) => {
             const usedBy = uses.get(parameter.name) ?? [];
+            const usedText = usedBy.length
+              ? t("studio.parameters.uses", { count: usedBy.length })
+              : t("studio.parameters.unused");
             const moreLabel = t("studio.parameters.more", { name: parameter.name });
             return (
               <Stack
@@ -124,10 +127,21 @@ export default function ParametersPanel({ doc, run, queue, draft, onDraft }: Pro
                     {parameter.name}
                   </Typography>
                   <Tooltip title={usedBy.join(", ")} disableHoverListener={!usedBy.length}>
-                    <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
-                      {usedBy.length
-                        ? t("studio.parameters.uses", { count: usedBy.length })
-                        : t("studio.parameters.unused")}
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      noWrap
+                      // With a list of what uses it, it's reached by keyboard too, and reads the list out.
+                      {...(usedBy.length
+                        ? { tabIndex: 0, role: "note", "aria-label": `${usedText}: ${usedBy.join(", ")}` }
+                        : {})}
+                      sx={{
+                        display: "block",
+                        borderRadius: 0.5,
+                        "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 1 },
+                      }}
+                    >
+                      {usedText}
                     </Typography>
                   </Tooltip>
                 </Box>

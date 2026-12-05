@@ -101,7 +101,7 @@ import StudioSourcePlate, { useSourcePlate } from "./StudioSourcePlate";
 import HiddenPlateNotice from "./HiddenPlateNotice";
 import OperationPanel from "./OperationPanel";
 import ParametersPanel from "./ParametersPanel";
-import { PARAMETER_WAIT_MS, parameterQueue } from "./parameterQueue";
+import { PARAMETER_WAIT_MS, parameterQueue, savingSend, type ParameterChange } from "./parameterQueue";
 import { parametersAcross, type ParameterDraft, type RightTab } from "./parametersPlace";
 import StudioSettingsDialog from "./StudioSettingsDialog";
 import PathDialog from "./PathDialog";
@@ -376,8 +376,15 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   // Parameter values on their way to the server, kept here rather than in the panel so one waiting outlasts the panel
   // moving between floating and docked. `run` is made again for another design, and so is this.
   const parameterChanges = useMemo(
-    () => parameterQueue((change) => run("set_parameter", change), PARAMETER_WAIT_MS),
-    [run],
+    () =>
+      parameterQueue(
+        savingSend(
+          (change: ParameterChange) => run("set_parameter", change),
+          () => (designId ? waitForSaves(designId) : Promise.resolve()),
+        ),
+        PARAMETER_WAIT_MS,
+      ),
+    [run, designId, waitForSaves],
   );
   useEffect(() => () => parameterChanges.clear(), [parameterChanges]);
   // The parameter being added, for the same reason; another design starts without one.

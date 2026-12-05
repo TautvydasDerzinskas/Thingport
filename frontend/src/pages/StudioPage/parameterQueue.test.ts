@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parameterQueue, type ParameterChange } from "./parameterQueue";
+import { parameterQueue, savingSend, type ParameterChange } from "./parameterQueue";
 
 describe("parameterQueue", () => {
   let sent: ParameterChange[];
@@ -172,6 +172,29 @@ describe("parameterQueue", () => {
     stop();
     queue.later("p", 6, 4);
     expect(heard).toHaveBeenCalledTimes(5);
+  });
+
+  it("holds a value until it's saved, though the design shows it at once", async () => {
+    let save!: () => void;
+    const saves = vi.fn<() => Promise<void>>(() => new Promise<void>((resolve) => (save = resolve)));
+    const queue = parameterQueue(
+      savingSend(async (change: ParameterChange) => {
+        sent.push(change);
+        return [];
+      }, saves),
+      300,
+    );
+    queue.later("p", 3, 2);
+    queue.flush("p");
+    await vi.runAllTimersAsync();
+    expect(queue.held("p")).toBe(3);
+    save();
+    await vi.runAllTimersAsync();
+    expect(queue.held("p")).toBeUndefined();
+    // A refused one doesn't wait for saves.
+    const refused = savingSend(async () => null, saves);
+    expect(await refused({})).toBeNull();
+    expect(saves).toHaveBeenCalledTimes(1);
   });
 
   it("forgets a refused value", async () => {

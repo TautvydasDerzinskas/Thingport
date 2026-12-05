@@ -10,7 +10,20 @@ export type ParameterChange = { name: string; value: number; unit?: ParameterUni
 /** How long a run of ↑ / ↓ presses waits for the next before it's sent, as one change to undo. */
 export const PARAMETER_WAIT_MS = 300;
 
-/** `send` resolves once the design shows the change, or to null when it was refused, as `run()` does. */
+/**
+ * A send for the queue that's answered once the server has the change, not as soon as the design shows it: `run` can
+ * show a change before saving it, and a reload meanwhile, as an assistant's steps bring, can show the design without
+ * it. A refused one is answered at once, with null.
+ */
+export function savingSend<C>(run: (change: C) => Promise<unknown>, saved: () => Promise<unknown>) {
+  return async (change: C) => {
+    const result = await run(change);
+    if (result !== null) await saved();
+    return result;
+  };
+}
+
+/** `send` resolves once the server has the change, or to null when it was refused: see `savingSend`. */
 export function parameterQueue(send: (change: ParameterChange) => Promise<unknown>, waitMs: number) {
   const waiting = new Map<string, { value: number; timer: ReturnType<typeof setTimeout> }>();
   // The value last sent for each parameter, with the send it went in and the unit on its way with it or before it.

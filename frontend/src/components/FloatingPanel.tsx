@@ -299,7 +299,9 @@ export default function FloatingPanel({
           onDoubleClick={toDefaultSize}
           onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => {
             if (event.key === "Enter" || event.key === " ") {
+              // Its own: not also the view's Enter, which finishes a sketch being drawn.
               event.preventDefault();
+              event.stopPropagation();
               return toDefaultSize();
             }
             const step = event.shiftKey ? BIG_STEP : STEP;

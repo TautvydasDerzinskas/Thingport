@@ -103,10 +103,15 @@ export function NumberField({
   const stepped = useRef<{ text: string; value: number } | null>(null);
   const stepsSent = useRef(false);
   const shown = () => [...(stepped.current ? [stepped.current] : []), { text: show(value), value }];
+  // Typed over, its text is read as typed: "1.234" typed over 1.2345 shown rounded is 1.234. Otherwise it stands for the
+  // number it was shown for.
+  const typedOver = useRef(false);
+  const read = () => fieldNumber(text.trim(), typedOver.current ? [] : shown(), parse);
   useEffect(() => {
     // While typing a live field, "1." is still 1: only an outside change rewrites it, and what its text stood for.
     if (editing) return;
     stepped.current = null;
+    typedOver.current = false;
     setText(show(value));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, units]);
@@ -115,6 +120,7 @@ export function NumberField({
     const back = onPutBack?.() ?? value;
     stepped.current = { text: show(back), value: back };
     stepsSent.current = false;
+    typedOver.current = false;
     return back;
   };
   const formula = onExpression !== undefined && text.trim().startsWith("=");
@@ -125,7 +131,8 @@ export function NumberField({
       if (typed && typed !== expression) onExpression!(typed);
       return setText(show(value));
     }
-    const next = fieldNumber(text.trim(), shown(), parse);
+    const next = read();
+    typedOver.current = false;
     const afterSteps = stepsSent.current;
     stepped.current = null;
     stepsSent.current = false;
@@ -162,10 +169,12 @@ export function NumberField({
         value={text}
         onFocus={() => {
           setEditing(true);
+          typedOver.current = false;
           if (expression !== undefined) setText(`=${expression}`);
         }}
         onChange={(event) => {
           stepped.current = null;
+          typedOver.current = true;
           setText(event.target.value);
           const next = parse(event.target.value);
           if (live && !event.target.value.trim().startsWith("=") && valid(next) && next !== value) onCommit(next);
@@ -177,13 +186,14 @@ export function NumberField({
           if (!(event.target instanceof HTMLInputElement) || event.nativeEvent.isComposing) return;
           if (step && (event.key === "ArrowUp" || event.key === "ArrowDown") && !formula) {
             event.preventDefault();
-            const from = fieldNumber(text.trim(), shown(), parse);
+            const from = read();
             const by = step * (event.shiftKey ? 10 : event.altKey ? 0.1 : 1) * (event.key === "ArrowUp" ? 1 : -1);
             // Rounded, so 0.1 + 0.2 doesn't come back as 0.30000000000000004.
             const next = Number(((Number.isFinite(from) ? from : value) + by).toFixed(6));
             if (!valid(next)) return;
             stepped.current = { text: show(next), value: next };
             stepsSent.current = true;
+            typedOver.current = false;
             setText(show(next));
             onCommit(next);
             return;
