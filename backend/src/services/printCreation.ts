@@ -61,6 +61,7 @@ import { deleteAdapted3mfs } from "./adapted3mfCache";
 import { storePlateFormat } from "./threeMfFormat";
 import { getPreviewMode } from "./settingsService";
 import { reuseMarker, sha256OfRegularFile, shareStoredCopy } from "./fileReuse";
+import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
 import { findStoredCopies } from "./storedContent";
 import { Prisma } from "@prisma/client";
 import type { CategorySource, Plate, Print, PrintFile } from "@prisma/client";
@@ -462,16 +463,30 @@ export async function keepGeneratorScriptsIn(
       keyOf(plate.filename, plate.folder),
     ),
   );
-  let keptBytes: Set<string> | null = null;
-  const keptAlready = async (tempFilePath: string) => {
-    keptBytes ??= new Set(
-      await Promise.all(
-        files
-          .filter((file) => isGeneratorScript(file.filename) && file.storagePath !== PENDING_STORAGE_PATH)
-          .map((file) => sha256OfRegularFile(path.join(STORAGE, file.storagePath)).catch(() => "")),
-      ),
-    );
-    return keptBytes.has(await sha256OfRegularFile(tempFilePath));
+  // The scripts kept in each folder, by their bytes, read when a plate there first holds a name.
+  const folderKey = (folder: string | null | undefined) =>
+    (normalizeFolder(folder) ?? "").normalize("NFC").toLowerCase();
+  const keptBytes = new Map<string, Set<string>>();
+  const keptAlready = async (tempFilePath: string, filename: string, folder: string | null | undefined) => {
+    const where = folderKey(folder);
+    let kept = keptBytes.get(where);
+    if (!kept) {
+      const scripts = files.filter(
+        (file) =>
+          isGeneratorScript(file.filename) &&
+          file.storagePath !== PENDING_STORAGE_PATH &&
+          folderKey(file.folder) === where,
+      );
+      kept = new Set(
+        await Promise.all(
+          scripts.map((file) => sha256OfRegularFile(path.join(STORAGE, file.storagePath)).catch(() => "")),
+        ),
+      );
+      keptBytes.set(where, kept);
+    }
+    // Compared as it would be stored, its line endings as saving writes them.
+    await normalizeGeneratorScript(tempFilePath, normalizeFileName(filename));
+    return kept.has(await sha256OfRegularFile(tempFilePath));
   };
   for (const input of inputs) {
     if (!input.tempFilePath) {
@@ -484,7 +499,7 @@ export async function keepGeneratorScriptsIn(
     const key = keyOf(input.filename, input.folder);
     if (stored.has(key)) continue;
     try {
-      if (plateNamed.has(key) && (await keptAlready(input.tempFilePath))) continue;
+      if (plateNamed.has(key) && (await keptAlready(input.tempFilePath, input.filename, input.folder))) continue;
       // Plain text, which no mime table knows .scad for, so it is given rather than guessed.
       await saveFileFromTempIn(lane, userId, printId, input.tempFilePath, input.filename, "text/plain", {
         folder: input.folder,

@@ -130,6 +130,17 @@ export async function addModelFiles(
     answers,
   );
   try {
+    // A file a scene took that an earlier try of this request saved on its own, when the scene couldn't be packed,
+    // answers as it was saved: the scene takes it again, and its own receipt stands.
+    if (opId) {
+      const replayed = new Set<(typeof files)[number]>();
+      for (const part of new Set([...partsOf.values()].flat())) {
+        const at = atOf.get(part)!;
+        if (await keyUsedAs(printId, keysOf(userId, printId, opId, uploads[at].keyAt ?? at))) replayed.add(part);
+      }
+      files.push(...replayed);
+      files.sort((a, b) => atOf.get(a)! - atOf.get(b)!);
+    }
     for (const file of files) {
       const at = atOf.get(file)!;
       const name = file.originalname;

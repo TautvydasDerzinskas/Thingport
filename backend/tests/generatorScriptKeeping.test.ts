@@ -86,6 +86,34 @@ describe("keepGeneratorScripts", () => {
     expect(await filesOf(print.id)).toEqual(["part (2).scad"]);
   });
 
+  it("knows a repeat beside a plate of its name by its bytes as stored, line endings and all", async () => {
+    const { print } = await makePrint(dir, userId, "Endings");
+    const [plate] = await prisma.plate.findMany({ where: { printId: print.id } });
+    await prisma.plate.update({ where: { id: plate.id }, data: { filename: "part.scad" } });
+    const script = () => ({ filename: "part.scad", tempFilePath: tempFile(dir, "width = 40;\r\n") });
+
+    await keepGeneratorScripts(userId, print.id, [script()]);
+    await keepGeneratorScripts(userId, print.id, [script()]);
+
+    expect(await filesOf(print.id)).toEqual(["part (2).scad"]);
+  });
+
+  it("keeps a script beside a plate of its name though one with its bytes is kept in another folder", async () => {
+    const { print } = await makePrint(dir, userId, "Folders");
+    const [plate] = await prisma.plate.findMany({ where: { printId: print.id } });
+    await prisma.plate.update({ where: { id: plate.id }, data: { filename: "part.scad", folder: "parts" } });
+    const script = (folder: string) => ({ filename: "part.scad", folder, tempFilePath: tempFile(dir, SCRIPT) });
+
+    await keepGeneratorScripts(userId, print.id, [script("examples")]);
+    await keepGeneratorScripts(userId, print.id, [script("parts")]);
+
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id }, orderBy: { createdAt: "asc" } });
+    expect(kept.map((file) => [file.folder, file.filename])).toEqual([
+      ["examples", "part.scad"],
+      ["parts", "part (2).scad"],
+    ]);
+  });
+
   it("tells a script by the name it's stored under, so a padded one is never taken for a plate", () => {
     expect(isGeneratorScript("part.scad ")).toBe(true);
     expect(isGeneratorScript(" part.SCAD")).toBe(true);

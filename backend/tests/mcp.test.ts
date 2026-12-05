@@ -19,6 +19,7 @@ import {
   storedMcpTools,
 } from "../src/mcp/tools";
 import { setMcpAccess } from "../src/services/settingsService";
+import { faults } from "./harness";
 
 // /api/mcp end to end: who gets in, which tools each token sees, and that every tool only ever
 // reads the token owner's own library.
@@ -904,6 +905,21 @@ describe("the tools that write", () => {
     const last = await callTool(writer.token, "remove_model_file", { model_id: id, file_id: byName("gear-v2.stl") });
     expect(last.isError).toBe(true);
     expect(last.text).toMatch(/only plate/);
+  });
+
+  it("add_model_files answers a failure whose outcome is unknown before an earlier refusal, when none goes in", async () => {
+    const id = await upload(writer.session, "cog.stl");
+    // The second file's save fails on the disk, after the first was refused.
+    faults.at("fileState:journal.place", 1, "EIO");
+    const res = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [
+        { name: "bad.txt", base64: "%%% not base64" },
+        { name: "notes.txt", base64: b64("notes") },
+      ],
+    });
+    expect(res.isError).toBe(true);
+    expect(res.text).not.toMatch(/base64/);
   });
 
   it("add_model_files and remove_model_file won't touch another user's model", async () => {

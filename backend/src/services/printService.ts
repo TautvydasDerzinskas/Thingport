@@ -404,8 +404,9 @@ const log = createLogger("relocate");
  *  puts every file back. The operation is begun at the first move, so a pass with nothing to move writes nothing. */
 class Relocation {
   moved = 0;
-  /** Files that weren't there to move, their rows left as they were. */
-  missing = 0;
+  /** Where the files that weren't there to move were, their rows left as they were; and where the moved ones were. */
+  readonly missing: string[] = [];
+  readonly movedFrom: string[] = [];
   private op: Op | null = null;
   private readonly writes: ((tx: Prisma.TransactionClient) => Promise<unknown>)[] = [];
   constructor(
@@ -431,11 +432,12 @@ class Relocation {
     const moved = await move(await this.begun(), from, to);
     if (moved === "missing") {
       log.warn("a file to move isn't there; its record keeps the old place", { from, to });
-      this.missing += 1;
+      this.missing.push(path.resolve(from));
       return;
     }
     this.writes.push((tx) => write(tx, moved));
     this.moved += 1;
+    this.movedFrom.push(path.resolve(from));
   }
 
   /** A row change with no file to move, written at the commit. */
@@ -465,7 +467,7 @@ async function relocating<T>(
   lane: Lane,
   printId: string,
   fn: (moves: Relocation) => Promise<T>,
-): Promise<{ value: T; moved: number; missing: number }> {
+): Promise<{ value: T; moved: number; missing: string[]; movedFrom: string[] }> {
   const moves = new Relocation(lane, printId);
   let value: T;
   try {
@@ -475,7 +477,7 @@ async function relocating<T>(
     throw err;
   }
   await moves.commit();
-  return { value, moved: moves.moved, missing: moves.missing };
+  return { value, moved: moves.moved, missing: moves.missing, movedFrom: moves.movedFrom };
 }
 
 const samePath = (relative: string, other: string) => path.resolve(STORAGE, relative) === path.resolve(STORAGE, other);
@@ -635,12 +637,14 @@ export async function relocateRenamedPlates(
       .filter((plate) => !plate.sourcePath && path.resolve(managedPlatePath(plate)) !== target(plate))
       .map((plate) => path.resolve(managedPlatePath(plate))),
   );
-  let missing = 0;
+  // The places of files a pass found missing, until a later pass moves them after all.
+  const unresolved = new Set<string>();
   const pass = async (these: Plate[], away?: ReadonlySet<string>) => {
     const done = await relocating(lane, print.id, (moves) =>
       relocatePlates(moves, print, these, safeTemplate, printValues, away),
     );
-    missing += done.missing;
+    for (const from of done.missing) unresolved.add(from);
+    for (const from of done.movedFrom) unresolved.delete(from);
     return done.moved;
   };
   let moved = await pass(plates, leaving);
@@ -654,7 +658,7 @@ export async function relocateRenamedPlates(
   moved += await pass(others.filter((other) => isWaitingAside(other, print.id)));
   // A file gone since the rename looked at it: its name is saved, and the same rename again finishes the move once the
   // file is back at its place.
-  if (missing) throw new HttpError(409, "A renamed plate's file is missing from storage", "file_missing");
+  if (unresolved.size) throw new HttpError(409, "A renamed plate's file is missing from storage", "file_missing");
   return moved;
 }
 

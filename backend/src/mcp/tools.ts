@@ -1082,10 +1082,11 @@ const addModelFiles: McpToolDefinition = {
     const results = [...answers.entries()]
       .toSorted(([a], [b]) => a - b)
       .map(([at, answer]) => ({ ...answer, name: sent[at].name }));
-    // None added: the first file's error, as the REST route answers it.
-    const [first] = results;
-    if (first && results.every((result) => !result.ok) && !first.ok) {
-      throw new HttpError(first.status, first.error, first.code);
+    // None added: as the REST route answers it, the first whose outcome is unknown (a 5xx or 408), else the first.
+    const failed = results.flatMap((result) => (result.ok ? [] : [result]));
+    if (results.length && failed.length === results.length) {
+      const answer = failed.find((result) => result.status >= 500 || result.status === 408) ?? failed[0];
+      throw new HttpError(answer.status, answer.error, answer.code);
     }
     return {
       results,

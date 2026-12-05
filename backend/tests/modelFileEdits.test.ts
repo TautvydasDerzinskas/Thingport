@@ -300,16 +300,16 @@ describe("changing what a file is", () => {
     const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
     const [notes] = made.files;
     const folder = path.dirname(notes.storagePath);
-    // A row whose place was docs/guide.txt before a file took the folder's place.
-    await prisma.printFile.update({
-      where: { id: notes.id },
-      data: { storagePath: path.join(folder, "docs", "guide.txt") },
-    });
     const blocker = path.join(STORAGE, folder, "docs");
-    fs.writeFileSync(blocker, "in the way");
-    const source = path.join(dir, `guide-${Date.now()}.txt`);
-    fs.writeFileSync(source, "a guide");
     try {
+      // A row whose place was docs/guide.txt before a file took the folder's place.
+      await prisma.printFile.update({
+        where: { id: notes.id },
+        data: { storagePath: path.join(folder, "docs", "guide.txt") },
+      });
+      fs.writeFileSync(blocker, "in the way");
+      const source = path.join(dir, `guide-${Date.now()}.txt`);
+      fs.writeFileSync(source, "a guide");
       // The reserved place is looked at on disk too, where its folder is found blocked.
       const looked = pauseAt("fileState:path.taken", 1, { path: path.join(blocker, "guide.txt") });
       const saving = kit.start(() =>
@@ -319,8 +319,11 @@ describe("changing what a file is", () => {
       looked.release();
       await expect(saving).rejects.toMatchObject({ status: 409, message: expect.stringContaining("in the way") });
     } finally {
-      fs.rmSync(blocker);
-      await prisma.printFile.update({ where: { id: notes.id }, data: { storagePath: notes.storagePath } });
+      try {
+        fs.rmSync(blocker, { force: true });
+      } finally {
+        await prisma.printFile.update({ where: { id: notes.id }, data: { storagePath: notes.storagePath } });
+      }
     }
   });
 
@@ -558,6 +561,33 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
+  it("finishes a plate's rename when its file, gone at the first pass, is back for the second", async () => {
+    const made = await kit.model(owner, { plates: ["part.stl", "other.stl"] });
+    const [plate] = made.plates;
+    const from = path.join(STORAGE, plate.storagePath);
+    const bytes = fs.readFileSync(from);
+    // Each pass's look at the file it moves.
+    const firstPass = pauseAt("fileState:journal.move", 1);
+    const secondPass = pauseAt("fileState:journal.move", 2);
+    const res = kit.start(() => patch(made.print.id, plate.id, { name: "arm.stl" }));
+    await firstPass.reachedBy(res);
+    try {
+      fs.rmSync(from);
+    } finally {
+      firstPass.release();
+    }
+    await secondPass.reachedBy(res);
+    try {
+      fs.writeFileSync(from, bytes);
+    } finally {
+      secondPass.release();
+    }
+    expect((await res).status).toBe(200);
+    const moved = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    expect(path.basename(moved.storagePath)).toBe("arm.stl");
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
   it("refuses to rename a plate whose file is gone, keeping its name", async () => {
     const made = await kit.model(owner, { plates: ["part.stl", "other.stl"] });
     const [plate] = made.plates;
@@ -588,6 +618,36 @@ describe("changing what a file is", () => {
       [true, "scene.glb"],
       [true, "scene.glb"],
     ]);
+  });
+
+  it("answers a scene's buffer an earlier try saved on its own as it was saved, when the try again packs the scene", async () => {
+    const { print } = await model();
+    const buffer = Buffer.from([0, 0, 0, 0]);
+    const fields = { op_id: "scene-retry-1" };
+    // The scene couldn't be packed the first time, so its buffer went in on its own.
+    const first = await add(
+      print.id,
+      [
+        ["scene.gltf", "{ not a scene"],
+        ["buffer.bin", buffer],
+      ],
+      fields,
+    );
+    const [, saved] = first.body.results;
+    expect([first.body.results[0].ok, saved.ok, saved.filename]).toEqual([false, true, "buffer.bin"]);
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "buffer.bin" }] });
+    const again = await add(
+      print.id,
+      [
+        ["scene.gltf", scene],
+        ["buffer.bin", buffer],
+      ],
+      fields,
+    );
+    expect(again.status).toBe(200);
+    const [packed, buffered] = again.body.results;
+    expect([packed.ok, packed.filename]).toEqual([true, "scene.glb"]);
+    expect(buffered).toMatchObject({ ok: true, id: saved.id, filename: "buffer.bin", kind: saved.kind });
   });
 
   it("answers a .gltf that can't be packed on its own, and adds the rest", async () => {

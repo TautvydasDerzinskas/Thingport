@@ -297,13 +297,16 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
       // All of them in one request, as the model page sends them; one sent as `file` is the same file on its own.
       const id = await baseModel(app, account, seed);
       let req = request(app).post(`/api/print/${id}/files`).set(auth(account));
-      for (const file of await filesOf(tree, seed)) {
+      const sent = await filesOf(tree, seed);
+      for (const file of sent) {
         req = req.attach("files", file.bytes, { filename: path.basename(file.path) });
       }
       const res = await req;
       if (res.status !== 200) return answer(res);
-      // A 200 is one file saved at least: each file's own answer tells the rest. Junk is left out by design.
+      // A 200 is one file saved at least: each file's own answer tells the rest. Junk is left out by design, and
+      // answered as such: a file left unanswered is a finding.
       const results = res.body.results as { name: string; ok: boolean; code?: string }[];
+      if (results.length !== sent.length) throw new Error(`${sent.length} files sent, ${results.length} answered`);
       const left = results.filter((result) => !result.ok && result.code !== "junk").map((result) => result.name);
       return { models: await made(), ...(left.length ? { left } : {}) };
     }
