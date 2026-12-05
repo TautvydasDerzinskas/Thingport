@@ -960,6 +960,28 @@ describe("the tools that write", () => {
     ]);
   });
 
+  it("add_model_files finds a scene's files from the folder it was sent in, its name sent with a space after", async () => {
+    const id = await upload(writer.session, "lamp.stl");
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "mesh.bin" }] });
+    const { data, isError } = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [
+        { name: "left/scene.gltf ", base64: b64(scene) },
+        { name: "left/mesh.bin", base64: Buffer.from([1, 1, 1, 1]).toString("base64") },
+        { name: "right/mesh.bin", base64: Buffer.from([2, 2, 2, 2]).toString("base64") },
+      ],
+    });
+    expect(isError).toBe(false);
+    // The scene took the buffer in its own folder; the other is kept on its own.
+    expect(data.results.map((r: { ok: boolean; kind: string }) => [r.ok, r.kind])).toEqual([
+      [true, "plate"],
+      [true, "plate"],
+      [true, "supporting"],
+    ]);
+    expect(data.results[1].id).toBe(data.results[0].id);
+    expect(data.results[2].id).not.toBe(data.results[0].id);
+  });
+
   it("add_model_files and remove_model_file won't touch another user's model", async () => {
     const files = [{ name: "x.stl", base64: b64("solid x\nendsolid x\n") }];
     expect((await callTool(writer.token, "add_model_files", { model_id: bobSecretId, files })).isError).toBe(true);

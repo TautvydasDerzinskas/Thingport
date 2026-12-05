@@ -445,6 +445,8 @@ describe("uploading and consuming a .gltf", () => {
       expect(json.images).toEqual([{ bufferView: expect.any(Number), mimeType: "image/png" }]);
       const view = json.bufferViews[json.images[0].bufferView];
       expect(packed.subarray(view.byteOffset, view.byteOffset + view.byteLength).equals(texture)).toBe(true);
+      // And the geometry: the shared buffer first in each, whole.
+      expect(packed.subarray(0, bin.length).equals(bin)).toBe(true);
     }
   });
 

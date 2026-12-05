@@ -174,7 +174,8 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   across disks) goes after the commit, only while it's still the file journalled (size, nanosecond mtime and inode; one
   journalled before inodes were recorded, by the first two), and a move's original only while its copy is still as it
   landed at its new place (inode, size and modified time), looked at first so the original's look is the last before
-  it goes; one that isn't is left, logged and counted in System health (`mismatched_files`,
+  it goes (a copy that can't be looked at leaves the original for the next try, unless the original is gone already,
+  which ends that removal); one that isn't is left, logged and counted in System health (`mismatched_files`,
   `tests/modelFiles/journal.test.ts`); one where nothing was when it was journalled
   (a repair's missing plates, whose places the new ones take) removes nothing and counts nothing. A placement taken back removes only its own
   file: at the place its "placed" entry records (by its inode too, a copy across disks' included), or, where a crash left none, at a candidate holding the file staged

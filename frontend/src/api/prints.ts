@@ -1057,7 +1057,12 @@ export const printsApi = {
     printId: string,
     files: File[],
     options: { as?: "plate" | "supporting"; opId?: string } = {},
-  ): Promise<{ print: Print; results: AddedFileResult[] }> => {
+  ): Promise<{
+    /** The model after the files went in; absent, with `print_error`, when it couldn't be read after them. */
+    print?: Print;
+    print_error?: string;
+    results: AddedFileResult[];
+  }> => {
     const body = new FormData();
     if (options.opId) body.set("op_id", options.opId);
     if (options.as) body.set("as", options.as);

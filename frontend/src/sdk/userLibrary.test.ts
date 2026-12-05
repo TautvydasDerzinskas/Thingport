@@ -4,7 +4,10 @@ import type { Plate, Print, PrintFile, PrintProfile, ProfileFilament } from "../
 
 const get = vi.fn<(id: string) => Promise<Print>>();
 const listFiles = vi.fn<(id: string) => Promise<PrintFile[]>>();
-const addFiles = vi.fn<(id: string, files: File[], options: object) => Promise<{ print: Print; results: object[] }>>();
+const addFiles =
+  vi.fn<
+    (id: string, files: File[], options: object) => Promise<{ print?: Print; print_error?: string; results: object[] }>
+  >();
 vi.mock("../api/prints", () => ({
   FilesRefusedError: class FilesRefusedError extends Error {},
   printsApi: {
@@ -168,6 +171,16 @@ describe("addRelatedFiles", () => {
     ]);
     expect(addFiles).toHaveBeenLastCalledWith("m1", [expect.any(File)], { as: "supporting" });
     expect(mixed.failed).toEqual([{ index: 0, name: "", error: "A file needs a name" }]);
+
+    // The files in, but the model not read with them: read again on its own, the results kept.
+    addFiles.mockResolvedValue({
+      print_error: "The files are saved, but the model couldn't be read after them; read it again",
+      results: [{ name: "notes.txt", ok: true, id: "f3" }],
+    });
+    get.mockResolvedValue(print);
+    const unread = await models.addRelatedFiles("m1", [{ name: "notes.txt", data: "hi" }]);
+    expect(get).toHaveBeenCalledWith("m1");
+    expect([unread.model.id, unread.failed]).toEqual(["m1", []]);
   });
 
   it("throws the first input's error when none is added, one that never went up included", async () => {

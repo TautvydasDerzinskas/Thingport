@@ -71,7 +71,8 @@ const addSchema = z.object({
 
 /** Adds files to one of the user's models (`files`, or one as `file`, as earlier versions sent it), each going where its
  *  kind says (modelFileEdits.addModelFiles) and answered on its own in `results`. A request where every file failed
- *  answers the first error whose outcome is unknown (a 5xx, 408 or `operation_in_progress`), else the first file's error. */
+ *  answers the first error whose outcome is unknown (a 5xx, 408 or `operation_in_progress`), else the first file's error.
+ *  `print_error` takes the place of `print` when the model can't be read after the files went in. */
 router.post(
   "/print/:id/files",
   modelUpload.fields([
@@ -105,7 +106,19 @@ router.post(
         const answer = failed.find(outcomeUnknown) ?? failed[0];
         throw new HttpError(answer.status, answer.error, answer.code);
       }
-      res.json({ print: await printOutById(req.userId!, print.id), results });
+      // Saved: a model that can't be read after them never takes the results out of the answer.
+      let after;
+      try {
+        after = await printOutById(req.userId!, print.id);
+      } catch (error) {
+        log.warn("couldn't read a model after adding files to it", { print: print.id, error });
+        res.json({
+          results,
+          print_error: "The files are saved, but the model couldn't be read after them; read it again",
+        });
+        return;
+      }
+      res.json({ print: after, results });
     } finally {
       // Each on its own, and never in the answer's place: one that can't go is logged, and the rest still go.
       for (const file of files) {

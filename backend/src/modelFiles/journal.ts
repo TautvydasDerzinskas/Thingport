@@ -296,15 +296,14 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
         try {
           await renameEntry(via, to, "journal.move");
         } catch (err) {
-          // Halfway: back to its old name, while the file at the journalled one is this inode and nothing took its place.
-          const there = await fileState(via, "journal.move");
-          if (
-            there.state === "file" &&
-            there.ino === was.ino &&
-            (await entryState(from, "journal.move")).state === "missing"
-          ) {
-            await renameEntry(via, from, "journal.move");
-            rememberPutBack(op.id, from, was.ino);
+          // Halfway: back to its old name, while nothing took its place and the file at the journalled one, looked at
+          // last, right before the rename, is this inode.
+          if ((await entryState(from, "journal.move")).state === "missing") {
+            const there = await fileState(via, "journal.move");
+            if (there.state === "file" && there.ino === was.ino) {
+              await renameEntry(via, from, "journal.move");
+              rememberPutBack(op.id, from, was.ino);
+            }
           }
           throw err;
         }
@@ -729,7 +728,16 @@ async function finishCommitted(opId: string): Promise<void> {
     // the new plates where the missing ones were.
     if (entry.identity) {
       // The copy first, so the look at the original is the last before it goes.
-      const copied = await copyStillThere(entry);
+      let copied: boolean;
+      try {
+        copied = await copyStillThere(entry);
+      } catch (err) {
+        // A copy that can't be looked at decides nothing once the original is gone: that removal is done. While the
+        // original is there, it stays for the next try.
+        if ((await fileState(entry.path, "journal.remove")).state !== "missing") throw err;
+        await pruneEmptyFolders(path.dirname(entry.path), STORAGE);
+        continue;
+      }
       const there = await fileState(entry.path, "journal.remove");
       if (there.state !== "missing") {
         if (copied && journalledFile(there, entry.identity)) await removeFile(entry.path, "journal.remove");

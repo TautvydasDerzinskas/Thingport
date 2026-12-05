@@ -1400,7 +1400,10 @@ export async function plateToFileIn(
   }
   // Read before the turn (Lane 4), and taken while the file is still where they were read: a sliced 3MF is known by
   // what it holds as well as by its name.
-  const metadata = role === "PREPARED" ? await factsStill(facts, row.storagePath) : null;
+  const held = role === "PREPARED" && !!facts && (await factsHold(facts, row.storagePath));
+  const metadata = held && facts ? facts.metadata : null;
+  // Read, then written over since: its hash is of other bytes too, for the backfill to read again (Fs 3).
+  const writtenOver = !!facts && !held;
   if (role === "PREPARED" && !isPreparedPrintFilename(row.filename) && !metadata) {
     throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
   }
@@ -1454,6 +1457,7 @@ export async function plateToFileIn(
           role,
           storagePath,
           ...bytesAfter(moved, row),
+          ...(writtenOver ? { contentSha256: null } : {}),
           metadata: (metadata as Prisma.InputJsonValue | null) ?? undefined,
         },
       });
@@ -1553,21 +1557,26 @@ export type ReadFacts = { ino: string; size: number; mtimeNs: string; metadata: 
 /** The facts, while the file at `storagePath` is still the one they were read from (its inode, size and mtime, which a
  *  rename keeps); else null, so a file written over while its request waited isn't taken for the one read. */
 export async function factsStill(facts: ReadFacts | null, storagePath: string): Promise<unknown> {
-  if (!facts) return null;
-  const now = await fileState(path.join(STORAGE, storagePath), "rename.look");
-  const same =
-    now.state === "file" && now.ino === facts.ino && now.size === facts.size && now.mtimeNs === facts.mtimeNs;
-  return same ? facts.metadata : null;
+  return facts && (await factsHold(facts, storagePath)) ? facts.metadata : null;
 }
 
-/** The facts, at the place a move put their file: a rename keeps the file, a copy across disks is of the file found;
- *  null when the file moved isn't the one they were read from, or was written to as it moved. */
+/** Whether the file at `storagePath` is still the one `facts` were read from. One that isn't was written over since:
+ *  what was read of its bytes then, its hash among it, is of other bytes (Fs 3). */
+export async function factsHold(facts: ReadFacts, storagePath: string): Promise<boolean> {
+  const now = await fileState(path.join(STORAGE, storagePath), "rename.look");
+  return now.state === "file" && now.ino === facts.ino && now.size === facts.size && now.mtimeNs === facts.mtimeNs;
+}
+
+/** The facts, at the place a move put their file: a rename keeps the file, a copy across disks is of the file found.
+ *  When the file moved isn't the one they were read from, they're answered as read, which no file there is, so
+ *  nothing takes them and the row's hash goes too; null when it was written to as it moved, which the move's own row
+ *  answers for (`bytesAfter`). */
 export function factsMoved(facts: ReadFacts | null, moved: Moved | "stayed"): ReadFacts | null {
   if (!facts || moved === "stayed") return facts;
   if (moved.rewritten) return null;
   const { was, now } = moved;
   const same = was.ino === facts.ino && was.size === facts.size && was.mtimeNs === facts.mtimeNs;
-  return same ? { ...facts, ino: now.ino, size: now.size, mtimeNs: now.mtimeNs } : null;
+  return same ? { ...facts, ino: now.ino, size: now.size, mtimeNs: now.mtimeNs } : facts;
 }
 
 /** A plate's thumbnail and format, made once the turn that saved it has ended (Lane 4). Never throws. */

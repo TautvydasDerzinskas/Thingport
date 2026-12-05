@@ -5,7 +5,7 @@ import type { Plate, Print, PrintFile } from "@prisma/client";
 import { prisma } from "../db";
 import { createLogger } from "../logger";
 import { HttpError, mimeFromContentType } from "../utils/fileUtils";
-import { isJunk, normalizeFileName } from "../files/names";
+import { isJunk, keptFileName, normalizeFileName } from "../files/names";
 import { LEGACY, type FileRole } from "../files/kinds";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { fileState } from "../modelFiles/storageFs";
@@ -245,11 +245,17 @@ async function packEach<T extends UploadedFile>(
   answers: Map<number, AddedFile>,
 ): Promise<{ files: T[]; glbs: string[]; partsOf: Map<T, T[]>; sentOf: Map<T, string>; unpacked: Map<T, T[]> }> {
   // Packed under the names they were sent as, which a scene names them by and a kept name may have changed; a scene
-  // keeps its kept name when the one sent doesn't read as a .gltf (a trailing space).
+  // whose name sent doesn't read as a .gltf (a trailing space) is packed under its kept file name, in the folder it
+  // was sent in, which its files are found from.
   const asSent = new Map(
     files.map((file) => {
       const sent = sentName(file);
-      const name = isGltfName(file.originalname) && !isGltfName(sent) ? file.originalname : sent;
+      let name = sent;
+      if (isGltfName(file.originalname) && !isGltfName(sent)) {
+        const folder = path.posix.dirname(sent.replace(/\\/g, "/"));
+        const base = normalizeFileName(path.posix.basename(sent.replace(/\\/g, "/")));
+        name = folder === "." ? base : `${folder}/${base}`;
+      }
       return [file, { ...file, originalname: name }] as const;
     }),
   );
@@ -391,7 +397,15 @@ export async function changeModelFile(
     if (before.plate ? role === "plate" : roleOf(before.file) === role) {
       return { changed: await renameIn(lane, printId, fileId, name), plate: null };
     }
-    await checkRole(printId, before, role, facts);
+    // Checked as it will be named, as the writer checks it after the rename: a name the role can't take (a junk one,
+    // for a plate) renames nothing.
+    const kept = keptFileName(normalizeFileName(name), (before.plate ?? before.file).folder);
+    await checkRole(
+      printId,
+      before.plate ? { plate: { ...before.plate, filename: kept } } : { file: { ...before.file, filename: kept } },
+      role,
+      facts,
+    );
     if (before.plate) return roleIn(lane, printId, fileId, role, facts, name);
     // Its facts follow it through the rename's move: the same file, or across disks the copy made of it.
     const { renamed, moved } = await renameFileMovingIn(lane, before.file, name);

@@ -226,7 +226,9 @@ export function buildUserLibrary({
           ...(unknown ? { maybeSaved: true as const } : {}),
         });
       }
-      return { model: toModel(print), failed: failed.toSorted((a, b) => a.index - b.index) };
+      // The files are in: a model the answer couldn't read is read again on its own, so the results are kept.
+      const model = toModel(print ?? (await printsApi.get(id)));
+      return { model, failed: failed.toSorted((a, b) => a.index - b.index) };
     },
     addImages: async (id: string, images: SdkFileInput[]) =>
       toModel((await printsApi.addPreviewImages(id, images.map(toFile))).print),

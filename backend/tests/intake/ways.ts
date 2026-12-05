@@ -5,7 +5,7 @@ import type { Express } from "express";
 import request from "supertest";
 import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
-import { isJunk } from "../../src/files/names";
+import { isJunk, normalizeFileName } from "../../src/files/names";
 import { DEFAULT_MCP_TOOL_NAMES } from "../../src/mcp/tools";
 import { consumeFolder, NOT_IMPORTED_DIR, setConsumeSettings } from "../../src/services/consumeService";
 import { binary, html, json, type FetchHandler } from "../providers/support";
@@ -145,7 +145,9 @@ function leftOut(sent: string[], results: FileAnswer[]): string[] {
   if (results.length !== sent.length) throw new Error(`${sent.length} files sent, ${results.length} answered`);
   for (const [at, result] of results.entries()) {
     if (result.name !== sent[at]) throw new Error(`${sent[at]} answered as ${result.name}`);
-    if (result.code === "junk" && !isJunk(result.name)) throw new Error(`${result.name} refused as junk`);
+    // Junk as the server reads it: by the name as sent or as it'd be kept (" .DS_Store ").
+    const junk = isJunk(result.name) || isJunk(normalizeFileName(result.name));
+    if (result.code === "junk" && !junk) throw new Error(`${result.name} refused as junk`);
   }
   return results.filter((result) => !result.ok && result.code !== "junk").map((result) => result.name);
 }
