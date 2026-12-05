@@ -668,6 +668,9 @@ describe("changing what a file is", () => {
       ["a.gcode", "SUPPORTING"],
       ["b.gcode", "PREPARED"],
     ]);
+    // And the slot names the new one.
+    const { preparedFileId } = await prisma.print.findUniqueOrThrow({ where: { id: print.id } });
+    expect(preparedFileId).toBe(files[1].id);
   });
 
   it("names a new model's files apart, two of a name kept as LICENSE (original).txt among them", async () => {
@@ -978,19 +981,25 @@ describe("changing what a file is", () => {
     const file = await prisma.printFile.findUniqueOrThrow({ where: { id: asFile.body.file.id } });
     expect([file.size, file.contentSha256]).toEqual([fs.statSync(path.join(STORAGE, file.storagePath)).size, null]);
 
-    // And back to a plate, the same.
-    await prisma.printFile.update({ where: { id: file.id }, data: { contentSha256: "f".repeat(64) } });
+    // And back to a plate, the same: only its role changing, from a place of its own, so the move is the conversion's.
+    const elsewhere = path.join(path.dirname(file.storagePath), "elsewhere.stl");
+    fs.renameSync(path.join(STORAGE, file.storagePath), path.join(STORAGE, elsewhere));
+    await prisma.printFile.update({
+      where: { id: file.id },
+      data: { storagePath: elsewhere, contentSha256: "f".repeat(64) },
+    });
     const again = pauseAt("rename:journal.move");
-    const toPlate = kit.start(() => patch(print.id, file.id, { name: "extra.stl", role: "plate" }));
+    const toPlate = kit.start(() => patch(print.id, file.id, { role: "plate" }));
     await again.reachedBy(toPlate);
     try {
-      fs.appendFileSync(path.join(STORAGE, file.storagePath), "solid last\nendsolid last\n");
+      fs.appendFileSync(path.join(STORAGE, elsewhere), "solid last\nendsolid last\n");
     } finally {
       again.release();
     }
     const asPlate = await toPlate;
     expect(asPlate.status).toBe(200);
     const back = await prisma.plate.findUniqueOrThrow({ where: { id: asPlate.body.file.id } });
+    expect(back.storagePath).not.toBe(elsewhere);
     expect([back.size, back.contentSha256]).toEqual([fs.statSync(path.join(STORAGE, back.storagePath)).size, null]);
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });

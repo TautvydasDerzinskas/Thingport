@@ -198,7 +198,7 @@ function Library({
       </Stack>
       {models === null ? (
         <ListRowSkeletons count={4} leadSize={40} twoLines />
-      ) : models.length === 0 ? (
+      ) : models.length === 0 && next === null ? (
         <Typography variant="body2" color="text.secondary" sx={{ px: 1 }}>
           {search ? t("studio.open.noMatches") : t("studio.open.emptyLibrary")}
         </Typography>

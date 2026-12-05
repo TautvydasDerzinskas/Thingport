@@ -126,13 +126,16 @@ free text, so a new tag is made just by giving it. Its changes show up in the ad
 `add_model_files` sorts files the same way, except that a file that isn't 3D becomes a supporting file, and the first
 sliced print (G-code, a sliced 3MF) becomes the model's prepared print only when it has none; any other is kept as a
 supporting file, and `set_model_file_role` makes it the print, keeping the one before as a supporting file. A file's
-`kind` (plate, supporting or prepared) says otherwise: a sliced file sent as `supporting` stays one, print or not. A name another of the model's
+`kind` (`plate` or `supporting`) says otherwise: a sliced file sent as `supporting` stays one, print or not; to make
+one the print, use `set_model_file_role`. A name another of the model's
 files in the same folder has gets a number, and a `LICENSE.txt` at the model's top level is kept as
 `LICENSE (original).txt`, since Thingport writes its own; one in a folder keeps its name. Each
 file is answered on its own, so one that can't be stored leaves the others added; when none can be, the call answers
 with the first one's error instead. A call sent again with the same `op_id` answers each file the first one saved
 with what it saved instead of adding it twice (a 409 for one removed since or moved between plate and file), and tries
-again each file it couldn't store. `set_model_file_role` keeps a model's
+again each file it couldn't store. That holds while the first call's receipts are kept: a plate's for as long as its
+model, a supporting file's for 7 days after it was saved, after which a restart may let it go and the same `op_id`
+adds the file again. `set_model_file_role` keeps a model's
 only plate a plate, and makes a plate only of a 3D, laser or sliced file. A file that changes between plate and file
 gets a new id, which its answer gives.
 
