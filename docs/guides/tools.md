@@ -75,8 +75,8 @@ An installed tool can show up beside your models, not only in its window:
 On a model you own, the chip beside its views says **Not printed** or **Printed**, with the number of copies once
 there's more than one. Click it:
 
-- **Mark as printed** records one copy printed today, on your printer from Configuration → Printers (the one your
-  last record used, if you have several).
+- **Mark as printed** records one copy printed today, on a printer from Configuration → Printers: the one your most
+  recent record used that's still in that list, or else the first one there.
 - **Add print record** opens a dialog for the date, the number of copies, the printer (yours first, then any other
   printer, or a name of your own), the filament and notes. The filaments of the model's print profiles and of your
   latest records are a click away.
