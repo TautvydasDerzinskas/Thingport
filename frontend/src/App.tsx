@@ -83,6 +83,7 @@ import {
   tokenLifetime,
 } from "./utils/auth";
 import { useResolvedTheme } from "./hooks/useResolvedTheme";
+import { readCachedTheme, storeCachedTheme } from "./utils/themeCache";
 import { setCachedAccentColor, setCachedRenderColor, useAccentColor } from "./hooks/useAccentColor";
 import { resetCardPreview } from "./hooks/useCardPreview";
 import { resetPrintProfilesView } from "./hooks/usePrintProfilesView";
@@ -517,8 +518,10 @@ export default function App() {
   const sessionExpiredRef = React.useRef(false);
   const [previewMode, setPreviewMode] = React.useState<PreviewMode>("automatic");
   // Server-persisted so it follows the account across devices.
-  const [themeSelection, setThemeSelection] = React.useState<ThemeSelection>("light");
-  const confirmedTheme = React.useRef<ThemeSelection>("light");
+  // Starts from this browser's copy so the first paint is in the theme the server is about to confirm.
+  const [themeSelection, setThemeSelection] = React.useState<ThemeSelection>(() => readCachedTheme() ?? "light");
+  const confirmedTheme = React.useRef<ThemeSelection>(themeSelection);
+  React.useEffect(() => storeCachedTheme(themeSelection), [themeSelection]);
   const resolvedTheme = useResolvedTheme(themeSelection);
   const accent = useAccentColor();
   const muiTheme = React.useMemo(() => buildTheme(resolvedTheme, accent), [resolvedTheme, accent]);
