@@ -52,7 +52,11 @@ function writeRepo(shared: object | null = { helpers: true, lendModels: true }) 
   fs.writeFileSync(path.join(repo, "queue", "tool.js"), SCRIPT);
   fs.writeFileSync(
     path.join(repo, "queue", "locales", "en.json"),
-    JSON.stringify({ "notify.printed": "{who} printed {name}" }),
+    JSON.stringify({
+      "notify.printed": "{who} printed {name}",
+      "notify.copies.one": "{who} printed {count} copy",
+      "notify.copies.other": "{who} printed {count} copies",
+    }),
   );
   // Read afresh: the repository's files are cached between reads.
   setToolsRepoForTest({ dir: repo });
@@ -231,6 +235,31 @@ describe("helpers", () => {
       orderBy: { createdAt: "desc" },
     });
     expect(told?.title).toBe("constructor");
+  });
+
+  it("keeps a title from the tool's English plural form for a count", async () => {
+    writeRepo();
+    toolId = await install();
+    const job = { status: "printing", name: "Peg" };
+    await share(mum, "job:6", { value: job });
+    await audience(mum, { everyone: true, userIds: [], helpers: true });
+    const one = { ...job, status: "printed", count: 1 };
+    const two = { ...one, count: 2 };
+    const at = (value: object) => ({ key: "job:6", store: "shared", value });
+    const notify = (count: number) => ({ key: "notify.copies", values: { count } });
+    expect((await replace(dad, { previous: at(job), next: at(one), owner: mum.id, notify: notify(1) })).status).toBe(
+      204,
+    );
+    expect((await replace(dad, { previous: at(one), next: at(two), owner: mum.id, notify: notify(2) })).status).toBe(
+      204,
+    );
+    const told = await prisma.notification.findMany({
+      where: { userId: mum.id, type: "tool" },
+      orderBy: { createdAt: "desc" },
+      take: 2,
+    });
+    // Made a moment apart, so they may share a time: compared in any order.
+    expect(told.map((each) => each.title).toSorted()).toEqual(["dad printed 1 copy", "dad printed 2 copies"]);
   });
 
   it("counts a helper's change against the writer's space, and says whose space is full", async () => {

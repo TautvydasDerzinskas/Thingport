@@ -391,10 +391,19 @@ async function notifyWriter(
     toolKey: notify.key,
     ...(notify.tone ? { tone: notify.tone } : {}),
   };
-  // The tool's own English label, never a name every object has, such as "constructor".
+  // The tool's own English label, never a name every object has, such as "constructor"; its plural form for a count,
+  // as the app picks it, so the title kept for when the tool is gone says the same.
   const labels = localesOf(tool).en ?? {};
-  const label: unknown = Object.hasOwn(labels, notify.key) ? labels[notify.key] : undefined;
-  const english = typeof label === "string" ? label : notify.key;
+  const own = (name: string) => {
+    const label: unknown = Object.hasOwn(labels, name) ? labels[name] : undefined;
+    return typeof label === "string" ? label : undefined;
+  };
+  const count = typeof values.count === "number" ? values.count : null;
+  const plural =
+    count === null
+      ? undefined
+      : (own(`${notify.key}.${new Intl.PluralRules("en").select(count)}`) ?? own(`${notify.key}.other`));
+  const english = plural ?? own(notify.key) ?? notify.key;
   const title = english.replace(/\{(\w+)\}/g, (whole, name: string) =>
     Object.hasOwn(values, name) ? String(values[name]) : whole,
   );
