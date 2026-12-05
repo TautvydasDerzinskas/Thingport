@@ -77,6 +77,10 @@ describe("a description to publish", () => {
     expect(() => descriptionHtml(huge)).toThrow(DescriptionTooLong);
     expect(() => descriptionText(huge)).toThrow(DescriptionTooLong);
     expect(descriptionShowsAnything(huge)).toBe(true);
+    // A picture in a link counts once: 1,000 linked pictures of a 613-character address come to some 660,000.
+    const linked = `${"[![p][pic]](https://e.co) ".repeat(1000)}\n\n[pic]: https://e.co/${"p".repeat(600)}`;
+    expect(descriptionHtml(linked)).toContain(`<a href="https://e.co"><img src="https://e.co/${"p".repeat(600)}"`);
+    expect(descriptionLength(linked, "html")).toBeLessThanOrEqual(CONVERTED_MAX);
     // Each description starts with all the room.
     expect(descriptionLength("**ab** [x](https://e.co) <b>c</b>", "text")).toBe(21);
   });
@@ -228,6 +232,13 @@ describe("a description to publish", () => {
     expect(descriptionShowsAnything("<div><style-guide>Print flat.</style-guide></div>")).toBe(true);
     // A reference to a space is one; in code it shows as written.
     expect(descriptionShowsAnything("&nbsp;")).toBe(false);
+    // As the wizard reads them: HTML's spaces without their `;`, Markdown's only with it; a script's end or a comment in
+    // an attribute is the tag's.
+    expect(descriptionShowsAnything("<p>&nbsp</p>")).toBe(false);
+    expect(descriptionShowsAnything("<p>&#160 &#x20</p>")).toBe(false);
+    expect(descriptionShowsAnything("&nbsp")).toBe(true);
+    expect(descriptionShowsAnything('<div><script title="</script>"></script></div>')).toBe(false);
+    expect(descriptionShowsAnything('<p title="<!--">Print flat.</p>')).toBe(true);
     expect(descriptionShowsAnything("&#160;&#x20; &ThickSpace;")).toBe(false);
     expect(descriptionShowsAnything("`&nbsp;`")).toBe(true);
     expect(descriptionShowsAnything("&#0;")).toBe(true);

@@ -203,6 +203,10 @@ describe("the publish wizard's steps", () => {
       "<p>&nbsp;</p>",
       // A `>` in a quoted attribute is the tag's, not words.
       '<div title=">"></div>',
+      // Nor a script's end, or a comment, inside an attribute; HTML reads a space without its `;`.
+      '<div><script title="</script>"></script></div>',
+      "<p>&nbsp</p>",
+      "<p>&#160 &#x20</p>",
       "<p data-a='>' title = \">\">&nbsp;</p>",
       "- ![Print flat](/api/i)\n\n| ![a](/api/j) |\n| - |",
       "&nbsp;",
@@ -220,6 +224,9 @@ describe("the publish wizard's steps", () => {
       "<p>a < b</p>",
       '<p title=">">Print flat.</p>',
       '<p class=a"b>Print flat.</p>',
+      '<p title="<!--">Print flat.</p>',
+      // Markdown reads a reference only with its `;`.
+      "&nbsp",
       // A tag that only starts like a script or a style is neither.
       "<div><style-guide>Print flat.</style-guide></div>",
       "<div><scripts>Print flat.</scripts></div>",

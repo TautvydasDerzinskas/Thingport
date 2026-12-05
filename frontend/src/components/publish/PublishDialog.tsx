@@ -313,7 +313,8 @@ export default function PublishDialog({
   const index = steps.indexOf(shown);
   const loaded = Boolean(form && input && rules && jobsRead);
   const blocked = form && form.problems.length > 0;
-  const ready = missing ? steps.every((s) => missing[s].length === 0) : false;
+  // Not while the description is being measured as the site counts it, a moment after typing stops.
+  const ready = missing && measured !== undefined ? steps.every((s) => missing[s].length === 0) : false;
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="publish-title">

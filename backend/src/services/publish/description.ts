@@ -23,9 +23,10 @@ export const CONVERTED_MAX = 1_000_000;
 export class DescriptionTooLong extends Error {}
 // What's left of CONVERTED_MAX in the conversion going on; none is going on outside `within`.
 let budget = Number.POSITIVE_INFINITY;
-/** A link or picture as converted, counted against what's left: past it the conversion stops. */
-function spend(text: string): string {
-  budget -= text.length;
+/** A link or picture as converted, counted against what's left: past it the conversion stops. Of a link, its label
+ *  (`counted`) isn't counted again: a picture in it was, as itself. */
+function spend(text: string, counted = ""): string {
+  budget -= text.length - counted.length;
   if (budget < 0) throw new DescriptionTooLong("The description is too long once its links are written out");
   return text;
 }
@@ -64,7 +65,7 @@ const markdown = new Marked({
     link({ href, text, tokens, autolink }) {
       const label = autolink ? escapeHtml(text) : this.parser.parseInline(tokens);
       if (!SAFE_LINK.test(href)) return label;
-      return spend(`<a href="${autolink ? escapeHtml(href) : escapeWritten(href)}">${label}</a>`);
+      return spend(`<a href="${autolink ? escapeHtml(href) : escapeWritten(href)}">${label}</a>`, label);
     },
   },
 });
@@ -227,7 +228,7 @@ const plainMarkdown = new Marked({
       if ("autolink" in token && token.autolink) return token.text;
       const label = this.parser.parseInline(token.tokens);
       const href = decoded(token.href);
-      return SAFE_LINK.test(href) && label.trim() !== href ? spend(`${label} (${href})`) : label;
+      return SAFE_LINK.test(href) && label.trim() !== href ? spend(`${label} (${href})`, label) : label;
     },
     text(token) {
       if ("tokens" in token && token.tokens) return this.parser.parseInline(token.tokens);
