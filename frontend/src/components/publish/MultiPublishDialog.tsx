@@ -36,6 +36,7 @@ import MultiDetailsStep, { type SiteForm } from "./MultiDetailsStep";
 import PicturesStep from "./PicturesStep";
 import ProfilesStep from "./ProfilesStep";
 import PublishProgress from "./PublishProgress";
+import { useDescriptionLengths } from "./useDescriptionLengths";
 import { useLostStarts } from "./useLostStarts";
 import {
   checkId,
@@ -192,6 +193,10 @@ export default function MultiPublishDialog({
         : [],
     [ticked, forms, inputs, shared],
   );
+  const measured = useDescriptionLengths(
+    shared?.description ?? "",
+    siteForms.some((s) => Boolean(s.rules.descriptionAs)),
+  );
 
   // The origin and licence they share: where the one picked isn't taken by every site ticked, the first one that is;
   // the licence again once the origin has changed, as what's offered depends on it.
@@ -248,7 +253,7 @@ export default function MultiPublishDialog({
     });
 
   const checksOf = (s: SiteForm) => checksByPlate(s.input, checks[s.site] ?? {});
-  const missingOf = (s: SiteForm) => missingByStep(s.form, s.input, s.rules, checksOf(s));
+  const missingOf = (s: SiteForm) => missingByStep(s.form, s.input, s.rules, checksOf(s), measured);
   const stepOf = (key: MultiStep): PublishStep[] => (key === "profiles" ? ["profiles", "files"] : [key]);
   const stepMissing = (key: MultiStep) => siteForms.some((s) => stepOf(key).some((k) => missingOf(s)[k].length));
   /** Why a site can't go yet: a problem with the site, else the first thing a step lacks. */
@@ -507,6 +512,7 @@ export default function MultiPublishDialog({
               <MultiDetailsStep
                 sites={siteForms}
                 shared={shared}
+                measured={measured}
                 licenses={licenses}
                 onShared={changeShared}
                 onSite={changeSite}

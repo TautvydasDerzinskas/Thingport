@@ -54,7 +54,14 @@ describe("the Details step for several sites", () => {
     const site: SiteForm = { site: "printables", name: "Printables", form, input, rules };
     const html = renderToStaticMarkup(
       <ThemeProvider theme={buildTheme("light")}>
-        <MultiDetailsStep sites={[site]} shared={input} licenses={[]} onShared={() => {}} onSite={() => {}} />
+        <MultiDetailsStep
+          sites={[site]}
+          shared={input}
+          measured={null}
+          licenses={[]}
+          onShared={() => {}}
+          onSite={() => {}}
+        />
       </ThemeProvider>,
     );
     // Title, licence (the select's hidden input), the original's page (a remix's), category, summary, changes.
@@ -91,6 +98,7 @@ describe("the Details step's tag limits for several sites", () => {
         <MultiDetailsStep
           sites={[printables, creality, qidi]}
           shared={shared}
+          measured={null}
           licenses={[]}
           onShared={() => {}}
           onSite={() => {}}
@@ -130,6 +138,7 @@ describe("the Details step for a site that keeps only its own tags and wants a d
         <MultiDetailsStep
           sites={withVoxelshare ? [printables, voxelshare] : [printables]}
           shared={original}
+          measured={null}
           licenses={[]}
           onShared={() => {}}
           onSite={() => {}}
@@ -145,6 +154,7 @@ describe("the Details step for a site that keeps only its own tags and wants a d
           form={form}
           input={original}
           rules={voxelshareRules}
+          measured={null}
           licenses={[]}
           site="VoxelShare"
           onChange={() => {}}
@@ -165,9 +175,42 @@ describe("the Details step for one site", () => {
   it("marks the original's page required for a remix", () => {
     const html = renderToStaticMarkup(
       <ThemeProvider theme={buildTheme("light")}>
-        <DetailsStep form={form} input={input} rules={rules} licenses={[]} site="Printables" onChange={() => {}} />
+        <DetailsStep
+          form={form}
+          input={input}
+          rules={rules}
+          measured={null}
+          licenses={[]}
+          site="Printables"
+          onChange={() => {}}
+        />
       </ThemeProvider>,
     );
     expect(html).toMatch(/<input[^>]*required=""[^>]*value="https:\/\/example.com\/m\/1"/);
+  });
+});
+
+describe("the Details step for a site that counts a description as it gets it", () => {
+  const eufymake: PublishRules = { ...rules, remixNote: undefined, descriptionMax: 3000, descriptionAs: "text" };
+  const original: PublishInput = { ...input, source: "original", original_url: null, description: "[a](b)" };
+  const render = (measured: { html: number; markdown: number; text: number } | null) =>
+    renderToStaticMarkup(
+      <ThemeProvider theme={buildTheme("light")}>
+        <DetailsStep
+          form={form}
+          input={original}
+          rules={eufymake}
+          measured={measured}
+          licenses={[]}
+          site="eufyMake"
+          onChange={() => {}}
+        />
+      </ThemeProvider>,
+    );
+
+  it("says how it counts it behind a ?, and holds it to its limit as measured", () => {
+    expect(render({ html: 1, markdown: 6, text: 20 })).toContain('aria-label="publish.details.countedAs.text"');
+    expect(render({ html: 1, markdown: 6, text: 20 })).not.toContain("publish.missing.descriptionLong");
+    expect(render({ html: 1, markdown: 6, text: 3001 })).toContain("publish.missing.descriptionLong");
   });
 });

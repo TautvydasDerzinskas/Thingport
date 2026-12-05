@@ -82,6 +82,9 @@ export type PublishIssue = {
 
 export type PublishCheck = { printer: PublishPrinter | null; needs_printer: boolean; issues: PublishIssue[] };
 
+/** A description's length as a site getting it each way (PublishRules.descriptionAs) counts it toward its limit. */
+export type DescriptionLengths = { html: number; markdown: number; text: number };
+
 export type PublishJobStatus = "queued" | "running" | "reviewing" | "done" | "failed" | "cancelled";
 
 export type PublishJob = {
@@ -131,6 +134,8 @@ export const publishApi = {
   form: (printId: string, provider: string) => call<PublishForm>(`/print/${printId}/publish/${provider}`),
   check: (printId: string, provider: string, plateId: string, printer: PublishPrinter | null) =>
     call<PublishCheck>(`/print/${printId}/publish/${provider}/check`, post({ plate_id: plateId, printer })),
+  descriptionLengths: (description: string) =>
+    call<DescriptionLengths>("/publish/description-length", post({ description })),
   start: (printId: string, provider: string, input: PublishInput) =>
     call<PublishJob>(`/print/${printId}/publish/${provider}`, post(input)),
   jobs: async (printId: string) => (await call<{ jobs: PublishJob[] }>(`/print/${printId}/publish-jobs`)).jobs,

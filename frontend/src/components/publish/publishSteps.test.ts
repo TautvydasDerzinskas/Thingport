@@ -75,6 +75,7 @@ const form = (changes: Partial<PublishForm> = {}): PublishForm => ({
   ...changes,
 });
 const ready: PublishCheck = { printer: { id: "bambulab-p1s", nozzle: "0.4" }, needs_printer: false, issues: [] };
+const NONE = { html: 0, markdown: 0, text: 0 };
 
 describe("the publish wizard's steps", () => {
   it("opens on Send when nothing is missing, else on the first step that needs something", () => {
@@ -192,12 +193,14 @@ describe("the publish wizard's steps", () => {
     expect(missingByStep(form(), input({ description: only }), voxelshare, { p1: ready }).details).toEqual([
       "descriptionPicturesOnly",
     ]);
-    // Nor, as the server reads it, with one by a definition, raw HTML, or a picture's alt text as its only words.
+    // Nor, as the server reads it, with one by a definition, raw HTML's tags, or a picture's alt text as its only words.
     for (const nothing of [
       "![p][pic]\n\n[pic]: /api/i",
       "[pic]: </api/i>\n\n![pic]",
       "<img src='https://example.com/p.png'>",
-      "<p>Print flat.</p>",
+      "<div><script>show()</script><style>p { color: red }</style></div>",
+      "<div>\n<!-- a note -->\n</div>",
+      "<p>&nbsp;</p>",
       "- ![Print flat](/api/i)\n\n| ![a](/api/j) |\n| - |",
       "&nbsp;",
       "&#160;&#x20; &ThickSpace;",
@@ -208,6 +211,10 @@ describe("the publish wizard's steps", () => {
     }
     for (const kept of [
       `${only} Print flat.`,
+      // A raw HTML block's words go, as text.
+      "<p>Print flat.</p>",
+      "<div>\n<b>Print</b> flat\n</div>",
+      "<p>a < b</p>",
       "![render](https://example.com/p.png)",
       "![render](<https://example.com/p.png>)",
       "![p][pic]\n\n[pic]: https://example.com/p.png",
@@ -223,6 +230,24 @@ describe("the publish wizard's steps", () => {
     expect(missingByStep(form(), input({ description: only }), makerworld, { p1: ready }).details).toEqual([]);
     // Elsewhere it may go without one.
     expect(missingByStep(form(), input({ description: "" }), makerworld, { p1: ready }).details).toEqual([]);
+  });
+
+  it("counts a description as the site gets it, once the server has measured it, else as typed", () => {
+    const eufymake: PublishRules = { ...makerworld, descriptionMax: 10, descriptionAs: "text" };
+    const details = (description: string, measured: { html: number; markdown: number; text: number } | null) =>
+      missingByStep(form(), input({ description }), eufymake, { p1: ready }, measured).details;
+    // Short as typed, but its links' addresses written out make it long.
+    expect(details("[a](b)", { html: 1, markdown: 6, text: 30 })).toEqual(["descriptionLong"]);
+    // Long as typed, but short without Markdown's marks.
+    expect(details("**a** **b** **c**", { html: 5, markdown: 17, text: 5 })).toEqual([]);
+    // Not measured yet: as typed.
+    expect(details("x".repeat(11), null)).toEqual(["descriptionLong"]);
+    expect(details("x".repeat(10), null)).toEqual([]);
+    // A site that doesn't say how it gets one counts it as typed, whatever the server measured.
+    const limited: PublishRules = { ...makerworld, descriptionMax: 10 };
+    expect(missingByStep(form(), input({ description: "x".repeat(11) }), limited, { p1: ready }, NONE).details).toEqual(
+      ["descriptionLong"],
+    );
   });
 
   it("holds a draft back only on the profile it holds, the first", () => {

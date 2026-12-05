@@ -6262,6 +6262,11 @@
         "fromSourceHelp": "It came from another site, so it goes as a remix or a reupload of its page there, as its licence allows.",
         "originalUrl": "Original's link",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "Counted as {{site}} shows it: its text, without Markdown's marks or links' addresses.",
+          "markdown": "Counted as {{site}} gets it: Markdown, without pictures from this Thingport instance.",
+          "text": "Counted as {{site}} gets it: plain text without Markdown's marks, each link's address written out."
+        },
         "summary": "Summary",
         "reupload": "Reupload",
         "reuploadHelp": "Reupload: someone else's model posted as it is, crediting its page, where its licence allows.",
@@ -6346,7 +6351,7 @@
         "tagCount": "Use up to {{max}} tags",
         "description": "Give it a description",
         "descriptionLong": "Shorten the description to {{descriptionMax, number}} characters",
-        "descriptionPicturesOnly": "Add words to the description: pictures from this Thingport instance and HTML don't go there",
+        "descriptionPicturesOnly": "Add words to the description: pictures from this Thingport instance and HTML tags don't go there",
         "category": "Pick a category",
         "source": "Pick an origin this site takes",
         "license": "Pick a licence",

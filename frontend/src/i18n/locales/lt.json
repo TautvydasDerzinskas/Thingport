@@ -6637,6 +6637,11 @@
         "fromSourceHelp": "Jis atkeliavo iš kitos svetainės, todėl siunčiamas kaip jo puslapio ten remiksas arba perkėlimas, kaip leidžia licencija.",
         "originalUrl": "Originalo nuoroda",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "Skaičiuojama taip, kaip rodo {{site}}: tik tekstas, be Markdown ženklų ir nuorodų adresų.",
+          "markdown": "Skaičiuojama taip, kaip gauna {{site}}: Markdown, be nuotraukų iš šio Thingport serverio.",
+          "text": "Skaičiuojama taip, kaip gauna {{site}}: paprastas tekstas be Markdown ženklų, kiekvienos nuorodos adresas išrašytas."
+        },
         "summary": "Santrauka",
         "reupload": "Perkėlimas",
         "reuploadHelp": "Perkėlimas: kito žmogaus modelis, paskelbtas toks, koks yra, nurodant jo puslapį, jei licencija leidžia.",
@@ -6725,7 +6730,7 @@
         "tagCount": "Žymų – ne daugiau kaip {{max}}",
         "description": "Įrašykite aprašymą",
         "descriptionLong": "Sutrumpinkite aprašymą iki {{descriptionMax, number}} simbolių",
-        "descriptionPicturesOnly": "Įrašykite aprašymo tekstą: nuotraukos iš šio Thingport serverio ir HTML ten nesiunčiami",
+        "descriptionPicturesOnly": "Įrašykite aprašymo tekstą: nuotraukos iš šio Thingport serverio ir HTML žymės ten nesiunčiamos",
         "category": "Pasirinkite kategoriją",
         "source": "Pasirinkite kilmę, kurią priima ši svetainė",
         "license": "Pasirinkite licenciją",

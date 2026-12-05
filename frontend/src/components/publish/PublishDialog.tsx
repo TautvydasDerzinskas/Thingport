@@ -35,6 +35,7 @@ import DetailsStep from "./DetailsStep";
 import PicturesStep from "./PicturesStep";
 import ProfilesStep from "./ProfilesStep";
 import PublishProgress from "./PublishProgress";
+import { useDescriptionLengths } from "./useDescriptionLengths";
 import { useLostStarts } from "./useLostStarts";
 import FilesStep from "./FilesStep";
 import { isOpenJob, missingByStep, openingStep, sentProfiles, stepsFor, type PublishStep } from "./publishSteps";
@@ -204,7 +205,8 @@ export default function PublishDialog({
   }, [checkKey, print.id, provider, fail, reloads]);
 
   const steps = useMemo(() => (rules ? stepsFor(rules) : []), [rules]);
-  const missing = form && input && rules ? missingByStep(form, input, rules, checks) : null;
+  const measured = useDescriptionLengths(input?.description ?? "", Boolean(rules?.descriptionAs));
+  const missing = form && input && rules ? missingByStep(form, input, rules, checks, measured) : null;
   // Opens on the first step that needs something, once the checks have said what they find.
   const checked = toCheck.every(({ plateId }) => checks[plateId]);
   useEffect(() => {
@@ -383,7 +385,15 @@ export default function PublishDialog({
             }}
           >
             {shown === "details" && (
-              <DetailsStep form={form} input={input} rules={rules} licenses={licenses} site={site} onChange={update} />
+              <DetailsStep
+                form={form}
+                input={input}
+                rules={rules}
+                measured={measured}
+                licenses={licenses}
+                site={site}
+                onChange={update}
+              />
             )}
             {shown === "pictures" && <PicturesStep form={form} input={input} rules={rules} onChange={update} />}
             {shown === "profiles" && (

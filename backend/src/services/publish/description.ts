@@ -4,6 +4,7 @@
 import * as cheerio from "cheerio";
 import { decodeHTMLStrict } from "entities";
 import { type Links, Marked, type Token, type Tokens } from "marked";
+import type { PublishRules } from "../../providers/_lib/types.generated";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
@@ -15,14 +16,15 @@ const escapeWritten = (text: string) =>
 const PUBLIC_IMAGE = /^https:\/\//i;
 const SAFE_LINK = /^(?:https?:|mailto:)/i;
 
-// Line breaks kept as the model page shows them (remark-breaks there). Raw HTML is left out, links go only to web and
-// mail addresses, and only pictures on the open web come: one of the model's own (/api/...) is nowhere the site can
-// reach.
+// Line breaks kept as the model page shows them (remark-breaks there). Raw HTML keeps only its words, links go only to
+// web and mail addresses, and only pictures on the open web come: one of the model's own (/api/...) is nowhere the site
+// can reach.
 const markdown = new Marked({
   gfm: true,
   breaks: true,
   renderer: {
-    html: () => "",
+    // A block's words, as text; of a tag in a line of text nothing (its words are the text's).
+    html: ({ text, block }) => (block ? shownHtml(text) : ""),
     // Text is escaped whatever marked makes of the HTML around it: after a raw <code> or <pre> it hands on what follows
     // as is (`escaped`), which would carry live markup (an <img> with its onerror) past the tags left out above, so that
     // is escaped whole. Written text keeps its character references, as marked's own renderer does.
@@ -47,6 +49,15 @@ const markdown = new Marked({
 export function descriptionHtml(text: string): string {
   return text.trim() ? (markdown.parse(text, { async: false }) as string).trim() : "";
 }
+
+/** Raw HTML's words as paragraphs of HTML, escaped so nothing in them is markup, each line of one kept. */
+const shownHtml = (html: string) =>
+  htmlShown(html)
+    .split(/\n{2,}/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean)
+    .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>\n`)
+    .join("");
 
 /** HTML's text as a browser reads it (its textContent): markup left out, character references read as HTML reads them,
  *  so one it doesn't know stays as written. */
@@ -95,6 +106,18 @@ export function descriptionHtmlWithin(text: string, room: number): string {
     break;
   }
   return html.trim();
+}
+
+/** How a site gets a description (PublishRules.descriptionAs). */
+export type DescriptionForm = NonNullable<PublishRules["descriptionAs"]>;
+
+/** A description's length as a site getting it as `form` counts it toward its limit: as HTML its text as a browser
+ *  reads it, as Markdown or plain text as written. Without a form, as typed. */
+export function descriptionLength(text: string, form: DescriptionForm | undefined): number {
+  if (form === "html") return htmlTextLength(descriptionHtml(text));
+  if (form === "markdown") return descriptionMarkdown(text).length;
+  if (form === "text") return descriptionText(text).length;
+  return text.length;
 }
 
 /** A line of plain text (a title) as a paragraph of HTML, nothing in it read as Markdown. */

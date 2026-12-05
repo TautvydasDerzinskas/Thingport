@@ -6511,6 +6511,11 @@
         "fromSourceHelp": "Il vient d'un autre site : il part donc comme remix ou republication de sa page là-bas, selon ce que permet sa licence.",
         "originalUrl": "Lien de l'original",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "Comptée comme {{site}} l'affiche : son texte, sans les marques Markdown ni les adresses des liens.",
+          "markdown": "Comptée comme {{site}} la reçoit : en Markdown, sans les images de cette instance Thingport.",
+          "text": "Comptée comme {{site}} la reçoit : en texte brut sans les marques Markdown, l'adresse de chaque lien écrite en entier."
+        },
         "summary": "Résumé",
         "reupload": "Republication",
         "reuploadHelp": "Republication : le modèle de quelqu'un d'autre publié tel quel, en citant sa page, là où sa licence le permet.",
@@ -6597,7 +6602,7 @@
         "tagCount": "{{max}} étiquettes au maximum",
         "description": "Donnez une description",
         "descriptionLong": "Raccourcissez la description à {{descriptionMax, number}} caractères",
-        "descriptionPicturesOnly": "Ajoutez du texte à la description : les images de cette instance Thingport et le HTML n'y sont pas envoyés",
+        "descriptionPicturesOnly": "Ajoutez du texte à la description : les images de cette instance Thingport et les balises HTML n'y sont pas envoyées",
         "category": "Choisissez une catégorie",
         "source": "Choisissez une origine que ce site accepte",
         "license": "Choisissez une licence",

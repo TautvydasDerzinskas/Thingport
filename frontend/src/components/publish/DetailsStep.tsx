@@ -7,17 +7,28 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
-import type { PublishForm, PublishInput, PublishSource } from "../../api/publish";
+import type { DescriptionLengths, PublishForm, PublishInput, PublishSource } from "../../api/publish";
 import type { LicenseOption } from "../../api/prints";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import Segmented from "../controls/Segmented";
 import HelpTip from "../HelpTip";
-import { descriptionMaxOf, isWebLink, licensesFor, showsNothing, tagCount, tagMaxOf } from "./publishSteps";
+import DescriptionCount from "./DescriptionCount";
+import {
+  descriptionLengthOf,
+  descriptionMaxOf,
+  isWebLink,
+  licensesFor,
+  showsNothing,
+  tagCount,
+  tagMaxOf,
+} from "./publishSteps";
 
 type Props = {
   form: PublishForm;
   input: PublishInput;
   rules: PublishRules;
+  /** The description's lengths as the server counts them (useDescriptionLengths). */
+  measured: DescriptionLengths | null;
   licenses: LicenseOption[];
   site: string;
   onChange: (changes: Partial<PublishInput>) => void;
@@ -29,7 +40,7 @@ type AiAnswer = "yes" | "no" | "";
 
 /** What the model is: its title, summary, description, category and tags on the site, its licence, whose it is, and
  *  whether it was made with AI, where the site asks. */
-export default function DetailsStep({ form, input, rules, licenses, site, onChange }: Props) {
+export default function DetailsStep({ form, input, rules, measured, licenses, site, onChange }: Props) {
   const { t } = useTranslation("models");
   // Its sub-categories under their parents; a category with none is its own.
   const categories = useMemo<Category[]>(() => {
@@ -54,7 +65,9 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
   const longTag = input.tags.some((tag) => tag.trim().length > tagMaxOf(rules));
   const manyTags = Boolean(rules.tagsMax && tagCount(input.tags) > rules.tagsMax);
   const descriptionMax = descriptionMaxOf(rules);
-  const longDescription = input.description.length > descriptionMax;
+  // Counted as the site gets it: as plain text, a link's address written out.
+  const descriptionLength = descriptionLengthOf(input.description, rules, measured);
+  const longDescription = descriptionLength > descriptionMax;
   const noWords = Boolean(rules.descriptionRequired) && showsNothing(input.description);
 
   const originHelp = t(fromSource ? "publish.details.fromSourceHelp" : "publish.details.originHelp");
@@ -105,15 +118,15 @@ export default function DetailsStep({ form, input, rules, licenses, site, onChan
         onChange={(event) => onChange({ description: event.target.value })}
         error={longDescription || noWords}
         helperText={
-          longDescription
-            ? t("publish.missing.descriptionLong", { descriptionMax })
-            : noWords
-              ? t("publish.missing.descriptionPicturesOnly")
-              : input.source === "remix" && !rules.remixNote
-                ? t("publish.details.remixNote", { site })
-                : rules.descriptionMax
-                  ? count(input.description.length, rules.descriptionMax)
-                  : undefined
+          longDescription ? (
+            t("publish.missing.descriptionLong", { descriptionMax })
+          ) : noWords ? (
+            t("publish.missing.descriptionPicturesOnly")
+          ) : input.source === "remix" && !rules.remixNote ? (
+            t("publish.details.remixNote", { site })
+          ) : rules.descriptionMax ? (
+            <DescriptionCount count={count(descriptionLength, rules.descriptionMax)} rules={rules} site={site} />
+          ) : undefined
         }
       />
       <Autocomplete

@@ -6265,6 +6265,11 @@
         "fromSourceHelp": "Es stammt von einer anderen Plattform und geht deshalb als Remix oder Reupload seiner Seite dort, wie seine Lizenz es erlaubt.",
         "originalUrl": "Link zum Original",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "So gezählt, wie {{site}} sie zeigt: nur der Text, ohne Markdown-Zeichen und Linkadressen.",
+          "markdown": "So gezählt, wie {{site}} sie bekommt: Markdown, ohne Bilder von dieser Thingport-Instanz.",
+          "text": "So gezählt, wie {{site}} sie bekommt: reiner Text ohne Markdown-Zeichen, die Adresse jedes Links ausgeschrieben."
+        },
         "summary": "Zusammenfassung",
         "reupload": "Reupload",
         "reuploadHelp": "Reupload: das Modell einer anderen Person unverändert veröffentlicht, mit Nennung seiner Seite, wo seine Lizenz es erlaubt.",
@@ -6349,7 +6354,7 @@
         "tagCount": "Höchstens {{max}} Tags",
         "description": "Gib eine Beschreibung ein",
         "descriptionLong": "Kürze die Beschreibung auf {{descriptionMax, number}} Zeichen",
-        "descriptionPicturesOnly": "Ergänze Text in der Beschreibung: Bilder von dieser Thingport-Instanz und HTML gehen dort nicht mit",
+        "descriptionPicturesOnly": "Ergänze Text in der Beschreibung: Bilder von dieser Thingport-Instanz und HTML-Tags gehen dort nicht mit",
         "category": "Wähle eine Kategorie",
         "source": "Wähle eine Herkunft, die diese Seite annimmt",
         "license": "Wähle eine Lizenz",

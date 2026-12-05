@@ -6030,6 +6030,11 @@
         "fromSourceHelp": "它来自另一个网站，所以按其许可证允许的方式，作为其页面的改编或转载发送。",
         "originalUrl": "原作链接",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "按 {{site}} 显示的方式计数：仅计文字，不含 Markdown 标记和链接地址。",
+          "markdown": "按 {{site}} 收到的方式计数：Markdown，不含此 Thingport 实例中的图片。",
+          "text": "按 {{site}} 收到的方式计数：不含 Markdown 标记的纯文本，每个链接的地址都会完整写出。"
+        },
         "summary": "简介",
         "reupload": "转载",
         "reuploadHelp": "转载：按原样发布别人的模型并注明其页面，仅限其许可证允许时。",
@@ -6112,7 +6117,7 @@
         "tagCount": "标签最多 {{max}} 个",
         "description": "请填写描述",
         "descriptionLong": "请将描述缩短至 {{descriptionMax, number}} 个字符以内",
-        "descriptionPicturesOnly": "请在描述中添加文字：此 Thingport 实例中的图片和 HTML 不会发送到那里",
+        "descriptionPicturesOnly": "请在描述中添加文字：此 Thingport 实例中的图片和 HTML 标签不会发送到那里",
         "category": "请选择分类",
         "source": "请选择此网站接受的来源",
         "license": "请选择许可证",

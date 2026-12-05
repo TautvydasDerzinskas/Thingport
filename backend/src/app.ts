@@ -86,8 +86,8 @@ export function createApp(): Express {
   // holds up to 50 of them: room for that, escaping included, for someone signed in.
   app.use("/api/me/send-targets", requireAuth, express.json({ limit: "16mb" }));
   // A model to publish holds a description of up to 100,000 characters, up to four bytes each in UTF-8 and more once
-  // escaped, beside its titles and tags: room for that, for someone signed in.
-  app.use("/api/print/:id/publish", requireAuth, express.json({ limit: "2mb" }));
+  // escaped, beside its titles and tags: room for that, for someone signed in. The wizard has the description measured.
+  app.use(["/api/print/:id/publish", "/api/publish/description-length"], requireAuth, express.json({ limit: "2mb" }));
   app.use(express.json());
   app.use("/api", trackClients);
   // Refuses changes to the models and collections tools bring, whichever router would make them.

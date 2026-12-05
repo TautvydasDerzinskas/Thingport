@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   descriptionHtml,
   descriptionHtmlWithin,
+  descriptionLength,
   descriptionMarkdown,
   descriptionShowsAnything,
   descriptionText,
@@ -36,6 +37,33 @@ describe("a description to publish", () => {
     );
     expect(descriptionHtml("[enc](javascript&#58;alert(1))")).toBe("<p>enc</p>");
     expect(descriptionHtml("![own](/api/preview-image/1/file.jpg)")).toBe("<p></p>");
+  });
+
+  it("keeps the words of a raw HTML block as text: escaped, its paragraphs and lines apart, no script or style", () => {
+    expect(descriptionHtml("<p>Print at 200°C.</p>")).toBe("<p>Print at 200°C.</p>");
+    expect(descriptionHtml("<div>A &amp; B <img src=x onerror=alert(1)> &lt;b&gt;</div>")).toBe(
+      "<p>A &amp; B  &lt;b&gt;</p>",
+    );
+    expect(descriptionHtml("<div><p>One</p><p>Two<br>lines</p><script>bad()</script><style>p{}</style></div>")).toBe(
+      "<p>One</p>\n<p>Two<br>lines</p>",
+    );
+    expect(descriptionHtml("Intro\n\n<div>\nPrint flat.\n</div>\n\nOutro")).toBe(
+      "<p>Intro</p>\n<p>Print flat.</p>\n<p>Outro</p>",
+    );
+    // A tag in a line of text leaves its words to the text, as before.
+    expect(descriptionHtml("A <b>bold</b> word")).toBe("<p>A bold word</p>");
+    // Its words count toward a length, and are cut like any block's.
+    expect(htmlTextLength(descriptionHtml("<p>Print flat.</p>"))).toBe(11);
+    expect(descriptionHtmlWithin("<p>One two three four</p>", 9)).toBe("<p>One two…</p>");
+  });
+
+  it("measures a description as a site counts it: as the HTML's text, the Markdown or the plain text it gets", () => {
+    const text = "**ab** [x](https://e.co) <b>c</b>";
+    expect(descriptionLength(text, undefined)).toBe(33);
+    expect(descriptionLength(text, "markdown")).toBe(26);
+    // "ab x c", and with the link's address: "ab x (https://e.co) c".
+    expect(descriptionLength(text, "html")).toBe(6);
+    expect(descriptionLength(text, "text")).toBe(21);
   });
 
   it("brings no live markup from inside raw HTML it leaves out", () => {
@@ -178,9 +206,10 @@ describe("a description to publish", () => {
     expect(descriptionShowsAnything("![render](https://example.com/p.png)")).toBe(true);
     expect(descriptionShowsAnything("![render](/api/print/x/images/y) Print flat.")).toBe(true);
     expect(descriptionShowsAnything("![render](<https://example.com/p.png>)")).toBe(true);
-    // Raw HTML doesn't go, a picture off the web in it neither.
+    // Raw HTML's words go, as text; a picture off the web in it doesn't, nor a script's words.
     expect(descriptionShowsAnything('<img src="https://example.com/p.png">')).toBe(false);
-    expect(descriptionShowsAnything("<p>Print flat.</p>")).toBe(false);
+    expect(descriptionShowsAnything("<div><script>show()</script></div>")).toBe(false);
+    expect(descriptionShowsAnything("<p>Print flat.</p>")).toBe(true);
     // A reference to a space is one; in code it shows as written.
     expect(descriptionShowsAnything("&nbsp;")).toBe(false);
     expect(descriptionShowsAnything("&#160;&#x20; &ThickSpace;")).toBe(false);

@@ -451,8 +451,9 @@ A site models can be published to says so in its manifest, `capabilities.publish
 goes (`content`: its 3MFs as print profiles, MakerWorld's, or its files as they are, in their folders, Printables'),
 how long a title, a summary and a print profile's title may be, how many tags it takes and how long each may be
 (`tagsMax`, `tagMax`, where the site limits them), whether it keeps only the tags it has already (`listedTagsOnly`),
-needs a description (`descriptionRequired`) and how long one may be (`descriptionMax`, counted in Markdown; a site taking
-plain text gets `descriptionText`'s), how many pictures it takes, whose a model may be
+needs a description (`descriptionRequired`) and how long one may be (`descriptionMax`, counted as the site gets it,
+`descriptionAs`: HTML's text, Markdown, or plain text with each link's address written out), how many pictures it takes,
+whose a model may be
 (`sources`: `original`, `remix`, `reupload`), whether a remix says what it changed apart (`remixNote`), whether it asks
 about AI (`aiGenerated`), and how it may go (`visibilities`: a `draft` left on the site, `private`, `public`). The
 wizard checks a form against these before anything is sent, and the publish route again.

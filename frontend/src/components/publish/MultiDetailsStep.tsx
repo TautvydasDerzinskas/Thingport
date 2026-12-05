@@ -9,14 +9,16 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
-import type { PublishForm, PublishInput, PublishSource } from "../../api/publish";
+import type { DescriptionLengths, PublishForm, PublishInput, PublishSource } from "../../api/publish";
 import type { LicenseOption } from "../../api/prints";
 import type { ProviderId } from "../../providers/index.generated";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import Segmented from "../controls/Segmented";
 import HelpTip from "../HelpTip";
+import DescriptionCount from "./DescriptionCount";
 import { ProviderLogo } from "../Layout/ConfigurationDialog/providerLogos";
 import {
+  descriptionLengthOf,
   descriptionMaxOf,
   isWebLink,
   sharedLicenses,
@@ -33,6 +35,8 @@ export type SiteForm = { site: ProviderId; name: string; form: PublishForm; inpu
 type Props = {
   sites: SiteForm[];
   shared: SharedAnswers;
+  /** The description's lengths as the server counts them (useDescriptionLengths). */
+  measured: DescriptionLengths | null;
   licenses: LicenseOption[];
   onShared: (changes: Partial<SharedAnswers>) => void;
   onSite: (site: ProviderId, changes: Partial<PublishInput>) => void;
@@ -52,7 +56,7 @@ function categoriesOf(form: PublishForm): Category[] {
 
 /** What the model is, for several sites at once: what they share entered once, then a row per site for its category,
  *  and the fields only some sites ask for, under that site's name. */
-export default function MultiDetailsStep({ sites, shared, licenses, onShared, onSite }: Props) {
+export default function MultiDetailsStep({ sites, shared, measured, licenses, onShared, onSite }: Props) {
   const { t, i18n } = useTranslation("models");
   const titleLength = shared.title.trim().length;
   // The counts under the title, each site's limit: what the title field is described by.
@@ -65,9 +69,10 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
   const fewerTags = sites
     .filter((s) => s.rules.tagsMax && tagCount(shared.tags) > s.rules.tagsMax)
     .toSorted((a, b) => a.rules.tagsMax! - b.rules.tagsMax!)[0];
-  // Of the sites the description is too long for, the one taking the shortest.
+  // Of the sites the description is too long for, each counting it as it gets it, the one taking the shortest.
+  const descriptionLength = (s: SiteForm) => descriptionLengthOf(shared.description, s.rules, measured);
   const longDescription = sites
-    .filter((s) => shared.description.length > descriptionMaxOf(s.rules))
+    .filter((s) => descriptionLength(s) > descriptionMaxOf(s.rules))
     .toSorted((a, b) => descriptionMaxOf(a.rules) - descriptionMaxOf(b.rules))[0];
   // The shortest a site that limits it takes, whose count shows under it.
   const descriptionLimit = sites
@@ -134,9 +139,13 @@ export default function MultiDetailsStep({ sites, shared, licenses, onShared, on
             ? `${longDescription.rules.descriptionMax ? `${longDescription.name}: ` : ""}${t("publish.missing.descriptionLong", { descriptionMax: descriptionMaxOf(longDescription.rules) })}`
             : noWords
               ? t("publish.missing.descriptionPicturesOnly")
-              : descriptionLimit
-                ? `${descriptionLimit.name} ${t("publish.details.count", { count: shared.description.length, max: descriptionLimit.rules.descriptionMax })}`
-                : undefined
+              : descriptionLimit && (
+                  <DescriptionCount
+                    count={`${descriptionLimit.name} ${t("publish.details.count", { count: descriptionLength(descriptionLimit), max: descriptionLimit.rules.descriptionMax })}`}
+                    rules={descriptionLimit.rules}
+                    site={descriptionLimit.name}
+                  />
+                )
         }
       />
       <Autocomplete

@@ -20,7 +20,7 @@ import { assertNotToolModel } from "../printEditService";
 import { addSiteLink, SITE_LINK_LIMIT, siteLinksOf, type SiteLinkOut } from "../siteLinkService";
 import { PENDING_STORAGE_PATH } from "../../modelFiles/pending";
 import { checkThreeMf } from "../threeMfCheck";
-import { descriptionHtml, descriptionShowsAnything } from "./description";
+import { descriptionHtml, descriptionLength, descriptionShowsAnything } from "./description";
 import type { ThreeMfCheckResult } from "../threeMfCheck/types";
 import {
   PublishFailure,
@@ -278,12 +278,14 @@ function checkedInput(body: unknown, prepared: PublishPrepared, rules: PublishRu
   // Pictures only this instance can open don't go there, so one of only those would reach the site empty.
   if (rules.descriptionRequired && !descriptionShowsAnything(raw.description)) {
     refuse(
-      "Give it words in the description: pictures from this instance and HTML don't go there",
+      "Give it words in the description: pictures from this instance and HTML's tags don't go there",
       "DESCRIPTION_PICTURES_ONLY",
     );
   }
-  if (rules.descriptionMax && raw.description.length > rules.descriptionMax) {
-    refuse(`A description takes up to ${rules.descriptionMax} characters`, "DESCRIPTION_LONG");
+  // Counted as the site gets it: as plain text, a link's address written out makes it longer than the Markdown.
+  if (rules.descriptionMax && descriptionLength(raw.description, rules.descriptionAs) > rules.descriptionMax) {
+    const as = rules.descriptionAs === "text" ? " as plain text" : rules.descriptionAs === "html" ? " of text" : "";
+    refuse(`A description takes up to ${rules.descriptionMax} characters${as}`, "DESCRIPTION_LONG");
   }
   if (rules.summaryMax) {
     if (!raw.summary) refuse("Give it a summary", "SUMMARY");

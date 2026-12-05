@@ -1,6 +1,7 @@
 // What the publish wizard's steps still need, and where it opens: the logic of PublishDialog, kept apart to be tested.
 import { Marked, type Token, type Tokens } from "marked";
 import type {
+  DescriptionLengths,
   PublishCheck,
   PublishForm,
   PublishInput,
@@ -54,11 +55,22 @@ const spacesRead = (text: string) =>
     return valid && !String.fromCodePoint(code).trim() ? " " : ref;
   });
 
-/** Whether some of these show on a site: words, or a picture off the open web. Raw HTML doesn't go, nor a picture this
- *  instance keeps, whose alt text goes with it. */
+/** Whether raw HTML shows words, which go as text: what's left without its tags, comments, scripts and styles. */
+const htmlShowsWords = (html: string) =>
+  spacesRead(
+    html
+      .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
+      .replace(/<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, "")
+      .replace(/<(?:\/?[A-Za-z]|[!?])[^>]*>?/g, ""),
+  ).trim() !== "";
+
+/** Whether some of these show on a site: words, or a picture off the open web. Of raw HTML only a block's words go (a
+ *  tag in a line of text has its words in the text), and no picture in it, nor a picture this instance keeps, whose alt
+ *  text goes with it. */
 function showsAnything(tokens: Token[]): boolean {
   return tokens.some((token) => {
-    if (token.type === "html" || token.type === "def") return false;
+    if (token.type === "html") return token.block && htmlShowsWords(token.text);
+    if (token.type === "def") return false;
     if (token.type === "image") return PUBLIC_IMAGE.test(token.href);
     if (token.type === "list") return showsAnything(token.items);
     if (token.type === "table") {
@@ -74,7 +86,7 @@ function showsAnything(tokens: Token[]): boolean {
 }
 
 /** Whether a description, though written, shows nothing on a site once what doesn't go there is left out: pictures this
- *  instance keeps, and raw HTML. The server refuses it on a site that needs a description. */
+ *  instance keeps, and raw HTML's tags. The server refuses it on a site that needs a description. */
 export function showsNothing(description: string): boolean {
   return Boolean(description.trim()) && !showsAnything(markdown.lexer(description));
 }
@@ -113,6 +125,10 @@ export const tagMaxOf = (rules: PublishRules) => rules.tagMax ?? TAG_MAX;
 export const descriptionMaxOf = (rules: PublishRules) => rules.descriptionMax ?? DESCRIPTION_MAX;
 /** The longest description the publish route takes. */
 export const DESCRIPTION_MAX = 100_000;
+/** The description's length as the site counts it toward its limit: as it gets it (descriptionAs), once the server has
+ *  measured it, else as typed. */
+export const descriptionLengthOf = (description: string, rules: PublishRules, measured: DescriptionLengths | null) =>
+  rules.descriptionAs && measured ? measured[rules.descriptionAs] : description.length;
 
 /** How many tags go, counted as the publish route counts them: trimmed, each once. */
 export const tagCount = (tags: string[]) => new Set(tags.map((tag) => tag.trim())).size;
@@ -199,12 +215,13 @@ export function sharedSources(sites: { form: PublishForm; rules: PublishRules }[
 }
 
 /** What each step still needs before the model can be sent. A profile's check still running counts, so Publish
- *  waits for it. */
+ *  waits for it. `measured`: the description's lengths as the server counts them (useDescriptionLengths). */
 export function missingByStep(
   form: PublishForm,
   input: PublishInput,
   rules: PublishRules,
   checks: Record<string, PublishCheck | undefined>,
+  measured: DescriptionLengths | null = null,
 ): Record<PublishStep, Missing[]> {
   const details: Missing[] = [];
   // Counted as they're sent, trimmed.
@@ -215,7 +232,9 @@ export function missingByStep(
   if (rules.tagsMax && tagCount(input.tags) > rules.tagsMax) details.push("tagCount");
   if (rules.descriptionRequired && !input.description.trim()) details.push("description");
   else if (rules.descriptionRequired && showsNothing(input.description)) details.push("descriptionPicturesOnly");
-  else if (input.description.length > descriptionMaxOf(rules)) details.push("descriptionLong");
+  else if (descriptionLengthOf(input.description, rules, measured) > descriptionMaxOf(rules)) {
+    details.push("descriptionLong");
+  }
   if (rules.summaryMax) {
     const sentSummary = input.summary.trim();
     if (!sentSummary) details.push("summary");
