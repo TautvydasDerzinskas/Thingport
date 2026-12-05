@@ -11,7 +11,7 @@ import { STORAGE } from "../src/config";
 import { mismatchedFiles } from "../src/modelFiles/journal";
 import JSZip from "jszip";
 import { outcomeUnknown } from "../src/services/modelFileEdits";
-import { addPlatesToPrint, createPrint, factsStill } from "../src/services/printCreation";
+import { addPlatesToPrint, createPrint, factsMoved, factsStill } from "../src/services/printCreation";
 import { deletePreparedFile, saveFile, saveFileFromTemp } from "../src/services/printFileService";
 import { checkLibraryInvariants, faults, hits, pauseAt, useStorageKit, type KitUser } from "./harness";
 import { disputeTransactions } from "./helpers/transactions";
@@ -480,6 +480,15 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
+  it("keeps no facts of a file written to as it moved, though it came back to the size and time they were read at", () => {
+    const facts = { ino: "7", size: 10, mtimeNs: "100", metadata: { sliced: 1 } };
+    const found = { ino: "7", size: 10, mtimeNs: "100" };
+    expect(factsMoved(facts, { was: found, now: found, rewritten: false })).toEqual(facts);
+    // Found as read, then written to in place before the rename: what landed may stamp the same, but isn't those bytes.
+    expect(factsMoved(facts, { was: found, now: { ...found, mtimeNs: "200" }, rewritten: true })).toBeNull();
+    expect(factsMoved(facts, { was: found, now: found, rewritten: true })).toBeNull();
+  });
+
   it("refuses a role change for a plate whose file is gone, writing nothing", async () => {
     const { print } = await model();
     const [extra] = (await add(print.id, [["extra.stl", "solid x\nendsolid x\n"]])).body.results;
@@ -615,6 +624,7 @@ describe("changing what a file is", () => {
   it("says a plate's rename is unfinished when a disk error stops its move after the name is saved", async () => {
     const made = await kit.model(owner, { plates: ["part.stl", "other.stl"] });
     const [plate] = made.plates;
+    const bytes = fs.readFileSync(path.join(STORAGE, plate.storagePath));
     faults.at("rename:journal.move", 1, "EIO");
     const res = await patch(made.print.id, plate.id, { name: "arm.stl" });
     expect([res.status, res.body.code]).toEqual([500, "rename_unfinished"]);
@@ -626,6 +636,8 @@ describe("changing what a file is", () => {
     expect((await patch(made.print.id, plate.id, { name: "arm.stl" })).status).toBe(200);
     const moved = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
     expect(path.basename(moved.storagePath)).toBe("arm.stl");
+    // The file itself where the row says, not only the name.
+    expect(fs.readFileSync(path.join(STORAGE, moved.storagePath))).toEqual(bytes);
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
@@ -653,6 +665,8 @@ describe("changing what a file is", () => {
     expect((await patch(made.print.id, plate.id, { name: "arm.stl" })).status).toBe(200);
     const moved = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
     expect(path.basename(moved.storagePath)).toBe("arm.stl");
+    // The file itself where the row says, not only the name.
+    expect(fs.readFileSync(path.join(STORAGE, moved.storagePath))).toEqual(bytes);
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
@@ -680,6 +694,8 @@ describe("changing what a file is", () => {
     expect((await res).status).toBe(200);
     const moved = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
     expect(path.basename(moved.storagePath)).toBe("arm.stl");
+    // The file itself where the row says, not only the name.
+    expect(fs.readFileSync(path.join(STORAGE, moved.storagePath))).toEqual(bytes);
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
@@ -1151,6 +1167,33 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
+  it("leaves a file put at a move's new place while its old place was looked at, before it could be put back at once", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    const from = path.join(STORAGE, row.storagePath);
+    const to = path.join(path.dirname(from), "print.3mf");
+    faults.at("fileState:journal.landed", 1, "EIO");
+    // The put-back's look at the old place, once the look after the rename failed.
+    const puttingBack = pauseAt("fileState:journal.undo", 1, { path: from });
+    const before = mismatchedFiles();
+    const res = kit.start(() => patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
+    await puttingBack.reachedBy(res);
+    try {
+      fs.writeFileSync(`${to}.other`, "another file");
+      fs.renameSync(`${to}.other`, to);
+    } finally {
+      puttingBack.release();
+    }
+    expect((await res).status).toBe(500);
+    // Not taken to the old place, where the row would serve it: left, and counted by the undo alone.
+    expect(fs.readFileSync(to, "utf8")).toBe("another file");
+    expect(fs.existsSync(from)).toBe(false);
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(to);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
   it("counts a file at a move's old place with its inode but not its stamp, when the move didn't put it back", async () => {
     const { print } = await model();
     const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
@@ -1497,7 +1540,8 @@ describe("changing what a file is", () => {
         ["spare.gcode", "; estimated printing time (normal mode) = 30m\nG28\n"],
       ])
     ).body.results;
-    const row = await prisma.printFile.findUniqueOrThrow({ where: { id: spare.id } });
+    // With a hash, as the backfill records one.
+    const row = await prisma.printFile.update({ where: { id: spare.id }, data: { contentSha256: "f".repeat(64) } });
     expect(row.metadata).not.toBeNull();
     const queued = pauseAt("lock:lane");
     const res = kit.start(() => patch(print.id, spare.id, { role: "prepared" }));
@@ -1515,6 +1559,9 @@ describe("changing what a file is", () => {
     const after = await prisma.printFile.findUniqueOrThrow({ where: { id: spare.id } });
     expect(after.role).toBe("PREPARED");
     expect(after.metadata).toBeNull();
+    // Nor the hash of those bytes; the size it was saved with stays.
+    expect(after.contentSha256).toBeNull();
+    expect(after.size).toBe(row.size);
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 

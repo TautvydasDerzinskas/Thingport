@@ -1011,7 +1011,8 @@ const addModelFiles: McpToolDefinition = {
     "answered on its own in `results`: one that fails leaves the others added. Sent again with the same `op_id` and " +
     "the whole list in its order (each file is keyed by its place, so never only the ones that failed), the files " +
     "the first call saved answer with what it saved instead of being added twice, and those it couldn't store are " +
-    "tried again. " +
+    "tried again. `files` is the model's files after; when they can't be read, `files_error` says so and " +
+    "list_model_files gives them, the files added all the same. " +
     `Files go as base64, up to ${MCP_UPLOAD_MAX_BYTES / MB} MB in all.`,
   readOnly: false,
   destructive: false,
@@ -1093,10 +1094,15 @@ const addModelFiles: McpToolDefinition = {
       const answer = failed.find(outcomeUnknown) ?? failed[0];
       throw new HttpError(answer.status, answer.error, answer.code);
     }
-    return {
-      results,
-      files: (await modelFiles(userId, modelId)).map((file) => fileOut(ctx, file)),
-    };
+    // Saved: a list that can't be read after them never takes the results out of the answer.
+    try {
+      return { results, files: (await modelFiles(userId, modelId)).map((file) => fileOut(ctx, file)) };
+    } catch {
+      return {
+        results,
+        files_error: "The model's files couldn't be read after the addition; list_model_files gives them",
+      };
+    }
   },
 };
 

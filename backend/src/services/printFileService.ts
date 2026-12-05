@@ -437,11 +437,17 @@ export async function setFileRoleIn(
   if (!isPreparedPrintFilename(record.filename) && !metadata) {
     throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
   }
+  // Read, then written over since: its hash is of other bytes too, for the backfill to read again. Its size stays the
+  // one it was saved with.
+  const writtenOver = !!facts && !same;
   return lane.tx(async (tx) => {
     // What was read of it now, or nothing: what its row held may be of bytes written over since (Fs 3).
     await tx.printFile.update({
       where: { id: record.id },
-      data: { metadata: metadata ? (metadata as Prisma.InputJsonValue) : Prisma.DbNull },
+      data: {
+        metadata: metadata ? (metadata as Prisma.InputJsonValue) : Prisma.DbNull,
+        ...(writtenOver ? { contentSha256: null } : {}),
+      },
     });
     await makePreparedPrint(tx, printId, record.id);
     return tx.printFile.findUniqueOrThrow({ where: { id: record.id } });

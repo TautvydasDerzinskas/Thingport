@@ -60,9 +60,10 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   its rows down in one transaction under that lock, so a failure leaves the model whole; then removes every file and
   picture they named, in its folder and the old shared ones. A file it can't remove is logged and left; a picture is
   still removed quietly, as pictures aren't under these rules yet. Pinned by `tests/modelFiles/removeModel.test.ts`.
-- **A model's files change one request at a time.** `services/modelFileEdits.ts` is how the REST API
+- **A model's files change by one request each.** `services/modelFileEdits.ts` is how the REST API
   (`POST /print/:id/files` and `PATCH /print/:id/files/:fileId`) and the MCP tools add files, rename them and change what
-  they are to the model. An added
+  they are to the model. Each file of an addition takes its own turn of the model's lane, so two additions to one model
+  can interleave file by file (each name is still numbered apart from those saved before it). An added
   file goes by its kind; a sliced one takes the prepared slot only while it's empty, and only a role given (a copy's,
   or `setModelFileRole`) replaces the print, the one before kept as a supporting file (D4-J). An addition answers each
   file on its own; with an `op_id` each file has a key (a plate's upload ID, a file's operation key), so the request
@@ -133,7 +134,8 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   while the file is still the one read (size and modified time); a page asking for it doesn't wait on the model, as its
   keep is queued while the model is busy. A profile match's hashes are recorded the same way. A sliced file's facts,
   read before a role change, are kept while the file is still the one read (inode, size and modified time), through a
-  move by what `move` answers it moved; a file made the print without them gets none of what its row held. A move across
+  move by what `move` answers it moved, and never for one written to as it moved; a file made the print without them
+  gets none of what its row held, and one written over since they were read loses its hash too (its size stays). A move across
   disks refuses (409 `file_changed`) a copy whose original changed while it was copied, so no row keeps a size, hash or
   facts of other bytes. Pinned by `lanePictures.test.ts`, the profile cases in
   `tests/imports.test.ts` and `tests/modelFileEdits.test.ts`.

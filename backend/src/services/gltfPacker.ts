@@ -68,15 +68,20 @@ const pad4 = (length: number) => (4 - (length % 4)) % 4;
 
 /**
  * The .gltf in `bytes` as one .glb, with every buffer and texture it points at read through `read` (a relative URI
- * in, the file's bytes out, or null when it isn't there). A missing buffer is an error, since the scene has no
- * geometry without it; a missing texture is left pointing where it did, and the scene shows without it.
+ * in, the file's bytes out, with the name of the file they came from when it's known, or null when it isn't there).
+ * A missing buffer is an error, since the scene has no geometry without it; a missing texture is left pointing where
+ * it did, and the scene shows without it.
  */
 export async function packGltf(
   bytes: Buffer,
   name: string,
-  read: (uri: string) => Promise<Buffer | null>,
+  read: (uri: string) => Promise<Buffer | { data: Buffer; name: string } | null>,
 ): Promise<Buffer> {
   const json = parseGltf(bytes, name);
+  const readFile = async (uri: string) => {
+    const found = await read(uri);
+    return found === null || Buffer.isBuffer(found) ? { data: found, name: undefined } : found;
+  };
   const parts: Buffer[] = [];
   let length = 0;
   const append = (data: Buffer) => {
@@ -96,7 +101,11 @@ export async function packGltf(
     const uri = buffer.uri;
     let data: Buffer | null = null;
     if (typeof uri === "string") {
-      data = isDataUri(uri) ? (decodeDataUri(uri)?.bytes ?? null) : isRemoteUri(uri) ? null : await read(uri);
+      data = isDataUri(uri)
+        ? (decodeDataUri(uri)?.bytes ?? null)
+        : isRemoteUri(uri)
+          ? null
+          : (await readFile(uri)).data;
     }
     if (!data) {
       throw new HttpError(400, `${name} needs ${uri ?? "a buffer"}, which wasn't uploaded with it`);
@@ -119,10 +128,13 @@ export async function packGltf(
     const uri = image.uri;
     if (typeof uri !== "string" || isRemoteUri(uri)) continue;
     const decoded = isDataUri(uri) ? decodeDataUri(uri) : null;
-    const data = decoded ? decoded.bytes : isDataUri(uri) ? null : await read(uri);
+    const found = decoded || isDataUri(uri) ? null : await readFile(uri);
+    const data = decoded ? decoded.bytes : (found?.data ?? null);
     if (!data) continue;
-    const mimeType =
-      image.mimeType || decoded?.mime || IMAGE_MIME[path.extname(uri.split(/[?#]/)[0]).toLowerCase()] || "image/png";
+    // Typed by the file it was found as, under the name it's kept by: a scene's name for it, or the name it was sent
+    // under, can only lead to it ("texture.jpg%20", "texture.jpg ").
+    const typedBy = found?.name ? normalizeFileName(path.basename(found.name)) : uri.split(/[?#]/)[0];
+    const mimeType = image.mimeType || decoded?.mime || IMAGE_MIME[path.extname(typedBy).toLowerCase()] || "image/png";
     bufferViews.push({ buffer: 0, byteOffset: append(data), byteLength: data.length });
     image.bufferView = bufferViews.length - 1;
     image.mimeType = mimeType;
@@ -227,7 +239,7 @@ export async function packGltfFiles<T extends PackableFile>(
         const file = findReferenced(files, gltf.name, uri);
         if (!file || isGltfName(file.name)) return null;
         used.add(file);
-        return fs.readFile(file.path);
+        return { data: await fs.readFile(file.path), name: file.name };
       });
       const glbPath = tempPath();
       // Listed before it's written: a write that fails part-way leaves a file to clean up too.

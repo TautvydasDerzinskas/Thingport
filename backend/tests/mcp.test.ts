@@ -1133,6 +1133,29 @@ describe("the tools that write", () => {
     );
   });
 
+  it("add_model_files answers its results when the model's files can't be read after them", async () => {
+    const id = await upload(writer.session, "hook.stl");
+    const real = prisma.print.findFirst.bind(prisma.print);
+    const reading = vi.spyOn(prisma.print, "findFirst").mockImplementation(((args: Parameters<typeof real>[0]) => {
+      if (args?.include && "files" in args.include) return Promise.reject(new Error("database gone"));
+      return real(args);
+    }) as typeof real);
+    let added;
+    try {
+      added = await callTool(writer.token, "add_model_files", {
+        model_id: id,
+        files: [{ name: "notes.txt", base64: b64("notes") }],
+      });
+    } finally {
+      reading.mockRestore();
+    }
+    expect(added.isError).toBe(false);
+    expect(added.data.results).toEqual([expect.objectContaining({ name: "notes.txt", ok: true, kind: "supporting" })]);
+    expect(added.data.files).toBeUndefined();
+    expect(added.data.files_error).toMatch(/list_model_files/);
+    expect(await prisma.printFile.count({ where: { printId: id, filename: "notes.txt" } })).toBe(1);
+  });
+
   it("rename_model_file renames any of a model's files, keeping its extension", async () => {
     const id = await upload(writer.session, "arm.stl");
     const { data } = await callTool(writer.token, "add_model_files", {

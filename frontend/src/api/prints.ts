@@ -1050,7 +1050,9 @@ export const printsApi = {
   },
 
   /** Adds files to a model, each going where its kind says unless `as` says otherwise, and each answered on its own.
-   *  `opId`: the request's own key, so sending it again answers with what the first one saved. */
+   *  `opId`: the request's own key. Sent again with the same files in the same order (each file is keyed by its place,
+   *  so never only the ones that failed), it answers with what the first one saved while its receipts are kept (a
+   *  plate's with its model, a file's 7 days), and tries again the files it couldn't store. */
   addFiles: async (
     printId: string,
     files: File[],
@@ -1088,7 +1090,11 @@ export const printsApi = {
       body: JSON.stringify(change),
     });
     if (res.status === 401) throw new UnauthorizedError();
-    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to change the file"));
+    if (!res.ok) {
+      // With its code: a rename saved whose file couldn't be moved yet (`rename_unfinished`) is sent again, not refused.
+      const { message, code } = await readCodedError(res, "Failed to change the file");
+      throw new PrintApiError(message, res.status, code);
+    }
     return res.json();
   },
 

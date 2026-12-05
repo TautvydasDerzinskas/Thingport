@@ -1561,9 +1561,10 @@ export async function factsStill(facts: ReadFacts | null, storagePath: string): 
 }
 
 /** The facts, at the place a move put their file: a rename keeps the file, a copy across disks is of the file found;
- *  null when the file moved isn't the one they were read from. */
+ *  null when the file moved isn't the one they were read from, or was written to as it moved. */
 export function factsMoved(facts: ReadFacts | null, moved: Moved | "stayed"): ReadFacts | null {
   if (!facts || moved === "stayed") return facts;
+  if (moved.rewritten) return null;
   const { was, now } = moved;
   const same = was.ino === facts.ino && was.size === facts.size && was.mtimeNs === facts.mtimeNs;
   return same ? { ...facts, ino: now.ino, size: now.size, mtimeNs: now.mtimeNs } : null;

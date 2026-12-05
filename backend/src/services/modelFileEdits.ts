@@ -35,7 +35,7 @@ import { withGltfPacked, type UploadedFile } from "./uploadService";
 import { gltfReferencedFiles, isGltfName } from "./gltfPacker";
 import { sha256OfRegularFile } from "./fileReuse";
 
-// A model's files changed one request at a time, as its page, the REST API and the MCP tools do it: an addition answers
+// A model's files changed by one request each, as its page, the REST API and the MCP tools do it: an addition answers
 // for each file, any file renames, and what a file is to its model (a plate, a supporting file or the prepared print)
 // changes on its own.
 

@@ -40,8 +40,9 @@ type Staged = Identity & { ino?: string };
 /** A file with its inode. */
 export type Stamp = Identity & { ino: string };
 
-/** The file a move found, and the file at its new place: the same one after a rename, across disks the copy of it.
- *  `rewritten`: written to between the move's first look and its rename, so what was read of its bytes before is stale. */
+/** The file a move found, and the file at its new place as it landed: the same one after a rename, across disks the
+ *  copy of it. `rewritten`: written to between the move's last look and its rename, so what was read of its bytes
+ *  before is stale. */
 export type Moved = { was: Stamp; now: Stamp; rewritten: boolean };
 
 /** What a row keeps of a moved file's bytes (`had`): one written to as it moved takes its size from where it landed,
@@ -264,7 +265,9 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
   const found = await fileState(from, "journal.move");
   const identity = identityOf(found);
   if (!identity || found.state !== "file") return "missing";
-  let was: Stamp = { ...identity, ino: found.ino };
+  const was: Stamp = { ...identity, ino: found.ino };
+  // The file as it landed, when it was written to between the last look and the rename.
+  let landedAs: Stamp | undefined;
   let rewritten = false;
   const changed = () => new HttpError(409, "The file changed while it was being moved; try again", "file_changed");
   const caseOnly = from !== to && from.toLowerCase() === to.toLowerCase();
@@ -341,10 +344,10 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
       }
       if (landed.state !== "file" || landed.ino !== was.ino) throw changed();
       if (!sameStamp(landed, was)) {
-        was = { size: landed.size, mtimeNs: landed.mtimeNs, ino: landed.ino };
+        landedAs = { size: landed.size, mtimeNs: landed.mtimeNs, ino: landed.ino };
         rewritten = true;
         try {
-          await amend(op, steps, { ...entry, identity: { size: was.size, mtimeNs: was.mtimeNs, ino: was.ino } });
+          await amend(op, steps, { ...entry, identity: landedAs });
         } catch (err) {
           // Unrecorded, its undo would look for the file as it was before the write and leave it here: it goes back
           // now, while the file here is surely the one the rename took.
@@ -353,7 +356,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
         }
       }
     }
-    let now: Stamp = was;
+    let now: Stamp = landedAs ?? was;
     if (outcome === "other disk") {
       await keptInPlace();
       const { copied, ino } = await placeAcross(op, from, to);
@@ -600,13 +603,16 @@ function putBackThere(opId: string, from: string, state: FileState): boolean {
 async function putBack(op: Op, from: string, to: string, ino: string, via?: string): Promise<void> {
   try {
     const back = await claim(async () => {
+      // Into a free place, or where the disk folds case through `via`, as the old spelling finds this same file.
+      const free = (await entryState(from, "journal.undo")).state === "missing";
+      const through = free ? undefined : via && (await sameEntry(to, from, "journal.undo")) ? via : null;
+      if (through === null) return false;
+      // The file at the new place looked at last, right before it's renamed: one put there meanwhile stays.
       const there = await fileState(to, "journal.undo");
       if (there.state !== "file" || there.ino !== ino) return false;
-      if ((await entryState(from, "journal.undo")).state !== "missing") {
-        // Where the disk folds case the old spelling finds this same file: no other is in the way.
-        if (!via || !(await sameEntry(to, from, "journal.undo"))) return false;
-        await renameEntry(to, via, "journal.undo");
-        await renameEntry(via, from, "journal.undo");
+      if (through) {
+        await renameEntry(to, through, "journal.undo");
+        await renameEntry(through, from, "journal.undo");
         return true;
       }
       await renameEntry(to, from, "journal.undo");

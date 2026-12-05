@@ -249,6 +249,16 @@ describe("finding what a .gltf points at among files", () => {
     expect(packed).not.toContain(composed);
   });
 
+  it("types a texture by the file it was found as, not by how the scene or the upload spells its name", async () => {
+    const { gltf, bin } = cubeGltf({ imageUri: "base.jpg%20" });
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]);
+    for (const sent of ["base.jpg", "base.jpg "]) {
+      const files = [write("scene.gltf", gltf), write("scene.bin", bin), write(sent, jpeg)];
+      const { files: left } = await packGltfFiles(files, tempPath, made);
+      expect(readGlb(fs.readFileSync(left[0].path)).json.images[0].mimeType).toBe("image/jpeg");
+    }
+  });
+
   it("matches by file name alone when the files came without folders, as an upload's do", async () => {
     const { gltf, bin } = cubeGltf();
     const files = [write("scene.gltf", gltf), write("scene.bin", bin), write("base.png", await png())];

@@ -10,6 +10,7 @@ import {
   PlateReorderResponseError,
   PlateSetChangedError,
   PlateUploadOutcomeUnknownError,
+  PrintApiError,
   printsApi,
   UploadReceiptLookupError,
   ZipTooLargeError,
@@ -450,6 +451,30 @@ describe("printsApi.reorderPlates", () => {
     }
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     await expect(printsApi.reorderPlates("print", ["plate"])).rejects.toBeInstanceOf(PlateReorderResponseError);
+  });
+});
+
+describe("printsApi.changeFile", () => {
+  beforeEach(() => vi.stubGlobal("window", { localStorage: { getItem: () => null } }));
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps an error's status and code, so a rename saved but not yet moved can be sent again", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ detail: "Saved; its file couldn't be moved yet", code: "rename_unfinished" }), {
+          status: 409,
+        }),
+      ),
+    );
+    const sent = printsApi.changeFile("print", "file", { name: "arm.stl" });
+    await expect(sent).rejects.toBeInstanceOf(PrintApiError);
+    await expect(sent).rejects.toMatchObject({
+      status: 409,
+      code: "rename_unfinished",
+      message: "Saved; its file couldn't be moved yet",
+    });
   });
 });
 

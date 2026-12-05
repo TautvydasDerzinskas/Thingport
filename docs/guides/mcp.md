@@ -132,7 +132,10 @@ files in the same folder has gets a number, and a `LICENSE.txt` at the model's t
 `LICENSE (original).txt`, since Thingport writes its own; one in a folder keeps its name. Each
 file is answered on its own, so one that can't be stored leaves the others added. When none can be, the call fails
 with one file's error instead: the first whose outcome is unknown (a 5xx or 408, which doesn't say the file wasn't
-saved, so send the call again with its `op_id`), or else the first file's refusal. A call sent again with the same `op_id`, with the same files in the same order
+saved, or a 409 `operation_in_progress`, as the same call's first try is still under way and can still save it; send
+the call again with its `op_id`, the same files in the same order), or else the first file's refusal. The answer
+lists the model's files after the addition in `files`; when they can't be read, `files_error` says so instead, and the
+files added stay added (`list_model_files` gives them). A call sent again with the same `op_id`, with the same files in the same order
 (each file's key comes from its place in the call, so a retry sends every file again, never only the ones that failed), answers each file the first one saved with what it saved instead
 of adding it twice, and tries again each file it couldn't store. A file removed since, or moved between plate and file,
 answers 409 in its own result when another file of the call goes in; when none does, the call fails with that error. A repeat is known only while the first call's receipts are kept: a plate's for as long as its
