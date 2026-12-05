@@ -6637,6 +6637,13 @@
         "fromSourceHelp": "Jis atkeliavo iš kitos svetainės, todėl siunčiamas kaip jo puslapio ten remiksas arba perkėlimas, kaip leidžia licencija.",
         "originalUrl": "Originalo nuoroda",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "Skaičiuojama taip, kaip rodo {{site}}: tik tekstas, be Markdown ženklų ir nuorodų adresų.",
+          "markdown": "Skaičiuojama taip, kaip gauna {{site}}: Markdown, be nuotraukų iš šio Thingport serverio.",
+          "text": "Skaičiuojama taip, kaip gauna {{site}}: paprastas tekstas be Markdown ženklų, kiekvienos žiniatinklio ar el. pašto nuorodos adresas išrašytas.",
+          "typed": "Skaičiuojama kaip įvesta: nepavyko išmatuoti taip, kaip skaičiuoja {{site}}, o ten gali išeiti ilgiau.",
+          "pending": "Skaičiuojama kaip įvesta, kol bus išmatuota taip, kaip skaičiuoja {{site}}, – akimirką po to, kai baigiate rašyti."
+        },
         "summary": "Santrauka",
         "reupload": "Perkėlimas",
         "reuploadHelp": "Perkėlimas: kito žmogaus modelis, paskelbtas toks, koks yra, nurodant jo puslapį, jei licencija leidžia.",
@@ -6708,6 +6715,7 @@
         "draftHelp": "Paliekama {{site}} kaip juodraštis su pirmuoju spausdinimo profiliu, kad užbaigtumėte ten.",
         "privateHelp": "Paskelbta tik jums, kai {{site}} patikrins. Padarykite viešu ten, kai būsite pasiruošę.",
         "publicHelp": "{{site}} peržiūri viešus modelius, kol kiti jų nemato: tai užtrunka ilgiau ir reikia tikrų kiekvieno spaudinio nuotraukų.",
+        "measuring": "Tikrinamas aprašymas, skirtas {{site}}…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} spausdinimo profilis",
         "profiles_other": "{{count}} spausdinimo profilių",
@@ -6725,7 +6733,8 @@
         "tagCount": "Žymų – ne daugiau kaip {{max}}",
         "description": "Įrašykite aprašymą",
         "descriptionLong": "Sutrumpinkite aprašymą iki {{descriptionMax, number}} simbolių",
-        "descriptionPicturesOnly": "Įrašykite aprašymo tekstą: nuotraukos iš šio Thingport serverio ir HTML ten nesiunčiami",
+        "descriptionPicturesOnly": "Įrašykite aprašymo tekstą: nuotraukos iš šio Thingport serverio ir HTML žymės ten nesiunčiamos",
+        "descriptionLinksLong": "Naudokite mažiau arba trumpesnių nuorodų ir nuotraukų: išrašius kiekvienos adresą, aprašymas viršija {{linksMax, number}} simbolių",
         "category": "Pasirinkite kategoriją",
         "source": "Pasirinkite kilmę, kurią priima ši svetainė",
         "license": "Pasirinkite licenciją",
@@ -6754,7 +6763,8 @@
         "PUBLISH_RUNNING": "Jis ten jau skelbiamas.",
         "LICENSE_LOCKED": "Remiksas išlaiko originalo licenciją.",
         "SITE_LINK_LIMIT": "Šis modelis jau turi 30 nuorodų: pašalinkite vieną, kad jį paskelbtumėte.",
-        "DESCRIPTION_PICTURES_ONLY": "Aprašymas ten nieko neparodys: nuotraukos iš šio Thingport serverio ir HTML ten nesiunčiami. Įrašykite tekstą."
+        "DESCRIPTION_PICTURES_ONLY": "Aprašymas ten nieko neparodys: nuotraukos iš šio Thingport serverio ir HTML žymės ten nesiunčiamos. Įrašykite tekstą.",
+        "DESCRIPTION_LINKS_LONG": "Išrašius kiekvienos nuorodos ir nuotraukos adresą, aprašymas viršija 1 000 000 simbolių – daugiau, nei priima bet kuri svetainė. Naudokite mažiau nuorodų ir nuotraukų arba trumpesnius adresus."
       },
       "progress": {
         "queued": "Laukiama pradžios",
@@ -6803,6 +6813,7 @@
         "sites": "Svetainės, kuriose paskelbti",
         "going": "Jis jau siunčiamas į {{site}}",
         "checkFailed": "Nepavyko patikrinti spausdinimo profilių",
+        "measuring": "Matuojamas aprašymas…",
         "checkAgain": "Tikrinti dar kartą",
         "siteFailed": "Nepavyko įkelti, ko reikia {{site}}. Bandykite dar kartą.",
         "finding": "Tikrinama, ar pradėta…",

@@ -6030,6 +6030,13 @@
         "fromSourceHelp": "它来自另一个网站，所以按其许可证允许的方式，作为其页面的改编或转载发送。",
         "originalUrl": "原作链接",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "按 {{site}} 显示的方式计数：仅计文字，不含 Markdown 标记和链接地址。",
+          "markdown": "按 {{site}} 收到的方式计数：Markdown，不含此 Thingport 实例中的图片。",
+          "text": "按 {{site}} 收到的方式计数：不含 Markdown 标记的纯文本，每个网页或邮件链接的地址都会完整写出。",
+          "typed": "按输入计数：无法按 {{site}} 的方式计算，在那里可能更长。",
+          "pending": "在按 {{site}} 的方式计算完成前按输入计数，停止输入片刻后即会计算。"
+        },
         "summary": "简介",
         "reupload": "转载",
         "reuploadHelp": "转载：按原样发布别人的模型并注明其页面，仅限其许可证允许时。",
@@ -6101,6 +6108,7 @@
         "draftHelp": "以草稿形式留在 {{site}}，包含第一个打印配置，供你在那里完成。",
         "privateHelp": "{{site}} 检查后只对你发布。准备好后在那里设为公开。",
         "publicHelp": "{{site}} 会先审核公开模型再让其他人看到：需要更长时间，并要求每个打印件的真实照片。",
+        "measuring": "正在为 {{site}} 检查描述…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_other": "{{count}} 个打印配置",
         "pictures_other": "{{count}} 张图片"
@@ -6112,7 +6120,8 @@
         "tagCount": "标签最多 {{max}} 个",
         "description": "请填写描述",
         "descriptionLong": "请将描述缩短至 {{descriptionMax, number}} 个字符以内",
-        "descriptionPicturesOnly": "请在描述中添加文字：此 Thingport 实例中的图片和 HTML 不会发送到那里",
+        "descriptionPicturesOnly": "请在描述中添加文字：此 Thingport 实例中的图片和 HTML 标签不会发送到那里",
+        "descriptionLinksLong": "请减少或缩短链接和图片：写出每个地址后，描述超过 {{linksMax, number}} 个字符",
         "category": "请选择分类",
         "source": "请选择此网站接受的来源",
         "license": "请选择许可证",
@@ -6141,7 +6150,8 @@
         "PUBLISH_RUNNING": "它已在那里发布中。",
         "LICENSE_LOCKED": "改编作品沿用原作的许可证。",
         "SITE_LINK_LIMIT": "此模型已有 30 个链接：请移除一个后再发布。",
-        "DESCRIPTION_PICTURES_ONLY": "描述在那里不会显示任何内容：此 Thingport 实例中的图片和 HTML 不会发送过去。请添加文字。"
+        "DESCRIPTION_PICTURES_ONLY": "描述在那里不会显示任何内容：此 Thingport 实例中的图片和 HTML 标签不会发送过去。请添加文字。",
+        "DESCRIPTION_LINKS_LONG": "写出每个链接和图片的地址后，描述超过 1,000,000 个字符，超出任何网站的上限。请减少链接和图片，或缩短其地址。"
       },
       "progress": {
         "queued": "等待开始",
@@ -6190,6 +6200,7 @@
         "sites": "要发布的网站",
         "going": "它已在发往 {{site}} 的路上",
         "checkFailed": "无法检查打印配置",
+        "measuring": "正在计算描述长度…",
         "checkAgain": "重新检查",
         "siteFailed": "无法加载 {{site}} 所需的内容。请重试。",
         "finding": "正在确认是否已开始…",

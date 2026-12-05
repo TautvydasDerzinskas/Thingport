@@ -75,6 +75,7 @@ const form = (changes: Partial<PublishForm> = {}): PublishForm => ({
   ...changes,
 });
 const ready: PublishCheck = { printer: { id: "bambulab-p1s", nozzle: "0.4" }, needs_printer: false, issues: [] };
+const NONE = { html: 0, markdown: 0, text: 0, linksTooLong: false };
 
 describe("the publish wizard's steps", () => {
   it("opens on Send when nothing is missing, else on the first step that needs something", () => {
@@ -192,12 +193,25 @@ describe("the publish wizard's steps", () => {
     expect(missingByStep(form(), input({ description: only }), voxelshare, { p1: ready }).details).toEqual([
       "descriptionPicturesOnly",
     ]);
-    // Nor, as the server reads it, with one by a definition, raw HTML, or a picture's alt text as its only words.
+    // Nor, as the server reads it, with one by a definition, raw HTML's tags, or a picture's alt text as its only words.
     for (const nothing of [
       "![p][pic]\n\n[pic]: /api/i",
       "[pic]: </api/i>\n\n![pic]",
       "<img src='https://example.com/p.png'>",
-      "<p>Print flat.</p>",
+      "<div><script>show()</script><style>p { color: red }</style></div>",
+      "<div>\n<!-- a note -->\n</div>",
+      "<p>&nbsp;</p>",
+      // A `>` in a quoted attribute is the tag's, not words.
+      '<div title=">"></div>',
+      // Nor a script's end, or a comment, inside an attribute; HTML reads a space without its `;`.
+      '<div><script title="</script>"></script></div>',
+      "<p>&nbsp</p>",
+      "<p>&#160 &#x20</p>",
+      "<p>&#000000032; &#x00000000a0;</p>",
+      // Nor the mark the server holds code by, nor a title's space.
+      "<p>&#xE000;\uE000&#57344</p>",
+      "<div><title>&nbsp;</title></div>",
+      "<p data-a='>' title = \">\">&nbsp;</p>",
       "- ![Print flat](/api/i)\n\n| ![a](/api/j) |\n| - |",
       "&nbsp;",
       "&#160;&#x20; &ThickSpace;",
@@ -208,6 +222,30 @@ describe("the publish wizard's steps", () => {
     }
     for (const kept of [
       `${only} Print flat.`,
+      // A raw HTML block's words go, as text.
+      "<p>Print flat.</p>",
+      "<div>\n<b>Print</b> flat\n</div>",
+      "<p>a < b</p>",
+      '<p title=">">Print flat.</p>',
+      '<p class=a"b>Print flat.</p>',
+      '<p title="<!--">Print flat.</p>',
+      // What HTML reads as text, tags and all, is words.
+      "<div><textarea><b></b></textarea></div>",
+      "<div><xmp>&nbsp;</xmp></div>",
+      "<div><noscript><b></b></noscript></div>",
+      "<div><plaintext></div>",
+      // A comment ends at --!> or at once, and an end tag may have attributes.
+      "<div><!-->Print flat.</div>",
+      "<div><!--->Print flat.</div>",
+      "<div><!-- a --!>Print flat.</div>",
+      "<div><script></script foo>Print flat.</div>",
+      '<div><style></style media=">">Print flat.</div>',
+      "<div><title></title x>Print flat.</div>",
+      // Markdown reads a reference only with its `;`.
+      "&nbsp",
+      // A tag that only starts like a script or a style is neither.
+      "<div><style-guide>Print flat.</style-guide></div>",
+      "<div><scripts>Print flat.</scripts></div>",
       "![render](https://example.com/p.png)",
       "![render](<https://example.com/p.png>)",
       "![p][pic]\n\n[pic]: https://example.com/p.png",
@@ -223,6 +261,35 @@ describe("the publish wizard's steps", () => {
     expect(missingByStep(form(), input({ description: only }), makerworld, { p1: ready }).details).toEqual([]);
     // Elsewhere it may go without one.
     expect(missingByStep(form(), input({ description: "" }), makerworld, { p1: ready }).details).toEqual([]);
+  });
+
+  it("counts a description as the site gets it, once the server has measured it, else as typed", () => {
+    const eufymake: PublishRules = { ...makerworld, descriptionMax: 10, descriptionAs: "text" };
+    const details = (description: string, measured: { html: number; markdown: number; text: number } | null) =>
+      missingByStep(form(), input({ description }), eufymake, { p1: ready }, measured && { ...NONE, ...measured })
+        .details;
+    // Short as typed, but its links' addresses written out make it long.
+    expect(details("[a](b)", { html: 1, markdown: 6, text: 30 })).toEqual(["descriptionLong"]);
+    // Long as typed, but short without Markdown's marks.
+    expect(details("**a** **b** **c**", { html: 5, markdown: 17, text: 5 })).toEqual([]);
+    // Not measured yet: as typed.
+    expect(details("x".repeat(11), null)).toEqual(["descriptionLong"]);
+    expect(details("x".repeat(10), null)).toEqual([]);
+    // A site that doesn't say how it gets one counts it as typed, whatever the server measured.
+    const limited: PublishRules = { ...makerworld, descriptionMax: 10 };
+    expect(missingByStep(form(), input({ description: "x".repeat(11) }), limited, { p1: ready }, NONE).details).toEqual(
+      ["descriptionLong"],
+    );
+  });
+
+  it("holds back, on every site, a description whose links written out come to more than any site takes", () => {
+    const tooLong = { html: 1_000_001, markdown: 20, text: 900_000, linksTooLong: true };
+    const eufymake: PublishRules = { ...makerworld, descriptionMax: 10, descriptionAs: "text" };
+    for (const rules of [makerworld, eufymake]) {
+      const details = missingByStep(form(), input({ description: "[x][a]" }), rules, { p1: ready }, tooLong).details;
+      // Not the site's own limit, which a shorter description wouldn't meet either.
+      expect(details).toEqual(["descriptionLinksLong"]);
+    }
   });
 
   it("holds a draft back only on the profile it holds, the first", () => {

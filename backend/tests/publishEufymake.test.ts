@@ -478,16 +478,20 @@ describe("publishing a model to eufyMake", () => {
     expect(sentTo("user/lock_model")).toEqual([]);
   });
 
-  it("won't send a description longer than it takes as plain text, each link's address written out", async () => {
+  it("counts a description as the plain text it takes, each link's address written out, before sending anything", async () => {
     const own = await model(await project3mf());
     const address = `https://example.com/${"a".repeat(100)}`;
     // Under 3,000 characters as written, a reference link used 100 times; far over once each is its address.
     const description = `${"[x][a] ".repeat(100)}\n\n[a]: ${address}`;
     expect(description.length).toBeLessThan(3000);
-    const job = await settle((await start(own.id, await answers(own.id, { description }))).body.id);
-    expect(job).toMatchObject({ status: "failed", error: { code: "description-long" } });
-    expect(puts).toEqual([]);
-    expect(made()).toEqual([]);
+    const res = await start(own.id, await answers(own.id, { description }));
+    expect([res.status, res.body.code]).toEqual([400, "DESCRIPTION_LONG"]);
+    expect([puts, made()]).toEqual([[], []]);
+    // Over it as written, but not without Markdown's marks.
+    const marked = "**ab** ".repeat(500);
+    expect(marked.length).toBeGreaterThan(3000);
+    const job = await settle((await start(own.id, await answers(own.id, { description: marked }))).body.id);
+    expect(job.status).toBe("done");
   });
 
   it("keeps the page of a public model made as the run was stopped", async () => {
