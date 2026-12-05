@@ -5,7 +5,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { Condition } from "./condition.mjs";
+import { Condition, slicerFloats } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
 
 // Template printers, not real ones.
@@ -30,12 +30,12 @@ const extruderItems = (v) =>
     .flatMap((x) => String(x).split(","))
     .map((x) => x.trim())
     .filter(Boolean);
-// A value that isn't a number keeps its place, unreadable (null), as the slicer won't read it: a condition reading it
-// throws, so its presets aren't taken, while the values after it keep their indices.
-const extruderNumbers = (items) => items.map((x) => (Number.isFinite(Number(x)) ? Number(x) : null));
-// The machine's per-extruder numbers a process's condition may read beside its nozzle sizes, where the profile gives
-// them; one it doesn't is unknown, and refused.
-const CONDITION_NUMBER_LISTS = ["min_layer_height", "max_layer_height"];
+// The machine's per-extruder numbers a process's condition reads, with the slicer's own default (PrintConfig.cpp) for
+// one the profile doesn't give.
+const CONDITION_FLOATS = { nozzle_diameter: "0.4", min_layer_height: "0.07", max_layer_height: "0" };
+/** A machine setting's numbers as OrcaSlicer reads them: a JSON list joined with commas first (load_from_json). */
+const orcaFloats = (v, fallback) =>
+  slicerFloats(v == null ? fallback : Array.isArray(v) ? v.map(String).join(",") : String(v), { emptyIsZero: true });
 
 function* jsonFiles(dir) {
   if (!existsSync(dir)) return;
@@ -301,18 +301,18 @@ export function readOrcaProfiles(sourceDir, source) {
       const nozzles = extruderItems(r.nozzle_diameter);
       let exclude = parsePoints(r.bed_exclude_area);
       if (exclude.every(([x, y]) => x === 0 && y === 0)) exclude = [];
+      const floats = Object.fromEntries(
+        Object.entries(CONDITION_FLOATS).map(([key, fallback]) => [key, orcaFloats(r[key], fallback)]),
+      );
       const env = {
         printer_notes: String(first(r.printer_notes) ?? ""),
         printer_model: r.printer_model ?? "",
-        nozzle_diameter: nozzles.length ? extruderNumbers(nozzles) : [0.4],
-        num_extruders: Math.max(1, nozzles.length),
+        ...floats,
+        // One per nozzle size, as the slicer counts them.
+        num_extruders: floats.nozzle_diameter.length,
         printer_variant: String(r.printer_variant ?? ""),
         printer_technology: "FFF",
       };
-      for (const key of CONDITION_NUMBER_LISTS) {
-        const items = extruderItems(r[key]);
-        if (items.length) env[key] = extruderNumbers(items);
-      }
       const extruderBeds = asList(r.extruder_printable_area)
         .map((a) => bedGeometry(parsePoints(a)))
         .filter(Boolean);

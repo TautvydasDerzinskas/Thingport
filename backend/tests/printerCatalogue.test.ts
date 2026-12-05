@@ -12,9 +12,10 @@ import {
   printersForBambuCode,
 } from "../src/printers/catalogue";
 // The generator's own parts (scripts/printers), which the committed catalogue is made with.
-import { Condition } from "../../scripts/printers/lib/condition.mjs";
+import { Condition, slicerFloats } from "../../scripts/printers/lib/condition.mjs";
 import { alternatives, nameKey, splitConfig, stripBrand } from "../../scripts/printers/lib/identity.mjs";
 import { readOrcaProfiles } from "../../scripts/printers/lib/orca.mjs";
+import { readPrusaProfiles } from "../../scripts/printers/lib/prusa.mjs";
 
 const DIR = path.resolve(__dirname, "../assets/printers");
 
@@ -175,7 +176,16 @@ describe("the catalogue generator", () => {
     expect(new Condition("+num_extruders == 1 or printer_notes =~ /.*XL.*/").test(fff)).toBe(true);
   });
 
-  it("reads an Orca printer's own settings in a process's condition, a nozzle size that isn't a number as none", () => {
+  it("reads a profile's list of numbers as the slicers do", () => {
+    // Each item as far as it's a number, 0 where it isn't one; none after a trailing comma; "nil" not at all.
+    expect(slicerFloats("0.4, abc,,0.6,")).toEqual([0.4, 0, 0, 0.6]);
+    expect(slicerFloats("0.4mm,nil,+.5,1e1")).toEqual([0.4, null, 0.5, 10]);
+    // Empty, no items, though OrcaSlicer makes it one 0.
+    expect(slicerFloats("")).toEqual([]);
+    expect(slicerFloats("", { emptyIsZero: true })).toEqual([0]);
+  });
+
+  it("reads an Orca printer's settings in a process's condition as the slicer reads them", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-profiles-"));
     const write = (file: string, json: object) => {
       fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -187,25 +197,24 @@ describe("the catalogue generator", () => {
         machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
       });
       write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
-      for (const [name, sizes] of [
-        ["Acme One 0.4 nozzle", ["0.4"]],
-        ["Acme One odd nozzle", ["abc"]],
-        ["Acme One three nozzles", ["0.4", "abc", "0.6"]],
-      ])
+      for (const [name, own] of [
+        ["Acme One 0.4 nozzle", { nozzle_diameter: ["0.4"], min_layer_height: ["0.08"], max_layer_height: ["0.28"] }],
+        ["Acme One odd nozzle", { nozzle_diameter: ["abc"] }],
+        ["Acme One three nozzles", { nozzle_diameter: ["0.4", "", "0.6"] }],
+      ] as const)
         write(`Acme/machine/${name}.json`, {
           type: "machine",
           name,
           instantiation: "true",
           printer_model: "Acme One",
-          nozzle_diameter: sizes,
-          // Read beside the nozzle sizes, as the slicer reads the machine's own.
-          ...(name === "Acme One 0.4 nozzle" ? { min_layer_height: ["0.07"], max_layer_height: ["0.28"] } : {}),
+          ...own,
         });
       for (const [name, condition] of [
         ["Fine", "nozzle_diameter[0] <= 0.5"],
-        ["Second", "nozzle_diameter[1] == 0.6"],
-        ["Third", "nozzle_diameter[2] == 0.6"],
-        ["Layers", 'printer_technology == "FFF" or min_layer_height[0] > 0 and max_layer_height[0] < 0.3'],
+        ["Unread", "nozzle_diameter[0] == 0"],
+        ["Third", "nozzle_diameter[2] == 0.6 and nozzle_diameter[1] == 0 and num_extruders == 3"],
+        ["Own layers", "min_layer_height[0] == 0.08 and max_layer_height[0] == 0.28"],
+        ["Default layers", "min_layer_height[0] == 0.07 and max_layer_height[0] == 0"],
       ])
         write(`Acme/process/${name}.json`, {
           type: "process",
@@ -215,11 +224,51 @@ describe("the catalogue generator", () => {
         });
       const { variants } = readOrcaProfiles(dir, {}).vendors[0].models[0];
       const fits = variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name).toSorted()]);
-      // The sizes after one that isn't a number keep their places.
+      // A size that isn't a number, or is blank, is 0 in its place; a layer height the machine doesn't give is the
+      // slicer's default.
       expect(Object.fromEntries(fits)).toEqual({
-        "Acme One 0.4 nozzle": ["Fine", "Layers"],
-        "Acme One odd nozzle": [],
-        "Acme One three nozzles": ["Fine", "Third"],
+        "Acme One 0.4 nozzle": ["Fine", "Own layers"],
+        "Acme One odd nozzle": ["Default layers", "Fine", "Unread"],
+        "Acme One three nozzles": ["Default layers", "Fine", "Third"],
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads a PrusaSlicer printer's settings in a print's condition as the slicer reads them", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prusa-profiles-"));
+    try {
+      fs.mkdirSync(path.join(dir, "resources", "profiles"), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, "resources", "profiles", "Acme.ini"),
+        `[vendor]
+name = Acme
+
+[printer_model:ONE]
+name = Acme One
+technology = FFF
+
+[printer:Acme One own]
+printer_model = ONE
+nozzle_diameter = 0.4,abc,,0.6
+min_layer_height = 0.08,0.08,0.08,0.08
+max_layer_height = 0.28
+
+[printer:Acme One default]
+printer_model = ONE
+
+[print:Own]
+compatible_printers_condition = min_layer_height[0] == 0.08 and max_layer_height[0] == 0.28 and nozzle_diameter[1] == 0 and nozzle_diameter[3] == 0.6 and num_extruders == 4
+
+[print:Default]
+compatible_printers_condition = min_layer_height[0] == 0.07 and max_layer_height[0] == 0 and nozzle_diameter[0] == 0.4 and num_extruders == 1
+`,
+      );
+      const { variants } = readPrusaProfiles(dir).vendors[0].models[0];
+      expect(Object.fromEntries(variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name)]))).toEqual({
+        "Acme One own": ["Own"],
+        "Acme One default": ["Default"],
       });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

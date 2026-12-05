@@ -41,6 +41,23 @@ function tokenize(src) {
   return out;
 }
 
+/**
+ * A list of numbers as the slicers read one from a profile (ConfigOptionFloats::deserialize): split at commas, no item
+ * after a trailing one, each item read as far as it's a number and 0 where it isn't one, "nil" unreadable (null), which
+ * a condition reading it refuses. An empty text has no items; OrcaSlicer's reader makes it a single 0 (`emptyIsZero`).
+ */
+export function slicerFloats(text, { emptyIsZero = false } = {}) {
+  if (text === "") return emptyIsZero ? [0] : [];
+  const items = text.split(",");
+  if (items.at(-1) === "") items.pop();
+  return items.map((raw) => {
+    const item = raw.trim();
+    if (item === "nil") return null;
+    const number = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i.exec(item);
+    return number ? Number(number[0]) : 0;
+  });
+}
+
 const isNumber = (x) => typeof x === "number";
 // The placeholder parser compares as text when either side is text ("0.4" == 0.4 holds).
 const asText = (x) => (isNumber(x) ? x.toFixed(6).replace(/\.?0+$/, "") : String(x));

@@ -214,10 +214,12 @@ export function plateMoves(plates: PlateSettings[], from: BedBox, to: BedBox): M
 export function moveBuildItems(buildXml: string, moves: Map<string, [number, number]>): string | null {
   const seen: Record<string, number> = {};
   let moved = false;
-  // A quoted value whole, as a ">" in one doesn't end the tag.
+  // A quoted value whole, as a ">" in one doesn't end the tag. Comments, processing instructions and CDATA are passed
+  // over whole: an item in one isn't one, nor counted among its object's instances.
   const out = buildXml.replace(
-    /<item\b((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/gi,
-    (whole, attrStr: string, close: string) => {
+    /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<item\b((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/gi,
+    (whole: string, attrStr: string | undefined, close: string | undefined) => {
+      if (attrStr === undefined) return whole;
       const attrs = parseAttrs(attrStr);
       if (!attrs.objectid) return whole;
       const instance = seen[attrs.objectid] ?? 0;
@@ -231,7 +233,7 @@ export function moveBuildItems(buildXml: string, moves: Map<string, [number, num
       const transform = `transform="${formatTransform(m)}"`;
       // The one parseAttrs read: a second transform beside it would be a broken file.
       const rest = replaceAttr(attrStr, "transform", transform) ?? `${attrStr} ${transform}`;
-      return `<item${rest}${close}>`;
+      return `<item${rest}${close ?? ""}>`;
     },
   );
   return moved ? out : null;

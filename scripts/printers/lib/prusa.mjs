@@ -5,7 +5,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { Condition } from "./condition.mjs";
+import { Condition, slicerFloats } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
 
 // PrusaSlicer's own defaults (PrintConfig.cpp) for keys no preset sets.
@@ -15,6 +15,8 @@ const DEFAULTS = {
   gcode_flavor: "reprap",
   use_relative_e_distances: "0",
   nozzle_diameter: "0.4",
+  min_layer_height: "0.07",
+  max_layer_height: "0",
   single_extruder_multi_material: "0",
   printer_technology: "FFF",
 };
@@ -142,12 +144,19 @@ export function readPrusaProfiles(sourceDir) {
         .filter((x) => x.trim())
         .map((x) => ["1", "true"].includes(x.trim()));
       const notes = unquote(keys.printer_notes ?? "");
+      // The per-extruder numbers a print's condition reads, as the slicer reads them, its default where the printer
+      // sets none.
+      const floats = (k) => slicerFloats(keys[k] ?? DEFAULTS[k]);
+      const sizes = floats("nozzle_diameter");
       const env = {
         printer_notes: notes,
         printer_model: keys.printer_model ?? "",
-        nozzle_diameter: nozzles.length ? nozzles : [0.4],
+        nozzle_diameter: sizes,
+        min_layer_height: floats("min_layer_height"),
+        max_layer_height: floats("max_layer_height"),
         nozzle_high_flow: highFlow.length ? highFlow : Array(Math.max(1, nozzles.length)).fill(false),
-        num_extruders: Math.max(1, nozzles.length),
+        // One per nozzle size, as the slicer counts them (Preset.cpp).
+        num_extruders: sizes.length,
         single_extruder_multi_material: ["1", "true"].includes(get("single_extruder_multi_material")),
         printer_variant: keys.printer_variant ?? "",
         printer_technology: "FFF",
