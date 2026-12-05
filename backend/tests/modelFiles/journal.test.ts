@@ -22,7 +22,7 @@ import { BOOT_ID, stagingPath } from "../../src/modelFiles/staging";
 import { syncEntry } from "../../src/modelFiles/storageFs";
 import { dropPendingRows, managedPrintFilePath, saveFileFromTemp } from "../../src/services/printFileService";
 import { testHealth } from "../../src/services/systemHealthService";
-import { checkLibraryInvariants, faults, useStorageKit } from "../harness";
+import { checkLibraryInvariants, faults, pauseAt, useStorageKit } from "../harness";
 import { disputeTransactions } from "../helpers/transactions";
 
 // The journal (src/modelFiles/journal.ts): files first, rows last, one row decides. A supporting file's save is its
@@ -270,9 +270,12 @@ describe("settling at start-up", () => {
     const at = path.join(STORAGE, path.dirname(model.plates[0].storagePath), "replaced.txt");
     fs.writeFileSync(at, "as journalled");
     const removal = (await removalOf(at)) as Extract<Entry, { t: "remove" }>;
-    fs.rmSync(at);
-    fs.writeFileSync(at, "another file!");
-    const now = fs.statSync(at, { bigint: true });
+    // Made beside it while it still holds its inode, so the replacement's can't be the same.
+    const beside = `${at}.new`;
+    fs.writeFileSync(beside, "another file!");
+    const now = fs.statSync(beside, { bigint: true });
+    expect(String(now.ino)).not.toBe(removal.identity!.ino);
+    fs.renameSync(beside, at);
     // Only its inode tells it apart.
     const entry = {
       ...removal,
@@ -302,6 +305,33 @@ describe("settling at start-up", () => {
     expect(fs.readFileSync(from, "utf8")).toBe("the bytes");
     expect(mismatchedFiles()).toBe(before + 1);
     fs.rmSync(from);
+  });
+
+  it("looks at a copied original last, after its copy, so one put in its place meanwhile is left", async () => {
+    const { model } = await newModel();
+    const folder = path.join(STORAGE, path.dirname(model.plates[0].storagePath));
+    const from = path.join(folder, "original.txt");
+    const to = path.join(folder, "copy.txt");
+    fs.writeFileSync(from, "the bytes");
+    fs.writeFileSync(to, "the bytes");
+    const copy = { path: to, ino: String(fs.statSync(to, { bigint: true }).ino) };
+    const removal = (await removalOf(from)) as Extract<Entry, { t: "remove" }>;
+    await committedWith(model.print.id, [{ ...removal, copy }]);
+    const atCopy = pauseAt("fileState:journal.remove", 1, { path: to });
+    const before = mismatchedFiles();
+    const reconciling = reconcileAtBoot({ bootIds: ["crashed"] });
+    await atCopy.reachedBy(reconciling);
+    try {
+      fs.writeFileSync(`${from}.new`, "another file");
+      fs.renameSync(`${from}.new`, from);
+    } finally {
+      atCopy.release();
+    }
+    await reconciling;
+    expect(fs.readFileSync(from, "utf8")).toBe("another file");
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(from);
+    fs.rmSync(to);
   });
 
   it("counts an earlier boot's operation whose clean-up hasn't finished as unsettled", async () => {

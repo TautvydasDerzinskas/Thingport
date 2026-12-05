@@ -692,11 +692,12 @@ async function finishCommitted(opId: string): Promise<void> {
     // Nothing was there when it was journalled: what's there now isn't the file this was to remove, as when a repair puts
     // the new plates where the missing ones were.
     if (entry.identity) {
+      // The copy first, so the look at the original is the last before it goes.
+      const copied = await copyStillThere(entry);
       const there = await fileState(entry.path, "journal.remove");
       if (there.state !== "missing") {
-        if (journalledFile(there, entry.identity) && (await copyStillThere(entry))) {
-          await removeFile(entry.path, "journal.remove");
-        } else reportMismatch(opId, entry.path, "remove");
+        if (copied && journalledFile(there, entry.identity)) await removeFile(entry.path, "journal.remove");
+        else reportMismatch(opId, entry.path, "remove");
       }
     }
     await pruneEmptyFolders(path.dirname(entry.path), STORAGE);

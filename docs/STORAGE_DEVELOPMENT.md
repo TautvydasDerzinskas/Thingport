@@ -66,7 +66,9 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   file goes by its kind; a sliced one takes the prepared slot only while it's empty, and only a role given (a copy's,
   or `setModelFileRole`) replaces the print, the one before kept as a supporting file (D4-J). An addition answers each
   file on its own; with an `op_id` each file has a key (a plate's upload ID, a file's operation key), so the request
-  again answers with what the first one saved (its name and role as they were then), and other bytes under a key are refused (409). A key saved in one store (a plate's upload ID, a file's operation key) is refused by the other in the lane, so two overlapping requests never save it as both. A name is numbered apart from the model's plates and files in its folder (`availableFilename`) on an addition, a rename and a role change, and a
+  again answers with what the first one saved (its name and role as they were then) while that row stands, and with a
+  409 once it was removed or moved between plate and file (a new row, `operation_result_gone` for a file), never saving
+  it twice; a file it couldn't store is tried again, and other bytes under a key are refused (409). A key saved in one store (a plate's upload ID, a file's operation key) is refused by the other in the lane, so two overlapping requests never save it as both. A name is numbered apart from the model's plates and files in its folder (`availableFilename`) on an addition, a rename and a role change, and a
   destination whose folder a file stands in the way of is refused at once (409), with no numbered name tried (`placeAt` in `freePrintFilePath`); and a `LICENSE.txt` of the model's own at its top level is
   kept as `LICENSE (original).txt`, numbered when that's taken (`keptFileName`, D4-O); one in a folder keeps its name. A supporting file's rename, and a change between plate and file,
   moves the file and switches its row in one journal operation; a plate's rename keeps its own order, the names

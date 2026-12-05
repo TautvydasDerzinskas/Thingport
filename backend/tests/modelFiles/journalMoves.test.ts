@@ -272,7 +272,11 @@ describe("a move of a model's files", () => {
     const print = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
     const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
     try {
-      await expect(renamePlate(print, model.plates[0].id, "Part.stl")).rejects.toThrow("rolled back");
+      // The name is saved, so it's coded as unfinished, its cause kept.
+      await expect(renamePlate(print, model.plates[0].id, "Part.stl")).rejects.toMatchObject({
+        code: "rename_unfinished",
+        cause: expect.objectContaining({ message: expect.stringContaining("rolled back") }),
+      });
     } finally {
       failed.mockRestore();
     }

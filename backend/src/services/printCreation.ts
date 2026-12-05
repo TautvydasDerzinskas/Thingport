@@ -1611,22 +1611,34 @@ async function applyPlateRenamesIn(lane: Lane, print: Print, edits: PlateRename[
       where: { printId: print.id, role: { not: "LICENSE" }, storagePath: { not: PENDING_STORAGE_PATH } },
       select: { filename: true, folder: true },
     });
-    // How many of the plates and files staying keep each name in a folder, counted once for every plate's check.
-    const keptCount = new Map<string, number>();
+    // How many of the plates and files staying keep each name in a folder, other than the plates this request names,
+    // counted once for every plate's check.
+    const keptOutside = new Map<string, number>();
     const keptKey = (folder: string | null, filename: string) => JSON.stringify([folder, filename.toLowerCase()]);
-    for (const one of [...plates.filter((plate) => !movingNames.has(plate.id)), ...files]) {
+    const kept = [
+      ...plates
+        .filter((plate) => !movingNames.has(plate.id))
+        .map((plate) => ({ ...plate, named: renaming.has(plate.id) })),
+      ...files.map((file) => ({ ...file, named: false })),
+    ];
+    for (const one of kept) {
       const taken = takenByFolder.get(one.folder) ?? new Set<string>();
       taken.add(one.filename.toLowerCase());
       takenByFolder.set(one.folder, taken);
-      keptCount.set(keptKey(one.folder, one.filename), (keptCount.get(keptKey(one.folder, one.filename)) ?? 0) + 1);
+      if (one.named) continue;
+      keptOutside.set(keptKey(one.folder, one.filename), (keptOutside.get(keptKey(one.folder, one.filename)) ?? 0) + 1);
     }
+    // The names a plate of this request kept, so another of it asking for the same one is numbered.
+    const claimed = new Set<string>();
     const updated: Plate[] = [];
     for (const { plate, target } of planned) {
       const taken = takenByFolder.get(plate.folder) ?? new Set<string>();
       // Only its case changing: kept, unless another plate or file of its folder keeps that name (as a model from
-      // before the names were numbered apart can), past the plate's own count. A plate this request moves to another
-      // name leaves it.
-      const clash = !movingNames.has(plate.id) && (keptCount.get(keptKey(plate.folder, target)) ?? 0) > 1;
+      // before the names were numbered apart can). A plate this request moves to another name leaves it; of two it
+      // names that keep it, the first in the request does, so the same request again keeps what this one saved.
+      const key = keptKey(plate.folder, target);
+      const clash = !movingNames.has(plate.id) && ((keptOutside.get(key) ?? 0) > 0 || claimed.has(key));
+      if (!movingNames.has(plate.id) && !clash) claimed.add(key);
       const filename = movingNames.has(plate.id) || clash ? freePlateFilename(target, taken) : target;
       taken.add(filename.toLowerCase());
       takenByFolder.set(plate.folder, taken);
@@ -1648,7 +1660,12 @@ async function applyPlateRenamesIn(lane: Lane, print: Print, edits: PlateRename[
     // The names are saved and some files may not have moved: coded, so the app can say so, and the same rename
     // again finishes the moves.
     if (error instanceof HttpError) throw new HttpError(error.status, error.message, "rename_unfinished");
-    throw error;
+    // A disk's error too, logged with its cause.
+    log.error("a renamed plate's file couldn't be moved", { print: print.id, err: error });
+    throw Object.assign(
+      new HttpError(500, "The new names are saved, but a file couldn't be moved; try again", "rename_unfinished"),
+      { cause: error },
+    );
   }
   // The names and files are moved: a refresh of the print facts that fails is logged, as after a role change.
   if (renamed.some((plate) => plate.position === 0)) await refreshAfterRoleChange(print.id);

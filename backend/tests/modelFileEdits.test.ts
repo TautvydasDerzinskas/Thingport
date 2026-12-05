@@ -435,6 +435,49 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
+  it("numbers the second of two plates asking for one name, and keeps both names when the request comes again", async () => {
+    const made = await kit.model(owner, { plates: ["part.stl", "Spare.stl"] });
+    const [first, second] = made.plates;
+    // Named alike before names were numbered apart.
+    await prisma.plate.update({ where: { id: second.id }, data: { filename: "part.stl" } });
+    const renames = () =>
+      request(app)
+        .post(`/api/print/${made.print.id}/plates/rename`)
+        .set(auth())
+        .send({
+          renames: [
+            { plate_id: first.id, filename: "PART.stl" },
+            { plate_id: second.id, filename: "PART.stl" },
+          ],
+        });
+    const names = async () =>
+      (await prisma.plate.findMany({ where: { printId: made.print.id }, orderBy: { position: "asc" } })).map(
+        (plate) => plate.filename,
+      );
+    expect((await renames()).status).toBe(200);
+    expect(await names()).toEqual(["PART.stl", "PART (2).stl"]);
+    expect((await renames()).status).toBe(200);
+    expect(await names()).toEqual(["PART.stl", "PART (2).stl"]);
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
+  it("says a plate's rename is unfinished when a disk error stops its move after the name is saved", async () => {
+    const made = await kit.model(owner, { plates: ["part.stl", "other.stl"] });
+    const [plate] = made.plates;
+    faults.at("rename:journal.move", 1, "EIO");
+    const res = await patch(made.print.id, plate.id, { name: "arm.stl" });
+    expect([res.status, res.body.code]).toEqual([500, "rename_unfinished"]);
+    expect(await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } })).toMatchObject({
+      filename: "arm.stl",
+      storagePath: plate.storagePath,
+    });
+    // The same rename again finishes the move.
+    expect((await patch(made.print.id, plate.id, { name: "arm.stl" })).status).toBe(200);
+    const moved = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    expect(path.basename(moved.storagePath)).toBe("arm.stl");
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
   it("refuses to rename a plate whose file is gone, keeping its name", async () => {
     const made = await kit.model(owner, { plates: ["part.stl", "other.stl"] });
     const [plate] = made.plates;
@@ -635,8 +678,8 @@ describe("changing what a file is", () => {
       (await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } })).storagePath,
     );
     faults.at("rename:journal.move", 1, "EXDEV");
-    // The clean-up's look at the copy, after its look at the original.
-    const cleaning = pauseAt("fileState:journal.remove", 2);
+    // The clean-up's look at the copy, before its look at the original.
+    const cleaning = pauseAt("fileState:journal.remove", 1);
     const before = mismatchedFiles();
     const res = kit.start(() => patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
     await cleaning.reachedBy(res);
@@ -771,16 +814,17 @@ describe("changing what a file is", () => {
     const from = path.join(STORAGE, notes.storagePath);
     // Only a disk that folds case renames through a name between the two.
     if (!fs.existsSync(path.join(path.dirname(from), "NOTES.TXT"))) ctx.skip();
-    // Written to between the two steps, so the undo can't tell it by its stamp: only by its inode, at once.
-    const second = pauseAt("rename:journal.move", 2);
     faults.at("rename:journal.move", 2, "EIO");
+    // Written to once the second step failed, before the undo looks at it (the move's second look at its file), so
+    // the undo can't tell it by its stamp: only by its inode, at once.
+    const undoing = pauseAt("fileState:journal.move", 2);
     const res = kit.start(() => patch(made.print.id, notes.id, { name: "Notes.txt" }));
-    await second.reachedBy(res);
+    await undoing.reachedBy(res);
     try {
       const between = fs.readdirSync(path.dirname(from)).find((name) => name.endsWith(".move"));
       fs.appendFileSync(path.join(path.dirname(from), between!), " and more");
     } finally {
-      second.release();
+      undoing.release();
     }
     const done = await res;
     expect(done.status).toBe(500);
