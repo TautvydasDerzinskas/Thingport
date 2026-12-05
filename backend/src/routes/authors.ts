@@ -1,10 +1,16 @@
 import { Router } from "express";
+import { z } from "zod";
 import { prisma } from "../db";
-import { requireAuth } from "../auth";
+import { requireAdmin, requireAuth } from "../auth";
 import { HttpError } from "../utils/fileUtils";
 import { asyncHandler } from "../utils/asyncHandler";
+import { parseBody } from "../utils/validate";
 import { toAuthorOut, toUserOut } from "../dto";
-import { getLinkedAuthorsForUser, isAuthorLinked, linkAuthorToUser } from "../services/authorService";
+import { editAuthor, getLinkedAuthorsForUser, isAuthorLinked, linkAuthorToUser } from "../services/authorService";
+import { BIO_MAX_LENGTH, PROFILE_LINKS_MAX } from "../services/publicProfileService";
+import { webAddress } from "./profile";
+
+const AUTHOR_NAME_MAX_LENGTH = 200;
 
 const router = Router();
 router.use(requireAuth);
@@ -15,6 +21,29 @@ router.get(
   asyncHandler(async (req, res) => {
     const author = await prisma.author.findUnique({ where: { id: req.params.id } });
     if (!author) throw new HttpError(404, "Author not found");
+    res.json(toAuthorOut(author, await isAuthorLinked(author.id)));
+  }),
+);
+
+// Each field is optional: only the ones sent change. An empty name or bio clears it.
+const authorEditSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .max(AUTHOR_NAME_MAX_LENGTH, `Keep the name to ${AUTHOR_NAME_MAX_LENGTH} characters`)
+      .nullable(),
+    bio: z.string().trim().max(BIO_MAX_LENGTH, `Keep the bio to ${BIO_MAX_LENGTH} characters`).nullable(),
+    links: z.array(webAddress).max(PROFILE_LINKS_MAX, `Up to ${PROFILE_LINKS_MAX} links`),
+  })
+  .partial();
+
+router.patch(
+  "/author/:id",
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const edit = parseBody(authorEditSchema, req.body);
+    const author = await editAuthor(req.params.id, edit);
     res.json(toAuthorOut(author, await isAuthorLinked(author.id)));
   }),
 );

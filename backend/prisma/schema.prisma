@@ -720,6 +720,10 @@ model Author {
   links         String[]    @default([])
   avatarUrl     String?
   backgroundUrl String?
+  /// Set once someone edits it on the author's page: imports keep the edit instead of the site's.
+  nameEdited    Boolean     @default(false)
+  bioEdited     Boolean     @default(false)
+  linksEdited   Boolean     @default(false)
   prints        Print[]
   link          AuthorLink?
   createdAt     DateTime    @default(now())

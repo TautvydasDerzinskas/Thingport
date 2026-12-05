@@ -8,14 +8,18 @@ export function buildAuthorId(provider: string, externalId: string): string {
   return `${provider}:${externalId}`;
 }
 
-/** Refreshes every field the import got. Never throws: a broken author shouldn't fail the import. */
+/** Refreshes every field the import got, except ones edited on the author's page. Never throws: a broken author
+ *  shouldn't fail the import. */
 export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): Promise<Author | null> {
   if (!info) return null;
   const id = buildAuthorId(info.provider, info.externalId);
   let author: Author;
-  let before: Pick<Author, "name" | "handle"> | null = null;
+  let before: Pick<Author, "name" | "handle" | "nameEdited" | "bioEdited" | "linksEdited"> | null = null;
   try {
-    before = await prisma.author.findUnique({ where: { id }, select: { name: true, handle: true } });
+    before = await prisma.author.findUnique({
+      where: { id },
+      select: { name: true, handle: true, nameEdited: true, bioEdited: true, linksEdited: true },
+    });
     author = await prisma.author.upsert({
       where: { id },
       create: {
@@ -30,15 +34,16 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
         avatarUrl: info.avatarUrl,
         backgroundUrl: info.backgroundUrl,
       },
-      // Fields this import lacks are kept, so a creator-summary-only import doesn't wipe a fuller profile.
+      // Fields this import lacks are kept, so a creator-summary-only import doesn't wipe a fuller profile, and so are
+      // ones edited on the author's page.
       update: info.unverified
         ? {}
         : {
-            name: info.name ?? undefined,
+            name: before?.nameEdited ? undefined : (info.name ?? undefined),
             handle: info.handle ?? undefined,
-            bio: info.bio ?? undefined,
-            bioTranslated: info.bioTranslated ?? undefined,
-            links: info.links.length ? info.links : undefined,
+            bio: before?.bioEdited ? undefined : (info.bio ?? undefined),
+            bioTranslated: before?.bioEdited ? undefined : (info.bioTranslated ?? undefined),
+            links: before?.linksEdited || !info.links.length ? undefined : info.links,
             avatarUrl: info.avatarUrl ?? undefined,
             backgroundUrl: info.backgroundUrl ?? undefined,
           },
@@ -121,6 +126,41 @@ export async function getLinkedAuthorsForUser(userId: string): Promise<Author[]>
 export async function getLinkedAuthorIds(userId: string): Promise<string[]> {
   const links = await prisma.authorLink.findMany({ where: { userId }, select: { authorId: true } });
   return links.map((l) => l.authorId);
+}
+
+export type AuthorEdit = { name?: string | null; bio?: string | null; links?: string[] };
+
+/** Authors are shared by everyone on the instance, so only an admin edits one (the route checks). Each field sent is
+ *  marked edited, and imports keep it from then on. */
+export async function editAuthor(authorId: string, edit: AuthorEdit): Promise<Author> {
+  const author = await prisma.author.findUnique({ where: { id: authorId } });
+  if (!author) throw new HttpError(404, "Author not found");
+
+  const data: Prisma.AuthorUpdateInput = {};
+  if (edit.name !== undefined) {
+    data.name = edit.name || null;
+    data.nameEdited = true;
+  }
+  if (edit.bio !== undefined) {
+    data.bio = edit.bio || null;
+    // The site's bio, translated: it would show in place of an emptied one.
+    data.bioTranslated = null;
+    data.bioEdited = true;
+  }
+  if (edit.links !== undefined) {
+    data.links = edit.links;
+    data.linksEdited = true;
+  }
+  const updated = await prisma.author.update({ where: { id: authorId }, data });
+
+  // LICENSE.txt names the author, as after an import that renames them.
+  if (updated.name !== author.name) {
+    const { syncAuthorLicenseFiles } = await import("./licenseFile");
+    await syncAuthorLicenseFiles(updated.id).catch((err) =>
+      console.error("Couldn't rewrite the author's LICENSE.txt files", err),
+    );
+  }
+  return updated;
 }
 
 /** Enforces AuthorLink's rules, then copies the author's bio, cover and picture onto the user where they have none of

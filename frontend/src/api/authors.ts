@@ -5,6 +5,12 @@ import type { Author } from "./prints";
 
 export type { Author };
 
+export type AuthorPatch = {
+  name?: string | null;
+  bio?: string | null;
+  links?: string[];
+};
+
 export const authorsApi = {
   get: async (id: string): Promise<Author> => {
     const res = await fetch(`${apiBase()}/author/${id}`, { headers: authHeaders() });
@@ -23,6 +29,17 @@ export const authorsApi = {
     const res = await fetch(`${apiBase()}/author/${id}/link`, { method: "POST", headers: authHeaders() });
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to link author"));
+    return res.json();
+  },
+
+  update: async (id: string, patch: AuthorPatch): Promise<Author> => {
+    const res = await fetch(`${apiBase()}/author/${id}`, {
+      method: "PATCH",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(patch),
+    });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to save the author"));
     return res.json();
   },
 };

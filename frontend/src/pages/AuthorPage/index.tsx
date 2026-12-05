@@ -46,10 +46,12 @@ import MyAchievements from "../../components/achievements/MyAchievements";
 import { usePrintSort } from "../../hooks/usePrintSort";
 import SortTabs from "../ModelsPage/SortTabs";
 import EditProfileDialog from "./EditProfileDialog";
+import EditAuthorDialog from "./EditAuthorDialog";
 import HandleChip from "../../components/profile/HandleChip";
 import ModelsVisibilityToggle from "./ModelsVisibilityToggle";
 import AvatarDialog from "../../components/profile/AvatarDialog";
 import EditableAvatar from "../../components/profile/EditableAvatar";
+import AuthorActionsMenu from "./AuthorActionsMenu";
 
 const PAGE_SIZE = 24;
 // What the page shows beside the grid, put back with it on the way back.
@@ -59,7 +61,7 @@ type Props = {
   theme: ResolvedTheme;
   previewMode: PreviewMode;
   onUnauthorized?: () => void;
-  /** Only used by the `/authors/self` "My models" route. */
+  /** The signed-in user: their own page on /authors/self, and whether they may edit an author. */
   viewer?: AuthUser | null;
   onUserUpdated?: (user: AuthUser) => void;
 };
@@ -80,6 +82,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const isBackgroundReload = useBackgroundReload(finishedVersion);
   // A page on its way when the list reloads belongs to the old list, and is dropped.
   const listRun = useRef(0);
+  // Counts saves of the author: a read started before one would put back what the save replaced.
+  const authorSaves = useRef(0);
   const { items, setItems, hasMore, setHasMore, loading, setLoading, returning, restored } = useRememberedList<
     Print,
     AuthorAlongside
@@ -95,6 +99,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const [myLinks, setMyLinks] = useState<Author[]>(restored?.myLinks ?? []);
   const [linking, setLinking] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [editingAuthor, setEditingAuthor] = useState(false);
   const [changingAvatar, setChangingAvatar] = useState(false);
   const [changingVisibility, setChangingVisibility] = useState(false);
   // Whether their models can be public at all: there's no Explore to show them on while social features are off.
@@ -106,6 +111,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const displayName = isSelf
     ? viewer?.display_name || t("models:card.unknownAuthor")
     : author?.name || author?.handle || t("models:card.unknownAuthor");
+  const isAdmin = viewer?.role === "ADMIN";
 
   usePageHeader({
     title: isSelf
@@ -114,6 +120,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         ? t("models:author.pageTitleWithName", { name: displayName })
         : undefined,
     subtitle: !isSelf && author ? t("models:author.subtitle") : undefined,
+    actions: !isSelf && author && isAdmin ? <AuthorActionsMenu onEdit={() => setEditingAuthor(true)} /> : undefined,
   });
 
   const handleError = (err: unknown, message?: string) => {
@@ -129,6 +136,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   useEffect(() => {
     if (!authorId) return;
     let cancelled = false;
+    const savesAtStart = authorSaves.current;
     listRun.current += 1;
     setLoadingMore(false);
     // Back to this list puts it back as it was left, then checks it quietly, like a reload nobody asked for.
@@ -182,7 +190,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         ]);
         if (cancelled) return;
         setMyLinks(linkedAuthors);
-        setAuthor(authorResult);
+        if (authorSaves.current === savesAtStart) setAuthor(authorResult);
         setItems(printsResult.items);
         setOffset(printsResult.items.length);
         setHasMore(printsResult.hasMore);
@@ -299,6 +307,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
 
   const providerInfo = isSelf ? null : importProviderInfo(author?.provider);
   const profileUrl = isSelf || !author ? null : authorProfileUrl(author);
+  const cleanedLinks = author?.links.filter((link) => link !== profileUrl);
   const bioText = isSelf ? viewer?.bio || null : author?.bio || author?.bio_translated;
   const avatarUrl = isSelf ? viewer?.avatar_url : (author?.avatar_url ?? undefined);
 
@@ -440,7 +449,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         bio={bioText}
         // A user's bio is shown as the other users see it on Explore.
         bioMarkdown={isSelf}
-        links={isSelf ? viewer?.links : undefined}
+        links={isSelf ? viewer?.links : cleanedLinks}
         achievements={isSelf && social?.achievements ? <MyAchievements /> : undefined}
       >
         <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 2, mb: 2 }}>
@@ -523,6 +532,19 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
             showToast({ message: t("models:author.editProfile.saved") });
           }}
           onUpdated={onUserUpdated}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
+      {editingAuthor && author && (
+        <EditAuthorDialog
+          author={author}
+          onClose={() => setEditingAuthor(false)}
+          onSaved={(saved) => {
+            authorSaves.current += 1;
+            setAuthor(saved);
+            setEditingAuthor(false);
+            showToast({ message: t("models:author.editAuthor.saved") });
+          }}
           onUnauthorized={onUnauthorized}
         />
       )}

@@ -33,6 +33,7 @@ import ProfileCover from "../../components/profile/ProfileCover";
 import UsernameField, { usernameSavable, type UsernameState } from "../../components/profile/UsernameField";
 import { useSocialStatus } from "../../hooks/useSocialStatus";
 import { newLocalId } from "../../utils/localId";
+import { isWebAddress, withScheme } from "../../utils/webAddress";
 import { printProviderInfo } from "../../constants/importProviders";
 import {
   BIO_MAX_LENGTH,
@@ -46,22 +47,6 @@ import {
 const PREVIEW_HEIGHT = 150;
 const appear = keyframes`from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; }`;
 
-/** "printables.com/@me" is what most people paste: it's a web address all the same. */
-const withScheme = (value: string) => {
-  const trimmed = value.trim();
-  return trimmed && !/^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? `https://${trimmed}` : trimmed;
-};
-
-/** What the backend takes: a web address, http or https -- never a javascript: one, which would run when opened. */
-const isWebAddress = (value: string) => {
-  // Browsers' URL parsers let a space through that the server's refuses.
-  if (/\s/.test(value)) return false;
-  try {
-    return ["http:", "https:"].includes(new URL(value).protocol);
-  } catch {
-    return false;
-  }
-};
 const pop = keyframes`from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; }`;
 
 type Choice =

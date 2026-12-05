@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { isWebAddress, withScheme } from "./webAddress";
+
+describe("withScheme", () => {
+  it("adds https:// to an address pasted without one", () => {
+    expect(withScheme("makerworld.com")).toBe("https://makerworld.com");
+  });
+
+  it("keeps an address that has one, plain http included", () => {
+    expect(withScheme("https://example.com")).toBe("https://example.com");
+    expect(withScheme("http://192.168.1.20")).toBe("http://192.168.1.20");
+  });
+
+  it("trims spaces, and leaves an empty field empty", () => {
+    expect(withScheme("  example.com  ")).toBe("https://example.com");
+    expect(withScheme("   ")).toBe("");
+  });
+
+  it("doesn't hide another scheme behind https://", () => {
+    expect(withScheme("javascript:alert(1)")).toBe("javascript:alert(1)");
+  });
+});
+
+describe("isWebAddress", () => {
+  it("takes http and https addresses", () => {
+    expect(isWebAddress("https://example.com/shop")).toBe(true);
+    expect(isWebAddress("http://192.168.1.20")).toBe(true);
+  });
+
+  it("refuses other schemes, a javascript: one above all", () => {
+    expect(isWebAddress("javascript:alert(1)")).toBe(false);
+    expect(isWebAddress("ftp://example.com")).toBe(false);
+  });
+
+  it("refuses spaces and text that isn't an address", () => {
+    expect(isWebAddress("https://exa mple.com")).toBe(false);
+    expect(isWebAddress("not a link")).toBe(false);
+  });
+});

@@ -182,3 +182,74 @@ describe("what a deleted model leaves behind", () => {
     await prisma.print.delete({ where: { id: staying.id } });
   });
 });
+
+describe("editing an author", () => {
+  let adminToken: string;
+
+  beforeAll(async () => {
+    const email = `author-admin-${stamp}@example.com`;
+    const res = await request(app)
+      .post("/api/register")
+      .send({ displayName: "Author Admin", email, password: "password123" });
+    await prisma.user.update({ where: { id: res.body.user.id }, data: { role: "ADMIN" } });
+    // Logged in again after the role changes, as admin.test.ts does.
+    adminToken = (await request(app).post("/api/login").send({ email, password: "password123" })).body.token;
+  });
+
+  it("is refused to a member, and changes nothing", async () => {
+    const author = (await upsertAuthorFromImport(authorInfo("makerworld", "edit-member", `Member ${stamp}`)))!;
+    const res = await request(app).patch(`/api/author/${author.id}`).set(auth(memberToken)).send({ name: "Renamed" });
+    expect(res.status).toBe(403);
+    expect((await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).name).toBe(`Member ${stamp}`);
+  });
+
+  it("saves an admin's name, bio and links, and marks each one edited", async () => {
+    const author = (await upsertAuthorFromImport({
+      ...authorInfo("makerworld", "edit-admin", `Before ${stamp}`),
+      bio: "Site bio",
+      bioTranslated: "Translated site bio",
+    }))!;
+    const res = await request(app)
+      .patch(`/api/author/${author.id}`)
+      .set(auth(adminToken))
+      .send({ name: `After ${stamp}`, bio: "", links: ["https://example.com/shop"] });
+    expect(res.status).toBe(200);
+    expect(res.body.name).toBe(`After ${stamp}`);
+
+    expect(await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).toMatchObject({
+      name: `After ${stamp}`,
+      // An emptied bio takes the site's translation with it, or that would show in its place.
+      bio: null,
+      bioTranslated: null,
+      links: ["https://example.com/shop"],
+      nameEdited: true,
+      bioEdited: true,
+      linksEdited: true,
+    });
+  });
+
+  it("refuses a link that isn't a web address", async () => {
+    const author = (await upsertAuthorFromImport(authorInfo("makerworld", "edit-link", `Link ${stamp}`)))!;
+    const res = await request(app)
+      .patch(`/api/author/${author.id}`)
+      .set(auth(adminToken))
+      .send({ links: ["javascript:alert(1)"] });
+    expect(res.status).toBe(400);
+    expect((await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).linksEdited).toBe(false);
+  });
+
+  it("keeps an edited field through the next import, and updates the rest", async () => {
+    const info = { ...authorInfo("makerworld", "edit-import", `Site name ${stamp}`), bio: "Old site bio" };
+    const author = (await upsertAuthorFromImport(info))!;
+    await request(app)
+      .patch(`/api/author/${author.id}`)
+      .set(auth(adminToken))
+      .send({ name: `Fixed ${stamp}` })
+      .expect(200);
+    await upsertAuthorFromImport({ ...info, name: `New site name ${stamp}`, bio: "New site bio" });
+
+    const after = await prisma.author.findUniqueOrThrow({ where: { id: author.id } });
+    expect(after.name).toBe(`Fixed ${stamp}`);
+    expect(after.bio).toBe("New site bio");
+  });
+});
