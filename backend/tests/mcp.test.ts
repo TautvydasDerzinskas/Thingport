@@ -944,6 +944,22 @@ describe("the tools that write", () => {
     }
   });
 
+  it("add_model_files packs a scene with a file it names sent with spaces around its name", async () => {
+    const id = await upload(writer.session, "lamp.stl");
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "buffer.bin" }] });
+    const { data } = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [
+        { name: "scene.gltf", base64: b64(scene) },
+        { name: "buffer.bin ", base64: Buffer.from([0, 0, 0, 0]).toString("base64") },
+      ],
+    });
+    expect(data.results.map((r: { ok: boolean; filename: string }) => [r.ok, r.filename])).toEqual([
+      [true, "scene.glb"],
+      [true, "scene.glb"],
+    ]);
+  });
+
   it("add_model_files and remove_model_file won't touch another user's model", async () => {
     const files = [{ name: "x.stl", base64: b64("solid x\nendsolid x\n") }];
     expect((await callTool(writer.token, "add_model_files", { model_id: bobSecretId, files })).isError).toBe(true);

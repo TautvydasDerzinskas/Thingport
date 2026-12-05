@@ -109,6 +109,15 @@ describe("adding files", () => {
     expect(res.body.print.plates).toHaveLength(2);
   });
 
+  it("keeps a model's only plate named LICENSE.txt apart from Thingport's own, as it's made", async () => {
+    const res = await request(app).post("/api/upload").set(auth()).attach("files", Buffer.from("MIT"), "LICENSE.txt");
+    expect(res.status).toBe(200);
+    expect(res.body.prints[0].plates.map((plate: { filename: string }) => plate.filename)).toEqual([
+      "LICENSE (original).txt",
+    ]);
+    await request(app).delete(`/api/print/${res.body.prints[0].id}`).set(auth()).expect(200);
+  });
+
   it("makes a sliced 3MF the print by what it holds, whatever its name, while the model has none", async () => {
     const { print } = await model();
     const mesh = new JSZip();
@@ -250,6 +259,33 @@ describe("adding files", () => {
 });
 
 describe("renaming a file", () => {
+  it("renames a file sent with the role it has, though it couldn't be given that role now", async () => {
+    const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
+    const [notes] = made.files;
+    // The print by an older version's say, though not sliced.
+    await prisma.printFile.update({ where: { id: notes.id }, data: { role: "PREPARED" } });
+    await prisma.print.update({ where: { id: made.print.id }, data: { preparedFileId: notes.id } });
+    const res = await patch(made.print.id, notes.id, { name: "readme.txt", role: "prepared" });
+    expect(res.status).toBe(200);
+    expect(res.body.file).toMatchObject({ id: notes.id, filename: "readme.txt", kind: "prepared" });
+  });
+
+  it("answers a role change's new id when the model can't be read after it", async () => {
+    const made = await kit.model(owner, { plates: ["own.stl", "spare.stl"] });
+    // The model's read once the change is saved: its categories, read only there.
+    const reading = vi.spyOn(prisma.category, "findMany").mockRejectedValueOnce(new Error("database gone"));
+    try {
+      const res = await patch(made.print.id, made.plates[1].id, { role: "supporting" });
+      expect(res.status).toBe(200);
+      expect(res.body.print).toBeUndefined();
+      expect(res.body.print_error).toMatch(/read it again/);
+      expect(res.body.file).toMatchObject({ filename: "spare.stl", kind: "supporting" });
+      expect(await prisma.printFile.count({ where: { id: res.body.file.id } })).toBe(1);
+    } finally {
+      reading.mockRestore();
+    }
+  });
+
   it("keeps a plate renamed LICENSE.txt at the top level apart from Thingport's own, and not in a folder", async () => {
     const made = await kit.model(owner, { plates: ["notes.txt", { name: "readme.txt", folder: "Docs" }] });
     const [top, inFolder] = made.plates;
@@ -744,6 +780,35 @@ describe("changing what a file is", () => {
       [true, undefined],
     ]);
     expect(await prisma.printFile.count({ where: { printId: print.id, filename: "buffer.bin" } })).toBe(0);
+  });
+
+  it("leaves nothing of a scene's .glb behind when writing it fails part-way", async () => {
+    const { print } = await model();
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "buffer.bin" }] });
+    const real = fsPromises.writeFile.bind(fsPromises);
+    const tried: string[] = [];
+    const writing = vi.spyOn(fsPromises, "writeFile").mockImplementation((async (
+      file: Parameters<typeof real>[0],
+      data: Parameters<typeof real>[1],
+      ...rest: [Parameters<typeof real>[2]]
+    ) => {
+      if (!String(file).endsWith(".glb")) return real(file, data, ...rest);
+      // Its first bytes written, then the disk fills.
+      tried.push(String(file));
+      await real(file, Buffer.from(data as Uint8Array).subarray(0, 8));
+      throw Object.assign(new Error("disk full"), { code: "ENOSPC" });
+    }) as typeof real);
+    try {
+      const res = await add(print.id, [
+        ["scene.gltf", scene],
+        ["buffer.bin", Buffer.from([0, 0, 0, 0])],
+      ]);
+      expect(res.body.results?.[0]?.ok ?? false).toBe(false);
+    } finally {
+      writing.mockRestore();
+    }
+    expect(tried).toHaveLength(1);
+    expect(fs.existsSync(tried[0])).toBe(false);
   });
 
   it("answers a .gltf that can't be packed on its own, and adds the rest", async () => {

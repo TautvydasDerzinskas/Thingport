@@ -380,11 +380,13 @@ export async function changeModelFile(
   // failing the change after the rename can refuse it, and then the name is put back in the same turn.
   const { changed, plate } = await withModel(printId, "change-file", async (lane) => {
     const before = await fileOf(printId, fileId);
-    await checkRole(printId, before, role, facts);
-    if (before.plate) {
-      if (role === "plate") return { changed: await renameIn(lane, printId, fileId, name), plate: null };
-      return roleIn(lane, printId, fileId, role, facts, name);
+    // A role it has already is no change, as it is sent alone: only the rename is made, never refused by a check the
+    // file needn't pass again.
+    if (before.plate ? role === "plate" : roleOf(before.file) === role) {
+      return { changed: await renameIn(lane, printId, fileId, name), plate: null };
     }
+    await checkRole(printId, before, role, facts);
+    if (before.plate) return roleIn(lane, printId, fileId, role, facts, name);
     // Its facts follow it through the rename's move: the same file, or across disks the copy made of it.
     const { renamed, moved } = await renameFileMovingIn(lane, before.file, name);
     try {

@@ -114,6 +114,18 @@ describe("keepGeneratorScripts", () => {
     ]);
   });
 
+  it("keeps a script beside a plate of its name though another script in its folder has its bytes", async () => {
+    const { print } = await makePrint(dir, userId, "Example");
+    const [plate] = await prisma.plate.findMany({ where: { printId: print.id } });
+    await prisma.plate.update({ where: { id: plate.id }, data: { filename: "part.scad" } });
+    const script = (filename: string) => ({ filename, tempFilePath: tempFile(dir, SCRIPT) });
+
+    await keepGeneratorScripts(userId, print.id, [script("example.scad")]);
+    await keepGeneratorScripts(userId, print.id, [script("part.scad")]);
+
+    expect((await filesOf(print.id)).toSorted()).toEqual(["example.scad", "part (2).scad"]);
+  });
+
   it("tells a script by the name it's stored under, so a padded one is never taken for a plate", () => {
     expect(isGeneratorScript("part.scad ")).toBe(true);
     expect(isGeneratorScript(" part.SCAD")).toBe(true);

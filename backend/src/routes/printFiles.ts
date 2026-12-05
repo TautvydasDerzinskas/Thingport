@@ -128,13 +128,23 @@ const changeSchema = z
 
 /** Renames one of the model's files, a plate or one beside them, or changes what it is to the model (a plate, a
  *  supporting file or its prepared print), or both: a role change it would refuse renames nothing. A file that changes
- *  between plate and file gets a new id, which `file` gives. */
+ *  between plate and file gets a new id, which `file` gives, with `print_error` in place of `print` when the model
+ *  can't be read after the change. */
 router.patch(
   "/print/:id/files/:fileId",
   asyncHandler(async (req, res) => {
     const change = parseBody(changeSchema, req.body);
     const file = await changeModelFile(req.userId!, req.params.id, req.params.fileId, change);
-    res.json({ print: await printOutById(req.userId!, req.params.id), file });
+    // The change is saved: a model that can't be read after it never takes the new id out of the answer.
+    let print;
+    try {
+      print = await printOutById(req.userId!, req.params.id);
+    } catch (error) {
+      log.warn("couldn't read a model after changing one of its files", { print: req.params.id, error });
+      res.json({ file, print_error: "The change is saved, but the model couldn't be read after it; read it again" });
+      return;
+    }
+    res.json({ print, file });
   }),
 );
 

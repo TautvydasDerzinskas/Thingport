@@ -29,7 +29,7 @@ import type { PrintLike } from "../modelFiles/template";
 import { createLogger } from "../logger";
 import { HttpError, guessMimeFromPath, mimeFromContentType } from "../utils/fileUtils";
 import { LEGACY, kindOfStored } from "../files/kinds";
-import { keptFileName, nameKey, normalizeFileName, preservesFileExtension } from "../files/names";
+import { keptFileName, nameKey, normalizeFileName, preservesFileExtension, splitName } from "../files/names";
 import { normalizeFolder } from "../utils/fileFolder";
 import { normalizeTags } from "../utils/tagNormalization";
 import { fileState, fileStateSync, isMissingError, type StorageSite } from "../modelFiles/storageFs";
@@ -304,8 +304,9 @@ async function createPlateAtPosition(
   assertLane(lane, print.id);
   const staged = o.staged ?? (await stagePlate(input));
   try {
-    const sanitized = normalizeFileName(input.filename);
     const folder = normalizeFolder(input.folder);
+    // A LICENSE.txt at the top level is kept apart from Thingport's own, as any file of the model's is (D4-O).
+    const sanitized = keptFileName(normalizeFileName(input.filename), folder);
     const desiredFilename = await availablePlateFilename(print.id, sanitized, undefined, folder);
     const storagePath = await renderPlateStoragePath(print, desiredFilename, position, folder);
     const mime = input.mime || guessMimeFromPath(desiredFilename) || "application/octet-stream";
@@ -457,36 +458,48 @@ export async function keepGeneratorScriptsIn(
   });
   const stored = new Set(files.map((file) => keyOf(file.filename, file.folder)));
   // A plate only reserves its name: a model from before names were read as stored can hold one named as a script,
-  // which is then kept numbered beside it, and a later copy is known by its bytes among the scripts kept.
+  // which is then kept numbered beside it, and a later copy is known by its bytes among the copies of it kept.
   const plateNamed = new Set(
     (await prisma.plate.findMany({ where: { printId }, select: { filename: true, folder: true } })).map((plate) =>
       keyOf(plate.filename, plate.folder),
     ),
   );
-  // The scripts kept in each folder, by their bytes, read when a plate there first holds a name.
+  // The copies of a script kept in its folder ("part.scad", "part (2).scad"), by their bytes, each read once: another
+  // script with the same bytes is another script.
   const folderKey = (folder: string | null | undefined) =>
     (normalizeFolder(folder) ?? "").normalize("NFC").toLowerCase();
-  const keptBytes = new Map<string, Set<string>>();
+  const stemKey = (name: string) => {
+    const { stem, ext } = splitName(name);
+    return `${stem.normalize("NFC").toLowerCase()}\n${ext.toLowerCase()}`;
+  };
+  const copyOf = (name: string, wanted: string) => {
+    const { stem, ext } = splitName(name);
+    return stemKey(`${stem.replace(/ \(\d+\)$/, "")}${ext}`) === stemKey(wanted);
+  };
+  const hashes = new Map<string, Promise<string>>();
   const keptAlready = async (tempFilePath: string, filename: string, folder: string | null | undefined) => {
-    const where = folderKey(folder);
-    let kept = keptBytes.get(where);
-    if (!kept) {
-      const scripts = files.filter(
-        (file) =>
-          isGeneratorScript(file.filename) &&
-          file.storagePath !== PENDING_STORAGE_PATH &&
-          folderKey(file.folder) === where,
-      );
-      kept = new Set(
-        await Promise.all(
-          scripts.map((file) => sha256OfRegularFile(path.join(STORAGE, file.storagePath)).catch(() => "")),
-        ),
-      );
-      keptBytes.set(where, kept);
-    }
+    const wanted = normalizeFileName(filename);
+    const copies = files.filter(
+      (file) =>
+        isGeneratorScript(file.filename) &&
+        file.storagePath !== PENDING_STORAGE_PATH &&
+        folderKey(file.folder) === folderKey(folder) &&
+        copyOf(file.filename, wanted),
+    );
+    if (!copies.length) return false;
     // Compared as it would be stored, its line endings as saving writes them.
-    await normalizeGeneratorScript(tempFilePath, normalizeFileName(filename));
-    return kept.has(await sha256OfRegularFile(tempFilePath));
+    await normalizeGeneratorScript(tempFilePath, wanted);
+    const incoming = await sha256OfRegularFile(tempFilePath);
+    for (const file of copies) {
+      if (!hashes.has(file.storagePath)) {
+        hashes.set(
+          file.storagePath,
+          sha256OfRegularFile(path.join(STORAGE, file.storagePath)).catch(() => ""),
+        );
+      }
+      if ((await hashes.get(file.storagePath)) === incoming) return true;
+    }
+    return false;
   };
   for (const input of inputs) {
     if (!input.tempFilePath) {
@@ -822,7 +835,8 @@ async function planPlates(
     const folder = normalizeFolder(input.folder);
     const taken = names.get(folder ?? "") ?? new Set<string>();
     names.set(folder ?? "", taken);
-    const filename = freePlateFilename(normalizeFileName(input.filename), taken);
+    // A LICENSE.txt at the top level is kept apart from Thingport's own, as any file of the model's is (D4-O).
+    const filename = freePlateFilename(keptFileName(normalizeFileName(input.filename), folder), taken);
     taken.add(filename.toLowerCase());
     const storagePath = await plateAt(filename, position, folder);
     const row: Prisma.PlateUncheckedCreateInput = {

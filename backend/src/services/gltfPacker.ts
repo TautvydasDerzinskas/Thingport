@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { HttpError } from "../utils/fileUtils";
 import { PACKED_SCENE_EXTENSION } from "../files/kinds";
+import { normalizeFileName } from "../files/names";
 
 // A .gltf is a JSON scene whose geometry sits in .bin files and whose textures sit in image files beside it, found by
 // relative path. Thingport stores a model's files apart and serves them by id, so those paths would lead nowhere: a
@@ -182,12 +183,13 @@ function findReferenced<T extends PackableFile>(files: T[], gltfName: string, ur
   if (byPath.length === 1) return byPath[0];
   if (byPath.length > 1) return undefined;
   const base = path.posix.basename(wanted).toLowerCase();
-  const byName = files.filter(
-    (file) =>
-      path.posix.basename(pathOf(file)).toLowerCase() === base &&
-      (folder === "." || pathOf(file).startsWith(`${folder}/`)),
-  );
-  return byName.length === 1 ? byName[0] : undefined;
+  const inFolder = (file: T) => folder === "." || pathOf(file).startsWith(`${folder}/`);
+  const byName = files.filter((file) => path.posix.basename(pathOf(file)).toLowerCase() === base && inFolder(file));
+  if (byName.length) return byName.length === 1 ? byName[0] : undefined;
+  // Last, by the names as they'll be kept, when that finds one file: "buffer.bin " sent for a scene's "buffer.bin".
+  const kept = (name: string) => normalizeFileName(name).normalize("NFC").toLowerCase();
+  const byKept = files.filter((file) => kept(path.posix.basename(pathOf(file))) === kept(base) && inFolder(file));
+  return byKept.length === 1 ? byKept[0] : undefined;
 }
 
 /**

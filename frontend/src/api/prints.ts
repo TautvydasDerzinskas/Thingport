@@ -1070,7 +1070,12 @@ export const printsApi = {
     printId: string,
     fileId: string,
     change: { name?: string; role?: ModelFileRole },
-  ): Promise<{ print: Print; file: { id: string; filename: string; kind: ModelFileRole } }> => {
+  ): Promise<{
+    /** The model after the change; absent, with `print_error`, when it couldn't be read after it. */
+    print?: Print;
+    print_error?: string;
+    file: { id: string; filename: string; kind: ModelFileRole };
+  }> => {
     const res = await fetch(`${apiBase()}/print/${printId}/files/${fileId}`, {
       method: "PATCH",
       headers: authHeaders({ "Content-Type": "application/json" }),
