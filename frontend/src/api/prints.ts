@@ -1055,9 +1055,18 @@ export const printsApi = {
     const res = await fetch(`${apiBase()}/print/${printId}/files`, { method: "POST", headers: authHeaders(), body });
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) {
+      // A refusal saved none of them; an unknown outcome says nothing either way. A 409 whose body can't be read could
+      // be a first try still under way, which can still save them: not called a refusal.
+      const readable = await res
+        .clone()
+        .json()
+        .then(
+          (parsed: unknown) => typeof parsed === "object" && parsed !== null,
+          () => false,
+        );
       const { message, code } = await readCodedError(res, "Failed to add files");
-      // A refusal saved none of them; an unknown outcome says nothing either way.
-      throw outcomeUnknown({ status: res.status, code }) ? new Error(message) : new FilesRefusedError(message);
+      const unknown = outcomeUnknown({ status: res.status, code }) || (res.status === 409 && !readable);
+      throw unknown ? new Error(message) : new FilesRefusedError(message);
     }
     return res.json();
   },

@@ -510,5 +510,8 @@ describe("printsApi.addFiles", () => {
     await expect(sent).rejects.not.toBeInstanceOf(FilesRefusedError);
     coded("operation_key_reused");
     await expect(printsApi.addFiles("print", [file()], { opId: "op" })).rejects.toBeInstanceOf(FilesRefusedError);
+    // A 409 whose code can't be read, from something in between: it could be that first try's.
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>Conflict</html>", { status: 409 })));
+    await expect(printsApi.addFiles("print", [file()], { opId: "op" })).rejects.not.toBeInstanceOf(FilesRefusedError);
   });
 });

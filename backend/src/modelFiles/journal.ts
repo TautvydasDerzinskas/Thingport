@@ -658,10 +658,20 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
       reportMismatch(opId, entry.to, "move");
       return;
     }
-    await claim(async () => {
+    // Looked at again under the claim, the journalled file last before each step: one put in its place meanwhile
+    // stays, and is reported.
+    const undone = await claim(async () => {
+      if (!journalledFile(await fileState(entry.to, "journal.undo"), entry.identity)) return entry.to;
       await renameEntry(entry.to, via, "journal.undo");
+      if ((await entryState(entry.from, "journal.undo")).state !== "missing") return via;
+      if (!journalledFile(await fileState(via, "journal.undo"), entry.identity)) return via;
       await renameEntry(via, entry.from, "journal.undo");
+      return null;
     }, opId);
+    if (undone) {
+      reportMismatch(opId, undone, "move");
+      return;
+    }
     await syncChain(path.dirname(entry.from));
     return;
   }
@@ -678,15 +688,20 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
   for (const at of [entry.to, ...(entry.via ? [entry.via] : [])]) {
     if (!journalledFile(await fileState(at, "journal.undo"), entry.identity)) continue;
     await makeFolder(path.dirname(entry.from));
+    // The old path looked at first, then the file here last, right before each rename: one put here meanwhile stays.
     const back = await claim(async () => {
       if ((await entryState(entry.from, "journal.undo")).state !== "missing") {
         if (!(await sameEntry(at, entry.from, "journal.undo"))) return false;
+        if (!journalledFile(await fileState(at, "journal.undo"), entry.identity)) return false;
         // A case-only rename in a folder that folds case: back through a name of its own.
         const aside = `${at}.back`;
         await renameEntry(at, aside, "journal.undo");
+        if ((await entryState(entry.from, "journal.undo")).state !== "missing") return false;
+        if (!journalledFile(await fileState(aside, "journal.undo"), entry.identity)) return false;
         await renameEntry(aside, entry.from, "journal.undo");
         return true;
       }
+      if (!journalledFile(await fileState(at, "journal.undo"), entry.identity)) return false;
       await renameEntry(at, entry.from, "journal.undo");
       return true;
     }, opId);

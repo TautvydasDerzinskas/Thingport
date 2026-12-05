@@ -88,6 +88,21 @@ async function keyUsedAs(printId: string, keys: ReturnType<typeof keysOf>): Prom
   return file ? "supporting" : null;
 }
 
+/** Whether a file's keys were used by a try that failed, so saved nothing: a plate's upload that failed, or a file's
+ *  operation that was aborted. */
+async function keyFailed(printId: string, keys: ReturnType<typeof keysOf>): Promise<boolean> {
+  const plate = await prisma.plateUploadAttempt.findUnique({
+    where: { printId_clientUploadId: { printId, clientUploadId: keys.uploadId } },
+    select: { status: true },
+  });
+  if (plate) return plate.status === "failed";
+  const file = await prisma.modelOperation.findUnique({
+    where: { clientKey: keys.clientKey },
+    select: { status: true },
+  });
+  return file?.status === "ABORTED";
+}
+
 /** The keys a request's `opId` gives each of its files, so a retry answers with what the first one saved. */
 function keysOf(userId: string, printId: string, opId: string, at: number) {
   const hash = crypto.createHash("sha256").update(`${userId}:${printId}:${opId}:${at}`).digest("hex");
@@ -127,8 +142,16 @@ export async function addModelFiles(
   const named = uploads.map((file) => ({ ...file, originalname: normalizeFileName(file.originalname) }));
   const atOf = new Map(named.map((file, at) => [file, at]));
   // What a computer leaves among files is left out, as an upload and the consume folder leave it.
+  // Each part of its path too, as it'll be kept: "a/ .gltf " is "a/.gltf".
+  const keptParts = (sent: string) =>
+    sent
+      .replace(/\\/g, "/")
+      .split("/")
+      .map((part) => (part && part !== "." && part !== ".." ? normalizeFileName(part) : part))
+      .join("/");
   const kept = named.filter((file, at) => {
-    if (!isJunk(uploads[at].originalname) && !isJunk(file.originalname)) return true;
+    const sent = uploads[at].originalname;
+    if (!isJunk(sent) && !isJunk(keptParts(sent)) && !isJunk(file.originalname)) return true;
     answers.set(at, {
       name: uploads[at].originalname,
       ok: false,
@@ -152,11 +175,11 @@ export async function addModelFiles(
         const at = atOf.get(file)!;
         return keysOf(userId, printId, opId, uploads[at].keyAt ?? at);
       };
-      // A scene an earlier try saved that can't be packed this time: the files it names went in with it, so they're
-      // answered as it is now, not saved again beside it.
+      // A scene an earlier try saved, or is saving, that can't be packed this time: the files it names went in with it,
+      // so they're answered as it is now, not saved again beside it. One whose try failed saved none of them.
       const held = new Set<(typeof files)[number]>();
       for (const [gltf, parts] of unpacked) {
-        if (!(await keyUsedAs(printId, keyOf(gltf)))) continue;
+        if (!(await keyUsedAs(printId, keyOf(gltf))) || (await keyFailed(printId, keyOf(gltf)))) continue;
         const answer = answers.get(atOf.get(gltf)!)!;
         for (const part of parts) {
           held.add(part);

@@ -138,6 +138,14 @@ export async function printFilePathFree(relative: string, printFileId: string): 
   return !(await pathTaken(relative, { printFileId }));
 }
 
+/** Whether a plate waiting aside for `relative` keeps waiting: while another file has it. A file in the way of its
+ *  folder is refused (409), as no name in that folder gets past it. */
+async function stillWaits(relative: string, owner: PathOwner): Promise<boolean> {
+  const place = await placeAt(relative, owner);
+  if (place === "blocked") throw new HttpError(409, `A file is in the way of the folder for ${relative}`);
+  return place === "taken";
+}
+
 /** `relative`, unless another file has it: a template that doesn't tell two models apart (one saved before the
  *  rules), or names that only differ in characters a path can't hold. The file then goes in a folder named
  *  after its model's ID, beside where it would have been. */
@@ -593,8 +601,9 @@ async function relocatePlates(
         ? rendered
         : leaving?.has(path.resolve(STORAGE, rendered))
           ? path.join(path.dirname(rendered), print.id, plate.id, path.basename(rendered))
-          : // One waiting aside keeps waiting there while its target is still taken.
-            isWaitingAside(plate, print.id) && (await pathTaken(rendered, owner))
+          : // One waiting aside keeps waiting there while its target is still taken; a file in the way of its folder
+            // is refused (409), as it is for any plate.
+            isWaitingAside(plate, print.id) && (await stillWaits(rendered, owner))
             ? plate.storagePath
             : await freePlatePath(rendered, print.id, owner);
     const newPath = path.join(STORAGE, newRelative);

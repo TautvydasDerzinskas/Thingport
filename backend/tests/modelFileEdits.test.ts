@@ -839,6 +839,30 @@ describe("changing what a file is", () => {
     expect(await prisma.printFile.count({ where: { printId: print.id, filename: "buffer.bin" } })).toBe(0);
   });
 
+  it("saves the files a scene names on their own when the try that claimed it failed, and the next can't pack it", async () => {
+    const { print } = await model();
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "buffer.bin" }] });
+    const files: [string, Buffer | string][] = [
+      ["scene.gltf", scene],
+      ["buffer.bin", Buffer.from([0, 0, 0, 0])],
+      ["notes.txt", "notes"],
+    ];
+    const fields = { op_id: "scene-failed-1" };
+    // Packed, but its .glb couldn't be placed: the scene's receipt says its try failed.
+    faults.at("fileState:journal.place", 1, "EIO");
+    const first = await add(print.id, files, fields);
+    expect(first.body.results.map((r: { ok: boolean }) => r.ok)).toEqual([false, false, true]);
+    expect(await prisma.plateUploadAttempt.count({ where: { printId: print.id, status: "failed" } })).toBe(1);
+    const again = await withGlbWritesFailing(() => add(print.id, files, fields));
+    // The scene answered as it is this time; the buffer, in no saved scene, saved on its own.
+    expect(again.body.results.map((r: { ok: boolean; filename?: string }) => [r.ok, r.filename])).toEqual([
+      [false, undefined],
+      [true, "buffer.bin"],
+      [true, "notes.txt"],
+    ]);
+    expect(await prisma.printFile.count({ where: { printId: print.id, filename: "buffer.bin" } })).toBe(1);
+  });
+
   it("leaves nothing of a scene's .glb behind when writing it fails part-way", async () => {
     const { print } = await model();
     const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "buffer.bin" }] });
@@ -1364,6 +1388,73 @@ describe("changing what a file is", () => {
     }
     expect((await res).status).toBe(500);
     // Not taken to the old spelling, where the row would serve it: left at the journalled name, as it was put there.
+    const back = fs.existsSync(from) ? fs.readFileSync(from, "utf8") : null;
+    expect(back).not.toBe("another file");
+    expect(fs.readFileSync(between!, "utf8")).toBe("another file");
+    fs.rmSync(between!);
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
+  it("leaves a file put at a rename's new name while its rollback looked at the old one", async () => {
+    const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
+    const [notes] = made.files;
+    const from = path.join(STORAGE, notes.storagePath);
+    const to = path.join(path.dirname(from), "guide.txt");
+    // The rename's commit rolls back, so its move is undone: paused at the undo's look at the old name, under its claim.
+    const disputed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    const looking = pauseAt("fileState:journal.undo", 2, { path: from });
+    let status: number;
+    try {
+      const res = kit.start(() => patch(made.print.id, notes.id, { name: "guide.txt" }));
+      await looking.reachedBy(res);
+      try {
+        fs.writeFileSync(`${to}.other`, "another file");
+        fs.renameSync(`${to}.other`, to);
+      } finally {
+        looking.release();
+      }
+      status = (await res).status;
+    } finally {
+      disputed.mockRestore();
+    }
+    expect(status).toBeGreaterThanOrEqual(500);
+    // Not taken to the old name, where the row serves it: left where it was put.
+    const back = fs.existsSync(from) ? fs.readFileSync(from, "utf8") : null;
+    expect(back).not.toBe("another file");
+    expect(fs.readFileSync(to, "utf8")).toBe("another file");
+    fs.rmSync(to);
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
+  it("leaves a file put at a case-only rename's journalled name while its rollback looked at the old spelling", async (ctx) => {
+    const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
+    const [notes] = made.files;
+    const from = path.join(STORAGE, notes.storagePath);
+    if (!fs.existsSync(path.join(path.dirname(from), "NOTES.TXT"))) ctx.skip();
+    // The rename's commit rolls back, so its move is undone through the journalled name: paused at the undo's look at
+    // the old spelling between its two steps.
+    const disputed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    const looking = pauseAt("fileState:journal.undo", 3, { path: from });
+    let between: string | undefined;
+    let status: number;
+    try {
+      const res = kit.start(() => patch(made.print.id, notes.id, { name: "Notes.txt" }));
+      await looking.reachedBy(res);
+      try {
+        between = path.join(
+          path.dirname(from),
+          fs.readdirSync(path.dirname(from)).find((name) => name.endsWith(".move"))!,
+        );
+        fs.writeFileSync(`${between}.other`, "another file");
+        fs.renameSync(`${between}.other`, between);
+      } finally {
+        looking.release();
+      }
+      status = (await res).status;
+    } finally {
+      disputed.mockRestore();
+    }
+    expect(status).toBeGreaterThanOrEqual(500);
     const back = fs.existsSync(from) ? fs.readFileSync(from, "utf8") : null;
     expect(back).not.toBe("another file");
     expect(fs.readFileSync(between!, "utf8")).toBe("another file");
