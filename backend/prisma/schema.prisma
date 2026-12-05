@@ -146,6 +146,7 @@ model User {
   toolData                 ToolData[]
   toolSharedData           ToolSharedData[]
   toolAudiences            ToolAudience[]
+  toolHelpers              ToolHelpers[]
   sendTargets              SendTarget[]
   icons                    UserIcon[]
   printers                 UserPrinter[]
@@ -957,6 +958,7 @@ model Tool {
   data         ToolData[]
   sharedData   ToolSharedData[]
   audiences    ToolAudience[]
+  helpers      ToolHelpers[]
   collections  Collection[]
   prints       Print[]
   bookmarks    Bookmark[]
@@ -1063,6 +1065,9 @@ model ToolSharedData {
   /// imported from ("src:<provider>:<id>"), the two ways a copy of it is recognised.
   originKey String?
   sourceKey String?
+  /// Whether it opens its model to the people it reaches: only the writer's own model, only in a repository tool
+  /// whose metadata lends models, and only while social features are on.
+  lends     Boolean  @default(false)
   updatedAt DateTime @updatedAt
 
   @@unique([toolId, userId, key])
@@ -1103,6 +1108,19 @@ model ToolAudience {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   userIds   String[]
+  updatedAt DateTime @updatedAt
+
+  @@id([toolId, userId])
+  @@index([userId])
+}
+
+/// A user who lets the people their entries in a tool reach also change those entries (a print queue's requests
+/// someone else prints). Only in a repository tool whose metadata allows helpers.
+model ToolHelpers {
+  toolId    String
+  tool      Tool     @relation(fields: [toolId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   updatedAt DateTime @updatedAt
 
   @@id([toolId, userId])

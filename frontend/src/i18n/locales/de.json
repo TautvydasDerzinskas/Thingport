@@ -3991,7 +3991,13 @@
         "picked_one": "Mit {{count}} Person geteilt",
         "picked_other": "Mit {{count}} Personen geteilt",
         "onlyYou": "Noch niemand ausgewählt, also siehst nur du es.",
-        "loadFailed": "Wen das erreicht, konnte nicht geladen werden, deshalb lässt es sich noch nicht ändern."
+        "loadFailed": "Wen das erreicht, konnte nicht geladen werden, deshalb lässt es sich noch nicht ändern.",
+        "can": "Sie können",
+        "canHelp": "Ob die Personen, die sehen, was du hier teilst, es auch ändern dürfen, etwa wenn jemand deine Druckwünsche druckt. Entfernen können sie es nie.",
+        "see": "Ansehen",
+        "help": "Ansehen und ändern",
+        "helpHint": "Sie können ändern, was du hier teilst, aber nichts entfernen.",
+        "helpHintModels": "Sie können ändern, was du hier teilst, aber nichts entfernen, und die Modelle öffnen, die für sie freigegeben sind."
       },
       "picker": {
         "title": "Sammlung wählen",

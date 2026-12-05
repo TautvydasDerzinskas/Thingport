@@ -3988,7 +3988,13 @@
         "picked_one": "Shared with {{count}} person",
         "picked_other": "Shared with {{count}} people",
         "onlyYou": "Nobody picked yet, so only you see it.",
-        "loadFailed": "Couldn't read whom this reaches, so it can't be changed yet."
+        "loadFailed": "Couldn't read whom this reaches, so it can't be changed yet.",
+        "can": "They can",
+        "canHelp": "Whether the people who see what you share here may change it too, as when someone prints your requests. They can never remove it.",
+        "see": "See it",
+        "help": "See and change it",
+        "helpHint": "They can change what you share here, but not remove it.",
+        "helpHintModels": "They can change what you share here, but not remove it, and open the models lent to them."
       },
       "picker": {
         "title": "Choose a collection",

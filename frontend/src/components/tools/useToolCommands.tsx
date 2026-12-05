@@ -10,10 +10,11 @@ import { scriptToast } from "../../sdk/toast";
 import { useConfirm } from "../ConfirmProvider";
 import { useToast } from "../ToastProvider";
 import { commandsFor, toolOpenPath, type CommandFile, type OfferedCommand } from "./toolCommands";
-import type { SdkAudience, SdkModel } from "../../sdk/types";
+import type { SdkAudience, SdkModel, SdkShareLabels } from "../../sdk/types";
 import type { RunnableTool, ToolCollection, ToolContext } from "./toolSdk";
 import { useAskQueue } from "./useAskQueue";
 import type { ModelPickQuestion } from "./ToolModelPicker";
+import type { PromptQuestion } from "./ToolPromptDialog";
 import { useModelPageTools } from "./modelPageTools";
 
 // Loaded once a command is picked, so a page whose tools offer none carries none of the running.
@@ -21,6 +22,7 @@ const ToolWindow = lazy(() => import("./ToolWindow"));
 const CollectionPickerDialog = lazy(() => import("./CollectionPickerDialog"));
 const ToolShareDialog = lazy(() => import("./ToolShareDialog"));
 const ToolModelPicker = lazy(() => import("./ToolModelPicker"));
+const ToolPromptDialog = lazy(() => import("./ToolPromptDialog"));
 
 type CommandTarget = { modelId: string; file: CommandFile | null } | { modelIds: readonly string[] };
 
@@ -48,8 +50,9 @@ export function useToolCommands(
   const modelId = isSelection ? undefined : target.modelId;
   const [open, setOpen] = useState<{ tool: RunnableTool; context: ToolContext } | null>(null);
   const picks = useAskQueue<{ title?: string }, ToolCollection | null>();
-  const shares = useAskQueue<{ tool: { id: string; name: string } }, SdkAudience | null>();
+  const shares = useAskQueue<{ tool: { id: string; name: string }; labels?: SdkShareLabels }, SdkAudience | null>();
   const modelPicks = useAskQueue<ModelPickQuestion, SdkModel[]>();
+  const prompts = useAskQueue<PromptQuestion, string | null>();
   // The model the page is on, undefined for a grid, and null after unmount. A run can act on that page while present.
   const onModel = useRef<string | null | undefined>(modelId);
   useEffect(() => {
@@ -85,6 +88,7 @@ export function useToolCommands(
       const asks = picks.session();
       const shareAsks = shares.session();
       const modelAsks = modelPicks.session();
+      const promptAsks = prompts.session();
       const thingport = buildToolSdk({
         tool,
         context,
@@ -127,8 +131,9 @@ export function useToolCommands(
             if (here()) page?.selectFile(fileId);
           },
           openWindow,
+          prompt: (options) => promptAsks.ask({ ...options }),
         },
-        pickAudience: () => shareAsks.ask({ tool: { id: tool.id ?? "", name: tool.manifest.name } }),
+        pickAudience: (labels) => shareAsks.ask({ tool: { id: tool.id ?? "", name: tool.manifest.name }, labels }),
       });
       const module = await loadToolModule(tool);
       if (typeof module.run !== "function") throw new Error(t("tools.runner.noRun"));
@@ -159,7 +164,7 @@ export function useToolCommands(
   };
 
   const element =
-    open || picks.shown || shares.shown || modelPicks.open ? (
+    open || picks.shown || shares.shown || modelPicks.open || prompts.shown ? (
       <Suspense fallback={null}>
         {open && (
           <ToolWindow
@@ -183,6 +188,7 @@ export function useToolCommands(
             key={`share-${shares.shown.id}`}
             open={shares.open}
             tool={shares.shown.tool}
+            labels={shares.shown.labels}
             onUnauthorized={onUnauthorized}
             onClose={shares.answer}
           />
@@ -190,6 +196,11 @@ export function useToolCommands(
         <ToolModelPicker
           question={modelPicks.open ? modelPicks.shown : null}
           onAnswer={modelPicks.answer}
+          onUnauthorized={onUnauthorized}
+        />
+        <ToolPromptDialog
+          question={prompts.open ? prompts.shown : null}
+          onAnswer={prompts.answer}
           onUnauthorized={onUnauthorized}
         />
       </Suspense>

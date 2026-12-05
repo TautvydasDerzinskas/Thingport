@@ -4173,7 +4173,13 @@
         "picked_many": "Partagé avec {{count}} personnes",
         "picked_other": "Partagé avec {{count}} personnes",
         "onlyYou": "Personne n’est encore choisi : vous seul le voyez.",
-        "loadFailed": "Impossible de lire qui le voit : il ne peut pas encore être modifié."
+        "loadFailed": "Impossible de lire qui le voit : il ne peut pas encore être modifié.",
+        "can": "Ces personnes peuvent",
+        "canHelp": "Si les personnes qui voient ce que vous partagez ici peuvent aussi le modifier, par exemple quand quelqu'un imprime vos demandes. Elles ne peuvent jamais le supprimer.",
+        "see": "Voir",
+        "help": "Voir et modifier",
+        "helpHint": "Elles peuvent modifier ce que vous partagez ici, mais pas le supprimer.",
+        "helpHintModels": "Elles peuvent modifier ce que vous partagez ici, mais pas le supprimer, et ouvrir les modèles qui leur sont prêtés."
       },
       "picker": {
         "title": "Choisir une collection",
