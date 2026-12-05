@@ -545,15 +545,23 @@ router.delete(
   }),
 );
 
-/** "No" to the page's "Did you print it?": not asked again until the next download or slicer open. */
+const printAskAnswerSchema = z.object({ at: z.string().datetime({ offset: true }).optional() });
+
+/** "No" to the page's "Did you print it?": not asked again until the next download or slicer open. With `at`, the
+ *  question's own time, only that question is answered: a newer download's stays. */
 router.delete(
   "/print/:id/print-ask",
   asyncHandler(async (req, res) => {
-    const updated = await prisma.print.updateMany({
+    const { at } = parseBody(printAskAnswerSchema, req.query);
+    const owned = await prisma.print.findFirst({
       where: { id: req.params.id, userId: req.userId },
+      select: { id: true },
+    });
+    if (!owned) throw new HttpError(404, "Print not found");
+    await prisma.print.updateMany({
+      where: { id: owned.id, ...(at ? { printAskAt: new Date(at) } : {}) },
       data: { printAskAt: null, printAskKind: null },
     });
-    if (!updated.count) throw new HttpError(404, "Print not found");
     res.json(await printOutById(req.userId!, req.params.id));
   }),
 );

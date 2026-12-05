@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { join } from "node:path";
-import { beforeAll, afterAll, expect, it } from "vitest";
+import { beforeAll, afterAll, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
@@ -90,7 +90,20 @@ it("asks after a download or slicer open while unprinted, until its owner answer
         .set({ Authorization: `Bearer ${otherToken}` })
     ).status,
   ).toBe(404);
-  const no = await request(app).delete(`/api/print/${id}/print-ask`).set(auth());
+  // A "No" to an older question leaves a newer download's.
+  const stale = await request(app)
+    .delete(`/api/print/${id}/print-ask`)
+    .query({ at: "2026-01-01T00:00:00.000Z" })
+    .set(auth());
+  expect(stale.status).toBe(200);
+  expect(stale.body.print_ask).toMatchObject({ at: opened.body.print_ask.at });
+  expect((await request(app).delete(`/api/print/${id}/print-ask`).query({ at: "yesterday" }).set(auth())).status).toBe(
+    400,
+  );
+  const no = await request(app)
+    .delete(`/api/print/${id}/print-ask`)
+    .query({ at: opened.body.print_ask.at })
+    .set(auth());
   expect(no.status).toBe(200);
   expect(no.body.print_ask).toBeNull();
   expect((await request(app).get(`/api/print/${id}`).set(auth())).body.print_ask).toBeNull();
@@ -164,7 +177,16 @@ it("says where a new record is, and removes one whose edit is in flight by its e
         .delete(`/api/print/${id}/print-records/${record.id}`)
         .set(auth())
         .then((res) => res);
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      // Until the removal waits at a lock on the model or its record: a pause could pass before it got there.
+      await vi.waitFor(
+        async () => {
+          const parked = await prisma.$queryRaw<unknown[]>`
+            SELECT pid FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%"Print%'`;
+          expect(parked.length).toBeGreaterThan(0);
+        },
+        { timeout: 4000, interval: 20 },
+      );
     },
     { timeout: 10_000 },
   );
@@ -242,6 +264,8 @@ it("keeps dated print history when models are merged", async () => {
   });
   const saved = await request(app).post(`/api/print/${other.id}/print-records`).set(auth()).send(input);
   expect(saved.status).toBe(201);
+  // Asked about the unprinted one: printed once merged, it isn't asked, nor after its records go.
+  await request(app).post(`/api/print/${id}/download`).set(auth());
   const merged = await request(app)
     .post("/api/prints/merge")
     .set(auth())
@@ -250,7 +274,11 @@ it("keeps dated print history when models are merged", async () => {
   const history = await request(app).get(`/api/print/${id}/print-records`).set(auth());
   expect(history.body).toHaveLength(1);
   expect(history.body[0]).toMatchObject({ notes: input.notes, quantity: input.quantity });
-  expect((await prisma.print.findUniqueOrThrow({ where: { id } })).printCount).toBe(2);
+  expect(await prisma.print.findUniqueOrThrow({ where: { id } })).toMatchObject({
+    printCount: 2,
+    printAskAt: null,
+    printAskKind: null,
+  });
 });
 
 it("migrates a count from downloads to one record dated by the last use, then counts only records", async () => {

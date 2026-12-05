@@ -7841,7 +7841,8 @@
       "askLater": "Ask me later",
       "askDetails": "Add details",
       "detailsFailed": "Could not open the print record. Find it in Print history.",
-      "filamentChip": "{{name}}, colour {{color}}"
+      "filamentChip": "{{name}}, colour {{color}}",
+      "tooLong": "At most {{max}} characters."
     }
   },
   "providers": {

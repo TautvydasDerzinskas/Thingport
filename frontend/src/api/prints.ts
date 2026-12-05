@@ -1387,9 +1387,13 @@ export const printsApi = {
     return res.json();
   },
 
-  /** "No" to the model page's "Did you print it?": not asked again until the next download or slicer open. */
-  dismissPrintAsk: async (id: string): Promise<Print> => {
-    const res = await fetch(`${apiBase()}/print/${id}/print-ask`, { method: "DELETE", headers: authHeaders() });
+  /** "No" to the model page's "Did you print it?": not asked again until the next download or slicer open. `at` is
+   *  the question's own time, so a newer download's question stays. */
+  dismissPrintAsk: async (id: string, at: string): Promise<Print> => {
+    const res = await fetch(`${apiBase()}/print/${id}/print-ask?at=${encodeURIComponent(at)}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    });
     assertOk(res, "Failed to answer");
     return res.json();
   },

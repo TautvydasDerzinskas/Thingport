@@ -6,7 +6,14 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { printersApi, type PrinterCatalogue, type PrinterSummary, type UserPrinter } from "../../api/printers";
 import PrinterPicture from "./PrinterPicture";
-import { MINE, matchesPrinter, printerOptions, type PrinterChoice, type PrinterOption } from "./printerChoice";
+import {
+  MINE,
+  matchesPrinter,
+  printerOptions,
+  RECORD_TEXT_MAX,
+  type PrinterChoice,
+  type PrinterOption,
+} from "./printerChoice";
 
 type Props = {
   value: PrinterChoice | null;
@@ -103,6 +110,7 @@ export default function PrinterPicker({ value, onChange, mine, label, disabled }
           {...params}
           label={label}
           placeholder={t("printRecord.printerSearch")}
+          inputProps={{ ...params.inputProps, maxLength: RECORD_TEXT_MAX }}
           InputProps={{
             ...params.InputProps,
             startAdornment: selected ? (

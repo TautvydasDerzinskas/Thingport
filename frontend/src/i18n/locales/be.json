@@ -8493,7 +8493,8 @@
       "askLater": "Спытаць пазней",
       "askDetails": "Дадаць падрабязнасці",
       "detailsFailed": "Не ўдалося адкрыць запіс друку. Знайдзіце яго ў гісторыі друку.",
-      "filamentChip": "{{name}}, колер {{color}}"
+      "filamentChip": "{{name}}, колер {{color}}",
+      "tooLong": "Не больш за {{max}} сімвалаў."
     }
   },
   "providers": {

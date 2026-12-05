@@ -72,7 +72,9 @@ export default function PrintAskToast({ print, mode, busy, onNo, onYes, onLater,
   useEffect(() => {
     if (!done || !yesByKeyboard.current) return;
     yesByKeyboard.current = false;
-    detailsButton.current?.focus();
+    // Not if the keyboard went on to something else meanwhile: only from the toast, or from nowhere as "Yes" went.
+    const active = document.activeElement;
+    if (!active || active === document.body || paper.current?.contains(active)) detailsButton.current?.focus();
   }, [done]);
   // Not while the pointer is on it, nor while the keyboard is: focus is read from the page when the time is up, as a
   // button taken away with focus on it doesn't always say it lost it.
@@ -119,7 +121,8 @@ export default function PrintAskToast({ print, mode, busy, onNo, onYes, onLater,
           sx={(theme) => ({
             position: "fixed",
             zIndex: theme.zIndex.appBar,
-            bottom: { xs: 8 + barsHeight, sm: 24 + barsHeight },
+            // On a phone, above the back-to-top button (48 px at 24 from the bottom); beside it on wider screens.
+            bottom: { xs: 84 + barsHeight, sm: 24 + barsHeight },
             left: { xs: 8, sm: "auto" },
             right: { xs: 8, sm: 88 },
             width: { sm: shown?.kind === "done" ? 300 : 340 },

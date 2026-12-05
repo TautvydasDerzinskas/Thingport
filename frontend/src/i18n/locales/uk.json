@@ -8495,7 +8495,8 @@
       "askLater": "Запитати пізніше",
       "askDetails": "Додати деталі",
       "detailsFailed": "Не вдалося відкрити запис друку. Знайдіть його в історії друку.",
-      "filamentChip": "{{name}}, колір {{color}}"
+      "filamentChip": "{{name}}, колір {{color}}",
+      "tooLong": "Не більше {{max}} символів."
     }
   },
   "providers": {

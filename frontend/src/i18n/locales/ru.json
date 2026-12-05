@@ -8487,7 +8487,8 @@
       "askLater": "Спросить позже",
       "askDetails": "Добавить детали",
       "detailsFailed": "Не удалось открыть запись печати. Найдите её в истории печати.",
-      "filamentChip": "{{name}}, цвет {{color}}"
+      "filamentChip": "{{name}}, цвет {{color}}",
+      "tooLong": "Не более {{max}} символов."
     }
   },
   "providers": {

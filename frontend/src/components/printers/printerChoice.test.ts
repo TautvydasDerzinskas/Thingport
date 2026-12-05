@@ -1,6 +1,13 @@
 import { expect, it } from "vitest";
 import type { PrinterCatalogue, PrinterSummary, UserPrinter } from "../../api/printers";
-import { MINE, matchesPrinter, preselectPrinter, printerOptions } from "./printerChoice";
+import {
+  fitsRecordText,
+  matchesPrinter,
+  MINE,
+  preselectPrinter,
+  printerOptions,
+  RECORD_TEXT_MAX,
+} from "./printerChoice";
 
 const summary = (id: string, brand: string, model: string): PrinterSummary => ({
   id,
@@ -65,4 +72,10 @@ it("preselects the printer of the latest record that's still theirs, else their 
   });
   expect(preselectPrinter(own, ["bambulab-a1"])).toEqual({ id: "prusa-mk4s", name: "Prusa MK4S" });
   expect(preselectPrinter([], ["bambulab-p1s"])).toBeNull();
+});
+
+it("fits a printer or filament name the server keeps, trimmed as it trims", () => {
+  expect(fitsRecordText("x".repeat(RECORD_TEXT_MAX))).toBe(true);
+  expect(fitsRecordText(` ${"x".repeat(RECORD_TEXT_MAX)} `)).toBe(true);
+  expect(fitsRecordText("x".repeat(RECORD_TEXT_MAX + 1))).toBe(false);
 });

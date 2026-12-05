@@ -32,7 +32,12 @@ import {
 import type { UserPrinter } from "../../api/printers";
 import { UnauthorizedError } from "../../api/client";
 import PrinterPicker from "../../components/printers/PrinterPicker";
-import { preselectPrinter, type PrinterChoice } from "../../components/printers/printerChoice";
+import {
+  fitsRecordText,
+  preselectPrinter,
+  RECORD_TEXT_MAX,
+  type PrinterChoice,
+} from "../../components/printers/printerChoice";
 import { useToast } from "../../components/ToastProvider";
 import { dotSx } from "./PrintProfiles/parts";
 import type { ProfileEntry } from "./PrintProfiles/entries";
@@ -230,7 +235,15 @@ export default function PrintRecordDialog({
   }, [refreshHistory]);
 
   const count = Number(copies);
-  const valid = /^\d{4}-\d{2}-\d{2}$/.test(printedOn) && Number.isInteger(count) && count >= 1 && count <= MAX_COPIES;
+  // A profile's filament name can be longer than the field takes when typed.
+  const filamentFits = fitsRecordText(filament.name);
+  const valid =
+    /^\d{4}-\d{2}-\d{2}$/.test(printedOn) &&
+    Number.isInteger(count) &&
+    count >= 1 &&
+    count <= MAX_COPIES &&
+    fitsRecordText(printer?.name ?? "") &&
+    filamentFits;
   const step = (by: number) => setCopies(String(Math.min(MAX_COPIES, Math.max(1, (Number(copies) || 1) + by))));
 
   async function run(write: () => Promise<Print>, after: (updated: Print) => void) {
@@ -370,7 +383,9 @@ export default function PrintRecordDialog({
                 value={filament.name}
                 // Typed over, it's no longer the filament whose colour was picked.
                 onChange={(e) => setFilament({ name: e.target.value, color: null })}
-                inputProps={{ maxLength: 200 }}
+                inputProps={{ maxLength: Math.max(RECORD_TEXT_MAX, filament.name.length) }}
+                error={!filamentFits}
+                helperText={filamentFits ? undefined : t("printRecord.tooLong", { max: RECORD_TEXT_MAX })}
                 InputProps={{
                   startAdornment: filament.color ? (
                     <Box sx={{ mr: 1, display: "flex" }}>

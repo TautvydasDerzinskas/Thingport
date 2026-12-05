@@ -43,3 +43,11 @@ export function preselectPrinter(mine: UserPrinter[], recentIds: string[]): Prin
   const pick = recentIds.map((id) => mine.find((p) => p.printer.id === id)).find(Boolean) ?? mine[0];
   return pick ? { id: pick.printer.id, name: `${pick.brandName} ${pick.printer.model}` } : null;
 }
+
+/** The longest printer or filament name a print record keeps, as the server checks it. */
+export const RECORD_TEXT_MAX = 200;
+
+/** Whether `text`, trimmed as the server trims it, fits a record's printer or filament. */
+export function fitsRecordText(text: string): boolean {
+  return text.trim().length <= RECORD_TEXT_MAX;
+}

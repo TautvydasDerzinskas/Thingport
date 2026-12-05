@@ -127,11 +127,15 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
 
   const answerNo = async () => {
     if (!ask) return;
+    const { at } = ask;
     // Away at once; the server keeps it away until the next download or slicer open.
-    setLaterAt(ask.at);
+    setLaterAt(at);
     try {
-      onUpdated?.(await printsApi.dismissPrintAsk(print.id));
+      const updated = await printsApi.dismissPrintAsk(print.id, at);
+      onUpdated?.(updated);
     } catch (err) {
+      // Back, so No can be pressed again.
+      setLaterAt((current) => (current === at ? null : current));
       if (err instanceof UnauthorizedError) onUnauthorized?.();
       else showToast({ message: t("printRecord.saveFailed"), severity: "error" });
     }
