@@ -650,14 +650,15 @@ describe("eufyMake Studio presets", () => {
       "z_offset = 0",
       "[print:N]",
       "layer_height = 0.2",
-      "compatible_printers_condition = z_offset >= -0.1",
+      // A pattern without its closing slash.
+      "compatible_printers_condition = z_offset >= -0.1 and printer_notes =~ /MK4",
       "[print:Other]",
       "layer_height = 0.2",
       "[filament:F]",
       "filament_type = PLA",
     ]);
     expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["Other"]);
-    expect(bundle.unreadable).toEqual(["z_offset >= -0.1"]);
+    expect(bundle.unreadable).toEqual(["z_offset >= -0.1 and printer_notes =~ /MK4"]);
     // Nor a pattern that isn't one, which only fails once it's matched.
     const badPattern = built([
       ...PRINTER,
@@ -678,7 +679,9 @@ describe("eufyMake Studio presets", () => {
       "compatible_printers_condition = printer_notes =~ /nothing/",
     ]);
     expect(decided.unreadable).toEqual(['printer_technology == "FFF" or printer_notes =~ /[/']);
-    expect(catalogueProblems(bundle)).toContain("a condition it can't read: z_offset >= -0.1");
+    expect(catalogueProblems(bundle)).toContain(
+      "a condition it can't read: z_offset >= -0.1 and printer_notes =~ /MK4",
+    );
     // Nor one naming a setting the bundle doesn't give, wherever it is in the condition: the slicer would read its
     // default, or take the preset for every printer for a name it doesn't know.
     const unknown = built([

@@ -78,44 +78,8 @@ export function decodePaintState(hex: string): number {
  *  unpainted, which print in their part's own filament. Cut off part way, the pieces read so far count and the rest
  *  are unpainted, as Bambu Studio leaves them; null for one cut off before any piece is read, which it drops. */
 export function paintStates(hex: string): number[] | null {
-  if (!hex) return [];
-  const bits = hexToBitstream(hex);
-  let pos = 0;
-  const read2 = () => (bits[pos++] ? 1 : 0) | (bits[pos++] ? 2 : 0);
-  const read4 = () => {
-    let n = 0;
-    for (let i = 0; i < 4; i++) if (bits[pos++]) n |= 1 << i;
-    return n;
-  };
-  const states = new Set<number>();
-  // The tree is written depth first, so its nodes are read in turn: a split one adds its children to those to read.
-  let pending = 1;
-  while (pending > 0 && pos < bits.length) {
-    pending--;
-    const splitSides = read2();
-    if (splitSides !== 0) {
-      read2();
-      pending += splitSides + 1;
-      continue;
-    }
-    let state = read2();
-    if (state === 3) {
-      let nibble;
-      do {
-        if (pos + 4 > bits.length) {
-          if (!states.size) return null;
-          states.add(0);
-          return [...states];
-        }
-        nibble = read4();
-        state += nibble;
-      } while (nibble === 15);
-    }
-    states.add(state);
-  }
-  // A split read only part way: Bambu Studio starts its pieces unpainted, and those it can't read stay so.
-  if (pending > 0) states.add(0);
-  return [...states];
+  const shares = paintShares(hex);
+  return shares && [...shares.keys()];
 }
 
 // What's left of a triangle in the pieces not read yet.

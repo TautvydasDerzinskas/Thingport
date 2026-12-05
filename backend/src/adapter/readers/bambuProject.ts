@@ -4,7 +4,7 @@
 
 import JSZip from "jszip";
 import { extractBambuSettings, type Settings } from "../settings";
-import { decodeXml, parseAttrs, pathKey, readMetadata } from "../xml";
+import { decodeXml, normalizePath, parseAttrs, pathKey, plainXml, readMetadata, TAG_ATTRS } from "../xml";
 
 export const NO_MODEL = "No valid 3D model found inside the 3MF file.";
 
@@ -71,7 +71,14 @@ export type PlateSettings = { id: string; name: string; instances: PlateInstance
 export type ModelMetadata = { attrs: Record<string, string>; text: string };
 export type Component = { objectid: string; path: string | null; transform: string | null };
 export type ModelObject = { id: string; body: string; hasMesh: boolean; components: Component[] };
-export type SourceBuildItem = { objectid: string; transform: string | null; printable?: string; instanceId: number };
+export type SourceBuildItem = {
+  objectid: string;
+  /** The model file its object is in, where that isn't the root one (the 3MF production extension's p:path). */
+  path?: string | null;
+  transform: string | null;
+  printable?: string;
+  instanceId: number;
+};
 export type ParsedModel = { objects: ModelObject[]; buildItems: SourceBuildItem[]; metadata: ModelMetadata[] };
 
 export type BambuPackage = {
@@ -189,7 +196,7 @@ export function extractModelMetadata(xml: string): ModelMetadata[] {
 
 function extractComponents(body: string): Component[] {
   const comps: Component[] = [];
-  const re = /<component\b([^>]*)\/?>/gi;
+  const re = new RegExp(String.raw`<component${TAG_ATTRS}\/?>`, "gi");
   let m;
   while ((m = re.exec(body))) {
     const attrs = parseAttrs(m[1]);
@@ -204,7 +211,7 @@ function extractComponents(body: string): Component[] {
 
 function extractObjects(xml: string): ModelObject[] {
   const objects: ModelObject[] = [];
-  const re = /<object\b([^>]*)>([\s\S]*?)<\/object>/gi;
+  const re = new RegExp(String.raw`<object${TAG_ATTRS}>([\s\S]*?)<\/object>`, "gi");
   let m;
   while ((m = re.exec(xml))) {
     const body = m[2];
@@ -221,7 +228,7 @@ function extractObjects(xml: string): ModelObject[] {
 function extractBuildItems(xml: string): SourceBuildItem[] {
   const items: SourceBuildItem[] = [];
   const instanceCount: Record<string, number> = {};
-  const re = /<item\b([^>]*)\/?>/gi;
+  const re = new RegExp(String.raw`<item${TAG_ATTRS}\/?>`, "gi");
   let m;
   while ((m = re.exec(xml))) {
     const attrs = parseAttrs(m[1]);
@@ -230,6 +237,7 @@ function extractBuildItems(xml: string): SourceBuildItem[] {
     instanceCount[attrs.objectid] = n + 1;
     items.push({
       objectid: attrs.objectid,
+      path: attrs["p:path"] ? normalizePath(attrs["p:path"]) : null,
       transform: attrs.transform || null,
       printable: attrs.printable,
       instanceId: n,
@@ -270,8 +278,10 @@ export async function readBambuPackage(input: Buffer | Uint8Array | JSZip): Prom
   };
 }
 
-/** A model file's objects, build items and metadata. */
-export function parseModelXml(xml: string): ParsedModel {
+/** A model file's objects, build items and metadata; none from inside a comment, which the slicers don't read, or a
+ *  CDATA section, which they read as text. */
+export function parseModelXml(file: string): ParsedModel {
+  const xml = plainXml(file);
   return { objects: extractObjects(xml), buildItems: extractBuildItems(xml), metadata: extractModelMetadata(xml) };
 }
 

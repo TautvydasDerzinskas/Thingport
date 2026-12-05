@@ -10,6 +10,35 @@ export function firstValue(value: unknown): string | number | boolean | undefine
   return typeof first === "string" || typeof first === "number" || typeof first === "boolean" ? first : undefined;
 }
 
+/** A PrusaSlicer list setting's items (`a;b`, a name with a space or `;` quoted: `"Prusament PLA";Generic`), at their
+ *  places, as the slicer reads them: a quoted one with its \n and \r read and any other escaped character as itself, a
+ *  bare one as written, spaces before either skipped. None for an empty value, or one the slicer can't read. */
+export function prusaList(value: unknown): string[] {
+  const text = typeof value === "string" ? value : "";
+  if (!text) return [];
+  const items: string[] = [];
+  let i = 0;
+  for (;;) {
+    while (text[i] === " " || text[i] === "\t") i++;
+    let item = "";
+    if (text[i] === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) {
+        if (text[i] !== "\\") item += text[i];
+        else if (++i < text.length) item += text[i] === "n" ? "\n" : text[i] === "r" ? "\r" : text[i];
+      }
+      if (i >= text.length) return [];
+      i++;
+    } else {
+      for (; i < text.length && text[i] !== ";"; i++) item += text[i];
+    }
+    items.push(item);
+    while (text[i] === " " || text[i] === "\t") i++;
+    if (i >= text.length) return items;
+    if (text[i] !== ";") return [];
+    if (++i >= text.length) return [...items, ""];
+  }
+}
+
 export function asArray(value: unknown): unknown[] {
   if (value == null) return [];
   return Array.isArray(value) ? value : [value];

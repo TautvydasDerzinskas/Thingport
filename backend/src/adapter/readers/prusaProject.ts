@@ -83,18 +83,6 @@ export function parsePrusaConfig(text: string | null): Record<string, string> {
   return out;
 }
 
-/** A list setting's values: `a;b`, or with quoted names `"PLA";"PETG"`. */
-export function prusaList(value: string | null | undefined): string[] {
-  const text = String(value ?? "").trim();
-  if (!text) return [];
-  if (!text.startsWith('"')) return text.split(";").map((v) => v.trim());
-  const out: string[] = [];
-  const re = /"((?:[^"\\]|\\.)*)"/g;
-  let m;
-  while ((m = re.exec(text))) out.push(m[1].replace(/\\(.)/g, "$1"));
-  return out;
-}
-
 function metadataOf(body: string, type: "object" | "volume"): Record<string, string> {
   const out: Record<string, string> = {};
   const re = /<metadata\b([^>]*?)\/?>/gi;

@@ -5,7 +5,8 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { Condition } from "./condition.mjs";
+import { ORCA_BOOLEANS } from "./booleans.mjs";
+import { Condition, slicerFloats } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
 
 // Template printers, not real ones.
@@ -23,6 +24,25 @@ const asList = (v) => {
   if (Array.isArray(v)) return v;
   if (typeof v === "string" && v.includes(";")) return v.split(";").filter(Boolean);
   return [v];
+};
+/** A per-extruder setting's values, as text. */
+const extruderItems = (v) =>
+  asList(v)
+    .flatMap((x) => String(x).split(","))
+    .map((x) => x.trim())
+    .filter(Boolean);
+// The machine's per-extruder numbers a process's condition reads, with the slicer's own default (PrintConfig.cpp) for
+// one the profile doesn't give.
+const CONDITION_FLOATS = { nozzle_diameter: "0.4", min_layer_height: "0.07", max_layer_height: "0" };
+/** A machine setting's numbers as OrcaSlicer reads them: a JSON list joined with commas first (load_from_json). */
+const orcaFloats = (v, fallback) =>
+  slicerFloats(v == null ? fallback : Array.isArray(v) ? v.map(String).join(",") : String(v), { emptyIsZero: true });
+/** Any other machine setting's value as a condition reads it: true or false for an option the slicer reads so, a
+ *  number where its text is one, its text otherwise. */
+const settingValue = (key, v) => {
+  const text = String(v).trim();
+  if (ORCA_BOOLEANS.has(key)) return text === "1" || text.toLowerCase() === "true";
+  return /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) ? Number(text) : String(v);
 };
 
 function* jsonFiles(dir) {
@@ -286,19 +306,30 @@ export function readOrcaProfiles(sourceDir, source) {
         );
         continue;
       }
-      const nozzles = asList(r.nozzle_diameter)
-        .flatMap((x) => String(x).split(","))
-        .map((x) => x.trim())
-        .filter(Boolean);
+      const nozzles = extruderItems(r.nozzle_diameter);
       let exclude = parsePoints(r.bed_exclude_area);
       if (exclude.every(([x, y]) => x === 0 && y === 0)) exclude = [];
+      const floats = Object.fromEntries(
+        Object.entries(CONDITION_FLOATS).map(([key, fallback]) => [key, orcaFloats(r[key], fallback)]),
+      );
+      // One per nozzle size, as the slicer counts them; never fewer than one, as an empty list reads as one 0.
+      const extruders = floats.nozzle_diameter.length;
       const env = {
+        // Every setting the machine gives, so a condition reading one isn't refused; these as the slicer types them.
+        ...Object.fromEntries(
+          Object.entries(r).map(([key, v]) => [
+            key,
+            Array.isArray(v) ? v.map((item) => settingValue(key, item)) : settingValue(key, v),
+          ]),
+        ),
         printer_notes: String(first(r.printer_notes) ?? ""),
         printer_model: r.printer_model ?? "",
-        nozzle_diameter: nozzles.length ? nozzles.map(Number) : [0.4],
-        num_extruders: Math.max(1, nozzles.length),
+        ...floats,
+        num_extruders: extruders,
         printer_variant: String(r.printer_variant ?? ""),
         printer_technology: "FFF",
+        // On where the machine doesn't say, the slicer's default (PrintConfig.cpp).
+        single_extruder_multi_material: toBool(r.single_extruder_multi_material) ?? true,
       };
       const extruderBeds = asList(r.extruder_printable_area)
         .map((a) => bedGeometry(parsePoints(a)))
@@ -316,7 +347,7 @@ export function readOrcaProfiles(sourceDir, source) {
       model.variants.push({
         preset: name,
         nozzle: nozzleName(r.printer_variant ?? nozzles[0]),
-        extruders: nozzles.length || 1,
+        extruders,
         bed: bedGeometry(parsePoints(r.printable_area)),
         exclude: exclude.length ? exclude : null,
         extruderBeds: extruderBeds.length ? extruderBeds : null,

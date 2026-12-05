@@ -1,9 +1,10 @@
 // PrusaSlicer's and OrcaSlicer's `compatible_printers_condition`, the small expression language a preset uses to say
 // which printers it goes with ("printer_notes=~/.*MK4.*/ and nozzle_diameter[0]==0.4"), parsed and evaluated here
-// rather than with eval. An unknown variable throws: the preset isn't taken as compatible.
+// rather than with eval, read as the slicers' own parser reads it. An unknown variable throws: the preset isn't taken as
+// compatible.
 
 const TOKEN =
-  /\s*(?:(\d+\.\d*|\d*\.\d+|\d+)|("(?:[^"\\]|\\.)*")|([A-Za-z_][A-Za-z0-9_]*)|(==|!=|<=|>=|=~|!~|&&|\|\||[<>!()[\]]))/y;
+  /\s*(?:(\d+\.\d*|\d*\.\d+|\d+)|("(?:[^"\\]|\\.)*")|([A-Za-z_][A-Za-z0-9_]*)|(==|!=|<=|>=|=~|!~|&&|\|\||[<>!()[\]+-]))/y;
 const WORDS = new Set(["and", "or", "not"]);
 
 function tokenize(src) {
@@ -18,6 +19,7 @@ function tokenize(src) {
     if (src[i] === "/" && last?.kind === "op" && (last.value === "=~" || last.value === "!~")) {
       let j = i + 1;
       while (j < src.length && src[j] !== "/") j += src[j] === "\\" ? 2 : 1;
+      if (j >= src.length) throw new Error("unterminated regex");
       out.push({ kind: "re", value: src.slice(i + 1, j) });
       i = j + 1;
       continue;
@@ -37,6 +39,23 @@ function tokenize(src) {
     i = TOKEN.lastIndex;
   }
   return out;
+}
+
+/**
+ * A list of numbers as the slicers read one from a profile (ConfigOptionFloats::deserialize): split at commas, no item
+ * after a trailing one, each item read as far as it's a number and 0 where it isn't one, "nil" unreadable (null), which
+ * a condition reading it refuses. An empty text has no items; OrcaSlicer's reader makes it a single 0 (`emptyIsZero`).
+ */
+export function slicerFloats(text, { emptyIsZero = false } = {}) {
+  if (text === "") return emptyIsZero ? [0] : [];
+  const items = text.split(",");
+  if (items.at(-1) === "") items.pop();
+  return items.map((raw) => {
+    const item = raw.trim();
+    if (item === "nil") return null;
+    const number = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i.exec(item);
+    return number ? Number(number[0]) : 0;
+  });
 }
 
 const isNumber = (x) => typeof x === "number";
@@ -107,14 +126,17 @@ export class Condition {
       if (close.kind !== "op" || close.value !== ")") throw new Error("missing )");
       return node;
     }
+    if (t.kind === "op" && (t.value === "-" || t.value === "+"))
+      return [t.value === "-" ? "neg" : "pos", this.primary()];
     if (t.kind === "num" || t.kind === "str" || t.kind === "bool" || t.kind === "re") return ["lit", t.value];
     if (t.kind === "id") {
       if (this.isOp("[")) {
         this.take();
-        const index = this.take();
+        // An expression, as there (nozzle_diameter[num_extruders]): whether it's a whole number is known only once read.
+        const index = this.primary();
         const close = this.take();
         if (close.kind !== "op" || close.value !== "]") throw new Error("missing ]");
-        return ["var", t.value, Number(index.value)];
+        return ["var", t.value, index];
       }
       return ["var", t.value, null];
     }
@@ -129,19 +151,36 @@ export class Condition {
   evaluate(env, node) {
     switch (node[0]) {
       case "or":
-        return Boolean(this.evaluate(env, node[1]) || this.evaluate(env, node[2]));
-      case "and":
-        return Boolean(this.evaluate(env, node[1]) && this.evaluate(env, node[2]));
+      case "and": {
+        // Both read, as the slicers read every operand: one that can't be (a sign on text, a pattern that isn't one) is
+        // refused even where the other decides.
+        const [a, b] = [this.evaluate(env, node[1]), this.evaluate(env, node[2])];
+        return node[0] === "or" ? Boolean(a || b) : Boolean(a && b);
+      }
       case "not":
         return !this.evaluate(env, node[1]);
       case "lit":
         return node[1];
+      case "neg":
+      case "pos": {
+        const value = this.evaluate(env, node[1]);
+        if (!isNumber(value)) throw new Error(`${node[0] === "neg" ? "-" : "+"} of a value that isn't a number`);
+        return node[0] === "neg" ? -value : value;
+      }
       case "var": {
         if (!Object.hasOwn(env, node[1])) throw new Error(`unknown variable ${node[1]}`);
         const value = env[node[1]];
+        // An index is read and must be a whole number on a single value too, which reads as a list of one: a list of
+        // one item can't be told from one here (eufyMake's bundles don't say which settings are lists).
+        const index = node[2] ? this.evaluate(env, node[2]) : 0;
+        if (!Number.isInteger(index)) throw new Error("an index is a whole number");
         if (!Array.isArray(value)) return value;
-        const index = node[2] ?? 0;
-        return index < value.length ? value[index] : value.at(-1);
+        if (!value.length) throw new Error(`indexing an empty vector variable ${node[1]}`);
+        // Before the start or past the end, the first value, as the slicers read it.
+        const item = index >= 0 && index < value.length ? value[index] : value[0];
+        // One the profile gave that the slicer won't read (null) isn't any value.
+        if (item === null || item === undefined) throw new Error(`${node[1]}[${index}] isn't readable`);
+        return item;
       }
       case "cmp": {
         const a = this.evaluate(env, node[2]);
@@ -151,21 +190,15 @@ export class Condition {
           const hit = new RegExp(`^(?:${b})$`, "s").test(String(a));
           return op === "=~" ? hit : !hit;
         }
-        let eq;
-        let lt;
-        if (isNumber(a) && isNumber(b)) {
-          eq = Math.abs(a - b) <= 1e-6;
-          lt = a < b && !eq;
-        } else {
-          eq = asText(a) === asText(b);
-          lt = asText(a) < asText(b);
-        }
-        if (op === "==") return eq;
-        if (op === "!=") return !eq;
-        if (op === "<") return lt;
-        if (op === ">") return !lt && !eq;
-        if (op === "<=") return lt || eq;
-        return !lt;
+        // Numbers equal within 1e-8, and order strictly: 0.4 < 0.4000000001 holds while they're equal, as there.
+        const numbers = isNumber(a) && isNumber(b);
+        const [x, y] = numbers ? [a, b] : [asText(a), asText(b)];
+        if (op === "==") return numbers ? Math.abs(a - b) < 1e-8 : x === y;
+        if (op === "!=") return numbers ? !(Math.abs(a - b) < 1e-8) : x !== y;
+        if (op === "<") return x < y;
+        if (op === ">") return x > y;
+        if (op === "<=") return !(x > y);
+        return !(x < y);
       }
       default:
         throw new Error(`unknown node ${node[0]}`);

@@ -5,7 +5,8 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { Condition } from "./condition.mjs";
+import { PRUSA_BOOLEANS } from "./booleans.mjs";
+import { Condition, slicerFloats } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
 
 // PrusaSlicer's own defaults (PrintConfig.cpp) for keys no preset sets.
@@ -15,6 +16,8 @@ const DEFAULTS = {
   gcode_flavor: "reprap",
   use_relative_e_distances: "0",
   nozzle_diameter: "0.4",
+  min_layer_height: "0.07",
+  max_layer_height: "0",
   single_extruder_multi_material: "0",
   printer_technology: "FFF",
 };
@@ -75,11 +78,6 @@ function resolveAll(sections) {
 }
 
 const isAbstract = (name) => name.startsWith("*") && name.endsWith("*");
-const numbers = (s) =>
-  String(s ?? "")
-    .split(",")
-    .map(Number)
-    .filter((n) => Number.isFinite(n));
 const unquote = (s) => {
   if (!(s.length >= 2 && s.startsWith('"') && s.endsWith('"'))) return s;
   try {
@@ -89,6 +87,20 @@ const unquote = (s) => {
   }
 };
 /** `"a"; "b"` (or a bare `a`) as its names. */
+/** A printer setting as a condition reads it, as PrusaSlicer types it by its option: true or false for one it reads
+ *  so, numbers (a list of them item by item) where each is one, its text otherwise. */
+function settingValue(key, raw) {
+  const text = String(raw).trim();
+  const items = text.split(",").map((item) => item.trim());
+  if (PRUSA_BOOLEANS.has(key)) {
+    const flags = items.map((item) => item === "1" || item === "true");
+    return flags.length > 1 ? flags : flags[0];
+  }
+  if (text && items.every((item) => /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(item)))
+    return items.length > 1 ? items.map(Number) : Number(items[0]);
+  return unquote(text);
+}
+
 const quotedList = (s) => {
   const quoted = [...String(s ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
   return quoted.length ? quoted : String(s ?? "").trim() ? [String(s).trim()] : [];
@@ -136,18 +148,28 @@ export function readPrusaProfiles(sourceDir) {
       if (get("printer_technology") !== "FFF") continue;
       const model = models.get(keys.printer_model);
       if (!model) continue;
-      const nozzles = numbers(get("nozzle_diameter"));
       const highFlow = String(keys.nozzle_high_flow ?? "")
         .split(",")
         .filter((x) => x.trim())
         .map((x) => ["1", "true"].includes(x.trim()));
       const notes = unquote(keys.printer_notes ?? "");
+      // The per-extruder numbers a print's condition reads, as the slicer reads them, its default where the printer
+      // sets none.
+      const floats = (k) => slicerFloats(keys[k] ?? DEFAULTS[k]);
+      const sizes = floats("nozzle_diameter");
+      // One per nozzle size, as the slicer counts them (Preset.cpp); never fewer than one.
+      const extruders = Math.max(1, sizes.length);
       const env = {
+        // Every setting the printer gives, and the slicer's default (DEFAULTS) for those it doesn't, so a condition
+        // reading one isn't refused; the ones below as the slicer reads them.
+        ...Object.fromEntries(Object.entries({ ...DEFAULTS, ...keys }).map(([k, v]) => [k, settingValue(k, v)])),
         printer_notes: notes,
         printer_model: keys.printer_model ?? "",
-        nozzle_diameter: nozzles.length ? nozzles : [0.4],
-        nozzle_high_flow: highFlow.length ? highFlow : Array(Math.max(1, nozzles.length)).fill(false),
-        num_extruders: Math.max(1, nozzles.length),
+        nozzle_diameter: sizes,
+        min_layer_height: floats("min_layer_height"),
+        max_layer_height: floats("max_layer_height"),
+        nozzle_high_flow: highFlow.length ? highFlow : Array(extruders).fill(false),
+        num_extruders: extruders,
         single_extruder_multi_material: ["1", "true"].includes(get("single_extruder_multi_material")),
         printer_variant: keys.printer_variant ?? "",
         printer_technology: "FFF",
@@ -175,8 +197,8 @@ export function readPrusaProfiles(sourceDir) {
       }
       model.variants.push({
         preset: name,
-        nozzle: keys.printer_variant || nozzleName(nozzles[0]),
-        extruders: nozzles.length || 1,
+        nozzle: keys.printer_variant || nozzleName(sizes[0]),
+        extruders,
         bed: bedGeometry(parsePoints(get("bed_shape"))),
         exclude: null,
         extruderBeds: null,
@@ -191,8 +213,7 @@ export function readPrusaProfiles(sourceDir) {
             layerHeight: Number(resolved.get("print").get(p).layer_height) || null,
           }))
           .sort((a, b) => (a.layerHeight ?? 0) - (b.layerHeight ?? 0) || a.name.localeCompare(b.name)),
-        multiMaterial:
-          env.single_extruder_multi_material && nozzles.length > 1 ? ["single-extruder multi-material"] : [],
+        multiMaterial: env.single_extruder_multi_material && extruders > 1 ? ["single-extruder multi-material"] : [],
         renamedFrom: quotedList(keys.renamed_from),
       });
     }

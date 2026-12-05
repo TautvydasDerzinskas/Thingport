@@ -8,7 +8,7 @@
 
 import { asArray, firstValue, type Settings } from "./settings";
 import { parseTransform, formatTransform } from "./transform";
-import { parseAttrs } from "./xml";
+import { parseAttrs, replaceAttr, TAG_ATTRS } from "./xml";
 import type { PlateSettings } from "./readers/bambuProject";
 
 /** A slicer's filament presets for a printer, by filament type ("PLA") and by product ("bambu pla basic"). */
@@ -212,23 +212,28 @@ export function plateMoves(plates: PlateSettings[], from: BedBox, to: BedBox): M
 export function moveBuildItems(buildXml: string, moves: Map<string, [number, number]>): string | null {
   const seen: Record<string, number> = {};
   let moved = false;
-  const out = buildXml.replace(/<item\b([^>]*?)(\/?)>/gi, (whole, attrStr: string, close: string) => {
-    const attrs = parseAttrs(attrStr);
-    if (!attrs.objectid) return whole;
-    const instance = seen[attrs.objectid] ?? 0;
-    seen[attrs.objectid] = instance + 1;
-    const move = moves.get(`${attrs.objectid}:${instance}`);
-    if (!move || (Math.abs(move[0]) < 1e-9 && Math.abs(move[1]) < 1e-9)) return whole;
-    moved = true;
-    const m = parseTransform(attrs.transform);
-    m[9] += move[0];
-    m[10] += move[1];
-    const transform = `transform="${formatTransform(m)}"`;
-    const rest = /\btransform\s*=\s*"[^"]*"/i.test(attrStr)
-      ? attrStr.replace(/\btransform\s*=\s*"[^"]*"/i, transform)
-      : `${attrStr} ${transform}`;
-    return `<item${rest}${close}>`;
-  });
+  // Comments, processing instructions and CDATA are passed over whole: an item in one isn't one, nor counted among its
+  // object's instances.
+  const out = buildXml.replace(
+    new RegExp(String.raw`<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<item${TAG_ATTRS}(\/?)>`, "gi"),
+    (whole: string, attrStr: string | undefined, close: string | undefined) => {
+      if (attrStr === undefined) return whole;
+      const attrs = parseAttrs(attrStr);
+      if (!attrs.objectid) return whole;
+      const instance = seen[attrs.objectid] ?? 0;
+      seen[attrs.objectid] = instance + 1;
+      const move = moves.get(`${attrs.objectid}:${instance}`);
+      if (!move || (Math.abs(move[0]) < 1e-9 && Math.abs(move[1]) < 1e-9)) return whole;
+      moved = true;
+      const m = parseTransform(attrs.transform);
+      m[9] += move[0];
+      m[10] += move[1];
+      const transform = `transform="${formatTransform(m)}"`;
+      // The one parseAttrs read: a second transform beside it would be a broken file.
+      const rest = replaceAttr(attrStr, "transform", transform) ?? `${attrStr} ${transform}`;
+      return `<item${rest}${close ?? ""}>`;
+    },
+  );
   return moved ? out : null;
 }
 

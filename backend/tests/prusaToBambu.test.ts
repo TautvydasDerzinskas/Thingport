@@ -13,8 +13,8 @@ import {
 import { prusaPaintToBambu } from "../src/adapter/paint";
 import type { PrinterRecipe } from "../src/adapter/printer";
 import { parseModelSettings, parsePlates } from "../src/adapter/readers/bambuProject";
-import { parsePrusaConfig, parsePrusaModelConfig, prusaList } from "../src/adapter/readers/prusaProject";
-import { bambuRegionSettings, bambuSettingsFromPrusa } from "../src/adapter/settings";
+import { parsePrusaConfig, parsePrusaModelConfig } from "../src/adapter/readers/prusaProject";
+import { bambuRegionSettings, bambuSettingsFromPrusa, prusaList } from "../src/adapter/settings";
 import { parseTransform } from "../src/adapter/transform";
 
 // Pure: no database.
@@ -194,6 +194,16 @@ describe("a PrusaSlicer project's files", () => {
     expect(prusaList('"Prusament PLA";"Prusament \\"PETG\\""')).toEqual(["Prusament PLA", 'Prusament "PETG"']);
     expect(prusaList("#FF8000;#00FF00")).toEqual(["#FF8000", "#00FF00"]);
     expect(prusaList("")).toEqual([]);
+    // At their places, as PrusaSlicer reads them: quoted and bare ones mixed, escapes read, spaces before one skipped.
+    expect(prusaList('"Prusament PLA"; Generic PETG;"a\\nb\\\\c"')).toEqual([
+      "Prusament PLA",
+      "Generic PETG",
+      "a\nb\\c",
+    ]);
+    expect(prusaList("PLA;")).toEqual(["PLA", ""]);
+    // One it can't read has none.
+    expect(prusaList('"PLA;PETG')).toEqual([]);
+    expect(prusaList('"PLA" PETG')).toEqual([]);
     const objects = parsePrusaModelConfig(MODEL_CONFIG);
     expect(objects["1"]).toMatchObject({ name: "Gear & axle", extruder: 1, settings: { perimeters: "4" } });
     expect(objects["1"].volumes).toEqual([
@@ -356,6 +366,13 @@ describe("a PrusaSlicer project's copy for the Bambu family", () => {
     expect(objects["3"].parts[1].settings).toMatchObject({ sparse_infill_density: "50%" });
     expect(objects["3"].parts[1].settings).not.toHaveProperty("layer_height");
     expect(objects["5"]).toMatchObject({ name: "Pin", extruder: 2 });
+  });
+
+  it("keeps the brim off and the seam where the copy stands in for the project as PrusaSlicer reads it", async () => {
+    const { text } = await copyOf(await prusaProject(), { ...plan, standIn: true } as AdaptPlan);
+    const objects = parseModelSettings(await text("Metadata/model_settings.config"));
+    // A zero brim width is PrusaSlicer's no brim, which Bambu's default (an automatic one) isn't.
+    expect(objects["3"].settings).toMatchObject({ brim_type: "no_brim", brim_width: "0", seam_position: "back" });
   });
 
   it("puts each bed's objects on a plate of their own, laid out as the slicers lay out plates", async () => {
@@ -595,6 +612,54 @@ describe("a PrusaSlicer project's copy for a printer", () => {
     );
     const objects = parseModelSettings(await plain.text("Metadata/model_settings.config"));
     expect(objects["3"].settings.layer_height).toBe("0.48");
+  });
+
+  it("gives an object that only widens the brim the project's brim type, as PrusaSlicer reads it", async () => {
+    // The project's outer brim has no width, so no brim; the gear widens it to 5 mm, which PrusaSlicer prints. An outer
+    // brim is PrusaSlicer's own where a project names no type, as one saved before brim types came.
+    for (const config of [CONFIG.replace("; brim_width = 0", "; brim_type = outer_only\n; brim_width = 0"), CONFIG]) {
+      const project = await prusaProject({
+        config,
+        modelConfig: MODEL_CONFIG.replace(
+          '<metadata type="object" key="perimeters" value="4"/>',
+          '<metadata type="object" key="perimeters" value="4"/><metadata type="object" key="brim_width" value="5"/>',
+        ),
+      });
+      const { text } = await copyOf(project, { ...plan, standIn: true } as AdaptPlan, RECIPE);
+      expect(JSON.parse(await text("Metadata/project_settings.config"))).toMatchObject({ brim_type: "no_brim" });
+      const objects = parseModelSettings(await text("Metadata/model_settings.config"));
+      expect(objects["3"].settings).toMatchObject({ brim_type: "outer_only", brim_width: "5" });
+      expect(objects["5"].settings).not.toHaveProperty("brim_type");
+    }
+  });
+
+  it("reads a brim the project leaves out as PrusaSlicer does, an outer one of no width", async () => {
+    const brimOf = async (brim: string, forPlan: AdaptPlan) => {
+      const project = await prusaProject({ config: CONFIG.replace("; brim_width = 0", brim) });
+      const { text } = await copyOf(project, forPlan);
+      return parseModelSettings(await text("Metadata/model_settings.config"))["3"].settings;
+    };
+    const standIn = { ...plan, standIn: true } as AdaptPlan;
+    // No width: no brim, which a stand-in says and Bambu's automatic one isn't.
+    for (const brim of ["", "; brim_type = outer_only"]) {
+      expect(await brimOf(brim, standIn)).toMatchObject({ brim_type: "no_brim", brim_width: "0" });
+      expect(await brimOf(brim, plan)).not.toHaveProperty("brim_type");
+    }
+    // A width without a type: an outer brim, for a designer's copy too.
+    for (const forPlan of [plan, standIn])
+      expect(await brimOf("; brim_width = 3", forPlan)).toMatchObject({ brim_type: "outer_only", brim_width: "3" });
+  });
+
+  it("names a stand-in's seam and brim off as its settings, not as changes the designer made", async () => {
+    const { text } = await copyOf(await prusaProject(), { ...plan, standIn: true } as AdaptPlan, RECIPE);
+    const settings = JSON.parse(await text("Metadata/project_settings.config"));
+    expect(settings).toMatchObject({ seam_position: "back", brim_type: "no_brim", brim_width: "0" });
+    // A copy made from it for PrusaSlicer's family takes its profile's seam and brim, as from the project.
+    const changed = settings.different_settings_to_system[0].split(";");
+    expect(changed).toContain("layer_height");
+    expect(changed).not.toEqual(expect.arrayContaining(["seam_position"]));
+    expect(changed).not.toEqual(expect.arrayContaining(["brim_type"]));
+    expect(changed).not.toEqual(expect.arrayContaining(["brim_width"]));
   });
 
   it("makes the same copy as without a printer without both the printer and the catalogue's recipe", async () => {

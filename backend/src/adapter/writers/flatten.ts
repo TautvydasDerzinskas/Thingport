@@ -282,9 +282,12 @@ function getObject(parsedModels: Record<string, ParsedModel>, filePath: string, 
   return parsedModels[pathKey(filePath)]?.objects.find((o) => String(o.id) === String(objectId)) ?? null;
 }
 
-/** Follows single-component wrappers down to a mesh, composing their transforms on the way. */
+/** Follows single-component wrappers down to a mesh, composing their transforms on the way; null for one that holds
+ *  itself. An object that isn't there throws, a build item's or a part's alike: the slicers refuse a project naming
+ *  one, rather than print it without. */
 function resolveTarget(
   parsedModels: Record<string, ParsedModel>,
+  rootPath: string,
   filePath: string,
   objectId: string,
   transform: string | null,
@@ -294,13 +297,17 @@ function resolveTarget(
   if (seen.has(mark)) return null;
   seen.add(mark);
   const obj = getObject(parsedModels, filePath, objectId);
-  if (!obj) return null;
+  if (!obj) {
+    const where = pathKey(filePath) === pathKey(rootPath) ? "" : ` of ${filePath}`;
+    throw new Error(`The project names object ${objectId}${where}, which it hasn't got`);
+  }
   if (obj.hasMesh && obj.components.length === 0) return { kind: "mesh", obj, filePath, objectId, transform };
   if (!obj.hasMesh && obj.components.length === 1) {
     const c = obj.components[0];
     const childPath = c.path ? normalizePath(c.path) : filePath;
     return resolveTarget(
       parsedModels,
+      rootPath,
       childPath,
       c.objectid,
       formatTransform(composeTransform(transform, c.transform)),
@@ -470,7 +477,7 @@ export function flattenProject({
       const part = wrapper.parts?.length ? partInfo(wrapper, c.objectid, index) : info;
       const childPath = c.path ? normalizePath(c.path) : node.filePath;
       const placed = formatTransform(composeTransform(local, c.transform));
-      const child = resolveTarget(parsedModels, childPath, c.objectid, placed, new Set(inside));
+      const child = resolveTarget(parsedModels, rootPath, childPath, c.objectid, placed, new Set(inside));
       out.push(...gatherParts(child, part, { name: part.name, extruder: part.extruder, parts: [] }, inside));
     });
     return out;
@@ -482,9 +489,13 @@ export function flattenProject({
   if (!items.length) throw new Error(NO_MODEL);
 
   for (const item of items) {
+    // An item names its object by id in its own model file, the root one unless it says another (one that isn't there
+    // is refused). Its settings row goes by the id alone, as Bambu Studio finds it (and the check:
+    // threeMfCheck/layout.ts), whichever file the object is in.
+    const itemPath = item.path ?? rootPath;
     const wrapper: Partial<ObjectSettings> = modelSettings[String(item.objectid)] || {};
     const own = wrapper.settings ?? {};
-    const resolved = resolveTarget(parsedModels, rootPath, item.objectid, item.transform, new Set());
+    const resolved = resolveTarget(parsedModels, rootPath, itemPath, item.objectid, item.transform, new Set());
     if (!resolved) continue;
     const printable = item.printable ?? "1";
     const source = { sourceObjectId: String(item.objectid), sourceInstanceId: item.instanceId };

@@ -28,6 +28,10 @@ export type AdaptPlan =
       printer?: PrinterChoice;
       /** A PrusaSlicer project written in Bambu's layout (writers/bambuFromPrusa.ts), rather than a Bambu one kept. */
       from?: "prusa";
+      /** With `from` "prusa": the copy only stands in for the project as PrusaSlicer reads it (the 3MF check slices it
+       *  for a site whose slicer is PrusaSlicer's), so what's off there stays off rather than taking Bambu's default:
+       *  no brim, and the project's seam. */
+      standIn?: boolean;
     }
   /** `from` "plain": a plain 3MF's colours as filaments (readers/plainProject.ts), rather than a Bambu project. */
   | { output: "prusa"; from?: "plain" }
