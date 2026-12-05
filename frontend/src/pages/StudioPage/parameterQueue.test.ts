@@ -135,6 +135,45 @@ describe("parameterQueue", () => {
     expect(sent.map((change) => change.value)).toEqual([3, 4, 3]);
   });
 
+  it("holds the unit on its way, through a later send of the value alone, until it's answered", async () => {
+    const answers: ((result: unknown) => void)[] = [];
+    const queue = parameterQueue((change) => {
+      sent.push(change);
+      return new Promise((resolve) => answers.push(resolve));
+    }, 300);
+    expect(queue.unitHeld("p")).toBeUndefined();
+    queue.unit("p", "in", 2);
+    expect(queue.unitHeld("p")).toBe("in");
+    queue.later("p", 5, 2);
+    queue.flush("p");
+    expect(queue.unitHeld("p")).toBe("in");
+    answers[0]([]);
+    answers[1]([]);
+    await vi.runAllTimersAsync();
+    expect(queue.unitHeld("p")).toBeUndefined();
+  });
+
+  it("tells a subscriber of each change to what's waiting or on its way", async () => {
+    const queue = parameterQueue(send, 300);
+    const heard = vi.fn<() => void>();
+    const stop = queue.subscribe(heard);
+    const seen = () => [heard.mock.calls.length, queue.version()];
+    queue.later("p", 3, 2);
+    expect(seen()).toEqual([1, 1]);
+    queue.drop("p");
+    expect(seen()).toEqual([2, 2]);
+    queue.later("p", 4, 2);
+    queue.flush("p");
+    // Waiting, then sent.
+    expect(seen()).toEqual([4, 4]);
+    await vi.runAllTimersAsync();
+    // Answered.
+    expect(seen()).toEqual([5, 5]);
+    stop();
+    queue.later("p", 6, 4);
+    expect(heard).toHaveBeenCalledTimes(5);
+  });
+
   it("forgets a refused value", async () => {
     const queue = parameterQueue(send, 300);
     answer = null;

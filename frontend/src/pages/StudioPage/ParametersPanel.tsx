@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { keyframes } from "@mui/material/styles";
 import Box from "@mui/material/Box";
@@ -55,6 +55,8 @@ export default function ParametersPanel({ doc, run, queue, draft, onDraft }: Pro
   const { t } = useTranslation("app");
   const parameters = doc?.parameters ?? [];
   const adding = draft !== null;
+  // Drawn again as what's waiting or on its way changes, so each field and unit shows it.
+  useSyncExternalStore(queue.subscribe, queue.version);
   const [menu, setMenu] = useState<{ name: string; at: HTMLElement | { top: number; left: number } } | null>(null);
 
   // Which fields follow each parameter, as "Box 1 width".
@@ -136,6 +138,7 @@ export default function ParametersPanel({ doc, run, queue, draft, onDraft }: Pro
                     // A field made while a value is waiting or on its way, as pinning makes one, starts from that.
                     value={queue.held(parameter.name) ?? parameter.value}
                     step={1}
+                    commitOnUnmount
                     onCommit={(next) => queue.later(parameter.name, next, parameter.value)}
                     // Put back, the field drops what ↑ / ↓ left waiting and shows what's still to come.
                     onPutBack={() => {
@@ -145,7 +148,8 @@ export default function ParametersPanel({ doc, run, queue, draft, onDraft }: Pro
                     adornment={
                       <UnitButton
                         label={t("studio.parameters.unitOf", { name: parameter.name })}
-                        value={parameter.unit ?? "mm"}
+                        // A unit still on its way is the one shown, and the one a choice is weighed against.
+                        value={queue.unitHeld(parameter.name) ?? parameter.unit ?? "mm"}
                         // The number stays as it is: switching mm to in makes it that many inches, as retyping it
                         // would.
                         onChange={(unit) => queue.unit(parameter.name, unit, parameter.value)}
@@ -202,6 +206,8 @@ export default function ParametersPanel({ doc, run, queue, draft, onDraft }: Pro
             disabled={menuUses.length > 0}
             onClick={() => {
               setMenu(null);
+              // Nothing left waiting to set it again once it's gone.
+              queue.drop(menuParameter.name);
               void run("delete_parameter", { name: menuParameter.name });
             }}
           >

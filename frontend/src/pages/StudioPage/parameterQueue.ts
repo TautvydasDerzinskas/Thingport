@@ -2,7 +2,8 @@ import type { ParameterUnit } from "../../studio/expressions";
 
 // The Parameters panel's changes on their way to set_parameter. A run of ↑ / ↓ presses waits for the next before it's
 // sent, as one change to undo, rather than one for every repeat of a held key. A value sent is remembered until its
-// command is answered, so a unit picked meanwhile goes with that value rather than the one still on screen.
+// command is answered, so a unit picked meanwhile goes with that value rather than the one still on screen; and a
+// panel subscribed to it shows what's waiting and on its way, as it changes.
 
 export type ParameterChange = { name: string; value: number; unit?: ParameterUnit };
 
@@ -12,21 +13,32 @@ export const PARAMETER_WAIT_MS = 300;
 /** `send` resolves once the design shows the change, or to null when it was refused, as `run()` does. */
 export function parameterQueue(send: (change: ParameterChange) => Promise<unknown>, waitMs: number) {
   const waiting = new Map<string, { value: number; timer: ReturnType<typeof setTimeout> }>();
-  // The value last sent for each parameter, with the send it went in.
-  const sent = new Map<string, { value: number; send: symbol }>();
+  // The value last sent for each parameter, with the send it went in and the unit on its way with it or before it.
+  const sent = new Map<string, { value: number; unit?: ParameterUnit; send: symbol }>();
+  let version = 0;
+  const listeners = new Set<() => void>();
+  const changed = () => {
+    version += 1;
+    for (const listener of listeners) listener();
+  };
   const put = (change: ParameterChange) => {
     const own = Symbol(change.name);
-    sent.set(change.name, { value: change.value, send: own });
+    sent.set(change.name, { value: change.value, unit: change.unit ?? sent.get(change.name)?.unit, send: own });
+    changed();
     void send(change).then(() => {
       // Answered, the design shows it; refused, it keeps its own value. Either way it isn't on its way any more, unless
       // a later send has the parameter now: an earlier answer showing the same number doesn't speak for that one.
-      if (sent.get(change.name)?.send === own) sent.delete(change.name);
+      if (sent.get(change.name)?.send !== own) return;
+      sent.delete(change.name);
+      changed();
     });
   };
   const drop = (name: string) => {
     const entry = waiting.get(name);
-    if (entry) clearTimeout(entry.timer);
+    if (!entry) return;
+    clearTimeout(entry.timer);
     waiting.delete(name);
+    changed();
   };
   const flush = (name: string) => {
     const entry = waiting.get(name);
@@ -45,6 +57,7 @@ export function parameterQueue(send: (change: ParameterChange) => Promise<unknow
       drop(name);
       if (value === (sent.get(name)?.value ?? shown)) return;
       waiting.set(name, { value, timer: setTimeout(() => flush(name), waitMs) });
+      changed();
     },
     /** Sends what's waiting for the parameter now. */
     flush,
@@ -59,6 +72,17 @@ export function parameterQueue(send: (change: ParameterChange) => Promise<unknow
     held(name: string): number | undefined {
       return waiting.get(name)?.value ?? sent.get(name)?.value;
     },
+    /** The unit on its way for the parameter, if one is: what a choice of unit is weighed against. */
+    unitHeld(name: string): ParameterUnit | undefined {
+      return sent.get(name)?.unit;
+    },
+    /** For useSyncExternalStore: told of every change to what's waiting or on its way. */
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    /** For useSyncExternalStore: a number that moves on with every change. */
+    version: () => version,
     /** Stops everything waiting. */
     clear() {
       for (const entry of waiting.values()) clearTimeout(entry.timer);

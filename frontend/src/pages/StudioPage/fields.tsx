@@ -59,6 +59,7 @@ export function NumberField({
   adornment,
   labelHidden,
   onPutBack,
+  commitOnUnmount,
 }: {
   label: string;
   value: number;
@@ -83,6 +84,9 @@ export function NumberField({
   /** Told when Escape or something that isn't a number puts the field back, such as to forget a step still waiting;
    *  gives the number to show then, in place of `value`. */
   onPutBack?: () => number;
+  /** Taken away while it's being edited, as a panel moving elsewhere can take it without a blur (Firefox sends none
+   *  then), it keeps what was typed as leaving it would. */
+  commitOnUnmount?: boolean;
 }) {
   const { t } = useTranslation("app");
   const units = useDesignUnits();
@@ -100,10 +104,19 @@ export function NumberField({
   const stepsSent = useRef(false);
   const shown = () => [...(stepped.current ? [stepped.current] : []), { text: show(value), value }];
   useEffect(() => {
-    // While typing a live field, "1." is still 1: only an outside change rewrites it.
-    if (!editing) setText(show(value));
+    // While typing a live field, "1." is still 1: only an outside change rewrites it, and what its text stood for.
+    if (editing) return;
+    stepped.current = null;
+    setText(show(value));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, units]);
+  // Put back, it shows `onPutBack`'s number, rounded as ever; leaving it then reads that text as the exact number.
+  const putBack = () => {
+    const back = onPutBack?.() ?? value;
+    stepped.current = { text: show(back), value: back };
+    stepsSent.current = false;
+    return back;
+  };
   const formula = onExpression !== undefined && text.trim().startsWith("=");
   const commit = () => {
     setEditing(false);
@@ -117,10 +130,16 @@ export function NumberField({
     stepped.current = null;
     stepsSent.current = false;
     if (next === value && !afterSteps) return setText(show(value));
-    if (!valid(next)) return setText(show(onPutBack?.() ?? value));
+    if (!valid(next)) return setText(show(putBack()));
     onCommit(next);
     setText(show(next));
   };
+  // What leaving it would keep, while it's being edited, for its going to keep too.
+  const onGone = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    onGone.current = editing && commitOnUnmount ? commit : null;
+  });
+  useEffect(() => () => onGone.current?.(), []);
   const follows = expression !== undefined && !editing;
   // A narrow field has no room for a mark beside its number: ƒx goes by its name, the formula in a tooltip.
   return (
@@ -171,9 +190,7 @@ export function NumberField({
           }
           if (event.key === "Enter") (event.target as HTMLInputElement).blur();
           if (event.key === "Escape") {
-            stepped.current = null;
-            stepsSent.current = false;
-            const back = onPutBack?.() ?? value;
+            const back = putBack();
             setText(expression !== undefined ? `=${expression}` : show(back));
             event.stopPropagation();
           }
