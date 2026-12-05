@@ -12,9 +12,11 @@ export function pathKey(p: string): string {
   return normalizePath(p).toLowerCase();
 }
 
-/** The text without its comments, which an XML reader skips; as it is, without a copy, when it has none. */
+/** The text without its comments, which an XML reader skips, its CDATA sections kept whole: a comment's marks in one
+ *  are text. As it is, without a copy, when it has no comment. */
 export function withoutComments(xml: string): string {
-  return xml.includes("<!--") ? xml.replace(/<!--[\s\S]*?-->/g, "") : xml;
+  if (!xml.includes("<!--")) return xml;
+  return xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->/g, (span) => (span.startsWith("<!--") ? "" : span));
 }
 
 export function escapeXml(value: unknown): string {

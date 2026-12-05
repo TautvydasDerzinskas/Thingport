@@ -630,6 +630,18 @@ describe("a PrusaSlicer project's copy for a printer", () => {
     expect(objects["5"].settings).not.toHaveProperty("brim_type");
   });
 
+  it("names a stand-in's seam and brim off as its settings, not as changes the designer made", async () => {
+    const { text } = await copyOf(await prusaProject(), { ...plan, standIn: true } as AdaptPlan, RECIPE);
+    const settings = JSON.parse(await text("Metadata/project_settings.config"));
+    expect(settings).toMatchObject({ seam_position: "back", brim_type: "no_brim", brim_width: "0" });
+    // A copy made from it for PrusaSlicer's family takes its profile's seam and brim, as from the project.
+    const changed = settings.different_settings_to_system[0].split(";");
+    expect(changed).toContain("layer_height");
+    expect(changed).not.toEqual(expect.arrayContaining(["seam_position"]));
+    expect(changed).not.toEqual(expect.arrayContaining(["brim_type"]));
+    expect(changed).not.toEqual(expect.arrayContaining(["brim_width"]));
+  });
+
   it("makes the same copy as without a printer without both the printer and the catalogue's recipe", async () => {
     const plain = planAdaptation(PRUSA_FORMAT, slicerProfile("bambustudio")) as AdaptPlan;
     for (const [forPlan, recipe] of [

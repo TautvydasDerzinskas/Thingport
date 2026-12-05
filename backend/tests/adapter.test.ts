@@ -981,6 +981,15 @@ describe("the PrusaSlicer copy's objects", () => {
     });
     const { zip: kept } = await generate(commented, { output: "prusa" });
     expect(vertices(await readOut(kept, "3D/3dmodel.model"))).toHaveLength(3);
+    // A comment's marks in a CDATA section are text: nothing up to the next comment's end is taken for one.
+    const cdata = await projectZip({
+      head: '<metadata name="Description"><![CDATA[Fits a <!-- marked slot]]></metadata>',
+      root: triangleMesh("1"),
+      build: `<!-- <item objectid="5" printable="1"/> --><item objectid="1" printable="1"/>`,
+      meshes: "",
+    });
+    const { zip: text } = await generate(cdata, { output: "prusa" });
+    expect(vertices(await readOut(text, "3D/3dmodel.model"))).toHaveLength(3);
   });
 
   it("gives an item from another model file its settings row, as the slicer finds it by id alone", async () => {

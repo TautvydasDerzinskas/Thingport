@@ -346,6 +346,11 @@ export async function writeBambuFromPrusa(
     .filter((d) => d.trim()).length;
   const onExtruder = (n: number) => (extruders && n > extruders ? 1 : n);
   const globals = withinNozzle(designChoices(bambuSettingsFromPrusa(config, dialect), plan.standIn === true), target);
+  // What a stand-in keeps only to read as PrusaSlicer reads the project, its seam and its brim off, isn't a change the
+  // designer made: a copy made from it for that slicer takes its profile's.
+  const standInOnly = new Set(
+    plan.standIn ? ["seam_position", ...(globals.brim_type === "no_brim" ? ["brim_type", "brim_width"] : [])] : [],
+  );
   const transcodeColours = Number(pkg.metadata["slic3rpe:MmPaintingVersion"] ?? "1") >= 2;
   const grid = !/^(PrusaSlicer|Slic3r)/i.test(pkg.metadata.Application ?? "")
     ? false
@@ -564,7 +569,9 @@ export async function writeBambuFromPrusa(
   if (target) {
     const filaments = filamentsOf(config, maxExtruder);
     const diff = Array.from({ length: filaments.count + 2 }, () => "");
-    diff[0] = Object.keys(globals).join(";");
+    diff[0] = Object.keys(globals)
+      .filter((key) => !standInOnly.has(key))
+      .join(";");
     // The same product for the printer, else its preset for that material. Without one, the designer's name stays: the
     // slicer then builds a preset of the file's values, theirs below, rather than another material's.
     const chosen = filaments.names.map((name, i) =>
