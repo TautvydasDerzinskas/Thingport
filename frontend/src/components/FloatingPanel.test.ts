@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampRect, keyedMove } from "./FloatingPanel";
+import { clampRect, keyedMove, resizedRect } from "./FloatingPanel";
 
 describe("clampRect", () => {
   const box = { width: 1000, height: 600 };
@@ -31,6 +31,38 @@ describe("clampRect", () => {
       height: 384,
     });
     expect(clampRect({ right: 8, top: 8, width: 50, height: 10 }, box)).toMatchObject({ width: 220, height: 120 });
+  });
+
+  it("gives way below its least size in a box smaller than that, rather than leave it", () => {
+    expect(clampRect({ right: 120, top: 12, width: 300, height: 400 }, { width: 200, height: 100 })).toEqual({
+      right: 8,
+      top: 8,
+      width: 184,
+      height: 84,
+    });
+  });
+});
+
+describe("resizedRect", () => {
+  const box = { width: 1000, height: 600 };
+
+  it("grows into the room on its right with its left edge kept, however near the box's left edge it is", () => {
+    // Its left edge is at 8 px: all of the box to its right is room.
+    const rect = { right: 692, top: 8, width: 300, height: null };
+    expect(resizedRect(rect, { width: 200, height: null }, 250, box)).toEqual({
+      right: 492,
+      top: 8,
+      width: 500,
+      height: null,
+    });
+    expect(resizedRect(rect, { width: 2000, height: null }, 250, box)).toMatchObject({ right: 8, width: 984 });
+  });
+
+  it("grows down into the room below, from the height it shows", () => {
+    const rect = { right: 120, top: 100, width: 300, height: null };
+    expect(resizedRect(rect, { width: 0, height: 50 }, 250, box)).toMatchObject({ height: 300, width: 300 });
+    expect(resizedRect(rect, { width: 0, height: 900 }, 250, box)).toMatchObject({ height: 492 });
+    expect(resizedRect(rect, { width: -500, height: -500 }, 250, box)).toMatchObject({ width: 220, height: 120 });
   });
 });
 

@@ -27,17 +27,36 @@ const BIG_STEP = 64;
 
 const appear = keyframes`from { opacity: 0; transform: translateY(-6px); }`;
 
-/** The rect kept inside a box this big: no smaller than the least it can be, and none of it outside. */
+/** The rect kept inside a box this big: none of it outside, and no smaller than the least it can be unless the box
+ *  itself is smaller than that. */
 export function clampRect(rect: FloatingRect, box: { width: number; height: number }): FloatingRect {
-  const width = clamp(rect.width, MIN.width, Math.max(MIN.width, box.width - 2 * MARGIN));
-  const height =
-    rect.height === null ? null : clamp(rect.height, MIN.height, Math.max(MIN.height, box.height - 2 * MARGIN));
+  const room = { width: Math.max(0, box.width - 2 * MARGIN), height: Math.max(0, box.height - 2 * MARGIN) };
+  const width = clamp(Math.max(rect.width, MIN.width), 0, room.width);
+  const height = rect.height === null ? null : clamp(Math.max(rect.height, MIN.height), 0, room.height);
   return {
     width,
     height,
     right: clamp(rect.right, MARGIN, Math.max(MARGIN, box.width - width - MARGIN)),
-    top: clamp(rect.top, MARGIN, Math.max(MARGIN, box.height - (height ?? MIN.height) - MARGIN)),
+    top: clamp(rect.top, MARGIN, Math.max(MARGIN, box.height - (height ?? Math.min(MIN.height, room.height)) - MARGIN)),
   };
+}
+
+/**
+ * The rect sized from its bottom-right corner by this much, its top-left corner staying put: as wide as the room to its
+ * right allows and as tall as the room below. A null height change leaves a height that fits its content alone;
+ * `shownHeight` is how tall it is meanwhile.
+ */
+export function resizedRect(
+  rect: FloatingRect,
+  by: { width: number; height: number | null },
+  shownHeight: number,
+  box: { width: number; height: number } | null,
+): FloatingRect {
+  const most = { width: rect.width + rect.right - MARGIN, height: box ? box.height - rect.top - MARGIN : Infinity };
+  const width = clamp(rect.width + by.width, Math.min(MIN.width, most.width), most.width);
+  const height =
+    by.height === null ? rect.height : clamp(shownHeight + by.height, Math.min(MIN.height, most.height), most.height);
+  return { ...rect, width, height, right: rect.right - (width - rect.width) };
 }
 
 /** Where an arrow key moves it, or null for a key that doesn't. */
@@ -165,14 +184,10 @@ export default function FloatingPanel({
     if (!from) return;
     const dx = event.clientX - from.x;
     const dy = event.clientY - from.y;
-    let next: FloatingRect;
-    if (from.kind === "move") next = { ...from.rect, right: from.rect.right - dx, top: from.rect.top + dy };
-    else {
-      // Sized from the bottom-right corner, its left edge stays put.
-      const width = clamp(from.rect.width + dx, MIN.width, box ? box.width - from.rect.right - MARGIN : Infinity);
-      const height = clamp(from.height + dy, MIN.height, box ? box.height - from.rect.top - MARGIN : Infinity);
-      next = { ...from.rect, width, height, right: from.rect.right - (width - from.rect.width) };
-    }
+    const next =
+      from.kind === "move"
+        ? { ...from.rect, right: from.rect.right - dx, top: from.rect.top + dy }
+        : resizedRect(from.rect, { width: dx, height: dy }, from.height, box);
     dragged.current = box ? clampRect(next, box) : next;
     setAsked(dragged.current);
   };
@@ -278,19 +293,13 @@ export default function FloatingPanel({
           onDoubleClick={() => keep({ ...rect, width: defaultRect.width, height: defaultRect.height })}
           onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => {
             const step = event.shiftKey ? BIG_STEP : STEP;
-            const height = rect.height ?? self.current?.offsetHeight ?? MIN.height;
             const wider = event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0;
             const taller = event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0;
             if (!wider && !taller) return;
             event.preventDefault();
-            // As from the mouse, its left edge stays put.
-            const width = Math.max(MIN.width, rect.width + wider);
-            keep({
-              ...rect,
-              width,
-              right: rect.right - (width - rect.width),
-              height: taller ? height + taller : rect.height,
-            });
+            // As from the mouse.
+            const height = rect.height ?? self.current?.offsetHeight ?? MIN.height;
+            keep(resizedRect(rect, { width: wider, height: taller || null }, height, box));
           }}
           sx={{
             position: "absolute",

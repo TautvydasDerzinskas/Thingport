@@ -28,6 +28,7 @@ import {
   type ParameterUnit,
 } from "../../studio/expressions";
 import { NumberField } from "./fields";
+import { parameterQueue, type ParameterChange } from "./parameterQueue";
 import { featureLabel } from "./labels";
 import type { RunCommand } from "./useStudioDesign";
 import { useDesignUnits } from "./units";
@@ -67,38 +68,16 @@ export default function ParametersPanel({ doc, run }: Props) {
     return found;
   }, [doc, t]);
 
-  // A value waiting to be kept, by parameter: held ↑ / ↓ would otherwise send a change, and leave a step to undo, for
-  // every repeat of the key. Leaving the field keeps it at once.
-  const [waiting] = useState(() => new Map<string, { value: number; timer: number }>());
-  const runRef = useRef(run);
-  useEffect(() => {
-    runRef.current = run;
-  });
-  const send = (name: string) => {
-    const entry = waiting.get(name);
-    if (!entry) return;
-    window.clearTimeout(entry.timer);
-    waiting.delete(name);
-    void runRef.current("set_parameter", { name, value: entry.value });
-  };
-  const keepLater = (name: string, value: number) => {
-    const was = waiting.get(name);
-    if (was) window.clearTimeout(was.timer);
-    waiting.set(name, { value, timer: window.setTimeout(() => send(name), NUDGE_WAIT_MS) });
-  };
-  const drop = (name: string) => {
-    const entry = waiting.get(name);
-    if (entry) window.clearTimeout(entry.timer);
-    waiting.delete(name);
-  };
-  useEffect(
-    // Whatever closes it takes the focus first, which kept what was waiting; anything left was for a design that's gone.
-    () => () => {
-      for (const entry of waiting.values()) window.clearTimeout(entry.timer);
-      waiting.clear();
-    },
-    [waiting],
+  // Values on their way to set_parameter: a run of ↑ / ↓ presses goes as one change, and leaving the field sends it at
+  // once.
+  // `run` is the same for as long as a design is open, and the panel is made again for another.
+  const queue = useMemo(
+    () => parameterQueue((change: ParameterChange) => run("set_parameter", change), NUDGE_WAIT_MS),
+    [run],
   );
+  useEffect(() => queue.seen(doc?.parameters ?? []), [queue, doc?.parameters]);
+  // Whatever closes it takes the focus first, which sent what was waiting; anything left was for a design that's gone.
+  useEffect(() => () => queue.clear(), [queue]);
 
   const menuParameter = menu && parameters.find((parameter) => parameter.name === menu.name);
   const menuUses = menu ? (uses.get(menu.name) ?? []) : [];
@@ -122,8 +101,8 @@ export default function ParametersPanel({ doc, run }: Props) {
                   setMenu({ name: parameter.name, at: { top: event.clientY, left: event.clientX } });
                 }}
                 // Leaving the field keeps what ↑ / ↓ left in it now; Escape, which puts the field back, drops it.
-                onBlur={() => send(parameter.name)}
-                onKeyDownCapture={(event) => event.key === "Escape" && drop(parameter.name)}
+                onBlur={() => queue.flush(parameter.name)}
+                onKeyDownCapture={(event) => event.key === "Escape" && queue.drop(parameter.name)}
                 sx={{
                   pl: 0.75,
                   pr: 0.25,
@@ -163,16 +142,14 @@ export default function ParametersPanel({ doc, run }: Props) {
                     labelHidden
                     value={parameter.value}
                     step={1}
-                    onCommit={(next) => keepLater(parameter.name, next)}
+                    onCommit={(next) => queue.later(parameter.name, next)}
                     adornment={
                       <UnitButton
                         label={t("studio.parameters.unitOf", { name: parameter.name })}
                         value={parameter.unit ?? "mm"}
                         // The number stays as it is: switching mm to in makes it that many inches, as retyping it
                         // would.
-                        onChange={(unit) =>
-                          void run("set_parameter", { name: parameter.name, value: parameter.value, unit })
-                        }
+                        onChange={(unit) => queue.unit(parameter.name, unit, parameter.value)}
                       />
                     }
                   />

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type React from "react";
 import { useTranslation } from "react-i18next";
 import Box from "@mui/material/Box";
@@ -22,6 +22,19 @@ import { FIELD_DIGITS, typedLength, useDesignUnits } from "./units";
 // every valid number as it's typed (a tool's preview follows it), a text's font and a sweep's path.
 
 const parsePlain = (text: string) => (/^\s*$/.test(text) ? Number.NaN : Number(text.replace(",", ".")));
+
+/**
+ * The number a field's text stands for. A text the field showed for a number it held, the first that matches in
+ * `shown`, stands for that number: shown rounded, as a step of ↑ / ↓ or a length in inches can be, it would come back a
+ * hair off. Anything else is read as typed.
+ */
+export function fieldNumber(
+  text: string,
+  shown: { text: string; value: number }[],
+  parse: (typed: string) => number,
+): number {
+  return shown.find((each) => each.text === text)?.value ?? parse(text);
+}
 
 /**
  * Kept on Enter or on leaving the field; Escape, or something that isn't a number, puts it back. Where `onExpression`
@@ -77,6 +90,9 @@ export function NumberField({
   const valid = (number: number) => Number.isFinite(number) && (validate?.(number) ?? true);
   const [text, setText] = useState(show(value));
   const [editing, setEditing] = useState(false);
+  // What the last ↑ / ↓ left in the field, unrounded, until it's typed over.
+  const stepped = useRef<{ text: string; value: number } | null>(null);
+  const shown = () => [...(stepped.current ? [stepped.current] : []), { text: show(value), value }];
   useEffect(() => {
     // While typing a live field, "1." is still 1: only an outside change rewrites it.
     if (!editing) setText(show(value));
@@ -90,11 +106,11 @@ export function NumberField({
       if (typed && typed !== expression) onExpression!(typed);
       return setText(show(value));
     }
-    // Left as shown, it's left alone: shown rounded in inches, it would come back a hair off.
-    if (text.trim() === show(value)) return;
-    const next = parse(text);
+    const next = fieldNumber(text.trim(), shown(), parse);
+    stepped.current = null;
+    if (next === value) return setText(show(value));
     if (!valid(next)) return setText(show(value));
-    if (next !== value) onCommit(next);
+    onCommit(next);
     setText(show(next));
   };
   const follows = expression !== undefined && !editing;
@@ -122,6 +138,7 @@ export function NumberField({
           if (expression !== undefined) setText(`=${expression}`);
         }}
         onChange={(event) => {
+          stepped.current = null;
           setText(event.target.value);
           const next = parse(event.target.value);
           if (live && !event.target.value.trim().startsWith("=") && valid(next) && next !== value) onCommit(next);
@@ -130,17 +147,19 @@ export function NumberField({
         onKeyDown={(event) => {
           if (step && (event.key === "ArrowUp" || event.key === "ArrowDown") && !formula) {
             event.preventDefault();
-            const from = text.trim() === show(value) ? value : parse(text);
+            const from = fieldNumber(text.trim(), shown(), parse);
             const by = step * (event.shiftKey ? 10 : event.altKey ? 0.1 : 1) * (event.key === "ArrowUp" ? 1 : -1);
             // Rounded, so 0.1 + 0.2 doesn't come back as 0.30000000000000004.
             const next = Number(((Number.isFinite(from) ? from : value) + by).toFixed(6));
             if (!valid(next)) return;
+            stepped.current = { text: show(next), value: next };
             setText(show(next));
             onCommit(next);
             return;
           }
           if (event.key === "Enter") (event.target as HTMLInputElement).blur();
           if (event.key === "Escape") {
+            stepped.current = null;
             setText(expression !== undefined ? `=${expression}` : show(value));
             event.stopPropagation();
           }
