@@ -8324,6 +8324,25 @@
       "renderFailed": "Nepavyko atvaizduoti nuotraukų. Jūsų naršyklė gali nepalaikyti WebGL.",
       "previewAlt": "{{background}}, {{angle}}",
       "done": "Atlikta"
+    },
+    "printRecord": {
+      "title": "Pažymėti kaip atspausdintą",
+      "help": "Užregistruokite baigtą spausdinimą nesiųsdami jo į spausdintuvą. Skaitiklis taip pat apima atsisiuntimus ir atidarymus pjaustyklėje. Šie įrašai yra atskiri nuo spausdinimo eilės įrankio.",
+      "date": "Spausdinimo data",
+      "quantity": "Kiekis",
+      "printer": "Spausdintuvas (nebūtina)",
+      "filament": "Gija / medžiaga (nebūtina)",
+      "notes": "Pastabos (nebūtina)",
+      "history": "Užregistruoti spausdinimai",
+      "empty": "Rankiniu būdu užregistruotų spausdinimų dar nėra.",
+      "loading": "Įkeliama istorija…",
+      "copies": "Kiekis: {{count}}",
+      "remove": "Pašalinti",
+      "save": "Registruoti spausdinimą",
+      "saving": "Išsaugoma…",
+      "saved": "Spausdinimas užregistruotas.",
+      "loadFailed": "Nepavyko įkelti spausdinimo istorijos. Uždarykite ir atidarykite iš naujo.",
+      "saveFailed": "Nepavyko išsaugoti pakeitimo. Bandykite dar kartą."
     }
   },
   "providers": {

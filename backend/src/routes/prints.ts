@@ -406,6 +406,70 @@ router.delete(
   }),
 );
 
+const printRecordSchema = z.object({
+  printedOn: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .refine((value) => {
+      const date = new Date(value);
+      return Number.isFinite(date.getTime()) && date.getUTCFullYear() >= 1 && date.toISOString().slice(0, 10) === value;
+    }, "Enter a valid date"),
+  quantity: z.number().int().min(1).max(999),
+  printer: z.string().trim().max(200).default(""),
+  filament: z.string().trim().max(200).default(""),
+  notes: z.string().trim().max(5000).default(""),
+});
+
+router.get(
+  "/print/:id/print-records",
+  asyncHandler(async (req, res) => {
+    const print = await prisma.print.findFirst({ where: { id: req.params.id, userId: req.userId } });
+    if (!print) throw new HttpError(404, "Print not found");
+    res.json(
+      await prisma.printRecord.findMany({
+        where: { printId: print.id },
+        orderBy: [{ printedOn: "desc" }, { createdAt: "desc" }],
+      }),
+    );
+  }),
+);
+
+router.post(
+  "/print/:id/print-records",
+  asyncHandler(async (req, res) => {
+    const { printedOn, ...metadata } = parseBody(printRecordSchema, req.body);
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.print.updateMany({
+        where: { id: req.params.id, userId: req.userId },
+        data: { printCount: { increment: metadata.quantity } },
+      });
+      if (!updated.count) throw new HttpError(404, "Print not found");
+      await tx.printRecord.create({ data: { printId: req.params.id, printedOn: new Date(printedOn), ...metadata } });
+    });
+    res.status(201).json(await printOutById(req.userId!, req.params.id));
+  }),
+);
+
+router.delete(
+  "/print/:id/print-records/:recordId",
+  asyncHandler(async (req, res) => {
+    await prisma.$transaction(async (tx) => {
+      const record = await tx.printRecord.findFirst({
+        where: { id: req.params.recordId, printId: req.params.id, print: { userId: req.userId } },
+      });
+      if (!record) throw new HttpError(404, "Print record not found");
+      // Delete first: two concurrent removals must never decrement the count twice.
+      const removed = await tx.printRecord.deleteMany({ where: { id: record.id } });
+      if (removed.count)
+        await tx.print.update({
+          where: { id: req.params.id },
+          data: { printCount: { decrement: record.quantity } },
+        });
+    });
+    res.json(await printOutById(req.userId!, req.params.id));
+  }),
+);
+
 // Older clients send no body, which was always a download.
 const recordUseSchema = z.object({ kind: z.enum(["download", "slicer"]).default("download") });
 router.post(

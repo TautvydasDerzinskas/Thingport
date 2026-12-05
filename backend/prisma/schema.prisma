@@ -228,6 +228,7 @@ model Print {
   tags                     String[]                 @default([])
   viewCount                Int                      @default(0)
   printCount               Int                      @default(0)
+  printRecords             PrintRecord[]
   // Back the Favourites and Browsing History pseudo-collections.
   favoritedAt              DateTime?
   lastViewedAt             DateTime?
@@ -1765,4 +1766,19 @@ model UserActiveDay {
 
   @@id([userId, day])
   @@index([day])
+}
+
+/// Manually recorded completed prints. Dates are calendar dates, independent of timezone.
+model PrintRecord {
+  id        String   @id @default(cuid())
+  printId   String
+  print     Print    @relation(fields: [printId], references: [id], onDelete: Cascade)
+  printedOn DateTime @db.Date
+  quantity  Int      @default(1)
+  printer   String   @default("")
+  filament  String   @default("")
+  notes     String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([printId, printedOn])
 }

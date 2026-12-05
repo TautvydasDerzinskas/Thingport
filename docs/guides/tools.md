@@ -70,6 +70,14 @@ An installed tool can show up beside your models, not only in its window:
 - **On the model's page itself**: Print queue's chips in the info box, Filament shelf's **Filaments** tab and the ring
   on the picture, and Notes' sticky note in its corner.
 
+### Record a completed print
+
+On a model you own, click the print count (the printer icon) to open **Mark as printed**. Pick the date and
+quantity, optionally enter a printer, filament/material and notes, then choose **Record print**. No file is sent
+to a printer. Open the same dialog to see the history or remove an accidental record; removing it subtracts only
+that record's quantity. The existing count also includes downloads and slicer opens. Manual records are separate
+from the Print queue tool's board.
+
 ### Print queue
 
 A print queue the household shares. Add a model with **Add to print queue**, from its page or a grid selection, or with

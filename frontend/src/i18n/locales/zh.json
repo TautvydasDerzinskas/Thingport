@@ -7464,6 +7464,25 @@
       "renderFailed": "无法渲染图片。你的浏览器可能不支持 WebGL。",
       "previewAlt": "{{background}}, {{angle}}",
       "done": "完成"
+    },
+    "printRecord": {
+      "title": "标记为已打印",
+      "help": "记录已完成的打印，无需将模型发送到打印机。计数也包含下载和在切片软件中打开的次数。这些记录独立于打印队列工具。",
+      "date": "打印日期",
+      "quantity": "数量",
+      "printer": "打印机（可选）",
+      "filament": "耗材 / 材料（可选）",
+      "notes": "备注（可选）",
+      "history": "打印记录",
+      "empty": "暂无手动添加的打印记录。",
+      "loading": "正在加载历史记录…",
+      "copies": "数量：{{count}}",
+      "remove": "删除",
+      "save": "记录打印",
+      "saving": "正在保存…",
+      "saved": "已记录打印。",
+      "loadFailed": "无法加载打印历史。请关闭后重新打开以重试。",
+      "saveFailed": "无法保存更改，请重试。"
     }
   },
   "providers": {

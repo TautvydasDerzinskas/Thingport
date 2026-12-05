@@ -1345,6 +1345,29 @@ export const printsApi = {
     return res.json();
   },
 
+  printRecords: async (id: string): Promise<PrintRecord[]> => {
+    const res = await fetch(`${apiBase()}/print/${id}/print-records`, { headers: authHeaders() });
+    assertOk(res, "Failed to load print history");
+    return res.json();
+  },
+  recordPrint: async (id: string, input: PrintRecordInput): Promise<Print> => {
+    const res = await fetch(`${apiBase()}/print/${id}/print-records`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(input),
+    });
+    assertOk(res, "Failed to record print");
+    return res.json();
+  },
+  removePrintRecord: async (id: string, recordId: string): Promise<Print> => {
+    const res = await fetch(`${apiBase()}/print/${id}/print-records/${recordId}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    });
+    assertOk(res, "Failed to remove print record");
+    return res.json();
+  },
+
   /** Bumps the print count and records the activity; returns the updated print. */
   recordDownload: async (id: string, kind: "download" | "slicer" = "download"): Promise<Print> => {
     const res = await fetch(`${apiBase()}/print/${id}/download`, {
@@ -1391,3 +1414,12 @@ export const printsApi = {
     return res.json();
   },
 };
+
+export type PrintRecordInput = {
+  printedOn: string;
+  quantity: number;
+  printer: string;
+  filament: string;
+  notes: string;
+};
+export type PrintRecord = PrintRecordInput & { id: string; createdAt: string };
