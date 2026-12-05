@@ -4109,6 +4109,12 @@
       "thanks": "Ačiū visiems, kurie padėjo kurti {{version}}",
       "contributor": "{{login}} GitHub paskyra (atsidaro naujame skirtuke)"
     },
+    "floatingPanel": {
+      "move": "Perkelti: {{panel}}",
+      "moveHint": "Vilkite arba naudokite rodyklių klavišus",
+      "resize": "Keisti dydį: {{panel}}",
+      "resizeHint": "Vilkite arba naudokite rodyklių klavišus. Dukart spustelėkite – numatytasis dydis."
+    },
     "codeBlock": {
       "copy": "Kopijuoti",
       "copied": "Nukopijuota",
@@ -5222,7 +5228,10 @@
         "uses_other": "Naudoja {{count}} laukelių",
         "noUnit": "Nėra",
         "unit": "Vienetas",
-        "unitOf": "{{name}} vienetas"
+        "unitOf": "{{name}} vienetas",
+        "pin": "Prisegti prie Savybių",
+        "unpin": "Rodyti virš vaizdo",
+        "more": "Daugiau: {{name}}"
       },
       "check": {
         "title": "Patikrinti spausdinimui",

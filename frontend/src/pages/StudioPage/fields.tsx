@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type React from "react";
 import { useTranslation } from "react-i18next";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -41,6 +42,9 @@ export function NumberField({
   expression,
   onExpression,
   fixedUnit,
+  step,
+  adornment,
+  labelHidden,
 }: {
   label: string;
   value: number;
@@ -56,6 +60,12 @@ export function NumberField({
   /** The formula the number follows, if it does. */
   expression?: string;
   onExpression?: (expression: string) => void;
+  /** ↑ and ↓ add or take this much, each press handed to onCommit (Shift ×10, Alt ×0.1). */
+  step?: number;
+  /** In place of the unit at the field's end, such as a menu to change it. */
+  adornment?: React.ReactNode;
+  /** Read out, but not drawn: for a row whose name says what the field is. */
+  labelHidden?: boolean;
 }) {
   const { t } = useTranslation("app");
   const units = useDesignUnits();
@@ -95,7 +105,7 @@ export function NumberField({
         disabled={disabled}
         size="small"
         label={
-          follows ? (
+          labelHidden ? undefined : follows ? (
             <>
               {label}{" "}
               <Box component="span" sx={{ fontStyle: "italic", fontWeight: 700, color: "primary.main" }}>
@@ -118,6 +128,17 @@ export function NumberField({
         }}
         onBlur={commit}
         onKeyDown={(event) => {
+          if (step && (event.key === "ArrowUp" || event.key === "ArrowDown") && !formula) {
+            event.preventDefault();
+            const from = text.trim() === show(value) ? value : parse(text);
+            const by = step * (event.shiftKey ? 10 : event.altKey ? 0.1 : 1) * (event.key === "ArrowUp" ? 1 : -1);
+            // Rounded, so 0.1 + 0.2 doesn't come back as 0.30000000000000004.
+            const next = Number(((Number.isFinite(from) ? from : value) + by).toFixed(6));
+            if (!valid(next)) return;
+            setText(show(next));
+            onCommit(next);
+            return;
+          }
           if (event.key === "Enter") (event.target as HTMLInputElement).blur();
           if (event.key === "Escape") {
             setText(expression !== undefined ? `=${expression}` : show(value));
@@ -130,8 +151,9 @@ export function NumberField({
             "aria-label": `${shownUnit ? `${label} (${shownUnit})` : label}${expression !== undefined ? `, = ${expression}` : ""}`,
           },
           input: {
-            endAdornment: shownUnit ? <InputAdornment position="end">{shownUnit}</InputAdornment> : undefined,
-            sx: shownUnit ? { pr: 1 } : undefined,
+            endAdornment:
+              adornment ?? (shownUnit ? <InputAdornment position="end">{shownUnit}</InputAdornment> : undefined),
+            sx: adornment ? { pr: 0.25 } : shownUnit ? { pr: 1 } : undefined,
           },
           inputLabel: { shrink: true },
         }}

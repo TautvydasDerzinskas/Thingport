@@ -4011,6 +4011,12 @@
       "thanks": "Merci à toutes les personnes qui ont contribué à la {{version}}",
       "contributor": "{{login}} sur GitHub (s’ouvre dans un nouvel onglet)"
     },
+    "floatingPanel": {
+      "move": "Déplacer {{panel}}",
+      "moveHint": "Faites glisser ou utilisez les flèches du clavier",
+      "resize": "Redimensionner {{panel}}",
+      "resizeHint": "Faites glisser ou utilisez les flèches du clavier. Double-cliquez pour la taille par défaut."
+    },
     "codeBlock": {
       "copy": "Copier",
       "copied": "Copié",
@@ -5119,7 +5125,10 @@
         "uses_other": "Utilisé par {{count}} champs",
         "noUnit": "Aucune",
         "unit": "Unité",
-        "unitOf": "Unité de {{name}}"
+        "unitOf": "Unité de {{name}}",
+        "pin": "Épingler à côté des Propriétés",
+        "unpin": "Faire flotter au-dessus de la vue",
+        "more": "Plus pour {{name}}"
       },
       "check": {
         "title": "Vérifier pour l'impression",

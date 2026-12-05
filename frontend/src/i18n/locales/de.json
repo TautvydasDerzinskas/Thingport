@@ -3831,6 +3831,12 @@
       "thanks": "Danke an alle, die bei {{version}} geholfen haben",
       "contributor": "{{login}} auf GitHub (öffnet in neuem Tab)"
     },
+    "floatingPanel": {
+      "move": "{{panel}} verschieben",
+      "moveHint": "Ziehen oder die Pfeiltasten verwenden",
+      "resize": "Größe von {{panel}} ändern",
+      "resizeHint": "Ziehen oder die Pfeiltasten verwenden. Doppelklick stellt die Standardgröße her."
+    },
     "codeBlock": {
       "copy": "Kopieren",
       "copied": "Kopiert",
@@ -4907,7 +4913,10 @@
         "uses_other": "Von {{count}} Feldern verwendet",
         "noUnit": "Keine",
         "unit": "Einheit",
-        "unitOf": "Einheit von {{name}}"
+        "unitOf": "Einheit von {{name}}",
+        "pin": "Neben Eigenschaften anheften",
+        "unpin": "Über der Ansicht schweben lassen",
+        "more": "Mehr zu {{name}}"
       },
       "check": {
         "title": "Druckprüfung",

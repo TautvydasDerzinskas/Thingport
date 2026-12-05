@@ -1,0 +1,328 @@
+import { useEffect, useRef, useState } from "react";
+import type React from "react";
+import { useTranslation } from "react-i18next";
+import { keyframes } from "@mui/material/styles";
+import Box from "@mui/material/Box";
+import IconButton from "@mui/material/IconButton";
+import Paper from "@mui/material/Paper";
+import Stack from "@mui/material/Stack";
+import Tooltip from "@mui/material/Tooltip";
+import Typography from "@mui/material/Typography";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
+import DragIndicatorIcon from "@mui/icons-material/DragIndicator";
+
+// A panel floating over part of a page, such as Studio's view, that leaves the rest of it usable as a dialog wouldn't:
+// moved by its header, sized from its corner, kept inside the box it floats in and put back where it was left.
+
+/** Where it sits, measured from its box's top-right corner so it keeps to that edge as the box widens, and its size;
+ *  a null height fits what it shows. In px. */
+export type FloatingRect = { right: number; top: number; width: number; height: number | null };
+
+const MIN = { width: 220, height: 120 };
+/** The gap it keeps from its box's edges. */
+const MARGIN = 8;
+/** The arrow keys' step, and Shift's bigger one, in px. */
+const STEP = 16;
+const BIG_STEP = 64;
+
+const appear = keyframes`from { opacity: 0; transform: translateY(-6px); }`;
+
+/** The rect kept inside a box this big: no smaller than the least it can be, and none of it outside. */
+export function clampRect(rect: FloatingRect, box: { width: number; height: number }): FloatingRect {
+  const width = clamp(rect.width, MIN.width, Math.max(MIN.width, box.width - 2 * MARGIN));
+  const height =
+    rect.height === null ? null : clamp(rect.height, MIN.height, Math.max(MIN.height, box.height - 2 * MARGIN));
+  return {
+    width,
+    height,
+    right: clamp(rect.right, MARGIN, Math.max(MARGIN, box.width - width - MARGIN)),
+    top: clamp(rect.top, MARGIN, Math.max(MARGIN, box.height - (height ?? MIN.height) - MARGIN)),
+  };
+}
+
+/** Where an arrow key moves it, or null for a key that doesn't. */
+export function keyedMove(key: string, shift: boolean, rect: FloatingRect): FloatingRect | null {
+  const step = shift ? BIG_STEP : STEP;
+  if (key === "ArrowLeft") return { ...rect, right: rect.right + step };
+  if (key === "ArrowRight") return { ...rect, right: rect.right - step };
+  if (key === "ArrowUp") return { ...rect, top: rect.top - step };
+  if (key === "ArrowDown") return { ...rect, top: rect.top + step };
+  return null;
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.round(Math.min(max, Math.max(min, value)));
+}
+
+function storedRect(key: string, fallback: FloatingRect): FloatingRect {
+  try {
+    const value: unknown = JSON.parse(window.localStorage.getItem(key) ?? "null");
+    if (value && typeof value === "object") {
+      const { right, top, width, height } = value as Record<string, unknown>;
+      if ([right, top, width].every((each) => typeof each === "number" && Number.isFinite(each)))
+        return {
+          right: right as number,
+          top: top as number,
+          width: width as number,
+          height: typeof height === "number" && Number.isFinite(height) ? height : null,
+        };
+    }
+  } catch {
+    // Storage that can't be read leaves it where it starts.
+  }
+  return fallback;
+}
+
+type Props = {
+  title: string;
+  /** Beside the title, such as a HelpTip. */
+  titleExtra?: React.ReactNode;
+  /** Buttons in the header, before Close. */
+  actions?: React.ReactNode;
+  onClose: () => void;
+  /** Where this browser keeps where it was left. */
+  storageKey: string;
+  /** Where it starts, and where a double-click on its corner puts its size back. */
+  defaultRect: FloatingRect;
+  children: React.ReactNode;
+};
+
+/**
+ * Floats over its parent, which has to be positioned: the box it's moved and sized within. It traps nothing, so the
+ * page behind takes the mouse and keys as before.
+ */
+export default function FloatingPanel({
+  title,
+  titleExtra,
+  actions,
+  onClose,
+  storageKey,
+  defaultRect,
+  children,
+}: Props) {
+  const { t } = useTranslation("app");
+  const self = useRef<HTMLDivElement>(null);
+  const [asked, setAsked] = useState(() => storedRect(storageKey, defaultRect));
+  const [box, setBox] = useState<{ width: number; height: number } | null>(null);
+  // A drag or resize under way: where it started, and the page's own user-select to put back after it.
+  const drag = useRef<{
+    kind: "move" | "resize";
+    x: number;
+    y: number;
+    rect: FloatingRect;
+    height: number;
+    userSelect: string;
+  } | null>(null);
+  // Where the drag has taken it so far, for its end to keep.
+  const dragged = useRef<FloatingRect | null>(null);
+
+  useEffect(() => {
+    const parent = self.current?.parentElement;
+    if (!parent) return;
+    const measure = () => setBox({ width: parent.clientWidth, height: parent.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(
+    () => () => {
+      // Gone mid-drag: a removed element gets no lostpointercapture.
+      if (drag.current) document.body.style.userSelect = drag.current.userSelect;
+    },
+    [],
+  );
+
+  // Kept as asked, so one squeezed by a narrow window comes back as the window grows again.
+  const rect = box ? clampRect(asked, box) : asked;
+  const keep = (next: FloatingRect) => {
+    const kept = box ? clampRect(next, box) : next;
+    setAsked(kept);
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(kept));
+    } catch {
+      // Not kept for the next visit, but it still moves.
+    }
+  };
+
+  const start = (kind: "move" | "resize", event: React.PointerEvent<HTMLElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = {
+      kind,
+      x: event.clientX,
+      y: event.clientY,
+      rect,
+      height: self.current?.offsetHeight ?? MIN.height,
+      userSelect: document.body.style.userSelect,
+    };
+    // Dragging across the page shouldn't select its text.
+    document.body.style.userSelect = "none";
+  };
+  const follow = (event: React.PointerEvent<HTMLElement>) => {
+    const from = drag.current;
+    if (!from) return;
+    const dx = event.clientX - from.x;
+    const dy = event.clientY - from.y;
+    let next: FloatingRect;
+    if (from.kind === "move") next = { ...from.rect, right: from.rect.right - dx, top: from.rect.top + dy };
+    else {
+      // Sized from the bottom-right corner, its left edge stays put.
+      const width = clamp(from.rect.width + dx, MIN.width, box ? box.width - from.rect.right - MARGIN : Infinity);
+      const height = clamp(from.height + dy, MIN.height, box ? box.height - from.rect.top - MARGIN : Infinity);
+      next = { ...from.rect, width, height, right: from.rect.right - (width - from.rect.width) };
+    }
+    dragged.current = box ? clampRect(next, box) : next;
+    setAsked(dragged.current);
+  };
+  const end = () => {
+    const from = drag.current;
+    if (!from) return;
+    document.body.style.userSelect = from.userSelect;
+    drag.current = null;
+    if (dragged.current) keep(dragged.current);
+    dragged.current = null;
+  };
+  const dragHandlers = { onPointerMove: follow, onPointerUp: end, onPointerCancel: end, onLostPointerCapture: end };
+
+  const moveLabel = t("floatingPanel.move", { panel: title });
+  const resizeLabel = t("floatingPanel.resize", { panel: title });
+  return (
+    <Paper
+      ref={self}
+      elevation={6}
+      component="section"
+      aria-label={title}
+      sx={{
+        position: "absolute",
+        zIndex: 2,
+        right: rect.right,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height ?? "auto",
+        maxHeight: box ? box.height - rect.top - MARGIN : undefined,
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden",
+        border: 1,
+        borderColor: "divider",
+        borderRadius: 2,
+        animation: `${appear} 180ms ease-out`,
+        "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+      }}
+    >
+      <Stack
+        direction="row"
+        alignItems="center"
+        spacing={0.25}
+        onPointerDown={(event) => {
+          // What takes a click or the focus in the header keeps it; the grip, there for the keyboard, drags too.
+          if ((event.target as HTMLElement).closest(":is(button, a, input, [tabindex]):not([data-grip])")) return;
+          start("move", event);
+        }}
+        {...dragHandlers}
+        sx={{
+          pl: 0.25,
+          pr: 0.5,
+          minHeight: 38,
+          borderBottom: 1,
+          borderColor: "divider",
+          cursor: "grab",
+          touchAction: "none",
+          "&:active": { cursor: "grabbing" },
+        }}
+      >
+        <Tooltip title={t("floatingPanel.moveHint")}>
+          <IconButton
+            data-grip
+            size="small"
+            aria-label={moveLabel}
+            onKeyDown={(event) => {
+              const next = keyedMove(event.key, event.shiftKey, rect);
+              if (!next) return;
+              event.preventDefault();
+              keep(next);
+            }}
+            sx={{ p: 0.25, cursor: "inherit", color: "text.disabled" }}
+          >
+            <DragIndicatorIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+        <Stack direction="row" alignItems="center" spacing={0.5} sx={{ flex: 1, minWidth: 0 }}>
+          <Typography
+            variant="caption"
+            component="h2"
+            noWrap
+            sx={{ fontWeight: 700, color: "text.secondary", textTransform: "uppercase" }}
+          >
+            {title}
+          </Typography>
+          {titleExtra}
+        </Stack>
+        {actions}
+        <Tooltip title={t("close", { ns: "common" })}>
+          <IconButton size="small" aria-label={t("close", { ns: "common" })} onClick={onClose} sx={{ p: 0.25 }}>
+            <CloseRoundedIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      </Stack>
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>{children}</Box>
+      <Tooltip title={t("floatingPanel.resizeHint")} placement="left">
+        <Box
+          component="button"
+          type="button"
+          aria-label={resizeLabel}
+          onPointerDown={(event: React.PointerEvent<HTMLElement>) => start("resize", event)}
+          {...dragHandlers}
+          onDoubleClick={() => keep({ ...rect, width: defaultRect.width, height: defaultRect.height })}
+          onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => {
+            const step = event.shiftKey ? BIG_STEP : STEP;
+            const height = rect.height ?? self.current?.offsetHeight ?? MIN.height;
+            const wider = event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0;
+            const taller = event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0;
+            if (!wider && !taller) return;
+            event.preventDefault();
+            // As from the mouse, its left edge stays put.
+            const width = Math.max(MIN.width, rect.width + wider);
+            keep({
+              ...rect,
+              width,
+              right: rect.right - (width - rect.width),
+              height: taller ? height + taller : rect.height,
+            });
+          }}
+          sx={{
+            position: "absolute",
+            right: 0,
+            bottom: 0,
+            width: 16,
+            height: 16,
+            p: 0,
+            border: 0,
+            bgcolor: "transparent",
+            cursor: "nwse-resize",
+            touchAction: "none",
+            outline: "none",
+            "&::after": {
+              content: '""',
+              position: "absolute",
+              right: 4,
+              bottom: 4,
+              width: 7,
+              height: 7,
+              borderRight: 2,
+              borderBottom: 2,
+              borderColor: "text.disabled",
+              opacity: 0.7,
+              transition: "border-color 150ms, opacity 150ms",
+              "@media (prefers-reduced-motion: reduce)": { transition: "none" },
+            },
+            "&:hover::after, &:focus-visible::after": { borderColor: "primary.main", opacity: 1 },
+            "&:focus-visible": { outline: 2, outlineStyle: "solid", outlineColor: "primary.main", outlineOffset: -2 },
+          }}
+        />
+      </Tooltip>
+    </Paper>
+  );
+}
