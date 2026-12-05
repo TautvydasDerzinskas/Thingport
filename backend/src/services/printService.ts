@@ -598,8 +598,8 @@ async function relocatePlates(
             ? plate.storagePath
             : await freePlatePath(rendered, print.id, owner);
     const newPath = path.join(STORAGE, newRelative);
-    const write = (tx: Prisma.TransactionClient, moved?: Moved) =>
-      tx.plate.update({
+    const write = async (tx: Prisma.TransactionClient, moved?: Moved) => {
+      const written = await tx.plate.update({
         where: { id: plate.id },
         // Written to as it moved: its size is the file's now, and what was read of bytes it no longer has goes (its
         // hash, format and check), each read again when next needed.
@@ -610,6 +610,23 @@ async function relocatePlates(
             : {}),
         },
       });
+      if (moved?.rewritten) {
+        // A model with no prepared print takes its print facts from its first plate: read of bytes that plate no
+        // longer has, they go too (Fs 3).
+        const first = await tx.plate.findFirst({
+          where: { printId: plate.printId },
+          orderBy: { position: "asc" },
+          select: { id: true },
+        });
+        if (first?.id === plate.id) {
+          await tx.print.updateMany({
+            where: { id: plate.printId, preparedFileId: null },
+            data: { preparedMetadata: Prisma.JsonNull },
+          });
+        }
+      }
+      return written;
+    };
     if (plate.storagePath === newRelative) continue;
     if (path.resolve(oldPath) === path.resolve(newPath)) moves.record(write);
     else await moves.move(oldPath, newPath, write);

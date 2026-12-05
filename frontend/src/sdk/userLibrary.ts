@@ -226,8 +226,19 @@ export function buildUserLibrary({
           ...(unknown ? { maybeSaved: true as const } : {}),
         });
       }
-      // The files are in: a model the answer couldn't read is read again on its own, so the results are kept.
-      const model = toModel(print ?? (await printsApi.get(id)));
+      // The files are in: a model the answer couldn't read is read again on its own, so the results are kept. Unread
+      // again, the error says which went in, so they aren't simply sent again.
+      let model: SdkModel;
+      try {
+        model = toModel(print ?? (await printsApi.get(id)));
+      } catch (error) {
+        const added = results.flatMap((result) => (result.ok ? [result.name] : []));
+        const why = error instanceof Error ? error.message : String(error);
+        throw new Error(
+          `Added ${added.length ? added.join(", ") : "none of the files"}, but the model couldn't be read after: ${why}`,
+          { cause: error },
+        );
+      }
       return { model, failed: failed.toSorted((a, b) => a.index - b.index) };
     },
     addImages: async (id: string, images: SdkFileInput[]) =>

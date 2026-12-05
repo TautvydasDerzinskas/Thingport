@@ -135,7 +135,9 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   keep is queued while the model is busy. A profile match's hashes are recorded the same way. A sliced file's facts,
   read before a role change, are kept while the file is still the one read (inode, size and modified time), through a
   move by what `move` answers it moved, and never for one written to as it moved; a file made the print without them
-  gets none of what its row held, and one written over since they were read loses its hash too (its size stays). A move across
+  gets none of what its row held, and one written over since they were read loses its hash too (its size stays). A
+  model's print facts, read of its first plate when it has no prepared print, go when a move finds that plate written
+  to. A move across
   disks refuses (409 `file_changed`) a copy whose original changed while it was copied, so no row keeps a size, hash or
   facts of other bytes. Pinned by `lanePictures.test.ts`, the profile cases in
   `tests/imports.test.ts` and `tests/modelFileEdits.test.ts`.

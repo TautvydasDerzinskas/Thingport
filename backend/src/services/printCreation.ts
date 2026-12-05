@@ -29,7 +29,7 @@ import type { PrintLike } from "../modelFiles/template";
 import { createLogger } from "../logger";
 import { HttpError, guessMimeFromPath, mimeFromContentType } from "../utils/fileUtils";
 import { LEGACY, kindOfStored } from "../files/kinds";
-import { keptFileName, nameKey, normalizeFileName, preservesFileExtension, splitName } from "../files/names";
+import { isJunk, keptFileName, nameKey, normalizeFileName, preservesFileExtension, splitName } from "../files/names";
 import { normalizeFolder } from "../utils/fileFolder";
 import { normalizeTags } from "../utils/tagNormalization";
 import { fileState, fileStateSync, isMissingError, type StorageSite } from "../modelFiles/storageFs";
@@ -1587,6 +1587,8 @@ export async function sniffPlateAfter(plate: Plate): Promise<void> {
 /** Whether a file makes a plate on its own: a model file, a laser file, a sliced file or an F3D design, as an upload of
  *  only such files makes plates of them. */
 export function canBePlate(name: string): boolean {
+  // What a computer leaves among files is never one, whatever its extension ("._part.stl").
+  if (isJunk(name)) return false;
   const kind = kindOfStored(name);
   return kind === "laser" || kind === "sliced" || LEGACY.libraryPlate.has(path.extname(name).toLowerCase());
 }

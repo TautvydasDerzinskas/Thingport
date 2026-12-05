@@ -467,11 +467,17 @@ describe("changing what a file is", () => {
     const { print } = await model();
     const [job] = (await add(print.id, [["job.gcode", "; sliced\nG28\n"]], { as: "supporting" })).body.results;
     const before = await prisma.print.findUniqueOrThrow({ where: { id: print.id } });
+    const was = await prisma.printFile.findUniqueOrThrow({ where: { id: job.id } });
     const res = await patch(print.id, job.id, { name: "._job.gcode", role: "plate" });
     expect([res.status, res.body.code]).toEqual([400, "not_a_plate"]);
     const row = await prisma.printFile.findUniqueOrThrow({ where: { id: job.id } });
-    expect([row.filename, row.storagePath.endsWith("/job.gcode")]).toEqual(["job.gcode", true]);
+    expect([row.filename, row.storagePath]).toEqual(["job.gcode", was.storagePath]);
     expect((await prisma.print.findUniqueOrThrow({ where: { id: print.id } })).revision).toBe(before.revision);
+    // Nor one whose extension alone could make a plate: a junk name never is one.
+    const [part] = (await add(print.id, [["part.stl", "solid p\nendsolid p\n"]], { as: "supporting" })).body.results;
+    const junk = await patch(print.id, part.id, { name: "._part.stl", role: "plate" });
+    expect([junk.status, junk.body.code]).toEqual([400, "not_a_plate"]);
+    expect((await prisma.printFile.findUniqueOrThrow({ where: { id: part.id } })).filename).toBe("part.stl");
   });
 
   it("makes a sliced 3MF plate the print by what it holds, whatever its name", async () => {
@@ -1314,8 +1320,9 @@ describe("changing what a file is", () => {
     const looking = pauseAt("fileState:journal.move", 2, { path: from });
     const res = kit.start(() => patch(made.print.id, notes.id, { name: "Notes.txt" }));
     await looking.reachedBy(res);
+    let between: string | undefined;
     try {
-      const between = path.join(
+      between = path.join(
         path.dirname(from),
         fs.readdirSync(path.dirname(from)).find((name) => name.endsWith(".move"))!,
       );
@@ -1325,12 +1332,11 @@ describe("changing what a file is", () => {
       looking.release();
     }
     expect((await res).status).toBe(500);
-    // Not taken to the old spelling, where the row would serve it.
+    // Not taken to the old spelling, where the row would serve it: left at the journalled name, as it was put there.
     const back = fs.existsSync(from) ? fs.readFileSync(from, "utf8") : null;
     expect(back).not.toBe("another file");
-    for (const name of fs.readdirSync(path.dirname(from)).filter((one) => one.endsWith(".move"))) {
-      fs.rmSync(path.join(path.dirname(from), name));
-    }
+    expect(fs.readFileSync(between!, "utf8")).toBe("another file");
+    fs.rmSync(between!);
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
@@ -1694,6 +1700,53 @@ describe("changing what a file is", () => {
     expect(made.role).toBe("PREPARED");
     expect(made.contentSha256).toBeNull();
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("clears the hash of a plate written over while its facts were read, before it's made the print", async () => {
+    const { print } = await model();
+    const [job] = (
+      await add(print.id, [["job.gcode", "; estimated printing time (normal mode) = 30m\nG28\n"]], { as: "plate" })
+    ).body.results;
+    const row = await prisma.plate.update({ where: { id: job.id }, data: { contentSha256: "f".repeat(64) } });
+    const abs = path.join(STORAGE, row.storagePath);
+    // The facts' second look, after they're read: the file is written over between the two.
+    const reading = pauseAt("fileState:rename.look", 2, { path: abs });
+    const res = kit.start(() => patch(print.id, job.id, { role: "prepared" }));
+    await reading.reachedBy(res);
+    try {
+      fs.writeFileSync(abs, "; estimated printing time (normal mode) = 2h\nG28\nG1\n");
+    } finally {
+      reading.release();
+    }
+    const done = await res;
+    expect(done.status).toBe(200);
+    const made = await prisma.printFile.findUniqueOrThrow({ where: { id: done.body.file.id } });
+    expect([made.role, made.contentSha256, made.metadata]).toEqual(["PREPARED", null, null]);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("drops a model's print facts read of its first plate when that plate is written to as a title edit moves it", async () => {
+    const made = await kit.model(owner, { plates: ["job.gcode"] });
+    await prisma.print.update({ where: { id: made.print.id }, data: { preparedMetadata: { print_time: 60 } } });
+    const from = path.join(STORAGE, made.plates[0].storagePath);
+    const renaming = pauseAt("rename:journal.move");
+    const res = kit.start(() =>
+      request(app)
+        .post(`/api/print/${made.print.id}/meta`)
+        .set(auth())
+        .send({ name: `Moved ${made.print.id}` }),
+    );
+    await renaming.reachedBy(res);
+    try {
+      fs.appendFileSync(from, "; more\n");
+    } finally {
+      renaming.release();
+    }
+    expect((await res).status).toBe(200);
+    const after = await prisma.print.findUniqueOrThrow({ where: { id: made.print.id }, include: { plates: true } });
+    expect(after.plates[0].storagePath).not.toBe(made.plates[0].storagePath);
+    expect(after.preparedMetadata).toBeNull();
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
   it("renames and changes the role in one request, the name first", async () => {

@@ -259,6 +259,28 @@ describe("finding what a .gltf points at among files", () => {
     }
   });
 
+  it("finds a file sent with spaces by its whole path, never one of its name in another folder", async () => {
+    const { gltf, bin } = cubeGltf({ imageUri: "textures/base.png" });
+    const texture = await png();
+    const preview = write("previews/base.png ", Buffer.from("not this one"));
+    const files = [write("scene.gltf", gltf), write("scene.bin", bin), write("textures/base.png ", texture), preview];
+    const { files: left, packed } = await packGltfFiles(files, tempPath, made);
+    expect(packed.map((f) => f.name)).toContain("textures/base.png ");
+    expect(left).toContain(preview);
+    // Its whole path over a file of its name that came without a folder.
+    const bare = write("base.png ", Buffer.from("nor this one"));
+    const both = await packGltfFiles(
+      [write("scene.gltf", gltf), write("scene.bin", bin), write("textures/base.png ", texture), bare],
+      tempPath,
+      made,
+    );
+    expect(both.packed.map((f) => f.name)).toContain("textures/base.png ");
+    expect(both.files).toContain(bare);
+    // Only the preview, sent with a space: another folder's, so the scene goes without it.
+    const alone = await packGltfFiles([write("scene.gltf", gltf), write("scene.bin", bin), preview], tempPath, made);
+    expect(alone.files).toContain(preview);
+  });
+
   it("matches by file name alone when the files came without folders, as an upload's do", async () => {
     const { gltf, bin } = cubeGltf();
     const files = [write("scene.gltf", gltf), write("scene.bin", bin), write("base.png", await png())];

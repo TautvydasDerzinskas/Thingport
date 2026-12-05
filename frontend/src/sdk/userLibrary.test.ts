@@ -181,6 +181,11 @@ describe("addRelatedFiles", () => {
     const unread = await models.addRelatedFiles("m1", [{ name: "notes.txt", data: "hi" }]);
     expect(get).toHaveBeenCalledWith("m1");
     expect([unread.model.id, unread.failed]).toEqual(["m1", []]);
+    // Unread again: the error says which went in, so they aren't sent again blind.
+    get.mockRejectedValueOnce(new Error("Failed to load the model"));
+    await expect(models.addRelatedFiles("m1", [{ name: "notes.txt", data: "hi" }])).rejects.toThrow(
+      "Added notes.txt, but the model couldn't be read after: Failed to load the model",
+    );
   });
 
   it("throws the first input's error when none is added, one that never went up included", async () => {
