@@ -1,6 +1,6 @@
 // The window: the household's prints on a board, Queued, Printing, Printed and Failed, each person's own to drag
-// within Queued and between columns, and a card at the end of Queued that adds models. Grid selections can add or
-// remove jobs.
+// within Queued and between columns, and those of people who let the reader print theirs; and a card at the end of
+// Queued that adds models. Grid selections can add or remove jobs.
 
 import {
   JOB,
@@ -10,11 +10,14 @@ import {
   chipsOf,
   clashes,
   columns,
+  lends,
   listNames,
   moved,
   newId,
   newJob,
+  notifyFor,
   people,
+  printedBy,
   queueOrderAt,
   statusDate,
   writesInTurn,
@@ -50,19 +53,42 @@ function avatar(user) {
 // Writes to one entry go one after another, so the last change made is the one stored.
 const inTurn = writesInTurn();
 
+/** Whether jobs may open their models to the people who see the queue: only while the instance's social features are
+ *  on, which is what lets people see each other's models at all. A Thingport instance too old to say keeps them shut. */
+async function lendingOn(thingport) {
+  try {
+    return typeof thingport.social === "function" && Boolean((await thingport.social()).enabled);
+  } catch {
+    return false;
+  }
+}
+
 /** Saved with the model it's about, so others' copies of it find it; without, once that model is gone. `job` can be a
- *  function giving it when its turn comes. Gives back what was saved. */
-function saveJob(shared, key, job) {
+ *  function giving it when its turn comes. While it waits or prints, it opens the model to whoever sees the queue,
+ *  where `lending`. Gives back what was saved. */
+function saveJob(shared, key, job, lending = false) {
   return inTurn(key, async () => {
     const value = typeof job === "function" ? job() : job;
     try {
-      await shared.set(key, value, { model: value.modelId });
+      await shared.set(key, value, { model: value.modelId, lend: lending && lends(value) });
     } catch (error) {
       if (!/no such model/i.test(error?.message ?? "")) throw error;
       await shared.set(key, value);
     }
     return value;
   });
+}
+
+/** A change to someone else's job, as one they let print theirs: kept only over the value last read, so a change of
+ *  theirs meanwhile isn't overwritten. False when it was, or the job is gone. */
+function saveTheirs(shared, entry, before, after, lending, notify) {
+  return inTurn(`${entry.user.id}/${entry.key}`, () =>
+    shared.replace(
+      { key: entry.key, store: "shared", value: before },
+      { key: entry.key, store: "shared", value: after, lend: lending && lends(after) },
+      { owner: entry.user.id, notify },
+    ),
+  );
 }
 
 /** The jobs on a model and its copies, everyone's that reach the user; none for a model deleted since. */
@@ -75,11 +101,29 @@ async function jobsOn(shared, modelId) {
   }
 }
 
-async function addModel({ models, shared, ui, t }, modelId, askAboutDuplicate) {
+/** The note a request goes with, asked in Thingport's dialog: "" for none, null when the user closed it. A Thingport
+ *  instance without the dialog adds it without one. */
+function askNote({ ui, t }, model) {
+  if (typeof ui.prompt !== "function") return "";
+  return ui.prompt({
+    title: t("add.title"),
+    model: model.id,
+    label: t("add.noteLabel"),
+    placeholder: t("add.notePlaceholder"),
+    suggestions: [t("add.colour"), t("add.size"), t("add.filament"), t("add.copies")],
+    confirmLabel: t("add.confirm"),
+    skipLabel: t("add.skip"),
+    maxLength: 2000,
+  });
+}
+
+/** Adds a model to the user's queue. `asking`, as for one model: a duplicate is asked about, and so is a note. */
+async function addModel(thingport, modelId, asking) {
+  const { models, shared, ui, t } = thingport;
   const model = await models.get(modelId);
   const { others, mine } = clashes(await allJobs(shared, { model: model.id }));
   if (others.length || mine.length) {
-    if (!askAboutDuplicate) return null;
+    if (!asking) return null;
     const printing = others.filter((entry) => entry.value.status === "printing");
     const title = printing.length
       ? t("dup.printing", { names: listNames(printing, t("and")) })
@@ -89,7 +133,9 @@ async function addModel({ models, shared, ui, t }, modelId, askAboutDuplicate) {
     const message = t(others.length ? "dup.message" : "dup.again", { name: model.name });
     if (!(await ui.confirm({ title, message, confirmLabel: t("dup.add") }))) return null;
   }
-  await saveJob(shared, `${JOB}${newId()}`, newJob(model));
+  const note = asking ? await askNote(thingport, model) : "";
+  if (note === null) return null;
+  await saveJob(shared, `${JOB}${newId()}`, newJob(model, new Date(), note), await lendingOn(thingport));
   return model;
 }
 
@@ -237,7 +283,7 @@ export function modelInfo(thingport) {
     button.type = "button";
     button.className = "pqp-chip";
     const name = person.mine ? t("board.you") : (person.user?.name ?? t("part.someone"));
-    const status = t(person.summary.label);
+    const status = t(person.summary.label, { name: person.summary.by ?? "" });
     const dot = TONE_COLOURS[person.summary.tone] ?? "var(--tp-text-muted)";
     button.innerHTML = `${avatar(person.user)}<span class="pqp-dot" style="background:${dot}"></span><span>${escapeHtml(status)}</span>`;
     const said = t("part.chip", { name, status, date: when(person.summary.date) });
@@ -290,7 +336,7 @@ export function modelInfo(thingport) {
     }
     if (closed || read !== reads) return;
     shown = true;
-    chips.replaceChildren(...chipsOf(entries).map(chip), addButton());
+    chips.replaceChildren(...chipsOf(entries, thingport.user?.id ?? null).map(chip), addButton());
   }
 
   // Others change their jobs in their own browsers, which tells this page nothing: it reads again on coming back to
@@ -324,7 +370,13 @@ export default function mount(thingport) {
   // The note being written, kept apart from the textarea so drawing the board again doesn't lose it.
   let draft = "";
   let menu = null;
+  // The card being dragged, by its writer and key: a key is its writer's own, so two people's can match.
   let dragKey = null;
+  let dragWho = null;
+  // Whether jobs open their models to whoever sees the queue now, as social features say; asked once it opens.
+  let lending = false;
+  // Whom the user's prints reach, and whether those people may print them, as last read or chosen.
+  let audience = null;
   let scrolled = false;
   let closed = false;
   // Changes made here and saves of them still going: a read of the board one of them may postdate is dropped, as
@@ -421,7 +473,8 @@ export default function mount(thingport) {
     const job = entry.value;
     const li = document.createElement("li");
     const place = `${entry.user?.id}:${entry.key}:${job.status}`;
-    li.className = `pq-card${entry.mine ? " pq-mine" : ""}${here.has(`${entry.user?.id}:${entry.key}`) ? " pq-here" : ""}${drawn.has(place) ? "" : " pq-new"}`;
+    const can = canChange(entry);
+    li.className = `pq-card${entry.mine ? " pq-mine" : ""}${can ? " pq-can" : ""}${here.has(`${entry.user?.id}:${entry.key}`) ? " pq-here" : ""}${drawn.has(place) ? "" : " pq-new"}`;
     drawing.add(place);
     // A key is the writer's own, so two people's can match: a card is known by both.
     li.dataset.who = entry.user?.id ?? "";
@@ -429,11 +482,22 @@ export default function mount(thingport) {
     li.dataset.status = job.status;
     const gone = entry.mine && removing.has(entry.key);
     if (gone) li.classList.add("pq-removing");
-    li.draggable = entry.mine && !gone;
+    li.draggable = can && !gone;
     const person = entry.mine ? t("board.you") : (entry.user?.name ?? "");
     const date = cardDate(statusDate(job), language);
     const editingThis = entry.mine && editing === entry.key;
-    li.innerHTML = `
+    // Who's printing it, or printed it, when that's someone other than whoever asked for it.
+    const printer = printedBy(job, entry.user?.id ?? null);
+    const band = printer
+      ? `<span class="pq-band" data-status="${job.status}">${avatar(printer)}<span>${escapeHtml(t(`part.${job.status}By${printer.id === thingport.user?.id ? "You" : ""}`, { name: printer.name }))}</span></span>`
+      : "";
+    if (printer) li.classList.add("pq-banded");
+    // Someone else's waiting request the user may print: one click starts it.
+    const claim =
+      can && !entry.mine && job.status === "queued" && !gone
+        ? `<button type="button" class="pq-claim">${escapeHtml(t("claim"))}</button>`
+        : "";
+    li.innerHTML = `${band}
       <span class="pq-thumb" aria-hidden="true">${escapeHtml(job.name.trim().slice(0, 1).toUpperCase())}</span>
       <span class="pq-body">
         <span class="pq-name" title="${escapeHtml(job.name)}">${escapeHtml(job.name)}</span>
@@ -445,6 +509,7 @@ export default function mount(thingport) {
               ? `<span class="pq-note">${escapeHtml(job.note)}</span>`
               : ""
         }
+        ${claim}
       </span>
       <button type="button" class="pq-more" aria-haspopup="menu" aria-label="${escapeHtml(t("card.more", { name: job.name }))}">${MORE_ICON}</button>`;
     void look(job.modelId).then(({ thumbnail }) => {
@@ -520,8 +585,19 @@ export default function mount(thingport) {
     }
   });
 
-  /** One of the user's cards, by key, that can still be changed. */
-  const find = (key) => entries?.find((entry) => entry.mine && entry.key === key && !removing.has(key));
+  /** Whether the user may change a job: their own, or one whose writer lets them print theirs. A Thingport instance too
+   *  old to say lets them change only their own. */
+  const canChange = (entry) => entry.mine || entry.editable === true;
+  const whoOf = (entry) => entry.user?.id ?? "";
+
+  /** One of the user's own cards, by key, that can still be changed. */
+  const findMine = (key) => entries?.find((entry) => entry.mine && entry.key === key && !removing.has(key));
+
+  /** A card the user may change, by its writer and key, that can still be changed. */
+  const find = (who, key) =>
+    entries?.find(
+      (entry) => whoOf(entry) === who && entry.key === key && canChange(entry) && !(entry.mine && removing.has(key)),
+    );
 
   /** Once no save is going: the board is read again after a failed one, or a read dropped while they went. */
   function settled() {
@@ -547,16 +623,40 @@ export default function mount(thingport) {
     }
   }
 
+  /** Changes someone else's job on the board at once, and saves it over what was read, telling its writer `notify`;
+   *  when that fails, or they changed it meanwhile, the board goes back and reads again. */
+  const keepTheirs = (entry, edit, notify) => {
+    const before = entry.value;
+    const after = edit(before);
+    entry.value = after;
+    render();
+    return change(async () => {
+      let saved = false;
+      try {
+        saved = await saveTheirs(shared, entry, before, after, lending, notify);
+      } finally {
+        if (!saved && entry.value === after) {
+          entry.value = before;
+          render();
+        }
+      }
+      if (saved) return;
+      readAgain = true;
+      ui.toast(t("toast.stale"), "info");
+    });
+  };
+
   /** Changes a job on the board at once, and saves `edit` made to what's stored when its turn comes; when that fails,
-   *  the board goes back to what it showed before. */
-  const keep = (entry, edit) => {
+   *  the board goes back to what it showed before. Someone else's goes as `keepTheirs`, telling them `notify`. */
+  const keep = (entry, edit, notify) => {
+    if (!entry.mine) return keepTheirs(entry, edit, notify);
     const before = entry.value;
     const after = edit(before);
     entry.value = after;
     render();
     return change(async () => {
       try {
-        stored.set(entry.key, await saveJob(shared, entry.key, () => edit(stored.get(entry.key) ?? before)));
+        stored.set(entry.key, await saveJob(shared, entry.key, () => edit(stored.get(entry.key) ?? before), lending));
       } catch (error) {
         // Unless a later change has taken its place, which is saved after it.
         if (entry.value === after) {
@@ -568,34 +668,38 @@ export default function mount(thingport) {
     });
   };
 
-  const move = safely(async (key, status) => {
-    const entry = find(key);
+  // Whoever moves a job to Printing, Printed or Failed is the one printing it.
+  const me = () => (thingport.user ? { id: thingport.user.id, name: thingport.user.name } : null);
+
+  const move = safely(async (whose, key, status) => {
+    const entry = find(whose, key);
     if (!entry || entry.value.status === status) return;
     const at = new Date();
-    await keep(entry, (job) => moved(job, status, at));
+    const notify = entry.mine ? undefined : notifyFor(entry.value, status);
+    await keep(entry, (job) => moved(job, status, at, me()), notify);
   });
 
   const visibleQueue = () =>
     columns(entries ?? [], who).queued.filter((entry) => !entry.mine || !removing.has(entry.key));
 
   async function placeInQueue(entry, queue, next) {
-    if (entry.value.status !== "queued" && !next) return move(entry.key, "queued");
+    if (entry.value.status !== "queued" && !next) return move(whoOf(entry), entry.key, "queued");
     const queueOrder = queueOrderAt(queue, entry, next);
     if (!queueOrder) return;
     const at = new Date();
     await keep(entry, (job) => ({ ...(job.status === "queued" ? job : moved(job, "queued", at)), queueOrder }));
   }
 
-  const dropInQueue = safely(async (key, nextCard) => {
-    const entry = find(key);
+  const dropInQueue = safely(async (whose, key, nextCard) => {
+    const entry = find(whose, key);
     if (!entry) return;
     const queue = visibleQueue();
     const next = nextCard && queue.find((job) => job.key === nextCard.key && (job.user?.id ?? "") === nextCard.who);
     if (!nextCard || next) await placeInQueue(entry, queue, next);
   });
 
-  const nudge = safely(async (key, direction) => {
-    const entry = find(key);
+  const nudge = safely(async (whose, key, direction) => {
+    const entry = find(whose, key);
     const queue = visibleQueue();
     const index = queue.indexOf(entry);
     if (index < 0 || !queue[index + direction]) return;
@@ -603,7 +707,7 @@ export default function mount(thingport) {
   });
 
   const remove = safely(async (key) => {
-    const entry = find(key);
+    const entry = findMine(key);
     if (!entry) return;
     const sure = await ui.confirm({
       title: t("remove.title"),
@@ -629,7 +733,7 @@ export default function mount(thingport) {
   });
 
   const saveNote = safely(async (key, note) => {
-    const entry = find(key);
+    const entry = findMine(key);
     if (!entry) return endEdit();
     editing = null;
     const saved = keep(entry, (job) => ({ ...job, note: note.trim() }));
@@ -655,16 +759,21 @@ export default function mount(thingport) {
     const { readable } = await look(entry.value.modelId);
     if (closed || asked !== menus) return;
     const own = entry.mine && !removing.has(key);
+    // Someone else's the user may print: moved like their own, but its note and whether it stays are its writer's.
+    const helping = !entry.mine && canChange(entry);
     const items = [];
-    if (own) {
+    if (own || helping) {
       if (entry.value.status === "queued") {
         const queue = visibleQueue();
         const at = queue.indexOf(entry);
-        if (at > 0) items.push({ label: t("order.up"), act: () => nudge(key, -1) });
-        if (at >= 0 && at < queue.length - 1) items.push({ label: t("order.down"), act: () => nudge(key, 1) });
+        if (at > 0) items.push({ label: t("order.up"), act: () => nudge(who, key, -1) });
+        if (at >= 0 && at < queue.length - 1) items.push({ label: t("order.down"), act: () => nudge(who, key, 1) });
       }
       for (const status of STATUSES)
-        if (status !== entry.value.status) items.push({ label: t(`move.${status}`), act: () => move(key, status) });
+        if (status !== entry.value.status)
+          items.push({ label: t(`move.${status}`), act: () => move(who, key, status) });
+    }
+    if (own) {
       items.push({
         label: t("note.edit"),
         act: () => {
@@ -714,18 +823,24 @@ export default function mount(thingport) {
     render();
   });
 
-  const showAudience = (audience) => {
-    shareLabel.textContent = audience.everyone
-      ? t("share.everyone")
-      : audience.people.length
-        ? t("share.people", { count: audience.people.length })
+  const showAudience = (chosen) => {
+    audience = chosen;
+    const helped = chosen.helpers === true;
+    shareLabel.textContent = chosen.everyone
+      ? t(helped ? "share.everyoneHelp" : "share.everyone")
+      : chosen.people.length
+        ? t(helped ? "share.peopleHelp" : "share.people", { count: chosen.people.length })
         : t("share.onlyYou");
   };
   root.querySelector("#pq-share").addEventListener(
     "click",
     safely(async () => {
-      const audience = await shared.share();
-      if (audience) showAudience(audience);
+      const chosen = await shared.share({
+        see: t("share.see"),
+        help: t("share.help"),
+        hint: t(audience?.lendsModels ? "share.helpHintModels" : "share.helpHint"),
+      });
+      if (chosen) showAudience(chosen);
     }),
   );
 
@@ -734,6 +849,7 @@ export default function mount(thingport) {
     if (event.target.closest(".pq-add")) return void pickAndAdd();
     const li = event.target.closest(".pq-card");
     if (!li) return;
+    if (event.target.closest(".pq-claim")) return void move(li.dataset.who, li.dataset.key, "printing");
     if (event.target.closest(".pq-more"))
       return void openMenu(li.dataset.who, li.dataset.key, event.target.closest(".pq-more"));
     if (event.target.closest(".pq-save")) return void saveNote(li.dataset.key, li.querySelector("textarea").value);
@@ -743,9 +859,10 @@ export default function mount(thingport) {
     if (event.target.matches(".pq-edit textarea")) draft = event.target.value;
   });
   board.addEventListener("dragstart", (event) => {
-    const li = event.target.closest(".pq-card.pq-mine");
+    const li = event.target.closest(".pq-card.pq-can");
     if (!li) return;
     dragKey = li.dataset.key;
+    dragWho = li.dataset.who;
     li.classList.add("pq-dragging");
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", dragKey);
@@ -757,6 +874,7 @@ export default function mount(thingport) {
 
   function finishDrag() {
     dragKey = null;
+    dragWho = null;
     board.querySelector(".pq-dragging")?.classList.remove("pq-dragging");
     clearDrop();
     if (due) refreshWhenIdle();
@@ -793,11 +911,12 @@ export default function mount(thingport) {
     if (!col || !dragKey) return;
     event.preventDefault();
     const key = dragKey;
+    const whose = dragWho;
     const status = col.dataset.status;
     const target = status === "queued" ? queueDrop(col, event.clientY).next?.dataset : null;
     finishDrag();
-    if (status === "queued") dropInQueue(key, target);
-    else move(key, status);
+    if (status === "queued") dropInQueue(whose, key, target);
+    else move(whose, key, status);
   });
 
   const onOutside = (event) => {
@@ -832,6 +951,9 @@ export default function mount(thingport) {
   render();
   void refresh();
   void safely(async () => showAudience(await shared.audience()))();
+  void lendingOn(thingport).then((on) => {
+    lending = on;
+  });
 
   return () => {
     closed = true;

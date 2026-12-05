@@ -9,11 +9,14 @@ import {
   clashes,
   columns,
   isJob,
+  lends,
   listNames,
   moved,
   newId,
   newJob,
+  notifyFor,
   people,
+  printedBy,
   queueOrderAt,
   summaryOf,
   writesInTurn,
@@ -84,6 +87,7 @@ test("a person's chip shows a print happening, then one waiting, then the latest
     label: "status.queued",
     tone: "waiting",
     date: "2026-11-01T12:00:00.000Z",
+    by: null,
   });
   assert.equal(summaryOf([printed, queued, moved(queued, "printing", at(6))]).label, "status.printing");
   assert.equal(summaryOf([printed, failed]).label, "status.failed");
@@ -380,4 +384,106 @@ test("a model's page shows one chip a person, the user's first, saying where the
       ["dad", "status.printing"],
     ],
   );
+});
+
+test("whoever moves a job on prints it, and a job back in the queue is nobody's to print", () => {
+  const queued = newJob(model, at(1), "White PLA");
+  assert.equal(queued.note, "White PLA");
+  const printing = moved(queued, "printing", at(2), dad);
+  assert.deepEqual(printing.printer, { id: "dad", name: "Dad" });
+  // Finished by whoever finishes it; a move without anyone named keeps who was printing it.
+  assert.deepEqual(moved(printing, "printed", at(3), me).printer, { id: "me", name: "Ann" });
+  assert.deepEqual(moved(printing, "failed", at(3)).printer, { id: "dad", name: "Dad" });
+  assert.equal("printer" in moved(printing, "queued", at(4), dad), false);
+  assert.ok(isJob(printing));
+  assert.ok(!isJob({ ...printing, printer: { id: "dad" } }));
+  assert.ok(!isJob({ ...printing, printer: "dad" }));
+  // Someone else's print says who; one's own doesn't, nor does a waiting job.
+  assert.deepEqual(printedBy(printing, "mum"), { id: "dad", name: "Dad" });
+  assert.equal(printedBy(printing, "dad"), null);
+  assert.equal(printedBy(queued, "mum"), null);
+});
+
+test("a job lends its model while it waits or prints, and its writer hears when it's done", () => {
+  const queued = newJob(model, at(1));
+  assert.equal(lends(queued), true);
+  assert.equal(lends(moved(queued, "printing", at(2))), true);
+  assert.equal(lends(moved(queued, "printed", at(2))), false);
+  assert.equal(lends(moved(queued, "failed", at(2))), false);
+  assert.deepEqual(notifyFor(queued, "printed"), {
+    key: "notify.printed",
+    values: { name: "Bracket" },
+    tone: "success",
+  });
+  assert.equal(notifyFor(queued, "failed").tone, "error");
+  assert.equal(notifyFor(queued, "printing"), undefined);
+  assert.equal(notifyFor(queued, "queued"), undefined);
+});
+
+test("a chip says who printed someone's request, and says you where it was you", () => {
+  const forMum = moved(moved(newJob(model, at(1)), "printing", at(2), dad), "printed", at(3), dad);
+  const chips = chipsOf([entry("job:1", mum, forMum)], "dad");
+  assert.deepEqual(chips[0].summary, {
+    label: "part.printedByYou",
+    tone: "done",
+    date: "2026-11-03T12:00:00.000Z",
+    by: "Dad",
+  });
+  assert.equal(chipsOf([entry("job:1", mum, forMum)], "me")[0].summary.label, "part.printedBy");
+  assert.equal(summaryOf([moved(newJob(model, at(1)), "printing", at(2), mum)], "mum").label, "status.printing");
+});
+
+test("one model added asks for a note, which goes with the job; closing the question adds nothing", async () => {
+  const stored = [];
+  const lent = [];
+  const prompts = [];
+  let answer = "White PLA";
+  const thingport = {
+    context: { modelId: "m1" },
+    models: { get: async (id) => ({ id, name: "Bracket" }) },
+    shared: {
+      list: async () => [],
+      set: async (key, value, options) => {
+        stored.push(value);
+        lent.push(options.lend);
+      },
+    },
+    social: async () => ({ enabled: true, chats: false }),
+    ui: {
+      prompt: async (options) => {
+        prompts.push(options);
+        return answer;
+      },
+      toast: () => undefined,
+    },
+    t: (key) => key,
+  };
+
+  await run("queue", thingport);
+  assert.equal(prompts.length, 1);
+  assert.equal(prompts[0].model, "m1");
+  assert.equal(prompts[0].skipLabel, "add.skip");
+  assert.deepEqual(
+    stored.map((job) => job.note),
+    ["White PLA"],
+  );
+  // Waiting, with social features on: it opens its model to whoever sees the queue.
+  assert.deepEqual(lent, [true]);
+
+  answer = null;
+  await run("queue", thingport);
+  assert.equal(stored.length, 1);
+
+  // Social features off: nothing is lent.
+  answer = "";
+  thingport.social = async () => ({ enabled: false, chats: false });
+  await run("queue", thingport);
+  assert.deepEqual(lent, [true, false]);
+  assert.equal(stored.at(-1).note, "");
+
+  // A Thingport instance without the question or social() still adds, without a note, lending nothing.
+  delete thingport.ui.prompt;
+  delete thingport.social;
+  await run("queue", thingport);
+  assert.deepEqual(lent, [true, false, false]);
 });

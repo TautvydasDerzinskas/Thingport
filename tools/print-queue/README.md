@@ -3,7 +3,8 @@
 A print queue the household shares. Add a model from its page, see who has what waiting or printing, drag each print
 to **Printing**, **Printed** or **Failed**, and keep the history, so nobody prints the same thing twice by accident.
 
-- **Add to print queue**, under Tools in the menu beside a model's Open button, adds it without opening anything. When
+- **Add to print queue**, under Tools in the menu beside a model's Open button, asks for an optional note for whoever
+  prints it (colour, size, filament, how many: a click on one starts it), then adds it without opening anything. When
   someone already has the model waiting or printing, it asks first: printing it twice is fine, by accident isn't.
 - On the board, **Add model** at the end of **Queued** opens the model picker: pick one or several and they go to the
   bottom of your queue. One already waiting or printing asks first, as above; with several, those are skipped.
@@ -19,6 +20,13 @@ to **Printing**, **Printed** or **Failed**, and keep the history, so nobody prin
   columns. The menu holds status actions, a note (settings, filament, how it went), and Remove. Filter the board by person.
 - **Shared with everyone** is whom your prints reach: everyone who can use tools, or only the people you pick. You
   always see everyone's who shares with you.
+- **Let someone else print your requests**: in the same dialog, pick **See and print them**. Those people then get
+  **Print it** on your waiting cards, and can drag your prints between columns and reorder your queue, as you can;
+  your notes and removing a print stay yours. A band on the card says who's printing it or printed it, and so does your
+  chip on the model's page. When they mark it **Printed** or **Failed**, you get a notification that opens the board.
+- **Your models open to them while they wait or print**, so whoever prints them can view, download and slice them,
+  without you sharing them in a collection first. Only your own models, only while the instance's social features are
+  on, and not once a print is done.
 
 It keeps everything in Thingport, through `thingport.shared`: no outside service, nothing about the model's files.
 Thumbnails are read as whoever looks at the board, so a model they can't open shows its initial instead.
@@ -26,14 +34,16 @@ Thumbnails are read as whoever looks at the board, so a model they can't open sh
 ## For tool authors
 
 The tool is small on purpose, to show `commands`, a part of the model page (`modelPage.info`) and `thingport.shared`
-working together:
+working together, with the metadata's `"shared": { "helpers": true, "lendModels": true }`:
 
 - `source/queue.js`: the jobs, their statuses, the board's columns and what a model's page shows (tested in
   `source/test_queue.mjs`).
 - `source/ui.js`: the board, `run()` for adding or removing jobs, and `modelInfo()`, which draws the chips into the info box.
 
 Each job is a shared entry `job:<id>`, saved with the model it's about, so `shared.list({ model })` finds it from that
-model and every copy of it. The chips are worked out from those as the page shows them: for each person, a printing
+model and every copy of it. It lends that model (`lend`) while it waits or prints and `thingport.social()` says social
+features are on. Someone else's job the reader may print comes back `editable`, and is changed with
+`shared.replace(previous, next, { owner, notify })`; the job keeps who moved it on as `printer`. The chips are worked out from those as the page shows them: for each person, a printing
 job first, then a waiting one, then the latest finished. They're drawn again when a job changes on the page.
 
 Build after changing `source/`: `node source/build.mjs`, then `node source/test_queue.mjs`.
