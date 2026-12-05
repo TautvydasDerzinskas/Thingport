@@ -13,10 +13,11 @@ type Props = {
 };
 
 /** A description's count toward a site's limit, with a "?" saying how the site counts it where that isn't as typed,
- *  or that it's counted as typed, where it couldn't be measured so. */
+ *  or that it's counted as typed while it's measured so, or where it couldn't be. */
 export default function DescriptionCount({ count, rules, site, measured }: Props) {
   const { t } = useTranslation("models");
-  const as = rules.descriptionAs && (measured === null ? "typed" : rules.descriptionAs);
+  const as =
+    rules.descriptionAs && (measured === null ? "typed" : measured === undefined ? "pending" : rules.descriptionAs);
   return (
     <>
       {count}

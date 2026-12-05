@@ -25,6 +25,7 @@ import {
   DescriptionTooLong,
   descriptionHtml,
   descriptionLength,
+  descriptionLinksTooLong,
   descriptionShowsAnything,
 } from "./description";
 import type { ThreeMfCheckResult } from "../threeMfCheck/types";
@@ -285,9 +286,11 @@ function checkedInput(body: unknown, prepared: PublishPrepared, rules: PublishRu
   if (raw.tags.some((tag) => tag.length > tagMax)) refuse(`A tag takes up to ${tagMax} characters`, "TAG_LONG");
   if (rules.descriptionRequired && !raw.description.trim()) refuse("Give it a description", "DESCRIPTION");
   // A link defined once and used thousands of times makes a short description huge once each use has its address.
-  const converted = Math.max(descriptionLength(raw.description, "html"), descriptionLength(raw.description, "text"));
-  if (converted > CONVERTED_MAX) {
-    refuse(`A description takes up to ${CONVERTED_MAX} characters once its links are written out`, "DESCRIPTION_LONG");
+  if (descriptionLinksTooLong(raw.description)) {
+    refuse(
+      `A description takes up to ${CONVERTED_MAX} characters once its links are written out`,
+      "DESCRIPTION_LINKS_LONG",
+    );
   }
   // Pictures only this instance can open don't go there, so one of only those would reach the site empty.
   if (rules.descriptionRequired && !descriptionShowsAnything(raw.description)) {

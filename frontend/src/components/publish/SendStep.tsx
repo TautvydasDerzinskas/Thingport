@@ -6,7 +6,7 @@ import Typography from "@mui/material/Typography";
 import type { PublishInput, PublishVisibility } from "../../api/publish";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import Segmented from "../controls/Segmented";
-import { descriptionMaxOf, tagMaxOf, type Missing, type PublishStep } from "./publishSteps";
+import { descriptionMaxOf, LINKS_MAX, tagMaxOf, type Missing, type PublishStep } from "./publishSteps";
 
 type Props = {
   input: PublishInput;
@@ -14,7 +14,8 @@ type Props = {
   site: string;
   steps: PublishStep[];
   missing: Record<PublishStep, Missing[]>;
-  /** Its description is being measured as the site counts it, which Publish waits for. */
+  /** Its description is being measured as the site counts it and checked against what any site takes, which Publish
+   *  waits for. */
   measuring: boolean;
   onChange: (changes: Partial<PublishInput>) => void;
   onGoTo: (step: PublishStep) => void;
@@ -68,6 +69,7 @@ export default function SendStep({ input, rules, site, steps, missing, measuring
                   max: rules.tagsMax,
                   tagMax: tagMaxOf(rules),
                   descriptionMax: descriptionMaxOf(rules),
+                  linksMax: LINKS_MAX,
                 })}
               </Link>
             ))}

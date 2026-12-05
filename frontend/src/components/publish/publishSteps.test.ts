@@ -75,7 +75,7 @@ const form = (changes: Partial<PublishForm> = {}): PublishForm => ({
   ...changes,
 });
 const ready: PublishCheck = { printer: { id: "bambulab-p1s", nozzle: "0.4" }, needs_printer: false, issues: [] };
-const NONE = { html: 0, markdown: 0, text: 0 };
+const NONE = { html: 0, markdown: 0, text: 0, linksTooLong: false };
 
 describe("the publish wizard's steps", () => {
   it("opens on Send when nothing is missing, else on the first step that needs something", () => {
@@ -266,7 +266,8 @@ describe("the publish wizard's steps", () => {
   it("counts a description as the site gets it, once the server has measured it, else as typed", () => {
     const eufymake: PublishRules = { ...makerworld, descriptionMax: 10, descriptionAs: "text" };
     const details = (description: string, measured: { html: number; markdown: number; text: number } | null) =>
-      missingByStep(form(), input({ description }), eufymake, { p1: ready }, measured).details;
+      missingByStep(form(), input({ description }), eufymake, { p1: ready }, measured && { ...NONE, ...measured })
+        .details;
     // Short as typed, but its links' addresses written out make it long.
     expect(details("[a](b)", { html: 1, markdown: 6, text: 30 })).toEqual(["descriptionLong"]);
     // Long as typed, but short without Markdown's marks.
@@ -279,6 +280,16 @@ describe("the publish wizard's steps", () => {
     expect(missingByStep(form(), input({ description: "x".repeat(11) }), limited, { p1: ready }, NONE).details).toEqual(
       ["descriptionLong"],
     );
+  });
+
+  it("holds back, on every site, a description whose links written out come to more than any site takes", () => {
+    const tooLong = { html: 1_000_001, markdown: 20, text: 900_000, linksTooLong: true };
+    const eufymake: PublishRules = { ...makerworld, descriptionMax: 10, descriptionAs: "text" };
+    for (const rules of [makerworld, eufymake]) {
+      const details = missingByStep(form(), input({ description: "[x][a]" }), rules, { p1: ready }, tooLong).details;
+      // Not the site's own limit, which a shorter description wouldn't meet either.
+      expect(details).toEqual(["descriptionLinksLong"]);
+    }
   });
 
   it("holds a draft back only on the profile it holds, the first", () => {

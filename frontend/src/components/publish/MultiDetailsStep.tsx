@@ -21,6 +21,7 @@ import {
   descriptionLengthOf,
   descriptionMaxOf,
   isWebLink,
+  LINKS_MAX,
   sharedLicenses,
   sharedSources,
   showsNothing,
@@ -80,6 +81,7 @@ export default function MultiDetailsStep({ sites, shared, measured, licenses, on
     .filter((s) => s.rules.descriptionMax)
     .toSorted((a, b) => a.rules.descriptionMax! - b.rules.descriptionMax!)[0];
   const noWords = sites.some((s) => s.rules.descriptionRequired) && showsNothing(shared.description);
+  const longLinks = Boolean(measured?.linksTooLong);
   // The sites that keep only tags they have already.
   const listedTags = sites.filter((s) => s.rules.listedTagsOnly).map((s) => s.name);
   const allowed = sharedLicenses(sites);
@@ -134,20 +136,22 @@ export default function MultiDetailsStep({ sites, shared, measured, licenses, on
         label={t("publish.details.description")}
         value={shared.description}
         onChange={(event) => onShared({ description: event.target.value })}
-        error={Boolean(longDescription) || noWords}
+        error={longLinks || Boolean(longDescription) || noWords}
         helperText={
-          longDescription
-            ? `${longDescription.rules.descriptionMax ? `${longDescription.name}: ` : ""}${t("publish.missing.descriptionLong", { descriptionMax: descriptionMaxOf(longDescription.rules) })}`
-            : noWords
-              ? t("publish.missing.descriptionPicturesOnly")
-              : descriptionLimit && (
-                  <DescriptionCount
-                    count={`${descriptionLimit.name} ${t("publish.details.count", { count: descriptionLength(descriptionLimit), max: descriptionLimit.rules.descriptionMax })}`}
-                    rules={descriptionLimit.rules}
-                    site={descriptionLimit.name}
-                    measured={measured}
-                  />
-                )
+          longLinks
+            ? t("publish.missing.descriptionLinksLong", { linksMax: LINKS_MAX })
+            : longDescription
+              ? `${longDescription.rules.descriptionMax ? `${longDescription.name}: ` : ""}${t("publish.missing.descriptionLong", { descriptionMax: descriptionMaxOf(longDescription.rules) })}`
+              : noWords
+                ? t("publish.missing.descriptionPicturesOnly")
+                : descriptionLimit && (
+                    <DescriptionCount
+                      count={`${descriptionLimit.name} ${t("publish.details.count", { count: descriptionLength(descriptionLimit), max: descriptionLimit.rules.descriptionMax })}`}
+                      rules={descriptionLimit.rules}
+                      site={descriptionLimit.name}
+                      measured={measured}
+                    />
+                  )
         }
       />
       <Autocomplete

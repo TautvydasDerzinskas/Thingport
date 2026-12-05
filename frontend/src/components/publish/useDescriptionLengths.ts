@@ -2,15 +2,15 @@ import { useEffect, useState } from "react";
 import { publishApi, type DescriptionLengths } from "../../api/publish";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 
-const NONE: DescriptionLengths = { html: 0, markdown: 0, text: 0 };
+const NONE: DescriptionLengths = { html: 0, markdown: 0, text: 0, linksTooLong: false };
 // How long a measure is waited for: past it the length as typed stands, rather than publishing held up.
 export const MEASURE_MS = 10_000;
 
 /**
- * A description's length as each kind of site counts it, measured by the server as the publish route measures it, a
- * moment after typing stops. Only ever the measure of the text as it is now: undefined while that is being measured,
- * null where no site counts it other than as typed (`wanted` false) or the server couldn't measure it, so the length
- * as typed stands in.
+ * A description's length as each kind of site counts it, and whether its links come to more than any site takes,
+ * measured by the server as the publish route measures it, a moment after typing stops. Only ever the measure of the
+ * text as it is now: undefined while that is being measured, null before there's a site to measure it for (`wanted`
+ * false) or where the server couldn't measure it, so the length as typed stands in.
  */
 export function useDescriptionLengths(description: string, wanted: boolean): DescriptionLengths | null | undefined {
   const settled = useDebouncedValue(description, 300);

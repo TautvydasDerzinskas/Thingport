@@ -23,10 +23,14 @@ export const CONVERTED_MAX = 1_000_000;
 export class DescriptionTooLong extends Error {}
 // What's left of CONVERTED_MAX in the conversion going on; none is going on outside `within`.
 let budget = Number.POSITIVE_INFINITY;
-/** A link or picture as converted, counted against what's left: past it the conversion stops. Of a link, its label
- *  (`counted`) isn't counted again: a picture in it was, as itself. */
-function spend(text: string, counted = ""): string {
-  budget -= text.length - counted.length;
+// Every character spent so far: what a link's label spent is the difference across it.
+let charged = 0;
+/** A link or picture as converted, counted against what's left: past it the conversion stops. Of a link, what its
+ *  label spent since `from` (a picture in it, as itself) isn't counted again; its words are, with the address. */
+function spend(text: string, from = charged): string {
+  const cost = text.length - (charged - from);
+  charged += cost;
+  budget -= cost;
   if (budget < 0) throw new DescriptionTooLong("The description is too long once its links are written out");
   return text;
 }
@@ -63,9 +67,10 @@ const markdown = new Marked({
       return spend(`<img src="${escapeWritten(href)}" alt="${escapeWritten(alt)}">`);
     },
     link({ href, text, tokens, autolink }) {
+      const from = charged;
       const label = autolink ? escapeHtml(text) : this.parser.parseInline(tokens);
       if (!SAFE_LINK.test(href)) return label;
-      return spend(`<a href="${autolink ? escapeHtml(href) : escapeWritten(href)}">${label}</a>`, label);
+      return spend(`<a href="${autolink ? escapeHtml(href) : escapeWritten(href)}">${label}</a>`, from);
     },
   },
 });
@@ -158,6 +163,17 @@ export function descriptionLength(text: string, form: DescriptionForm | undefine
   }
 }
 
+/** Whether a description's links and pictures, each written out with its address, come to more than any site takes
+ *  (CONVERTED_MAX) as HTML or as plain text: the publish route refuses it on every site. `html` and `plain`: its
+ *  lengths so, where they're known. */
+export function descriptionLinksTooLong(
+  text: string,
+  html = descriptionLength(text, "html"),
+  plain = descriptionLength(text, "text"),
+): boolean {
+  return Math.max(html, plain) > CONVERTED_MAX;
+}
+
 /** A line of plain text (a title) as a paragraph of HTML, nothing in it read as Markdown. */
 export function paragraphHtml(text: string): string {
   return text.trim() ? `<p>${escapeHtml(text.trim())}</p>` : "";
@@ -226,9 +242,10 @@ const plainMarkdown = new Marked({
     link(token) {
       // An autolink is its address as written, references and all; another link's destination is read as an address.
       if ("autolink" in token && token.autolink) return token.text;
+      const from = charged;
       const label = this.parser.parseInline(token.tokens);
       const href = decoded(token.href);
-      return SAFE_LINK.test(href) && label.trim() !== href ? spend(`${label} (${href})`, label) : label;
+      return SAFE_LINK.test(href) && label.trim() !== href ? spend(`${label} (${href})`, from) : label;
     },
     text(token) {
       if ("tokens" in token && token.tokens) return this.parser.parseInline(token.tokens);

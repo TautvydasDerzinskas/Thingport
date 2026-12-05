@@ -132,6 +132,7 @@ export type Missing =
   | "tagCount"
   | "description"
   | "descriptionPicturesOnly"
+  | "descriptionLinksLong"
   | "descriptionLong"
   | "summary"
   | "summaryLong"
@@ -158,6 +159,9 @@ export const tagMaxOf = (rules: PublishRules) => rules.tagMax ?? TAG_MAX;
 export const descriptionMaxOf = (rules: PublishRules) => rules.descriptionMax ?? DESCRIPTION_MAX;
 /** The longest description the publish route takes. */
 export const DESCRIPTION_MAX = 100_000;
+/** The most a description may come to with its links' and pictures' addresses written out, on any site: the server's
+ *  CONVERTED_MAX, which it says a description is past (DescriptionLengths.linksTooLong). */
+export const LINKS_MAX = 1_000_000;
 /** The description's length as the site counts it toward its limit: as it gets it (descriptionAs), once the server has
  *  measured it, else as typed. */
 export const descriptionLengthOf = (description: string, rules: PublishRules, measured: DescriptionLengths | null) =>
@@ -265,6 +269,7 @@ export function missingByStep(
   if (rules.tagsMax && tagCount(input.tags) > rules.tagsMax) details.push("tagCount");
   if (rules.descriptionRequired && !input.description.trim()) details.push("description");
   else if (rules.descriptionRequired && showsNothing(input.description)) details.push("descriptionPicturesOnly");
+  else if (measured?.linksTooLong) details.push("descriptionLinksLong");
   else if (descriptionLengthOf(input.description, rules, measured) > descriptionMaxOf(rules)) {
     details.push("descriptionLong");
   }

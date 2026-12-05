@@ -55,8 +55,8 @@ describe("a description measured as sites count it", () => {
     const long = "x".repeat(3001);
     // Not yet measured: neither nothing nor the length as typed.
     expect(render(long)).toBeUndefined();
-    await answered({ html: 3001, markdown: 3001, text: 3001 });
-    expect(render(long)).toEqual({ html: 3001, markdown: 3001, text: 3001 });
+    await answered({ html: 3001, markdown: 3001, text: 3001, linksTooLong: false });
+    expect(render(long)).toEqual({ html: 3001, markdown: 3001, text: 3001, linksTooLong: false });
     // Changed, its old measure no longer stands; one the server couldn't make leaves the length as typed.
     expect(render("x")).toBeUndefined();
     await answered(null);
@@ -87,8 +87,8 @@ describe("a description measured as sites count it", () => {
     }
   });
 
-  it("is nothing for a blank one, and not asked for where no site counts it other than as typed", () => {
-    expect(render("  ")).toEqual({ html: 0, markdown: 0, text: 0 });
+  it("is nothing for a blank one, and not asked for before there's a site to measure it for", () => {
+    expect(render("  ")).toEqual({ html: 0, markdown: 0, text: 0, linksTooLong: false });
     expect(render("Print flat.", false)).toBeNull();
     expect(asked).toEqual([]);
   });

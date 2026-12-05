@@ -18,6 +18,7 @@ import {
   descriptionMaxOf,
   isWebLink,
   licensesFor,
+  LINKS_MAX,
   showsNothing,
   tagCount,
   tagMaxOf,
@@ -69,6 +70,7 @@ export default function DetailsStep({ form, input, rules, measured, licenses, si
   // Counted as the site gets it: as plain text, a link's address written out.
   const descriptionLength = descriptionLengthOf(input.description, rules, measured ?? null);
   const longDescription = descriptionLength > descriptionMax;
+  const longLinks = Boolean(measured?.linksTooLong);
   const noWords = Boolean(rules.descriptionRequired) && showsNothing(input.description);
 
   const originHelp = t(fromSource ? "publish.details.fromSourceHelp" : "publish.details.originHelp");
@@ -117,9 +119,11 @@ export default function DetailsStep({ form, input, rules, measured, licenses, si
         label={t("publish.details.description")}
         value={input.description}
         onChange={(event) => onChange({ description: event.target.value })}
-        error={longDescription || noWords}
+        error={longLinks || longDescription || noWords}
         helperText={
-          longDescription ? (
+          longLinks ? (
+            t("publish.missing.descriptionLinksLong", { linksMax: LINKS_MAX })
+          ) : longDescription ? (
             t("publish.missing.descriptionLong", { descriptionMax })
           ) : noWords ? (
             t("publish.missing.descriptionPicturesOnly")

@@ -5,6 +5,7 @@ import {
   descriptionHtml,
   descriptionHtmlWithin,
   descriptionLength,
+  descriptionLinksTooLong,
   descriptionMarkdown,
   descriptionShowsAnything,
   descriptionText,
@@ -81,6 +82,14 @@ describe("a description to publish", () => {
     const linked = `${"[![p][pic]](https://e.co) ".repeat(1000)}\n\n[pic]: https://e.co/${"p".repeat(600)}`;
     expect(descriptionHtml(linked)).toContain(`<a href="https://e.co"><img src="https://e.co/${"p".repeat(600)}"`);
     expect(descriptionLength(linked, "html")).toBeLessThanOrEqual(CONVERTED_MAX);
+    expect(descriptionLinksTooLong(linked)).toBe(false);
+    // A link's words count with its address: 1,000 links of 50 characters to one 940-character address are 1,005,000
+    // characters of HTML, though as plain text ("words (address)") they're some 994,000.
+    const label = "w".repeat(50);
+    const worded = `${`[${label}][a] `.repeat(1000)}\n\n[a]: https://e.co/${"p".repeat(927)}`;
+    expect(descriptionLength(worded, "text")).toBeLessThanOrEqual(CONVERTED_MAX);
+    expect(descriptionLength(worded, "html")).toBe(CONVERTED_MAX + 1);
+    expect([descriptionLinksTooLong(worded), descriptionLinksTooLong(huge)]).toEqual([true, true]);
     // Each description starts with all the room.
     expect(descriptionLength("**ab** [x](https://e.co) <b>c</b>", "text")).toBe(21);
   });

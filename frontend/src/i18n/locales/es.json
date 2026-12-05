@@ -6502,7 +6502,8 @@
           "html": "Se cuenta como la muestra {{site}}: solo el texto, sin las marcas de Markdown ni las direcciones de los enlaces.",
           "markdown": "Se cuenta como la recibe {{site}}: Markdown, sin las imágenes de esta instancia de Thingport.",
           "text": "Se cuenta como la recibe {{site}}: texto sin formato, sin las marcas de Markdown y con la dirección de cada enlace web o de correo escrita.",
-          "typed": "Contada tal como se escribió: no se pudo medir como la cuenta {{site}}, donde puede resultar más larga."
+          "typed": "Contada tal como se escribió: no se pudo medir como la cuenta {{site}}, donde puede resultar más larga.",
+          "pending": "Contada tal como se escribió hasta medirla como la cuenta {{site}}, un momento después de dejar de escribir."
         },
         "summary": "Resumen",
         "reupload": "Resubida",
@@ -6575,7 +6576,7 @@
         "draftHelp": "Se queda en {{site}} como borrador con el primer perfil de impresión, para que lo termines allí.",
         "privateHelp": "Publicado solo para ti, cuando {{site}} lo haya comprobado. Hazlo público allí cuando quieras.",
         "publicHelp": "{{site}} revisa los modelos públicos antes de que nadie los vea: tarda más y pide fotos reales de cada impresión.",
-        "measuring": "Midiendo la descripción como la cuenta {{site}}…",
+        "measuring": "Comprobando la descripción para {{site}}…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} perfil de impresión",
         "profiles_other": "{{count}} perfiles de impresión",
@@ -6592,6 +6593,7 @@
         "description": "Escribe una descripción",
         "descriptionLong": "Acorta la descripción a {{descriptionMax, number}} caracteres",
         "descriptionPicturesOnly": "Añade texto a la descripción: las imágenes de esta instancia de Thingport y las etiquetas HTML no se envían allí",
+        "descriptionLinksLong": "Usa menos enlaces e imágenes, o más cortos: con la dirección de cada uno escrita, la descripción supera los {{linksMax, number}} caracteres",
         "category": "Elige una categoría",
         "source": "Elige un origen que acepte este sitio",
         "license": "Elige una licencia",
@@ -6620,7 +6622,8 @@
         "PUBLISH_RUNNING": "Ya se está publicando allí.",
         "LICENSE_LOCKED": "Un remix mantiene la licencia del original.",
         "SITE_LINK_LIMIT": "Este modelo ya tiene 30 enlaces: quita uno para publicarlo.",
-        "DESCRIPTION_PICTURES_ONLY": "La descripción no muestra nada allí: las imágenes de esta instancia de Thingport y el HTML no se envían. Añade texto."
+        "DESCRIPTION_PICTURES_ONLY": "La descripción no muestra nada allí: las imágenes de esta instancia de Thingport y el HTML no se envían. Añade texto.",
+        "DESCRIPTION_LINKS_LONG": "Con la dirección de cada enlace e imagen escrita, la descripción supera 1.000.000 de caracteres, más de lo que acepta cualquier sitio. Usa menos enlaces o más cortos."
       },
       "progress": {
         "queued": "Esperando para empezar",
