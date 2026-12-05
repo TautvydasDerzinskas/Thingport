@@ -194,17 +194,19 @@ function findReferenced<T extends PackableFile>(files: T[], gltfName: string, ur
   const byPath = files.filter((file) => pathOf(file) === wanted);
   if (byPath.length === 1) return byPath[0];
   if (byPath.length > 1) return undefined;
-  const base = path.posix.basename(wanted).toLowerCase();
-  const inFolder = (file: T) => folder === "." || pathOf(file).startsWith(`${folder}/`);
-  const byName = files.filter((file) => path.posix.basename(pathOf(file)).toLowerCase() === base && inFolder(file));
-  if (byName.length) return byName.length === 1 ? byName[0] : undefined;
-  // Last, by the names as they'll be kept, when that finds one file: "buffer.bin " sent for a scene's "buffer.bin".
-  // By its whole path first; then by its name alone only among files that came without folders, or in the folder
-  // the scene names, so one in another folder is never taken for it.
+  // Then by its whole path as it'll be kept, each part of it: "textures/base.png " sent for "textures/base.png",
+  // before any file of its name alone is taken.
   const kept = (name: string) => normalizeFileName(name).normalize("NFC").toLowerCase();
   const keptPath = (relative: string) => relative.split("/").map(kept).join("/");
   const byKeptPath = files.filter((file) => keptPath(pathOf(file)) === keptPath(wanted));
   if (byKeptPath.length) return byKeptPath.length === 1 ? byKeptPath[0] : undefined;
+  const base = path.posix.basename(wanted).toLowerCase();
+  const inFolder = (file: T) => folder === "." || pathOf(file).startsWith(`${folder}/`);
+  const byName = files.filter((file) => path.posix.basename(pathOf(file)).toLowerCase() === base && inFolder(file));
+  if (byName.length) return byName.length === 1 ? byName[0] : undefined;
+  // Last, by its name as it'll be kept, when that finds one file ("buffer.bin " sent for a scene's "buffer.bin"):
+  // among files that came without folders, wherever the scene is, and those in the folder the scene names, so one in
+  // another folder is never taken for it.
   const folderOf = (relative: string) => {
     const parent = path.posix.dirname(relative);
     return parent === "." ? "" : keptPath(parent);
@@ -212,8 +214,7 @@ function findReferenced<T extends PackableFile>(files: T[], gltfName: string, ur
   const byKept = files.filter(
     (file) =>
       kept(path.posix.basename(pathOf(file))) === kept(base) &&
-      inFolder(file) &&
-      (!pathOf(file).includes("/") || folderOf(pathOf(file)) === folderOf(wanted)),
+      (!pathOf(file).includes("/") || (inFolder(file) && folderOf(pathOf(file)) === folderOf(wanted))),
   );
   return byKept.length === 1 ? byKept[0] : undefined;
 }

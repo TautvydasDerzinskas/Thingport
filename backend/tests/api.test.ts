@@ -1140,6 +1140,8 @@ describe("plate add/remove/reorder/rename", () => {
     );
     expect(res.status).toBe(409);
     expect(res.body.detail).toBe("The matching plate upload is still processing");
+    // An unknown outcome, as that upload can still finish: not a refusal.
+    expect(res.body.code).toBe("operation_in_progress");
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(await prisma.plate.count({ where: { printId, filename: { contains: clientUploadId } } })).toBe(0);
   });

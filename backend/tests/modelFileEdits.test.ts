@@ -1727,6 +1727,10 @@ describe("changing what a file is", () => {
 
   it("drops a model's print facts read of its first plate when that plate is written to as a title edit moves it", async () => {
     const made = await kit.model(owner, { plates: ["job.gcode"] });
+    // With a prepared print of its own too, whose facts are its row's: the first plate's go all the same.
+    const [prepared] = (await add(made.print.id, [["print.gcode", "; sliced\nG28\n"]], { as: "supporting" })).body
+      .results;
+    expect((await patch(made.print.id, prepared.id, { role: "prepared" })).status).toBe(200);
     await prisma.print.update({ where: { id: made.print.id }, data: { preparedMetadata: { print_time: 60 } } });
     const from = path.join(STORAGE, made.plates[0].storagePath);
     const renaming = pauseAt("rename:journal.move");
@@ -1746,6 +1750,18 @@ describe("changing what a file is", () => {
     const after = await prisma.print.findUniqueOrThrow({ where: { id: made.print.id }, include: { plates: true } });
     expect(after.plates[0].storagePath).not.toBe(made.plates[0].storagePath);
     expect(after.preparedMetadata).toBeNull();
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
+  it("drops a model's print facts read of its first plate when that plate becomes a file, though the next can't be read", async () => {
+    const made = await kit.model(owner, { plates: ["first.stl", "second.stl"] });
+    const [first, second] = made.plates;
+    await prisma.print.update({ where: { id: made.print.id }, data: { preparedMetadata: { print_time: 60 } } });
+    // The read of the new first plate's file, after the turn.
+    faults.at("fileState:plate.file", 1, "EIO", { path: path.join(STORAGE, second.storagePath) });
+    const res = await patch(made.print.id, first.id, { role: "supporting" });
+    expect(res.status).toBe(200);
+    expect((await prisma.print.findUniqueOrThrow({ where: { id: made.print.id } })).preparedMetadata).toBeNull();
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 

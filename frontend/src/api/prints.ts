@@ -1034,21 +1034,6 @@ export const printsApi = {
     return res.text();
   },
 
-  uploadFile: async (id: string, file: File): Promise<Print> => {
-    const body = new FormData();
-    body.set("file", file, file.name);
-    const res = await fetch(`${apiBase()}/print/${id}/files`, {
-      method: "POST",
-      headers: authHeaders(),
-      body,
-    });
-    if (res.status === 401) throw new UnauthorizedError();
-    if (!res.ok) {
-      throw new Error(await readErrorMessage(res, "Failed to add file"));
-    }
-    return res.json();
-  },
-
   /** Adds files to a model, each going where its kind says unless `as` says otherwise, and each answered on its own.
    *  `opId`: the request's own key. Sent again with the same files in the same order (each file is keyed by its place,
    *  so never only the ones that failed), it answers with what the first one saved while its receipts are kept (a

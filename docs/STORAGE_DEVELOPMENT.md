@@ -71,7 +71,7 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   409 once it was removed or moved between plate and file (a new row, `operation_result_gone` for a file), never saving
   it twice, for as long as its receipt is kept (a file's operation key 7 days after it settles, a plate's upload receipt
   with its model); a file it couldn't store is tried again, and other bytes under a key are refused (409). A key saved in one store (a plate's upload ID, a file's operation key) is refused by the other in the lane, so two overlapping requests never save it as both. A name is numbered apart from the model's plates and files in its folder (`availableFilename`) on an addition, a rename and a role change, and a
-  destination whose folder a file stands in the way of is refused at once (409), with no numbered name tried, also where a row reserves the first name (`placeAt` in `freePrintFilePath`); and a `LICENSE.txt` of the model's own at its top level is
+  destination whose folder a file stands in the way of is refused at once (409), with no numbered name tried, even when a row also reserves the first name (`placeAt` in `freePrintFilePath`; a name a row reserves in a folder that isn't blocked is numbered, as any taken name is); and a `LICENSE.txt` of the model's own at its top level is
   kept as `LICENSE (original).txt`, numbered when that's taken (`keptFileName`, D4-O); one in a folder keeps its name. A supporting file's rename, and a change between plate and file,
   moves the file and switches its row in one journal operation; a plate's rename keeps its own order, the names
   committed first and the files moved after, which the same rename again finishes (`rename_unfinished`). The model's

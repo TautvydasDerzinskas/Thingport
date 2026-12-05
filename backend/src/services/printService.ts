@@ -611,18 +611,15 @@ async function relocatePlates(
         },
       });
       if (moved?.rewritten) {
-        // A model with no prepared print takes its print facts from its first plate: read of bytes that plate no
-        // longer has, they go too (Fs 3).
+        // The model's print facts read of its first plate (what it shows with no prepared print): read of bytes that
+        // plate no longer has, they go too (Fs 3). A prepared print's own facts are its row's.
         const first = await tx.plate.findFirst({
           where: { printId: plate.printId },
           orderBy: { position: "asc" },
           select: { id: true },
         });
         if (first?.id === plate.id) {
-          await tx.print.updateMany({
-            where: { id: plate.printId, preparedFileId: null },
-            data: { preparedMetadata: Prisma.JsonNull },
-          });
+          await tx.print.update({ where: { id: plate.printId }, data: { preparedMetadata: Prisma.JsonNull } });
         }
       }
       return written;

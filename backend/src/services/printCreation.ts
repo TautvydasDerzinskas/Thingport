@@ -1338,7 +1338,7 @@ async function createPlateIdempotently(
   }
   // Not waited for in the turn: no other upload of this model can finish while it's held, so a live claim is one a
   // stopped process left, and the client retries once its lease has run out.
-  throw new HttpError(409, "The matching plate upload is still processing");
+  throw new HttpError(409, "The matching plate upload is still processing", "operation_in_progress");
 }
 
 /** Removes one of the model's plates and its file. The only plate can't go: the model is deleted instead. */
@@ -1443,6 +1443,11 @@ export async function plateToFileIn(
       const plates = await tx.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
       if (!plates.some((plate) => plate.id === row.id)) throw new HttpError(404, "Plate not found");
       if (plates.length <= 1) throw onlyPlate();
+      // The model's print facts read of its first plate go with it, in the same commit: the read of the next first
+      // plate after the turn only fills them again (Fs 3).
+      if (plates[0].id === row.id) {
+        await tx.print.update({ where: { id: print.id }, data: { preparedMetadata: Prisma.JsonNull } });
+      }
       await tx.plate.delete({ where: { id: row.id } });
       await renumberPlates(
         tx,
