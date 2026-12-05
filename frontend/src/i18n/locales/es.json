@@ -6622,8 +6622,8 @@
         "PUBLISH_RUNNING": "Ya se está publicando allí.",
         "LICENSE_LOCKED": "Un remix mantiene la licencia del original.",
         "SITE_LINK_LIMIT": "Este modelo ya tiene 30 enlaces: quita uno para publicarlo.",
-        "DESCRIPTION_PICTURES_ONLY": "La descripción no muestra nada allí: las imágenes de esta instancia de Thingport y el HTML no se envían. Añade texto.",
-        "DESCRIPTION_LINKS_LONG": "Con la dirección de cada enlace e imagen escrita, la descripción supera 1.000.000 de caracteres, más de lo que acepta cualquier sitio. Usa menos enlaces o más cortos."
+        "DESCRIPTION_PICTURES_ONLY": "La descripción no muestra nada allí: las imágenes de esta instancia de Thingport y las etiquetas HTML no se envían. Añade texto.",
+        "DESCRIPTION_LINKS_LONG": "Con la dirección de cada enlace e imagen escrita, la descripción supera 1.000.000 de caracteres, más de lo que acepta cualquier sitio. Usa menos enlaces e imágenes, o direcciones más cortas."
       },
       "progress": {
         "queued": "Esperando para empezar",

@@ -6150,8 +6150,8 @@
         "PUBLISH_RUNNING": "它已在那里发布中。",
         "LICENSE_LOCKED": "改编作品沿用原作的许可证。",
         "SITE_LINK_LIMIT": "此模型已有 30 个链接：请移除一个后再发布。",
-        "DESCRIPTION_PICTURES_ONLY": "描述在那里不会显示任何内容：此 Thingport 实例中的图片和 HTML 不会发送过去。请添加文字。",
-        "DESCRIPTION_LINKS_LONG": "写出每个链接和图片的地址后，描述超过 1,000,000 个字符，超出任何网站的上限。请减少或缩短链接。"
+        "DESCRIPTION_PICTURES_ONLY": "描述在那里不会显示任何内容：此 Thingport 实例中的图片和 HTML 标签不会发送过去。请添加文字。",
+        "DESCRIPTION_LINKS_LONG": "写出每个链接和图片的地址后，描述超过 1,000,000 个字符，超出任何网站的上限。请减少链接和图片，或缩短其地址。"
       },
       "progress": {
         "queued": "等待开始",

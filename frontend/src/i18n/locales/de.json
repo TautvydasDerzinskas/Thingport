@@ -6387,8 +6387,8 @@
         "PUBLISH_RUNNING": "Es wird dort bereits veröffentlicht.",
         "LICENSE_LOCKED": "Ein Remix behält die Lizenz des Originals.",
         "SITE_LINK_LIMIT": "Dieses Modell hat schon 30 Links: Entferne einen, um es zu veröffentlichen.",
-        "DESCRIPTION_PICTURES_ONLY": "Die Beschreibung zeigt dort nichts: Bilder von dieser Thingport-Instanz und HTML gehen nicht mit. Ergänze Text.",
-        "DESCRIPTION_LINKS_LONG": "Mit jeder ausgeschriebenen Link- und Bildadresse kommt die Beschreibung auf über 1.000.000 Zeichen, mehr als jede Seite annimmt. Verwende weniger oder kürzere Links."
+        "DESCRIPTION_PICTURES_ONLY": "Die Beschreibung zeigt dort nichts: Bilder von dieser Thingport-Instanz und HTML-Tags gehen nicht mit. Ergänze Text.",
+        "DESCRIPTION_LINKS_LONG": "Mit jeder ausgeschriebenen Link- und Bildadresse kommt die Beschreibung auf über 1.000.000 Zeichen, mehr als jede Seite annimmt. Verwende weniger Links und Bilder oder kürzere Adressen."
       },
       "progress": {
         "queued": "Wartet auf den Start",
