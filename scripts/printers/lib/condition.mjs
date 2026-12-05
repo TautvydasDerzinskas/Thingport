@@ -158,7 +158,10 @@ export class Condition {
         const index = node[2] ? this.evaluate(env, node[2]) : 0;
         if (!Number.isInteger(index)) throw new Error("an index is a whole number");
         // Before the start or past the end, the first value, as the slicers read it.
-        return index >= 0 && index < value.length ? value[index] : value[0];
+        const item = index >= 0 && index < value.length ? value[index] : value[0];
+        // One the profile gave that the slicer won't read (null) isn't any value.
+        if (item === null || item === undefined) throw new Error(`${node[1]}[${index}] isn't readable`);
+        return item;
       }
       case "cmp": {
         const a = this.evaluate(env, node[2]);

@@ -224,9 +224,15 @@ export function moveBuildItems(buildXml: string, moves: Map<string, [number, num
     m[9] += move[0];
     m[10] += move[1];
     const transform = `transform="${formatTransform(m)}"`;
-    // In either quote, as parseAttrs reads it; a second transform beside the old one would be a broken file.
-    const old = /\btransform\s*=\s*(?:"[^"]*"|'[^']*')/i;
-    const rest = old.test(attrStr) ? attrStr.replace(old, transform) : `${attrStr} ${transform}`;
+    // Attribute by attribute, as parseAttrs reads them, so neither a quote style nor another one's value holding the
+    // word is missed or taken for it: a second transform beside the old one would be a broken file.
+    let replaced = false;
+    const kept = attrStr.replace(/([:\w.-]+)\s*=\s*(?:"[^"]*"|'[^']*')/g, (attr: string, name: string) => {
+      if (name !== "transform") return attr;
+      replaced = true;
+      return transform;
+    });
+    const rest = replaced ? kept : `${attrStr} ${transform}`;
     return `<item${rest}${close}>`;
   });
   return moved ? out : null;

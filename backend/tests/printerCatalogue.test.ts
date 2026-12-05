@@ -146,6 +146,10 @@ describe("the catalogue generator", () => {
     expect(test("nozzle_diameter[5] == 0.4")).toBe(true);
     expect(test("nozzle_diameter[-1] == 0.4")).toBe(true);
     expect(() => test("bed_shape[0] == 0")).toThrow(/empty vector/);
+    // A value the slicer won't read (null) is none, even to a test it would fail.
+    expect(() => new Condition("nozzle_diameter[1] != 0.6").test({ nozzle_diameter: [0.4, null] })).toThrow(
+      /isn't readable/,
+    );
     // A regex ends with its slash. An index is any expression that comes to a whole number.
     expect(() => new Condition("printer_notes =~ /.*MK4.*")).toThrow(/unterminated regex/);
     expect(test("nozzle_diameter[num_extruders] == 0.6 and nozzle_diameter[(num_extruders)] == 0.6")).toBe(true);
@@ -177,27 +181,36 @@ describe("the catalogue generator", () => {
         machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
       });
       write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
-      for (const [name, size] of [
-        ["Acme One 0.4 nozzle", "0.4"],
-        ["Acme One odd nozzle", "abc"],
+      for (const [name, sizes] of [
+        ["Acme One 0.4 nozzle", ["0.4"]],
+        ["Acme One odd nozzle", ["abc"]],
+        ["Acme One three nozzles", ["0.4", "abc", "0.6"]],
       ])
         write(`Acme/machine/${name}.json`, {
           type: "machine",
           name,
           instantiation: "true",
           printer_model: "Acme One",
-          nozzle_diameter: [size],
+          nozzle_diameter: sizes,
         });
-      write("Acme/process/Fine.json", {
-        type: "process",
-        name: "Fine",
-        instantiation: "true",
-        compatible_printers_condition: "nozzle_diameter[0] <= 0.5",
-      });
+      for (const [name, condition] of [
+        ["Fine", "nozzle_diameter[0] <= 0.5"],
+        ["Second", "nozzle_diameter[1] == 0.6"],
+        ["Third", "nozzle_diameter[2] == 0.6"],
+      ])
+        write(`Acme/process/${name}.json`, {
+          type: "process",
+          name,
+          instantiation: "true",
+          compatible_printers_condition: condition,
+        });
       const { variants } = readOrcaProfiles(dir, {}).vendors[0].models[0];
-      expect(Object.fromEntries(variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name)]))).toEqual({
+      const fits = variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name).toSorted()]);
+      // The sizes after one that isn't a number keep their places.
+      expect(Object.fromEntries(fits)).toEqual({
         "Acme One 0.4 nozzle": ["Fine"],
         "Acme One odd nozzle": [],
+        "Acme One three nozzles": ["Fine", "Third"],
       });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
