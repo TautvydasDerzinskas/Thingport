@@ -245,6 +245,15 @@ describe("a description to publish", () => {
     expect(descriptionShowsAnything("<div><iframe><b></b></iframe></div>")).toBe(true);
     expect(descriptionShowsAnything("<div><plaintext></div>")).toBe(true);
     expect(descriptionShowsAnything("<p>&#xE000;</p>")).toBe(false);
+    for (const ended of [
+      "<div><!-->Print flat.</div>",
+      "<div><!--->Print flat.</div>",
+      "<div><!-- a --!>Print flat.</div>",
+      "<div><script></script foo>Print flat.</div>",
+      '<div><style></style media=">">Print flat.</div>',
+      "<div><title></title x>Print flat.</div>",
+    ])
+      expect(descriptionShowsAnything(ended)).toBe(true);
     expect(descriptionShowsAnything("&nbsp")).toBe(true);
     expect(descriptionShowsAnything('<div><script title="</script>"></script></div>')).toBe(false);
     expect(descriptionShowsAnything('<p title="<!--">Print flat.</p>')).toBe(true);

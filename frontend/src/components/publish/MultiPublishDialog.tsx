@@ -517,7 +517,7 @@ export default function MultiPublishDialog({
               <MultiDetailsStep
                 sites={siteForms}
                 shared={shared}
-                measured={measured ?? null}
+                measured={measured}
                 licenses={licenses}
                 onShared={changeShared}
                 onSite={changeSite}

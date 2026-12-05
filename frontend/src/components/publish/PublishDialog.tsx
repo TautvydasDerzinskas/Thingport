@@ -396,7 +396,7 @@ export default function PublishDialog({
                 form={form}
                 input={input}
                 rules={rules}
-                measured={measured ?? null}
+                measured={measured}
                 licenses={licenses}
                 site={site}
                 onChange={update}
@@ -414,6 +414,7 @@ export default function PublishDialog({
                 site={site}
                 steps={steps}
                 missing={missing}
+                measuring={measured === undefined}
                 onChange={update}
                 onGoTo={setStep}
               />

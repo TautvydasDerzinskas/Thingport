@@ -6640,7 +6640,8 @@
         "countedAs": {
           "html": "Skaičiuojama taip, kaip rodo {{site}}: tik tekstas, be Markdown ženklų ir nuorodų adresų.",
           "markdown": "Skaičiuojama taip, kaip gauna {{site}}: Markdown, be nuotraukų iš šio Thingport serverio.",
-          "text": "Skaičiuojama taip, kaip gauna {{site}}: paprastas tekstas be Markdown ženklų, kiekvienos nuorodos adresas išrašytas."
+          "text": "Skaičiuojama taip, kaip gauna {{site}}: paprastas tekstas be Markdown ženklų, kiekvienos nuorodos adresas išrašytas.",
+          "typed": "Skaičiuojama kaip įvesta: nepavyko išmatuoti taip, kaip skaičiuoja {{site}}, o ten gali išeiti ilgiau."
         },
         "summary": "Santrauka",
         "reupload": "Perkėlimas",
@@ -6713,6 +6714,7 @@
         "draftHelp": "Paliekama {{site}} kaip juodraštis su pirmuoju spausdinimo profiliu, kad užbaigtumėte ten.",
         "privateHelp": "Paskelbta tik jums, kai {{site}} patikrins. Padarykite viešu ten, kai būsite pasiruošę.",
         "publicHelp": "{{site}} peržiūri viešus modelius, kol kiti jų nemato: tai užtrunka ilgiau ir reikia tikrų kiekvieno spaudinio nuotraukų.",
+        "measuring": "Aprašymas matuojamas taip, kaip skaičiuoja {{site}}…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} spausdinimo profilis",
         "profiles_other": "{{count}} spausdinimo profilių",

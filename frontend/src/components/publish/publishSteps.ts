@@ -75,11 +75,13 @@ const ATTRS = String.raw`(?:[^>"'=]|=\s*"[^"]*(?:"|$)|=\s*'[^']*(?:'|$)|[="'])*`
 // Elements whose content HTML reads as text, tags and all, to their end tag: a textarea's and a title's with their
 // references read, the others' as written. A plaintext's runs to the end.
 const RAW_TEXT = "textarea|title|xmp|iframe|noembed|noframes|noscript";
-// Raw HTML read from the start as HTML is: a comment, a script or a style with all in it, an element whose content is
+// The end tag of the element a group names, attributes and all, as HTML ends a script or a text element at one.
+const END = (group: number) => `<\\/\\${group}(?=[\\s/>]|$)${ATTRS}>?`;
+// Raw HTML read from the start as HTML is (a comment ends at --> or --!>, or at once with <!--> or <!--->): a comment, a script or a style with all in it, an element whose content is
 // text, a plaintext, any other tag, a doctype. Whichever starts first is taken whole, so one inside another's attribute
 // is that one's.
 const HTML_PARTS = new RegExp(
-  String.raw`<!--[\s\S]*?(?:-->|$)|<(script|style)(?=[\s/>]|$)${ATTRS}>?[\s\S]*?(?:<\/\1\s*>|$)|<(${RAW_TEXT})(?=[\s/>]|$)${ATTRS}>?([\s\S]*?)(?:<\/\2\s*>|$)|<plaintext(?=[\s/>]|$)${ATTRS}>?([\s\S]*)|<\/?[A-Za-z]${ATTRS}>?|<[!?][^>]*>?`,
+  String.raw`<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<(script|style)(?=[\s/>]|$)${ATTRS}>?[\s\S]*?(?:${END(1)}|$)|<(${RAW_TEXT})(?=[\s/>]|$)${ATTRS}>?([\s\S]*?)(?:${END(2)}|$)|<plaintext(?=[\s/>]|$)${ATTRS}>?([\s\S]*)|<\/?[A-Za-z]${ATTRS}>?|<[!?][^>]*>?`,
   "gi",
 );
 

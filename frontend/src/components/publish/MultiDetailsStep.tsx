@@ -35,8 +35,9 @@ export type SiteForm = { site: ProviderId; name: string; form: PublishForm; inpu
 type Props = {
   sites: SiteForm[];
   shared: SharedAnswers;
-  /** The description's lengths as the server counts them (useDescriptionLengths). */
-  measured: DescriptionLengths | null;
+  /** The description's lengths as the server counts them (useDescriptionLengths): undefined while they're measured,
+   *  null where they couldn't be or aren't needed. */
+  measured: DescriptionLengths | null | undefined;
   licenses: LicenseOption[];
   onShared: (changes: Partial<SharedAnswers>) => void;
   onSite: (site: ProviderId, changes: Partial<PublishInput>) => void;
@@ -70,7 +71,7 @@ export default function MultiDetailsStep({ sites, shared, measured, licenses, on
     .filter((s) => s.rules.tagsMax && tagCount(shared.tags) > s.rules.tagsMax)
     .toSorted((a, b) => a.rules.tagsMax! - b.rules.tagsMax!)[0];
   // Of the sites the description is too long for, each counting it as it gets it, the one taking the shortest.
-  const descriptionLength = (s: SiteForm) => descriptionLengthOf(shared.description, s.rules, measured);
+  const descriptionLength = (s: SiteForm) => descriptionLengthOf(shared.description, s.rules, measured ?? null);
   const longDescription = sites
     .filter((s) => descriptionLength(s) > descriptionMaxOf(s.rules))
     .toSorted((a, b) => descriptionMaxOf(a.rules) - descriptionMaxOf(b.rules))[0];
@@ -144,6 +145,7 @@ export default function MultiDetailsStep({ sites, shared, measured, licenses, on
                     count={`${descriptionLimit.name} ${t("publish.details.count", { count: descriptionLength(descriptionLimit), max: descriptionLimit.rules.descriptionMax })}`}
                     rules={descriptionLimit.rules}
                     site={descriptionLimit.name}
+                    measured={measured}
                   />
                 )
         }

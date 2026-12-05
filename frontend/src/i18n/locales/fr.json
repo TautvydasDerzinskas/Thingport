@@ -6514,7 +6514,8 @@
         "countedAs": {
           "html": "Comptée comme {{site}} l'affiche : son texte, sans les marques Markdown ni les adresses des liens.",
           "markdown": "Comptée comme {{site}} la reçoit : en Markdown, sans les images de cette instance Thingport.",
-          "text": "Comptée comme {{site}} la reçoit : en texte brut sans les marques Markdown, l'adresse de chaque lien écrite en entier."
+          "text": "Comptée comme {{site}} la reçoit : en texte brut sans les marques Markdown, l'adresse de chaque lien écrite en entier.",
+          "typed": "Comptée telle que saisie : impossible de la mesurer comme {{site}} la compte, où elle peut être plus longue."
         },
         "summary": "Résumé",
         "reupload": "Republication",
@@ -6587,6 +6588,7 @@
         "draftHelp": "Reste sur {{site}} en brouillon avec le premier profil d'impression, pour que vous le terminiez là-bas.",
         "privateHelp": "Publié pour vous seul, une fois vérifié par {{site}}. Rendez-le public là-bas quand vous voulez.",
         "publicHelp": "{{site}} examine les modèles publics avant que d'autres les voient : c'est plus long, et il faut de vraies photos de chaque impression.",
+        "measuring": "Mesure de la description comme {{site}} la compte…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} profil d'impression",
         "profiles_other": "{{count}} profils d'impression",

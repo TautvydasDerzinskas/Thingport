@@ -6,6 +6,7 @@ import type { PublishRules } from "../../providers/_lib/types.generated";
 import { buildTheme } from "../../theme";
 import DetailsStep from "./DetailsStep";
 import MultiDetailsStep, { type SiteForm } from "./MultiDetailsStep";
+import SendStep from "./SendStep";
 
 const input: PublishInput = {
   title: "Coin",
@@ -193,7 +194,7 @@ describe("the Details step for one site", () => {
 describe("the Details step for a site that counts a description as it gets it", () => {
   const eufymake: PublishRules = { ...rules, remixNote: undefined, descriptionMax: 3000, descriptionAs: "text" };
   const original: PublishInput = { ...input, source: "original", original_url: null, description: "[a](b)" };
-  const render = (measured: { html: number; markdown: number; text: number } | null) =>
+  const render = (measured: { html: number; markdown: number; text: number } | null | undefined) =>
     renderToStaticMarkup(
       <ThemeProvider theme={buildTheme("light")}>
         <DetailsStep
@@ -212,5 +213,34 @@ describe("the Details step for a site that counts a description as it gets it", 
     expect(render({ html: 1, markdown: 6, text: 20 })).toContain('aria-label="publish.details.countedAs.text"');
     expect(render({ html: 1, markdown: 6, text: 20 })).not.toContain("publish.missing.descriptionLong");
     expect(render({ html: 1, markdown: 6, text: 3001 })).toContain("publish.missing.descriptionLong");
+  });
+
+  it("says it's counted as typed where it couldn't be measured, and how the site counts it while it's measured", () => {
+    expect(render(null)).toContain('aria-label="publish.details.countedAs.typed"');
+    expect(render(undefined)).toContain('aria-label="publish.details.countedAs.text"');
+  });
+});
+
+describe("the Send step", () => {
+  const none = { details: [], pictures: [], profiles: [], files: [], send: [] };
+  const render = (measuring: boolean) =>
+    renderToStaticMarkup(
+      <ThemeProvider theme={buildTheme("light")}>
+        <SendStep
+          input={input}
+          rules={rules}
+          site="eufyMake"
+          steps={["details", "send"]}
+          missing={none}
+          measuring={measuring}
+          onChange={() => {}}
+          onGoTo={() => {}}
+        />
+      </ThemeProvider>,
+    );
+
+  it("says Publish waits while the description is measured", () => {
+    expect(render(true)).toContain("publish.send.measuring");
+    expect(render(false)).not.toContain("publish.send.measuring");
   });
 });

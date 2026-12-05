@@ -14,12 +14,14 @@ type Props = {
   site: string;
   steps: PublishStep[];
   missing: Record<PublishStep, Missing[]>;
+  /** Its description is being measured as the site counts it, which Publish waits for. */
+  measuring: boolean;
   onChange: (changes: Partial<PublishInput>) => void;
   onGoTo: (step: PublishStep) => void;
 };
 
 /** How it's sent, what that means on the site, and what's still missing, each a link to its step. */
-export default function SendStep({ input, rules, site, steps, missing, onChange, onGoTo }: Props) {
+export default function SendStep({ input, rules, site, steps, missing, measuring, onChange, onGoTo }: Props) {
   const { t } = useTranslation("models");
   const gaps = steps.flatMap((step) => missing[step].map((what) => ({ step, what })));
   return (
@@ -46,6 +48,11 @@ export default function SendStep({ input, rules, site, steps, missing, onChange,
           pictures: t("publish.send.pictures", { count: input.pictures.length }),
         })}
       </Typography>
+      {measuring && gaps.length === 0 && (
+        <Alert severity="info" variant="outlined">
+          {t("publish.send.measuring", { site })}
+        </Alert>
+      )}
       {gaps.length > 0 && (
         <Alert severity="error">
           <Stack spacing={0.25}>

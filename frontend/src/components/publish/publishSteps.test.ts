@@ -234,6 +234,13 @@ describe("the publish wizard's steps", () => {
       "<div><xmp>&nbsp;</xmp></div>",
       "<div><noscript><b></b></noscript></div>",
       "<div><plaintext></div>",
+      // A comment ends at --!> or at once, and an end tag may have attributes.
+      "<div><!-->Print flat.</div>",
+      "<div><!--->Print flat.</div>",
+      "<div><!-- a --!>Print flat.</div>",
+      "<div><script></script foo>Print flat.</div>",
+      '<div><style></style media=">">Print flat.</div>',
+      "<div><title></title x>Print flat.</div>",
       // Markdown reads a reference only with its `;`.
       "&nbsp",
       // A tag that only starts like a script or a style is neither.

@@ -6033,7 +6033,8 @@
         "countedAs": {
           "html": "按 {{site}} 显示的方式计数：仅计文字，不含 Markdown 标记和链接地址。",
           "markdown": "按 {{site}} 收到的方式计数：Markdown，不含此 Thingport 实例中的图片。",
-          "text": "按 {{site}} 收到的方式计数：不含 Markdown 标记的纯文本，每个链接的地址都会完整写出。"
+          "text": "按 {{site}} 收到的方式计数：不含 Markdown 标记的纯文本，每个链接的地址都会完整写出。",
+          "typed": "按输入计数：无法按 {{site}} 的方式计算，在那里可能更长。"
         },
         "summary": "简介",
         "reupload": "转载",
@@ -6106,6 +6107,7 @@
         "draftHelp": "以草稿形式留在 {{site}}，包含第一个打印配置，供你在那里完成。",
         "privateHelp": "{{site}} 检查后只对你发布。准备好后在那里设为公开。",
         "publicHelp": "{{site}} 会先审核公开模型再让其他人看到：需要更长时间，并要求每个打印件的真实照片。",
+        "measuring": "正在按 {{site}} 的方式计算描述长度…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_other": "{{count}} 个打印配置",
         "pictures_other": "{{count}} 张图片"

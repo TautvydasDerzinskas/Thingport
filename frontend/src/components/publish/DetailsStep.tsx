@@ -27,8 +27,9 @@ type Props = {
   form: PublishForm;
   input: PublishInput;
   rules: PublishRules;
-  /** The description's lengths as the server counts them (useDescriptionLengths). */
-  measured: DescriptionLengths | null;
+  /** The description's lengths as the server counts them (useDescriptionLengths): undefined while they're measured,
+   *  null where they couldn't be or aren't needed. */
+  measured: DescriptionLengths | null | undefined;
   licenses: LicenseOption[];
   site: string;
   onChange: (changes: Partial<PublishInput>) => void;
@@ -66,7 +67,7 @@ export default function DetailsStep({ form, input, rules, measured, licenses, si
   const manyTags = Boolean(rules.tagsMax && tagCount(input.tags) > rules.tagsMax);
   const descriptionMax = descriptionMaxOf(rules);
   // Counted as the site gets it: as plain text, a link's address written out.
-  const descriptionLength = descriptionLengthOf(input.description, rules, measured);
+  const descriptionLength = descriptionLengthOf(input.description, rules, measured ?? null);
   const longDescription = descriptionLength > descriptionMax;
   const noWords = Boolean(rules.descriptionRequired) && showsNothing(input.description);
 
@@ -125,7 +126,12 @@ export default function DetailsStep({ form, input, rules, measured, licenses, si
           ) : input.source === "remix" && !rules.remixNote ? (
             t("publish.details.remixNote", { site })
           ) : rules.descriptionMax ? (
-            <DescriptionCount count={count(descriptionLength, rules.descriptionMax)} rules={rules} site={site} />
+            <DescriptionCount
+              count={count(descriptionLength, rules.descriptionMax)}
+              rules={rules}
+              site={site}
+              measured={measured}
+            />
           ) : undefined
         }
       />
