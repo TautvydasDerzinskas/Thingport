@@ -378,6 +378,10 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
     [run, designId, waitForSaves],
   );
   useEffect(() => () => parameterChanges.clear(), [parameterChanges]);
+  // Told as the design changes, before a step's wait can end: a parameter gone takes what's waiting for it.
+  useLayoutEffect(() => {
+    if (doc) parameterChanges.present((doc.parameters ?? []).map((parameter) => parameter.name));
+  }, [doc, parameterChanges]);
   // The parameter being added, for the same reason; another design starts without one.
   const [parameterDraft, setParameterDraft] = useState<ParameterDraft | null>(null);
   useEffect(() => setParameterDraft(null), [designId]);

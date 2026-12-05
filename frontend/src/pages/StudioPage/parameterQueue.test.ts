@@ -205,6 +205,15 @@ describe("parameterQueue", () => {
     expect(saves).toHaveBeenCalledTimes(1);
   });
 
+  it("drops what's waiting for a parameter the design no longer has", () => {
+    const queue = parameterQueue(send, 300);
+    queue.later("spare", 3, 2);
+    queue.later("wall", 5, 4);
+    queue.present(["wall", "body_r"]);
+    vi.advanceTimersByTime(1000);
+    expect(sent).toEqual([{ name: "wall", value: 5 }]);
+  });
+
   it("forgets a refused value", async () => {
     const queue = parameterQueue(send, 300);
     answer = null;

@@ -99,6 +99,13 @@ export function parameterQueue(send: (change: ParameterChange) => Promise<unknow
     },
     /** For useSyncExternalStore: a number that moves on with every change. */
     version: () => version,
+    /** The design's parameters now: what's waiting for one it no longer has, as an assistant or an undo can take one
+     *  away, is dropped, so nothing sets it again. */
+    present(names: Iterable<string>) {
+      const kept = new Set(names);
+      // A Map lets its entries go as it's walked.
+      for (const name of waiting.keys()) if (!kept.has(name)) drop(name);
+    },
     /** Stops everything waiting. */
     clear() {
       for (const entry of waiting.values()) clearTimeout(entry.timer);
