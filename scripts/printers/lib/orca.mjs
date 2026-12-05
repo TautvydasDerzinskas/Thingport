@@ -36,6 +36,12 @@ const CONDITION_FLOATS = { nozzle_diameter: "0.4", min_layer_height: "0.07", max
 /** A machine setting's numbers as OrcaSlicer reads them: a JSON list joined with commas first (load_from_json). */
 const orcaFloats = (v, fallback) =>
   slicerFloats(v == null ? fallback : Array.isArray(v) ? v.map(String).join(",") : String(v), { emptyIsZero: true });
+/** Any other machine setting as a condition reads it: a number where its text is one (a true-or-false setting as its 1
+ *  or 0), its text otherwise, a JSON list item by item. */
+const settingValue = (v) => {
+  const text = String(v).trim();
+  return /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) ? Number(text) : String(v);
+};
 
 function* jsonFiles(dir) {
   if (!existsSync(dir)) return;
@@ -304,14 +310,21 @@ export function readOrcaProfiles(sourceDir, source) {
       const floats = Object.fromEntries(
         Object.entries(CONDITION_FLOATS).map(([key, fallback]) => [key, orcaFloats(r[key], fallback)]),
       );
+      // One per nozzle size, as the slicer counts them; never fewer than one, as an empty list reads as one 0.
+      const extruders = floats.nozzle_diameter.length;
       const env = {
+        // Every setting the machine gives, so a condition reading one isn't refused; these as the slicer types them.
+        ...Object.fromEntries(
+          Object.entries(r).map(([key, v]) => [key, Array.isArray(v) ? v.map(settingValue) : settingValue(v)]),
+        ),
         printer_notes: String(first(r.printer_notes) ?? ""),
         printer_model: r.printer_model ?? "",
         ...floats,
-        // One per nozzle size, as the slicer counts them.
-        num_extruders: floats.nozzle_diameter.length,
+        num_extruders: extruders,
         printer_variant: String(r.printer_variant ?? ""),
         printer_technology: "FFF",
+        // On where the machine doesn't say, the slicer's default (PrintConfig.cpp).
+        single_extruder_multi_material: toBool(r.single_extruder_multi_material) ?? true,
       };
       const extruderBeds = asList(r.extruder_printable_area)
         .map((a) => bedGeometry(parsePoints(a)))
@@ -329,7 +342,7 @@ export function readOrcaProfiles(sourceDir, source) {
       model.variants.push({
         preset: name,
         nozzle: nozzleName(r.printer_variant ?? nozzles[0]),
-        extruders: nozzles.length || 1,
+        extruders,
         bed: bedGeometry(parsePoints(r.printable_area)),
         exclude: exclude.length ? exclude : null,
         extruderBeds: extruderBeds.length ? extruderBeds : null,

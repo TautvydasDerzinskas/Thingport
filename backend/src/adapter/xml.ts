@@ -40,8 +40,9 @@ export function decodeXml(text: string): string {
   });
 }
 
-/** A tag's attributes as a pattern's group, each quoted value read whole, as a ">" in one doesn't end the tag. */
-export const TAG_ATTRS = String.raw`((?:[^>"']|"[^"]*"|'[^']*')*?)`;
+/** A tag's attributes as a pattern's group, each quoted value read whole, as a ">" in one doesn't end the tag. It
+ *  begins only where the name ends, so <item:note> or <item-x> isn't taken for an <item>. */
+export const TAG_ATTRS = String.raw`(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*?)`;
 
 // An attribute: its whole name, whatever letters it's in (XML allows most), so a value is never scanned for one, and
 // its value in either quote.

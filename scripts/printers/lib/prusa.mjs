@@ -148,15 +148,16 @@ export function readPrusaProfiles(sourceDir) {
       // sets none.
       const floats = (k) => slicerFloats(keys[k] ?? DEFAULTS[k]);
       const sizes = floats("nozzle_diameter");
+      // One per nozzle size, as the slicer counts them (Preset.cpp); never fewer than one.
+      const extruders = Math.max(1, sizes.length);
       const env = {
         printer_notes: notes,
         printer_model: keys.printer_model ?? "",
         nozzle_diameter: sizes,
         min_layer_height: floats("min_layer_height"),
         max_layer_height: floats("max_layer_height"),
-        nozzle_high_flow: highFlow.length ? highFlow : Array(Math.max(1, nozzles.length)).fill(false),
-        // One per nozzle size, as the slicer counts them (Preset.cpp).
-        num_extruders: sizes.length,
+        nozzle_high_flow: highFlow.length ? highFlow : Array(extruders).fill(false),
+        num_extruders: extruders,
         single_extruder_multi_material: ["1", "true"].includes(get("single_extruder_multi_material")),
         printer_variant: keys.printer_variant ?? "",
         printer_technology: "FFF",
@@ -185,7 +186,7 @@ export function readPrusaProfiles(sourceDir) {
       model.variants.push({
         preset: name,
         nozzle: keys.printer_variant || nozzleName(nozzles[0]),
-        extruders: nozzles.length || 1,
+        extruders,
         bed: bedGeometry(parsePoints(get("bed_shape"))),
         exclude: null,
         extruderBeds: null,
@@ -200,8 +201,7 @@ export function readPrusaProfiles(sourceDir) {
             layerHeight: Number(resolved.get("print").get(p).layer_height) || null,
           }))
           .sort((a, b) => (a.layerHeight ?? 0) - (b.layerHeight ?? 0) || a.name.localeCompare(b.name)),
-        multiMaterial:
-          env.single_extruder_multi_material && nozzles.length > 1 ? ["single-extruder multi-material"] : [],
+        multiMaterial: env.single_extruder_multi_material && extruders > 1 ? ["single-extruder multi-material"] : [],
         renamedFrom: quotedList(keys.renamed_from),
       });
     }

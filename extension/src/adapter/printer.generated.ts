@@ -217,7 +217,7 @@ export function moveBuildItems(buildXml: string, moves: Map<string, [number, num
   // Comments, processing instructions and CDATA are passed over whole: an item in one isn't one, nor counted among its
   // object's instances.
   const out = buildXml.replace(
-    new RegExp(String.raw`<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<item\b${TAG_ATTRS}(\/?)>`, "gi"),
+    new RegExp(String.raw`<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<item${TAG_ATTRS}(\/?)>`, "gi"),
     (whole: string, attrStr: string | undefined, close: string | undefined) => {
       if (attrStr === undefined) return whole;
       const attrs = parseAttrs(attrStr);

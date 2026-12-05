@@ -198,7 +198,7 @@ export function extractModelMetadata(xml: string): ModelMetadata[] {
 
 function extractComponents(body: string): Component[] {
   const comps: Component[] = [];
-  const re = new RegExp(String.raw`<component\b${TAG_ATTRS}\/?>`, "gi");
+  const re = new RegExp(String.raw`<component${TAG_ATTRS}\/?>`, "gi");
   let m;
   while ((m = re.exec(body))) {
     const attrs = parseAttrs(m[1]);
@@ -213,7 +213,7 @@ function extractComponents(body: string): Component[] {
 
 function extractObjects(xml: string): ModelObject[] {
   const objects: ModelObject[] = [];
-  const re = new RegExp(String.raw`<object\b${TAG_ATTRS}>([\s\S]*?)<\/object>`, "gi");
+  const re = new RegExp(String.raw`<object${TAG_ATTRS}>([\s\S]*?)<\/object>`, "gi");
   let m;
   while ((m = re.exec(xml))) {
     const body = m[2];
@@ -230,7 +230,7 @@ function extractObjects(xml: string): ModelObject[] {
 function extractBuildItems(xml: string): SourceBuildItem[] {
   const items: SourceBuildItem[] = [];
   const instanceCount: Record<string, number> = {};
-  const re = new RegExp(String.raw`<item\b${TAG_ATTRS}\/?>`, "gi");
+  const re = new RegExp(String.raw`<item${TAG_ATTRS}\/?>`, "gi");
   let m;
   while ((m = re.exec(xml))) {
     const attrs = parseAttrs(m[1]);

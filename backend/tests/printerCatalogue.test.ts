@@ -198,7 +198,17 @@ describe("the catalogue generator", () => {
       });
       write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
       for (const [name, own] of [
-        ["Acme One 0.4 nozzle", { nozzle_diameter: ["0.4"], min_layer_height: ["0.08"], max_layer_height: ["0.28"] }],
+        [
+          "Acme One 0.4 nozzle",
+          {
+            nozzle_diameter: ["0.4"],
+            min_layer_height: ["0.08"],
+            max_layer_height: ["0.28"],
+            single_extruder_multi_material: "0",
+            printer_structure: "corexy",
+            extruder_type: ["Direct Drive"],
+          },
+        ],
         ["Acme One odd nozzle", { nozzle_diameter: ["abc"] }],
         ["Acme One three nozzles", { nozzle_diameter: ["0.4", "", "0.6"] }],
       ] as const)
@@ -215,6 +225,11 @@ describe("the catalogue generator", () => {
         ["Third", "nozzle_diameter[2] == 0.6 and nozzle_diameter[1] == 0 and num_extruders == 3"],
         ["Own layers", "min_layer_height[0] == 0.08 and max_layer_height[0] == 0.28"],
         ["Default layers", "min_layer_height[0] == 0.07 and max_layer_height[0] == 0"],
+        [
+          "Single",
+          '!single_extruder_multi_material and printer_structure == "corexy" and extruder_type[0] == "Direct Drive"',
+        ],
+        ["Multi", "single_extruder_multi_material"],
       ])
         write(`Acme/process/${name}.json`, {
           type: "process",
@@ -224,13 +239,15 @@ describe("the catalogue generator", () => {
         });
       const { variants } = readOrcaProfiles(dir, {}).vendors[0].models[0];
       const fits = variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name).toSorted()]);
-      // A size that isn't a number, or is blank, is 0 in its place; a layer height the machine doesn't give is the
-      // slicer's default.
+      // A size that isn't a number, or is blank, is 0 in its place; any other setting the machine gives is read, and
+      // a layer height or single-extruder multi-material it doesn't give is the slicer's default.
       expect(Object.fromEntries(fits)).toEqual({
-        "Acme One 0.4 nozzle": ["Fine", "Own layers"],
-        "Acme One odd nozzle": ["Default layers", "Fine", "Unread"],
-        "Acme One three nozzles": ["Default layers", "Fine", "Third"],
+        "Acme One 0.4 nozzle": ["Fine", "Own layers", "Single"],
+        "Acme One odd nozzle": ["Default layers", "Fine", "Multi", "Unread"],
+        "Acme One three nozzles": ["Default layers", "Fine", "Multi", "Third"],
       });
+      // As many extruders as the conditions count.
+      expect(variants.map((v: any) => v.extruders)).toEqual([1, 1, 3]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -270,6 +287,8 @@ compatible_printers_condition = min_layer_height[0] == 0.07 and max_layer_height
         "Acme One own": ["Own"],
         "Acme One default": ["Default"],
       });
+      // As many extruders as the conditions count.
+      expect(variants.map((v: any) => v.extruders)).toEqual([4, 1]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

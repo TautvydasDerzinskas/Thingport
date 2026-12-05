@@ -988,10 +988,10 @@ describe("the PrusaSlicer copy's objects", () => {
     });
     const { zip: kept } = await generate(commented, { output: "prusa" });
     expect(vertices(await readOut(kept, "3D/3dmodel.model"))).toHaveLength(3);
-    // Nor is one in a processing instruction.
+    // Nor is one in a processing instruction, nor another element whose name begins with item.
     const instructed = await projectZip({
       root: triangleMesh("1"),
-      build: `<?note <item objectid="5" printable="1"/> ?><item objectid="1" printable="1"/>`,
+      build: `<?note <item objectid="5" printable="1"/> ?><item:note objectid="5"/><item objectid="1" printable="1"/>`,
       meshes: "",
     });
     const { zip: noted } = await generate(instructed, { output: "prusa" });
