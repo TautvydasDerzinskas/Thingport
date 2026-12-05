@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Avatar from "@mui/material/Avatar";
 import Box from "@mui/material/Box";
@@ -138,9 +138,12 @@ function Library({
   const [models, setModels] = useState<StudioLibraryModel[] | null>(null);
   const [next, setNext] = useState<number | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // Which search the list is of: a page asked for under an earlier one is dropped when it comes.
+  const generation = useRef(0);
 
   useEffect(() => {
     if (!open) return;
+    generation.current += 1;
     let cancelled = false;
     setModels(null);
     // A new search starts from its own first page, never the last one's place, also when that page fails.
@@ -164,7 +167,9 @@ function Library({
 
   const more = () => {
     if (next === null) return;
+    const asked = generation.current;
     studioApi.library(search, next).then((page) => {
+      if (asked !== generation.current) return;
       setModels((prev) => [...(prev ?? []), ...page.models]);
       setNext(page.next_offset);
     }, onError);

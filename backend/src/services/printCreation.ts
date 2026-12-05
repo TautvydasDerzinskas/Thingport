@@ -450,13 +450,29 @@ export async function keepGeneratorScriptsIn(
   // addProfiles), and storing it each time would leave the model holding "model.scad", "model (1).scad" and on.
   const keyOf = (filename: string, folder: string | null | undefined) =>
     nameKey(normalizeFolder(folder), normalizeFileName(filename));
-  // Plates too: a script named as one of them is stored numbered, and would be stored again each time.
-  const stored = new Set(
-    [
-      ...(await prisma.printFile.findMany({ where: { printId }, select: { filename: true, folder: true } })),
-      ...(await prisma.plate.findMany({ where: { printId }, select: { filename: true, folder: true } })),
-    ].map((file) => keyOf(file.filename, file.folder)),
+  const files = await prisma.printFile.findMany({
+    where: { printId },
+    select: { filename: true, folder: true, storagePath: true },
+  });
+  const stored = new Set(files.map((file) => keyOf(file.filename, file.folder)));
+  // A plate only reserves its name: a model from before names were read as stored can hold one named as a script,
+  // which is then kept numbered beside it, and a later copy is known by its bytes among the scripts kept.
+  const plateNamed = new Set(
+    (await prisma.plate.findMany({ where: { printId }, select: { filename: true, folder: true } })).map((plate) =>
+      keyOf(plate.filename, plate.folder),
+    ),
   );
+  let keptBytes: Set<string> | null = null;
+  const keptAlready = async (tempFilePath: string) => {
+    keptBytes ??= new Set(
+      await Promise.all(
+        files
+          .filter((file) => isGeneratorScript(file.filename) && file.storagePath !== PENDING_STORAGE_PATH)
+          .map((file) => sha256OfRegularFile(path.join(STORAGE, file.storagePath)).catch(() => "")),
+      ),
+    );
+    return keptBytes.has(await sha256OfRegularFile(tempFilePath));
+  };
   for (const input of inputs) {
     if (!input.tempFilePath) {
       // Nothing reaches here today -- every caller that passes a script passes a temp file, and the ones that
@@ -468,6 +484,7 @@ export async function keepGeneratorScriptsIn(
     const key = keyOf(input.filename, input.folder);
     if (stored.has(key)) continue;
     try {
+      if (plateNamed.has(key) && (await keptAlready(input.tempFilePath))) continue;
       // Plain text, which no mime table knows .scad for, so it is given rather than guessed.
       await saveFileFromTempIn(lane, userId, printId, input.tempFilePath, input.filename, "text/plain", {
         folder: input.folder,

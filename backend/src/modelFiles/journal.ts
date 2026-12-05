@@ -592,7 +592,11 @@ async function putBack(op: Op, from: string, to: string, ino: string, via?: stri
       await renameEntry(to, from, "journal.undo");
       return true;
     }, op.printId);
-    if (!back) return reportMismatch(op.id, to, "move");
+    // Its undo looks at the same entry and counts what it can't put back, once.
+    if (!back) {
+      log.warn("a moved file wasn't put back at once: another is in its way, which its undo leaves", { op: op.id, to });
+      return;
+    }
     await syncChain(path.dirname(from));
   } catch (err) {
     log.warn("couldn't put back a moved file its journal couldn't record", { op: op.id, err });

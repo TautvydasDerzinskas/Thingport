@@ -48,6 +48,17 @@ function add(printId: string, files: [name: string, contents: string | Buffer][]
   return req;
 }
 
+/** Puts a copy of `to` in its place with the same bytes, size and nanosecond modified time and another inode, which a
+ *  check by size and time alone can't tell apart; checked, so a copy that doesn't keep the time fails here. */
+function replaceWithLookalike(to: string): bigint {
+  const was = fs.statSync(to, { bigint: true });
+  execFileSync("cp", ["-p", to, `${to}.other`]);
+  const copy = fs.statSync(`${to}.other`, { bigint: true });
+  expect([copy.size, copy.mtimeNs, copy.ino === was.ino]).toEqual([was.size, was.mtimeNs, false]);
+  fs.renameSync(`${to}.other`, to);
+  return copy.ino;
+}
+
 const patch = (printId: string, fileId: string, body: object) =>
   request(app).patch(`/api/print/${printId}/files/${fileId}`).set(auth()).send(body);
 
@@ -880,6 +891,32 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
+  it("counts once a moved file another took the place of before it could be put back at once", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    const from = path.join(STORAGE, row.storagePath);
+    const to = path.join(path.dirname(from), "print.3mf");
+    faults.at("fileState:journal.landed", 1, "EIO");
+    // The put-back's look at the new place, once the look after the rename failed.
+    const puttingBack = pauseAt("fileState:journal.undo", 1, { path: to });
+    const before = mismatchedFiles();
+    const res = kit.start(() => patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
+    await puttingBack.reachedBy(res);
+    try {
+      fs.writeFileSync(`${to}.other`, "another file");
+      fs.renameSync(`${to}.other`, to);
+    } finally {
+      puttingBack.release();
+    }
+    expect((await res).status).toBe(500);
+    expect(fs.readFileSync(to, "utf8")).toBe("another file");
+    // Left, and counted by the undo alone.
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(to);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
   it("puts a case-only rename's file back in its old spelling when its second step fails", async (ctx) => {
     const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
     const [notes] = made.files;
@@ -949,9 +986,7 @@ describe("changing what a file is", () => {
     let other: bigint;
     try {
       // Another file in the copy's place: the same bytes, size and modified time, another inode.
-      execFileSync("cp", ["-p", to, `${to}.other`]);
-      fs.renameSync(`${to}.other`, to);
-      other = fs.statSync(to, { bigint: true }).ino;
+      other = replaceWithLookalike(to);
     } finally {
       landing.release();
     }
@@ -1090,9 +1125,7 @@ describe("changing what a file is", () => {
     let other: bigint;
     try {
       // Another file in the moved one's place: the same bytes, size and modified time, another inode.
-      execFileSync("cp", ["-p", to, `${to}.other`]);
-      fs.renameSync(`${to}.other`, to);
-      other = fs.statSync(to, { bigint: true }).ino;
+      other = replaceWithLookalike(to);
     } finally {
       landing.release();
     }
