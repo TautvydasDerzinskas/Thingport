@@ -155,6 +155,12 @@ describe("the catalogue generator", () => {
     expect(test("nozzle_diameter[num_extruders] == 0.6 and nozzle_diameter[(num_extruders)] == 0.6")).toBe(true);
     expect(() => test("nozzle_diameter[0.5] == 0.4")).toThrow(/whole number/);
     expect(() => test("nozzle_diameter[nozzle_diameter[0]] == 0.4")).toThrow(/whole number/);
+    // A single value reads as a list of one, its index read all the same.
+    expect(test("num_extruders[0] == 1 and num_extruders[3] == 1")).toBe(true);
+    expect(() => test("num_extruders[0.5] == 1")).toThrow(/whole number/);
+    expect(() =>
+      new Condition("num_extruders[-printer_notes] == 2").test({ num_extruders: 1, printer_notes: "MK4" }),
+    ).toThrow(/isn't a number/);
     // A sign on text is refused even past an operand that decides the rest, as the slicers read every one; one on a
     // number there is fine.
     const fff = { printer_technology: "FFF", printer_notes: "MK4", num_extruders: 1 };

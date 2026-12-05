@@ -153,10 +153,12 @@ export class Condition {
       case "var": {
         if (!Object.hasOwn(env, node[1])) throw new Error(`unknown variable ${node[1]}`);
         const value = env[node[1]];
-        if (!Array.isArray(value)) return value;
-        if (!value.length) throw new Error(`indexing an empty vector variable ${node[1]}`);
+        // An index is read and must be a whole number on a single value too, which reads as a list of one: a list of
+        // one item can't be told from one here (eufyMake's bundles don't say which settings are lists).
         const index = node[2] ? this.evaluate(env, node[2]) : 0;
         if (!Number.isInteger(index)) throw new Error("an index is a whole number");
+        if (!Array.isArray(value)) return value;
+        if (!value.length) throw new Error(`indexing an empty vector variable ${node[1]}`);
         // Before the start or past the end, the first value, as the slicers read it.
         const item = index >= 0 && index < value.length ? value[index] : value[0];
         // One the profile gave that the slicer won't read (null) isn't any value.

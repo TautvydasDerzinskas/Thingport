@@ -8,7 +8,7 @@
 
 import { asArray, firstValue, type Settings } from "./settings";
 import { parseTransform, formatTransform } from "./transform";
-import { parseAttrs } from "./xml";
+import { parseAttrs, replaceAttr } from "./xml";
 import type { PlateSettings } from "./readers/bambuProject";
 
 /** A slicer's filament presets for a printer, by filament type ("PLA") and by product ("bambu pla basic"). */
@@ -224,15 +224,8 @@ export function moveBuildItems(buildXml: string, moves: Map<string, [number, num
     m[9] += move[0];
     m[10] += move[1];
     const transform = `transform="${formatTransform(m)}"`;
-    // Attribute by attribute, as parseAttrs reads them, so neither a quote style nor another one's value holding the
-    // word is missed or taken for it: a second transform beside the old one would be a broken file.
-    let replaced = false;
-    const kept = attrStr.replace(/([:\w.-]+)\s*=\s*(?:"[^"]*"|'[^']*')/g, (attr: string, name: string) => {
-      if (name !== "transform") return attr;
-      replaced = true;
-      return transform;
-    });
-    const rest = replaced ? kept : `${attrStr} ${transform}`;
+    // The one parseAttrs read: a second transform beside it would be a broken file.
+    const rest = replaceAttr(attrStr, "transform", transform) ?? `${attrStr} ${transform}`;
     return `<item${rest}${close}>`;
   });
   return moved ? out : null;

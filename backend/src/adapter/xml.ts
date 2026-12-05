@@ -39,13 +39,25 @@ export function decodeXml(text: string): string {
   });
 }
 
+// An attribute: its whole name, whatever letters it's in (XML allows most), so a value is never scanned for one, and
+// its value in either quote.
+const ATTRIBUTE = /([^\s=/<>"']+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+
 export function parseAttrs(attrStr: string | undefined): Record<string, string> {
   const attrs: Record<string, string> = {};
-  // XML quotes a value either way.
-  const re = /([:\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-  let m;
-  while ((m = re.exec(attrStr || ""))) attrs[m[1]] = decodeXml(m[2] ?? m[3]);
+  for (const m of (attrStr || "").matchAll(ATTRIBUTE)) attrs[m[1]] = decodeXml(m[2] ?? m[3]);
   return attrs;
+}
+
+/** The attributes with the one named `name`, as parseAttrs reads it, swapped for `replacement`; null without one. */
+export function replaceAttr(attrStr: string, name: string, replacement: string): string | null {
+  let replaced = false;
+  const out = attrStr.replace(ATTRIBUTE, (attr: string, key: string) => {
+    if (key !== name) return attr;
+    replaced = true;
+    return replacement;
+  });
+  return replaced ? out : null;
 }
 
 /** `<metadata key=".." value=".."/>` pairs, as Bambu's model_settings.config writes them. */

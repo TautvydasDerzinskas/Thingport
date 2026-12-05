@@ -918,6 +918,8 @@ describe("XML text", () => {
       objectid: "1",
       name: 'Say "hi" & go',
     });
+    // A name in any letters is read whole, so its value isn't taken for another attribute.
+    expect(parseAttrs(`ext:é="transform='x'" objectid="1"`)).toEqual({ "ext:é": "transform='x'", objectid: "1" });
   });
 });
 
