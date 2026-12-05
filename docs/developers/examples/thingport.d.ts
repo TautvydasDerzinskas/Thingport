@@ -953,7 +953,8 @@ export interface SdkShared {
    * atomically, with the destination store's normal limits. An occupied destination is left alone. Available for saved tools.
    *
    * With `owner`, it changes someone else's shared entry instead, one the reader may change (`editable`): only its value
-   * and `lend`, under the same key, never removing it or giving it another model; it counts against the writer's space.
+   * and `lend`, under the same key, never removing it or giving it another model. The entry stays its writer's, so it
+   * counts against the writer's space, not the helper's.
    *
    * @param previous The entry the user read, including its original JSON value.
    * @param next Where to keep the new value, or `null` to delete the entry. A shared entry can name a model the user can

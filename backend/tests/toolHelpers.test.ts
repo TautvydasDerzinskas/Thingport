@@ -217,6 +217,37 @@ describe("helpers", () => {
     });
   });
 
+  it("titles a notification by its key where the tool has no such label, even a name every object has", async () => {
+    writeRepo();
+    toolId = await install();
+    const job = { status: "printing", name: "Peg" };
+    await share(mum, "job:3", { value: job });
+    await audience(mum, { everyone: true, userIds: [], helpers: true });
+    const previous = { key: "job:3", store: "shared", value: job };
+    const next = { ...previous, value: { ...job, status: "printed" } };
+    expect((await replace(dad, { previous, next, owner: mum.id, notify: { key: "constructor" } })).status).toBe(204);
+    const told = await prisma.notification.findFirst({
+      where: { userId: mum.id, type: "tool" },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(told?.title).toBe("constructor");
+  });
+
+  it("counts a helper's change against the writer's space, and says whose space is full", async () => {
+    writeRepo();
+    toolId = await install();
+    const big = "x".repeat(262_000);
+    for (let i = 0; i < 20; i += 1) await share(mum, `big:${i}`, { value: big });
+    const job = { status: "waiting" };
+    await share(mum, "job:4", { value: job });
+    await audience(mum, { everyone: true, userIds: [], helpers: true });
+    const previous = { key: "job:4", store: "shared", value: job };
+    const next = { ...previous, value: { status: "printing", note: big } };
+    const refused = await replace(dad, { previous, next, owner: mum.id });
+    expect(refused.status).toBe(413);
+    expect(refused.body.detail).toBe("Their entries in this tool already fill the 5 MB it shares for them");
+  });
+
   it("saves the helpers choice and whom entries reach together: a refused save changes neither", async () => {
     writeRepo();
     toolId = await install();

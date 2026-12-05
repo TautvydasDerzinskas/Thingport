@@ -253,6 +253,8 @@ async function writeSharedData(
   value: unknown,
   model: StoredModel | null,
   lends = false,
+  /** Whether a helper writes it: the space is still the writer's, so the refusal says whose. */
+  byHelper = false,
 ) {
   const size = Buffer.byteLength(JSON.stringify(value));
   if (size > SHARED_VALUE_MAX_BYTES) throw new HttpError(413, "A shared value is at most 256 KB as JSON");
@@ -271,7 +273,12 @@ async function writeSharedData(
     select: { id: true },
   });
   if ((used._sum.size ?? 0) + size > SHARED_MAX_BYTES)
-    throw new HttpError(413, "This tool shares 5 MB at most for you; delete something first");
+    throw new HttpError(
+      413,
+      byHelper
+        ? "Their entries in this tool already fill the 5 MB it shares for them"
+        : "This tool shares 5 MB at most for you; delete something first",
+    );
   if (!current && count >= SHARED_MAX_KEYS)
     throw new HttpError(413, `This tool shares ${SHARED_MAX_KEYS} entries at most for you`);
   await tx.toolSharedData.upsert({
@@ -322,8 +329,8 @@ type UsableTool = Awaited<ReturnType<typeof usableTool>>;
 
 /**
  * A helper's change to someone else's shared entry: its value and whether it lends, compared with what they read; never
- * a removal, a move or another model, and counted against the writer's space. The writer is told when the tool asks,
- * in the same transaction, so a change that isn't kept tells nobody.
+ * a removal, a move or another model, and counted against the writer's space, not the helper's. The writer is told when
+ * the tool asks, in the same transaction, so a change that isn't kept tells nobody.
  */
 async function replaceAsHelper(
   user: ToolUser,
@@ -349,7 +356,7 @@ async function replaceAsHelper(
     const model = current.printId
       ? { id: current.printId, originKey: current.originKey, sourceKey: current.sourceKey }
       : null;
-    await writeSharedData(tx, where, previous.key, next.value, model, Boolean(next.lend) && rules.lendModels);
+    await writeSharedData(tx, where, previous.key, next.value, model, Boolean(next.lend) && rules.lendModels, true);
     if (notify) await notifyWriter(tx, tool, user, ownerId, notify, current.printId);
     return true;
   }, COUNTED_AFTER_LOCK);
@@ -375,8 +382,13 @@ async function notifyWriter(
     toolKey: notify.key,
     ...(notify.tone ? { tone: notify.tone } : {}),
   };
-  const english = localesOf(tool).en?.[notify.key] ?? notify.key;
-  const title = english.replace(/\{(\w+)\}/g, (whole, name: string) => (name in values ? String(values[name]) : whole));
+  // The tool's own English label, never a name every object has, such as "constructor".
+  const labels = localesOf(tool).en ?? {};
+  const label: unknown = Object.hasOwn(labels, notify.key) ? labels[notify.key] : undefined;
+  const english = typeof label === "string" ? label : notify.key;
+  const title = english.replace(/\{(\w+)\}/g, (whole, name: string) =>
+    Object.hasOwn(values, name) ? String(values[name]) : whole,
+  );
   const query = new URLSearchParams({ open: tool.id, ...(printId ? { model: printId } : {}) });
   await createNotification(
     ownerId,

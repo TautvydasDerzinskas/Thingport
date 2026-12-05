@@ -1428,7 +1428,7 @@ thingport.shared.replace(previous: { key: string; store: "storage" | "shared"; v
 
 Replaces one of the user's existing entries if its value still matches. Changing its key or store moves it atomically, with the destination store's normal limits. An occupied destination is left alone. Available for saved tools.
 
-With `owner`, it changes someone else's shared entry instead, one the reader may change (`editable`): only its value and `lend`, under the same key, never removing it or giving it another model; it counts against the writer's space.
+With `owner`, it changes someone else's shared entry instead, one the reader may change (`editable`): only its value and `lend`, under the same key, never removing it or giving it another model. The entry stays its writer's, so it counts against the writer's space, not the helper's.
 
 | Parameter  | What it is                                                                                                                                                                                                                                         |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
