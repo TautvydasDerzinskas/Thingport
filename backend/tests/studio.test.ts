@@ -1448,6 +1448,10 @@ describe("Studio", () => {
       const other = (await request(app).post("/api/studio/designs").set(auth(alice)).send({})).body;
       const one = await command(alice, other.id, "import_model", { model_id: model.id, file_id: sliced.id });
       expect([one.status, one.body.code]).toEqual([400, "studio_no_importable_file"]);
+      // Nor is it listed for picking.
+      const library = await request(app).get("/api/studio/library").set(auth(alice)).query({ q: "Valid" });
+      const listed = library.body.models.find((each: { id: string }) => each.id === model.id);
+      expect(listed.files.map((file: { name: string }) => file.name)).toEqual(["Valid.stl"]);
     }, 60_000);
 
     it("loads one 3MF build plate at a time from the design's own source snapshot", async () => {

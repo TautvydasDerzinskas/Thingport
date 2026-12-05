@@ -170,6 +170,17 @@ describe("adding files", () => {
     const [replayed] = (await add(print.id, [["wheel.stl", body]], { op_id: "replay-plate" })).body.results;
     expect([replayed.id, replayed.kind, replayed.filename]).toEqual([saved.id, "plate", "wheel.stl"]);
   });
+
+  it("answers a plate's request sent again with a 409 once the plate became a file, adding it no second time", async () => {
+    const { print } = await model();
+    const body = "solid h\nendsolid h\n";
+    const [saved] = (await add(print.id, [["hub.stl", body]], { op_id: "replay-moved" })).body.results;
+    expect((await patch(print.id, saved.id, { role: "supporting" })).status).toBe(200);
+    const again = await add(print.id, [["hub.stl", body]], { op_id: "replay-moved" });
+    expect(again.status).toBe(409);
+    expect(await prisma.printFile.count({ where: { printId: print.id, filename: "hub.stl" } })).toBe(1);
+    expect(await prisma.plate.count({ where: { printId: print.id, filename: "hub.stl" } })).toBe(0);
+  });
 });
 
 describe("renaming a file", () => {
@@ -402,6 +413,26 @@ describe("changing what a file is", () => {
     expect((await patch(made.print.id, spare.id, { name: "PART.stl" })).body.file.filename).toBe("PART (2).stl");
     await prisma.printFile.update({ where: { id: spare.id }, data: { filename: "Part.stl" } });
     expect((await patch(made.print.id, plate.id, { name: "PART.stl" })).body.file.filename).toBe("PART (2).stl");
+  });
+
+  it("keeps a case-only rename's name when the other plate of that name leaves it in the same request", async () => {
+    const made = await kit.model(owner, { plates: ["part.stl", "Spare.stl"] });
+    const [first, second] = made.plates;
+    // Named alike before names were numbered apart.
+    await prisma.plate.update({ where: { id: second.id }, data: { filename: "part.stl" } });
+    const res = await request(app)
+      .post(`/api/print/${made.print.id}/plates/rename`)
+      .set(auth())
+      .send({
+        renames: [
+          { plate_id: first.id, filename: "PART.stl" },
+          { plate_id: second.id, filename: "other.stl" },
+        ],
+      });
+    expect(res.status).toBe(200);
+    const named = await prisma.plate.findMany({ where: { printId: made.print.id }, orderBy: { position: "asc" } });
+    expect(named.map((plate) => plate.filename)).toEqual(["PART.stl", "other.stl"]);
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
   it("refuses a keyed repeat whose bytes differ only in line endings, as the bytes sent differ", async () => {
@@ -727,6 +758,7 @@ describe("changing what a file is", () => {
     const res = kit.start(() => patch(made.print.id, notes.id, { name: "Notes.txt" }));
     await renaming.reachedBy(res);
     const failing = vi.spyOn(prisma.modelOperation, "update").mockRejectedValueOnce(new Error("database gone"));
+    const before = mismatchedFiles();
     let done: Awaited<typeof res>;
     try {
       try {
@@ -743,6 +775,8 @@ describe("changing what a file is", () => {
     expect(names).toContain("notes.txt");
     expect(names).not.toContain("Notes.txt");
     expect(fs.readFileSync(from, "utf8")).toBe("replaced");
+    // Back in its old spelling at once, by its inode: its undo has nothing left to put back, so nothing is counted.
+    expect(mismatchedFiles()).toBe(before);
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 

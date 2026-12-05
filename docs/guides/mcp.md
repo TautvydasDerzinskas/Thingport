@@ -127,8 +127,9 @@ files the same way, except that a file that isn't 3D becomes a supporting file, 
 sliced 3MF) becomes the model's prepared print only when it has none; any other is kept as a supporting file, and
 `set_model_file_role` makes it the print, keeping the one before as a supporting file. A name another of the model's
 files has gets a number, and a `LICENSE.txt` is kept as `LICENSE (original).txt`, since Thingport writes its own. Each
-file is answered on its own, so one that can't be stored leaves the others added, and a call sent again with the same
-`op_id` answers with what the first one saved instead of adding the files twice. `set_model_file_role` keeps a model's
+file is answered on its own, so one that can't be stored leaves the others added; when none can be, the call answers
+with the first one's error instead. A call sent again with the same `op_id` answers with what the first one saved
+instead of adding the files twice, or with a 409 for a file removed since or moved between plate and file. `set_model_file_role` keeps a model's
 only plate a plate, and makes a plate only of a 3D, laser or sliced file. A file that changes between plate and file
 gets a new id, which its answer gives.
 

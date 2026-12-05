@@ -17,6 +17,7 @@ import {
   copyExclusive,
   entryState,
   fileState,
+  listFolder,
   makeFolder,
   pruneEmptyFolders,
   removeFile,
@@ -606,6 +607,13 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
   // through the journalled name, whether or not the rename had happened.
   const via = entry.via;
   if (via && (await sameEntry(entry.to, entry.from, "journal.undo"))) {
+    // Put back at once when a write to it as it moved couldn't be journalled: its folder lists the old spelling, and
+    // its inode is the journalled one, written to since.
+    const there = await fileState(entry.from, "journal.undo");
+    const spelled = (await listFolder(path.dirname(entry.from))).includes(path.basename(entry.from));
+    if (spelled && entry.identity.ino !== undefined && there.state === "file" && there.ino === entry.identity.ino) {
+      return;
+    }
     if (!journalledFile(await fileState(entry.to, "journal.undo"), entry.identity)) {
       reportMismatch(opId, entry.to, "move");
       return;

@@ -1615,11 +1615,11 @@ async function applyPlateRenamesIn(lane: Lane, print: Print, edits: PlateRename[
     const updated: Plate[] = [];
     for (const { plate, target } of planned) {
       const taken = takenByFolder.get(plate.folder) ?? new Set<string>();
-      // Only its case changing: kept, unless another plate or file of its folder has that name (as a model from before
-      // the names were numbered apart can).
+      // Only its case changing: kept, unless another plate or file of its folder keeps that name (as a model from
+      // before the names were numbered apart can). A plate this request moves to another name leaves it.
       const clash =
         !movingNames.has(plate.id) &&
-        [...plates.filter((other) => other.id !== plate.id), ...files].some(
+        [...plates.filter((other) => other.id !== plate.id && !movingNames.has(other.id)), ...files].some(
           (other) => other.folder === plate.folder && other.filename.toLowerCase() === target.toLowerCase(),
         );
       const filename = movingNames.has(plate.id) || clash ? freePlateFilename(target, taken) : target;

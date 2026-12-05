@@ -282,7 +282,7 @@ export async function listStudioLibrary(userId: string, q: string | undefined, o
         title: print.title || print.name,
         thumb_url: print.thumb_url,
         files: print.plates
-          .filter((plate) => RENDERABLE_MODEL_EXTS.has(extOf(plate.filename)))
+          .filter((plate) => studioImportable(plate.filename))
           .map((plate) => ({ id: plate.id, name: plate.filename, size: plate.size })),
       }))
       .filter((model) => model.files.length > 0),
@@ -562,11 +562,14 @@ async function libraryModelFiles(userId: string, modelId: string) {
     include: { plates: { orderBy: { position: "asc" } } },
   });
   if (!print) throw new HttpError(404, "Model not found", "studio_model_not_found");
-  // Its 3D plates: a sliced .gcode.3mf ends in .3mf too, but is a print, not a model to edit.
-  const plates = print.plates.filter(
-    (plate) => RENDERABLE_MODEL_EXTS.has(extOf(plate.filename)) && kindOfStored(plate.filename) !== "sliced",
-  );
+  const plates = print.plates.filter((plate) => studioImportable(plate.filename));
   return { print, plates };
+}
+
+/** Whether Studio can import a plate, as its library lists it: a 3D one. A sliced .gcode.3mf ends in .3mf too, but is
+ *  a print, not a model to edit. */
+function studioImportable(filename: string): boolean {
+  return RENDERABLE_MODEL_EXTS.has(extOf(filename)) && kindOfStored(filename) !== "sliced";
 }
 
 function noImportableFile(fileId?: string): never {
