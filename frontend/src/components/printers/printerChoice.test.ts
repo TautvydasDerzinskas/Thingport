@@ -1,0 +1,68 @@
+import { expect, it } from "vitest";
+import type { PrinterCatalogue, PrinterSummary, UserPrinter } from "../../api/printers";
+import { MINE, matchesPrinter, preselectPrinter, printerOptions } from "./printerChoice";
+
+const summary = (id: string, brand: string, model: string): PrinterSummary => ({
+  id,
+  brand,
+  model,
+  bed: null,
+  height: null,
+  nozzles: ["0.4"],
+  extruders: 1,
+});
+const catalogue: PrinterCatalogue = {
+  brands: [
+    { id: "prusa", name: "Prusa", printers: 2 },
+    { id: "bambulab", name: "Bambu Lab", printers: 3 },
+  ],
+  printers: [
+    summary("prusa-mk4s", "prusa", "MK4S"),
+    summary("bambulab-x1c", "bambulab", "X1 Carbon"),
+    summary("prusa-core-one", "prusa", "Core One"),
+    summary("bambulab-p1s", "bambulab", "P1S"),
+    summary("bambulab-a1", "bambulab", "A1"),
+  ],
+};
+const mine = (id: string, brandName: string, model: string, brand = id.split("-")[0]): UserPrinter => ({
+  printer: summary(id, brand, model),
+  brandName,
+  nozzle: "0.6",
+  presets: {},
+});
+
+it("lists the user's printers first, in their order, then the rest by brand and model, each once", () => {
+  const options = printerOptions(catalogue, [
+    mine("prusa-mk4s", "Prusa", "MK4S"),
+    mine("bambulab-p1s", "Bambu Lab", "P1S"),
+  ]);
+  expect(options.map((option) => [option.group === MINE ? "mine" : option.group, option.name, option.nozzle])).toEqual([
+    ["mine", "Prusa MK4S", "0.6"],
+    ["mine", "Bambu Lab P1S", "0.6"],
+    ["Bambu Lab", "Bambu Lab A1", null],
+    ["Bambu Lab", "Bambu Lab X1 Carbon", null],
+    ["Prusa", "Prusa Core One", null],
+  ]);
+});
+
+it("still offers the user's printers before the catalogue has loaded", () => {
+  expect(printerOptions(null, [mine("bambulab-p1s", "Bambu Lab", "P1S")]).map((option) => option.name)).toEqual([
+    "Bambu Lab P1S",
+  ]);
+});
+
+it("finds a printer by every word typed, in any order and case", () => {
+  expect(matchesPrinter("Bambu Lab X1 Carbon", "carbon bambu")).toBe(true);
+  expect(matchesPrinter("Bambu Lab X1 Carbon", "  ")).toBe(true);
+  expect(matchesPrinter("Bambu Lab X1 Carbon", "prusa")).toBe(false);
+});
+
+it("preselects the printer of the latest record that's still theirs, else their first, else none", () => {
+  const own = [mine("prusa-mk4s", "Prusa", "MK4S"), mine("bambulab-p1s", "Bambu Lab", "P1S")];
+  expect(preselectPrinter(own, ["bambulab-a1", "bambulab-p1s", "prusa-mk4s"])).toEqual({
+    id: "bambulab-p1s",
+    name: "Bambu Lab P1S",
+  });
+  expect(preselectPrinter(own, ["bambulab-a1"])).toEqual({ id: "prusa-mk4s", name: "Prusa MK4S" });
+  expect(preselectPrinter([], ["bambulab-p1s"])).toBeNull();
+});

@@ -319,6 +319,9 @@ async function mergeIn(lane: Lane, userId: string, ids: string[]) {
         });
 
         const viewed = current.flatMap((print) => print.lastViewedAt ?? []);
+        const asked = current
+          .filter((print) => print.printAskAt)
+          .toSorted((a, b) => b.printAskAt!.getTime() - a.printAskAt!.getTime())[0];
         await tx.print.update({
           where: { id: primary.id },
           data: {
@@ -329,6 +332,8 @@ async function mergeIn(lane: Lane, userId: string, ids: string[]) {
             lastViewedAt: viewed.length ? new Date(Math.max(...viewed.map((date) => date.getTime()))) : null,
             viewCount: current.reduce((sum, print) => sum + print.viewCount, 0),
             printCount: current.reduce((sum, print) => sum + print.printCount, 0),
+            printAskAt: asked?.printAskAt ?? null,
+            printAskKind: asked?.printAskKind ?? null,
             ...(adoptedPrepared ? { preparedFileId: adoptedPrepared } : {}),
             // With the change itself, so a suggestion written from the old description can't outlive it.
             ...(notes === keptNow.notes ? {} : FORGOTTEN_AI_DESCRIPTION),

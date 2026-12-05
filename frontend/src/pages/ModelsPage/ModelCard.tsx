@@ -11,7 +11,7 @@ import Tooltip from "@mui/material/Tooltip";
 import { useTheme } from "@mui/material/styles";
 import SelectionCheck from "../../components/selection/SelectionCheck";
 import VisibilityIcon from "@mui/icons-material/Visibility";
-import PrintIcon from "@mui/icons-material/Print";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import LibraryAddCheckOutlinedIcon from "@mui/icons-material/LibraryAddCheckOutlined";
 import { type Print, printsApi } from "../../api/prints";
 import { type PreviewMode } from "../../api/settings";
@@ -315,12 +315,34 @@ export default function ModelCard({
                 <VisibilityIcon sx={{ fontSize: 14 }} />
                 <Typography variant="caption">{item.view_count}</Typography>
               </Stack>
-              <Stack direction="row" alignItems="center" spacing={0.4}>
-                <PrintIcon sx={{ fontSize: 14 }} />
-                <Typography variant="caption">
-                  <RollingNumber value={item.print_count} />
-                </Typography>
-              </Stack>
+              {item.print_count > 0 && (
+                <Tooltip
+                  title={
+                    item.print_count > 1
+                      ? t("models:printRecord.printedCopies", { count: item.print_count })
+                      : t("models:printRecord.printed")
+                  }
+                >
+                  <Stack
+                    direction="row"
+                    alignItems="center"
+                    spacing={0.4}
+                    sx={{ color: muiTheme.thingport.selectedNavText }}
+                    aria-label={
+                      item.print_count > 1
+                        ? t("models:printRecord.printedCopies", { count: item.print_count })
+                        : t("models:printRecord.printed")
+                    }
+                  >
+                    <CheckCircleIcon sx={{ fontSize: 14 }} />
+                    {item.print_count > 1 && (
+                      <Typography variant="caption" fontWeight={600}>
+                        ×<RollingNumber value={item.print_count} />
+                      </Typography>
+                    )}
+                  </Stack>
+                </Tooltip>
+              )}
             </Stack>
           )}
         </Stack>

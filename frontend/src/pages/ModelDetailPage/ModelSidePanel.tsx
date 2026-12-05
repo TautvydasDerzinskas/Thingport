@@ -669,7 +669,13 @@ export default function ModelSidePanel({
                 </Typography>
               </Stack>
               {collectionsChip()}
-              <PrintRecordButton key={print.id} print={print} onUpdated={onUpdated} onUnauthorized={onUnauthorized} />
+              <PrintRecordButton
+                key={print.id}
+                print={print}
+                onUpdated={onUpdated}
+                onUnauthorized={onUnauthorized}
+                profileEntries={profileEntries}
+              />
             </Stack>
           )}
         </Stack>
