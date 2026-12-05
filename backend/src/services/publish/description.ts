@@ -16,6 +16,29 @@ const escapeWritten = (text: string) =>
 const PUBLIC_IMAGE = /^https:\/\//i;
 const SAFE_LINK = /^(?:https?:|mailto:)/i;
 
+/** Characters a description's links and pictures may come to once it's converted, each use written out with its
+ *  address: a link defined once and used thousands of times would otherwise make a 100,000-character description
+ *  hundreds of millions long, which no site takes and which would hold the server up while it's built. */
+export const CONVERTED_MAX = 1_000_000;
+export class DescriptionTooLong extends Error {}
+// What's left of CONVERTED_MAX in the conversion going on; none is going on outside `within`.
+let budget = Number.POSITIVE_INFINITY;
+/** A link or picture as converted, counted against what's left: past it the conversion stops. */
+function spend(text: string): string {
+  budget -= text.length;
+  if (budget < 0) throw new DescriptionTooLong("The description is too long once its links are written out");
+  return text;
+}
+function within<T>(convert: () => T): T {
+  const outer = budget;
+  budget = CONVERTED_MAX;
+  try {
+    return convert();
+  } finally {
+    budget = outer;
+  }
+}
+
 // Line breaks kept as the model page shows them (remark-breaks there). Raw HTML keeps only its words, links go only to
 // web and mail addresses, and only pictures on the open web come: one of the model's own (/api/...) is nowhere the site
 // can reach.
@@ -36,18 +59,19 @@ const markdown = new Marked({
     image({ href, text, tokens }) {
       if (!PUBLIC_IMAGE.test(href)) return "";
       const alt = tokens ? this.parser.parseInline(tokens, this.parser.textRenderer) : text;
-      return `<img src="${escapeWritten(href)}" alt="${escapeWritten(alt)}">`;
+      return spend(`<img src="${escapeWritten(href)}" alt="${escapeWritten(alt)}">`);
     },
     link({ href, text, tokens, autolink }) {
       const label = autolink ? escapeHtml(text) : this.parser.parseInline(tokens);
       if (!SAFE_LINK.test(href)) return label;
-      return `<a href="${autolink ? escapeHtml(href) : escapeWritten(href)}">${label}</a>`;
+      return spend(`<a href="${autolink ? escapeHtml(href) : escapeWritten(href)}">${label}</a>`);
     },
   },
 });
 
+/** The description as HTML. Throws where its links and pictures come to more than CONVERTED_MAX. */
 export function descriptionHtml(text: string): string {
-  return text.trim() ? (markdown.parse(text, { async: false }) as string).trim() : "";
+  return text.trim() ? within(() => markdown.parse(text, { async: false }) as string).trim() : "";
 }
 
 /** Raw HTML's words as paragraphs of HTML, escaped so nothing in them is markup, each line of one kept. */
@@ -66,7 +90,14 @@ const htmlText = (html: string) => cheerio.load(html, null, false).text();
 /** Whether a description shows anything on a site once what only this instance can open is left out: words, or a
  *  picture off the open web. */
 export function descriptionShowsAnything(text: string): boolean {
-  const html = descriptionHtml(text);
+  let html: string;
+  try {
+    html = descriptionHtml(text);
+  } catch (err) {
+    // Its links alone come to more than any site takes: they show.
+    if (err instanceof DescriptionTooLong) return true;
+    throw err;
+  }
   return htmlText(html).trim() !== "" || /<img\b/i.test(html);
 }
 
@@ -112,12 +143,18 @@ export function descriptionHtmlWithin(text: string, room: number): string {
 export type DescriptionForm = NonNullable<PublishRules["descriptionAs"]>;
 
 /** A description's length as a site getting it as `form` counts it toward its limit: as HTML its text as a browser
- *  reads it, as Markdown or plain text as written. Without a form, as typed. */
+ *  reads it, as Markdown or plain text as written. Without a form, as typed. One whose links and pictures come to more
+ *  than CONVERTED_MAX is CONVERTED_MAX + 1 long, without being written out. */
 export function descriptionLength(text: string, form: DescriptionForm | undefined): number {
-  if (form === "html") return htmlTextLength(descriptionHtml(text));
-  if (form === "markdown") return descriptionMarkdown(text).length;
-  if (form === "text") return descriptionText(text).length;
-  return text.length;
+  try {
+    if (form === "html") return htmlTextLength(descriptionHtml(text));
+    if (form === "markdown") return descriptionMarkdown(text).length;
+    if (form === "text") return descriptionText(text).length;
+    return text.length;
+  } catch (err) {
+    if (err instanceof DescriptionTooLong) return CONVERTED_MAX + 1;
+    throw err;
+  }
 }
 
 /** A line of plain text (a title) as a paragraph of HTML, nothing in it read as Markdown. */
@@ -190,7 +227,7 @@ const plainMarkdown = new Marked({
       if ("autolink" in token && token.autolink) return token.text;
       const label = this.parser.parseInline(token.tokens);
       const href = decoded(token.href);
-      return SAFE_LINK.test(href) && label.trim() !== href ? `${label} (${href})` : label;
+      return SAFE_LINK.test(href) && label.trim() !== href ? spend(`${label} (${href})`) : label;
     },
     text(token) {
       if ("tokens" in token && token.tokens) return this.parser.parseInline(token.tokens);
@@ -201,11 +238,12 @@ const plainMarkdown = new Marked({
   },
 });
 
+/** The description as plain text. Throws where its links come to more than CONVERTED_MAX. */
 export function descriptionText(text: string): string {
   if (!text.trim()) return "";
   codeBlocks = [];
   try {
-    const plain = plainMarkdown.parse(text.replaceAll(CODE_MARK, ""), { async: false }) as string;
+    const plain = within(() => plainMarkdown.parse(text.replaceAll(CODE_MARK, ""), { async: false }) as string);
     const blocks = codeBlocks;
     return plain
       .replace(/[ \t]+\n/g, "\n")

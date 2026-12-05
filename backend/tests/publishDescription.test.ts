@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  CONVERTED_MAX,
+  DescriptionTooLong,
   descriptionHtml,
   descriptionHtmlWithin,
   descriptionLength,
@@ -64,6 +66,19 @@ describe("a description to publish", () => {
     // "ab x c", and with the link's address: "ab x (https://e.co) c".
     expect(descriptionLength(text, "html")).toBe(6);
     expect(descriptionLength(text, "text")).toBe(21);
+  });
+
+  it("stops writing out a description's links once they come to more than any site takes", () => {
+    // 2,000 uses of one 10,000-character address: some 20 million characters written out, from 30,000 typed.
+    const huge = `${"[x][a] ".repeat(2000)}\n\n[a]: https://e.co/${"p".repeat(10_000)}`;
+    expect(descriptionLength(huge, "html")).toBe(CONVERTED_MAX + 1);
+    expect(descriptionLength(huge, "text")).toBe(CONVERTED_MAX + 1);
+    expect(descriptionLength(huge, "markdown")).toBeLessThanOrEqual(huge.length);
+    expect(() => descriptionHtml(huge)).toThrow(DescriptionTooLong);
+    expect(() => descriptionText(huge)).toThrow(DescriptionTooLong);
+    expect(descriptionShowsAnything(huge)).toBe(true);
+    // Each description starts with all the room.
+    expect(descriptionLength("**ab** [x](https://e.co) <b>c</b>", "text")).toBe(21);
   });
 
   it("brings no live markup from inside raw HTML it leaves out", () => {

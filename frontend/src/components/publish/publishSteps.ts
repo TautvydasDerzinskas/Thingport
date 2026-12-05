@@ -55,13 +55,16 @@ const spacesRead = (text: string) =>
     return valid && !String.fromCodePoint(code).trim() ? " " : ref;
   });
 
+/** A tag, to its end: a `>` inside a quoted attribute value is still the tag's. */
+const TAG = /<(?:\/?[A-Za-z](?:[^>"'=]|=\s*"[^"]*(?:"|$)|=\s*'[^']*(?:'|$)|[="'])*|[!?][^>]*)>?/g;
+
 /** Whether raw HTML shows words, which go as text: what's left without its tags, comments, scripts and styles. */
 const htmlShowsWords = (html: string) =>
   spacesRead(
     html
       .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
       .replace(/<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, "")
-      .replace(/<(?:\/?[A-Za-z]|[!?])[^>]*>?/g, ""),
+      .replace(TAG, ""),
   ).trim() !== "";
 
 /** Whether some of these show on a site: words, or a picture off the open web. Of raw HTML only a block's words go (a

@@ -253,7 +253,7 @@ export default function MultiPublishDialog({
     });
 
   const checksOf = (s: SiteForm) => checksByPlate(s.input, checks[s.site] ?? {});
-  const missingOf = (s: SiteForm) => missingByStep(s.form, s.input, s.rules, checksOf(s), measured);
+  const missingOf = (s: SiteForm) => missingByStep(s.form, s.input, s.rules, checksOf(s), measured ?? null);
   const stepOf = (key: MultiStep): PublishStep[] => (key === "profiles" ? ["profiles", "files"] : [key]);
   const stepMissing = (key: MultiStep) => siteForms.some((s) => stepOf(key).some((k) => missingOf(s)[k].length));
   /** Why a site can't go yet: a problem with the site, else the first thing a step lacks. */
@@ -512,7 +512,7 @@ export default function MultiPublishDialog({
               <MultiDetailsStep
                 sites={siteForms}
                 shared={shared}
-                measured={measured}
+                measured={measured ?? null}
                 licenses={licenses}
                 onShared={changeShared}
                 onSite={changeSite}

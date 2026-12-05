@@ -201,6 +201,9 @@ describe("the publish wizard's steps", () => {
       "<div><script>show()</script><style>p { color: red }</style></div>",
       "<div>\n<!-- a note -->\n</div>",
       "<p>&nbsp;</p>",
+      // A `>` in a quoted attribute is the tag's, not words.
+      '<div title=">"></div>',
+      "<p data-a='>' title = \">\">&nbsp;</p>",
       "- ![Print flat](/api/i)\n\n| ![a](/api/j) |\n| - |",
       "&nbsp;",
       "&#160;&#x20; &ThickSpace;",
@@ -215,6 +218,8 @@ describe("the publish wizard's steps", () => {
       "<p>Print flat.</p>",
       "<div>\n<b>Print</b> flat\n</div>",
       "<p>a < b</p>",
+      '<p title=">">Print flat.</p>',
+      '<p class=a"b>Print flat.</p>',
       "![render](https://example.com/p.png)",
       "![render](<https://example.com/p.png>)",
       "![p][pic]\n\n[pic]: https://example.com/p.png",

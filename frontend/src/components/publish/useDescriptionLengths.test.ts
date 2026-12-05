@@ -1,0 +1,71 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DescriptionLengths } from "../../api/publish";
+
+// The hook as a mounted component runs it, without a DOM: each useState is a cell kept between renders, and an effect
+// runs again, after its cleanup, when its dependencies change.
+const cells: unknown[] = [];
+const cleanups: ((() => void) | void)[] = [];
+let cursor = 0;
+vi.mock("react", () => ({
+  useState: <T>(initial: T) => {
+    const index = cursor++;
+    if (!(index in cells)) cells[index] = initial;
+    return [cells[index], (next: T) => (cells[index] = next)];
+  },
+  useEffect: (effect: () => (() => void) | void, deps: unknown[]) => {
+    const index = cursor++;
+    const last = cells[index] as unknown[] | undefined;
+    if (last && last.every((dep, i) => Object.is(dep, deps[i]))) return;
+    cells[index] = deps;
+    cleanups[index]?.();
+    cleanups[index] = effect();
+  },
+}));
+// Typing has stopped: the text as it is now is the one measured.
+vi.mock("../../hooks/useDebouncedValue", () => ({ useDebouncedValue: <T>(value: T) => value }));
+const asked: { text: string; settle: (lengths: DescriptionLengths | null) => void }[] = [];
+vi.mock("../../api/publish", () => ({
+  publishApi: {
+    descriptionLengths: (text: string) =>
+      new Promise((resolve, reject) =>
+        asked.push({ text, settle: (lengths) => (lengths ? resolve(lengths) : reject(new Error("down"))) }),
+      ),
+  },
+}));
+
+const { useDescriptionLengths } = await import("./useDescriptionLengths");
+const render = (description: string, wanted = true) => {
+  cursor = 0;
+  return useDescriptionLengths(description, wanted);
+};
+const answered = async (lengths: DescriptionLengths | null) => {
+  asked.at(-1)?.settle(lengths);
+  await new Promise((resolve) => setTimeout(resolve));
+};
+
+afterEach(() => {
+  cells.length = 0;
+  cleanups.length = 0;
+  asked.length = 0;
+});
+
+describe("a description measured as sites count it", () => {
+  it("is only ever the measure of the text as it is now", async () => {
+    const long = "x".repeat(3001);
+    // Not yet measured: neither nothing nor the length as typed.
+    expect(render(long)).toBeUndefined();
+    await answered({ html: 3001, markdown: 3001, text: 3001 });
+    expect(render(long)).toEqual({ html: 3001, markdown: 3001, text: 3001 });
+    // Changed, its old measure no longer stands; one the server couldn't make leaves the length as typed.
+    expect(render("x")).toBeUndefined();
+    await answered(null);
+    expect(render("x")).toBeNull();
+    expect(asked.map((a) => a.text)).toEqual([long, "x"]);
+  });
+
+  it("is nothing for a blank one, and not asked for where no site counts it other than as typed", () => {
+    expect(render("  ")).toEqual({ html: 0, markdown: 0, text: 0 });
+    expect(render("Print flat.", false)).toBeNull();
+    expect(asked).toEqual([]);
+  });
+});

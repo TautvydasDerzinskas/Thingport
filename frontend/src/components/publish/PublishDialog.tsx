@@ -206,12 +206,14 @@ export default function PublishDialog({
 
   const steps = useMemo(() => (rules ? stepsFor(rules) : []), [rules]);
   const measured = useDescriptionLengths(input?.description ?? "", Boolean(rules?.descriptionAs));
-  const missing = form && input && rules ? missingByStep(form, input, rules, checks, measured) : null;
-  // Opens on the first step that needs something, once the checks have said what they find.
+  const missing = form && input && rules ? missingByStep(form, input, rules, checks, measured ?? null) : null;
+  // Opens on the first step that needs something, once the checks have said what they find and the description is
+  // measured as its site counts it.
   const checked = toCheck.every(({ plateId }) => checks[plateId]);
+  const opened = measured !== undefined;
   useEffect(() => {
-    if (step === null && missing && checked) setStep(openingStep(steps, missing));
-  }, [step, missing, checked, steps]);
+    if (step === null && missing && checked && opened) setStep(openingStep(steps, missing));
+  }, [step, missing, checked, opened, steps]);
   const shown: PublishStep = step ?? "details";
 
   // A run going: its progress, looked at again until it ends. A look that fails is tried again, less often each time;
@@ -389,7 +391,7 @@ export default function PublishDialog({
                 form={form}
                 input={input}
                 rules={rules}
-                measured={measured}
+                measured={measured ?? null}
                 licenses={licenses}
                 site={site}
                 onChange={update}
