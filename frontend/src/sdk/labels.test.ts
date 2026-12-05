@@ -50,3 +50,12 @@ describe("translator plurals", () => {
     expect(en("missing")).toBe("missing");
   });
 });
+
+describe("translator", () => {
+  it("reads only a language's own words, never an object's built-in names, falling back to English", () => {
+    const t = translator({ en: { constructor: "{who} changed it" }, lt: {} }, "lt");
+    expect(t("constructor", { who: "Dad" })).toBe("Dad changed it");
+    expect(translator({ en: {} }, "en")("toString", { who: "Dad" })).toBe("toString");
+    expect(translator({ en: { hi: "Hi {constructor}" } }, "en")("hi", {})).toBe("Hi {constructor}");
+  });
+});

@@ -45,9 +45,11 @@ function startingText(question: PromptQuestion | null): string {
   return typeof question?.value === "string" ? question.value.slice(0, promptLimit(question.maxLength)) : "";
 }
 
-/** The model a question shows, by its picture and name: null while it's read, or when it can't be. */
+type ModelLook = { id: string; name: string; thumbnail: string | null } | { id: string; failed: true };
+
+/** The model a question shows, by its picture and name: null while it's read, `failed` when it can't be. */
 function useModelLook(id: string | undefined, onUnauthorized?: () => void) {
-  const [look, setLook] = useState<{ id: string; name: string; thumbnail: string | null } | null>(null);
+  const [look, setLook] = useState<ModelLook | null>(null);
   useEffect(() => {
     if (!id) return;
     let live = true;
@@ -58,6 +60,7 @@ function useModelLook(id: string | undefined, onUnauthorized?: () => void) {
       },
       (err) => {
         if (err instanceof UnauthorizedError) onUnauthorized?.();
+        if (live) setLook({ id, failed: true });
       },
     );
     return () => {
@@ -89,7 +92,8 @@ export default function ToolPromptDialog({
     setShown(question);
     setText(startingText(question));
   }
-  const look = useModelLook(shown?.model, onUnauthorized);
+  const found = useModelLook(shown?.model, onUnauthorized);
+  const look = found && !("failed" in found) ? found : null;
   const max = promptLimit(shown?.maxLength);
   const suggestions = (shown?.suggestions ?? [])
     .filter((word) => typeof word === "string" && word.trim())
@@ -130,7 +134,8 @@ export default function ToolPromptDialog({
               {shown.message}
             </Typography>
           )}
-          {shown?.model && (
+          {/* A model that can't be read is left out: the question can still be answered. */}
+          {shown?.model && !(found && "failed" in found) && (
             <Stack direction="row" spacing={1.25} sx={{ alignItems: "center", minWidth: 0 }}>
               {look ? (
                 <Avatar variant="rounded" src={look.thumbnail ?? undefined} alt="" sx={{ width: 40, height: 40 }}>
@@ -164,7 +169,8 @@ export default function ToolPromptDialog({
             // The dialog asks for this text: typing it is the first thing to do.
             // oxlint-disable-next-line jsx-a11y/no-autofocus
             autoFocus
-            slotProps={{ htmlInput: { maxLength: max } }}
+            // Without a label of its own, the box is named by the question.
+            slotProps={{ htmlInput: { maxLength: max, "aria-label": shown?.label ? undefined : shown?.title } }}
           />
           {suggestions.length > 0 && (
             <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.75 }}>

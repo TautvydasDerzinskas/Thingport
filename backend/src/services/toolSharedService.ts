@@ -409,9 +409,16 @@ export async function getAudience(user: ToolUser, toolId: string): Promise<Audie
   const tool = await usableTool(user, toolId);
   const rules = sharedRulesOf(tool);
   const key = { toolId_userId: { toolId: tool.id, userId: user.id } };
-  const [row, helping, social] = await Promise.all([
-    prisma.toolAudience.findUnique({ where: key }),
-    rules.helpers ? prisma.toolHelpers.findUnique({ where: key, select: { userId: true } }) : null,
+  // Both settings from one snapshot, so a save between the two reads can't pair the old one with the new.
+  const [[row, helping], social] = await Promise.all([
+    prisma.$transaction(
+      (tx) =>
+        Promise.all([
+          tx.toolAudience.findUnique({ where: key }),
+          rules.helpers ? tx.toolHelpers.findUnique({ where: key, select: { userId: true } }) : null,
+        ]),
+      { isolationLevel: "RepeatableRead" },
+    ),
     rules.lendModels ? getSocialSettings() : null,
   ]);
   const helpers = rules.helpers ? Boolean(helping) : null;

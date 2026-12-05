@@ -13,13 +13,18 @@ vi.mock("@mui/material/Dialog", () => ({
 const i18n = createInstance();
 await i18n.init({ lng: "en", resources: { en: { app: en.app, common: en.common } }, defaultNS: "app" });
 
-/** The text in the box when the dialog opens on this question, as the first one it's given. */
-function startingText(question: PromptQuestion) {
-  const html = renderToStaticMarkup(
+/** The dialog as it opens on this question, the first one it's given. */
+function render(question: PromptQuestion) {
+  return renderToStaticMarkup(
     <I18nextProvider i18n={i18n}>
       <ToolPromptDialog question={{ ...question, id: 1 }} onAnswer={() => {}} />
     </I18nextProvider>,
   );
+}
+
+/** The text in the box when the dialog opens. */
+function startingText(question: PromptQuestion) {
+  const html = render(question);
   return [...html.matchAll(/<textarea[^>]*>([^<]*)<\/textarea>/g)].map((match) => match[1]).find(Boolean) ?? "";
 }
 
@@ -43,5 +48,10 @@ describe("ToolPromptDialog", () => {
     expect(startingText({ title: "Note", value: "White PLA" })).toBe("White PLA");
     expect(startingText({ title: "Note", value: "abcdef", maxLength: 3 })).toBe("abc");
     expect(startingText({ title: "Note" })).toBe("");
+  });
+
+  it("names the box by the question when the tool gives it no label", () => {
+    expect(render({ title: "Note for whoever prints it" })).toContain('aria-label="Note for whoever prints it"');
+    expect(render({ title: "Note", label: "Your note" })).not.toContain('aria-label="Note"');
   });
 });

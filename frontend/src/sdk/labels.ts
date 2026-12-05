@@ -62,6 +62,12 @@ function pluralRules(language: string): Intl.PluralRules {
  * `t` for one widget or tool in one language. A key with no words anywhere comes back as itself, so a label that
  * was never written shows up on screen rather than leaving a blank.
  */
+/** A label the words have themselves, as text: never one an object has by default, such as "constructor". */
+function own(words: Record<string, string>, key: string): string | undefined {
+  const text = Object.hasOwn(words, key) ? words[key] : undefined;
+  return typeof text === "string" ? text : undefined;
+}
+
 export function translator(locales: Locales, language: string): Translate {
   // "pt-BR" takes its "pt" where it has no "pt-BR" of its own.
   const chosen = locales[language] ?? locales[language.split("-")[0]] ?? {};
@@ -70,19 +76,19 @@ export function translator(locales: Locales, language: string): Translate {
   const englishRules = pluralRules(FALLBACK);
   // English's forms follow English's rules: a language without the key mustn't get "1 pieces".
   const plural = (words: Record<string, string>, key: string, form: string) =>
-    words[`${key}.${form}`] ?? words[`${key}.other`];
+    own(words, `${key}.${form}`) ?? own(words, `${key}.other`);
   return (key, vars) => {
     const count = typeof vars?.count === "number" ? vars.count : null;
     // The user's own words first, plural or plain, so a translation behind English's plural forms still shows.
     const text =
       (count === null ? undefined : plural(chosen, key, rules.select(count))) ??
-      chosen[key] ??
+      own(chosen, key) ??
       (count === null ? undefined : plural(fallback, key, englishRules.select(count))) ??
-      fallback[key] ??
+      own(fallback, key) ??
       key;
     if (!vars) return text;
     return text.replace(/\{(\w+)\}/g, (whole, name: string) =>
-      name in vars ? String(vars[name as keyof typeof vars]) : whole,
+      Object.hasOwn(vars, name) ? String(vars[name as keyof typeof vars]) : whole,
     );
   };
 }
