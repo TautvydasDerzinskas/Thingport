@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
+import { prisma } from "../src/db";
 import { listStudioLibrary } from "../src/services/studioService";
 import { useStorageKit } from "./harness";
 
@@ -14,6 +15,11 @@ describe("Studio's library picker", () => {
     // The oldest, so it comes after a full page of the newer ones.
     const importable = await kit.model(owner, { plates: ["part.stl"] });
     for (let n = 0; n < 30; n++) await kit.model(owner, { plates: ["job.gcode"] });
+    // Older than all of them however finely the clock ticks: a tie would be ordered by id.
+    await prisma.print.update({
+      where: { id: importable.print.id },
+      data: { createdAt: new Date(Date.now() - 3_600_000) },
+    });
     const page = await listStudioLibrary(owner.id, undefined, 0);
     expect(page.models.map((model) => model.id)).toEqual([importable.print.id]);
     expect(page.next_offset).toBeNull();

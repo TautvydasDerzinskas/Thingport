@@ -442,9 +442,9 @@ export async function setFileRoleIn(
   if (!isPreparedPrintFilename(record.filename) && !metadata) {
     throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
   }
-  // Read, then written over since: its hash is of other bytes too, for the backfill to read again. Its size stays the
-  // one it was saved with.
-  const writtenOver = !!facts && !same;
+  // Not the file its facts were read from (written over since, or not there when they were read): its hash may be of
+  // other bytes too, for the backfill to read again. Its size stays the one it was saved with.
+  const writtenOver = !same;
   return lane.tx(async (tx) => {
     // What was read of it now, or nothing: what its row held may be of bytes written over since (Fs 3).
     await tx.printFile.update({

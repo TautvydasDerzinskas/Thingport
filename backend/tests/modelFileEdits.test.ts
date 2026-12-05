@@ -1863,6 +1863,34 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
+  it("clears the hash of a file that wasn't there when its facts were read, made the print with bytes back since", async () => {
+    const { print } = await model();
+    const [, spare] = (
+      await add(print.id, [
+        ["kept.gcode", "; kept\nG28\n"],
+        ["spare.gcode", "; estimated printing time (normal mode) = 30m\nG28\n"],
+      ])
+    ).body.results;
+    const row = await prisma.printFile.update({ where: { id: spare.id }, data: { contentSha256: "f".repeat(64) } });
+    const abs = path.join(STORAGE, row.storagePath);
+    // Gone as its facts are read, before its turn.
+    fs.renameSync(abs, `${abs}.away`);
+    const queued = holdLane(print.id);
+    const res = kit.start(() => patch(print.id, spare.id, { role: "prepared" }));
+    try {
+      await queued.reachedBy(res);
+      // Other bytes at its place: nothing tells they're the ones hashed.
+      fs.unlinkSync(`${abs}.away`);
+      fs.writeFileSync(abs, "; estimated printing time (normal mode) = 2h\nG28\nG1\n");
+    } finally {
+      await queued.release();
+    }
+    expect((await res).status).toBe(200);
+    const after = await prisma.printFile.findUniqueOrThrow({ where: { id: spare.id } });
+    expect([after.role, after.metadata, after.contentSha256]).toEqual(["PREPARED", null, null]);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
   it("clears the hash of a file written over while it waited to be renamed and made the print in one request", async () => {
     const { print } = await model();
     const [, spare] = (
@@ -1908,6 +1936,30 @@ describe("changing what a file is", () => {
     const made = await prisma.printFile.findUniqueOrThrow({ where: { id: done.body.file.id } });
     expect(made.role).toBe("PREPARED");
     expect(made.contentSha256).toBeNull();
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("clears the hash of a plate that wasn't there when its facts were read, made the print with bytes back since", async () => {
+    const { print } = await model();
+    const [job] = (
+      await add(print.id, [["job.gcode", "; estimated printing time (normal mode) = 30m\nG28\n"]], { as: "plate" })
+    ).body.results;
+    const row = await prisma.plate.update({ where: { id: job.id }, data: { contentSha256: "f".repeat(64) } });
+    const abs = path.join(STORAGE, row.storagePath);
+    fs.renameSync(abs, `${abs}.away`);
+    const queued = holdLane(print.id);
+    const res = kit.start(() => patch(print.id, job.id, { role: "prepared" }));
+    try {
+      await queued.reachedBy(res);
+      fs.unlinkSync(`${abs}.away`);
+      fs.writeFileSync(abs, "; estimated printing time (normal mode) = 2h\nG28\nG1\n");
+    } finally {
+      await queued.release();
+    }
+    const done = await res;
+    expect(done.status).toBe(200);
+    const made = await prisma.printFile.findUniqueOrThrow({ where: { id: done.body.file.id } });
+    expect([made.role, made.contentSha256, made.metadata]).toEqual(["PREPARED", null, null]);
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 

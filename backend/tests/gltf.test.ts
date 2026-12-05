@@ -343,6 +343,33 @@ describe("finding what a .gltf points at among files", () => {
     expect(packed).toContain(ours);
   });
 
+  it("tells a folder read from disk composed otherwise apart, its own folder's padded file still taken", async () => {
+    const composed = "caf\u00e9";
+    const decomposed = "cafe\u0301";
+    const { gltf, bin } = cubeGltf({ imageUri: "base.png" });
+    const scene = () => [write(`${composed}/scene.gltf`, gltf), write(`${composed}/scene.bin`, bin)];
+    // Another folder where names aren't composed on disk: neither its padded file nor one in another case is taken.
+    for (const name of [`${decomposed}/base.png `, `${decomposed}/Base.png`]) {
+      const other = write(name, Buffer.from("another folder"));
+      const { packed } = await packGltfFiles([...scene(), other], tempPath, made);
+      expect(packed).not.toContain(other);
+    }
+    const ours = write(`${composed}/base.png `, await png());
+    expect((await packGltfFiles([...scene(), ours], tempPath, made)).packed).toContain(ours);
+  });
+
+  it("takes a file for a bare name only from the scene's own folder, never a folder below it", async () => {
+    const { gltf, bin } = cubeGltf({ imageUri: "base.png" });
+    const below = write("left/textures/base.png", await png());
+    const { files: left, packed } = await packGltfFiles(
+      [write("left/scene.gltf", gltf), write("left/scene.bin", bin), below],
+      tempPath,
+      made,
+    );
+    expect(packed).not.toContain(below);
+    expect(left).toContain(below);
+  });
+
   it("reads only a file's name as kept in a folder read from disk, never its folders", async () => {
     const { gltf, bin } = cubeGltf({ imageUri: "textures/base.png" });
     const elsewhere = () => write("left/textures /base.png", Buffer.from("another folder"));

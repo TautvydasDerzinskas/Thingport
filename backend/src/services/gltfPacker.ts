@@ -172,8 +172,8 @@ export async function packGltf(
 export type PackableFile = { name: string; path: string };
 
 /** `uri`, as written in the .gltf at `gltfName`, among `files`: by its path from the .gltf's folder, else by its
- *  file name alone, when only one file in that folder or below has it (an upload carries names, not folders), so a
- *  scene doesn't take a file that belongs to another model's folder. */
+ *  file name alone, when only one file in the folder that path names has it, or one sent without a folder (an upload
+ *  carries names, not folders). A file in a folder below isn't taken for a bare name: it may be another scene's. */
 function findReferenced<T extends PackableFile>(
   files: T[],
   gltfName: string,
@@ -199,15 +199,18 @@ function findReferenced<T extends PackableFile>(
   const byPath = files.filter((file) => pathOf(file) === wanted);
   if (byPath.length === 1) return byPath[0];
   if (byPath.length > 1) return undefined;
-  // A folder as named: in any case where names may have lost their folders' spelling on the way, as spelled where
-  // they're read from disk, which may tell "Left" and "left" apart.
-  const dirKey = (relative: string) =>
-    looseNames ? path.posix.dirname(relative).toLowerCase() : path.posix.dirname(relative);
+  // A file's folder, and the one the scene names: in any case where names may have lost their folders' spelling on
+  // the way; as spelled where they're read from disk, which may tell "Left" and "left", or a name composed otherwise,
+  // apart.
+  const fileDir = (file: T) =>
+    looseNames ? path.posix.dirname(pathOf(file)).toLowerCase() : path.posix.dirname(rawPathOf(file));
+  const wantedDir = looseNames
+    ? path.posix.dirname(wanted).toLowerCase()
+    : path.posix.dirname(path.posix.normalize(path.posix.join(rawFolder, decoded)));
+  const sameDir = (file: T) => fileDir(file) === wantedDir;
   const baseKey = (relative: string) => path.posix.basename(relative).toLowerCase();
   // Then the whole path, its name in any case, when that finds one file: "Base.png" for a scene's "base.png".
-  const byCase = files.filter(
-    (file) => dirKey(pathOf(file)) === dirKey(wanted) && baseKey(pathOf(file)) === baseKey(wanted),
-  );
+  const byCase = files.filter((file) => sameDir(file) && baseKey(pathOf(file)) === baseKey(wanted));
   if (byCase.length === 1) return byCase[0];
   if (byCase.length > 1) return undefined;
   // Then by its whole path as it'll be kept: "textures/base.png " sent for "textures/base.png", before any file of
@@ -224,7 +227,7 @@ function findReferenced<T extends PackableFile>(
   const byKeptPath = files.filter((file) =>
     looseNames
       ? keptPath(pathOf(file)) === keptPath(wanted)
-      : dirKey(pathOf(file)) === dirKey(wanted) && keptName(pathOf(file)) === keptName(wanted),
+      : sameDir(file) && keptName(pathOf(file)) === keptName(wanted),
   );
   if (byKeptPath.length) return byKeptPath.length === 1 ? byKeptPath[0] : undefined;
   // By its name alone, then by its name as it'll be kept ("buffer.bin " sent for a scene's "buffer.bin"), each when
@@ -234,16 +237,19 @@ function findReferenced<T extends PackableFile>(
   const base = path.posix.basename(wanted).toLowerCase();
   const inFolder = (file: T) => folder === "." || pathOf(file).startsWith(`${folder}/`);
   const bare = (file: T) => !pathOf(file).includes("/");
-  const near = (file: T, dirOf: (relative: string) => string) =>
-    (looseNames && bare(file)) || (inFolder(file) && (bare(file) || dirOf(pathOf(file)) === dirOf(wanted)));
-  const byName = files.filter((file) => path.posix.basename(pathOf(file)).toLowerCase() === base && near(file, dirKey));
+  const near = (file: T, inItsFolder: (file: T) => boolean) =>
+    (looseNames && bare(file)) || (inFolder(file) && (bare(file) || inItsFolder(file)));
+  const byName = files.filter(
+    (file) => path.posix.basename(pathOf(file)).toLowerCase() === base && near(file, sameDir),
+  );
   if (byName.length) return byName.length === 1 ? byName[0] : undefined;
   const keptDir = (relative: string) => {
     const parent = path.posix.dirname(relative);
     return parent === "." ? "" : keptPath(parent);
   };
+  const sameKeptDir = (file: T) => keptDir(pathOf(file)) === keptDir(wanted);
   const byKept = files.filter(
-    (file) => kept(path.posix.basename(pathOf(file))) === kept(base) && near(file, looseNames ? keptDir : dirKey),
+    (file) => kept(path.posix.basename(pathOf(file))) === kept(base) && near(file, looseNames ? sameKeptDir : sameDir),
   );
   return byKept.length === 1 ? byKept[0] : undefined;
 }

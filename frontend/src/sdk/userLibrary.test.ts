@@ -194,6 +194,24 @@ describe("addRelatedFiles", () => {
     await expect(models.addRelatedFiles("m1", [{ name: "notes.txt", data: "hi" }])).rejects.toThrow(
       "Added notes.txt, but the model couldn't be read after: Failed to load the model",
     );
+    // Two of a name, one in and one not: each told by its place, as the answer would have.
+    addFiles.mockResolvedValue({
+      print_error: "The files are saved, but the model couldn't be read after them; read it again",
+      results: [
+        { name: "notes.txt", ok: false, status: 503, error: "Still settling", code: "still_settling" },
+        { name: "notes.txt", ok: true, id: "f4" },
+      ],
+    });
+    get.mockRejectedValueOnce(new Error("Failed to load the model"));
+    await expect(
+      models.addRelatedFiles("m1", [
+        { name: "notes.txt", data: "a" },
+        { name: "notes.txt", data: "b" },
+      ]),
+    ).rejects.toMatchObject({
+      added: [{ index: 1, name: "notes.txt" }],
+      failed: [{ index: 0, name: "notes.txt", error: "Still settling", maybeSaved: true }],
+    });
   });
 
   it("throws the first input's error when none is added, one that never went up included", async () => {

@@ -234,20 +234,27 @@ export function buildUserLibrary({
           ...(unknown ? { maybeSaved: true as const } : {}),
         });
       }
+      const told = failed.toSorted((a, b) => a.index - b.index);
       // The files are in: a model the answer couldn't read is read again on its own, so the results are kept. Unread
-      // again, the error says which went in, so they aren't simply sent again.
+      // again, the error says which went in and carries each outcome by its place, so none is simply sent again.
       let model: SdkModel;
       try {
         model = toModel(print ?? (await printsApi.get(id)));
       } catch (error) {
-        const added = results.flatMap((result) => (result.ok ? [result.name] : []));
+        const added = results.flatMap((result, at) =>
+          result.ok ? [{ index: sent[at].index, name: result.name }] : [],
+        );
         const why = error instanceof Error ? error.message : String(error);
-        throw new Error(
-          `Added ${added.length ? added.join(", ") : "none of the files"}, but the model couldn't be read after: ${why}`,
-          { cause: error },
+        const names = added.length ? added.map((one) => one.name).join(", ") : "none of the files";
+        throw Object.assign(
+          new Error(`Added ${names}, but the model couldn't be read after: ${why}`, { cause: error }),
+          {
+            added,
+            failed: told,
+          },
         );
       }
-      return { model, failed: failed.toSorted((a, b) => a.index - b.index) };
+      return { model, failed: told };
     },
     addImages: async (id: string, images: SdkFileInput[]) =>
       toModel((await printsApi.addPreviewImages(id, images.map(toFile))).print),

@@ -1416,8 +1416,9 @@ export async function plateToFileIn(
   // what it holds as well as by its name.
   const held = role === "PREPARED" && !!facts && (await factsHold(facts, row.storagePath));
   const metadata = held && facts ? facts.metadata : null;
-  // Read, then written over since: its hash is of other bytes too, for the backfill to read again (Fs 3).
-  const writtenOver = !!facts && !held;
+  // Made the print as other than the file its facts were read from (written over since, or not there when they were
+  // read): its hash may be of other bytes too, for the backfill to read again (Fs 3).
+  const writtenOver = role === "PREPARED" && !held;
   if (role === "PREPARED" && !isPreparedPrintFilename(row.filename) && !metadata) {
     throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
   }

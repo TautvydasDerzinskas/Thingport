@@ -42,7 +42,7 @@ import {
 } from "../modelFiles/template";
 import { printTemplateValues } from "../modelFiles/templateValues";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
-import { entryState, sameEntry } from "../modelFiles/storageFs";
+import { entryState, fileState, sameEntry } from "../modelFiles/storageFs";
 import { abort, beginOp, bytesAfter, commit, move, type Moved, type Op } from "../modelFiles/journal";
 import { createLogger } from "../logger";
 import { assertLane, inTurnOf, withModel, type Lane } from "../modelFiles/lane";
@@ -449,6 +449,11 @@ class Relocation {
     this.movedFrom.push(path.resolve(from));
   }
 
+  /** A file that stays where it is, looked at as a move would: one that isn't there is reported. */
+  async stays(at: string): Promise<void> {
+    if ((await fileState(at, "rename.look")).state === "missing") this.missing.push(path.resolve(at));
+  }
+
   /** A row change with no file to move, written at the commit. */
   record(write: (tx: Prisma.TransactionClient) => Promise<unknown>): void {
     this.writes.push(write);
@@ -635,7 +640,11 @@ async function relocatePlates(
       }
       return written;
     };
-    if (plate.storagePath === newRelative) continue;
+    if (plate.storagePath === newRelative) {
+      // One the request named, still waiting aside, has to have its file there: one gone is reported as a move's is.
+      if (requested && isWaitingAside(plate, print.id)) await moves.stays(oldPath);
+      continue;
+    }
     if (path.resolve(oldPath) === path.resolve(newPath)) moves.record(write);
     else await moves.move(oldPath, newPath, write);
   }

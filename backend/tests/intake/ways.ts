@@ -145,6 +145,7 @@ function leftOut(sent: string[], results: FileAnswer[]): string[] {
   if (results.length !== sent.length) throw new Error(`${sent.length} files sent, ${results.length} answered`);
   for (const [at, result] of results.entries()) {
     if (result.name !== sent[at]) throw new Error(`${sent[at]} answered as ${result.name}`);
+    if (typeof result.ok !== "boolean") throw new Error(`${result.name} answered ok as ${JSON.stringify(result.ok)}`);
     // Junk as the server reads it: by the name as sent or as it'd be kept (" .DS_Store ").
     const junk = isJunk(result.name) || isJunk(normalizeFileName(result.name));
     if (result.code === "junk" && !junk) throw new Error(`${result.name} refused as junk`);
@@ -155,12 +156,22 @@ function leftOut(sent: string[], results: FileAnswer[]): string[] {
   return results.filter((result) => !result.ok && result.code !== "junk").map((result) => result.name);
 }
 
-/** A scene packed with the files it names answers each of them with what it saved: the .glb's id, name and kind. A
- *  file it took has no row of its own, so nothing else would tell a wrong answer for it. */
-function companionsAnswerAsScene(sent: { name: string; bytes: Buffer }[], results: FileAnswer[]): void {
+/** A scene packed with the files it names answers each of them with what it saved: the .glb's id, name and kind, the
+ *  scene's own answer checked against the row saved. A file it took has no row of its own, so nothing else would tell
+ *  a wrong answer for it; one two scenes share answers with the first that went in. */
+async function companionsAnswerAsScene(sent: { name: string; bytes: Buffer }[], results: FileAnswer[]): Promise<void> {
+  const answered = new Set<number>();
   for (const [at, file] of sent.entries()) {
     const scene = results[at];
-    if (!file.name.toLowerCase().endsWith(".gltf") || !scene?.ok) continue;
+    // Packed as it'd be kept: "scene.gltf " is a scene too.
+    if (!normalizeFileName(file.name).toLowerCase().endsWith(".gltf") || !scene?.ok) continue;
+    const saved = scene.id
+      ? ((await prisma.plate.findUnique({ where: { id: scene.id } })) ??
+        (await prisma.printFile.findUnique({ where: { id: scene.id } })))
+      : null;
+    if (!saved || saved.filename !== scene.filename || !saved.filename.toLowerCase().endsWith(".glb")) {
+      throw new Error(`${scene.name} answered as ${JSON.stringify(scene)}, not as the .glb saved for it`);
+    }
     let uris: string[] = [];
     try {
       const sceneJson = JSON.parse(file.bytes.toString("utf8")) as {
@@ -173,7 +184,8 @@ function companionsAnswerAsScene(sent: { name: string; bytes: Buffer }[], result
     }
     const named = new Set(uris.map((uri) => path.posix.basename(decodeURIComponent(uri))));
     for (const [other, part] of sent.entries()) {
-      if (other === at || !named.has(part.name)) continue;
+      if (other === at || answered.has(other) || !named.has(part.name)) continue;
+      answered.add(other);
       const got = results[other];
       const same = got?.ok && got.id === scene.id && got.filename === scene.filename && got.kind === scene.kind;
       if (!same) throw new Error(`${part.name} answered as ${JSON.stringify(got)}, not as its scene ${scene.name}`);
@@ -357,7 +369,7 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
         sent.map((file) => path.basename(file.path)),
         results,
       );
-      companionsAnswerAsScene(
+      await companionsAnswerAsScene(
         sent.map((file) => ({ name: path.basename(file.path), bytes: file.bytes })),
         results,
       );
@@ -376,7 +388,7 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
         files.map((file) => file.name),
         results,
       );
-      companionsAnswerAsScene(
+      await companionsAnswerAsScene(
         files.map((file) => ({ name: file.name, bytes: Buffer.from(file.base64, "base64") })),
         results,
       );

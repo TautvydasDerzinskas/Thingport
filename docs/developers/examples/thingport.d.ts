@@ -611,7 +611,8 @@ export interface SdkModels {
    * way that doesn't say it wasn't saved (the server erred or timed out, or an earlier try of it is still being
    * saved): look for it among the model's files before sending it again. When none of them can be added, it throws
    * instead: the error of one whose outcome is unknown (so it may be saved), else the first one's. It also throws when the files went in
-   * but the model couldn't be read after them, naming the files added, so they aren't sent again.
+   * but the model couldn't be read after them, naming the files added, so they aren't sent again: that error carries
+   * `added` (`{ index, name }` of each) and `failed`, as it'd have been returned.
    *
    * @param id The model's id.
    * @param files The files to add.
