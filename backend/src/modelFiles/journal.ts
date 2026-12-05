@@ -14,11 +14,12 @@ import { claim } from "./claim";
 import { assertLane, raiseRevision, settleBeforeTurns, type Lane } from "./lane";
 import { BOOT_ID } from "./staging";
 import {
-  copyExclusive,
+  copyOpened,
   entryState,
   fileState,
   listFolder,
   makeFolder,
+  openStored,
   pruneEmptyFolders,
   removeFile,
   renameEntry,
@@ -268,14 +269,33 @@ async function renameIntoPlace(
   throw new HttpError(409, "Another file was just saved at the same path; try again");
 }
 
-/** A copy at a journalled name beside `to`, synced, then renamed: no partial file sits at a final path. */
-async function placeAcross(op: Op, staged: string, to: string): Promise<{ copied: Identity; ino: string }> {
+/** A copy at a journalled name beside `to`, synced, then renamed: no partial file sits at a final path. The copy is
+ *  made from the file opened, which has to be `was` when that's given (a model's file moved): one put in its place a
+ *  moment before is refused (409), never copied. */
+async function placeAcross(
+  op: Op,
+  staged: string,
+  to: string,
+  was?: Stamp,
+): Promise<{ copied: Identity; ino: string }> {
   log.info("placing a file across disks, by a copy", { op: op.id, to });
   // Named by the operation alone: a long name with its id added could pass the disk's limit on one name.
   const temp = path.join(path.dirname(to), `.thingport-${op.id}.part`);
   // Journalled before the copy starts, so a crash mid-copy leaves nothing the journal can't find.
   await intend(op, [{ t: "temp", path: temp }]);
-  await copyExclusive(staged, temp);
+  const source = await openStored(staged, was ? "journal.move" : "journal.place");
+  if (!source) {
+    if (was) throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
+    throw new Error(`The staged file at ${staged} is gone`);
+  }
+  try {
+    if (was && (source.ino !== was.ino || source.size !== was.size || source.mtimeNs !== was.mtimeNs)) {
+      throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
+    }
+    await copyOpened(source.handle, temp);
+  } finally {
+    await source.handle.close();
+  }
   await syncEntry(temp);
   const state = await fileState(temp, "journal.place");
   const copied = identityOf(state);
@@ -328,6 +348,10 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
         if (!via || !(await sameEntry(from, to, "journal.target"))) return "taken";
         if (await sourceChanged()) return "changed";
         await renameEntry(from, via, "journal.move");
+        // Looked at again right before the second step, by its inode alone (one written to in place is still the file
+        // moved): a file put at the journalled name meanwhile isn't taken to the new one.
+        const between = await fileState(via, "journal.source");
+        if (between.state !== "file" || between.ino !== was.ino) return "lost";
         try {
           await renameEntry(via, to, "journal.move");
         } catch (err) {
@@ -359,6 +383,8 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
       await keptInPlace();
       throw changed();
     }
+    // Renamed to the journalled name, then taken from it: its undo looks for it by its inode, and finds what it can.
+    if (outcome === "lost") throw changed();
     if (outcome === "taken") {
       await keptInPlace();
       throw new HttpError(409, `Storage path already exists: ${path.relative(STORAGE, to)}`);
@@ -393,7 +419,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
     let now: Stamp = landedAs ?? was;
     if (outcome === "other disk") {
       await keptInPlace();
-      const { copied, ino } = await placeAcross(op, from, to);
+      const { copied, ino } = await placeAcross(op, from, to, was);
       await intend(op, [
         { t: "placed", path: to, staged: { ...copied, ino } },
         { t: "remove", path: from, identity: was, copy: { path: to, ...copied, ino } },

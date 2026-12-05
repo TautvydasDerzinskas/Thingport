@@ -1030,6 +1030,28 @@ describe("the tools that write", () => {
     expect(await prisma.printFile.count({ where: { printId: id, filename: { contains: "gltf" } } })).toBe(0);
   });
 
+  it('add_model_files keeps a file sent from its own folder ("./") by its name, and a dot file so sent as junk', async () => {
+    const id = await upload(writer.session, "lantern.stl");
+    const { data, isError } = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [
+        { name: "./part.stl", base64: b64("solid part\nendsolid part\n") },
+        { name: "./._part.stl", base64: b64("junk") },
+      ],
+    });
+    expect(isError).toBe(false);
+    expect(
+      data.results.map((r: { ok: boolean; code?: string; filename?: string }) => [
+        r.ok,
+        r.code ?? null,
+        r.filename ?? null,
+      ]),
+    ).toEqual([
+      [true, null, "part.stl"],
+      [false, "junk", null],
+    ]);
+  });
+
   it("add_model_files and remove_model_file won't touch another user's model", async () => {
     const files = [{ name: "x.stl", base64: b64("solid x\nendsolid x\n") }];
     expect((await callTool(writer.token, "add_model_files", { model_id: bobSecretId, files })).isError).toBe(true);

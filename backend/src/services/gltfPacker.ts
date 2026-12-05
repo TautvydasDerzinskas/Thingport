@@ -196,18 +196,28 @@ function findReferenced<T extends PackableFile>(
   const folder = rawFolder.normalize("NFC");
   const wanted = path.posix.normalize(path.posix.join(folder, decoded.normalize("NFC")));
   const pathOf = (file: T) => rawPathOf(file).normalize("NFC");
-  const byPath = files.filter((file) => pathOf(file) === wanted);
+  // Read from disk, the scene's own folder is the one spelled as it is there, so a file is taken only from a path that
+  // begins with it so spelled, as far as the scene's path stays in it: a folder composed otherwise is another folder
+  // where names aren't composed. What the scene writes past it may be composed either way.
+  const relParts = path.posix.normalize(decoded).split("/");
+  let ups = 0;
+  while (relParts[ups] === "..") ups += 1;
+  const ownParts = path.posix.normalize(rawFolder) === "." ? [] : path.posix.normalize(rawFolder).split("/");
+  const own = ownParts.slice(0, Math.max(0, ownParts.length - ups));
+  const inOwnFolder = (file: T) => {
+    if (looseNames) return true;
+    const parts = rawPathOf(file).split("/");
+    return own.every((part, at) => parts[at] === part);
+  };
+  const byPath = files.filter((file) => pathOf(file) === wanted && inOwnFolder(file));
   if (byPath.length === 1) return byPath[0];
   if (byPath.length > 1) return undefined;
   // A file's folder, and the one the scene names: in any case where names may have lost their folders' spelling on
-  // the way; as spelled where they're read from disk, which may tell "Left" and "left", or a name composed otherwise,
-  // apart.
-  const fileDir = (file: T) =>
-    looseNames ? path.posix.dirname(pathOf(file)).toLowerCase() : path.posix.dirname(rawPathOf(file));
-  const wantedDir = looseNames
-    ? path.posix.dirname(wanted).toLowerCase()
-    : path.posix.dirname(path.posix.normalize(path.posix.join(rawFolder, decoded)));
-  const sameDir = (file: T) => fileDir(file) === wantedDir;
+  // the way; as spelled where they're read from disk, which may tell "Left" and "left" apart, the scene's own folder
+  // as spelled there.
+  const dirKey = (relative: string) =>
+    looseNames ? path.posix.dirname(relative).toLowerCase() : path.posix.dirname(relative);
+  const sameDir = (file: T) => dirKey(pathOf(file)) === dirKey(wanted) && inOwnFolder(file);
   const baseKey = (relative: string) => path.posix.basename(relative).toLowerCase();
   // Then the whole path, its name in any case, when that finds one file: "Base.png" for a scene's "base.png".
   const byCase = files.filter((file) => sameDir(file) && baseKey(pathOf(file)) === baseKey(wanted));

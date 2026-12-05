@@ -451,7 +451,8 @@ class Relocation {
 
   /** A file that stays where it is, looked at as a move would: one that isn't there is reported. */
   async stays(at: string): Promise<void> {
-    if ((await fileState(at, "rename.look")).state === "missing") this.missing.push(path.resolve(at));
+    // A folder there isn't the file either.
+    if ((await fileState(at, "rename.look")).state !== "file") this.missing.push(path.resolve(at));
   }
 
   /** A row change with no file to move, written at the commit. */

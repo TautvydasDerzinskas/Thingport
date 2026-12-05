@@ -139,7 +139,11 @@ export async function addModelFiles(
   const answers = new Map<number, AddedFile>();
   // Read by their names as they'll be kept, so " .DS_Store " is junk and "scene.gltf " a scene; answered by the names
   // they were sent as.
-  const named = uploads.map((file) => ({ ...file, originalname: normalizeFileName(file.originalname) }));
+  // A leading "./" names the folder it's sent from, not part of the name: "./part.stl" isn't "._part.stl".
+  const named = uploads.map((file) => ({
+    ...file,
+    originalname: normalizeFileName(file.originalname.replace(/^(?:\.[\\/])+/, "")),
+  }));
   const atOf = new Map(named.map((file, at) => [file, at]));
   // What a computer leaves among files is left out, as an upload and the consume folder leave it.
   // Each part of its path too, as it'll be kept: "a/ .gltf " is "a/.gltf".

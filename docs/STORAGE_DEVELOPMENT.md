@@ -72,10 +72,13 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   again answers with what the first one saved (its name and role as they were then) while that row stands, and with a
   409 once it was removed or moved between plate and file (a new row, `operation_result_gone` for a file), never saving
   it twice, for as long as its receipt is kept (a file's operation key 7 days after it settles, a plate's upload receipt
-  with its model); a file it couldn't store is tried again, and other bytes under a key are refused (409), a try that failed keeping
-  what it was sent for that. Two exceptions, both a .gltf scene's: one that couldn't be packed has no receipt, so a
-  try again with other scene bytes is a new scene; and a saved scene is packed again before its receipt answers, so
-  a try again that can't pack it answers with that error, its files held with it, nothing saved twice. A file a .gltf scene took
+  with its model); a file it couldn't store is tried again, and other bytes under a key are refused (409), a try that failed once its
+  writer recorded the key keeping what it was sent for that (one refused before, such as a document sent as a plate,
+  records nothing, so a try again under that key is a new file). Two exceptions, both a .gltf scene's: one that
+  couldn't be packed has no receipt, so a try again with other scene bytes is a new scene; and a saved scene is packed
+  again before its receipt answers, so a try again that can't pack it answers with that error, never undoing what it
+  saved, its files held with it as far as it can be read again to name them (one whose bytes can't be read names
+  none, and they're saved as files of their own). A file a .gltf scene took
   has no receipt of its own: it answers with its scene's, so one two scenes share can answer with the other scene on a
   retry that saves the first; a file saved on its own keeps its own receipt. A key saved in one store (a plate's upload ID, a file's operation key) is refused by the other in the lane, so two overlapping requests never save it as both. A name is numbered apart from the model's plates and files in its folder (`availableFilename`) on an addition, a rename and a role change, and a
   destination whose folder a file stands in the way of is refused at once (409), with no numbered name tried, even when a row also reserves the first name (`placeAt` in `freePrintFilePath`; a name a row reserves in a folder that isn't blocked is numbered, as any taken name is); and a `LICENSE.txt` of the model's own at its top level is

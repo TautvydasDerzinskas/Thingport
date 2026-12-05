@@ -165,11 +165,15 @@ async function companionsAnswerAsScene(sent: { name: string; bytes: Buffer }[], 
     const scene = results[at];
     // Packed as it'd be kept: "scene.gltf " is a scene too.
     if (!normalizeFileName(file.name).toLowerCase().endsWith(".gltf") || !scene?.ok) continue;
-    const saved = scene.id
-      ? ((await prisma.plate.findUnique({ where: { id: scene.id } })) ??
-        (await prisma.printFile.findUnique({ where: { id: scene.id } })))
-      : null;
-    if (!saved || saved.filename !== scene.filename || !saved.filename.toLowerCase().endsWith(".glb")) {
+    const plate = scene.id ? await prisma.plate.findUnique({ where: { id: scene.id } }) : null;
+    const row = scene.id && !plate ? await prisma.printFile.findUnique({ where: { id: scene.id } }) : null;
+    const saved = plate
+      ? { filename: plate.filename, kind: "plate" }
+      : row
+        ? { filename: row.filename, kind: row.role === "PREPARED" ? "prepared" : "supporting" }
+        : null;
+    const glb = saved?.filename.toLowerCase().endsWith(".glb");
+    if (!saved || !glb || saved.filename !== scene.filename || saved.kind !== scene.kind) {
       throw new Error(`${scene.name} answered as ${JSON.stringify(scene)}, not as the .glb saved for it`);
     }
     let uris: string[] = [];

@@ -6,6 +6,7 @@ import { createApp } from "../src/app";
 import { makePrint, nonce, register, tempFile } from "./helpers/fileReuse";
 import { isGeneratorScript, keepGeneratorScripts } from "../src/services/printCreation";
 import { prisma } from "../src/db";
+import { NAME_MAX_BYTES } from "../src/files/names";
 
 // A generator script reaches a model as a supporting file, never as a plate, and reaches it once however many
 // times it is offered: a model's script comes down again with every MakerOnline profile after the first (see
@@ -99,7 +100,7 @@ describe("keepGeneratorScripts", () => {
     const kept = await filesOf(print.id);
     expect(kept).toHaveLength(1);
     expect(kept[0]).toMatch(/^a+ \(2\)\.scad$/);
-    expect(kept[0].length).toBeLessThan(name.length + 4);
+    expect(Buffer.byteLength(kept[0])).toBeLessThanOrEqual(NAME_MAX_BYTES);
   });
 
   it("knows a repeat beside a plate of its name by its bytes as stored, line endings and all", async () => {
