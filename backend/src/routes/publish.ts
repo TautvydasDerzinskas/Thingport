@@ -10,7 +10,7 @@ import {
   publishFormOut,
   startPublish,
 } from "../services/publish";
-import { descriptionLength } from "../services/publish/description";
+import { descriptionLength, descriptionLinksTooLong } from "../services/publish/description";
 import { asyncHandler } from "../utils/asyncHandler";
 import { parseBody } from "../utils/validate";
 
@@ -51,8 +51,8 @@ router.post(
   }),
 );
 
-// A description's length as a site getting it each way counts it (PublishRules.descriptionAs), for the wizard to count
-// it as the publish route will. A POST for its body: it reads, and changes nothing.
+// A description's length as a site getting it each way counts it (PublishRules.descriptionAs), and whether its links
+// come to more than any site takes, for the wizard to count it as the publish route will. A POST for its body: it reads, and changes nothing.
 const descriptionSchema = z.object({ description: z.string().max(100_000) });
 
 router.post(
@@ -60,10 +60,13 @@ router.post(
   requireAuth,
   asyncHandler(async (req, res) => {
     const { description } = parseBody(descriptionSchema, req.body);
+    const html = descriptionLength(description, "html");
+    const text = descriptionLength(description, "text");
     res.json({
-      html: descriptionLength(description, "html"),
+      html,
       markdown: descriptionLength(description, "markdown"),
-      text: descriptionLength(description, "text"),
+      text,
+      linksTooLong: descriptionLinksTooLong(description, html, text),
     });
   }),
 );

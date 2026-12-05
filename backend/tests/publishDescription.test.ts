@@ -5,6 +5,7 @@ import {
   descriptionHtml,
   descriptionHtmlWithin,
   descriptionLength,
+  descriptionLinksTooLong,
   descriptionMarkdown,
   descriptionShowsAnything,
   descriptionText,
@@ -77,6 +78,18 @@ describe("a description to publish", () => {
     expect(() => descriptionHtml(huge)).toThrow(DescriptionTooLong);
     expect(() => descriptionText(huge)).toThrow(DescriptionTooLong);
     expect(descriptionShowsAnything(huge)).toBe(true);
+    // A picture in a link counts once: 1,000 linked pictures of a 613-character address come to some 660,000.
+    const linked = `${"[![p][pic]](https://e.co) ".repeat(1000)}\n\n[pic]: https://e.co/${"p".repeat(600)}`;
+    expect(descriptionHtml(linked)).toContain(`<a href="https://e.co"><img src="https://e.co/${"p".repeat(600)}"`);
+    expect(descriptionLength(linked, "html")).toBeLessThanOrEqual(CONVERTED_MAX);
+    expect(descriptionLinksTooLong(linked)).toBe(false);
+    // A link's words count with its address: 1,000 links of 50 characters to one 940-character address are 1,005,000
+    // characters of HTML, though as plain text ("words (address)") they're some 994,000.
+    const label = "w".repeat(50);
+    const worded = `${`[${label}][a] `.repeat(1000)}\n\n[a]: https://e.co/${"p".repeat(927)}`;
+    expect(descriptionLength(worded, "text")).toBeLessThanOrEqual(CONVERTED_MAX);
+    expect(descriptionLength(worded, "html")).toBe(CONVERTED_MAX + 1);
+    expect([descriptionLinksTooLong(worded), descriptionLinksTooLong(huge)]).toEqual([true, true]);
     // Each description starts with all the room.
     expect(descriptionLength("**ab** [x](https://e.co) <b>c</b>", "text")).toBe(21);
   });
@@ -225,8 +238,34 @@ describe("a description to publish", () => {
     expect(descriptionShowsAnything('<img src="https://example.com/p.png">')).toBe(false);
     expect(descriptionShowsAnything("<div><script>show()</script></div>")).toBe(false);
     expect(descriptionShowsAnything("<p>Print flat.</p>")).toBe(true);
+    expect(descriptionShowsAnything("<div><style-guide>Print flat.</style-guide></div>")).toBe(true);
     // A reference to a space is one; in code it shows as written.
     expect(descriptionShowsAnything("&nbsp;")).toBe(false);
+    // As the wizard reads them: HTML's spaces without their `;`, Markdown's only with it; a script's end or a comment in
+    // an attribute is the tag's.
+    expect(descriptionShowsAnything("<p>&nbsp</p>")).toBe(false);
+    expect(descriptionShowsAnything("<p>&#160 &#x20</p>")).toBe(false);
+    expect(descriptionShowsAnything("<p>&#000000032; &#x00000000a0;</p>")).toBe(false);
+    // What HTML reads as text, tags and all, is words; the mark the server holds code by isn't.
+    expect(descriptionShowsAnything("<div><textarea><b></b></textarea></div>")).toBe(true);
+    expect(descriptionShowsAnything("<div><title>&nbsp;</title></div>")).toBe(false);
+    expect(descriptionShowsAnything("<div><xmp>&nbsp;</xmp></div>")).toBe(true);
+    expect(descriptionShowsAnything("<div><noscript><b></b></noscript></div>")).toBe(true);
+    expect(descriptionShowsAnything("<div><iframe><b></b></iframe></div>")).toBe(true);
+    expect(descriptionShowsAnything("<div><plaintext></div>")).toBe(true);
+    expect(descriptionShowsAnything("<p>&#xE000;</p>")).toBe(false);
+    for (const ended of [
+      "<div><!-->Print flat.</div>",
+      "<div><!--->Print flat.</div>",
+      "<div><!-- a --!>Print flat.</div>",
+      "<div><script></script foo>Print flat.</div>",
+      '<div><style></style media=">">Print flat.</div>',
+      "<div><title></title x>Print flat.</div>",
+    ])
+      expect(descriptionShowsAnything(ended)).toBe(true);
+    expect(descriptionShowsAnything("&nbsp")).toBe(true);
+    expect(descriptionShowsAnything('<div><script title="</script>"></script></div>')).toBe(false);
+    expect(descriptionShowsAnything('<p title="<!--">Print flat.</p>')).toBe(true);
     expect(descriptionShowsAnything("&#160;&#x20; &ThickSpace;")).toBe(false);
     expect(descriptionShowsAnything("`&nbsp;`")).toBe(true);
     expect(descriptionShowsAnything("&#0;")).toBe(true);

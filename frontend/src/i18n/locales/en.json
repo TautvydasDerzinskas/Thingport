@@ -6265,7 +6265,9 @@
         "countedAs": {
           "html": "Counted as {{site}} shows it: its text, without Markdown's marks or links' addresses.",
           "markdown": "Counted as {{site}} gets it: Markdown, without pictures from this Thingport instance.",
-          "text": "Counted as {{site}} gets it: plain text without Markdown's marks, each link's address written out."
+          "text": "Counted as {{site}} gets it: plain text without Markdown's marks, each web or email link's address written out.",
+          "typed": "Counted as typed: it couldn't be measured as {{site}} counts it, which can come out longer.",
+          "pending": "Counted as typed until it's measured as {{site}} counts it, a moment after typing stops."
         },
         "summary": "Summary",
         "reupload": "Reupload",
@@ -6338,6 +6340,7 @@
         "draftHelp": "Left on {{site}} as a draft with the first print profile, for you to finish there.",
         "privateHelp": "Published for you only, once {{site}} has checked it. Make it public there when you're ready.",
         "publicHelp": "{{site}} reviews public models before anyone sees them: it takes longer, and wants real photos of each print.",
+        "measuring": "Checking the description for {{site}}…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} print profile",
         "profiles_other": "{{count}} print profiles",
@@ -6352,6 +6355,7 @@
         "description": "Give it a description",
         "descriptionLong": "Shorten the description to {{descriptionMax, number}} characters",
         "descriptionPicturesOnly": "Add words to the description: pictures from this Thingport instance and HTML tags don't go there",
+        "descriptionLinksLong": "Use fewer or shorter links and pictures: with each one's address written out, the description comes to over {{linksMax, number}} characters",
         "category": "Pick a category",
         "source": "Pick an origin this site takes",
         "license": "Pick a licence",
@@ -6380,7 +6384,8 @@
         "PUBLISH_RUNNING": "It's being published there already.",
         "LICENSE_LOCKED": "A remix keeps its original's licence.",
         "SITE_LINK_LIMIT": "This model has 30 links already: remove one to publish it.",
-        "DESCRIPTION_PICTURES_ONLY": "The description shows nothing there: pictures from this Thingport instance and HTML don't go there. Add words."
+        "DESCRIPTION_PICTURES_ONLY": "The description shows nothing there: pictures from this Thingport instance and HTML tags don't go there. Add words.",
+        "DESCRIPTION_LINKS_LONG": "The description comes to over 1,000,000 characters once each link's and picture's address is written out, more than any site takes. Use fewer links and pictures, or shorter addresses."
       },
       "progress": {
         "queued": "Waiting to start",
@@ -6429,6 +6434,7 @@
         "sites": "Sites to publish to",
         "going": "It's already on its way to {{site}}",
         "checkFailed": "Couldn't check its print profiles",
+        "measuring": "Measuring the description…",
         "checkAgain": "Check again",
         "siteFailed": "Couldn't load what {{site}} needs. Please try again.",
         "finding": "Checking whether it started…",

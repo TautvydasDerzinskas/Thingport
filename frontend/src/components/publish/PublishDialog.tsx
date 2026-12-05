@@ -205,10 +205,10 @@ export default function PublishDialog({
   }, [checkKey, print.id, provider, fail, reloads]);
 
   const steps = useMemo(() => (rules ? stepsFor(rules) : []), [rules]);
-  const measured = useDescriptionLengths(input?.description ?? "", Boolean(rules?.descriptionAs));
+  const measured = useDescriptionLengths(input?.description ?? "", Boolean(rules));
   const missing = form && input && rules ? missingByStep(form, input, rules, checks, measured ?? null) : null;
   // Opens on the first step that needs something, once the checks have said what they find and the description is
-  // measured as its site counts it.
+  // measured: as its site counts it, and against what any site takes.
   const checked = toCheck.every(({ plateId }) => checks[plateId]);
   const opened = measured !== undefined;
   useEffect(() => {
@@ -305,11 +305,16 @@ export default function PublishDialog({
     }
   };
 
-  const update = (changes: Partial<PublishInput>) => setInput((prev) => (prev ? { ...prev, ...changes } : prev));
+  const update = (changes: Partial<PublishInput>) => {
+    // Changed before the opening step is picked: it stays on Details, the step shown meanwhile.
+    setStep((current) => current ?? "details");
+    setInput((prev) => (prev ? { ...prev, ...changes } : prev));
+  };
   const index = steps.indexOf(shown);
   const loaded = Boolean(form && input && rules && jobsRead);
   const blocked = form && form.problems.length > 0;
-  const ready = missing ? steps.every((s) => missing[s].length === 0) : false;
+  // Not while the description is being measured, a moment after typing stops.
+  const ready = missing && measured !== undefined ? steps.every((s) => missing[s].length === 0) : false;
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="publish-title">
@@ -391,7 +396,7 @@ export default function PublishDialog({
                 form={form}
                 input={input}
                 rules={rules}
-                measured={measured ?? null}
+                measured={measured}
                 licenses={licenses}
                 site={site}
                 onChange={update}
@@ -409,6 +414,7 @@ export default function PublishDialog({
                 site={site}
                 steps={steps}
                 missing={missing}
+                measuring={measured === undefined}
                 onChange={update}
                 onGoTo={setStep}
               />

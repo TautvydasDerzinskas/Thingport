@@ -26,14 +26,15 @@ vi.mock("../../hooks/useDebouncedValue", () => ({ useDebouncedValue: <T>(value: 
 const asked: { text: string; settle: (lengths: DescriptionLengths | null) => void }[] = [];
 vi.mock("../../api/publish", () => ({
   publishApi: {
-    descriptionLengths: (text: string) =>
-      new Promise((resolve, reject) =>
-        asked.push({ text, settle: (lengths) => (lengths ? resolve(lengths) : reject(new Error("down"))) }),
-      ),
+    descriptionLengths: (text: string, signal?: AbortSignal) =>
+      new Promise((resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        asked.push({ text, settle: (lengths) => (lengths ? resolve(lengths) : reject(new Error("down"))) });
+      }),
   },
 }));
 
-const { useDescriptionLengths } = await import("./useDescriptionLengths");
+const { MEASURE_MS, useDescriptionLengths } = await import("./useDescriptionLengths");
 const render = (description: string, wanted = true) => {
   cursor = 0;
   return useDescriptionLengths(description, wanted);
@@ -54,8 +55,8 @@ describe("a description measured as sites count it", () => {
     const long = "x".repeat(3001);
     // Not yet measured: neither nothing nor the length as typed.
     expect(render(long)).toBeUndefined();
-    await answered({ html: 3001, markdown: 3001, text: 3001 });
-    expect(render(long)).toEqual({ html: 3001, markdown: 3001, text: 3001 });
+    await answered({ html: 3001, markdown: 3001, text: 3001, linksTooLong: false });
+    expect(render(long)).toEqual({ html: 3001, markdown: 3001, text: 3001, linksTooLong: false });
     // Changed, its old measure no longer stands; one the server couldn't make leaves the length as typed.
     expect(render("x")).toBeUndefined();
     await answered(null);
@@ -63,8 +64,31 @@ describe("a description measured as sites count it", () => {
     expect(asked.map((a) => a.text)).toEqual([long, "x"]);
   });
 
-  it("is nothing for a blank one, and not asked for where no site counts it other than as typed", () => {
-    expect(render("  ")).toEqual({ html: 0, markdown: 0, text: 0 });
+  it("is asked for once a text, an answer that failed standing until the text changes", async () => {
+    expect(render("Print flat.")).toBeUndefined();
+    await answered(null);
+    expect(render("Print flat.")).toBeNull();
+    // Its only site unticked and ticked again: nothing asked again, so nothing pending.
+    expect(render("Print flat.", false)).toBeNull();
+    expect(render("Print flat.")).toBeNull();
+    expect(asked.map((a) => a.text)).toEqual(["Print flat."]);
+  });
+
+  it("gives up on a measure the server doesn't answer, leaving the length as typed", async () => {
+    vi.useFakeTimers();
+    try {
+      expect(render("Print flat.")).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(MEASURE_MS - 1);
+      expect(render("Print flat.")).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(render("Print flat.")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is nothing for a blank one, and not asked for before there's a site to measure it for", () => {
+    expect(render("  ")).toEqual({ html: 0, markdown: 0, text: 0, linksTooLong: false });
     expect(render("Print flat.", false)).toBeNull();
     expect(asked).toEqual([]);
   });

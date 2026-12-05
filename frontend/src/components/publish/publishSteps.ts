@@ -45,27 +45,57 @@ const SPACE_REFS = new Set([
   "ThickSpace",
 ]);
 
+// Character references, as Markdown reads them: each ends in `;`, a number of up to 7 digits (6 in hex). HTML reads a
+// number of any length, also without its `;`, and the one space of the names it reads without one (nbsp).
+const TEXT_REF = /&(?:#(?<dec>\d{1,7})|#[xX](?<hex>[\da-fA-F]{1,6})|(?<name>\w+));/g;
+const HTML_REF = /&(?:#(?<dec>\d+);?|#[xX](?<hex>[\da-fA-F]+);?|(?<name>\w+);|(?<bare>nbsp))/g;
+
+// The private character the server holds code blocks by, which it leaves out of raw HTML's words.
+const CODE_MARK = 0xe000;
+
 /** Text with its character references to a space read as one, as a browser shows it: blank only if that's blank. A
- *  reference to a character HTML can't have is shown as one (U+FFFD). */
-const spacesRead = (text: string) =>
-  text.replace(/&(?:#(\d{1,7})|#[xX]([\da-fA-F]{1,6})|(\w+));/g, (ref, dec?: string, hex?: string, name?: string) => {
-    if (name) return SPACE_REFS.has(name) ? " " : ref;
-    const code = dec ? Number(dec) : Number.parseInt(hex ?? "", 16);
-    const valid = code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
-    return valid && !String.fromCodePoint(code).trim() ? " " : ref;
+ *  reference to a character HTML can't have is shown as one (U+FFFD). In raw HTML (`HTML_REF`), the server's code
+ *  mark is left out, written or referred to. */
+const spacesRead = (text: string, refs = TEXT_REF) =>
+  (refs === HTML_REF ? text.replaceAll(String.fromCodePoint(CODE_MARK), "") : text).replace(
+    refs,
+    (ref: string, ...args: unknown[]) => {
+      const { dec, hex, name, bare } = args.at(-1) as Partial<Record<"dec" | "hex" | "name" | "bare", string>>;
+      const named = name ?? bare;
+      if (named) return SPACE_REFS.has(named) ? " " : ref;
+      const code = dec ? Number(dec) : Number.parseInt(hex ?? "", 16);
+      if (code === CODE_MARK && refs === HTML_REF) return "";
+      const valid = code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
+      return valid && !String.fromCodePoint(code).trim() ? " " : ref;
+    },
+  );
+
+// A tag's attributes, to its end: a `>` inside a quoted value is still the tag's.
+const ATTRS = String.raw`(?:[^>"'=]|=\s*"[^"]*(?:"|$)|=\s*'[^']*(?:'|$)|[="'])*`;
+// Elements whose content HTML reads as text, tags and all, to their end tag: a textarea's and a title's with their
+// references read, the others' as written. A plaintext's runs to the end.
+const RAW_TEXT = "textarea|title|xmp|iframe|noembed|noframes|noscript";
+// The end tag of the element a group names, attributes and all, as HTML ends a script or a text element at one.
+const END = (group: number) => `<\\/\\${group}(?=[\\s/>]|$)${ATTRS}>?`;
+// Raw HTML read from the start as HTML is (a comment ends at --> or --!>, or at once with <!--> or <!--->): a comment, a script or a style with all in it, an element whose content is
+// text, a plaintext, any other tag, a doctype. Whichever starts first is taken whole, so one inside another's attribute
+// is that one's.
+const HTML_PARTS = new RegExp(
+  String.raw`<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<(script|style)(?=[\s/>]|$)${ATTRS}>?[\s\S]*?(?:${END(1)}|$)|<(${RAW_TEXT})(?=[\s/>]|$)${ATTRS}>?([\s\S]*?)(?:${END(2)}|$)|<plaintext(?=[\s/>]|$)${ATTRS}>?([\s\S]*)|<\/?[A-Za-z]${ATTRS}>?|<[!?][^>]*>?`,
+  "gi",
+);
+
+/** Raw HTML's text: without its tags, comments, scripts and styles, an element's content that's text kept. Text taken
+ *  as written has its `&` written as a reference, so nothing in it reads as a space. */
+const htmlText = (html: string) =>
+  html.replace(HTML_PARTS, (_part, _hidden?: string, raw?: string, content?: string, plain?: string) => {
+    if (raw !== undefined)
+      return /^(?:textarea|title)$/i.test(raw) ? (content ?? "") : (content ?? "").replaceAll("&", "&amp;");
+    return plain === undefined ? "" : plain.replaceAll("&", "&amp;");
   });
 
-/** A tag, to its end: a `>` inside a quoted attribute value is still the tag's. */
-const TAG = /<(?:\/?[A-Za-z](?:[^>"'=]|=\s*"[^"]*(?:"|$)|=\s*'[^']*(?:'|$)|[="'])*|[!?][^>]*)>?/g;
-
-/** Whether raw HTML shows words, which go as text: what's left without its tags, comments, scripts and styles. */
-const htmlShowsWords = (html: string) =>
-  spacesRead(
-    html
-      .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
-      .replace(/<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, "")
-      .replace(TAG, ""),
-  ).trim() !== "";
+/** Whether raw HTML shows words, which go as text. */
+const htmlShowsWords = (html: string) => spacesRead(htmlText(html), HTML_REF).trim() !== "";
 
 /** Whether some of these show on a site: words, or a picture off the open web. Of raw HTML only a block's words go (a
  *  tag in a line of text has its words in the text), and no picture in it, nor a picture this instance keeps, whose alt
@@ -102,6 +132,7 @@ export type Missing =
   | "tagCount"
   | "description"
   | "descriptionPicturesOnly"
+  | "descriptionLinksLong"
   | "descriptionLong"
   | "summary"
   | "summaryLong"
@@ -128,6 +159,9 @@ export const tagMaxOf = (rules: PublishRules) => rules.tagMax ?? TAG_MAX;
 export const descriptionMaxOf = (rules: PublishRules) => rules.descriptionMax ?? DESCRIPTION_MAX;
 /** The longest description the publish route takes. */
 export const DESCRIPTION_MAX = 100_000;
+/** The most a description may come to with its links' and pictures' addresses written out, on any site: the server's
+ *  CONVERTED_MAX, which it says a description is past (DescriptionLengths.linksTooLong). */
+export const LINKS_MAX = 1_000_000;
 /** The description's length as the site counts it toward its limit: as it gets it (descriptionAs), once the server has
  *  measured it, else as typed. */
 export const descriptionLengthOf = (description: string, rules: PublishRules, measured: DescriptionLengths | null) =>
@@ -235,6 +269,7 @@ export function missingByStep(
   if (rules.tagsMax && tagCount(input.tags) > rules.tagsMax) details.push("tagCount");
   if (rules.descriptionRequired && !input.description.trim()) details.push("description");
   else if (rules.descriptionRequired && showsNothing(input.description)) details.push("descriptionPicturesOnly");
+  else if (measured?.linksTooLong) details.push("descriptionLinksLong");
   else if (descriptionLengthOf(input.description, rules, measured) > descriptionMaxOf(rules)) {
     details.push("descriptionLong");
   }
