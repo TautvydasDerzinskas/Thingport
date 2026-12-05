@@ -24,7 +24,7 @@ import type { ProfileEntry } from "./PrintProfiles/entries";
 import PrintAskToast from "./PrintAskToast";
 import { printAskMode } from "./printAsk";
 import PrintRecordDialog from "./PrintRecordDialog";
-import { localPrintDate } from "./printRecordHistory";
+import { localPrintDate, sharedReader } from "./printRecordHistory";
 
 export { localPrintDate };
 
@@ -56,7 +56,7 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
   const [dialog, setDialog] = useState<"record" | "history" | null>(null);
   const [recent, setRecent] = useState<RecentPrintRecords | null>(null);
   const [marking, setMarking] = useState(false);
-  const recentRead = useRef<Promise<RecentPrintRecords> | null>(null);
+  const [recentReader] = useState(() => sharedReader(() => printsApi.recentPrintRecords()));
   // The record "Add details" opens the dialog on, and the one "Yes, printed" made.
   const [editRecord, setEditRecord] = useState<PrintRecord | null>(null);
   const quickRecordId = useRef<string | null>(null);
@@ -79,17 +79,13 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
   if (askMode && !askMounted) setAskMounted(true);
 
   // Read once a menu opens, and again after a record changes them.
-  const readRecent = () => {
-    recentRead.current ??= printsApi.recentPrintRecords().catch((err: unknown) => {
+  const readRecent = () =>
+    recentReader.read(setRecent, (err) => {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
-      recentRead.current = null;
       return NO_RECENT;
     });
-    void recentRead.current.then(setRecent);
-    return recentRead.current;
-  };
   const recorded = (updated: Print) => {
-    recentRead.current = null;
+    recentReader.invalidate();
     onUpdated?.(updated);
   };
 

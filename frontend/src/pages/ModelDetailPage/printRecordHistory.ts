@@ -38,3 +38,32 @@ export function printRecordHistoryReader({
     },
   };
 }
+
+/** One read shared by everyone who asks until `invalidate` (a record changed). An answer is handed on only while no
+ *  change came after it was asked, so an older answer arriving late can't replace a newer one. */
+export function sharedReader<T>(read: () => Promise<T>) {
+  let generation = 0;
+  let pending: Promise<T> | null = null;
+  return {
+    read(onAnswer: (value: T) => void, onError: (err: unknown) => T): Promise<T> {
+      const asked = generation;
+      if (!pending) {
+        const current: Promise<T> = read().catch((err: unknown) => {
+          // A failed read is asked again next time, unless a newer one took its place already.
+          if (pending === current) pending = null;
+          return onError(err);
+        });
+        pending = current;
+      }
+      const answer = pending;
+      void answer.then((value) => {
+        if (generation === asked) onAnswer(value);
+      });
+      return answer;
+    },
+    invalidate() {
+      generation += 1;
+      pending = null;
+    },
+  };
+}

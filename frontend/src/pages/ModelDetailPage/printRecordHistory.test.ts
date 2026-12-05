@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { PrintRecord } from "../../api/prints";
-import { printRecordHistoryReader } from "./printRecordHistory";
+import { printRecordHistoryReader, sharedReader } from "./printRecordHistory";
 
 function deferred() {
   let resolve!: (records: PrintRecord[]) => void;
@@ -91,4 +91,66 @@ it.each(["unmount", "effect cleanup"])("does not publish results after %s", asyn
   s.initial.resolve([]);
   await first;
   expect(s.state()).toEqual({ records: null, error: null });
+});
+
+/** A promise of any type to settle by hand. */
+function settleable<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (err: unknown) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+it("shares one read, and drops an answer asked before a change that arrives after a newer one", async () => {
+  const before = settleable<string>();
+  const after = settleable<string>();
+  const read = vi.fn<() => Promise<string>>().mockReturnValueOnce(before.promise).mockReturnValueOnce(after.promise);
+  const reader = sharedReader(read);
+  const answers: string[] = [];
+  const onError = () => "none";
+
+  void reader.read((value) => answers.push(value), onError);
+  void reader.read((value) => answers.push(value), onError);
+  expect(read).toHaveBeenCalledTimes(1);
+  reader.invalidate();
+  void reader.read((value) => answers.push(value), onError);
+  expect(read).toHaveBeenCalledTimes(2);
+
+  after.resolve("P2");
+  await after.promise;
+  before.resolve("P1");
+  await before.promise;
+  await Promise.resolve();
+  expect(answers).toEqual(["P2"]);
+});
+
+it("reads again after a failure, and a late failure doesn't drop a newer read", async () => {
+  const first = settleable<string>();
+  const second = settleable<string>();
+  const read = vi
+    .fn<() => Promise<string>>()
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+    .mockResolvedValue("P3");
+  const reader = sharedReader(read);
+  const onError = () => "none";
+
+  void reader.read(() => {}, onError);
+  reader.invalidate();
+  void reader.read(() => {}, onError);
+  first.reject(new Error("offline"));
+  await first.promise.catch(() => {});
+  await Promise.resolve();
+  // The newer read is still the shared one.
+  void reader.read(() => {}, onError);
+  expect(read).toHaveBeenCalledTimes(2);
+
+  second.reject(new Error("offline"));
+  await second.promise.catch(() => {});
+  await Promise.resolve();
+  expect(await reader.read(() => {}, onError)).toBe("P3");
+  expect(read).toHaveBeenCalledTimes(3);
 });
