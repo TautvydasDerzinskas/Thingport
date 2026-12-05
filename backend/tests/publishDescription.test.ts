@@ -225,6 +225,7 @@ describe("a description to publish", () => {
     expect(descriptionShowsAnything('<img src="https://example.com/p.png">')).toBe(false);
     expect(descriptionShowsAnything("<div><script>show()</script></div>")).toBe(false);
     expect(descriptionShowsAnything("<p>Print flat.</p>")).toBe(true);
+    expect(descriptionShowsAnything("<div><style-guide>Print flat.</style-guide></div>")).toBe(true);
     // A reference to a space is one; in code it shows as written.
     expect(descriptionShowsAnything("&nbsp;")).toBe(false);
     expect(descriptionShowsAnything("&#160;&#x20; &ThickSpace;")).toBe(false);

@@ -63,7 +63,7 @@ const htmlShowsWords = (html: string) =>
   spacesRead(
     html
       .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
-      .replace(/<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, "")
+      .replace(/<(script|style)(?=[\s/>]|$)[\s\S]*?(?:<\/\1\s*>|$)/gi, "")
       .replace(TAG, ""),
   ).trim() !== "";
 

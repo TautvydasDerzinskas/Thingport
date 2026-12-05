@@ -305,7 +305,11 @@ export default function PublishDialog({
     }
   };
 
-  const update = (changes: Partial<PublishInput>) => setInput((prev) => (prev ? { ...prev, ...changes } : prev));
+  const update = (changes: Partial<PublishInput>) => {
+    // Changed before the opening step is picked: it stays on Details, the step shown meanwhile.
+    setStep((current) => current ?? "details");
+    setInput((prev) => (prev ? { ...prev, ...changes } : prev));
+  };
   const index = steps.indexOf(shown);
   const loaded = Boolean(form && input && rules && jobsRead);
   const blocked = form && form.problems.length > 0;

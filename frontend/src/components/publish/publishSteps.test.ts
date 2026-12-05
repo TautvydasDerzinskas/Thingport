@@ -220,6 +220,9 @@ describe("the publish wizard's steps", () => {
       "<p>a < b</p>",
       '<p title=">">Print flat.</p>',
       '<p class=a"b>Print flat.</p>',
+      // A tag that only starts like a script or a style is neither.
+      "<div><style-guide>Print flat.</style-guide></div>",
+      "<div><scripts>Print flat.</scripts></div>",
       "![render](https://example.com/p.png)",
       "![render](<https://example.com/p.png>)",
       "![p][pic]\n\n[pic]: https://example.com/p.png",
