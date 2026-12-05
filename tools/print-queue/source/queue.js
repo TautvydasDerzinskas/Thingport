@@ -1,5 +1,5 @@
-// The queue itself, without a window: what a print job holds, how it moves between statuses, how the board sorts
-// them, what a model's page shows for a person's jobs on it, and who already has a model queued.
+// The queue itself, without a window: what a print job holds, how it moves between statuses and who moved it there,
+// how the board sorts them, what a model's page shows for a person's jobs on it, and who already has a model queued.
 
 /** The board's columns, in order. */
 export const STATUSES = ["queued", "printing", "printed", "failed"];
@@ -17,13 +17,13 @@ export function newId(now = Date.now(), random = Math.random) {
   return `${now.toString(36)}${random().toString(36).slice(2, 8)}`;
 }
 
-/** A model as a job in the queue. */
-export function newJob(model, now = new Date()) {
+/** A model as a job in the queue, with the note it was asked with. */
+export function newJob(model, now = new Date(), note = "") {
   return {
     status: "queued",
     modelId: model.id,
     name: model.name,
-    note: "",
+    note,
     queuedAt: now.toISOString(),
     startedAt: null,
     finishedAt: null,
@@ -32,6 +32,9 @@ export function newJob(model, now = new Date()) {
 
 const text = (value) => typeof value === "string";
 const maybeText = (value) => value === null || typeof value === "string";
+/** Who started printing it or finished it: anyone the writer lets help, so not always the writer. */
+const maybePerson = (value) =>
+  value === undefined || value === null || (typeof value === "object" && text(value.id) && text(value.name));
 
 /** Whether a shared value is a job this tool wrote, whole: anyone can write anything, and the board sorts by these. */
 export function isJob(value) {
@@ -44,21 +47,42 @@ export function isJob(value) {
     text(value.queuedAt) &&
     maybeText(value.startedAt) &&
     maybeText(value.finishedAt) &&
-    text(value.note)
+    text(value.note) &&
+    maybePerson(value.printer)
   );
 }
 
-/** The job in another status, with the times that status keeps. */
-export function moved(job, status, now = new Date()) {
+/** Whether a job opens its model to the people who see the queue: while it waits or prints, when it's needed. */
+export function lends(job) {
+  return ACTIVE.has(job.status);
+}
+
+/** The job in another status, with the times that status keeps and who moved it there (`by`, `{ id, name }`). */
+export function moved(job, status, now = new Date(), by = null) {
   const at = now.toISOString();
-  // Back in the queue: at its end, as though queued now.
+  // Back in the queue: at its end, as though queued now, and nobody's to print yet.
   if (status === "queued") {
     const queued = { ...job, status, queuedAt: at, startedAt: null, finishedAt: null };
     delete queued.queueOrder;
+    delete queued.printer;
     return queued;
   }
-  if (status === "printing") return { ...job, status, startedAt: at, finishedAt: null };
-  return { ...job, status, finishedAt: at };
+  const printer = by ? { id: by.id, name: by.name } : (job.printer ?? null);
+  if (status === "printing") return { ...job, status, startedAt: at, finishedAt: null, printer };
+  return { ...job, status, finishedAt: at, printer };
+}
+
+/** Who printed it, or is printing it, when that's someone other than its writer `ownerId`; null otherwise. */
+export function printedBy(job, ownerId) {
+  if (job.status === "queued" || !job.printer || job.printer.id === ownerId) return null;
+  return job.printer;
+}
+
+/** What a helper's move tells the job's writer, as a notification: printed or failed, nothing else. */
+export function notifyFor(job, status) {
+  if (status === "printed") return { key: "notify.printed", values: { name: job.name }, tone: "success" };
+  if (status === "failed") return { key: "notify.failed", values: { name: job.name }, tone: "error" };
+  return undefined;
 }
 
 /** When its status last changed. */
@@ -80,18 +104,26 @@ export function cardDate(iso, language, now = new Date()) {
 // Which of a person's jobs on a model their chip shows: one printing, then one queued, then the latest finished.
 const RANK = { printing: 0, queued: 1, printed: 2, failed: 2 };
 
-/** What a model's page shows for a person's jobs on it, or null for none. */
-export function summaryOf(jobs) {
+/** What a model's page shows for a person's jobs on it, or null for none: with who printed it, where that's someone
+ *  else than its writer `ownerId` (`by`, a name, and a label saying "you" where it's the reader, `viewerId`). */
+export function summaryOf(jobs, ownerId = null, viewerId = null) {
   if (!jobs.length) return null;
   const [shown] = jobs.toSorted(
     (a, b) => RANK[a.status] - RANK[b.status] || statusDate(b).localeCompare(statusDate(a)),
   );
-  return { label: `status.${shown.status}`, tone: TONES[shown.status], date: statusDate(shown) };
+  const printer = ownerId ? printedBy(shown, ownerId) : null;
+  const byYou = Boolean(printer && viewerId && printer.id === viewerId);
+  return {
+    label: printer ? `part.${shown.status}By${byYou ? "You" : ""}` : `status.${shown.status}`,
+    tone: TONES[shown.status],
+    date: statusDate(shown),
+    by: printer ? printer.name : null,
+  };
 }
 
 /** A model page's chips: each person with jobs on the model, or on a copy of it, once with what their jobs come to; the
- *  user first, then by name. */
-export function chipsOf(entries) {
+ *  user first, then by name. `viewerId`, the reader, so a print of theirs reads as theirs. */
+export function chipsOf(entries, viewerId = null) {
   const byPerson = new Map();
   for (const entry of entries) {
     if (!entry.key.startsWith(JOB) || !isJob(entry.value)) continue;
@@ -101,7 +133,7 @@ export function chipsOf(entries) {
     byPerson.set(id, person);
   }
   return [...byPerson.values()]
-    .map(({ user, mine, jobs }) => ({ user, mine, summary: summaryOf(jobs) }))
+    .map(({ user, mine, jobs }) => ({ user, mine, summary: summaryOf(jobs, user?.id ?? null, viewerId) }))
     .toSorted((a, b) => Number(b.mine) - Number(a.mine) || (a.user?.name ?? "").localeCompare(b.user?.name ?? ""));
 }
 
