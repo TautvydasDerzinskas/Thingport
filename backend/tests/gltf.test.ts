@@ -330,6 +330,19 @@ describe("finding what a .gltf points at among files", () => {
     expect(left).toContain(padded);
   });
 
+  it("matches a folder read from disk as spelled, a file's name in any case", async () => {
+    const { gltf, bin } = cubeGltf({ imageUri: "base.png" });
+    const scene = () => [write("left/scene.gltf", gltf), write("left/scene.bin", bin)];
+    for (const name of ["Left/base.png", "Left/base.png "]) {
+      const other = write(name, Buffer.from("another folder"));
+      const { packed } = await packGltfFiles([...scene(), other], tempPath, made);
+      expect(packed).not.toContain(other);
+    }
+    const ours = write("left/Base.png", await png());
+    const { packed } = await packGltfFiles([...scene(), ours], tempPath, made);
+    expect(packed).toContain(ours);
+  });
+
   it("reads only a file's name as kept in a folder read from disk, never its folders", async () => {
     const { gltf, bin } = cubeGltf({ imageUri: "textures/base.png" });
     const elsewhere = () => write("left/textures /base.png", Buffer.from("another folder"));

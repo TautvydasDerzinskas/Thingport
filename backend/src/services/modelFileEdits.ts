@@ -166,6 +166,7 @@ export async function addModelFiles(
     atOf,
     (file) => uploads[atOf.get(file)!].originalname,
     answers,
+    !!opId,
   );
   try {
     // The files a scene took that an earlier try of this request saved on their own answer from their own receipts.
@@ -266,6 +267,7 @@ async function packEach<T extends UploadedFile>(
   atOf: Map<T, number>,
   sentName: (file: T) => string,
   answers: Map<number, AddedFile>,
+  keyed: boolean,
 ): Promise<{ files: T[]; glbs: string[]; partsOf: Map<T, T[]>; sentOf: Map<T, string>; unpacked: Map<T, T[]> }> {
   // Packed under the names they were sent as, which a scene names them by and a kept name may have changed; a scene
   // whose name sent doesn't read as a .gltf (a trailing space) is packed under its kept file name, in the folder it
@@ -294,8 +296,8 @@ async function packEach<T extends UploadedFile>(
   const unpacked = new Map<T, T[]>();
   for (const gltf of files.filter((file) => isGltfName(file.originalname))) {
     try {
-      // The .gltf as sent, which packing writes out again.
-      const sent = await sha256OfRegularFile(gltf.path);
+      // The .gltf as sent, which packing writes out again: read only for a keyed request's repeat to be told by.
+      const sent = keyed ? await sha256OfRegularFile(gltf.path) : undefined;
       // A caller's names, which may have lost their folders.
       const packed = await withGltfPacked([sentFile(gltf), ...others.map(sentFile)], { looseNames: true });
       glbs.push(...packed.glbs);
@@ -308,7 +310,7 @@ async function packEach<T extends UploadedFile>(
         for (const part of parts) used.add(part);
         atOf.set(glb, atOf.get(gltf)!);
         partsOf.set(glb, parts);
-        sentOf.set(glb, sent);
+        if (sent) sentOf.set(glb, sent);
         out.push(glb);
       }
     } catch (error) {

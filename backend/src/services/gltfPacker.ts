@@ -199,8 +199,15 @@ function findReferenced<T extends PackableFile>(
   const byPath = files.filter((file) => pathOf(file) === wanted);
   if (byPath.length === 1) return byPath[0];
   if (byPath.length > 1) return undefined;
-  // Then the whole path in any case, when that finds one file: "Base.png" for a scene's "base.png".
-  const byCase = files.filter((file) => pathOf(file).toLowerCase() === wanted.toLowerCase());
+  // A folder as named: in any case where names may have lost their folders' spelling on the way, as spelled where
+  // they're read from disk, which may tell "Left" and "left" apart.
+  const dirKey = (relative: string) =>
+    looseNames ? path.posix.dirname(relative).toLowerCase() : path.posix.dirname(relative);
+  const baseKey = (relative: string) => path.posix.basename(relative).toLowerCase();
+  // Then the whole path, its name in any case, when that finds one file: "Base.png" for a scene's "base.png".
+  const byCase = files.filter(
+    (file) => dirKey(pathOf(file)) === dirKey(wanted) && baseKey(pathOf(file)) === baseKey(wanted),
+  );
   if (byCase.length === 1) return byCase[0];
   if (byCase.length > 1) return undefined;
   // Then by its whole path as it'll be kept: "textures/base.png " sent for "textures/base.png", before any file of
@@ -213,12 +220,11 @@ function findReferenced<T extends PackableFile>(
       .split("/")
       .map((part) => (part === ".." ? part : kept(part)))
       .join("/");
-  const rawDir = (relative: string) => path.posix.dirname(relative).toLowerCase();
   const keptName = (relative: string) => kept(path.posix.basename(relative));
   const byKeptPath = files.filter((file) =>
     looseNames
       ? keptPath(pathOf(file)) === keptPath(wanted)
-      : rawDir(pathOf(file)) === rawDir(wanted) && keptName(pathOf(file)) === keptName(wanted),
+      : dirKey(pathOf(file)) === dirKey(wanted) && keptName(pathOf(file)) === keptName(wanted),
   );
   if (byKeptPath.length) return byKeptPath.length === 1 ? byKeptPath[0] : undefined;
   // By its name alone, then by its name as it'll be kept ("buffer.bin " sent for a scene's "buffer.bin"), each when
@@ -230,14 +236,14 @@ function findReferenced<T extends PackableFile>(
   const bare = (file: T) => !pathOf(file).includes("/");
   const near = (file: T, dirOf: (relative: string) => string) =>
     (looseNames && bare(file)) || (inFolder(file) && (bare(file) || dirOf(pathOf(file)) === dirOf(wanted)));
-  const byName = files.filter((file) => path.posix.basename(pathOf(file)).toLowerCase() === base && near(file, rawDir));
+  const byName = files.filter((file) => path.posix.basename(pathOf(file)).toLowerCase() === base && near(file, dirKey));
   if (byName.length) return byName.length === 1 ? byName[0] : undefined;
   const keptDir = (relative: string) => {
     const parent = path.posix.dirname(relative);
     return parent === "." ? "" : keptPath(parent);
   };
   const byKept = files.filter(
-    (file) => kept(path.posix.basename(pathOf(file))) === kept(base) && near(file, looseNames ? keptDir : rawDir),
+    (file) => kept(path.posix.basename(pathOf(file))) === kept(base) && near(file, looseNames ? keptDir : dirKey),
   );
   return byKept.length === 1 ? byKept[0] : undefined;
 }

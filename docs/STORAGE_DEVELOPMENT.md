@@ -66,7 +66,8 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   can interleave file by file (each name is still numbered apart from those saved before it). An added
   file goes by its kind; a sliced one takes the prepared slot only while it's empty, and only a role given (a copy's,
   or `setModelFileRole`) replaces the print, the one before kept as a supporting file (D4-J). An addition answers each
-  file on its own; with an `op_id` each file has a key (a plate's upload ID, a file's operation key), so the request
+  file on its own, except when none of them is saved: the request then answers with one error, the first whose
+  outcome is unknown, else the first refusal (REST and MCP alike); with an `op_id` each file has a key (a plate's upload ID, a file's operation key), so the request
   again answers with what the first one saved (its name and role as they were then) while that row stands, and with a
   409 once it was removed or moved between plate and file (a new row, `operation_result_gone` for a file), never saving
   it twice, for as long as its receipt is kept (a file's operation key 7 days after it settles, a plate's upload receipt
@@ -278,7 +279,8 @@ regression or a bug in what it does, is a finding as usual.
   there, and `LICENSE.txt` is written again.
 - **Prepared print.** A sliced file saved without a role takes the model's prepared slot only while it's empty, so of
   several the first is the print and the rest supporting files. One saved with the `PREPARED` role given (a copy of a
-  print) takes the slot, and the print before it stays as a supporting file: nothing is deleted either way.
+  print) takes the slot, and the print before it stays as a supporting file: nothing is deleted either way. In a
+  model's create, the first file given the role takes the slot over a sliced file without one before it.
 - **A tool's plates.** A plate with a `sourcePath` reads a tool's file, under `storage/tools/<tool>/<version>/`
   (`toolsService.ts`): one file for every user's copy of the tool's model.
 - **Stops and crashes.** A stop lets turns under way finish within `SHUTDOWN_GRACE_MS` (`lifecycle.ts`). What a crash,

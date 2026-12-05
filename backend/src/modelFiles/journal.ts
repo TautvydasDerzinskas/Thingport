@@ -112,6 +112,7 @@ export async function beginOp(
 ): Promise<{ op: Op } | { replay: Prisma.JsonValue | null }> {
   assertLane(lane, o.printId);
   await settleUnknown(o.printId);
+  let replacing: string | null = null;
   if (o.clientKey) {
     const prior = await prisma.modelOperation.findUnique({ where: { clientKey: o.clientKey } });
     // A key names one change of one model, by one person: another's is a request made wrong.
@@ -130,8 +131,12 @@ export async function beginOp(
     if (now?.status === "ABORTED" && sent && o.fingerprint && sent !== o.fingerprint) {
       throw new HttpError(409, "This request's key was already used for a different file", "operation_key_reused");
     }
-    // Run again only once what it placed is taken back: an undo that fails throws here, and the key waits.
-    if (now?.status === "ABORTED") await undo(now.id, now.entries, null);
+    // Run again only once what it placed is taken back: an undo that fails throws here, and the key waits. Its row
+    // and key stay until this try's row takes them over.
+    if (now?.status === "ABORTED") {
+      await undo(now.id, now.entries, now.clientKey);
+      replacing = now.id;
+    }
   }
   const id = randomUUID();
   await prisma.modelOperation.create({
@@ -141,12 +146,25 @@ export async function beginOp(
       userId: o.userId ?? null,
       kind,
       bootId: BOOT_ID,
-      clientKey: o.clientKey ?? null,
+      clientKey: replacing ? null : (o.clientKey ?? null),
       // What a keyed try was sent, kept from its start so a try again after it fails is told by it; a commit's own
       // result takes its place.
       ...(o.clientKey && o.fingerprint ? { result: { fingerprint: o.fingerprint } } : {}),
     },
   });
+  if (replacing) {
+    // The key passes from the failed try to this one in one step: a try again that can't start leaves it with the
+    // failed try, which still refuses other bytes.
+    try {
+      await prisma.$transaction([
+        prisma.modelOperation.delete({ where: { id: replacing } }),
+        prisma.modelOperation.update({ where: { id }, data: { clientKey: o.clientKey } }),
+      ]);
+    } catch (err) {
+      await prisma.modelOperation.deleteMany({ where: { id } }).catch(() => undefined);
+      throw err;
+    }
+  }
   live.set(id, []);
   return { op: { id, printId: o.printId } };
 }

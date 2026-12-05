@@ -65,6 +65,21 @@ describe("a new model", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
+  it("gives the prepared slot to the file given the role, over a sliced one without it before", async () => {
+    const owner = await kit.user();
+    const title = `Chosen ${kit.nonce()}`;
+    const [auto, chosen] = files("auto.gcode", "chosen.gcode");
+    const { print } = await createPrint(owner.id, { title }, title, plates("Part.stl"), {
+      files: [auto, { ...chosen, role: "PREPARED" }],
+    });
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id }, orderBy: { filename: "asc" } });
+    expect(kept.map((file) => [file.filename, file.role])).toEqual([
+      ["auto.gcode", "SUPPORTING"],
+      ["chosen.gcode", "PREPARED"],
+    ]);
+    expect(print.preparedFileId).toBe(kept[1].id);
+  });
+
   it("numbers the second of two files of one name, rather than refuse the create", async () => {
     const owner = await kit.user();
     const title = `Two notes ${kit.nonce()}`;

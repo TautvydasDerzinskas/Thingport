@@ -15,6 +15,7 @@ import { addPlatesToPrint, createPrint, factsMoved, factsStill } from "../src/se
 import { deletePreparedFile, saveFile, saveFileFromTemp } from "../src/services/printFileService";
 import { checkLibraryInvariants, faults, hits, pauseAt, useStorageKit, type KitUser } from "./harness";
 import { disputeTransactions } from "./helpers/transactions";
+import { withModel } from "../src/modelFiles/lane";
 
 // A model's files one request at a time: POST /print/:id/files adds many, each where its kind says and answered on its
 // own; PATCH renames any of them or changes what it is to the model (D4-J, D4-L, D4-O).
@@ -65,6 +66,24 @@ async function withGlbWritesFailing<T>(run: () => Promise<T>): Promise<T> {
   } finally {
     writing.mockRestore();
   }
+}
+
+/** Holds the model's lane with a turn of its own, so a request queues behind it: `reachedBy` waits until the request
+ *  has queued, and `release` ends the held turn. */
+function holdLane(printId: string) {
+  // Counted from here: the held turn queues first, the request's next.
+  const queued = pauseAt("lock:lane", 2, { path: printId });
+  let free!: () => void;
+  const gate = new Promise<void>((resolve) => (free = resolve));
+  const held = withModel(printId, "busy", () => gate);
+  return {
+    reachedBy: (res: Promise<unknown>) => queued.reachedBy(res),
+    release: () => {
+      queued.release();
+      free();
+      return held;
+    },
+  };
 }
 
 /** `cp -p` keeps a file's nanosecond modified time, which Node can't set; where there's no such `cp` (Windows), the
@@ -756,6 +775,23 @@ describe("changing what a file is", () => {
     const same = await add(print.id, [["notes.txt", "first"]], fields);
     expect(same.status).toBe(200);
     expect(same.body.results[0]).toMatchObject({ ok: true, filename: "notes.txt" });
+  });
+
+  it("keeps a failed file's key for its bytes when the try again can't start", async () => {
+    const { print } = await model();
+    const fields = { op_id: "failed-key-2" };
+    faults.at("fileState:journal.place", 1, "EIO");
+    expect((await add(print.id, [["notes.txt", "first"]], fields)).status).toBe(500);
+    // The same bytes again, whose operation can't be recorded.
+    const starting = vi.spyOn(prisma.modelOperation, "create").mockRejectedValueOnce(new Error("database gone"));
+    try {
+      expect((await add(print.id, [["notes.txt", "first"]], fields)).status).toBeGreaterThanOrEqual(500);
+    } finally {
+      starting.mockRestore();
+    }
+    const other = await add(print.id, [["notes.txt", "other"]], fields);
+    expect([other.status, other.body.code]).toEqual([409, "operation_key_reused"]);
+    expect((await add(print.id, [["notes.txt", "first"]], fields)).status).toBe(200);
   });
 
   it("refuses a keyed repeat whose bytes differ only in line endings, as the bytes sent differ", async () => {
@@ -1489,23 +1525,27 @@ describe("changing what a file is", () => {
       renamed.push(String(b));
       return real(a, b);
     });
-    const renaming = pauseAt("rename:journal.move");
-    const res = kit.start(() => patch(made.print.id, notes.id, { name: "Notes.txt" }));
-    await renaming.reachedBy(res);
-    const failing = vi.spyOn(prisma.modelOperation, "update").mockRejectedValueOnce(new Error("database gone"));
-    const before = mismatchedFiles();
-    let done: Awaited<typeof res>;
+    let before: number;
+    let done: Awaited<ReturnType<typeof patch>>;
     try {
+      const renaming = pauseAt("rename:journal.move");
+      const res = kit.start(() => patch(made.print.id, notes.id, { name: "Notes.txt" }));
+      await renaming.reachedBy(res);
+      const failing = vi.spyOn(prisma.modelOperation, "update").mockRejectedValueOnce(new Error("database gone"));
+      before = mismatchedFiles();
       try {
-        fs.writeFileSync(from, "replaced");
+        try {
+          fs.writeFileSync(from, "replaced");
+        } finally {
+          renaming.release();
+        }
+        done = await res;
       } finally {
-        renaming.release();
+        failing.mockRestore();
       }
-      done = await res;
     } finally {
-      failing.mockRestore();
+      watching.mockRestore();
     }
-    watching.mockRestore();
     expect(done.status).toBe(500);
     // Back through the journalled name, then to its old spelling.
     const [through, back] = renamed.slice(-2);
@@ -1784,7 +1824,7 @@ describe("changing what a file is", () => {
     // With a hash, as the backfill records one.
     const row = await prisma.printFile.update({ where: { id: spare.id }, data: { contentSha256: "f".repeat(64) } });
     expect(row.metadata).not.toBeNull();
-    const queued = pauseAt("lock:lane");
+    const queued = holdLane(print.id);
     const res = kit.start(() => patch(print.id, spare.id, { role: "prepared" }));
     await queued.reachedBy(res);
     try {
@@ -1815,7 +1855,7 @@ describe("changing what a file is", () => {
       ])
     ).body.results;
     const row = await prisma.printFile.update({ where: { id: spare.id }, data: { contentSha256: "f".repeat(64) } });
-    const queued = pauseAt("lock:lane");
+    const queued = holdLane(print.id);
     const res = kit.start(() => patch(print.id, spare.id, { name: "final.gcode", role: "prepared" }));
     await queued.reachedBy(res);
     try {
@@ -1838,7 +1878,7 @@ describe("changing what a file is", () => {
       await add(print.id, [["job.gcode", "; estimated printing time (normal mode) = 30m\nG28\n"]], { as: "plate" })
     ).body.results;
     const row = await prisma.plate.update({ where: { id: job.id }, data: { contentSha256: "f".repeat(64) } });
-    const queued = pauseAt("lock:lane");
+    const queued = holdLane(print.id);
     const res = kit.start(() => patch(print.id, job.id, { role: "prepared" }));
     await queued.reachedBy(res);
     try {

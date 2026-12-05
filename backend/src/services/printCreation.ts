@@ -739,13 +739,15 @@ async function createModelIn(
       return names.get(key)!;
     };
     for (const row of planned2.rows) namesIn(row.folder).add(row.filename.toLowerCase());
+    // One given the role takes the slot, as it does on a model that has one (D4-J): the first of them.
+    const given = plan.kept.find((one) => one.role === "PREPARED");
     for (const one of plan.kept) {
       const safeName = freePlateFilename(one.staged.safeName, namesIn(one.folder));
       namesIn(one.folder).add(safeName.toLowerCase());
       // The first sliced file takes the model's empty slot; any after it are kept as supporting files (D4-J).
       const sliced =
         one.role === "PREPARED" || (!one.role && (isPreparedPrintFilename(safeName) || !!one.staged.metadata));
-      const role = sliced && !prepared ? "PREPARED" : "SUPPORTING";
+      const role = (given ? one === given : sliced && !prepared) ? "PREPARED" : "SUPPORTING";
       if (role === "PREPARED") prepared = true;
       const storagePath = await renderPrintFileStoragePath(planned, safeName, one.folder, chosen);
       chosen.add(storagePath);

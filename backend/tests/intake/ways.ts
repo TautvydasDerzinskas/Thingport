@@ -148,6 +148,7 @@ function leftOut(sent: string[], results: FileAnswer[]): string[] {
     // Junk as the server reads it: by the name as sent or as it'd be kept (" .DS_Store ").
     const junk = isJunk(result.name) || isJunk(normalizeFileName(result.name));
     if (result.code === "junk" && !junk) throw new Error(`${result.name} refused as junk`);
+    if (junk && (result.ok || result.code !== "junk")) throw new Error(`${result.name} is junk, not refused as junk`);
   }
   return results.filter((result) => !result.ok && result.code !== "junk").map((result) => result.name);
 }
