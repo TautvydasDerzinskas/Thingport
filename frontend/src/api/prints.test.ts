@@ -472,4 +472,18 @@ describe("printsApi.addFiles", () => {
       await expect(sent).rejects.not.toBeInstanceOf(FilesRefusedError);
     }
   });
+
+  it("doesn't call a repeat answered while its first try is still under way a refusal, as that one can still save", async () => {
+    const coded = (code: string) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "Busy", code }), { status: 409 })),
+      );
+    coded("operation_in_progress");
+    const sent = printsApi.addFiles("print", [file()], { opId: "op" });
+    await expect(sent).rejects.toThrow("Busy");
+    await expect(sent).rejects.not.toBeInstanceOf(FilesRefusedError);
+    coded("operation_key_reused");
+    await expect(printsApi.addFiles("print", [file()], { opId: "op" })).rejects.toBeInstanceOf(FilesRefusedError);
+  });
 });

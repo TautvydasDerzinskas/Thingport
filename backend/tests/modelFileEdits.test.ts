@@ -10,6 +10,7 @@ import { prisma } from "../src/db";
 import { STORAGE } from "../src/config";
 import { mismatchedFiles } from "../src/modelFiles/journal";
 import JSZip from "jszip";
+import { outcomeUnknown } from "../src/services/modelFileEdits";
 import { addPlatesToPrint, createPrint, factsStill } from "../src/services/printCreation";
 import { deletePreparedFile, saveFile, saveFileFromTemp } from "../src/services/printFileService";
 import { checkLibraryInvariants, faults, hits, pauseAt, useStorageKit, type KitUser } from "./harness";
@@ -186,6 +187,13 @@ describe("adding files", () => {
     );
     expect(some.status).toBe(200);
     expect(some.body.results.map((r: { ok: boolean }) => r.ok)).toEqual([false, true]);
+  });
+
+  it("counts a repeat answered while its first try is still under way as an unknown outcome, as that one can still save", () => {
+    expect(outcomeUnknown({ status: 409, code: "operation_in_progress" })).toBe(true);
+    expect(outcomeUnknown({ status: 409, code: "operation_key_reused" })).toBe(false);
+    expect(outcomeUnknown({ status: 400 })).toBe(false);
+    expect([408, 500, 503].map((status) => outcomeUnknown({ status }))).toEqual([true, true, true]);
   });
 
   it("still takes one file sent as `file`, as earlier versions send it", async () => {
@@ -803,7 +811,12 @@ describe("changing what a file is", () => {
         ["scene.gltf", scene],
         ["buffer.bin", Buffer.from([0, 0, 0, 0])],
       ]);
-      expect(res.body.results?.[0]?.ok ?? false).toBe(false);
+      // The scene answered as not packed, and the buffer it named saved on its own all the same.
+      expect(res.status).toBe(200);
+      expect(res.body.results.map((r: { name: string; ok: boolean }) => [r.name, r.ok])).toEqual([
+        ["scene.gltf", false],
+        ["buffer.bin", true],
+      ]);
     } finally {
       writing.mockRestore();
     }
@@ -1269,6 +1282,29 @@ describe("changing what a file is", () => {
     expect(fs.readFileSync(from, "utf8")).toBe("another");
     expect(fs.existsSync(path.join(path.dirname(from), "print.3mf"))).toBe(false);
     // Nothing was moved, so its undo had nothing to put back: no file it couldn't is counted.
+    expect(mismatchedFiles()).toBe(before);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("moves nothing when another file took the original's place while its new place was looked at", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    const from = path.join(STORAGE, row.storagePath);
+    const looking = pauseAt("fileState:journal.target");
+    const before = mismatchedFiles();
+    const res = kit.start(() => patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
+    await looking.reachedBy(res);
+    try {
+      fs.writeFileSync(`${from}.other`, "another");
+      fs.renameSync(`${from}.other`, from);
+    } finally {
+      looking.release();
+    }
+    const done = await res;
+    expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
+    expect(fs.readFileSync(from, "utf8")).toBe("another");
+    expect(fs.existsSync(path.join(path.dirname(from), "print.3mf"))).toBe(false);
     expect(mismatchedFiles()).toBe(before);
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });

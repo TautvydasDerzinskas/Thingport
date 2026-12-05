@@ -283,10 +283,12 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
   for (let tries = 0; tries < 3; tries++) {
     await makeFolder(path.dirname(to));
     const outcome = await claim(async () => {
-      // Looked at again right before the rename, so it takes the file found, not one put in its place since.
-      if (!sameStamp(await fileState(from, "journal.source"), was)) return "changed";
+      // The source is looked at again last, right before the rename, so it takes the file found, not one put in its
+      // place while the target was looked at.
+      const sourceChanged = async () => !sameStamp(await fileState(from, "journal.source"), was);
       if ((await entryState(to, "journal.target")).state !== "missing") {
         if (!via || !(await sameEntry(from, to, "journal.target"))) return "taken";
+        if (await sourceChanged()) return "changed";
         await renameEntry(from, via, "journal.move");
         try {
           await renameEntry(via, to, "journal.move");
@@ -305,6 +307,7 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
         }
         return "moved";
       }
+      if (await sourceChanged()) return "changed";
       try {
         await renameEntry(from, to, "journal.move");
         return "moved";

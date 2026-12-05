@@ -167,10 +167,10 @@ export type Author = {
   is_linked: boolean;
 };
 
-/** A zip the server won't make: more files, or more bytes, than a zip holds. */
 /** An addition the server refused, none of its files saved (printsApi.addFiles). */
 export class FilesRefusedError extends Error {}
 
+/** A zip the server won't make: more files, or more bytes, than a zip holds. */
 export class ZipTooLargeError extends Error {
   constructor() {
     super("zip_too_large");
@@ -616,6 +616,12 @@ export type AddedFileResult =
   | { name: string; ok: true; id: string; filename: string; kind: ModelFileRole }
   | { name: string; ok: false; status: number; error: string; code?: string };
 
+/** Whether a failure leaves it unknown whether the file was saved: a server error, a timeout (one a proxy answered
+ *  too), or the same request's first try still under way, which can still save it. */
+export function outcomeUnknown(failure: { status: number; code?: string | null }): boolean {
+  return failure.status >= 500 || failure.status === 408 || failure.code === "operation_in_progress";
+}
+
 export const printsApi = {
   fileUrl: (rel: string) => {
     if (!rel) return rel;
@@ -1057,9 +1063,9 @@ export const printsApi = {
     const res = await fetch(`${apiBase()}/print/${printId}/files`, { method: "POST", headers: authHeaders(), body });
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) {
-      const message = await readErrorMessage(res, "Failed to add files");
-      // A 4xx saved none of them; a server error, or a timeout a proxy answered with, says nothing either way.
-      throw res.status < 500 && res.status !== 408 ? new FilesRefusedError(message) : new Error(message);
+      const { message, code } = await readCodedError(res, "Failed to add files");
+      // A refusal saved none of them; an unknown outcome says nothing either way.
+      throw outcomeUnknown({ status: res.status, code }) ? new Error(message) : new FilesRefusedError(message);
     }
     return res.json();
   },

@@ -94,6 +94,12 @@ function keysOf(userId: string, printId: string, opId: string, at: number) {
   return { uploadId: hash.slice(0, 32), clientKey: `files:${hash}` };
 }
 
+/** Whether a file's failure leaves it unknown whether it was saved: a server error, a timeout, or the same request's
+ *  first try still under way, which can still save it. */
+export function outcomeUnknown(result: { status: number; code?: string }): boolean {
+  return result.status >= 500 || result.status === 408 || result.code === "operation_in_progress";
+}
+
 function failure(name: string, error: unknown): AddedFile {
   if (error instanceof HttpError) {
     return { name, ok: false, status: error.status, error: error.message, ...(error.code ? { code: error.code } : {}) };

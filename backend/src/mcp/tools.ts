@@ -51,6 +51,7 @@ import { removePlate, resolvePlateFilePath } from "../services/printCreation";
 import {
   addModelFiles as addModelFileEdits,
   type AddedFile,
+  outcomeUnknown,
   renameModelFile as renameModelFileEdit,
   setModelFileRole,
 } from "../services/modelFileEdits";
@@ -1086,10 +1087,10 @@ const addModelFiles: McpToolDefinition = {
     const results = [...answers.entries()]
       .toSorted(([a], [b]) => a - b)
       .map(([at, answer]) => ({ ...answer, name: sent[at].name }));
-    // None added: as the REST route answers it, the first whose outcome is unknown (a 5xx or 408), else the first.
+    // None added: as the REST route answers it, the first whose outcome is unknown (outcomeUnknown), else the first.
     const failed = results.flatMap((result) => (result.ok ? [] : [result]));
     if (results.length && failed.length === results.length) {
-      const answer = failed.find((result) => result.status >= 500 || result.status === 408) ?? failed[0];
+      const answer = failed.find(outcomeUnknown) ?? failed[0];
       throw new HttpError(answer.status, answer.error, answer.code);
     }
     return {

@@ -16,7 +16,7 @@ import {
   managedPrintFilePath,
   printFileStillNames,
 } from "../services/printFileService";
-import { addModelFiles, changeModelFile } from "../services/modelFileEdits";
+import { addModelFiles, changeModelFile, outcomeUnknown } from "../services/modelFileEdits";
 import { toPrintFileOut } from "../dto";
 import { printOutById } from "../services/printLoader";
 import { readablePrintWhere } from "../services/socialService";
@@ -71,7 +71,7 @@ const addSchema = z.object({
 
 /** Adds files to one of the user's models (`files`, or one as `file`, as earlier versions sent it), each going where its
  *  kind says (modelFileEdits.addModelFiles) and answered on its own in `results`. A request where every file failed
- *  answers the first error whose outcome is unknown (a 5xx or 408), else the first file's error. */
+ *  answers the first error whose outcome is unknown (a 5xx, 408 or `operation_in_progress`), else the first file's error. */
 router.post(
   "/print/:id/files",
   modelUpload.fields([
@@ -102,7 +102,7 @@ router.post(
       const failed = results.flatMap((result) => (result.ok ? [] : [result]));
       if (failed.length === results.length) {
         // One whose outcome is unknown answers for them all: a refusal of another doesn't say none was saved.
-        const answer = failed.find((result) => result.status >= 500 || result.status === 408) ?? failed[0];
+        const answer = failed.find(outcomeUnknown) ?? failed[0];
         throw new HttpError(answer.status, answer.error, answer.code);
       }
       res.json({ print: await printOutById(req.userId!, print.id), results });
