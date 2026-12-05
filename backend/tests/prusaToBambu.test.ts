@@ -13,8 +13,8 @@ import {
 import { prusaPaintToBambu } from "../src/adapter/paint";
 import type { PrinterRecipe } from "../src/adapter/printer";
 import { parseModelSettings, parsePlates } from "../src/adapter/readers/bambuProject";
-import { parsePrusaConfig, parsePrusaModelConfig, prusaList } from "../src/adapter/readers/prusaProject";
-import { bambuRegionSettings, bambuSettingsFromPrusa } from "../src/adapter/settings";
+import { parsePrusaConfig, parsePrusaModelConfig } from "../src/adapter/readers/prusaProject";
+import { bambuRegionSettings, bambuSettingsFromPrusa, prusaList } from "../src/adapter/settings";
 import { parseTransform } from "../src/adapter/transform";
 
 // Pure: no database.
@@ -194,6 +194,16 @@ describe("a PrusaSlicer project's files", () => {
     expect(prusaList('"Prusament PLA";"Prusament \\"PETG\\""')).toEqual(["Prusament PLA", 'Prusament "PETG"']);
     expect(prusaList("#FF8000;#00FF00")).toEqual(["#FF8000", "#00FF00"]);
     expect(prusaList("")).toEqual([]);
+    // At their places, as PrusaSlicer reads them: quoted and bare ones mixed, escapes read, spaces before one skipped.
+    expect(prusaList('"Prusament PLA"; Generic PETG;"a\\nb\\\\c"')).toEqual([
+      "Prusament PLA",
+      "Generic PETG",
+      "a\nb\\c",
+    ]);
+    expect(prusaList("PLA;")).toEqual(["PLA", ""]);
+    // One it can't read has none.
+    expect(prusaList('"PLA;PETG')).toEqual([]);
+    expect(prusaList('"PLA" PETG')).toEqual([]);
     const objects = parsePrusaModelConfig(MODEL_CONFIG);
     expect(objects["1"]).toMatchObject({ name: "Gear & axle", extruder: 1, settings: { perimeters: "4" } });
     expect(objects["1"].volumes).toEqual([
@@ -356,6 +366,13 @@ describe("a PrusaSlicer project's copy for the Bambu family", () => {
     expect(objects["3"].parts[1].settings).toMatchObject({ sparse_infill_density: "50%" });
     expect(objects["3"].parts[1].settings).not.toHaveProperty("layer_height");
     expect(objects["5"]).toMatchObject({ name: "Pin", extruder: 2 });
+  });
+
+  it("keeps the brim off and the seam where the copy stands in for the project as PrusaSlicer reads it", async () => {
+    const { text } = await copyOf(await prusaProject(), { ...plan, standIn: true } as AdaptPlan);
+    const objects = parseModelSettings(await text("Metadata/model_settings.config"));
+    // A zero brim width is PrusaSlicer's no brim, which Bambu's default (an automatic one) isn't.
+    expect(objects["3"].settings).toMatchObject({ brim_type: "no_brim", brim_width: "0", seam_position: "back" });
   });
 
   it("puts each bed's objects on a plate of their own, laid out as the slicers lay out plates", async () => {

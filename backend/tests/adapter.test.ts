@@ -899,6 +899,12 @@ describe("XML text", () => {
     expect(decodeXml("Fish &amp; Chips &lt;3 &#38; &#x26; &quot;x&quot; &apos;")).toBe(`Fish & Chips <3 & & "x" '`);
     expect(decodeXml("&amp;amp; &unknown; &#0;")).toBe("&amp; &unknown; &#0;");
     expect(parseAttrs('name="A &amp; B" value="&lt;5"')).toEqual({ name: "A & B", value: "<5" });
+    // XML quotes an attribute either way.
+    expect(parseAttrs(`p:path='/3D/Objects/a.model' objectid="1" name='Say "hi" &amp; go'`)).toEqual({
+      "p:path": "/3D/Objects/a.model",
+      objectid: "1",
+      name: 'Say "hi" & go',
+    });
   });
 });
 
@@ -937,6 +943,23 @@ describe("the PrusaSlicer copy's objects", () => {
       { range: "4-4", name: "Blocker", volume_type: "SupportBlocker" },
     ]);
     expect((await readOut(zip, "3D/3dmodel.model")).match(/paint_color=/g)).toHaveLength(1);
+  });
+
+  it("places a build item's object from the model file it names, and refuses a project placing one it hasn't got", async () => {
+    // The root model has an object 1 of its own, at x 100; the first item names object_1.model's, at x 7.
+    const input = await projectZip({
+      root: triangleMesh("1", 100),
+      build: `<item p:path="/3D/Objects/object_1.model" objectid="1" printable="1"/><item objectid="1" printable="1"/>`,
+      meshes: triangleMesh("1", 7),
+    });
+    const { zip } = await generate(input, { output: "prusa" });
+    expect(vertices(await readOut(zip, "3D/3dmodel.model")).map(([x]) => x)).toEqual([7, 8, 7, 100, 101, 100]);
+    const missing = await projectZip({
+      root: triangleMesh("1"),
+      build: `<item objectid="1" printable="1"/><item objectid="5" printable="1"/>`,
+      meshes: "",
+    });
+    await expect(generate(missing, { output: "prusa" })).rejects.toThrow(/object 5, which it hasn't got/);
   });
 
   it("places parts as the 3MF spec turns and moves them, through every wrapper on the way", async () => {

@@ -4,7 +4,7 @@
 
 import JSZip from "jszip";
 import { extractBambuSettings, type Settings } from "../settings";
-import { decodeXml, parseAttrs, pathKey, readMetadata } from "../xml";
+import { decodeXml, normalizePath, parseAttrs, pathKey, readMetadata } from "../xml";
 
 export const NO_MODEL = "No valid 3D model found inside the 3MF file.";
 
@@ -71,7 +71,14 @@ export type PlateSettings = { id: string; name: string; instances: PlateInstance
 export type ModelMetadata = { attrs: Record<string, string>; text: string };
 export type Component = { objectid: string; path: string | null; transform: string | null };
 export type ModelObject = { id: string; body: string; hasMesh: boolean; components: Component[] };
-export type SourceBuildItem = { objectid: string; transform: string | null; printable?: string; instanceId: number };
+export type SourceBuildItem = {
+  objectid: string;
+  /** The model file its object is in, where that isn't the root one (the 3MF production extension's p:path). */
+  path?: string | null;
+  transform: string | null;
+  printable?: string;
+  instanceId: number;
+};
 export type ParsedModel = { objects: ModelObject[]; buildItems: SourceBuildItem[]; metadata: ModelMetadata[] };
 
 export type BambuPackage = {
@@ -230,6 +237,7 @@ function extractBuildItems(xml: string): SourceBuildItem[] {
     instanceCount[attrs.objectid] = n + 1;
     items.push({
       objectid: attrs.objectid,
+      path: attrs["p:path"] ? normalizePath(attrs["p:path"]) : null,
       transform: attrs.transform || null,
       printable: attrs.printable,
       instanceId: n,

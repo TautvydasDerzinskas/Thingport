@@ -482,10 +482,17 @@ export function flattenProject({
   if (!items.length) throw new Error(NO_MODEL);
 
   for (const item of items) {
-    const wrapper: Partial<ObjectSettings> = modelSettings[String(item.objectid)] || {};
+    // An item names its object by id in its own model file, the root one unless it says another; the slicers refuse a
+    // project with one that isn't there, rather than print it without.
+    const itemPath = item.path ?? rootPath;
+    const inRoot = pathKey(itemPath) === pathKey(rootPath);
+    const wrapper: Partial<ObjectSettings> = (inRoot && modelSettings[String(item.objectid)]) || {};
     const own = wrapper.settings ?? {};
-    const resolved = resolveTarget(parsedModels, rootPath, item.objectid, item.transform, new Set());
-    if (!resolved) continue;
+    const resolved = resolveTarget(parsedModels, itemPath, item.objectid, item.transform, new Set());
+    if (!resolved)
+      throw new Error(
+        `The project places object ${item.objectid}${inRoot ? "" : ` of ${itemPath}`}, which it hasn't got`,
+      );
     const printable = item.printable ?? "1";
     const source = { sourceObjectId: String(item.objectid), sourceInstanceId: item.instanceId };
     if (resolved.kind === "mesh") {

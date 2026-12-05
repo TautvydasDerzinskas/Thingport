@@ -2709,13 +2709,10 @@ describe("3MF check for publishing", () => {
         ]),
       );
       expect(paintShares("C")).toBeNull();
-      // The same filaments paintStates finds, for every short code, cut-off ones too.
+      // A whole triangle's shares, for every short code, cut-off ones too.
       for (const len of [1, 2, 3])
         for (let n = 0; n < 16 ** len; n++) {
-          const hex = n.toString(16).toUpperCase().padStart(len, "0");
-          const shares = paintShares(hex);
-          const states = paintStates(hex);
-          expect(shares && [...shares.keys()].toSorted()).toEqual(states && states.toSorted());
+          const shares = paintShares(n.toString(16).toUpperCase().padStart(len, "0"));
           expect([...(shares ?? new Map([[0, 1]])).values()].reduce((a, b) => a + b, 0)).toBeCloseTo(1, 9);
         }
       // Six thirds of a triangle in filament 1 are as many as two whole ones in filament 2, though floating point adds

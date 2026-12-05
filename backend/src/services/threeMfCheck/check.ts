@@ -4,8 +4,7 @@
 import JSZip from "jszip";
 import { adapt3mf, classify3mf, planAdaptation, slicerProfile, type ThreeMfFormat } from "../../adapter";
 import { parseModelSettings, parsePlates, readBambuPackage } from "../../adapter/readers/bambuProject";
-import { prusaList } from "../../adapter/readers/prusaProject";
-import { asArray, extractBambuSettings, firstValue, type Settings } from "../../adapter/settings";
+import { asArray, extractBambuSettings, firstValue, prusaList, type Settings } from "../../adapter/settings";
 import { printerForName, printerSummary } from "../../printers/catalogue";
 import { eufyPrinterOf, isEufyPrinterPreset, prusaTextValue } from "../../printers/eufyStudioPresets";
 import { printerTarget } from "../../printers/targets";
@@ -67,34 +66,6 @@ function prusaSettings(text: string | null): Settings {
   // Spaces and tabs only around the key: a line break matched there would take the next line for an empty value.
   for (const m of (text ?? "").matchAll(/^;[ \t]*(\w+)[ \t]*=(.*)$/gm)) out[m[1]] = m[2].trim();
   return out;
-}
-
-/** A PrusaSlicer text list's items at their places, as the slicer reads them: a quoted one with its \n and \r read
- *  (any other escaped character as itself), a bare one as written. prusaList keeps only the quoted ones of a list
- *  that mixes them. Null for one it can't read. */
-function prusaItems(value: unknown): string[] | null {
-  const text = String(value ?? "");
-  const items: string[] = [];
-  let i = 0;
-  for (;;) {
-    while (text[i] === " " || text[i] === "\t") i++;
-    let item = "";
-    if (text[i] === '"') {
-      for (i++; i < text.length && text[i] !== '"'; i++) {
-        if (text[i] !== "\\") item += text[i];
-        else if (++i < text.length) item += text[i] === "n" ? "\n" : text[i] === "r" ? "\r" : text[i];
-      }
-      if (i >= text.length) return null;
-      i++;
-    } else {
-      for (; i < text.length && text[i] !== ";"; i++) item += text[i];
-    }
-    items.push(item);
-    while (text[i] === " " || text[i] === "\t") i++;
-    if (i >= text.length) return items;
-    if (text[i] !== ";") return null;
-    if (++i >= text.length) return [...items, ""];
-  }
 }
 
 function projectSettings(text: string | null): Settings {
@@ -320,7 +291,11 @@ export async function runThreeMfCheck(
     profile && rules.ownTag
       ? { ...profile, asksForPrinter: false, targetsPrinter: true, ownTag: rules.ownTag }
       : profile;
-  const plan = planAdaptation(format, slicer, target.choice);
+  const planned = planAdaptation(format, slicer, target.choice);
+  // For a site whose slicer is PrusaSlicer's, a Bambu copy of its project only stands in for it, read as that slicer
+  // reads it.
+  const plan =
+    prusaSite && planned?.output === "bambu" && planned.from === "prusa" ? { ...planned, standIn: true } : planned;
   let changed = Boolean(plan);
   // Every file but the site's slicer's own project for the printer goes as one made for it: its preset that printer's
   // with the nozzle, and the nozzle it's set to print with that one too, which a designer can change from its preset's.
@@ -574,16 +549,12 @@ export async function runThreeMfCheck(
     const copy = await writePrusaCopy(zip, {
       printer,
       // Each filament's at its own place, a list mixing quoted and bare items too.
-      colours: prusaConfig
-        ? (prusaItems(prusaConfig.filament_colour) ?? prusaList(String(prusaConfig.filament_colour ?? "")))
-        : null,
+      colours: prusaConfig ? prusaList(prusaConfig.filament_colour) : null,
       names: prusaConfig
-        ? (prusaItems(prusaConfig.filament_settings_id) ?? prusaList(String(prusaConfig.filament_settings_id ?? "")))
+        ? prusaList(prusaConfig.filament_settings_id)
         : // As the project's settings have them, an older one's nested process settings over its own.
           asArray(extractBambuSettings(bambuSettings).filament_settings_id).map(String),
-      types: prusaConfig
-        ? (prusaItems(prusaConfig.filament_type) ?? prusaList(String(prusaConfig.filament_type ?? "")))
-        : null,
+      types: prusaConfig ? prusaList(prusaConfig.filament_type) : null,
       plate: {
         index,
         origin: plate.origin,

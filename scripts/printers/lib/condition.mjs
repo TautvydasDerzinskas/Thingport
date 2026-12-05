@@ -1,9 +1,10 @@
 // PrusaSlicer's and OrcaSlicer's `compatible_printers_condition`, the small expression language a preset uses to say
 // which printers it goes with ("printer_notes=~/.*MK4.*/ and nozzle_diameter[0]==0.4"), parsed and evaluated here
-// rather than with eval. An unknown variable throws: the preset isn't taken as compatible.
+// rather than with eval, read as the slicers' own parser reads it. An unknown variable throws: the preset isn't taken as
+// compatible.
 
 const TOKEN =
-  /\s*(?:(\d+\.\d*|\d*\.\d+|\d+)|("(?:[^"\\]|\\.)*")|([A-Za-z_][A-Za-z0-9_]*)|(==|!=|<=|>=|=~|!~|&&|\|\||[<>!()[\]]))/y;
+  /\s*(?:(\d+\.\d*|\d*\.\d+|\d+)|("(?:[^"\\]|\\.)*")|([A-Za-z_][A-Za-z0-9_]*)|(==|!=|<=|>=|=~|!~|&&|\|\||[<>!()[\]+-]))/y;
 const WORDS = new Set(["and", "or", "not"]);
 
 function tokenize(src) {
@@ -18,6 +19,7 @@ function tokenize(src) {
     if (src[i] === "/" && last?.kind === "op" && (last.value === "=~" || last.value === "!~")) {
       let j = i + 1;
       while (j < src.length && src[j] !== "/") j += src[j] === "\\" ? 2 : 1;
+      if (j >= src.length) throw new Error("unterminated regex");
       out.push({ kind: "re", value: src.slice(i + 1, j) });
       i = j + 1;
       continue;
@@ -107,14 +109,17 @@ export class Condition {
       if (close.kind !== "op" || close.value !== ")") throw new Error("missing )");
       return node;
     }
+    if (t.kind === "op" && (t.value === "-" || t.value === "+"))
+      return [t.value === "-" ? "neg" : "pos", this.primary()];
     if (t.kind === "num" || t.kind === "str" || t.kind === "bool" || t.kind === "re") return ["lit", t.value];
     if (t.kind === "id") {
       if (this.isOp("[")) {
         this.take();
         const index = this.take();
+        if (index.kind !== "num" || !Number.isInteger(index.value)) throw new Error("an index is a whole number");
         const close = this.take();
         if (close.kind !== "op" || close.value !== "]") throw new Error("missing ]");
-        return ["var", t.value, Number(index.value)];
+        return ["var", t.value, index.value];
       }
       return ["var", t.value, null];
     }
@@ -136,12 +141,20 @@ export class Condition {
         return !this.evaluate(env, node[1]);
       case "lit":
         return node[1];
+      case "neg":
+      case "pos": {
+        const value = this.evaluate(env, node[1]);
+        if (!isNumber(value)) throw new Error(`${node[0] === "neg" ? "-" : "+"} of a value that isn't a number`);
+        return node[0] === "neg" ? -value : value;
+      }
       case "var": {
         if (!Object.hasOwn(env, node[1])) throw new Error(`unknown variable ${node[1]}`);
         const value = env[node[1]];
         if (!Array.isArray(value)) return value;
+        if (!value.length) throw new Error(`indexing an empty vector variable ${node[1]}`);
+        // Past the end, the first value, as the slicers read it.
         const index = node[2] ?? 0;
-        return index < value.length ? value[index] : value.at(-1);
+        return index < value.length ? value[index] : value[0];
       }
       case "cmp": {
         const a = this.evaluate(env, node[2]);
@@ -151,21 +164,15 @@ export class Condition {
           const hit = new RegExp(`^(?:${b})$`, "s").test(String(a));
           return op === "=~" ? hit : !hit;
         }
-        let eq;
-        let lt;
-        if (isNumber(a) && isNumber(b)) {
-          eq = Math.abs(a - b) <= 1e-6;
-          lt = a < b && !eq;
-        } else {
-          eq = asText(a) === asText(b);
-          lt = asText(a) < asText(b);
-        }
-        if (op === "==") return eq;
-        if (op === "!=") return !eq;
-        if (op === "<") return lt;
-        if (op === ">") return !lt && !eq;
-        if (op === "<=") return lt || eq;
-        return !lt;
+        // Numbers equal within 1e-8, and order strictly: 0.4 < 0.4000000001 holds while they're equal, as there.
+        const numbers = isNumber(a) && isNumber(b);
+        const [x, y] = numbers ? [a, b] : [asText(a), asText(b)];
+        if (op === "==") return numbers ? Math.abs(a - b) < 1e-8 : x === y;
+        if (op === "!=") return numbers ? !(Math.abs(a - b) < 1e-8) : x !== y;
+        if (op === "<") return x < y;
+        if (op === ">") return x > y;
+        if (op === "<=") return !(x > y);
+        return !(x < y);
       }
       default:
         throw new Error(`unknown node ${node[0]}`);

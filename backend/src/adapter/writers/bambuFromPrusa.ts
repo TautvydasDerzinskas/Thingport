@@ -24,8 +24,14 @@ import {
   type PrinterRecipe,
 } from "../printer";
 import { prusaPaintToBambu } from "../paint";
-import { prusaList, type PrusaObject, type PrusaPackage } from "../readers/prusaProject";
-import { bambuRegionSettings, bambuSettingsFromPrusa, type Settings, type SettingsDialect } from "../settings";
+import type { PrusaObject, PrusaPackage } from "../readers/prusaProject";
+import {
+  bambuRegionSettings,
+  bambuSettingsFromPrusa,
+  prusaList,
+  type Settings,
+  type SettingsDialect,
+} from "../settings";
 import { composeTransform, formatTransform, IDENTITY, parseTransform } from "../transform";
 import { escapeXml, parseAttrs } from "../xml";
 import { contentTypesXml, relsXml } from "./flatten";
@@ -74,13 +80,15 @@ const DESIGN_KEYS = [
 const SUPPORT_KEYS = ["support_type", "support_style", "support_threshold_angle", "support_on_build_plate_only"];
 
 /** The design's choices among a project's settings. What's off is left to the user's profile: PrusaSlicer's off is
- *  its default (it has no automatic brim, Bambu's default), not a choice. */
-function designChoices(settings: Record<string, string>): Record<string, string> {
-  const out = Object.fromEntries(DESIGN_KEYS.filter((key) => key in settings).map((key) => [key, settings[key]]));
+ *  its default (it has no automatic brim, Bambu's default), not a choice. A stand-in for the project as PrusaSlicer
+ *  reads it keeps its brim off and its seam. */
+function designChoices(settings: Record<string, string>, standIn: boolean): Record<string, string> {
+  const keys = standIn ? [...DESIGN_KEYS, "seam_position"] : DESIGN_KEYS;
+  const out = Object.fromEntries(keys.filter((key) => key in settings).map((key) => [key, settings[key]]));
   if (out.enable_support !== "1") for (const key of ["enable_support", ...SUPPORT_KEYS]) delete out[key];
   // 0 is PrusaSlicer's automatic threshold.
   if (out.support_threshold_angle === "0") delete out.support_threshold_angle;
-  if (out.brim_type === "no_brim") {
+  if (out.brim_type === "no_brim" && !standIn) {
     delete out.brim_type;
     delete out.brim_width;
   }
@@ -325,7 +333,7 @@ export async function writeBambuFromPrusa(
     .split(",")
     .filter((d) => d.trim()).length;
   const onExtruder = (n: number) => (extruders && n > extruders ? 1 : n);
-  const globals = withinNozzle(designChoices(bambuSettingsFromPrusa(config, dialect)), target);
+  const globals = withinNozzle(designChoices(bambuSettingsFromPrusa(config, dialect), plan.standIn === true), target);
   const transcodeColours = Number(pkg.metadata["slic3rpe:MmPaintingVersion"] ?? "1") >= 2;
   const grid = !/^(PrusaSlicer|Slic3r)/i.test(pkg.metadata.Application ?? "")
     ? false

@@ -130,6 +130,25 @@ describe("the catalogue generator", () => {
     expect(() => new Condition("nozzle_diameter[0] ==")).toThrow(/unexpected/);
   });
 
+  it("reads a condition as the slicers' own parser does", () => {
+    const env = { nozzle_diameter: [0.4, 0.6], bed_shape: [], num_extruders: 1 };
+    const test = (src: string) => new Condition(src).test(env);
+    // Signs, before a number or a variable.
+    expect(test("-num_extruders < 0 and +num_extruders == 1 and -(0.4) == -nozzle_diameter[0]")).toBe(true);
+    // Numbers are equal within 1e-8, and order strictly.
+    expect(test("num_extruders == 1.000000001")).toBe(true);
+    expect(test("num_extruders == 1.0000001")).toBe(false);
+    expect(test("num_extruders < 1.000000001 and num_extruders > 0.999999999")).toBe(true);
+    expect(test("num_extruders <= 1 and num_extruders >= 1 and !(num_extruders < 1)")).toBe(true);
+    // Past a list's end, its first value; an empty one has none.
+    expect(test("nozzle_diameter[5] == 0.4")).toBe(true);
+    expect(() => test("bed_shape[0] == 0")).toThrow(/empty vector/);
+    // A regex ends with its slash, and an index is a whole number.
+    expect(() => new Condition("printer_notes =~ /.*MK4.*")).toThrow(/unterminated regex/);
+    expect(() => new Condition("nozzle_diameter[num_extruders] == 0.4")).toThrow(/whole number/);
+    expect(() => new Condition("nozzle_diameter[0.5] == 0.4")).toThrow(/whole number/);
+  });
+
   it("names the same printer alike whatever the slicer calls it", () => {
     expect(nameKey("Ender-3 V2")).toBe("ender3v2");
     expect(nameKey("4Max Pro 2.0")).toBe(nameKey("4Max Pro 2"));

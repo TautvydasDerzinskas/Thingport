@@ -3,7 +3,14 @@
 // What kind of 3MF a file is, read from its entry names and a few small files, never its meshes: which slicer
 // family wrote it, which app and version, and the printer it was made for.
 
-import { asArray, firstValue, settingsDialectOf, type Settings, type SettingsDialect } from "./settings.generated";
+import {
+  asArray,
+  firstValue,
+  prusaList,
+  settingsDialectOf,
+  type Settings,
+  type SettingsDialect,
+} from "./settings.generated";
 import { decodeXml } from "./xml.generated";
 
 /** Bumped when classification changes, so stored formats are read again. */
@@ -175,27 +182,6 @@ function filamentsOf(colours: unknown[], types: unknown[], vendors: unknown[], p
   }));
 }
 
-/** A list setting's items: split at each `;` outside quotes, as PrusaSlicer quotes a name with a space in it
- *  (`"Prusament PLA";Generic`), then unquoted and unescaped. */
-function prusaList(config: string | null, key: string): string[] {
-  const value = prusaValue(config, key);
-  if (!value) return [];
-  const items: string[] = [];
-  let item = "";
-  let quoted = false;
-  for (let i = 0; i < value.length; i++) {
-    const char = value[i];
-    if (quoted && char === "\\" && i + 1 < value.length) item += value[++i];
-    else if (char === '"') quoted = !quoted;
-    else if (char === ";" && !quoted) {
-      items.push(item.trim());
-      item = "";
-    } else item += char;
-  }
-  items.push(item.trim());
-  return items;
-}
-
 export function classify3mf(files: ThreeMfFiles): ThreeMfFormat {
   const names = files.entries.map((entry) => entry.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase());
   const has = (name: string) => names.includes(name);
@@ -232,20 +218,16 @@ export function classify3mf(files: ThreeMfFiles): ThreeMfFormat {
   }
 
   if (prusaApp || has("metadata/slic3r_pe.config") || has("metadata/slic3r_pe_model.config")) {
-    const colours = prusaValue(files.prusaConfig, "filament_colour");
+    const list = (key: string) => prusaList(prusaValue(files.prusaConfig, key));
+    const colours = list("filament_colour");
     return {
       ...base,
       kind: "prusa",
       ...empty,
       printer: prusaValue(files.prusaConfig, "printer_settings_id") ?? prusaValue(files.prusaConfig, "printer_model"),
       nozzle: numberOrNull(prusaValue(files.prusaConfig, "nozzle_diameter")?.split(/[,;]/)[0]),
-      filaments: colours ? colours.split(";").length : null,
-      filamentList: filamentsOf(
-        prusaList(files.prusaConfig, "filament_colour"),
-        prusaList(files.prusaConfig, "filament_type"),
-        prusaList(files.prusaConfig, "filament_vendor"),
-        prusaList(files.prusaConfig, "filament_settings_id"),
-      ),
+      filaments: colours.length || null,
+      filamentList: filamentsOf(colours, list("filament_type"), list("filament_vendor"), list("filament_settings_id")),
     };
   }
 

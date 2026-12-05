@@ -29,9 +29,10 @@ export function decodeXml(text: string): string {
 
 export function parseAttrs(attrStr: string | undefined): Record<string, string> {
   const attrs: Record<string, string> = {};
-  const re = /([:\w.-]+)\s*=\s*"([^"]*)"/g;
+  // XML quotes a value either way.
+  const re = /([:\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
   let m;
-  while ((m = re.exec(attrStr || ""))) attrs[m[1]] = decodeXml(m[2]);
+  while ((m = re.exec(attrStr || ""))) attrs[m[1]] = decodeXml(m[2] ?? m[3]);
   return attrs;
 }
 
