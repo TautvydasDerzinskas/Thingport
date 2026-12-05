@@ -126,6 +126,8 @@ export default function FloatingPanel({
   // A drag or resize under way: where it started, and the page's own user-select to put back after it.
   const drag = useRef<{
     kind: "move" | "resize";
+    /** The pointer it follows: another finger's events, which capture doesn't keep away, aren't its. */
+    pointer: number;
     x: number;
     y: number;
     rect: FloatingRect;
@@ -171,6 +173,7 @@ export default function FloatingPanel({
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = {
       kind,
+      pointer: event.pointerId,
       x: event.clientX,
       y: event.clientY,
       rect,
@@ -182,7 +185,7 @@ export default function FloatingPanel({
   };
   const follow = (event: React.PointerEvent<HTMLElement>) => {
     const from = drag.current;
-    if (!from) return;
+    if (from?.pointer !== event.pointerId) return;
     const dx = event.clientX - from.x;
     const dy = event.clientY - from.y;
     const next =
@@ -192,9 +195,9 @@ export default function FloatingPanel({
     dragged.current = box ? clampRect(next, box) : next;
     setAsked(dragged.current);
   };
-  const end = () => {
+  const end = (event: React.PointerEvent<HTMLElement>) => {
     const from = drag.current;
-    if (!from) return;
+    if (from?.pointer !== event.pointerId) return;
     document.body.style.userSelect = from.userSelect;
     drag.current = null;
     if (dragged.current) keep(dragged.current);

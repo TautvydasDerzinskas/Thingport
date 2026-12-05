@@ -58,6 +58,7 @@ export function NumberField({
   step,
   adornment,
   labelHidden,
+  onPutBack,
 }: {
   label: string;
   value: number;
@@ -79,6 +80,9 @@ export function NumberField({
   adornment?: React.ReactNode;
   /** Read out, but not drawn: for a row whose name says what the field is. */
   labelHidden?: boolean;
+  /** Told when Escape or something that isn't a number puts the field back, such as to forget a step still waiting;
+   *  gives the number to show then, in place of `value`. */
+  onPutBack?: () => number;
 }) {
   const { t } = useTranslation("app");
   const units = useDesignUnits();
@@ -113,7 +117,7 @@ export function NumberField({
     stepped.current = null;
     stepsSent.current = false;
     if (next === value && !afterSteps) return setText(show(value));
-    if (!valid(next)) return setText(show(value));
+    if (!valid(next)) return setText(show(onPutBack?.() ?? value));
     onCommit(next);
     setText(show(next));
   };
@@ -164,11 +168,13 @@ export function NumberField({
             onCommit(next);
             return;
           }
-          if (event.key === "Enter") (event.target as HTMLInputElement).blur();
+          // Enter that confirms an IME's composition isn't the field's.
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) (event.target as HTMLInputElement).blur();
           if (event.key === "Escape") {
             stepped.current = null;
             stepsSent.current = false;
-            setText(expression !== undefined ? `=${expression}` : show(value));
+            const back = onPutBack?.() ?? value;
+            setText(expression !== undefined ? `=${expression}` : show(back));
             event.stopPropagation();
           }
         }}

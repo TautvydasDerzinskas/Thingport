@@ -1,15 +1,15 @@
 import type { ParameterUnit } from "../../studio/expressions";
 
 // The Parameters panel's changes on their way to set_parameter. A run of ↑ / ↓ presses waits for the next before it's
-// sent, as one change to undo, rather than one for every repeat of a held key. A value sent is remembered until the
-// design shows it, so a unit picked meanwhile goes with that value rather than the one still on screen.
+// sent, as one change to undo, rather than one for every repeat of a held key. A value sent is remembered until its
+// command is answered, so a unit picked meanwhile goes with that value rather than the one still on screen.
 
 export type ParameterChange = { name: string; value: number; unit?: ParameterUnit };
 
 /** How long a run of ↑ / ↓ presses waits for the next before it's sent, as one change to undo. */
 export const PARAMETER_WAIT_MS = 300;
 
-/** `send` resolves to null when the change was refused. */
+/** `send` resolves once the design shows the change, or to null when it was refused, as `run()` does. */
 export function parameterQueue(send: (change: ParameterChange) => Promise<unknown>, waitMs: number) {
   const waiting = new Map<string, { value: number; timer: ReturnType<typeof setTimeout> }>();
   // The value last sent for each parameter, with the send it went in.
@@ -17,9 +17,10 @@ export function parameterQueue(send: (change: ParameterChange) => Promise<unknow
   const put = (change: ParameterChange) => {
     const own = Symbol(change.name);
     sent.set(change.name, { value: change.value, send: own });
-    void send(change).then((result) => {
-      // Refused, it isn't on its way any more and the design keeps its own value; unless a later send has it now.
-      if (result === null && sent.get(change.name)?.send === own) sent.delete(change.name);
+    void send(change).then(() => {
+      // Answered, the design shows it; refused, it keeps its own value. Either way it isn't on its way any more, unless
+      // a later send has the parameter now: an earlier answer showing the same number doesn't speak for that one.
+      if (sent.get(change.name)?.send === own) sent.delete(change.name);
     });
   };
   const flush = (name: string) => {
@@ -49,10 +50,9 @@ export function parameterQueue(send: (change: ParameterChange) => Promise<unknow
       flush(name);
       put({ name, value: sent.get(name)?.value ?? shown, unit });
     },
-    /** The design's parameters as they are now: a value they show has arrived. */
-    seen(parameters: { name: string; value: number }[]) {
-      for (const parameter of parameters)
-        if (sent.get(parameter.name)?.value === parameter.value) sent.delete(parameter.name);
+    /** The parameter's value waiting or on its way, if one is: what a field shown for it now starts from. */
+    held(name: string): number | undefined {
+      return waiting.get(name)?.value ?? sent.get(name)?.value;
     },
     /** Stops everything waiting. */
     clear() {

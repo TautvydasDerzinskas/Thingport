@@ -90,11 +90,8 @@ export default function ParametersPanel({ doc, run, queue }: Props) {
                   event.preventDefault();
                   setMenu({ name: parameter.name, at: { top: event.clientY, left: event.clientX } });
                 }}
-                // Leaving the field keeps what ↑ / ↓ left in it now; Escape, which puts the field back, drops it.
+                // Leaving the field keeps what ↑ / ↓ left in it now.
                 onBlur={() => queue.flush(parameter.name)}
-                onKeyDownCapture={(event) =>
-                  event.key === "Escape" && event.target instanceof HTMLInputElement && queue.drop(parameter.name)
-                }
                 sx={{
                   pl: 0.75,
                   pr: 0.25,
@@ -132,9 +129,15 @@ export default function ParametersPanel({ doc, run, queue }: Props) {
                   <NumberField
                     label={parameter.name}
                     labelHidden
-                    value={parameter.value}
+                    // A field made while a value is waiting or on its way, as pinning makes one, starts from that.
+                    value={queue.held(parameter.name) ?? parameter.value}
                     step={1}
                     onCommit={(next) => queue.later(parameter.name, next)}
+                    // Put back, the field drops what ↑ / ↓ left waiting and shows what's still to come.
+                    onPutBack={() => {
+                      queue.drop(parameter.name);
+                      return queue.held(parameter.name) ?? parameter.value;
+                    }}
                     adornment={
                       <UnitButton
                         label={t("studio.parameters.unitOf", { name: parameter.name })}
@@ -303,7 +306,8 @@ function AddRow({ names, run, onDone }: { names: string[]; run: RunCommand; onDo
   const keys = (event: React.KeyboardEvent) => {
     // The fields' own keys only: the unit button and its menu are inside the value field for React.
     if (!(event.target instanceof HTMLInputElement)) return;
-    if (event.key === "Enter") void add();
+    // Enter that confirms an IME's composition isn't a request to add.
+    if (event.key === "Enter" && !event.nativeEvent.isComposing) void add();
     if (event.key === "Escape") {
       event.stopPropagation();
       onDone();

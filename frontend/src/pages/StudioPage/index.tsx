@@ -379,7 +379,6 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
     () => parameterQueue((change) => run("set_parameter", change), PARAMETER_WAIT_MS),
     [run],
   );
-  useEffect(() => parameterChanges.seen(doc?.parameters ?? []), [parameterChanges, doc?.parameters]);
   useEffect(() => () => parameterChanges.clear(), [parameterChanges]);
   const toggleParameters = () => {
     if (!parametersDocked) return setParametersOpen((open) => !open);

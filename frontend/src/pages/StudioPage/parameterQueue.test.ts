@@ -46,9 +46,8 @@ describe("parameterQueue", () => {
       { name: "p", value: 3 },
       { name: "p", value: 3, unit: "in" },
     ]);
-    // Once the design shows 3 it's no longer on its way: an undo back to 2 is what a later unit change keeps.
+    // Once its send is answered it's no longer on its way: an undo back to 2 is what a later unit change keeps.
     await vi.runAllTimersAsync();
-    queue.seen([{ name: "p", value: 3 }]);
     queue.unit("p", "mm", 2);
     expect(sent.at(-1)).toEqual({ name: "p", value: 2, unit: "mm" });
   });
@@ -67,6 +66,44 @@ describe("parameterQueue", () => {
     await vi.runAllTimersAsync();
     queue.unit("p", "cm", 2);
     expect(sent.at(-1)).toEqual({ name: "p", value: 3, unit: "cm" });
+  });
+
+  it("takes an answer for the send it answers, not for a later one of the same number", async () => {
+    const answers: ((result: unknown) => void)[] = [];
+    const queue = parameterQueue((change) => {
+      sent.push(change);
+      return new Promise((resolve) => answers.push(resolve));
+    }, 300);
+    for (const value of [2, 7, 2]) {
+      queue.later("p", value);
+      queue.flush("p");
+    }
+    // The first 2 and the 7 are answered, so the design shows 7; the last 2 is still on its way.
+    answers[0]([]);
+    answers[1]([]);
+    await vi.runAllTimersAsync();
+    queue.unit("p", "in", 7);
+    expect(sent.at(-1)).toEqual({ name: "p", value: 2, unit: "in" });
+  });
+
+  it("holds a value while it waits and while it's on its way, for a field made meanwhile", async () => {
+    let reply!: (result: unknown) => void;
+    const queue = parameterQueue((change) => {
+      sent.push(change);
+      return new Promise((resolve) => (reply = resolve));
+    }, 300);
+    expect(queue.held("p")).toBeUndefined();
+    queue.later("p", 11);
+    expect(queue.held("p")).toBe(11);
+    vi.advanceTimersByTime(300);
+    expect(sent).toEqual([{ name: "p", value: 11 }]);
+    expect(queue.held("p")).toBe(11);
+    reply([]);
+    await vi.runAllTimersAsync();
+    expect(queue.held("p")).toBeUndefined();
+    queue.later("p", 12);
+    queue.drop("p");
+    expect(queue.held("p")).toBeUndefined();
   });
 
   it("forgets a refused value", async () => {
