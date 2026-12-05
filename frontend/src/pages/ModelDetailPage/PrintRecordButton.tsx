@@ -116,8 +116,11 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
     }
   };
 
+  // Counts dialogs opened, so a slow "Add details" doesn't take over one opened meanwhile.
+  const dialogsOpened = useRef(0);
   const open = (which: "record" | "history") => {
     setAnchor(null);
+    dialogsOpened.current += 1;
     setDialog(which);
   };
 
@@ -139,13 +142,16 @@ export default function PrintRecordButton({ print, onUpdated, onUnauthorized, pr
 
   const addDetails = async () => {
     setConfirming(false);
+    const opened = dialogsOpened.current;
     try {
       const record = (await printsApi.printRecords(print.id)).find((r) => r.id === quickRecordId.current);
+      // A dialog the user opened while this loaded stays as it is.
+      if (dialogsOpened.current !== opened) return;
       // Gone already, as another tab can remove it.
       if (!record) throw new Error("Quick record not found");
       void readRecent();
       setEditRecord(record);
-      setDialog("record");
+      open("record");
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
       else showToast({ message: t("printRecord.detailsFailed"), severity: "error" });

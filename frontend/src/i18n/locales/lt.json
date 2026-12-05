@@ -8373,7 +8373,8 @@
       "askDetails": "Pridėti detales",
       "detailsFailed": "Nepavyko atidaryti spausdinimo įrašo. Raskite jį spausdinimo istorijoje.",
       "filamentChip": "{{name}}, spalva {{color}}",
-      "tooLong": "Ne daugiau kaip {{max}} simbolių."
+      "tooLong": "Ne daugiau kaip {{max}} simbolių.",
+      "clearPrinter": "Išvalyti spausdintuvą"
     }
   },
   "providers": {

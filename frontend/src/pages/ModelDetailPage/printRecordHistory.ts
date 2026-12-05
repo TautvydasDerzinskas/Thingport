@@ -67,3 +67,13 @@ export function sharedReader<T>(read: () => Promise<T>) {
     },
   };
 }
+
+/** The most copies one record holds, as the server checks it. */
+export const MAX_COPIES = 999;
+
+/** The copies typed in a record's field: a whole number from 1 to MAX_COPIES, or null for anything else. */
+export function copiesFrom(text: string): number | null {
+  if (!/^\d+$/.test(text.trim())) return null;
+  const count = Number(text.trim());
+  return count >= 1 && count <= MAX_COPIES ? count : null;
+}

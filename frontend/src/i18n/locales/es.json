@@ -8183,7 +8183,8 @@
       "askDetails": "Añadir detalles",
       "detailsFailed": "No se pudo abrir el registro de impresión. Búscalo en el historial de impresión.",
       "filamentChip": "{{name}}, color {{color}}",
-      "tooLong": "Como máximo {{max}} caracteres."
+      "tooLong": "Como máximo {{max}} caracteres.",
+      "clearPrinter": "Borrar impresora"
     }
   },
   "providers": {

@@ -48,9 +48,7 @@ import {
   sameFilament,
   type FilamentSuggestion,
 } from "./printRecordFilaments";
-import { localPrintDate, printRecordHistoryReader } from "./printRecordHistory";
-
-const MAX_COPIES = 999;
+import { copiesFrom, localPrintDate, MAX_COPIES, printRecordHistoryReader } from "./printRecordHistory";
 
 type Props = {
   print: Print;
@@ -234,17 +232,12 @@ export default function PrintRecordDialog({
     };
   }, [refreshHistory]);
 
-  const count = Number(copies);
+  const count = copiesFrom(copies);
   // A profile's filament name can be longer than the field takes when typed.
   const filamentFits = fitsRecordText(filament.name);
   const valid =
-    /^\d{4}-\d{2}-\d{2}$/.test(printedOn) &&
-    Number.isInteger(count) &&
-    count >= 1 &&
-    count <= MAX_COPIES &&
-    fitsRecordText(printer?.name ?? "") &&
-    filamentFits;
-  const step = (by: number) => setCopies(String(Math.min(MAX_COPIES, Math.max(1, (Number(copies) || 1) + by))));
+    /^\d{4}-\d{2}-\d{2}$/.test(printedOn) && count !== null && fitsRecordText(printer?.name ?? "") && filamentFits;
+  const step = (by: number) => setCopies(String(Math.min(MAX_COPIES, Math.max(1, (count ?? 1) + by))));
 
   async function run(write: () => Promise<Print>, after: (updated: Print) => void) {
     if (pending.current) return;
@@ -267,6 +260,7 @@ export default function PrintRecordDialog({
   }
 
   const save = () => {
+    if (count === null) return;
     const input: PrintRecordInput = {
       printedOn,
       quantity: count,
@@ -333,7 +327,9 @@ export default function PrintRecordDialog({
                 required
                 label={t("printRecord.copies")}
                 value={copies}
-                onChange={(e) => setCopies(e.target.value.replace(/\D/g, "").slice(0, 3))}
+                // Kept as typed: "1.5" or "1000" stays invalid rather than turning into another number.
+                onChange={(e) => setCopies(e.target.value.slice(0, 10))}
+                error={count === null}
                 disabled={busy}
                 sx={{ width: 150, flex: "none" }}
                 inputProps={{
@@ -347,7 +343,7 @@ export default function PrintRecordDialog({
                       size="small"
                       edge="start"
                       aria-label={t("printRecord.fewer")}
-                      disabled={busy || count <= 1}
+                      disabled={busy || (count ?? 1) <= 1}
                       onClick={() => step(-1)}
                     >
                       <RemoveIcon fontSize="small" />
@@ -358,7 +354,7 @@ export default function PrintRecordDialog({
                       size="small"
                       edge="end"
                       aria-label={t("printRecord.more")}
-                      disabled={busy || count >= MAX_COPIES}
+                      disabled={busy || (count ?? 0) >= MAX_COPIES}
                       onClick={() => step(1)}
                     >
                       <AddIcon fontSize="small" />

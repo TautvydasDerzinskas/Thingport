@@ -3,21 +3,21 @@ ALTER TABLE "PrintRecord" ADD COLUMN "printerId" TEXT;
 ALTER TABLE "PrintRecord" ADD COLUMN "filamentColor" TEXT;
 
 -- The count used to include downloads and slicer opens. A model counted that way keeps being printed, as one record
--- dated by its last download or slicer open.
+-- dated by its last download or slicer open. The last uses are worked out once, as Activity has no index by model.
+WITH last_use AS (
+  SELECT a."printId", a."userId", max(a."createdAt") AS "at"
+  FROM "Activity" a
+  WHERE a."printId" IS NOT NULL AND a."kind" IN ('download', 'slicer')
+  GROUP BY a."printId", a."userId"
+)
 INSERT INTO "PrintRecord" ("id", "printId", "printedOn", "quantity")
 SELECT
   'c' || substr(md5(random()::text || p."id"), 1, 24),
   p."id",
-  COALESCE(
-    (
-      SELECT max(a."createdAt")
-      FROM "Activity" a
-      WHERE a."printId" = p."id" AND a."userId" = p."userId" AND a."kind" IN ('download', 'slicer')
-    ),
-    p."createdAt"
-  )::date,
+  COALESCE(l."at", p."createdAt")::date,
   1
 FROM "Print" p
+LEFT JOIN last_use l ON l."printId" = p."id" AND l."userId" = p."userId"
 WHERE p."printCount" > 0 AND NOT EXISTS (SELECT 1 FROM "PrintRecord" r WHERE r."printId" = p."id");
 
 -- From now on the count is the copies its records hold, and nothing else.

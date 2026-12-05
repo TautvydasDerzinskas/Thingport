@@ -8488,7 +8488,8 @@
       "askDetails": "Добавить детали",
       "detailsFailed": "Не удалось открыть запись печати. Найдите её в истории печати.",
       "filamentChip": "{{name}}, цвет {{color}}",
-      "tooLong": "Не более {{max}} символов."
+      "tooLong": "Не более {{max}} символов.",
+      "clearPrinter": "Очистить принтер"
     }
   },
   "providers": {

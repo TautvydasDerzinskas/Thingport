@@ -8196,7 +8196,8 @@
       "askDetails": "Ajouter des détails",
       "detailsFailed": "Impossible d’ouvrir l’impression. Retrouvez-la dans l’historique d’impression.",
       "filamentChip": "{{name}}, couleur {{color}}",
-      "tooLong": "{{max}} caractères au maximum."
+      "tooLong": "{{max}} caractères au maximum.",
+      "clearPrinter": "Effacer l’imprimante"
     }
   },
   "providers": {

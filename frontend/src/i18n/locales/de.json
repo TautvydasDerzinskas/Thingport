@@ -7848,7 +7848,8 @@
       "askDetails": "Details ergänzen",
       "detailsFailed": "Der Druckeintrag konnte nicht geöffnet werden. Du findest ihn im Druckverlauf.",
       "filamentChip": "{{name}}, Farbe {{color}}",
-      "tooLong": "Höchstens {{max}} Zeichen."
+      "tooLong": "Höchstens {{max}} Zeichen.",
+      "clearPrinter": "Drucker leeren"
     }
   },
   "providers": {

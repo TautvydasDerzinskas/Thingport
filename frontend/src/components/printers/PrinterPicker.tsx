@@ -71,6 +71,7 @@ export default function PrinterPicker({ value, onChange, mine, label, disabled }
   return (
     <Autocomplete<PrinterOption, false, false, true>
       freeSolo
+      clearText={t("printRecord.clearPrinter")}
       options={options}
       value={selected ?? (value?.name || null)}
       inputValue={input}

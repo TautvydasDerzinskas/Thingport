@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { PrintRecord } from "../../api/prints";
-import { printRecordHistoryReader, sharedReader } from "./printRecordHistory";
+import { copiesFrom, MAX_COPIES, printRecordHistoryReader, sharedReader } from "./printRecordHistory";
 
 function deferred() {
   let resolve!: (records: PrintRecord[]) => void;
@@ -153,4 +153,11 @@ it("reads again after a failure, and a late failure doesn't drop a newer read", 
   await Promise.resolve();
   expect(await reader.read(() => {}, onError)).toBe("P3");
   expect(read).toHaveBeenCalledTimes(3);
+});
+
+it("takes whole copies from 1 to the most a record holds, and turns nothing else into a number", () => {
+  expect(copiesFrom("1")).toBe(1);
+  expect(copiesFrom(" 12 ")).toBe(12);
+  expect(copiesFrom(String(MAX_COPIES))).toBe(MAX_COPIES);
+  for (const text of ["1.5", "1000", "0", "", "-2", "1e2", "two"]) expect(copiesFrom(text)).toBeNull();
 });

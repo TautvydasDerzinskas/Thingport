@@ -7507,7 +7507,8 @@
       "askDetails": "补充详情",
       "detailsFailed": "无法打开打印记录。请在打印历史中查找。",
       "filamentChip": "{{name}}，颜色 {{color}}",
-      "tooLong": "最多 {{max}} 个字符。"
+      "tooLong": "最多 {{max}} 个字符。",
+      "clearPrinter": "清除打印机"
     }
   },
   "providers": {

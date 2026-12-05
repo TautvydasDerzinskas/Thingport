@@ -102,7 +102,11 @@ export default function PrintAskToast({ print, mode, busy, onNo, onYes, onLater,
         mountOnEnter
         unmountOnExit
         timeout={reducedMotion ? 0 : { enter: 240, exit: 180 }}
-        onExited={() => setShown(null)}
+        onExited={() => {
+          setShown(null);
+          // Gone from under a resting pointer, it never hears the pointer leave.
+          setHovered(false);
+        }}
       >
         <Paper
           component="section"
