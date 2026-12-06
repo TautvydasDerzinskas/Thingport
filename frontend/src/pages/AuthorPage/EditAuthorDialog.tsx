@@ -33,9 +33,9 @@ const NAME_MAX_LENGTH = 200;
 type Props = {
   author: Author;
   onClose: () => void;
-  /** After each save. `keepOpen`: a LICENSE.txt rewrite is still left to retry, so the dialog stays open with its
-   *  warning and Retry; or a Retry went through while edits made since are still unsaved. */
-  onSaved: (author: Author, keepOpen: boolean) => void;
+  /** After each save. `retryLeft`: a LICENSE.txt rewrite is still left to retry, so the dialog stays open with its
+   *  warning and Retry. `keepOpen`: that, or a Retry went through while edits made since are still unsaved. */
+  onSaved: (author: Author, keepOpen: boolean, retryLeft: boolean) => void;
   onUnauthorized?: () => void;
 };
 
@@ -83,7 +83,7 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
         if (failed) setLicenseRetry(sent.name);
         else if (!retryLeft) setLicenseRetry(undefined);
       }
-      onSaved(saved, keepOpen);
+      onSaved(saved, keepOpen, retryLeft);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         onUnauthorized?.();

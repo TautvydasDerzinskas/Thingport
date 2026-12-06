@@ -572,9 +572,10 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         <EditAuthorDialog
           author={author}
           onClose={() => setEditingAuthor(null)}
-          onSaved={(saved, keepOpen) => {
-            // A LICENSE.txt left to rewrite keeps the dialog open, with its warning and Retry.
-            if (!keepOpen) showToast({ message: t("models:author.editAuthor.saved") });
+          onSaved={(saved, keepOpen, retryLeft) => {
+            // A LICENSE.txt left to rewrite keeps the dialog open, with its warning and Retry. A Retry that went through
+            // is saved even when edits made since keep the dialog open.
+            if (!retryLeft) showToast({ message: t("models:author.editAuthor.saved") });
             // Saved after the page moved on to another author: that one's editor and read stand.
             if (saved.id !== shownAuthorId.current) return;
             if (!keepOpen) setEditingAuthor((open) => (open === editingAuthor ? null : open));
