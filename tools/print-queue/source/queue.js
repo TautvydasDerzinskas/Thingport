@@ -225,15 +225,17 @@ const PAGE = 5000;
 /** Saves `value` over `before`, the user's job `key` as the board last read or saved it, only if it's still that: a
  *  change someone printing theirs made meanwhile isn't overwritten. It's saved with its model, which it lends while it
  *  waits or prints once `lending` (true or false, or a promise of either) says; without, once that model is gone.
- *  True when saved, false when the job changed meanwhile or is gone. */
+ *  Gives back `{ lend }`, as saved, or null when the job changed meanwhile or is gone. */
 export async function saveOver(shared, key, before, value, lending) {
   const previous = { key, store: "shared", value: before };
   const lend = Boolean(await lending) && lends(value);
   try {
-    return await shared.replace(previous, { key, store: "shared", value, model: value.modelId, lend });
+    return (await shared.replace(previous, { key, store: "shared", value, model: value.modelId, lend }))
+      ? { lend }
+      : null;
   } catch (error) {
     if (!/no such model/i.test(error?.message ?? "")) throw error;
-    return shared.replace(previous, { key, store: "shared", value });
+    return (await shared.replace(previous, { key, store: "shared", value })) ? { lend: false } : null;
   }
 }
 
@@ -241,7 +243,11 @@ export async function saveOver(shared, key, before, value, lending) {
  *  lets people print them. They're those saved before that choice, or before anyone could print them. */
 export function relend(entries, lend) {
   return entries.filter(
-    (entry) => entry.mine && typeof entry.lend === "boolean" && entry.lend !== (lend && lends(entry.value)),
+    (entry) =>
+      entry.mine &&
+      typeof entry.lend === "boolean" &&
+      // One saved without its model, gone since, has nothing to lend.
+      entry.lend !== (lend && Boolean(entry.modelId) && lends(entry.value)),
   );
 }
 

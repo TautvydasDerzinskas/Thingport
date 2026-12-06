@@ -456,24 +456,27 @@ test("the user's change to a job is kept only over what the board read, so a pri
     },
   };
   const noted = { ...queued, note: "Blue please" };
-  assert.equal(await saveOver(shared, "job:a", queued, noted, true), false);
+  assert.equal(await saveOver(shared, "job:a", queued, noted, true), null);
   assert.equal(current.printer.id, dad.id);
   // Over what's there now, it's kept, lending its model while it waits or prints, once social features say so.
   const answer = new Promise((resolve) => setTimeout(() => resolve(true), 5));
   const printingNoted = { ...current, note: "Blue please" };
-  assert.equal(await saveOver(shared, "job:a", current, printingNoted, answer), true);
+  assert.deepEqual(await saveOver(shared, "job:a", current, printingNoted, answer), { lend: true });
   assert.deepEqual(sent.at(-1), [
     { key: "job:a", store: "shared", value: moved(queued, "printing", at(2), dad) },
     { key: "job:a", store: "shared", value: printingNoted, model: model.id, lend: true },
   ]);
   const printed = moved(current, "printed", at(3), dad);
-  assert.equal(await saveOver(shared, "job:a", current, printed, true), true);
+  // What it gives back is how it was saved, which the board keeps for the next change of lending.
+  assert.deepEqual(await saveOver(shared, "job:a", current, printed, true), { lend: false });
   assert.equal(sent.at(-1)[1].lend, false);
-  assert.equal(await saveOver(shared, "job:a", current, { ...current, note: "" }, Promise.resolve(false)), true);
+  assert.deepEqual(await saveOver(shared, "job:a", current, { ...current, note: "" }, Promise.resolve(false)), {
+    lend: false,
+  });
   assert.equal(sent.at(-1)[1].lend, false);
-  // Its model gone, it's saved without one.
-  const orphan = { ...current, modelId: "gone" };
-  assert.equal(await saveOver(shared, "job:a", current, orphan, true), true);
+  // Its model gone, it's saved without one, lending nothing, though it waits again.
+  const orphan = { ...moved(current, "queued", at(4)), modelId: "gone" };
+  assert.deepEqual(await saveOver(shared, "job:a", current, orphan, true), { lend: false });
   assert.deepEqual(sent.at(-1)[1], { key: "job:a", store: "shared", value: orphan });
 });
 
@@ -484,11 +487,14 @@ test("the user's jobs lending their models otherwise than they chose are the one
   const printing = mine("job:b", moved(queued, "printing", at(2)), false);
   const lending = mine("job:c", queued, true);
   const printed = mine("job:d", moved(queued, "printed", at(3)), false);
+  // Saved without its model, gone since: nothing to lend.
+  const orphan = { ...mine("job:g", queued, false), modelId: null };
   const all = [
     waiting,
     printing,
     lending,
     printed,
+    orphan,
     { ...entry("job:e", dad, queued), lend: false },
     // An older Thingport instance says nothing of lending: nothing is saved again.
     entry("job:f", me, queued, true),

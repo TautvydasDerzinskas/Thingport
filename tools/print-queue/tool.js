@@ -229,15 +229,17 @@ const PAGE = 5000;
 /** Saves `value` over `before`, the user's job `key` as the board last read or saved it, only if it's still that: a
  *  change someone printing theirs made meanwhile isn't overwritten. It's saved with its model, which it lends while it
  *  waits or prints once `lending` (true or false, or a promise of either) says; without, once that model is gone.
- *  True when saved, false when the job changed meanwhile or is gone. */
+ *  Gives back `{ lend }`, as saved, or null when the job changed meanwhile or is gone. */
 export async function saveOver(shared, key, before, value, lending) {
   const previous = { key, store: "shared", value: before };
   const lend = Boolean(await lending) && lends(value);
   try {
-    return await shared.replace(previous, { key, store: "shared", value, model: value.modelId, lend });
+    return (await shared.replace(previous, { key, store: "shared", value, model: value.modelId, lend }))
+      ? { lend }
+      : null;
   } catch (error) {
     if (!/no such model/i.test(error?.message ?? "")) throw error;
-    return shared.replace(previous, { key, store: "shared", value });
+    return (await shared.replace(previous, { key, store: "shared", value })) ? { lend: false } : null;
   }
 }
 
@@ -245,7 +247,11 @@ export async function saveOver(shared, key, before, value, lending) {
  *  lets people print them. They're those saved before that choice, or before anyone could print them. */
 export function relend(entries, lend) {
   return entries.filter(
-    (entry) => entry.mine && typeof entry.lend === "boolean" && entry.lend !== (lend && lends(entry.value)),
+    (entry) =>
+      entry.mine &&
+      typeof entry.lend === "boolean" &&
+      // One saved without its model, gone since, has nothing to lend.
+      entry.lend !== (lend && Boolean(entry.modelId) && lends(entry.value)),
   );
 }
 
@@ -654,12 +660,10 @@ export default function mount(thingport) {
   // The card being dragged, by its writer and key: a key is its writer's own, so two people's can match.
   let dragKey = null;
   let dragWho = null;
-  // Whether jobs open their models to whoever sees the queue now, as the user's choice and social features say: asked
-  // once it opens and again when they choose, and waited for by each save, so one made before the answer lends as it.
-  const audienceRead = Promise.resolve().then(() => shared.audience());
-  let lending = lendingOn(thingport, audienceRead);
-  // Notes whose save found the job changed meanwhile while another was being written, kept until opened again.
+  // Notes whose save wasn't kept while another was being written, kept until opened again.
   const unsaved = new Map();
+  // The latest note sent for each job: one whose save isn't kept comes back only while it's the latest.
+  const sent = new Map();
   // Whom the user's prints reach, and whether those people may print them, as last read or chosen.
   let audience = null;
   let scrolled = false;
@@ -741,6 +745,21 @@ export default function mount(thingport) {
     // Nothing new, and no thumbnail to ask for again: the board stays as it is, focus and all.
     if (found !== lastRead || retry) render();
     lastRead = found;
+    // Lending as the user chose, whichever board chose it, and after a save of that refused.
+    if (all.some((entry) => entry.mine && typeof entry.lend === "boolean" && (entry.lend || lends(entry.value))))
+      void safely(() => lendAsChosen(all, lendingOn(thingport)))();
+  }
+
+  /** Saves the user's jobs again where their models aren't lent as `lending`, the user's choice, says: just chosen,
+   *  chosen on another board, or saved before there was one. Each save asks the choice again. */
+  async function lendAsChosen(jobs, lending) {
+    const lend = await lending;
+    if (closed) return;
+    await Promise.all(
+      relend(jobs, lend)
+        .filter((entry) => !removing.has(entry.key))
+        .map((entry) => keep(entry, (job) => job)),
+    );
   }
   const refresh = safely(load);
 
@@ -953,8 +972,11 @@ export default function mount(thingport) {
         saved = await inTurn(entry.key, async () => {
           const from = stored.get(entry.key) ?? before;
           const value = edit(from);
-          if (!(await saveOver(shared, entry.key, from, value, lending))) return false;
+          // Whether it lends is asked as it's saved, so a choice made since, on any board, is the one followed.
+          const kept = await saveOver(shared, entry.key, from, value, lendingOn(thingport));
+          if (!kept) return false;
           stored.set(entry.key, value);
+          entry.lend = kept.lend;
           return true;
         });
       } finally {
@@ -1039,15 +1061,30 @@ export default function mount(thingport) {
     const entry = findMine(key);
     if (!entry) return endEdit();
     editing = null;
+    const mark = {};
+    sent.set(key, mark);
     const saved = keep(entry, (job) => ({ ...job, note: note.trim() }));
     if (due) refreshWhenIdle();
-    // Changed meanwhile: the note opens again, as written, on the job as it is now; kept for later when another is open.
-    if (await saved) return;
+    let kept = false;
+    try {
+      kept = await saved;
+    } finally {
+      if (sent.get(key) === mark) {
+        sent.delete(key);
+        if (!kept) bringBack(key, note);
+      }
+    }
+  });
+
+  /** A note whose save wasn't kept opens again as written, on the job as it is now. While another note is open, it's
+   *  kept for when it's next opened; while this one is, what's being written there stays. */
+  function bringBack(key, note) {
+    if (editing === key) return;
     if (editing !== null) return void unsaved.set(key, note);
     editing = key;
     draft = note;
     render();
-  });
+  }
 
   function closeMenu({ restore = false } = {}) {
     if (!menu) return;
@@ -1152,15 +1189,8 @@ export default function mount(thingport) {
       if (!chosen) return;
       showAudience(chosen);
       // Letting them print the user's jobs, as the hint says, opens the models of those waiting or printing, and
-      // seeing only shuts them: the jobs saved otherwise, before the board was read too, are saved again to match.
-      lending = lendingOn(thingport, chosen);
-      const lend = await lending;
-      const jobs = entries ?? (await allJobs(shared));
-      await Promise.all(
-        relend(jobs, lend)
-          .filter((entry) => !removing.has(entry.key))
-          .map((entry) => keep(entry, (job) => job)),
-      );
+      // seeing only shuts them, before the board was read too.
+      await lendAsChosen(entries ?? (await allJobs(shared)), lendingOn(thingport, chosen));
     }),
   );
 
@@ -1270,7 +1300,7 @@ export default function mount(thingport) {
   labels();
   render();
   void refresh();
-  void safely(async () => showAudience(await audienceRead))();
+  void safely(async () => showAudience(await shared.audience()))();
 
   return () => {
     closed = true;
