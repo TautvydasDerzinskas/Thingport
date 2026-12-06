@@ -1573,6 +1573,43 @@ describe("3MF check for publishing", () => {
     });
   });
 
+  it("reads and merges objects and build items past CDATA sections and instructions, which hold no elements", async () => {
+    const zip = await JSZip.loadAsync(
+      await bambuProject({
+        objects: [coin(), logo(), { name: "Token", mesh: box([-10, -10], [10, 10], 2) }],
+        items: [
+          { object: 0, at: [120, 120] },
+          { object: 1, at: [120, 120] },
+          { object: 2, at: [60, 180] },
+        ],
+      }),
+    );
+    const root = await zip.file("3D/3dmodel.model")!.async("string");
+    const withRoot = async (text: string) => {
+      zip.file("3D/3dmodel.model", text);
+      return fixed(await zip.generateAsync({ type: "uint8array" }));
+    };
+    // An object's tag in a CDATA section before the resources, an item in one in the build, and a build in an
+    // instruction after it: text, not elements, which the copy keeps as it is.
+    const odd = root
+      .replace(" <resources>", ' <metadata name="Note"><![CDATA[<!-- <object id="99"> -->]]></metadata>\n <resources>')
+      .replace(" <build>", ' <build><![CDATA[<item objectid="99"/>]]>')
+      .replace(" </build>", ' </build>\n <?note <!-- <build><item objectid="2"/> --> ?>');
+    expect(odd).not.toBe(root);
+    const plain = await withRoot(root);
+    const read = await withRoot(odd);
+    expect(read.issues).toEqual(plain.issues);
+    expect(read.printer).toEqual(plain.printer);
+    const itemsOf = async (copy: Uint8Array) =>
+      [...(await (await JSZip.loadAsync(copy)).file("3D/3dmodel.model")!.async("string")).matchAll(/<item [^>]*>/g)]
+        .map(([tag]) => tag)
+        .filter((tag) => tag.includes("transform"));
+    expect(await itemsOf(read.copy!)).toEqual(await itemsOf(plain.copy!));
+    const copied = await (await JSZip.loadAsync(read.copy!)).file("3D/3dmodel.model")!.async("string");
+    expect(copied).toContain('<![CDATA[<item objectid="99"/>]]>');
+    expect(copied).toContain('<?note <!-- <build><item objectid="2"/> --> ?>');
+  });
+
   it("blanks comments alone, a CDATA section or instruction holding a comment's opening left as it is", () => {
     const xml = "<a><![CDATA[<!--]]><?pi <!-- ?><!-- x --><b/></a>";
     expect(withoutComments(xml)).toBe(`<a><![CDATA[<!--]]><?pi <!-- ?>${" ".repeat(10)}<b/></a>`);
@@ -3051,6 +3088,31 @@ describe("3MF check for publishing", () => {
       expect(token.maxX).toBeLessThanOrEqual(220);
       expect(two.objects).toContain('key="name" value="Token"');
       expect(two.objects).not.toMatch(/Ghost|perimeters/);
+    });
+
+    it("copies a plate's items past a CDATA section and an instruction holding build items", async () => {
+      const bytes = await bambuProject({
+        objects: [coin(), { name: "Token", mesh: box([-10, -10], [10, 10], 2), extruder: 2 }],
+        items: [
+          { object: 0, at: [128, 128] },
+          { object: 1, at: [60, 180], plate: 2 },
+        ],
+        plates: 2,
+      });
+      const zip = await JSZip.loadAsync(bytes);
+      const root = await zip.file("3D/3dmodel.model")!.async("string");
+      zip.file(
+        "3D/3dmodel.model",
+        root
+          .replace(" <build>", ' <build><![CDATA[<item objectid="99"/>]]>')
+          .replace(" </build>", ' </build>\n <?note <!-- <build><item objectid="2"/> --> ?>'),
+      );
+      const odd = await copyFor(await zip.generateAsync({ type: "uint8array" }), { printer: M5C, plate: 2 });
+      const plain = await copyFor(bytes, { printer: M5C, plate: 2 });
+      expect(odd.issues).toEqual(plain.issues);
+      const [oddModel, plainModel] = [(await filesOf(odd.copy!)).model, (await filesOf(plain.copy!)).model];
+      expect(oddModel.match(/<item /g)).toHaveLength(1);
+      expect(itemExtents(oddModel)).toEqual(itemExtents(plainModel));
     });
 
     it("copies a project whose model settings hold a comment's opening in a CDATA section", async () => {

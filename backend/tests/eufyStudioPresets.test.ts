@@ -628,6 +628,22 @@ describe("eufyMake Studio presets", () => {
     expect(bundle.printers[0].prints[0].filaments).toEqual(["Halved"]);
   });
 
+  it("reads both choices of a ternary, as PrusaSlicer 2.5 does, so one it can't work out isn't taken", () => {
+    const bundle = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = true ? true : (1 / 0 == 0)",
+      "[print:Other]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = true ? true : (1 / 1 == 0)",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["Other"]);
+    expect(bundle.unreadable).toEqual(["true ? true : (1 / 0 == 0)"]);
+  });
+
   it("reads a list of one empty name as naming no printer, and true-or-false settings as true or false", () => {
     const bundle = built([
       ...PRINTER,

@@ -11,7 +11,7 @@ import { parseTransform, formatTransform } from "../../adapter/transform";
 import { contentTypesXml, flattenProject, relsXml } from "../../adapter/writers/flatten";
 import { slic3rModelConfig } from "../../adapter/writers/prusa";
 import { joinModelXml } from "../../adapter/writers/types";
-import { ATTRS, attrValue, withAttr, withoutComments, type LayoutItem } from "./layout";
+import { ATTRS, attrValue, elementsOnly, replaceElements, withAttr, withoutComments, type LayoutItem } from "./layout";
 import {
   chooseEufyPresets,
   eufyApp,
@@ -49,12 +49,15 @@ const ITEM_ELEMENT_RE = new RegExp(String.raw`<item\b(${ATTRS})(\/>|>[\s\S]*?<\/
  *  `keep` is null. Its comments go, as they're skipped when items are numbered. */
 export function plateBuild(rootXml: string, keep: Set<number> | null, origin: [number, number]): string {
   const xml = withoutComments(rootXml);
-  const at = xml.lastIndexOf("<build");
+  // Read past CDATA sections and instructions too, which are written out as they are.
+  const view = elementsOnly(rootXml);
+  const at = view.lastIndexOf("<build");
   if (at < 0) return xml;
   let index = 0;
-  const build = xml.slice(at).replace(ITEM_ELEMENT_RE, (whole, attrStr: string, rest: string) => {
-    if (!attrValue(attrStr, "objectid")) return whole;
+  const build = replaceElements(xml.slice(at), view.slice(at), ITEM_ELEMENT_RE, ([, attrStr, tail], whole) => {
+    if (!attrValue(attrStr, "objectid")) return null;
     if (keep && !keep.has(index++)) return "";
+    const rest = whole.slice(whole.length - tail.length);
     const m = parseTransform(attrValue(attrStr, "transform"));
     m[9] -= origin[0];
     m[10] -= origin[1];
@@ -70,7 +73,7 @@ export function plateBuild(rootXml: string, keep: Set<number> | null, origin: [n
 
 /** Where each build item's origin lies across the bed (its transform's X and Y), in the build's order. */
 export function buildOffsets(rootXml: string): [number, number][] {
-  const xml = withoutComments(rootXml);
+  const xml = elementsOnly(rootXml);
   const at = xml.lastIndexOf("<build");
   if (at < 0) return [];
   return [...xml.slice(at).matchAll(ITEM_ELEMENT_RE)].flatMap(([, attrStr]): [number, number][] => {

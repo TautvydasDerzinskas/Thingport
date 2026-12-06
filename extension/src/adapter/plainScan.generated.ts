@@ -19,6 +19,8 @@ const COLOUR = { color: attribute("color", "#?([0-9a-f]{6})"), base: attribute("
 const PAINTED = attribute("slic3rpe:mmu_segmentation|paint_color", "[0-9a-f]");
 // Only a triangle naming painting is read for it, as most aren't painted.
 const NAMES_PAINT = /mmu_segmentation|paint_color/i;
+// A tag from its "<" to its ">", past a ">" in a quoted value: one that doesn't reach it goes on in the next piece.
+const WHOLE_TAG = /<(?:[^<>"']|"[^"<]*"|'[^'<]*')*>/y;
 
 export type PlainModelScanner = {
   /** The next piece of a model file's text; a tag split between two pieces is read with the second. */
@@ -61,7 +63,9 @@ export function plainModelScanner(): PlainModelScanner {
         skipping = false;
       }
       const all = carry + text;
-      const end = all.lastIndexOf(">") + 1;
+      const last = all.lastIndexOf("<");
+      WHOLE_TAG.lastIndex = last;
+      const end = last < 0 || WHOLE_TAG.test(all) ? all.length : last;
       read(all.slice(0, end));
       carry = all.slice(end);
       if (carry.length <= MAX_CARRY) return;

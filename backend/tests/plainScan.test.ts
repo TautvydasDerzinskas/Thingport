@@ -33,6 +33,19 @@ describe("reading a plain 3MF's models in pieces", () => {
     expect(scan.result()).toEqual({ colours: 4, painted: false });
   });
 
+  it("reads a tag split at a > in a quoted value whole, wherever the pieces split", () => {
+    const text =
+      `<base displaycolor="#FF0000"/><base displaycolor="#00FF00" name="a>b"/>` +
+      `<triangle v1="0" v2="1" v3="2" note="x>y" paint_color="4"/>`;
+    for (let at = 0; at <= text.length; at++) {
+      const scan = plainModelScanner();
+      scan.add(text.slice(0, at));
+      scan.add(text.slice(at));
+      scan.endFile();
+      expect([at, scan.result()]).toEqual([at, { colours: 2, painted: true }]);
+    }
+  });
+
   it("reads a tag that never ends once, rather than again with every piece", { timeout: 5000 }, () => {
     const scan = plainModelScanner();
     // 64 MiB of a comment with no end, in 64 KiB pieces: read again with each, that's terabytes of searching.

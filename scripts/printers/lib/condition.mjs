@@ -363,10 +363,12 @@ export class Condition {
    * Whether the printer whose settings are `env` matches, by its slicer's rules: `types`, the slicer's option types by
    * key, says which settings are whole numbers and which lists it reads without an index; `prusa`, that it indexes as
    * PrusaSlicer does. Without them, as leniently as any slicer reads a setting (eufyMake's bundles don't say which
-   * settings are lists). A condition that doesn't come to true or false throws, as the slicers refuse it.
+   * settings are lists). `bothChoices`: a ternary's two choices are read whichever is taken, as PrusaSlicer 2.5's
+   * parser reads them (eufyMake Studio's). A condition that doesn't come to true or false throws, as the slicers refuse
+   * it.
    */
-  test(env, { types = new Map(), prusa = false } = {}) {
-    const value = this.evaluate({ env, types, prusa }, this.ast);
+  test(env, { types = new Map(), prusa = false, bothChoices = false } = {}) {
+    const value = this.evaluate({ env, types, prusa, bothChoices }, this.ast);
     if (value.t !== "bool") throw new Error("a condition that isn't true or false");
     return value.v;
   }
@@ -397,8 +399,14 @@ export class Condition {
         return { t: "bool", v: !value.v };
       }
       case "if": {
-        // Only the branch taken is read, as the parser skips the other.
+        // Only the branch taken is read, as the parser skips the other; both where it reads both as it parses them
+        // (PrusaSlicer 2.5's ternary_op), one it can't read refused even where it isn't taken.
         const test = this.evaluate(ctx, node[1]);
+        if (ctx.bothChoices) {
+          const [yes, no] = [this.evaluate(ctx, node[2]), this.evaluate(ctx, node[3])];
+          if (test.t !== "bool") throw new Error("a choice on a value that isn't true or false");
+          return test.v ? yes : no;
+        }
         if (test.t !== "bool") throw new Error("a choice on a value that isn't true or false");
         return this.evaluate(ctx, test.v ? node[2] : node[3]);
       }

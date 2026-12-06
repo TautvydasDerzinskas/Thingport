@@ -16,6 +16,7 @@ import { Condition, optionValue, slicerFloats } from "../../scripts/printers/lib
 import { alternatives, nameKey, splitConfig, stripBrand } from "../../scripts/printers/lib/identity.mjs";
 import { mergeCatalogue } from "../../scripts/printers/lib/merge.mjs";
 import { readOrcaProfiles } from "../../scripts/printers/lib/orca.mjs";
+import { PRINTER_DEFAULTS } from "../../scripts/printers/lib/optionTypes.mjs";
 import { readPrusaProfiles } from "../../scripts/printers/lib/prusa.mjs";
 import { writeCatalogue } from "../../scripts/printers/lib/write.mjs";
 import { enumListValues, optionTypes, printerDefaults, variantKeys } from "../../scripts/printers/option-types.mjs";
@@ -475,6 +476,55 @@ describe("the catalogue generator", () => {
     expect([...printerDefaults(config, preset('"gcode_flavor", "bed_shape",')).defaults.keys()]).toContain("bed_shape");
   });
 
+  it("reads a fork's printer defaults: an enum a lambda is given, names and text given as constants, an empty list", () => {
+    const header = `
+      constexpr const char* FLOW_MODE_STANDARD  = "standard";
+      constexpr const char* FLOW_MODE_HIGH_FLOW = "high_flow";`;
+    const config = String.raw`
+      static const t_config_enum_values s_keys_map_ExtruderType = { { "Direct Drive", etDirectDrive }, { "Bowden", etBowden } };
+      static const t_config_enum_values s_keys_map_NozzleVolumeType = { { "Standard", nvtStandard }, { "High Flow", nvtHighFlow } };
+      static const t_config_enum_values s_keys_map_FilamentVolumeType = {
+        { FLOW_MODE_STANDARD, fvtStandard }, { FLOW_MODE_HIGH_FLOW, fvtHighFlow } };
+      PrintConfigDef::PrintConfigDef() {
+        auto init_extruder_enum = [this](const char *key, const t_config_enum_values *enum_map,
+                                         std::initializer_list<const char *> values, int default_value) {
+          ConfigOptionDef *enum_def = this->add(key, coEnums);
+          enum_def->enum_keys_map = enum_map;
+          enum_def->set_default_value(new ConfigOptionEnumsGeneric{default_value});
+          return enum_def;
+        };
+        init_extruder_enum("extruder_type", &ConfigOptionEnum<ExtruderType>::get_enum_values(), {"Direct Drive"}, etBowden);
+        init_extruder_enum("nozzle_volume_type", &ConfigOptionEnum<NozzleVolumeType>::get_enum_values(), {"Standard"}, nvtHighFlow);
+        def = this->add("flow_type", coEnums);
+        def->enum_keys_map = &ConfigOptionEnum<FilamentVolumeType>::get_enum_values();
+        def->set_default_value(new ConfigOptionEnumsGeneric { fvtHighFlow });
+        def = this->add("flow_support", coStrings);
+        def->set_default_value(new ConfigOptionStrings{ FLOW_MODE_STANDARD });
+        def = this->add("variant_diameters", coFloats);
+        def->set_default_value(new ConfigOptionFloats{});
+        const ProjectSchemaDefinition& project_schema = ProjectSchemaRegistry::definition();
+        def = this->add(project_schema.config_key, coInt);
+        def->set_default_value(new ConfigOptionInt(project_schema.current_version));
+      }
+      void PrintConfigDef::init_extruder_option_keys() { m_extruder_option_keys = { "extruder_type" }; }
+      void PrintConfigDef::handle_legacy(t_config_option_key &opt_key, std::string &value) {}`;
+    const preset = `
+      static std::vector<std::string> s_Preset_machine_limits_options { };
+      static std::vector<std::string> s_Preset_printer_options {
+        "nozzle_volume_type", "flow_type", "flow_support", "variant_diameters" };`;
+    // Each lambda call's enum is its own; a project's schema version isn't an option a preset holds; an empty list,
+    // which a preset file can't write, is an empty array.
+    expect(Object.fromEntries(printerDefaults(config, preset, [header]).defaults)).toEqual({
+      extruder_type: "Bowden",
+      nozzle_volume_type: "High Flow",
+      flow_type: "high_flow",
+      flow_support: "standard",
+      variant_diameters: [],
+    });
+    // Without the header defining the names, that enum's are unread, and stop it.
+    expect(() => printerDefaults(config, preset)).toThrow(/flow_type: can't read the names of FilamentVolumeType/);
+  });
+
   it("reads which printer options OrcaSlicer sizes to the extruder variants", () => {
     const config = (printOnes: string) => `
       std::set<std::string> printer_options_with_variant_1 = { "retraction_length", "z_hop", "retraction_length" };
@@ -861,11 +911,54 @@ describe("the catalogue generator", () => {
         "Acme One inherited": ["Brass", "Tall layers"],
         "Acme One own": ["Brass", "Second retraction", "Tall layers"],
       });
-      // A slicer keeping a base as written (Bambu Studio's) sizes the printer's lists alone, the nils from its defaults.
-      expect(fits({ id: "bambustudio" })).toEqual({
+      // A slicer keeping a base as written (Creality Print's) sizes the printer's lists alone, the nils from its defaults.
+      expect(fits({ id: "crealityprintlink" })).toEqual({
         "Acme One inherited": ["Second retraction", "Tall layers"],
         "Acme One own": ["Brass", "Second retraction", "Tall layers"],
       });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("gives a printer preset each slicer's own default for a setting it leaves out", () => {
+    // Every source of OrcaSlicer's format has its own.
+    const { sources } = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, "../../scripts/printers/sources.json"), "utf8"),
+    );
+    const orcaFormat = sources.filter((s: any) => s.format === "orca").map((s: any) => s.id);
+    expect(orcaFormat.filter((id: string) => !(PRINTER_DEFAULTS as Record<string, object>)[id])).toEqual([]);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-defaults-"));
+    const write = (file: string, json: object) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), JSON.stringify(json));
+    };
+    try {
+      write("Acme.json", {
+        name: "Acme",
+        machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
+      });
+      write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
+      write("Acme/machine/Acme One 0.4.json", {
+        type: "machine",
+        name: "Acme One 0.4",
+        instantiation: "true",
+        printer_model: "Acme One",
+      });
+      write("Acme/process/One material.json", {
+        type: "process",
+        name: "One material",
+        instantiation: "true",
+        compatible_printers_condition: "!single_extruder_multi_material",
+      });
+      const fits = (id: string) =>
+        readOrcaProfiles(dir, { id }).vendors[0].models[0].variants[0].processes.map((p: any) => p.name);
+      // Single-extruder multi-material is off by default in Bambu Studio and QIDI Studio, on in OrcaSlicer and Creality
+      // Print.
+      expect(fits("bambustudio")).toEqual(["One material"]);
+      expect(fits("qidistudio")).toEqual(["One material"]);
+      expect(fits("orcaslicer")).toEqual([]);
+      expect(fits("crealityprintlink")).toEqual([]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

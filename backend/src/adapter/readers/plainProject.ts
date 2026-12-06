@@ -262,16 +262,20 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
     if (!entry.parts.length) give(file, id, entry.extruder);
     if (!entry.parts.length || !obj) continue;
     // Its parts are the components of what the copies place for it, past any wrappers, or the mesh it comes to; each
-    // takes the row with its id, else the row at its place, as the copies find it (flatten.ts: partInfo).
+    // takes the row with its id, else the row at its place, as the copies find it (flatten.ts: partInfo). The parts a
+    // row names by id take their filaments first, so one reached only by its place doesn't take another's.
     const { at, atId, target } = placedAs(file, id, obj);
-    const rowOf = (objectId: string, index: number) =>
-      entry.parts.find((p) => String(p.id) === String(objectId)) ?? entry.parts[index];
+    const ownRow = (objectId: string) => entry.parts.find((p) => String(p.id) === String(objectId));
     const placed = target.hasMesh
       ? [{ file: at, objectId: atId }]
       : target.components.map((c) => ({ file: fileOf(c.path, at), objectId: c.objectid }));
-    placed.forEach(({ file: partFile, objectId }, index) => {
-      const row = rowOf(objectId, index);
+    for (const { file: partFile, objectId } of placed) {
+      const row = ownRow(objectId);
       if (row) give(partFile, objectId, row.extruder);
+    }
+    placed.forEach(({ file: partFile, objectId }, index) => {
+      const row = entry.parts[index];
+      if (!ownRow(objectId) && row) give(partFile, objectId, row.extruder);
     });
   }
 

@@ -444,6 +444,28 @@ ${triangle("1", "red", 'pid="10" pindex="0"')}${triangle("2", "blue", 'pid="11" 
     expect(await extruders(bytes)).toEqual(["1", "0"]);
   });
 
+  it("keep the filament a row names a part for by its id, before a part that takes the row by its place", async () => {
+    // The one row names blue, the second part, for the second filament; red, first, takes it by its place too.
+    const bytes = await placedFrom(
+      {
+        "assembly.model": `<object id="8" type="model" name="pair"><components>
+<component p:path="/3D/Objects/red.model" objectid="1"/>
+<component p:path="/3D/Objects/blue.model" objectid="2" transform="1 0 0 0 1 0 0 0 1 5 0 0"/>
+</components></object>
+<object id="9" type="model" name="wrapped"><components><component objectid="8"/></components></object>`,
+        "red.model": `${colourGroup("10", "#FF0000")}${triangle("1", "red", 'pid="10" pindex="0"')}`,
+        "blue.model": `${colourGroup("10", "#0000FF")}${triangle("2", "blue", 'pid="10" pindex="0"')}`,
+      },
+      [["assembly.model", "9"]],
+      `<config><object id="9">
+  <part id="2" subtype="normal_part"><metadata key="extruder" value="2"/></part>
+</object></config>`,
+    );
+    const pkg = await readPlainPackage(await JSZip.loadAsync(bytes));
+    expect(pkg.settings.filament_colour).toEqual(["#FF0000", "#0000FF"]);
+    expect(await extruders(bytes)).toEqual(["0", "1"]);
+  });
+
   it("give each mesh of an assembly inside an assembly its own filament", async () => {
     // Object 9 holds assembly 8 and a green mesh; assembly 8 a red mesh and a blue one.
     const bytes = await placedFrom(

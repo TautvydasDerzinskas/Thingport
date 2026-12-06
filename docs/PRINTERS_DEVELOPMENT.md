@@ -36,13 +36,15 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
   parsed rather than evaluated, by the grammar and value types of the slicers' placeholder parser (what it can't read,
   its functions among them, makes a condition unreadable). A condition is read as text with its escapes first, as the
   slicers read the setting, then parsed. A printer's settings reach a condition as the slicer gives
-  them: each read as its option's type, each option a printer preset holds and it doesn't set at the slicer's default,
+  them: each read as its option's type, each option a printer preset holds and it doesn't set at that slicer's own
+  default (each Orca fork's, which differ: Bambu Studio's and QIDI Studio's single-extruder multi-material is off),
   per-extruder lists sized as the slicer sizes them when it loads the preset (PrusaSlicer's one item per nozzle,
   OrcaSlicer's one per extruder variant, and per nozzle too without single-extruder multi-material; OrcaSlicer, Elegoo
   Slicer and Orca-Flashforge pad each base preset that way before another inherits it, the other forks keep a base as
   written), and an item of OrcaSlicer's lists of enums as the number its name stands for. A JSON setting that isn't
   text or a list (null, a number, true) is passed over, as the Orca forks pass it over, leaving the inherited one. `lib/optionTypes.mjs` holds those types, defaults,
-  lists and numbers for PrusaSlicer and OrcaSlicer; `scripts/printers/option-types.mjs` generates it from their
+  lists and numbers for PrusaSlicer and OrcaSlicer, and each other Orca-format source's printer defaults (the forks are
+  read with OrcaSlicer's types and sizing); `scripts/printers/option-types.mjs` generates it from their
   `PrintConfig.cpp`, `Preset.cpp` and `PrintConfig.hpp`.
 
 A copy for a printer (`backend/src/adapter/printer.ts`) names these presets. What it needs for one printer in one slicer
@@ -75,13 +77,13 @@ name the preset the user's slicer has for their printer.
 
 ## Updating it
 
-1. Bump a source's `ref` in `scripts/printers/sources.json` to its new release. For PrusaSlicer or OrcaSlicer, run
-   `node scripts/printers/option-types.mjs` too, for their options' types, defaults and enum numbers.
+1. Bump a source's `ref` in `scripts/printers/sources.json` to its new release. For PrusaSlicer or an Orca-format
+   source, run `node scripts/printers/option-types.mjs` too, for their options' types, defaults and enum numbers.
 2. Run `npm run printers:update`. It prints what it read, then a line with the printer count, pictures and how many
    beds and heights the sources disagree on; the report, with each source's problems, is in the cache folder.
 3. Run the backend's `tests/printerCatalogue.test.ts` and Grab's `src/printers/catalogue.test.ts`, then commit
    `backend/assets/printers/` and `extension/public/printers/` with the source change, and
-   `scripts/printers/lib/optionTypes.mjs` too after a PrusaSlicer or OrcaSlicer bump.
+   `scripts/printers/lib/optionTypes.mjs` too after a PrusaSlicer or Orca-format bump.
 
 A printer whose id changes (a renamed model) is a new printer to anything that stored the old id, so look at ids
 that disappear before committing.
@@ -91,7 +93,9 @@ that disappear before committing.
 Add it to `sources.json`: `format` is `orca`, `prusa` or `cura`, `paths` the folders the profiles are in, `id`
 Thingport's slicer id when Thingport opens files in it, and `brand` when it's that maker's own slicer, whose data for
 their printers comes first. Use a release of the slicer's own repository, and check its licence: profiles are taken
-from the slicers' AGPL and LGPL releases, never from a settings repository without a licence.
+from the slicers' AGPL and LGPL releases, never from a settings repository without a licence. For an `orca` source, run
+`node scripts/printers/option-types.mjs` for its printer defaults too; `tests/printerCatalogue.test.ts` checks each has
+them.
 
 When records of one printer don't come together, prefer a rule in `lib/identity.mjs` that explains the difference;
 `ALIAS_OVERLAY` is for renames no rule can infer, and should stay short.

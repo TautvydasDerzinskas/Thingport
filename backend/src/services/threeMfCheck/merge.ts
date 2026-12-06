@@ -10,7 +10,18 @@ import { randomUUID } from "node:crypto";
 import type { ObjectSettings } from "../../adapter/readers/bambuProject";
 import { composeTransform, parseTransform } from "../../adapter/transform";
 import { decodeXml, escapeXml } from "../../adapter/xml";
-import { ATTRS, attrValue, buildItems, itemKey, withAttr, withoutComments, type LayoutItem } from "./layout";
+import {
+  ATTRS,
+  attrValue,
+  buildAt,
+  buildItems,
+  elementsOnly,
+  itemKey,
+  replaceElements,
+  withAttr,
+  withoutComments,
+  type LayoutItem,
+} from "./layout";
 
 export type ProjectFiles = {
   rootXml: string;
@@ -156,7 +167,9 @@ export function mainItem(group: LayoutItem[]): LayoutItem {
 /** Whether the main item's object can take the others' parts as it is: it's made of components and has no other
  *  instance, which would get them too. */
 function reusable(main: LayoutItem, rootXml: string): boolean {
-  const object = [...rootXml.matchAll(ROOT_OBJECT_RE)].find((m) => attrValue(m[1], "id") === main.objectId);
+  const object = [...elementsOnly(rootXml).matchAll(ROOT_OBJECT_RE)].find(
+    (m) => attrValue(m[1], "id") === main.objectId,
+  );
   const instances = buildItems(rootXml).filter((item) => !item.path && item.objectId === main.objectId).length;
   const component = referencesIn(rootXml).has(main.objectId);
   return Boolean(object) && !/<mesh[\s>]/.test(object![2]) && instances === 1 && !component;
@@ -165,7 +178,7 @@ function reusable(main: LayoutItem, rootXml: string): boolean {
 /** Which of the main model's objects others have as components, and which those others are. */
 function referencesIn(rootXml: string): Map<string, Set<string>> {
   const references = new Map<string, Set<string>>();
-  for (const m of rootXml.matchAll(ROOT_OBJECT_RE)) {
+  for (const m of elementsOnly(rootXml).matchAll(ROOT_OBJECT_RE)) {
     const id = attrValue(m[1], "id");
     if (!id) continue;
     for (const c of m[2].matchAll(COMPONENT_RE)) {
@@ -193,7 +206,7 @@ export function mergeLoses(
   if (group.some((item) => item.external || item.nested)) return true;
   // Nowhere to write the merged object: no end to the resources a scan of the tags finds, or, in a project with
   // model_settings.config, no plate or end of the config to write its settings before.
-  if (resourcesClose(rootXml.slice(0, Math.max(rootXml.lastIndexOf("<build"), 0))) < 0) return true;
+  if (resourcesClose(rootXml.slice(0, Math.max(buildAt(rootXml), 0))) < 0) return true;
   if (settingsXml !== null && settingsInsertAt(withoutComments(settingsXml)) < 0) return true;
   // Bambu Studio finds an object's settings by its id alone, another model part's too: one of those sharing a
   // member's id would take the merged object's row, or lose the member's.
@@ -224,8 +237,9 @@ function lastClose(xml: string, name: string): number {
   return at;
 }
 
-/** Where the main model's resources end: their closing tag, however spaced or prefixed; -1 without one. */
-export const resourcesClose = (head: string) => lastClose(head, "resources");
+/** Where the main model's resources end: their closing tag, however spaced or prefixed, none in a CDATA section or
+ *  instruction; -1 without one. */
+export const resourcesClose = (head: string) => lastClose(elementsOnly(head), "resources");
 
 /** Where model_settings.config takes new objects: before its first plate, as Bambu Studio writes them, else before
  *  the end of the config, however spaced or prefixed; -1 with neither. */
@@ -289,7 +303,8 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
   const { rootXml } = files;
   const items = buildItems(rootXml);
   const objects = new Map<string, { attrs: string; body: string }>();
-  for (const m of rootXml.matchAll(ROOT_OBJECT_RE)) {
+  // Read as the layout reads them, past CDATA sections and instructions.
+  for (const m of elementsOnly(rootXml).matchAll(ROOT_OBJECT_RE)) {
     const id = attrValue(m[1], "id");
     if (id) objects.set(id, { attrs: m[1], body: m[2] });
   }
@@ -300,7 +315,11 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
     const id = attrValue(m[1], "id");
     if (id) entries.set(id, m[2]);
   }
-  const taken = [...rootXml.slice(0, Math.max(rootXml.lastIndexOf("<build"), 0)).matchAll(RESOURCE_RE)]
+  const taken = [
+    ...elementsOnly(rootXml)
+      .slice(0, Math.max(buildAt(rootXml), 0))
+      .matchAll(RESOURCE_RE),
+  ]
     .map((m) => Number(attrValue(m[1], "id")))
     .filter(Number.isFinite);
   // Resource ids are positive 32-bit integers: past the largest, the lowest free one.
@@ -444,21 +463,21 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
   }
 
   let itemIndex = -1;
-  const buildAt = rootXml.lastIndexOf("<build");
-  const head = rootXml.slice(0, buildAt).replace(ROOT_OBJECT_RE, (whole, attrs: string) => {
+  // Its elements read past CDATA sections and instructions too, as the layout reads them; those written as they are.
+  const view = elementsOnly(rootXml);
+  const buildStart = view.lastIndexOf("<build");
+  const head = replaceElements(rootXml.slice(0, buildStart), view.slice(0, buildStart), ROOT_OBJECT_RE, ([, attrs]) => {
     const id = attrValue(attrs, "id") ?? "";
-    if (gone.has(id)) return "";
     // A rewritten object goes after every resource, as its components may be objects declared after it.
-    if (newObjects.has(id)) return "";
-    return whole;
+    return gone.has(id) || newObjects.has(id) ? "" : null;
   });
   const added = [...newObjects.values()].join("");
-  const build = rootXml.slice(buildAt).replace(ITEM_TAG_RE, (whole, attrs: string) => {
-    if (!attrValue(attrs, "objectid")) return whole;
+  const build = replaceElements(rootXml.slice(buildStart), view.slice(buildStart), ITEM_TAG_RE, ([, attrs], whole) => {
+    if (!attrValue(attrs, "objectid")) return null;
     itemIndex++;
     if (dropItems.has(itemIndex)) return "";
     const renamed = renameItem.get(itemIndex);
-    if (!renamed) return whole;
+    if (!renamed) return null;
     // Its opening tag's own attribute: a paired item's children keep theirs.
     const open = whole.indexOf(">", "<item".length + attrs.length) + 1;
     return withAttr(whole.slice(0, open), "objectid", renamed) + whole.slice(open).trimEnd() + "\n";

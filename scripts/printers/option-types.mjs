@@ -1,11 +1,11 @@
 // Writes lib/optionTypes.mjs from PrusaSlicer's and OrcaSlicer's own code at the release sources.json pins: the type
 // each reads every option as, from the options PrintConfigDef declares (src/libslic3r/PrintConfig.cpp), the default
 // of each option a printer preset holds (Preset::printer_options in src/libslic3r/Preset.cpp), as a preset file writes
-// it, and the number each name of OrcaSlicer's lists of enums stands for (PrintConfig.hpp and the headers it includes).
-// Run it after bumping either one's ref:
+// it, and the number each name of OrcaSlicer's lists of enums stands for (PrintConfig.hpp and the headers it includes);
+// and each other slicer of OrcaSlicer's format's own printer defaults. Run it after bumping any of their refs:
 //
 //   node scripts/printers/option-types.mjs                       fetch each slicer's files from GitHub
-//   node scripts/printers/option-types.mjs prusaslicer=<dir> orcaslicer=<dir>   or read them from a copy of libslic3r
+//   node scripts/printers/option-types.mjs prusaslicer=<dir> orcaslicer=<dir> …   or read them from a copy of libslic3r
 
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -21,6 +21,10 @@ const SLICERS = [
   { id: "prusaslicer", prefix: "PRUSA", lists: "nozzles", enumLists: false },
   { id: "orcaslicer", prefix: "ORCA", lists: "variants", enumLists: true },
 ];
+// Every other source of OrcaSlicer's format (Bambu Studio and the slicers built on either) is read with OrcaSlicer's
+// types and sizing, but a printer preset leaving an option out takes that slicer's own default: its printer defaults
+// are written too, as <PREFIX>_PRINTER_DEFAULTS, the prefix from its id.
+const prefixOf = (id) => id.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
 
 /** The text with its comments blanked out, so a declaration that's commented out isn't read. */
 function withoutComments(text) {
@@ -97,6 +101,14 @@ function keysOf(expr, code, plain, at) {
     });
   }
   if (/^prefix\s*\+\s*"/.test(expr) || /^(?:std::string\("[a-z_]+"\)\s*\+\s*)?opt_key$/.test(expr)) return null;
+  // The version of a project's settings schema (Snapmaker Orca's), which a 3MF project holds and no preset does:
+  // const ProjectSchemaDefinition& project_schema = ProjectSchemaRegistry::definition(); add(project_schema.config_key, …)
+  const schema = /^(\w+)\.config_key$/.exec(expr);
+  if (
+    schema &&
+    new RegExp(String.raw`\b${schema[1]}\s*=\s*ProjectSchemaRegistry::definition\(\)`).test(code.slice(0, at))
+  )
+    return null;
   if (/^[A-Za-z_]\w*$/.test(expr)) {
     const before = code.slice(0, at);
     // for (const char* key : {"a", "b"}) { … add(key, …) }
@@ -160,22 +172,41 @@ export function optionTypes(source) {
   return types;
 }
 
-/** Each enum's keys map (its s_keys_map_*), by the enum: the names, each with the value it stands for. */
-function enumKeys(text) {
+/** The string constants the code defines (`constexpr const char* NAME = "text";`), by name. */
+const stringConstants = (texts) =>
+  new Map(
+    texts.flatMap((text) =>
+      [
+        ...withoutComments(text).matchAll(
+          /\b(?:constexpr|const)\s+(?:const\s+)?char\s*\*\s*(?:const\s+)?(\w+)\s*=\s*("(?:[^"\\]|\\.)*")\s*;/g,
+        ),
+      ].map((m) => [m[1], stringValue(m[2])]),
+    ),
+  );
+
+/** Each enum's keys map (its s_keys_map_*), by the enum: the names, each with the value it stands for. A name is a
+ *  literal or one of `constants`; a map naming one by anything else is null, unread. */
+function enumKeys(text, constants = new Map()) {
   const maps = new Map();
-  for (const m of text.matchAll(/\bs_keys_map_(\w+)\s*=?\s*\{([\s\S]*?)\};/g))
-    maps.set(
-      m[1],
-      [...m[2].matchAll(/\{\s*"((?:[^"\\]|\\.)*)"\s*,\s*([^{}]+?)\s*\}/g)].map((e) => [e[1], lastWord(e[2])]),
-    );
+  for (const m of text.matchAll(/\bs_keys_map_(\w+)\s*=?\s*\{([\s\S]*?)\};/g)) {
+    const entries = [...m[2].matchAll(/\{\s*(?:"((?:[^"\\]|\\.)*)"|([A-Za-z_]\w*))\s*,\s*([^{}]+?)\s*\}/g)].map((e) => [
+      e[1] ?? constants.get(e[2]),
+      lastWord(e[3]),
+    ]);
+    maps.set(m[1], entries.some(([name]) => name === undefined) ? null : entries);
+  }
   return maps;
 }
 
 /** Each enum's names by the value each stands for: where two share one, the one sorting last, as
- *  enum_names_from_keys_map leaves it, iterating a std::map. */
-function enumNames(text) {
+ *  enum_names_from_keys_map leaves it, iterating a std::map. An unread keys map's is null. */
+function enumNames(text, constants) {
   const enums = new Map();
-  for (const [type, keys] of enumKeys(text)) {
+  for (const [type, keys] of enumKeys(text, constants)) {
+    if (!keys) {
+      enums.set(type, null);
+      continue;
+    }
     const names = new Map();
     for (const [name, value] of keys) if (!names.has(value) || names.get(value) < name) names.set(value, name);
     enums.set(type, names);
@@ -214,7 +245,7 @@ function enumConstants(headers) {
 /** The number each name of each enum list stands for, by key, as OrcaSlicer's placeholder parser gives a condition one
  *  item of such a list. */
 export function enumListValues(source, headers) {
-  const keys = enumKeys(withoutComments(source));
+  const keys = enumKeys(withoutComments(source), stringConstants([source, ...headers]));
   const constants = enumConstants(headers);
   const lists = new Map();
   for (const declaration of declarations(source)) {
@@ -247,7 +278,10 @@ function enumName(value, type, enums, code) {
   const own = parts.length > 1 ? parts.at(-2) : null;
   const declared = /ConfigOptionEnum<(\w+)>::get_enum_values|set_enum<(\w+)>/.exec(code);
   const candidates = [type, own, declared?.[1] ?? declared?.[2]].filter((t) => t && enums.has(t));
-  const found = candidates.length ? [enums.get(candidates[0])] : [...enums.values()].filter((names) => names.has(name));
+  if (candidates.length && !enums.get(candidates[0])) throw new Error(`can't read the names of ${candidates[0]}`);
+  const found = candidates.length
+    ? [enums.get(candidates[0])]
+    : [...enums.values()].filter((names) => names?.has(name));
   if (found.length !== 1 || !found[0].has(name)) throw new Error(`no name for the enum value ${value}`);
   return found[0].get(name);
 }
@@ -262,10 +296,11 @@ function numberText(value, nullable) {
   return String(Number(value.replace(/f$/i, "")));
 }
 
-/** A C++ string: its literals, run together, or a translated one's. */
-function stringValue(value) {
+/** A C++ string: its literals, run together, a translated one's, or one of `constants`. */
+function stringValue(value, constants = new Map()) {
   const bare = value.replace(/^(?:L|_u8L|_L|u8)\s*\(([\s\S]*)\)$/, "$1").trim();
   if (/^std::string\s*\(\s*\)$/.test(bare)) return "";
+  if (constants.has(bare)) return constants.get(bare);
   const parts = [...bare.matchAll(/"((?:[^"\\]|\\.)*)"/g)];
   if (!parts.length || bare.replace(/"(?:[^"\\]|\\.)*"/g, "").trim()) throw new Error(`${value}: not a string`);
   return parts.map((m) => m[1].replace(/\\(.)/g, (s, c) => C_ESCAPES[c] ?? c)).join("");
@@ -293,8 +328,10 @@ function pointText(value, separator = "x") {
   return `${numberText(m[1].trim())}${separator}${numberText(m[2].trim())}`;
 }
 
-/** An option's default, `new ConfigOption…(…)`, as a preset file writes its value. */
-function defaultText(expr, type, enums, code) {
+/** An option's default, `new ConfigOption…(…)`, as a preset file writes its value; an empty list of numbers, which a
+ *  preset file can't write (OrcaSlicer reads an empty text as one 0), as an empty array. A string may be one of
+ *  `constants`. */
+function defaultText(expr, type, enums, code, constants) {
   const m = /^new\s+ConfigOption(\w+?)(Nullable)?(?:<\s*(\w+)\s*>)?\s*[({]/.exec(expr);
   if (!m) throw new Error(`${expr}: not a default`);
   const [, kind, nullable, enumType] = m;
@@ -320,13 +357,13 @@ function defaultText(expr, type, enums, code) {
     case "FloatOrPercent":
       return `${number(args[0])}${args[1] && bool(args[1]) === "1" ? "%" : ""}`;
     case "String":
-      return args.length ? escapeString(stringValue(args[0])) : "";
+      return args.length ? escapeString(stringValue(args[0], constants)) : "";
     case "Point":
       return args.length ? pointText(args[0], ",") : "0,0";
     case "Enum":
       return enumValue(args[0]);
     case "Strings":
-      return escapeStrings(args.map(stringValue));
+      return escapeStrings(args.map((arg) => stringValue(arg, constants)));
     case "Points":
       return args.map((arg) => pointText(arg)).join(",");
     case "PointsGroups":
@@ -338,8 +375,7 @@ function defaultText(expr, type, enums, code) {
     case "Ints":
     case "Bools":
     case "Percents":
-      // An empty list isn't one a preset file can write: OrcaSlicer reads an empty text as one 0.
-      if (!args.length) throw new Error(`${expr}: an empty list`);
+      if (!args.length) return [];
       return args
         .map((value) => (kind === "Bools" ? bool(value) : `${number(value)}${kind === "Percents" ? "%" : ""}`))
         .join(",");
@@ -364,8 +400,9 @@ function keyList(text, name) {
 }
 
 /** The options a printer preset holds (Preset::printer_options): each one's default as a preset file writes it, by key,
- *  and those sized to its nozzles (PrintConfigDef's extruder option keys). */
-export function printerDefaults(source, presetSource) {
+ *  and those sized to its nozzles (PrintConfigDef's extruder option keys). `headers` (PrintConfig.hpp) may define the
+ *  string constants an enum's names are given as. */
+export function printerDefaults(source, presetSource, headers = []) {
   const text = withoutComments(source);
   const presets = withoutComments(presetSource);
   const extruderKeys = keyList(text, "m_extruder_option_keys");
@@ -374,19 +411,26 @@ export function printerDefaults(source, presetSource) {
     ...keyList(presets, "s_Preset_machine_limits_options"),
     ...extruderKeys,
   ]);
-  const enums = enumNames(text);
+  const constants = stringConstants([source, ...headers]);
+  const enums = enumNames(text, constants);
   const defaults = new Map();
   for (const declaration of declarations(source))
     for (const { key, bind } of declaration.keys) {
       if (!wanted.has(key)) continue;
       const sets = [...declaration.plain.matchAll(/\bset_default_value\s*\(/g)];
       if (sets.length !== 1) throw new Error(`${key}: ${sets.length} defaults`);
-      let expr = callArguments(declaration.code, sets[0].index + sets[0][0].length - 1)[0];
-      // What a loop or lambda gives the names it's made with.
-      for (const [name, value] of Object.entries(bind).toSorted(([a], [b]) => b.length - a.length))
-        expr = expr.replace(new RegExp(String.raw`(?<![\w.])${name.replace(".", String.raw`\.`)}(?!\w)`, "g"), value);
+      // What a loop or lambda gives the names it's made with, in its default and in the code naming its enum.
+      const bound = (text) =>
+        Object.entries(bind)
+          .toSorted(([a], [b]) => b.length - a.length)
+          .reduce(
+            (out, [name, value]) =>
+              out.replace(new RegExp(String.raw`(?<![\w.])${name.replace(".", String.raw`\.`)}(?!\w)`, "g"), value),
+            text,
+          );
+      const expr = bound(callArguments(declaration.code, sets[0].index + sets[0][0].length - 1)[0]);
       try {
-        defaults.set(key, defaultText(expr, declaration.type, enums, declaration.code));
+        defaults.set(key, defaultText(expr, declaration.type, enums, bound(declaration.code), constants));
       } catch (err) {
         throw new Error(`${key}: ${err.message}`);
       }
@@ -429,6 +473,15 @@ function wrap(words, width = 118, indent = "  ") {
   return lines.join("\n");
 }
 
+/** The `export const <PREFIX>_PRINTER_DEFAULTS` of a slicer's printer defaults, by key, in key order. */
+const defaultsBlock = (prefix, label, defaults) =>
+  `/** ${label}'s defaults of the ${defaults.size} options a printer preset holds. */\nexport const ${prefix}_PRINTER_DEFAULTS = {\n${[
+    ...defaults,
+  ]
+    .toSorted(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `  ${key}: ${Array.isArray(value) ? "[]" : quoted(value)},`)
+    .join("\n")}\n};`;
+
 /** A string as prettier writes it: in double quotes, unless it holds more of them than single ones. */
 function quoted(s) {
   const json = JSON.stringify(s);
@@ -453,8 +506,9 @@ async function main() {
     const source = sources.find((s) => s.id === id);
     const config = await read(given[id], source, "PrintConfig.cpp");
     const preset = await read(given[id], source, "Preset.cpp");
+    const header = await read(given[id], source, "PrintConfig.hpp");
     const types = optionTypes(config);
-    const { defaults, extruderKeys } = printerDefaults(config, preset);
+    const { defaults, extruderKeys } = printerDefaults(config, preset, [header]);
     const byType = new Map();
     for (const [key, type] of [...types].toSorted(([a], [b]) => a.localeCompare(b)))
       byType.set(type, [...(byType.get(type) ?? []), key]);
@@ -464,16 +518,10 @@ async function main() {
     const label = `${source.name} ${source.ref}`;
     blocks.push(
       `/** ${label}'s ${types.size}. */\nexport const ${prefix}_OPTIONS = table({\n${groups.join("\n")}\n});`,
-      `/** ${label}'s defaults of the ${defaults.size} options a printer preset holds. */\nexport const ${prefix}_PRINTER_DEFAULTS = {\n${[
-        ...defaults,
-      ]
-        .toSorted(([a], [b]) => a.localeCompare(b))
-        .map(([key, value]) => `  ${key}: ${quoted(value)},`)
-        .join("\n")}\n};`,
+      defaultsBlock(prefix, label, defaults),
     );
     if (enumLists) {
       // The enums' numbers are in PrintConfig.hpp and the headers beside it that it includes.
-      const header = await read(given[id], source, "PrintConfig.hpp");
       const included = [...withoutComments(header).matchAll(/^\s*#include\s+"([\w.]+)"/gm)].map((m) => m[1]);
       const headers = [header, ...(await Promise.all(included.map((file) => read(given[id], source, file))))];
       const lists = [...enumListValues(config, headers)].toSorted(([a], [b]) => a.localeCompare(b));
@@ -496,11 +544,29 @@ async function main() {
     }
     console.log(`${label}: ${types.size} options, ${defaults.size} printer defaults`);
   }
+  const forks = sources.filter(({ id, format }) => format === "orca" && !SLICERS.some((s) => s.id === id));
+  for (const source of forks) {
+    const label = `${source.name} ${source.ref}`;
+    const config = await read(given[source.id], source, "PrintConfig.cpp");
+    const preset = await read(given[source.id], source, "Preset.cpp");
+    const header = await read(given[source.id], source, "PrintConfig.hpp");
+    const { defaults } = printerDefaults(config, preset, [header]);
+    blocks.push(defaultsBlock(prefixOf(source.id), label, defaults));
+    console.log(`${label}: ${defaults.size} printer defaults`);
+  }
+  const ids = [...SLICERS.map(({ id, prefix }) => [id, prefix]), ...forks.map(({ id }) => [id, prefixOf(id)])];
+  blocks.push(
+    `/** Each slicer's printer defaults, by its id in sources.json. */\nexport const PRINTER_DEFAULTS = {\n${ids
+      .map(
+        ([id, prefix]) => `  ${/^[A-Za-z_$][\w$]*$/.test(id) ? id : JSON.stringify(id)}: ${prefix}_PRINTER_DEFAULTS,`,
+      )
+      .join("\n")}\n};`,
+  );
   const out = `// Generated by scripts/printers/option-types.mjs from each slicer's PrintConfig.cpp, Preset.cpp and PrintConfig.hpp at
 // the release sources.json pins: don't edit it, run that again after bumping one. Each option the slicer knows, by key:
 // the type it reads it as; the default of each option a printer preset holds, as a preset file writes it; the options
 // it sizes to a printer's nozzles or extruder variants; and the number each name of a list of enums stands for, where a
-// condition reads one.
+// condition reads one. Each other slicer of OrcaSlicer's format's own printer defaults too.
 
 const words = (text) => text.trim().split(/\\s+/);
 const table = (groups) =>

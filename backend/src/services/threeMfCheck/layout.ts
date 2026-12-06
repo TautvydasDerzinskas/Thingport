@@ -194,7 +194,7 @@ function readMesh(body: string, paints: Map<string, Map<number, number> | null>)
 
 function readObjects(file: string, paints: Map<string, Map<number, number> | null>): Map<string, FileObject> {
   const objects = new Map<string, FileObject>();
-  const xml = file.includes("<!--") ? withoutComments(file) : file;
+  const xml = elementsOnly(file);
   const re = new RegExp(OBJECT_RE.source, OBJECT_RE.flags);
   let m;
   while ((m = re.exec(xml))) {
@@ -240,33 +240,80 @@ const SPANS = [
   { open: "<![CDATA[", close: "]]>" },
   { open: "<?", close: "?>" },
 ];
+const DECLARATION = /^\uFEFF?\s*<\?xml\s[^>]*?\?>/;
 
-/** The text with its comments blanked to spaces, so what an XML reader skips is skipped and every offset still holds;
- *  its CDATA sections and processing instructions as they are. Read forward once, up to a span left open. */
-export function withoutComments(xml: string): string {
+/** The text with its comments blanked to spaces, and with `every`, its CDATA sections and processing instructions too
+ *  (the declaration it opens with left, as no element is in it); every offset still holds. Read forward once, up to a
+ *  span left open. */
+function blanked(xml: string, every: boolean): string {
   const chunks: string[] = [];
   let last = 0;
-  for (let at = xml.indexOf("<"); at >= 0;) {
+  const declared = every ? (DECLARATION.exec(xml)?.[0].length ?? 0) : 0;
+  let bang = xml.indexOf("<!");
+  let question = xml.indexOf("<?");
+  for (let from = 0; ;) {
+    if (bang >= 0 && bang < from) bang = xml.indexOf("<!", from);
+    if (question >= 0 && question < from) question = xml.indexOf("<?", from);
+    const at = bang < 0 ? question : question < 0 ? bang : Math.min(bang, question);
+    if (at < 0) break;
     const span = SPANS.find(({ open }) => xml.startsWith(open, at));
     if (!span) {
-      at = xml.indexOf("<", at + 1);
+      from = at + 2;
       continue;
     }
     const end = xml.indexOf(span.close, at + span.open.length);
     if (end < 0) break;
     const after = end + span.close.length;
-    if (span === SPANS[0]) {
+    if ((span === SPANS[0] || every) && after > declared) {
       chunks.push(xml.slice(last, at), " ".repeat(after - at));
       last = after;
     }
-    at = xml.indexOf("<", after);
+    from = after;
   }
   return last ? chunks.join("") + xml.slice(last) : xml;
 }
 
+/** The text with its comments blanked to spaces, so what an XML reader skips is skipped and every offset still holds;
+ *  its CDATA sections and processing instructions as they are, for a text that's written out again. */
+export function withoutComments(xml: string): string {
+  return blanked(xml, false);
+}
+
+/** The text as an XML reader reads its elements: comments, CDATA sections and processing instructions blanked to
+ *  spaces, at the offsets they hold, so a tag in one isn't taken for an element. What reads elements reads this. */
+export function elementsOnly(xml: string): string {
+  return blanked(xml, true);
+}
+
+/** Where the build starts, as elementsOnly finds it: -1 for none. */
+export function buildAt(xml: string): number {
+  return elementsOnly(xml).lastIndexOf("<build");
+}
+
+/** `text` with each match of `re` (global) in `view`, elementsOnly of it at the same offsets, swapped for what `swap`
+ *  gives for it and its own text there; null leaves it. A tag in a CDATA section or instruction is no match, and one
+ *  that holds one keeps it. */
+export function replaceElements(
+  text: string,
+  view: string,
+  re: RegExp,
+  swap: (match: RegExpExecArray, whole: string) => string | null,
+): string {
+  const out: string[] = [];
+  let last = 0;
+  for (const m of view.matchAll(re)) {
+    const end = m.index + m[0].length;
+    const swapped = swap(m, text.slice(m.index, end));
+    if (swapped === null) continue;
+    out.push(text.slice(last, m.index), swapped);
+    last = end;
+  }
+  return out.length ? out.join("") + text.slice(last) : text;
+}
+
 export function buildItems(rootXml: string) {
-  // Comments blanked first, so a "<build" inside one isn't taken for the build.
-  const xml = withoutComments(rootXml);
+  // Comments, CDATA sections and instructions blanked first, so a "<build" or item inside one isn't taken for one.
+  const xml = elementsOnly(rootXml);
   const at = xml.lastIndexOf("<build");
   const build = at < 0 ? "" : xml.slice(at);
   const seen = new Map<string, number>();
