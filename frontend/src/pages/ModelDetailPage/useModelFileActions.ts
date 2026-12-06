@@ -76,20 +76,30 @@ export function addKeyFor(
   unsettled: readonly AddKey[],
   newId: () => string,
 ): AddKey {
-  const batch = JSON.stringify([as ?? null, ...files.map((file) => [file.name, file.size, file.lastModified])]);
+  const batch = batchOf(files, as);
   return unsettled.find((key) => key.batch === batch) ?? { batch, opId: newId() };
+}
+
+/** What tells one batch from another: its files, in order, by name, size and date, and the role asked for. */
+function batchOf(files: readonly File[], as: string | undefined): string {
+  return JSON.stringify([as ?? null, ...files.map((file) => [file.name, file.size, file.lastModified])]);
 }
 
 // Every addition not known to have settled, by model, for as long as the page is open: whichever view sent it, and
 // however many went since, the same files sent again go under its key.
 const unsettledAdds = new Map<string, AddKey[]>();
 
+// Each addition on its way, by model and batch: the same files sent again meanwhile, from any view, wait for its answer
+// rather than go on their own, which could each start again under a new key and save the files twice.
+const sendingAdds = new Map<string, Promise<{ answer: unknown; key: AddKey }>>();
+
 // Refusals that say a key can't serve these files any more: it saved other files, or what it saved is gone since.
 const STALE_KEY = new Set(["operation_key_reused", "operation_result_gone"]);
 
 /** Sends an addition under its key (addKeyFor), kept until `settle` is called once its answer is in. Files refused
  *  under a key that can't serve them any more (other files that only look like an unsettled try's, or the same ones
- *  after what it saved was removed) go again at once under one of their own. */
+ *  after what it saved was removed) go again at once under one of their own. The same files sent again while one is
+ *  on its way share its answer, and the first sender settles it. */
 export async function addUnderKey<T>(
   printId: string,
   files: readonly File[],
@@ -108,17 +118,29 @@ export async function addUnderKey<T>(
     if (left.length) unsettledAdds.set(printId, left);
     else unsettledAdds.delete(printId);
   };
-  let key = keep();
-  let answer: T;
+  const id = JSON.stringify([printId, batchOf(files, as)]);
+  const running = sendingAdds.get(id);
+  if (running) return { answer: (await running).answer as T, settle: () => undefined };
+  const run = (async () => {
+    let key = keep();
+    let answer: T;
+    try {
+      answer = await send(key.opId);
+    } catch (error) {
+      if (!(error instanceof FilesRefusedError) || !STALE_KEY.has(error.code ?? "")) throw error;
+      forget(key);
+      key = keep();
+      answer = await send(key.opId);
+    }
+    return { answer, key };
+  })();
+  sendingAdds.set(id, run);
   try {
-    answer = await send(key.opId);
-  } catch (error) {
-    if (!(error instanceof FilesRefusedError) || !STALE_KEY.has(error.code ?? "")) throw error;
-    forget(key);
-    key = keep();
-    answer = await send(key.opId);
+    const { answer, key } = await run;
+    return { answer, settle: () => forget(key) };
+  } finally {
+    sendingAdds.delete(id);
   }
-  return { answer, settle: () => forget(key) };
 }
 
 /** What a model's owner does to its files, on the model page and in Edit model: add them (each where its kind says,

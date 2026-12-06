@@ -175,3 +175,44 @@ describe("an addition sent under its key", () => {
     expect(sent[1]).toBe(sent[0]);
   });
 });
+
+describe("the same addition sent twice at once", () => {
+  const file = (name: string) => new File(["x"], name, { lastModified: 1 });
+  let made = 0;
+  const newId = () => `twice${++made}`;
+
+  it("goes once, the second waiting for the first's answer, stale key and all", async () => {
+    const lost = new Error("Network down");
+    await expect(
+      addUnderKey(
+        "m-twice",
+        [file("a.pdf")],
+        undefined,
+        async () => {
+          throw lost;
+        },
+        newId,
+      ),
+    ).rejects.toBe(lost);
+    // The first try's file was removed since: its key is refused, and the files go again under a new one.
+    const sent: string[] = [];
+    let release = () => undefined as void;
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    const send = async (opId: string) => {
+      sent.push(opId);
+      if (sent.length === 1) throw new FilesRefusedError("Gone since", "operation_result_gone");
+      await held;
+      return `saved under ${opId}`;
+    };
+    const first = addUnderKey("m-twice", [file("a.pdf")], undefined, send, newId);
+    const second = addUnderKey("m-twice", [file("a.pdf")], undefined, send, newId);
+    release();
+    const [a, b] = await Promise.all([first, second]);
+    expect(sent).toHaveLength(2);
+    expect(b.answer).toBe(a.answer);
+    a.settle();
+    b.settle();
+  });
+});
