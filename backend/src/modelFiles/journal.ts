@@ -305,6 +305,11 @@ async function placeAcross(
     made = await copyOpened(source.handle, temp, source.size, (stamp) => {
       copiesWritten.set(op.id, (copiesWritten.get(op.id) ?? new Map<string, Stamp>()).set(temp, stamp));
     });
+    // Its change time too, which a writer that puts the bytes and modified time back still moves: the copy is of one
+    // version of the original only while that stayed.
+    if (was && String((await source.handle.stat({ bigint: true })).ctimeNs) !== source.ctimeNs) {
+      throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
+    }
   } catch (err) {
     if ((err as { code?: string } | null)?.code === "ESHORT") {
       throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
@@ -316,7 +321,7 @@ async function placeAcross(
   // Its own copy, by its inode and stamp, so an undo takes away only that and not a file put in its place.
   await amend(op, tempAt, { t: "temp", path: temp, copy: made });
   await syncEntry(temp);
-  const state = await fileState(temp, "journal.place");
+  const state = await entryState(temp, "journal.place");
   const copied = identityOf(state);
   if (!copied || state.state !== "file") throw new Error(`The copy at ${temp} is gone`);
   // Still the file the copy wrote: one put at its journalled name since isn't installed in its place.
@@ -329,7 +334,7 @@ async function placeAcross(
       throw new HttpError(409, "Another file was just saved at the same path; try again");
     }
     // Looked at again just before it's installed: no claim keeps another writer from its journalled name.
-    if (!sameStamp(await fileState(temp, "journal.place"), made)) {
+    if (!sameStamp(await entryState(temp, "journal.place"), made)) {
       throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
     }
     await renameEntry(temp, to, "journal.place");
@@ -345,8 +350,8 @@ async function placeAcross(
  *  meanwhile is made again (Staging 5). Throws 409 when `to` holds another file, or when the original changes while
  *  it's copied. Returns what was moved (Moved). */
 export async function move(op: Op, from: string, to: string, expected?: Stamp): Promise<Moved | "missing"> {
-  // Not followed: a link is no file to move, as a folder isn't, so one is never taken away from where its target is
-  // found.
+  // Not followed, here or at any look after: a link is no file to move, as a folder isn't, so one is never taken away
+  // from where its target is found.
   const found = await entryState(from, "journal.move");
   const identity = identityOf(found);
   if (!identity || found.state !== "file") return "missing";
@@ -377,7 +382,7 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
     const outcome = await claim(async () => {
       // The source is looked at again last, right before the rename, so it takes the file found, not one put in its
       // place while the target was looked at.
-      const sourceChanged = async () => !sameStamp(await fileState(from, "journal.source"), was);
+      const sourceChanged = async () => !sameStamp(await entryState(from, "journal.source"), was);
       if ((await entryState(to, "journal.target")).state !== "missing") {
         if (!via || !(await sameEntry(from, to, "journal.target"))) return "taken";
         // A rename replaces what's at its destination: a file at the journalled name isn't this move's to replace.
@@ -390,14 +395,14 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
           // file moved): a file put at the journalled name meanwhile isn't taken to the new one.
           // The new spelling first, freed by the first step: a file put there meanwhile isn't renamed over.
           if ((await entryState(to, "journal.target")).state !== "missing") return "lost";
-          const between = await fileState(via, "journal.source");
+          const between = await entryState(via, "journal.source");
           if (between.state !== "file" || between.ino !== was.ino) return "lost";
           await renameEntry(via, to, "journal.move");
         } catch (err) {
           // Halfway (the look or the second step failed): back to its old name, while nothing took its place and the
           // file at the journalled one, looked at last, right before the rename, is this inode.
           if ((await entryState(from, "journal.move")).state === "missing") {
-            const there = await fileState(via, "journal.move");
+            const there = await entryState(via, "journal.move");
             if (there.state === "file" && there.ino === was.ino) {
               await renameEntry(via, from, "journal.move");
               rememberPutBack(op.id, from, was.ino);
@@ -414,7 +419,7 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
       } catch (err) {
         const code = (err as NodeJS.ErrnoException)?.code;
         if (code === "EXDEV") return "other disk";
-        if (code === "ENOENT" && (await fileState(from, "journal.move")).state === "file") return "folder gone";
+        if (code === "ENOENT" && (await entryState(from, "journal.move")).state === "file") return "folder gone";
         throw err;
       }
     }, op.printId);
@@ -435,7 +440,7 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
       // the last look and the rename is the file moved: journalled as it is now, so an undo puts it back.
       let landed: FileState;
       try {
-        landed = await fileState(to, "journal.landed");
+        landed = await entryState(to, "journal.landed");
       } catch (err) {
         // Unlooked at, it may have been written to as it moved, which its undo couldn't recognize: it goes back now.
         await putBack(op, from, to, was.ino, via);
@@ -465,11 +470,11 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
       ]);
       // The copy is of the file found only while the original is still that file after it: a row keeps nothing read
       // of other bytes.
-      if (!sameStamp(await fileState(from, "journal.move"), was)) {
+      if (!sameStamp(await entryState(from, "journal.move"), was)) {
         throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
       }
       // And the copy still where it landed, as a rename's file is looked at.
-      if (!sameStamp(await fileState(to, "journal.landed"), { ...copied, ino })) throw changed();
+      if (!sameStamp(await entryState(to, "journal.landed"), { ...copied, ino })) throw changed();
       now = { ...copied, ino };
     }
     await syncChain(path.dirname(to));
@@ -497,7 +502,7 @@ function sameStamp(state: FileState, stamp: Stamp): boolean {
 
 /** A file a move would leave where it is, looked at as move looks: "stayed" while it's there, else "missing". */
 export async function stayed(abs: string): Promise<"stayed" | "missing"> {
-  return (await fileState(abs, "rename.look")).state === "file" ? "stayed" : "missing";
+  return (await entryState(abs, "rename.look")).state === "file" ? "stayed" : "missing";
 }
 
 /** Syncs `dir` and every folder above it up to STORAGE, so a power cut keeps the file and the folders on its way: one

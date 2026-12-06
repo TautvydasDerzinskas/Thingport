@@ -39,9 +39,9 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   and Z14), `tests/upgradeCompat.test.ts`'s older Grab and `tests/generativeFilter.test.ts`.
 - **Fs 1: only a missing file counts as missing.** Whether a plate's or a `PrintFile`'s file is there is asked through
   the file door (`modelFiles/storageFs.ts`): `fileState` answers file, missing or not-a-file, `openStored` opens one.
-  Only ENOENT and ENOTDIR mean missing, and a folder isn't a file; nor, to a move, is a link, looked at without following
-  it, so one in a model's folder is never moved away from where its target is found (its row stays, the file answered
-  missing; `tests/modelFiles/journalMoves.test.ts`). Any other error (EIO, EACCES, ELOOP) stops the
+  Only ENOENT and ENOTDIR mean missing, and a folder isn't a file; nor, to a move or a role change, is a link, looked at
+  without following it at each of its looks, so one in a model's folder is never moved away from where its target is
+  found (its row stays, the file answered missing; `tests/modelFiles/journalMoves.test.ts`, `tests/modelFileEdits.test.ts`). Any other error (EIO, EACCES, ELOOP) stops the
   operation before it removes or records anything, save in the repair's sweep, which runs once the plates are in: there
   the row whose look failed stays, and the rest go on. It holds for downloads and the zip, copies, Send to, MCP's
   `get_model_file`, partners' downloads, Migrate's export, publishing to a site, free paths, moves, a rename's look at the files it will move, the
@@ -201,7 +201,9 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   plate whose place another file of the same move was leaving goes to the fallback beside it, and a second operation,
   after the commit, takes it there. A case-only rename in a folder that folds case goes through a journalled name (a
   second hard link at the new spelling, on a disk that tells case apart, is a file of its own, so the place is taken);
-  across disks (EXDEV) the file is copied beside its place and the original removed after the commit.
+  across disks (EXDEV) the file is copied beside its place and the original removed after the commit, refused (409
+  `file_changed`) when the original's change time moved as it was read, as a writer that puts its bytes and modified
+  time back still moves it (`tests/modelFiles/journalMoves.test.ts`).
 - **Journal 6: a repeated key replays.** An operation's `clientKey` answers a repeat with what the first did once it
   committed, 409 while it's still under way here, and runs again after an abort.
 - **Journal 7 and 9.** The staged file, the destination folder and a move's source folder are synced before the commit; a settled operation

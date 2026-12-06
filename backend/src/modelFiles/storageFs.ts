@@ -86,7 +86,7 @@ export type FileState =
   | { state: "not-a-file"; blocked?: true };
 
 /** A stored file opened to be read, and what it was when it was opened. */
-export type OpenedFile = { handle: FileHandle; size: number; mtimeNs: string; ino: string };
+export type OpenedFile = { handle: FileHandle; size: number; mtimeNs: string; ino: string; ctimeNs: string };
 
 /** The codes that mean nothing is there. */
 export function isMissingError(err: unknown): boolean {
@@ -140,7 +140,13 @@ export async function openStored(abs: string, site: StorageSite): Promise<Opened
     await checkpoint(`opened:${site}`, { path: abs });
     const stat = await handle.stat({ bigint: true });
     if (stat.isFile()) {
-      return { handle, size: Number(stat.size), mtimeNs: String(stat.mtimeNs), ino: String(stat.ino) };
+      return {
+        handle,
+        size: Number(stat.size),
+        mtimeNs: String(stat.mtimeNs),
+        ino: String(stat.ino),
+        ctimeNs: String(stat.ctimeNs),
+      };
     }
   } catch (err) {
     await handle.close().catch(() => undefined);

@@ -8,7 +8,7 @@ import request from "supertest";
 import sharp from "sharp";
 import JSZip from "jszip";
 import { createApp } from "../src/app";
-import { IMPORT_MAX_BYTES } from "../src/config";
+import { IMPORT_MAX_BYTES, STORAGE } from "../src/config";
 import { createPrint } from "../src/services/printCreation";
 import { disputeTransactions } from "./helpers/transactions";
 import { prisma } from "../src/db";
@@ -24,6 +24,8 @@ import {
 } from "../src/services/consumeService";
 
 const app = createApp();
+// The backend's own source, which a stack's frames are told by: a checkout's path may hold "/src/" too.
+const SRC = `${path.resolve(__dirname, "../src")}${path.sep}`;
 const STL =
   "solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid t\n";
 let userId: string;
@@ -246,17 +248,25 @@ describe("consume folder", () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });
     const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "mesh.bin" }] });
-    for (const [zipName, sceneName] of [
-      ["One.zip", "kit/one.gltf"],
-      ["Two.zip", "kit/two.gltf"],
-    ]) {
+    const zips = [
+      { zipName: "One.zip", sceneName: "kit/one.gltf", model: "one", bin: Buffer.from([1, 1, 1, 1]) },
+      { zipName: "Two.zip", sceneName: "kit/two.gltf", model: "two", bin: Buffer.from([2, 2, 2, 2]) },
+    ];
+    for (const { zipName, sceneName, bin } of zips) {
       const zip = new JSZip();
       zip.file(sceneName, scene);
-      zip.file("kit/mesh.bin", Buffer.from([0, 0, 0, 0]));
+      zip.file("kit/mesh.bin", bin);
       put(zipName, await zip.generateAsync({ type: "nodebuffer" }));
     }
     expect(await consumeFolder(dir)).toMatchObject({ models: 2, failed: [] });
     expect(fs.readdirSync(dir)).toEqual([]);
+    // Each .glb's binary chunk (after the header and the JSON chunk) is its own zip's buffer.
+    for (const { model, bin } of zips) {
+      const [print] = await printsNamed(model);
+      const glb = fs.readFileSync(path.join(STORAGE, print.plates[0].storagePath));
+      const binAt = 20 + glb.readUInt32LE(12);
+      expect(glb.subarray(binAt + 8, binAt + 8 + bin.length)).toEqual(bin);
+    }
   });
 
   it("picks up files dropped into a watched folder once they stop changing", async () => {
@@ -278,7 +288,7 @@ describe("consume folder", () => {
     // A slicer's export over the same name once its first bytes are copied for the save. A "!" in the name, as a zip's
     // entries have in their sources, doesn't make it one of the run's own copies. Matched by caller, not by a pause at
     // the commit: another test's model, rendered meanwhile, commits too.
-    const callerOf = () => (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
+    const callerOf = () => (new Error().stack ?? "").split("\n").find((line) => line.includes(SRC)) ?? "";
     const copyFile = fsp.copyFile;
     const rewrite = vi.spyOn(fsp, "copyFile").mockImplementation((async (...args: unknown[]) => {
       const fromSave = callerOf().includes("checkedCopy");
@@ -461,7 +471,7 @@ describe("consume folder", () => {
     const before = await staged();
     // Its copy for the create fails on a full disk, and its operation reads as still running: its outcome isn't known
     // yet. Matched by caller, as another test's model, rendered meanwhile, places files and commits too.
-    const callerOf = () => (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
+    const callerOf = () => (new Error().stack ?? "").split("\n").find((line) => line.includes(SRC)) ?? "";
     const copyFile = fsp.copyFile;
     const full = vi.spyOn(fsp, "copyFile").mockImplementation(((...args: unknown[]) => {
       if (!callerOf().includes("checkedCopy")) return Reflect.apply(copyFile, fsp, args);

@@ -314,7 +314,11 @@ async function packEach<T extends UploadedFile>(
       // The .gltf as sent, which packing writes out again: read only for a keyed request's repeat to be told by.
       const sent = keyed ? await sha256OfRegularFile(gltf.path) : undefined;
       // A caller's names, which may have lost their folders.
-      const packed = await withGltfPacked([sentFile(gltf), ...others.map(sentFile)], { looseNames: true });
+      // That scene alone: a file the batch keeps as one of the files packs as none, whatever its name sent reads as.
+      const packed = await withGltfPacked([sentFile(gltf), ...others.map(sentFile)], {
+        looseNames: true,
+        scenePath: gltf.path,
+      });
       glbs.push(...packed.glbs);
       const sentOthers = new Set(others.map(sentFile));
       const made = packed.files.find((file) => !sentOthers.has(file));

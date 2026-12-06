@@ -12,7 +12,7 @@ import { HttpError } from "../utils/fileUtils";
 import { createLogger } from "../logger";
 import { isMissingError } from "../modelFiles/storageFs";
 import { assertLane, withModel, type Lane } from "../modelFiles/lane";
-import { abort, beginOp, commit, move, place, removeWithRows } from "../modelFiles/journal";
+import { abort, beginOp, bytesAfter, commit, move, place, removeWithRows, type Moved } from "../modelFiles/journal";
 import { stagingPath } from "../modelFiles/staging";
 import { STORAGE } from "../config";
 import { buildImportSourceUrl } from "../sources/sourceUrls";
@@ -162,16 +162,21 @@ async function backToCanonical(lane: Lane, file: PrintFile): Promise<PrintFile> 
   const begun = await beginOp(lane, "licence", { printId: file.printId });
   if ("replay" in begun) throw new Error("A licence move has no key to replay");
   const { op } = begun;
+  let moved: Moved;
   try {
-    if ((await move(op, managedPrintFilePath(file), managedPrintFilePath({ storagePath: wanted }))) === "missing") {
+    const found = await move(op, managedPrintFilePath(file), managedPrintFilePath({ storagePath: wanted }));
+    if (found === "missing") {
       await abort(op);
       return file;
     }
+    moved = found;
   } catch (err) {
     await abort(op);
     throw err;
   }
-  return commit(op, (tx) => tx.printFile.update({ where: { id: file.id }, data: { storagePath: wanted } }), {
+  // Written to as it moved: what was known of its old bytes isn't kept.
+  const bytes = moved.rewritten ? bytesAfter(moved, file) : {};
+  return commit(op, (tx) => tx.printFile.update({ where: { id: file.id }, data: { storagePath: wanted, ...bytes } }), {
     reread: () => prisma.printFile.findUniqueOrThrow({ where: { id: file.id } }),
   });
 }

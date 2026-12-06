@@ -982,6 +982,26 @@ describe("the tools that write", () => {
     expect(data.results[2].id).not.toBe(data.results[0].id);
   });
 
+  it("add_model_files packs only the scene, keeping a file whose name sent reads as one but isn't kept as one", async () => {
+    const id = await upload(writer.session, "lamp.stl");
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "mesh.bin" }] });
+    const { data, isError } = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [
+        { name: "scene.gltf", base64: b64(scene) },
+        { name: "mesh.bin", base64: Buffer.from([1, 1, 1, 1]).toString("base64") },
+        { name: "asset.gltf/", base64: b64("not a scene") },
+      ],
+    });
+    expect(isError).toBe(false);
+    expect(data.results.map((r: { ok: boolean; kind: string }) => [r.ok, r.kind])).toEqual([
+      [true, "plate"],
+      [true, "plate"],
+      [true, "supporting"],
+    ]);
+    expect(data.results[1].id).toBe(data.results[0].id);
+  });
+
   it("add_model_files keeps a scene's file sent without a folder in the scene on a repeat that can't pack it", async () => {
     const id = await upload(writer.session, "beacon.stl");
     const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "mesh.bin" }] });

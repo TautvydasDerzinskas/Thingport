@@ -379,6 +379,84 @@ describe("a move of a model's files", () => {
     }
   });
 
+  it.skipIf(process.platform === "win32")(
+    "never moves a link put in place of a model's file between its looks",
+    async () => {
+      const owner = await kit.user();
+      const model = await kit.model(owner, { plates: ["Swapped.stl"] });
+      const from = at(model.plates[0].storagePath);
+      const real = `${from}.real`;
+      // At the look right before the rename: the file put aside, a link to it at its place.
+      const looking = pauseAt("fileState:journal.source", 1, { path: from });
+      const moving = kit.start(() => relocate(model));
+      await looking.reachedBy(moving);
+      try {
+        fs.renameSync(from, real);
+        fs.symlinkSync(real, from);
+      } finally {
+        looking.release();
+      }
+      try {
+        await expect(moving).rejects.toMatchObject({ status: 409, code: "file_changed" });
+        expect(fs.lstatSync(from).isSymbolicLink()).toBe(true);
+        expect((await rows(model.print.id)).plates[0].storagePath).toBe(model.plates[0].storagePath);
+      } finally {
+        await moving.catch(() => undefined);
+        fs.rmSync(from, { force: true });
+        fs.renameSync(real, from);
+      }
+    },
+  );
+
+  it("refuses a copy across disks of an original written to and put back as it's read", async () => {
+    const owner = await kit.user();
+    // More than one read's worth, so it's written to between two.
+    const bytes = Buffer.concat([kit.distinctBytes(64), Buffer.alloc((1 << 20) + 4096, 7)]);
+    const model = await kit.model(owner, { plates: [{ name: "Long.stl", bytes }] });
+    const from = at(model.plates[0].storagePath);
+    // A modified time it can be put back to exactly.
+    fs.utimesSync(from, 1_700_000_000, 1_700_000_000);
+    faults.at("rename:journal.move", 1, "EXDEV");
+    const end = bytes.length - 1;
+    const writeAt = (byte: number) => {
+      const fd = fs.openSync(from, "r+");
+      try {
+        fs.writeSync(fd, Buffer.from([byte]), 0, 1, end);
+      } finally {
+        fs.closeSync(fd);
+      }
+    };
+    // Its last byte changed once the first read is done, and put back with its modified time once the second is.
+    const open = fsp.open;
+    let reads = 0;
+    const writing = vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
+      const handle = (await Reflect.apply(open, fsp, args)) as Awaited<ReturnType<typeof fsp.open>>;
+      if (String(args[0]) !== from) return handle;
+      const read = handle.read.bind(handle) as (...a: unknown[]) => Promise<unknown>;
+      Object.assign(handle, {
+        read: async (...a: unknown[]) => {
+          const got = await read(...a);
+          reads++;
+          if (reads === 1) writeAt(bytes[end] ^ 0xff);
+          if (reads === 2) {
+            writeAt(bytes[end]);
+            fs.utimesSync(from, 1_700_000_000, 1_700_000_000);
+          }
+          return got;
+        },
+      });
+      return handle;
+    }) as never);
+    try {
+      await expect(relocate(model)).rejects.toMatchObject({ status: 409, code: "file_changed" });
+    } finally {
+      writing.mockRestore();
+    }
+    expect(reads).toBe(2);
+    expect(fs.readFileSync(from).equals(bytes)).toBe(true);
+    expect((await rows(model.print.id)).plates[0].storagePath).toBe(model.plates[0].storagePath);
+  });
+
   it("takes back only its own copy across disks though the original couldn't be closed once copied", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { plates: ["Far.stl"] });

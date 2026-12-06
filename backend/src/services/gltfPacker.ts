@@ -298,7 +298,12 @@ export async function gltfReferencedFiles<T extends PackableFile>(
 /** `looseNames`: the names may have lost their folders on the way (a caller's own, as MCP and the API take them), so
  *  a file without one is taken for a scene wherever it is. Without, as a folder read from disk is, a file is only
  *  taken from the scene's folder or the one it names: a file at the top isn't another folder's. */
-export type PackOptions = { looseNames?: boolean };
+export type PackOptions = {
+  looseNames?: boolean;
+  /** Only the scene at this path is packed, for a caller that decided which of its files are scenes: another whose
+   *  name reads as a .gltf (one sent as "a.gltf/", kept as "a.gltf_") is one of the files, which no scene takes. */
+  scenePath?: string;
+};
 
 export async function packGltfFiles<T extends PackableFile>(
   files: T[],
@@ -306,7 +311,9 @@ export async function packGltfFiles<T extends PackableFile>(
   made: (gltf: T, glbPath: string, glbName: string) => T,
   options: PackOptions = {},
 ): Promise<{ files: T[]; packed: T[] }> {
-  const gltfs = files.filter((file) => isGltfName(file.name));
+  const gltfs = files.filter(
+    (file) => isGltfName(file.name) && (options.scenePath === undefined || file.path === options.scenePath),
+  );
   if (!gltfs.length) return { files, packed: [] };
 
   const used = new Set<T>(gltfs);

@@ -41,7 +41,14 @@ import {
 } from "../files/names";
 import { normalizeFolder } from "../utils/fileFolder";
 import { normalizeTags } from "../utils/tagNormalization";
-import { fileState, fileStateSync, isMissingError, type FileState, type StorageSite } from "../modelFiles/storageFs";
+import {
+  entryState,
+  fileState,
+  fileStateSync,
+  isMissingError,
+  type FileState,
+  type StorageSite,
+} from "../modelFiles/storageFs";
 import { inspectPreparedPrint, isPreparedPrintFilename, type PreparedMetadata } from "./preparedPrint";
 import {
   availableFilename,
@@ -1593,7 +1600,8 @@ export async function fileToPlateIn(lane: Lane, print: Print, fileId: string): P
 /** The last look before a role change commits: no row is written for a file that isn't at `to` (Journal 1), nor, once
  *  a move put it there, for one that isn't the file it landed as, as the row keeps what was known of that (Fs 3). */
 async function landedStill(to: string, moved: Moved | "stayed"): Promise<Extract<FileState, { state: "file" }>> {
-  const now = await fileState(to, "rename.look");
+  // Looked at as a move looks: a link at its place is no file of the model's (Fs 1).
+  const now = await entryState(to, "rename.look");
   if (now.state !== "file") throw new HttpError(409, "The file is missing from storage", "file_missing");
   if (
     moved !== "stayed" &&

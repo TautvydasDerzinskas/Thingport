@@ -28,6 +28,8 @@ import { withModel } from "../src/modelFiles/lane";
 
 const app = createApp();
 const kit = useStorageKit(app);
+// The backend's own source, which a stack's frames are told by: a checkout's path may hold "/src/" too.
+const SRC = `${path.resolve(__dirname, "../src")}${path.sep}`;
 let owner: KitUser;
 let dir: string;
 
@@ -946,7 +948,7 @@ describe("changing what a file is", () => {
     const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "buffer.bin" }] });
     // The first scene's .glb can't be placed, so whether it went in isn't known; the second's is refused as too big.
     faults.at("fileState:journal.place", 1, "EIO");
-    const callerOf = () => (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
+    const callerOf = () => (new Error().stack ?? "").split("\n").find((line) => line.includes(SRC)) ?? "";
     const stat = fsPromises.stat;
     const staged: string[] = [];
     const sizing = vi.spyOn(fsPromises, "stat").mockImplementation((async (...args: unknown[]) => {
@@ -2509,6 +2511,55 @@ describe("changing what a file is", () => {
       fs.renameSync(`${to}.gone`, path.join(STORAGE, part.storagePath));
       await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
     }));
+
+  it.skipIf(process.platform === "win32")(
+    "refuses to make a supporting file a plate when a link is at its place",
+    async () => {
+      const made = await kit.model(owner, { plates: ["first.stl"], supporting: ["part.stl"] });
+      const [part] = made.files;
+      const abs = path.join(STORAGE, part.storagePath);
+      fs.renameSync(abs, `${abs}.real`);
+      fs.symlinkSync(`${abs}.real`, abs);
+      try {
+        const done = await patch(made.print.id, part.id, { role: "plate" });
+        expect([done.status, done.body.code]).toEqual([409, "file_missing"]);
+        expect(await prisma.printFile.findUnique({ where: { id: part.id } })).not.toBeNull();
+        expect(await prisma.plate.count({ where: { printId: made.print.id } })).toBe(1);
+      } finally {
+        fs.rmSync(abs, { force: true });
+        fs.renameSync(`${abs}.real`, abs);
+      }
+      await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "refuses to make a supporting file a plate when a link takes its place at the last look",
+    async () => {
+      const made = await kit.model(owner, { plates: ["first.stl"], supporting: ["part.stl"] });
+      const [part] = made.files;
+      const abs = path.join(STORAGE, part.storagePath);
+      // The look before the commit, after the one that found it staying where it is.
+      const looking = pauseAt("fileState:rename.look", 2, { path: abs });
+      const res = kit.start(() => patch(made.print.id, part.id, { role: "plate" }));
+      await looking.reachedBy(res);
+      try {
+        fs.renameSync(abs, `${abs}.real`);
+        fs.symlinkSync(`${abs}.real`, abs);
+      } finally {
+        looking.release();
+      }
+      try {
+        const done = await res;
+        expect([done.status, done.body.code]).toEqual([409, "file_missing"]);
+        expect(await prisma.printFile.findUnique({ where: { id: part.id } })).not.toBeNull();
+      } finally {
+        fs.rmSync(abs, { force: true });
+        fs.renameSync(`${abs}.real`, abs);
+      }
+      await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+    },
+  );
 
   it("refuses to make a plate the print when its file is gone at the last look before the commit", async () => {
     const { print } = await model();

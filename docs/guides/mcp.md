@@ -141,7 +141,8 @@ of adding it twice, and tries again each file it couldn't store. A .gltf scene i
 its first answer is looked up: a try that can't pack a scene saved before answers with that error, for it and the
 files it names (save one saved on its own by a try before, which answers with what it saved), and the scene saved the
 first time stays saved. A file removed since, or moved between plate and file,
-answers 409 in its own result when another file of the call goes in; when none does, the call fails with that error. A repeat is known only while the first call's receipts are kept: a plate's for as long as its
+answers 409 in its own result when another file of the call goes in; when none does, the call fails as above: with
+that error, unless another file's outcome is unknown. A repeat is known only while the first call's receipts are kept: a plate's for as long as its
 model, a supporting file's for 7 days after it was saved, after which a restart may let it go and the same `op_id`
 adds the file again. `set_model_file_role` keeps a model's
 only plate a plate, and makes a plate only of a 3D, laser or sliced file. Making the current prepared print a
