@@ -22,8 +22,9 @@ them, download instead. A file's **⋮** menu, or a right-click on it, also down
 [Send to](../guides/send-to.md) places that takes its type. The **Download** picker lists them below the model files, and a partner's model shows its
 supporting files in a list of their own.
 
-Files added to a model you already have go where their kind says, unless you say otherwise: a 3D file becomes a plate
-and anything else a supporting file, and the first sliced file becomes the prepared print only when the model has none,
+Files added to a model you already have go where their kind says, unless you say otherwise: a 3D model you can view
+(STL, 3MF, OBJ and other meshes) becomes a plate, and anything else a supporting file, CAD sources such as F3D and laser
+files included, and the first sliced file becomes the prepared print only when the model has none,
 so a print you set is never replaced by one you add. Added as a supporting file, a 3D or sliced file stays one. A name another of the model's files has in the same folder gets a number. Any file can be renamed, and
 what it is can change: a plate a supporting file, or the prepared print when it's sliced (neither for the model's only
 plate, a tool's or a print profile's, which stay plates), a 3D, laser or sliced file a plate, a sliced supporting file

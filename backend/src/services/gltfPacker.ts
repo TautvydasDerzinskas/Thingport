@@ -257,8 +257,13 @@ function findReferenced<T extends PackableFile>(
   const base = path.posix.basename(wanted).toLowerCase();
   const inFolder = (file: T) => folder === "." || pathOf(file).startsWith(`${folder}/`);
   const bare = (file: T) => !pathOf(file).includes("/");
+  // Beside the scene, in its own folder: as spelled there on disk, in any case among a caller's names.
+  const besideScene = (file: T) =>
+    looseNames
+      ? dirKey(pathOf(file)) === folder.toLowerCase()
+      : path.posix.dirname(rawPathOf(file)) === path.posix.normalize(rawFolder);
   const near = (file: T, inItsFolder: (file: T) => boolean) =>
-    (looseNames && bare(file)) || (inFolder(file) && (bare(file) || inItsFolder(file)));
+    (looseNames && bare(file)) || besideScene(file) || (inFolder(file) && inItsFolder(file));
   const byName = files.filter(
     (file) => path.posix.basename(pathOf(file)).toLowerCase() === base && near(file, sameDir),
   );

@@ -17,7 +17,7 @@ import { reuseMarker, sha256OfRegularFile, shareStoredCopy } from "./fileReuse";
 import { findStoredCopies } from "./storedContent";
 import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
-import { fileState, type StorageSite } from "../modelFiles/storageFs";
+import { entryState, fileState, type StorageSite } from "../modelFiles/storageFs";
 import { assertLane, raiseRevision, withModel, type Lane } from "../modelFiles/lane";
 import {
   abort,
@@ -395,7 +395,7 @@ async function moveFileRowIn(
     if (found === "missing") {
       throw new HttpError(409, "The file is missing from storage", "file_missing");
     }
-    moved = found;
+    moved = "was" in found ? found : "stayed";
   } catch (err) {
     await abort(op);
     throw err;
@@ -439,7 +439,8 @@ export async function setFileRoleIn(
   }
   // One look decides both: a print that isn't there can't take the slot from one that is, and its facts are kept only
   // while it's the file they were read from (inode, size and modified time). A disk that can't answer throws (Fs 1).
-  const now = await fileState(managedPrintFilePath(record), "rename.look");
+  // Not following a link: one is no file of the model's (Fs 1).
+  const now = await entryState(managedPrintFilePath(record), "rename.look");
   if (now.state !== "file") throw new HttpError(409, "The file is missing from storage", "file_missing");
   const same = facts && now.ino === facts.ino && now.size === facts.size && now.mtimeNs === facts.mtimeNs;
   const metadata = same ? facts.metadata : null;

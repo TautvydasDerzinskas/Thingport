@@ -784,6 +784,8 @@ describe("LICENSE.txt", () => {
     fs.rmSync(path.join(STORAGE, canonical));
 
     const asideAt = path.join(STORAGE, aside.storagePath);
+    // What was read of it, which the move back mustn't keep once it's written to.
+    await prisma.printFile.update({ where: { id: aside.id }, data: { contentSha256: "f".repeat(64) } });
     // Its own rewrite after fails, so the row shows what the move back left.
     const rename = fs.promises.rename;
     const failing = vi.spyOn(fs.promises, "rename").mockImplementation(async (...args) => {

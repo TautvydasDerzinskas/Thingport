@@ -500,9 +500,12 @@ function sameStamp(state: FileState, stamp: Stamp): boolean {
   );
 }
 
-/** A file a move would leave where it is, looked at as move looks: "stayed" while it's there, else "missing". */
-export async function stayed(abs: string): Promise<"stayed" | "missing"> {
-  return (await entryState(abs, "rename.look")).state === "file" ? "stayed" : "missing";
+/** A file a move would leave where it is, looked at as move looks: the file there (its stamp, for a later look to tell
+ *  it by), else "missing". */
+export async function stayed(abs: string): Promise<Stamp | "missing"> {
+  const found = await entryState(abs, "rename.look");
+  const identity = identityOf(found);
+  return identity && found.state === "file" ? { ...identity, ino: found.ino } : "missing";
 }
 
 /** Syncs `dir` and every folder above it up to STORAGE, so a power cut keeps the file and the folders on its way: one

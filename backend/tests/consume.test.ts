@@ -25,7 +25,7 @@ import {
 
 const app = createApp();
 // The backend's own source, which a stack's frames are told by: a checkout's path may hold "/src/" too.
-const SRC = `${path.resolve(__dirname, "../src")}${path.sep}`;
+const SRC = `${path.resolve(__dirname, "../src")}/`.replace(/\\/g, "/");
 const STL =
   "solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid t\n";
 let userId: string;
@@ -269,6 +269,25 @@ describe("consume folder", () => {
     }
   });
 
+  it("packs a scene in a folder with a file beside it that it names in a folder of its own", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    const scene = JSON.stringify({
+      asset: { version: "2.0" },
+      buffers: [{ byteLength: 4, uri: "resources/mesh.bin" }],
+    });
+    const zip = new JSZip();
+    zip.file("kit/beside.gltf", scene);
+    zip.file("kit/mesh.bin", Buffer.from([3, 3, 3, 3]));
+    put("Kit.zip", await zip.generateAsync({ type: "nodebuffer" }));
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    const [print] = await printsNamed("beside");
+    const glb = fs.readFileSync(path.join(STORAGE, print.plates[0].storagePath));
+    const binAt = 20 + glb.readUInt32LE(12);
+    expect(glb.subarray(binAt + 8, binAt + 12)).toEqual(Buffer.from([3, 3, 3, 3]));
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("picks up files dropped into a watched folder once they stop changing", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });
@@ -288,7 +307,8 @@ describe("consume folder", () => {
     // A slicer's export over the same name once its first bytes are copied for the save. A "!" in the name, as a zip's
     // entries have in their sources, doesn't make it one of the run's own copies. Matched by caller, not by a pause at
     // the commit: another test's model, rendered meanwhile, commits too.
-    const callerOf = () => (new Error().stack ?? "").split("\n").find((line) => line.includes(SRC)) ?? "";
+    const callerOf = () =>
+      (new Error().stack ?? "").split("\n").find((line) => line.replace(/\\/g, "/").includes(SRC)) ?? "";
     const copyFile = fsp.copyFile;
     const rewrite = vi.spyOn(fsp, "copyFile").mockImplementation((async (...args: unknown[]) => {
       const fromSave = callerOf().includes("checkedCopy");
@@ -471,7 +491,8 @@ describe("consume folder", () => {
     const before = await staged();
     // Its copy for the create fails on a full disk, and its operation reads as still running: its outcome isn't known
     // yet. Matched by caller, as another test's model, rendered meanwhile, places files and commits too.
-    const callerOf = () => (new Error().stack ?? "").split("\n").find((line) => line.includes(SRC)) ?? "";
+    const callerOf = () =>
+      (new Error().stack ?? "").split("\n").find((line) => line.replace(/\\/g, "/").includes(SRC)) ?? "";
     const copyFile = fsp.copyFile;
     const full = vi.spyOn(fsp, "copyFile").mockImplementation(((...args: unknown[]) => {
       if (!callerOf().includes("checkedCopy")) return Reflect.apply(copyFile, fsp, args);

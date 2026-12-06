@@ -21,6 +21,7 @@ import {
   bytesAfter,
   stayed,
   type Moved,
+  type Stamp,
 } from "../modelFiles/journal";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { stagingPath } from "../modelFiles/staging";
@@ -1470,11 +1471,11 @@ export async function plateToFileIn(
     // Staying where it is, it's looked at as a move would: no row is written for a file that isn't there.
     const found = from === to ? await stayed(from) : await move(op, from, to);
     if (found === "missing") throw new HttpError(409, "The file is missing from storage", "file_missing");
-    moved = found;
+    moved = "was" in found ? found : "stayed";
     // Its facts are kept only while it's the file they were read from, right up to the commit; across disks, while
     // it's the copy the move made of that file. A rewrite during the move is the move's own row's (`bytesAfter`).
     const after = held ? factsMoved(facts, moved) : null;
-    const now = await landedStill(to, moved);
+    const now = await landedStill(to, "was" in found ? found.now : found);
     const stillHeld = !!after && now.ino === after.ino && now.size === after.size && now.mtimeNs === after.mtimeNs;
     if (metadata && !stillHeld) {
       throw new HttpError(409, "The file changed while it was being made the print; try again", "file_changed");
@@ -1560,8 +1561,8 @@ export async function fileToPlateIn(lane: Lane, print: Print, fileId: string): P
     // Staying where it is, it's looked at as a move would: no row is written for a file that isn't there.
     const found = from === to ? await stayed(from) : await move(op, from, to);
     if (found === "missing") throw new HttpError(409, "The file is missing from storage", "file_missing");
-    moved = found;
-    await landedStill(to, moved);
+    moved = "was" in found ? found : "stayed";
+    await landedStill(to, "was" in found ? found.now : found);
   } catch (err) {
     await abort(op);
     throw err;
@@ -1597,16 +1598,14 @@ export async function fileToPlateIn(lane: Lane, print: Print, fileId: string): P
   return plate;
 }
 
-/** The last look before a role change commits: no row is written for a file that isn't at `to` (Journal 1), nor, once
- *  a move put it there, for one that isn't the file it landed as, as the row keeps what was known of that (Fs 3). */
-async function landedStill(to: string, moved: Moved | "stayed"): Promise<Extract<FileState, { state: "file" }>> {
+/** The last look before a role change commits: no row is written for a file that isn't at `to` (Journal 1), nor for
+ *  one that isn't `expected`, the file a move landed or the one found staying there, as the row keeps what was known
+ *  of that (Fs 3). */
+async function landedStill(to: string, expected: Stamp): Promise<Extract<FileState, { state: "file" }>> {
   // Looked at as a move looks: a link at its place is no file of the model's (Fs 1).
   const now = await entryState(to, "rename.look");
   if (now.state !== "file") throw new HttpError(409, "The file is missing from storage", "file_missing");
-  if (
-    moved !== "stayed" &&
-    (now.ino !== moved.now.ino || now.size !== moved.now.size || now.mtimeNs !== moved.now.mtimeNs)
-  ) {
+  if (now.ino !== expected.ino || now.size !== expected.size || now.mtimeNs !== expected.mtimeNs) {
     throw new HttpError(409, "The file changed while it was being moved; try again", "file_changed");
   }
   return now;
@@ -1717,7 +1716,8 @@ async function applyPlateRenamesIn(lane: Lane, print: Print, edits: PlateRename[
     // again retries it.
     for (const { plate } of planned) {
       if (plate.sourcePath) continue;
-      if ((await fileState(managedPlatePath(plate), "rename.look")).state !== "file") {
+      // As its move looks, not following a link (Fs 1).
+      if ((await entryState(managedPlatePath(plate), "rename.look")).state !== "file") {
         throw new HttpError(409, "The file is missing from storage", "file_missing");
       }
     }
@@ -1725,7 +1725,7 @@ async function applyPlateRenamesIn(lane: Lane, print: Print, edits: PlateRename[
     const renaming = new Set(planned.map(({ plate }) => plate.id));
     for (const plate of plates) {
       if (!renaming.has(plate.id) && isWaitingAside(plate, print.id)) {
-        await fileState(managedPlatePath(plate), "rename.look");
+        await entryState(managedPlatePath(plate), "rename.look");
       }
     }
 

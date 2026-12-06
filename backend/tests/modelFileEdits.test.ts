@@ -29,7 +29,7 @@ import { withModel } from "../src/modelFiles/lane";
 const app = createApp();
 const kit = useStorageKit(app);
 // The backend's own source, which a stack's frames are told by: a checkout's path may hold "/src/" too.
-const SRC = `${path.resolve(__dirname, "../src")}${path.sep}`;
+const SRC = `${path.resolve(__dirname, "../src")}/`.replace(/\\/g, "/");
 let owner: KitUser;
 let dir: string;
 
@@ -948,7 +948,8 @@ describe("changing what a file is", () => {
     const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "buffer.bin" }] });
     // The first scene's .glb can't be placed, so whether it went in isn't known; the second's is refused as too big.
     faults.at("fileState:journal.place", 1, "EIO");
-    const callerOf = () => (new Error().stack ?? "").split("\n").find((line) => line.includes(SRC)) ?? "";
+    const callerOf = () =>
+      (new Error().stack ?? "").split("\n").find((line) => line.replace(/\\/g, "/").includes(SRC)) ?? "";
     const stat = fsPromises.stat;
     const staged: string[] = [];
     const sizing = vi.spyOn(fsPromises, "stat").mockImplementation((async (...args: unknown[]) => {
@@ -2429,7 +2430,8 @@ describe("changing what a file is", () => {
     const [, second] = made.plates;
     const abs = path.join(STORAGE, second.storagePath);
     const to = path.join(path.dirname(abs), "kept.stl");
-    // Renamed first, in a change of its own: the role change's look at it, staying where the rename put it.
+    // One request changes the name and the role: the look before the commit, at the new name the move put it at,
+    // finds it gone.
     const looking = pauseAt("fileState:rename.look", 1, { path: to });
     const res = kit.start(() => patch(made.print.id, second.id, { name: "kept.stl", role: "supporting" }));
     await looking.reachedBy(res);
@@ -2441,6 +2443,9 @@ describe("changing what a file is", () => {
     const done = await res;
     expect([done.status, done.body.code]).toEqual([409, "file_missing"]);
     expect(await prisma.printFile.count({ where: { printId: made.print.id } })).toBe(0);
+    // Still the plate it was, its name and place unchanged.
+    const kept = await prisma.plate.findUniqueOrThrow({ where: { id: second.id } });
+    expect([kept.filename, kept.storagePath]).toEqual([second.filename, second.storagePath]);
     fs.renameSync(`${to}.gone`, abs);
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
@@ -2558,6 +2563,72 @@ describe("changing what a file is", () => {
         fs.renameSync(`${abs}.real`, abs);
       }
       await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+    },
+  );
+
+  it("refuses to make a plate a supporting file when it's written to between the looks at its place", async () => {
+    const made = await kit.model(owner, { plates: ["first.stl", "second.stl"] });
+    const [, second] = made.plates;
+    const abs = path.join(STORAGE, second.storagePath);
+    // What was read of it, which a row made of another version of it mustn't keep.
+    await prisma.plate.update({ where: { id: second.id }, data: { contentSha256: "f".repeat(64) } });
+    // The look before the commit, after the one that found it staying where it is.
+    const looking = pauseAt("fileState:rename.look", 2, { path: abs });
+    const res = kit.start(() => patch(made.print.id, second.id, { role: "supporting" }));
+    await looking.reachedBy(res);
+    try {
+      fs.appendFileSync(abs, "more");
+    } finally {
+      looking.release();
+    }
+    const done = await res;
+    expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
+    expect(await prisma.printFile.count({ where: { printId: made.print.id } })).toBe(0);
+    expect(await prisma.plate.findUnique({ where: { id: second.id } })).not.toBeNull();
+    fs.writeFileSync(abs, second.bytes);
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "refuses a plate's new name, saving none, when a link is at its place",
+    async () => {
+      const made = await kit.model(owner, { plates: ["first.stl", "second.stl"] });
+      const [, second] = made.plates;
+      const abs = path.join(STORAGE, second.storagePath);
+      fs.renameSync(abs, `${abs}.real`);
+      fs.symlinkSync(`${abs}.real`, abs);
+      try {
+        const done = await patch(made.print.id, second.id, { name: "renamed.stl" });
+        expect([done.status, done.body.code]).toEqual([409, "file_missing"]);
+        const kept = await prisma.plate.findUniqueOrThrow({ where: { id: second.id } });
+        expect([kept.filename, kept.storagePath]).toEqual([second.filename, second.storagePath]);
+      } finally {
+        fs.rmSync(abs, { force: true });
+        fs.renameSync(`${abs}.real`, abs);
+      }
+      await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "keeps the prepared print's place from a sliced file that's a link",
+    async () => {
+      const { print } = await model();
+      const [own] = (await add(print.id, [["own.gcode", "; own\nG28\n"]])).body.results;
+      const [other] = (await add(print.id, [["other.gcode", "; other\nG28\n"]], { as: "supporting" })).body.results;
+      const row = await prisma.printFile.findUniqueOrThrow({ where: { id: other.id } });
+      const abs = path.join(STORAGE, row.storagePath);
+      fs.renameSync(abs, `${abs}.real`);
+      fs.symlinkSync(`${abs}.real`, abs);
+      try {
+        const done = await patch(print.id, other.id, { role: "prepared" });
+        expect([done.status, done.body.code]).toEqual([409, "file_missing"]);
+        expect((await prisma.print.findUniqueOrThrow({ where: { id: print.id } })).preparedFileId).toBe(own.id);
+      } finally {
+        fs.rmSync(abs, { force: true });
+        fs.renameSync(`${abs}.real`, abs);
+      }
+      await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
     },
   );
 
