@@ -6,7 +6,7 @@
 import JSZip from "jszip";
 import { encodePaintState } from "../paint";
 import { formatNumber, formatTransform, parseTransform } from "../transform";
-import { escapeXml, normalizePath, parseAttrs, pathKey, TAG_ATTRS } from "../xml";
+import { escapeXml, normalizePath, parseAttrs, pathKey, replaceAttr, TAG_ATTRS } from "../xml";
 import {
   fileObjectKey,
   indexZipFiles,
@@ -33,7 +33,15 @@ const UNITS: Record<string, number> = {
   meter: 1000,
 };
 
-const GROUP_RE = /<(?:[\w-]+:)?(colorgroup|basematerials)\b([^>]*)>([\s\S]*?)<\/(?:[\w-]+:)?\1>/gi;
+// Each with its attributes' quoted values read whole, in either quotes.
+const GROUP_RE = new RegExp(
+  String.raw`<(?:[\w-]+:)?(colorgroup|basematerials)${TAG_ATTRS}>([\s\S]*?)<\/(?:[\w-]+:)?\1>`,
+  "gi",
+);
+const COLOR_RE = new RegExp(String.raw`<(?:[\w-]+:)?color${TAG_ATTRS}\/?>`, "gi");
+const BASE_RE = new RegExp(String.raw`<(?:[\w-]+:)?base${TAG_ATTRS}\/?>`, "gi");
+const MODEL_RE = new RegExp(String.raw`<model${TAG_ATTRS}>`, "i");
+const PLACEMENT_RE = new RegExp(String.raw`<(component|item)${TAG_ATTRS}(\/?)>`, "gi");
 const OBJECT_RE = /<object\b([^>]*)>([\s\S]*?)<\/object>/gi;
 const TRIANGLE_RE = /<triangle\b([^>]*?)\/?>/gi;
 const COLOUR_ATTRS = new Set(["pid", "p1", "p2", "p3"]);
@@ -53,7 +61,7 @@ function readColours(xml: string): Map<string, (string | null)[]> {
     const id = parseAttrs(m[2]).id;
     if (!id) continue;
     const colorGroup = m[1].toLowerCase() === "colorgroup";
-    const entryRe = colorGroup ? /<(?:[\w-]+:)?color\b([^>]*?)\/?>/gi : /<(?:[\w-]+:)?base\b([^>]*?)\/?>/gi;
+    const entryRe = new RegExp(colorGroup ? COLOR_RE : BASE_RE);
     const colours: (string | null)[] = [];
     let e;
     while ((e = entryRe.exec(m[3]))) colours.push(colourValue(parseAttrs(e[1])[colorGroup ? "color" : "displaycolor"]));
@@ -116,20 +124,26 @@ function objectAttrs(xml: string): Map<string, Record<string, string>> {
 
 /** A model file in millimetres: its vertices and the moves in its transforms scaled, its unit said. */
 function inMillimetres(xml: string): string {
-  const unit = /<model\b[^>]*\bunit\s*=\s*"([^"]*)"/i.exec(xml)?.[1]?.toLowerCase() ?? "millimeter";
+  const unit = parseAttrs(MODEL_RE.exec(xml)?.[1]).unit?.toLowerCase() ?? "millimeter";
   const scale = UNITS[unit] ?? 1;
   if (scale === 1) return xml;
   const scaled = (value: string) => formatNumber((Number.parseFloat(value) || 0) * scale);
   return xml
-    .replace(/(<model\b[^>]*\bunit\s*=\s*")[^"]*"/i, '$1millimeter"')
+    .replace(MODEL_RE, (tag: string, attrs: string) => {
+      const replaced = replaceAttr(attrs, "unit", 'unit="millimeter"');
+      return replaced === null ? tag : `<model${replaced}>`;
+    })
     .replace(/<vertex\b([^>]*?)\/?>/gi, (_tag: string, attrs: string) => {
       const a = parseAttrs(attrs);
       return `<vertex x="${scaled(a.x)}" y="${scaled(a.y)}" z="${scaled(a.z)}"/>`;
     })
-    .replace(/(<(?:component|item)\b[^>]*\btransform\s*=\s*")([^"]*)"/gi, (_all, before: string, value: string) => {
+    .replace(new RegExp(PLACEMENT_RE), (tag: string, name: string, attrs: string, close: string) => {
+      const value = parseAttrs(attrs).transform;
+      if (value === undefined) return tag;
       const m = parseTransform(value);
       for (const i of [9, 10, 11]) m[i] *= scale;
-      return `${before}${formatTransform(m)}"`;
+      const replaced = replaceAttr(attrs, "transform", `transform="${formatTransform(m)}"`);
+      return `<${name}${replaced ?? attrs}${close}>`;
     });
 }
 

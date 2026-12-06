@@ -178,6 +178,28 @@ describe("a plain 3MF's colours", () => {
     expect(root).toContain('<item objectid="4" transform="1 0 0 0 1 0 0 0 1 100 200 0"/>');
   });
 
+  it("are in millimetres whatever quotes the unit and moves are in", async () => {
+    const model = plainModel()
+      .replace('unit="millimeter"', "unit='centimeter'")
+      .replace('<component objectid="2" transform="', `<component partnumber="a > b" objectid="2" transform='`)
+      .replace(
+        '1 0 0 0 1 0 0 0 1 0 0 2"/>\n    <component objectid="3"',
+        '1 0 0 0 1 0 0 0 1 0 0 2\'/>\n    <component objectid="3"',
+      );
+    const root = await (await readPlainPackage(await plainZip(model))).root.entry.async("string");
+    expect(root).toContain('unit="millimeter"');
+    expect(root).toContain('<vertex x="50" y="0" z="0"/>');
+    expect(root).toContain('<component partnumber="a > b" objectid="2" transform="1 0 0 0 1 0 0 0 1 0 0 20"/>');
+    expect(root).toContain('<item objectid="4" transform="1 0 0 0 1 0 0 0 1 100 200 0"/>');
+  });
+
+  it("are read from colours whose names hold a >", async () => {
+    const model = plainModel().replace('<base name="Black"', '<base name="Black > Grey"');
+    expect((await readPlainPackage(await plainZip(model))).settings.filament_colour).toEqual(
+      (await readPlainPackage(await plainZip())).settings.filament_colour,
+    );
+  });
+
   it("go into PrusaSlicer's copy as extruders and painting", async () => {
     const { text, report } = await copyOf(await plainZip(), { output: "prusa", from: "plain" });
     expect(report).toMatchObject({ output: "prusa" });
