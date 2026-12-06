@@ -3,7 +3,7 @@ const PICTURE_NAME = /\.(png|jpe?g|webp|bmp)$/i;
 
 /** Whether a file chosen or dropped is a picture: by its type, or its name where the browser gave it none. */
 export function isPictureFile(file: File): boolean {
-  return file.type.startsWith("image/") || PICTURE_NAME.test(file.name);
+  return file.type ? file.type.startsWith("image/") : PICTURE_NAME.test(file.name);
 }
 
 /** A picture still on its way: its upload ID is kept, so sending it again saves it once. */

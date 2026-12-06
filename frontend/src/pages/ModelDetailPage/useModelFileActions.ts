@@ -315,25 +315,6 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
     [confirm, print.id, onUpdated, showToast, t, failed],
   );
 
-  const removePrint = useCallback(
-    async (file: Target) => {
-      const ok = await confirm({
-        title: t("models:supporting.removeTitle"),
-        message: t("models:supporting.removeConfirm", { name: file.name }),
-        confirmLabel: t("models:supporting.remove"),
-        destructive: true,
-      });
-      if (!ok) return;
-      try {
-        onUpdated((await printsApi.deletePreparedPrint(print.id)).print);
-        showToast({ message: t("models:supporting.removed", { name: file.name }) });
-      } catch (error) {
-        failed(error);
-      }
-    },
-    [confirm, print.id, onUpdated, showToast, t, failed],
-  );
-
   const removePlate = useCallback(
     async (plate: Target) => {
       const ok = await confirm({
@@ -370,7 +351,6 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
     add,
     rename,
     remove,
-    removePrint,
     removePlate,
     reorderPlates,
     makeSupporting: (file: Target) =>

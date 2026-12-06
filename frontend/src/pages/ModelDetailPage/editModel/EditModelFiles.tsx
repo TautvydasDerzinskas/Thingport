@@ -182,7 +182,7 @@ export default function EditModelFiles({
                   ? {
                       onRename: () => setRenaming(target(item)),
                       onStopPrint: () => void actions.makeSupporting(target(item)),
-                      onRemove: () => void actions.removePrint(target(item)),
+                      onRemove: () => void actions.remove(target(item)),
                     }
                   : {
                       onRename: () => setRenaming(target(item)),

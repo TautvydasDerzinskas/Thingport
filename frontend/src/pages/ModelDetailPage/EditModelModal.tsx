@@ -115,7 +115,12 @@ export default function EditModelModal({ print, onClose, onUnauthorized, onUpdat
       .catch(() => setLicenses([]));
   }, []);
 
-  const markDirty = () => setDirty(true);
+  // Each edit counted, so a save that kept the dialog open clears only what it sent.
+  const edits = useRef(0);
+  const markDirty = () => {
+    edits.current += 1;
+    setDirty(true);
+  };
 
   // Each kind is ordered on its own, as in its box on the models page; categories come first.
   const [flatCategories, flatFolders] = useMemo(
@@ -154,6 +159,7 @@ export default function EditModelModal({ print, onClose, onUnauthorized, onUpdat
   const handleUpdate = async () => {
     setSaving(true);
     setError(null);
+    const sent = edits.current;
     try {
       const { latest, error: failure } = await saveInTurn([
         () =>
@@ -171,6 +177,11 @@ export default function EditModelModal({ print, onClose, onUnauthorized, onUpdat
       if (failure) throw failure;
       showToast({ message: t("models:edit.updateSuccess") });
       if (!uploadingNow.current) onClose();
+      else if (edits.current === sent) {
+        // Kept open for the pictures: the details are saved, so nothing waits for Update or asks to be discarded.
+        setDirty(false);
+        setAuthorResetPending(false);
+      }
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         onUnauthorized?.();

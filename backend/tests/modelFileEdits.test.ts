@@ -444,6 +444,25 @@ describe("adding files as plates", () => {
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
+  it("answers the scene whose outcome is unknown when none of them went in, not the first refusal", async () => {
+    const { print } = await model();
+    const broken = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ uri: "gone.bin", byteLength: 4 }] });
+    // Its buffer inside it, so nothing of it goes in beside it when it can't be written.
+    const whole = JSON.stringify({
+      asset: { version: "2.0" },
+      buffers: [{ uri: "data:application/octet-stream;base64,AAAAAA==", byteLength: 4 }],
+    });
+    const res = await withGlbWritesFailing(() =>
+      request(app)
+        .post(`/api/print/${print.id}/plates`)
+        .set(auth())
+        .attach("files", Buffer.from(broken), "broken.gltf")
+        .attach("files", Buffer.from(whole), "whole.gltf"),
+    );
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
   it("reads each picture it's sent once the one before is stored, never all of them at once", async () => {
     const { print } = await model();
     const red = Buffer.from(
@@ -675,6 +694,39 @@ describe("changing what a file is", () => {
     const after = await read();
     expect(after.prepared_print).toBeNull();
     expect(after.supporting_files.map((file: { id: string }) => file.id)).toEqual([job.id]);
+  });
+
+  it("serves and removes the print by its own file's id, which stays that file's whatever takes the slot", async () => {
+    const { print } = await model();
+    const [job, next] = (
+      await add(print.id, [
+        ["job.gcode", "; sliced\nG28\n"],
+        ["next.gcode", "; sliced\nG28 X\n"],
+      ])
+    ).body.results;
+    expect([job.kind, next.kind]).toEqual(["prepared", "supporting"]);
+    const get = async (id: string) => {
+      const res = await request(app)
+        .get(`/api/print/${print.id}/files/${id}`)
+        .set(auth())
+        .buffer(true)
+        .parse((r, cb) => {
+          const chunks: Buffer[] = [];
+          r.on("data", (c: Buffer) => chunks.push(c));
+          r.on("end", () => cb(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      return (res.body as Buffer).toString("utf8");
+    };
+    expect(await get(job.id)).toBe("; sliced\nG28\n");
+    // Another file takes the slot: the first one's link is still the first one's.
+    await patch(print.id, next.id, { role: "prepared" }).expect(200);
+    expect(await get(job.id)).toBe("; sliced\nG28\n");
+    // Removed by its id, the print goes, and only it.
+    await request(app).delete(`/api/print/${print.id}/files/${next.id}`).set(auth()).expect(200);
+    const after = await prisma.print.findUniqueOrThrow({ where: { id: print.id } });
+    expect(after.preparedFileId).toBeNull();
+    expect(await prisma.printFile.count({ where: { id: { in: [job.id, next.id] } } })).toBe(1);
   });
 
   it("renames nothing when the role change in the same request is refused", async () => {

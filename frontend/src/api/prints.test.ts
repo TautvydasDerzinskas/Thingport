@@ -141,6 +141,16 @@ describe("plate uploads", () => {
     await expect(printsApi.addPlates("print", [])).rejects.toBeInstanceOf(PlateUploadOutcomeUnknownError);
   });
 
+  it("passes on the files that couldn't go in beside the ones that did", async () => {
+    const failed = [{ name: "scene.gltf", status: 400, error: "It names gone.bin, which wasn't sent" }];
+    respond(200, JSON.stringify({ print: uploadPrint, added_plate_ids: [], failed }));
+    await expect(printsApi.addPlates("print", [])).resolves.toEqual({
+      print: uploadPrint,
+      added_plate_ids: [],
+      failed,
+    });
+  });
+
   it("keeps the upload outcome unknown when a successful response cannot be decoded", async () => {
     respond(200, "Invalid JSON");
     await expect(printsApi.addPlates("print", [])).rejects.toBeInstanceOf(PlateUploadOutcomeUnknownError);
@@ -367,6 +377,41 @@ describe("printsApi.addPreviewImages", () => {
     );
 
     expect(result).toEqual({ print: uploadPrint });
+  });
+
+  it("sends them to the plain route, without keys, to a server from before the keyed one", async () => {
+    const posts: { url: string; ids: string[] }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (!init?.method) return new Response(JSON.stringify(uploadPrint), { status: 200 });
+        posts.push({ url, ids: (init.body as FormData).getAll("upload_ids").map(String) });
+        return url.endsWith("/idempotent")
+          ? new Response(JSON.stringify({ detail: "Not found" }), { status: 404 })
+          : new Response(JSON.stringify({ print: uploadPrint, added_image_ids: ["image-1"] }), { status: 200 });
+      }),
+    );
+    const result = await printsApi.addPreviewImages("print", [new File(["x"], "a.png")], ["key-1"]);
+    expect(posts).toEqual([
+      { url: expect.stringMatching(/\/preview-images\/idempotent$/), ids: ["key-1"] },
+      { url: expect.stringMatching(/\/preview-images$/), ids: [] },
+    ]);
+    expect(result.added_image_ids).toEqual(["image-1"]);
+  });
+
+  it("keeps a keyed 404 when the model itself is gone, sending nothing more", async () => {
+    const posts: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method) posts.push(url);
+        return new Response(JSON.stringify({ detail: "Print not found" }), { status: 404 });
+      }),
+    );
+    await expect(printsApi.addPreviewImages("print", [new File(["x"], "a.png")], ["key-1"])).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(posts).toHaveLength(1);
   });
 
   it("says when each batch is stored", async () => {

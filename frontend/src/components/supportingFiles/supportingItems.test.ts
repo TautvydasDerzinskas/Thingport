@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Print } from "../../api/prints";
+import { toModelFile } from "./SupportingFilesList";
 import { supportingItems } from "./supportingItems";
 
 const guide = {
@@ -12,7 +13,7 @@ const guide = {
 } as NonNullable<Print["supporting_files"]>[number];
 
 describe("the files a model's lists show beside its plates", () => {
-  it("puts the prepared print first, marked, from its own address, then the supporting files", () => {
+  it("puts the prepared print first, marked, from its own file's address, then the supporting files", () => {
     const items = supportingItems({
       id: "m",
       supporting_files: [guide],
@@ -26,7 +27,7 @@ describe("the files a model's lists show beside its plates", () => {
       },
     });
     expect(items.map((item) => [item.key, item.name, item.url, item.print ?? false])).toEqual([
-      ["p1", "Base.gcode", "/print/m/prepared-print", true],
+      ["p1", "Base.gcode", "/print/m/files/p1", true],
       ["f1", "guide.pdf", "/print/m/files/f1", false],
     ]);
   });
@@ -35,5 +36,16 @@ describe("the files a model's lists show beside its plates", () => {
     const plates = supportingItems({ id: "m", supporting_files: [guide], prepared_print: { removable: false } });
     expect(plates.map((item) => item.key)).toEqual(["f1"]);
     expect(supportingItems({ id: "m", supporting_files: [], prepared_print: null })).toEqual([]);
+  });
+});
+
+describe("a row as Send to takes it", () => {
+  it("names the print as the send route does, and a supporting file by its id", () => {
+    const [print, file] = supportingItems({
+      id: "m",
+      supporting_files: [guide],
+      prepared_print: { removable: true, id: "p1", filename: "Base.gcode", content_kind: "sliced" },
+    });
+    expect([toModelFile(print).key, toModelFile(file).key]).toEqual(["prepared", "f1"]);
   });
 });

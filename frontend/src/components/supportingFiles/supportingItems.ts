@@ -13,7 +13,8 @@ export function supportingItems(print: Pick<Print, "id" | "supporting_files" | "
             name: prepared.filename,
             folder: prepared.folder ?? null,
             size: prepared.size ?? null,
-            url: `/print/${print.id}/prepared-print`,
+            // Its own file, so a download is the file shown, whatever takes the slot meanwhile.
+            url: `/print/${print.id}/files/${prepared.id}`,
             kind: prepared.content_kind ?? undefined,
             caps: prepared.caps ?? undefined,
             print: true,

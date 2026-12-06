@@ -894,7 +894,23 @@ export const printsApi = {
       if (ids !== undefined && (!Array.isArray(ids) || !ids.every(isUploadId))) {
         throw new Error("The server returned invalid plate upload IDs");
       }
-      return ids === undefined ? { print: body.print } : { print: body.print, added_plate_ids: ids };
+      const failed = body.failed;
+      const isFailure = (one: unknown) =>
+        isRecord(one) &&
+        typeof one.name === "string" &&
+        typeof one.status === "number" &&
+        typeof one.error === "string" &&
+        (one.code === undefined || one.code === null || typeof one.code === "string");
+      if (failed !== undefined && (!Array.isArray(failed) || !failed.every(isFailure))) {
+        throw new Error("The server returned invalid failed files");
+      }
+      return {
+        print: body.print,
+        ...(ids === undefined ? {} : { added_plate_ids: ids }),
+        ...(failed?.length
+          ? { failed: failed as { name: string; status: number; error: string; code?: string }[] }
+          : {}),
+      };
     } catch (error) {
       throw new PlateUploadOutcomeUnknownError(error);
     }
@@ -1376,12 +1392,27 @@ export const printsApi = {
     let last: { print: Print; added_image_ids?: (string | null)[] } | undefined;
     const added: (string | null)[] = [];
     let aligned = true;
+    let keyed = Boolean(uploadIds);
     for (let at = 0; at < files.length || !last; at += PICTURE_UPLOAD_BATCH) {
-      last = await addPictureBatch(
-        id,
-        files.slice(at, at + PICTURE_UPLOAD_BATCH),
-        uploadIds?.slice(at, at + PICTURE_UPLOAD_BATCH),
-      );
+      const batch = files.slice(at, at + PICTURE_UPLOAD_BATCH);
+      try {
+        last = await addPictureBatch(id, batch, keyed ? uploadIds?.slice(at, at + PICTURE_UPLOAD_BATCH) : undefined);
+      } catch (error) {
+        // A server from before keyed pictures (1.8.0 and older) has no such route: a 404 while the model is still
+        // there. Nothing went in, so these and the rest go to the plain route, never their keys with them; there a
+        // retry can't be told from a new picture, so one whose answer was lost may be stored twice.
+        const routeMissing =
+          keyed &&
+          error instanceof PrintApiError &&
+          error.status === 404 &&
+          (await printsApi.get(id).then(
+            () => true,
+            () => false,
+          ));
+        if (!routeMissing) throw error;
+        keyed = false;
+        last = await addPictureBatch(id, batch);
+      }
       onBatchStored?.(Math.min(at + PICTURE_UPLOAD_BATCH, files.length), last);
       if (last.added_image_ids) added.push(...last.added_image_ids);
       else aligned = false;

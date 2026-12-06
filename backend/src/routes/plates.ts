@@ -8,7 +8,7 @@ import { HttpError, mimeFromContentType } from "../utils/fileUtils";
 import { isJunk, normalizeFileName } from "../files/names";
 import { LEGACY, PACKED_SCENE_EXTENSION } from "../files/kinds";
 import { gltfReferencedFiles } from "../services/gltfPacker";
-import { addModelFiles } from "../services/modelFileEdits";
+import { addModelFiles, outcomeUnknown } from "../services/modelFileEdits";
 import { saveFile } from "../services/printFileService";
 import { addUploadedPreviewImages } from "../services/uploadService";
 import { parseBody } from "../utils/validate";
@@ -148,11 +148,13 @@ router.post(
         : [];
       const sceneAdded = sceneAnswers.flatMap((result) => (result.ok ? [result] : []));
       const sceneFailed = sceneAnswers.flatMap((result) => (result.ok ? [] : [result]));
-      // Nothing saved at all, a picture turned down beside it or not: the scene's error.
+      // Nothing saved at all, a picture turned down beside it or not: the scene's error, one whose outcome is unknown
+      // first, as it may have gone in.
       const saved =
         addedPlates.length || addedFiles.length || addedImageIds.some((id) => id !== null) || sceneAdded.length;
       if (!saved && sceneFailed.length) {
-        throw new HttpError(sceneFailed[0].status, sceneFailed[0].error, sceneFailed[0].code);
+        const answer = sceneFailed.find(outcomeUnknown) ?? sceneFailed[0];
+        throw new HttpError(answer.status, answer.error, answer.code);
       }
       res.json({
         print: await printOutById(req.userId!, print.id),

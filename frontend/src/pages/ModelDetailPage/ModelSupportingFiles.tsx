@@ -54,7 +54,7 @@ export default function ModelSupportingFiles({
                 ? {
                     onRename: () => setRenaming(item),
                     onStopPrint: () => void actions.makeSupporting(target(item)),
-                    onRemove: () => void actions.removePrint(target(item)),
+                    onRemove: () => void actions.remove(target(item)),
                   }
                 : {
                     onRename: () => setRenaming(item),
