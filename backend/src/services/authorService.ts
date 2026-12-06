@@ -196,6 +196,12 @@ export async function editAuthor(
   if (edit.links !== undefined) {
     data.links = edit.links;
     data.linksEdited = true;
+    // The site's page, while it's still read from the links the import saved: once they're edited it no longer is.
+    // The migration copied only addresses with a scheme, and an author it passed over would lose theirs here.
+    if (!author.linksEdited && !author.profileUrl) {
+      const profileUrl = authorProfileUrl(author);
+      if (profileUrl) data.profileUrl = profileUrl;
+    }
   }
   const updated = await prisma.author.update({ where: { id: authorId }, data });
 

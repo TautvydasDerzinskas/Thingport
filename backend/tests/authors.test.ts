@@ -497,6 +497,21 @@ describe("an author's page on the provider", () => {
     expect(read.body.profile_url).toBe(printablesPage(`kept_${stamp}`));
   });
 
+  it("is saved from the imported links when an admin first edits them, for an author the migration passed over", async () => {
+    // From before the column, with the page given without its scheme: the migration left profileUrl empty.
+    const author = (await upsertAuthorFromImport(printablesAuthor("page-unmigrated", `bare_${stamp}`)))!;
+    await prisma.author.update({
+      where: { id: author.id },
+      data: { profileUrl: null, links: [`printables.com/@bare_${stamp}`] },
+    });
+
+    const res = await request(app).patch(`/api/author/${author.id}`).set(auth(adminToken)).send({ links: [] });
+    expect(res.status).toBe(200);
+    expect(res.body.profile_url).toBe(`https://printables.com/@bare_${stamp}`);
+    const stored = await prisma.author.findUniqueOrThrow({ where: { id: author.id } });
+    expect(stored.profileUrl).toBe(`https://printables.com/@bare_${stamp}`);
+  });
+
   it("follows the site on the next import, while the links an admin edited stay", async () => {
     const author = (await upsertAuthorFromImport(printablesAuthor("page-moved", `before_${stamp}`)))!;
     await request(app).patch(`/api/author/${author.id}`).set(auth(adminToken)).send({ links: [] }).expect(200);
