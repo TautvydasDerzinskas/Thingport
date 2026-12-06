@@ -521,6 +521,8 @@ export default function App() {
   // Starts from this browser's copy so the first paint is in the theme the server is about to confirm.
   const [themeSelection, setThemeSelection] = React.useState<ThemeSelection>(() => readCachedTheme() ?? "light");
   const confirmedTheme = React.useRef<ThemeSelection>(themeSelection);
+  // Counts theme picks, so a saved theme read before the latest one doesn't replace it.
+  const latestThemeSave = React.useRef(0);
   const resolvedTheme = useResolvedTheme(themeSelection);
   const accent = useAccentColor();
   const muiTheme = React.useMemo(() => buildTheme(resolvedTheme, accent), [resolvedTheme, accent]);
@@ -588,12 +590,16 @@ export default function App() {
     let active = true;
     (async () => {
       try {
+        const picks = latestThemeSave.current;
         const saved = await settingsApi.getTheme();
         // An answer for a token that's since changed belongs to someone else's session.
         if (!active) return;
-        // Null means never set: the theme and the accent are the defaults.
-        confirmedTheme.current = confirmSavedTheme(saved.theme);
-        setThemeSelection(confirmedTheme.current);
+        // Null means never set: the theme and the accent are the defaults. A pick made meanwhile is newer, and its
+        // own save confirms it.
+        if (latestThemeSave.current === picks) {
+          confirmedTheme.current = confirmSavedTheme(saved.theme);
+          setThemeSelection(confirmedTheme.current);
+        }
         setCachedAccentColor(saved.accent ?? DEFAULT_ACCENT);
         setCachedRenderColor(saved.renderColor);
       } catch {}
@@ -709,7 +715,6 @@ export default function App() {
 
   // Saves run one at a time so a failure rolls back to the last saved theme, never a pending pick.
   const themeSaves = React.useRef<Promise<unknown>>(Promise.resolve());
-  const latestThemeSave = React.useRef(0);
   /** Resolves false when the save failed and the theme went back. */
   const handleThemeChange = React.useCallback(
     (selected: ThemeSelection): Promise<boolean> => {
