@@ -31,6 +31,13 @@ describe("authorProfileUrl", () => {
     expect(authorProfileUrl(author("printables", links))).toBe("https://www.printables.com/@maker_4242");
   });
 
+  it("takes a link stored without its scheme as the https address the others are shown as", () => {
+    const links = ["printables.com/@maker_4242", "example.com/shop"];
+    const profile = authorProfileUrl(author("printables", links));
+    expect(profile).toBe("https://printables.com/@maker_4242");
+    expect(otherAuthorLinks(links, profile)).toEqual(["https://example.com/shop"]);
+  });
+
   it("has none for a site it doesn't know", () => {
     expect(authorProfileUrl(author("somewhere-else", ["https://example.com/me"]))).toBeNull();
   });

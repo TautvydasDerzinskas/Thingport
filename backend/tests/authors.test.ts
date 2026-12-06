@@ -319,4 +319,28 @@ describe("editing an author", () => {
       links: ["https://example.com/admin"],
     });
   });
+
+  it("rewrites LICENSE.txt for a saved name that matches the one it read: an import may have renamed them since", async () => {
+    const info = authorInfo("makerworld", "edit-licence", `Licence name ${stamp}`);
+    const author = (await upsertAuthorFromImport(info))!;
+    const read = prisma.author.findUnique.bind(prisma.author);
+    const findMany = vi.spyOn(prisma.print, "findMany");
+    // The import renames them, and rewrites their files, between the save's read and its write.
+    const findUnique = vi.spyOn(prisma.author, "findUnique").mockImplementationOnce(((
+      args: Parameters<typeof read>[0],
+    ) =>
+      read(args).then(async (found) => {
+        await upsertAuthorFromImport({ ...info, name: `Site rename ${stamp}` });
+        findMany.mockClear();
+        return found;
+      })) as never);
+    try {
+      await editAuthor(author.id, { name: `Licence name ${stamp}` });
+      // syncAuthorLicenseFiles starts by finding the author's models.
+      expect(findMany.mock.calls.some(([args]) => args?.where?.authorId === author.id)).toBe(true);
+    } finally {
+      findUnique.mockRestore();
+      findMany.mockRestore();
+    }
+  });
 });

@@ -169,8 +169,9 @@ export async function editAuthor(authorId: string, edit: AuthorEdit): Promise<Au
   }
   const updated = await prisma.author.update({ where: { id: authorId }, data });
 
-  // LICENSE.txt names the author, as after an import that renames them.
-  if (updated.name !== author.name) {
+  // LICENSE.txt names the author, as after an import that renames them. Whenever a name is saved, not only a changed
+  // one: an import may have renamed them, and rewritten the files, since the read above.
+  if (edit.name !== undefined) {
     const { syncAuthorLicenseFiles } = await import("./licenseFile");
     await syncAuthorLicenseFiles(updated.id).catch((err) =>
       console.error("Couldn't rewrite the author's LICENSE.txt files", err),

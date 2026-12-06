@@ -4,13 +4,14 @@ import { isWebAddress, withScheme } from "./webAddress";
 
 /** A creator's page on the site they were imported from: the one their provider builds from their id where it does,
  *  else the first of their links on that site. Links elsewhere (a shop, a portfolio) are never taken for it, nor are
- *  pages the site's links say are a model or a list (a collection, liked models). */
+ *  pages the site's links say are a model or a list (a collection, liked models). A link stored without its scheme is
+ *  read, and returned, as the https address it's shown as. */
 export function authorProfileUrl(author: Pick<Author, "provider" | "external_id" | "links">): string | null {
   if (!isProviderId(author.provider)) return null;
   const urls = URLS[author.provider];
   const fromId = urls.authorUrl?.(author.external_id);
   if (fromId) return fromId;
-  return author.links.find((link) => isProfilePage(link, urls)) ?? null;
+  return author.links.map(withScheme).find((link) => isWebAddress(link) && isProfilePage(link, urls)) ?? null;
 }
 
 /** The links shown beside the profile link: web addresses only, one a site gave without its scheme taken as https as

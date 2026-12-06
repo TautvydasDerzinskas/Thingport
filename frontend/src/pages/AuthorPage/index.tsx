@@ -82,8 +82,11 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const isBackgroundReload = useBackgroundReload(finishedVersion);
   // A page on its way when the list reloads belongs to the old list, and is dropped.
   const listRun = useRef(0);
-  // Counts saves of the author: a read started before one would put back what the save replaced.
+  // Counts saves of the author, for a claim answered after one: the name, bio and links it read are older.
   const authorSaves = useRef(0);
+  // Counts reads of the author: only the latest one started goes on screen. Every save and claim starts one once it's
+  // answered, so whatever order the answers come back in, the page ends on what the server holds.
+  const authorReads = useRef(0);
   // The author on screen, for a save that comes back after the page has moved on to another.
   const shownAuthorId = useRef(authorId);
   const { items, setItems, hasMore, setHasMore, loading, setLoading, returning, restored } = useRememberedList<
@@ -104,9 +107,6 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   // Which opening of the editor is up, if any: a save closes the one that sent it, not one opened since.
   const [editingAuthor, setEditingAuthor] = useState<number | null>(null);
   const authorEditors = useRef(0);
-  // The latest opening whose save is on screen. One opening's save starts before the next can open, so a lower one
-  // coming back after it is the older save.
-  const shownSave = useRef(0);
   const [changingAvatar, setChangingAvatar] = useState(false);
   const [changingVisibility, setChangingVisibility] = useState(false);
   // Whether their models can be public at all: there's no Explore to show them on while social features are off.
@@ -143,6 +143,18 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     return false;
   };
 
+  // Not for an author the page has left: that would drop the read of the one it's on.
+  const refreshAuthor = (id: string) => {
+    if (id !== shownAuthorId.current) return;
+    const read = ++authorReads.current;
+    authorsApi
+      .get(id)
+      .then((fresh) => {
+        if (read === authorReads.current && fresh.id === shownAuthorId.current) setAuthor(fresh);
+      })
+      .catch((err) => handleError(err));
+  };
+
   useEffect(() => {
     shownAuthorId.current = authorId;
     // Its draft and Save are the author it was opened for.
@@ -152,7 +164,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   useEffect(() => {
     if (!authorId) return;
     let cancelled = false;
-    const savesAtStart = authorSaves.current;
+    const read = ++authorReads.current;
     listRun.current += 1;
     setLoadingMore(false);
     // Back to this list puts it back as it was left, then checks it quietly, like a reload nobody asked for.
@@ -206,7 +218,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         ]);
         if (cancelled) return;
         setMyLinks(linkedAuthors);
-        if (authorSaves.current === savesAtStart) setAuthor(authorResult);
+        if (read === authorReads.current) setAuthor(authorResult);
         setItems(printsResult.items);
         setOffset(printsResult.items.length);
         setHasMore(printsResult.hasMore);
@@ -279,6 +291,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         const { name, bio, bio_translated, links } = current;
         return { ...result.author, name, bio, bio_translated, links };
       });
+      refreshAuthor(result.author.id);
       setMyLinks((prev) => [...prev, result.author]);
       onUserUpdated?.(result.user);
       showToast({ message: t("models:author.linkSuccess", { name: displayName }) });
@@ -568,19 +581,9 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
             if (saved.id !== shownAuthorId.current) return;
             setEditingAuthor((open) => (open === editingAuthor ? null : open));
             authorSaves.current += 1;
-            if (editingAuthor < shownSave.current) {
-              // An older save back after a newer one: the server may have written them either way round, so read it.
-              const savesAtRead = authorSaves.current;
-              authorsApi
-                .get(saved.id)
-                .then((fresh) => {
-                  if (fresh.id === shownAuthorId.current && authorSaves.current === savesAtRead) setAuthor(fresh);
-                })
-                .catch((err) => handleError(err));
-              return;
-            }
-            shownSave.current = editingAuthor;
             setAuthor(saved);
+            // Another save, or an import, may have crossed this one: the server's copy, read after it, is what stays.
+            refreshAuthor(saved.id);
           }}
           onUnauthorized={onUnauthorized}
         />
