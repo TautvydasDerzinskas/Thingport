@@ -42,7 +42,7 @@ import {
 import { normalizeFolder } from "../utils/fileFolder";
 import { normalizeTags } from "../utils/tagNormalization";
 import { fileState, fileStateSync, isMissingError, type StorageSite } from "../modelFiles/storageFs";
-import { inspectPreparedPrint, isPreparedPrintFilename } from "./preparedPrint";
+import { inspectPreparedPrint, isPreparedPrintFilename, type PreparedMetadata } from "./preparedPrint";
 import {
   availableFilename,
   availableModelName,
@@ -268,15 +268,24 @@ export async function refreshAutoPreparedMetadata(printId: string): Promise<void
     if (filePath) {
       // Kept only while it's the file read, looked at before and after (Fs 3): one changed meanwhile gets none, for
       // the next read to fill.
-      const seen = await fileState(filePath, "scan.plate");
-      const sniffed = seen.state === "file" ? await inspectPreparedPrint(filePath, plate0.filename) : null;
-      const after = sniffed ? await fileState(filePath, "scan.plate") : null;
-      const same =
-        seen.state === "file" &&
-        after?.state === "file" &&
-        after.ino === seen.ino &&
-        after.size === seen.size &&
-        after.mtimeNs === seen.mtimeNs;
+      let sniffed: PreparedMetadata | null;
+      let same: boolean;
+      try {
+        const seen = await fileState(filePath, "scan.plate");
+        sniffed = seen.state === "file" ? await inspectPreparedPrint(filePath, plate0.filename) : null;
+        const after = sniffed ? await fileState(filePath, "scan.plate") : null;
+        same =
+          seen.state === "file" &&
+          after?.state === "file" &&
+          after.ino === seen.ino &&
+          after.size === seen.size &&
+          after.mtimeNs === seen.mtimeNs;
+      } catch (err) {
+        // A disk that can't answer says nothing of what the file holds: the facts stay, and the caller's change, saved
+        // already, stands.
+        console.warn(`Couldn't read plate ${plate0.id}'s file; the model's print facts stay as they were:`, err);
+        return;
+      }
       if (sniffed && same) metadata = sniffed as unknown as Prisma.InputJsonValue;
     }
   }
@@ -1604,15 +1613,15 @@ export async function factsHold(facts: ReadFacts, storagePath: string): Promise<
 }
 
 /** The facts, at the place a move put their file: a rename keeps the file, a copy across disks is of the file found.
- *  When the file moved isn't the one they were read from, they're answered as read, which no file there is, so
- *  nothing takes them and the row's hash goes too; null when it was written to as it moved, which the move's own row
- *  answers for (`bytesAfter`). */
+ *  When the file moved isn't the one they were read from, they're answered with a stamp no file has (not as read: a
+ *  copy on another disk may share the inode number), so nothing takes them and the row's hash goes too; null when it
+ *  was written to as it moved, which the move's own row answers for (`bytesAfter`). */
 export function factsMoved(facts: ReadFacts | null, moved: Moved | "stayed"): ReadFacts | null {
   if (!facts || moved === "stayed") return facts;
   if (moved.rewritten) return null;
   const { was, now } = moved;
   const same = was.ino === facts.ino && was.size === facts.size && was.mtimeNs === facts.mtimeNs;
-  return same ? { ...facts, ino: now.ino, size: now.size, mtimeNs: now.mtimeNs } : facts;
+  return same ? { ...facts, ino: now.ino, size: now.size, mtimeNs: now.mtimeNs } : { ...facts, ino: "", size: -1 };
 }
 
 /** A plate's thumbnail and format, made once the turn that saved it has ended (Lane 4). Never throws. */

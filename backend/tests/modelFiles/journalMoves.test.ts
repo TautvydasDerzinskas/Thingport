@@ -207,6 +207,25 @@ describe("a move of a model's files", () => {
     }
   });
 
+  it("refuses a copy across disks of a file made shorter once opened", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "copy-"));
+    try {
+      const from = path.join(dir, "shrinking.bin");
+      fs.writeFileSync(from, "first and more");
+      const opened = await openStored(from, "journal.move");
+      try {
+        fs.truncateSync(from, 5);
+        await expect(copyOpened(opened!.handle, path.join(dir, "copy.bin"), opened!.size)).rejects.toMatchObject({
+          code: "ESHORT",
+        });
+      } finally {
+        await opened!.handle.close();
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("copies a file across disks beside its place, and removes the original once the move commits", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { plates: ["Far.stl"] });

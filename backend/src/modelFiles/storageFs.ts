@@ -283,6 +283,8 @@ export async function copyOpened(
       while (written < bytesRead) written += (await target.write(chunk, written, bytesRead - written)).bytesWritten;
       at += bytesRead;
     }
+    // Cut short (made shorter as it was copied): not a copy of the file opened, whatever it's made into after.
+    if (at < size) throw Object.assign(new Error(`The file copied to ${to} was cut short`), { code: "ESHORT" });
     const made = await target.stat({ bigint: true });
     return { size: Number(made.size), mtimeNs: String(made.mtimeNs), ino: String(made.ino) };
   } finally {

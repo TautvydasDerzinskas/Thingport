@@ -227,11 +227,11 @@ function findReferenced<T extends PackableFile>(
       .map((part) => (part === ".." ? part : kept(part)))
       .join("/");
   const keptName = (relative: string) => kept(path.posix.basename(relative));
-  // From disk, in the folder spelled as the scene writes it first, then in one only composed alike: the folder it
-  // names, when it's there, before another that only reads the same.
+  // In the folder spelled as the scene writes it first, then in one only composed alike, or in another case from a
+  // caller's names: the folder it names, when it's there, before another that only reads the same.
   const rawWantedDir = path.posix.dirname(path.posix.normalize(path.posix.join(rawFolder, decoded)));
   const asWritten = (file: T) => sameDir(file) && path.posix.dirname(rawPathOf(file)) === rawWantedDir;
-  for (const inDir of looseNames ? [sameDir] : [asWritten, sameDir]) {
+  for (const inDir of [asWritten, sameDir]) {
     // Then the whole path, its name in any case, when that finds one file: "Base.png" for a scene's "base.png".
     const byCase = files.filter((file) => inDir(file) && baseKey(pathOf(file)) === baseKey(wanted));
     if (byCase.length === 1) return byCase[0];
@@ -239,8 +239,9 @@ function findReferenced<T extends PackableFile>(
     // Then by its whole path as it'll be kept: "textures/base.png " sent for "textures/base.png", before any file of
     // its name alone is taken. From a folder read from disk only the name is read as kept, as a folder spelled
     // otherwise is another folder.
+    // A caller's names as kept, whole, once the folder as written has none: its folders may have been padded too.
     const byKeptPath = files.filter((file) =>
-      looseNames
+      looseNames && inDir === sameDir
         ? keptPath(pathOf(file)) === keptPath(wanted)
         : inDir(file) && keptName(pathOf(file)) === keptName(wanted),
     );

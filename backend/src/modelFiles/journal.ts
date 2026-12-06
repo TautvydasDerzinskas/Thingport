@@ -65,7 +65,8 @@ export type Entry =
    *  5). `copy`: a move across disks' original, removed only while its copy at that place is still as it landed. */
   | { t: "remove"; path: string; identity: Staged | null; copy?: Stamp & { path: string } }
   /** A copy across disks under way, at a name carrying the operation's id: undone whatever it holds. */
-  | { t: "temp"; path: string }
+  // `copy`: the file the copy wrote, once it's known; a temp without it is a copy cut short, whatever is there its own.
+  | { t: "temp"; path: string; copy?: Stamp }
   /** Where a placement went: undone only while the file there is still `staged`, and reported when it isn't. */
   | { t: "placed"; path: string; staged: Staged }
   /** A file moved from `from` to `to` by a rename, put back only while it's still `identity` and `from` is free. `via`
@@ -282,6 +283,7 @@ async function placeAcross(
   // Named by the operation alone: a long name with its id added could pass the disk's limit on one name.
   const temp = path.join(path.dirname(to), `.thingport-${op.id}.part`);
   // Journalled before the copy starts, so a crash mid-copy leaves nothing the journal can't find.
+  const tempAt = live.get(op.id)?.length ?? 0;
   await intend(op, [{ t: "temp", path: temp }]);
   const source = await openStored(staged, was ? "journal.move" : "journal.place");
   let made: Stamp;
@@ -294,9 +296,16 @@ async function placeAcross(
       throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
     }
     made = await copyOpened(source.handle, temp, source.size);
+  } catch (err) {
+    if ((err as { code?: string } | null)?.code === "ESHORT") {
+      throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
+    }
+    throw err;
   } finally {
     await source.handle.close();
   }
+  // Its own copy, by its inode and stamp, so an undo takes away only that and not a file put in its place.
+  await amend(op, tempAt, { t: "temp", path: temp, copy: made });
   await syncEntry(temp);
   const state = await fileState(temp, "journal.place");
   const copied = identityOf(state);
@@ -315,17 +324,22 @@ async function placeAcross(
   return { copied, ino: state.ino };
 }
 
-/** Moves a model's file from `from` to `to` by a rename under the claim, journalled first; both folders are synced after
+/** Moves a model's file from `from` to `to` by a rename under the claim, journalled first (only the file `expected`, when
+ *  that's given); both folders are synced after
  *  (Journal 7). A file that isn't there is "missing" and nothing is journalled: the caller reports it and keeps its
  *  row. A case-only rename in a folder that folds case goes through a journalled name. Across disks (EXDEV) the file is
  *  copied beside its place, and the original removed once the operation commits (Journal 5). A folder a prune removes
  *  meanwhile is made again (Staging 5). Throws 409 when `to` holds another file, or when the original changes while
  *  it's copied. Returns what was moved (Moved). */
-export async function move(op: Op, from: string, to: string): Promise<Moved | "missing"> {
+export async function move(op: Op, from: string, to: string, expected?: Stamp): Promise<Moved | "missing"> {
   const found = await fileState(from, "journal.move");
   const identity = identityOf(found);
   if (!identity || found.state !== "file") return "missing";
   const was: Stamp = { ...identity, ino: found.ino };
+  // Told which file it's for (one this turn moved there): another put in its place since isn't moved for it.
+  if (expected && !sameStamp(found, expected)) {
+    throw new HttpError(409, "The file changed since it was moved there; it stays", "file_changed");
+  }
   // The file as it landed, when it was written to between the last look and the rename.
   let landedAs: Stamp | undefined;
   let rewritten = false;
@@ -633,7 +647,9 @@ async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string |
     for (const candidate of [...candidates, ...temps]) {
       const there = await fileState(candidate, "journal.undo");
       if (entry.t === "temp") {
-        if (there.state === "file") await removeFile(candidate, "journal.undo");
+        if (there.state === "file" && (!entry.copy || sameStamp(there, entry.copy))) {
+          await removeFile(candidate, "journal.undo");
+        }
       } else if (entry.t === "place" && sameIdentity(there, entry.staged)) {
         // One journalled before inodes were recorded can't tell its file from another that looks the same: it's left,
         // and counted.

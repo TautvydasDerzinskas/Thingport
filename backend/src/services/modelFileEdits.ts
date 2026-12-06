@@ -446,7 +446,7 @@ export async function changeModelFile(
       // Its own name and place again, as they were: not a number beside a file named alike.
       const now = await prisma.printFile.findUnique({ where: { id: renamed.id } });
       if (now && (now.filename !== before.file.filename || now.storagePath !== before.file.storagePath)) {
-        await putFileBackIn(lane, now, before.file).catch((undo: unknown) =>
+        await putFileBackIn(lane, now, before.file, moved === "stayed" ? undefined : moved.now).catch((undo: unknown) =>
           log.warn("couldn't put a file's name back after its role change failed", { file: renamed.id, undo }),
         );
       }

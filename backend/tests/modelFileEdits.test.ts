@@ -1264,9 +1264,10 @@ describe("changing what a file is", () => {
     const looking = pauseAt("fileState:journal.place", 1);
     const res = kit.start(() => patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
     await looking.reachedBy(res);
+    let temp = "";
     try {
       const folder = path.dirname(original);
-      const temp = path.join(
+      temp = path.join(
         folder,
         fs.readdirSync(folder).find((name) => name.endsWith(".part"))!,
       );
@@ -1279,7 +1280,54 @@ describe("changing what a file is", () => {
     expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
     expect(fs.readFileSync(original)).toEqual(bytes);
     expect(fs.existsSync(path.join(path.dirname(original), "print.3mf"))).toBe(false);
+    // Not the copy's own file, so its undo leaves it.
+    expect(fs.readFileSync(temp, "utf8")).toBe("another file");
+    fs.rmSync(temp);
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("leaves a file put in a renamed file's place where it is when its role change fails after the rename", async () => {
+    const { print } = await model();
+    const [job] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "supporting" })).body.results;
+    const row = await prisma.printFile.findUniqueOrThrow({ where: { id: job.id } });
+    const renamed = path.join(STORAGE, path.dirname(row.storagePath), "final.3mf");
+    // The role change's look at the renamed file: another file, not sliced, put in its place first.
+    const looking = pauseAt("fileState:rename.look", 1, { path: renamed });
+    const res = kit.start(() => patch(print.id, job.id, { name: "final.3mf", role: "prepared" }));
+    await looking.reachedBy(res);
+    try {
+      fs.writeFileSync(`${renamed}.other`, "not sliced");
+      fs.renameSync(`${renamed}.other`, renamed);
+    } finally {
+      looking.release();
+    }
+    expect((await res).status).toBe(400);
+    // Not moved to the old name for the file renamed: the put-back fails, and it stays where it was put.
+    expect(fs.readFileSync(renamed, "utf8")).toBe("not sliced");
+    expect(fs.existsSync(path.join(STORAGE, row.storagePath))).toBe(false);
+    expect((await prisma.printFile.findUniqueOrThrow({ where: { id: job.id } })).filename).toBe("final.3mf");
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("removes a model's first plate though its next one's file can't be looked at for its print facts", async () => {
+    const made = await kit.model(owner, { plates: ["first.stl", "next.stl"] });
+    const [first] = made.plates;
+    faults.at("fileState:scan.plate", 1, "EIO");
+    const res = await request(app).delete(`/api/print/${made.print.id}/plates/${first.id}`).set(auth());
+    expect(res.status).toBe(200);
+    expect(await prisma.plate.findUnique({ where: { id: first.id } })).toBeNull();
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
+  it("takes no facts to a copy across disks of a file other than the one read, though it shares the inode number", () => {
+    const facts = { ino: "7", size: 3, mtimeNs: "5", metadata: null };
+    const moved = {
+      was: { ino: "8", size: 3, mtimeNs: "5" },
+      now: { ino: "7", size: 3, mtimeNs: "5" },
+      rewritten: false,
+    };
+    const after = factsMoved(facts, moved);
+    expect(after && after.ino === moved.now.ino && after.size === moved.now.size).toBe(false);
   });
 
   it.skipIf(process.platform === "win32")("keeps a file's permissions when it's copied across disks", async () => {

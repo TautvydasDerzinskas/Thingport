@@ -29,6 +29,7 @@ import {
   removeWithRows,
   stayed,
   type Moved,
+  type Stamp,
 } from "../modelFiles/journal";
 import { stagingPath } from "../modelFiles/staging";
 import { Prisma } from "@prisma/client";
@@ -363,10 +364,12 @@ export async function putFileBackIn(
   lane: Lane,
   record: PrintFile,
   was: Pick<PrintFile, "filename" | "storagePath">,
+  landed?: Stamp,
 ): Promise<PrintFile> {
   assertLane(lane, record.printId);
   const print = await prisma.print.findUniqueOrThrow({ where: { id: record.printId } });
-  return (await moveFileRowIn(lane, record, print.userId, was.filename, was.storagePath)).renamed;
+  // Only the file the change moved there (`landed`): another put in its place since stays, and the put-back fails.
+  return (await moveFileRowIn(lane, record, print.userId, was.filename, was.storagePath, landed)).renamed;
 }
 
 /** Moves a file to `storagePath` under `filename`, its row switched in the same operation. */
@@ -376,6 +379,7 @@ async function moveFileRowIn(
   userId: string,
   filename: string,
   storagePath: string,
+  expected?: Stamp,
 ): Promise<{ renamed: PrintFile; moved: Moved | "stayed" }> {
   const { printId } = record;
   const from = managedPrintFilePath(record);
@@ -387,7 +391,7 @@ async function moveFileRowIn(
   let moved: Moved | "stayed";
   try {
     // Staying where it is (two long names cut to one place), it's looked at as a move would look at it.
-    const found = from === to ? await stayed(from) : await move(op, from, to);
+    const found = from === to ? await stayed(from) : await move(op, from, to, expected);
     if (found === "missing") {
       throw new HttpError(409, "The file is missing from storage", "file_missing");
     }

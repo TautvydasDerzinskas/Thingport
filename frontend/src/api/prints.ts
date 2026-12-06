@@ -1037,7 +1037,8 @@ export const printsApi = {
   /** Adds files to a model, each going where its kind says unless `as` says otherwise, and each answered on its own.
    *  `opId`: the request's own key. Sent again with the same files in the same order (each file is keyed by its place,
    *  so never only the ones that failed), it answers with what the first one saved while its receipts are kept (a
-   *  plate's with its model, a file's 7 days), and tries again the files it couldn't store. */
+   *  plate's with its model, a file's 7 days), and tries again the files it couldn't store. A .gltf scene is packed
+   *  again first: one saved before that can't be packed now answers with that error, still saved. */
   addFiles: async (
     printId: string,
     files: File[],
