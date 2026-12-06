@@ -241,6 +241,11 @@ describe("a copy's plates", () => {
     );
     // On no plate: left where it was.
     expect(out).toContain('<item objectid="9" transform="1 0 0 0 1 0 0 0 1 5 5 0"/>');
+    // A build an XML reader refuses is refused in one read, however many spans it leaves open.
+    const unclosed = `<build>${"<!--".repeat(100_000)}<item objectid="2"/></build>`;
+    const started = performance.now();
+    expect(() => moveBuildItems(unclosed, moves)).toThrow(/never closed/);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
 

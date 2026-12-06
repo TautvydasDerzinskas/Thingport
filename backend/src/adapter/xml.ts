@@ -10,17 +10,64 @@ export function pathKey(p: string): string {
   return normalizePath(p).toLowerCase();
 }
 
+// What an XML reader passes over as no element: a comment, a CDATA section (read as text), a processing instruction.
+const SPANS = [
+  { open: "<!--", close: "-->" },
+  { open: "<![CDATA[", close: "]]>" },
+  { open: "<?", close: "?>" },
+];
+const CDATA = 1;
+// A tag after its `<`: up to its `>`, past quoted values, with no `<` in it.
+const TAG_BODY = /[^<>"']*(?:(?:"[^"<]*"|'[^'<]*')[^<>"']*)*>/y;
+
+/**
+ * The text's comments, CDATA sections and processing instructions as [start, end, kind], found in one pass forward
+ * that reads each tag between them whole, so a text costs one read however many it leaves open. One left open, a tag
+ * without its `>` and a `<` inside a tag throw, as an XML reader refuses them; in a text that passes, the patterns
+ * that read tags (TAG_ATTRS) or pass over these spans find each where this does and end it where this does.
+ */
+function xmlSpans(xml: string): [number, number, number][] {
+  const spans: [number, number, number][] = [];
+  for (let at = xml.indexOf("<"); at >= 0;) {
+    const kind = SPANS.findIndex(({ open }) => xml.startsWith(open, at));
+    if (kind >= 0) {
+      const { open, close } = SPANS[kind];
+      const end = xml.indexOf(close, at + open.length);
+      if (end < 0) throw new Error(`Not XML: the ${open} at ${at} is never closed`);
+      spans.push([at, end + close.length, kind]);
+      at = xml.indexOf("<", end + close.length);
+    } else {
+      TAG_BODY.lastIndex = at + 1;
+      if (!TAG_BODY.test(xml)) throw new Error(`Not XML: the tag at ${at} isn't closed before the next <`);
+      at = xml.indexOf("<", TAG_BODY.lastIndex);
+    }
+  }
+  return spans;
+}
+
+/** Throws for a text an XML reader refuses as xmlSpans reads it, before a pattern reads its tags. */
+export function checkXml(xml: string): void {
+  xmlSpans(xml);
+}
+
 /** The text as an XML reader reads it: its comments and processing instructions left out and its CDATA sections as
  *  escaped text, so a tag in any of them isn't taken for an element, and a CDATA section's text reads as any other. As
- *  it is, without a copy, when it has none past the declaration it opens with. */
+ *  it is, without a copy, when it has none past the declaration it opens with. Throws as xmlSpans does. */
 export function plainXml(xml: string): string {
+  const spans = xmlSpans(xml);
   // The declaration's name is xml alone: <?xml-note ...?> is an instruction like any other.
   const declaration = /^\uFEFF?\s*<\?xml\s[^>]*?\?>/.exec(xml)?.[0].length ?? 0;
-  if (!xml.includes("<!--") && !xml.includes("<![CDATA[") && !xml.includes("<?", declaration)) return xml;
-  return xml.replace(
-    /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g,
-    (span: string, text: string | undefined) => (span.startsWith("<![CDATA[") ? escapeXml(text ?? "") : ""),
-  );
+  if (spans.every(([start]) => start < declaration)) return xml;
+  const chunks: string[] = [];
+  let last = 0;
+  for (const [start, end, kind] of spans) {
+    chunks.push(xml.slice(last, start));
+    const { open, close } = SPANS[kind];
+    if (kind === CDATA) chunks.push(escapeXml(xml.slice(start + open.length, end - close.length)));
+    last = end;
+  }
+  chunks.push(xml.slice(last));
+  return chunks.join("");
 }
 
 export function escapeXml(value: unknown): string {

@@ -4,9 +4,10 @@
 
 import type { PlainModelScan } from "./format";
 
-const COLOUR_RE = /<(?:[\w-]+:)?(?:color\b[^>]*?\bcolor|base\b[^>]*?\bdisplaycolor)\s*=\s*"#?([0-9a-f]{6})/gi;
+// Either quote, as XML quotes an attribute either way.
+const COLOUR_RE = /<(?:[\w-]+:)?(?:color\b[^>]*?\bcolor|base\b[^>]*?\bdisplaycolor)\s*=\s*["']#?([0-9a-f]{6})/gi;
 const TRIANGLE_RE = /<(?:[\w-]+:)?triangle\b[^>]*>/gi;
-const PAINT_RE = /\b(?:slic3rpe:mmu_segmentation|paint_color)\s*=\s*"[0-9a-f]/i;
+const PAINT_RE = /\b(?:slic3rpe:mmu_segmentation|paint_color)\s*=\s*["'][0-9a-f]/i;
 
 export type PlainModelScanner = {
   /** The next piece of a model file's text; a tag split between two pieces is read with the second. */

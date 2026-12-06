@@ -159,6 +159,10 @@ export function readDevices(dir) {
 // filaments may inherit from.
 const LIBRARY = "OrcaFilamentLibrary";
 
+/** A preset's settings without those set to null, which the slicer passes over as no value (an invalid JSON type),
+ *  so the inherited one, or its default, stays. */
+const given = (own) => Object.fromEntries(Object.entries(own).filter(([, v]) => v !== null));
+
 /**
  * Every vendor's instantiated filament presets: name, type and the printer presets it goes with (a list or a
  * condition; neither means every printer, as the library's do).
@@ -187,7 +191,7 @@ function readFilaments(profiles, bundles, problems) {
       const own = presets.get(name) ?? library.get(name);
       if (!own || seen.has(name)) return null;
       const base = own.inherits ? (resolve(own.inherits, new Set(seen).add(name)) ?? {}) : {};
-      const merged = { ...base, ...own };
+      const merged = { ...base, ...given(own) };
       resolved.set(name, merged);
       return merged;
     };
@@ -316,7 +320,7 @@ export function readOrcaProfiles(sourceDir, source) {
         }
       }
       const merged = { ...base };
-      for (const [k, v] of Object.entries(own)) if (k !== "inherits" && k !== "instantiation") merged[k] = v;
+      for (const [k, v] of Object.entries(given(own))) if (k !== "inherits" && k !== "instantiation") merged[k] = v;
       merged.instantiation = own.instantiation;
       resolved[kind].set(name, merged);
       return merged;

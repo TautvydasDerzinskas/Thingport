@@ -114,11 +114,16 @@ function withPrusaDefaults(config: Record<string, string>, standIn: boolean): Re
 
 /** An object's own PrusaSlicer settings with its brim read whole: a brim type or width it sets goes with the project's
  *  other (as withPrusaDefaults reads it), before a brim of no width is taken for none. The project's no brim isn't added,
- *  as the project's settings already say it where they're kept. */
-function withProjectBrim(own: Record<string, string>, project: Record<string, string>): Record<string, string> {
+ *  as the project's settings already say it where they're kept. Only a stand-in takes the project's width: another copy
+ *  leaves a width the object doesn't set to the user's profile, as it leaves the project's brim off. */
+function withProjectBrim(
+  own: Record<string, string>,
+  project: Record<string, string>,
+  standIn: boolean,
+): Record<string, string> {
   if (!Object.hasOwn(own, "brim_type") && !Object.hasOwn(own, "brim_width")) return own;
   const out = { ...own };
-  if (!Object.hasOwn(out, "brim_width")) out.brim_width = project.brim_width;
+  if (standIn && !Object.hasOwn(out, "brim_width")) out.brim_width = project.brim_width;
   if (!Object.hasOwn(out, "brim_type") && project.brim_type !== "no_brim") out.brim_type = project.brim_type;
   return out;
 }
@@ -449,7 +454,10 @@ export async function writeBambuFromPrusa(
       ].join("\n"),
     );
     // Without project settings, the project's own settings go on each object, under its own.
-    const own = withinNozzle(bambuSettingsFromPrusa(withProjectBrim(info.settings, projectSettings), dialect), target);
+    const own = withinNozzle(
+      bambuSettingsFromPrusa(withProjectBrim(info.settings, projectSettings, plan.standIn === true), dialect),
+      target,
+    );
     const objectValues = target ? own : { ...globals, ...own };
     objectSettings += Object.keys(objectValues).length;
     const name = info.name || parts[0].volume.name || `Object ${parentId}`;

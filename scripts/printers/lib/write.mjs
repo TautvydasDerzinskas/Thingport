@@ -45,7 +45,9 @@ function namesOf(printers) {
   for (const p of printers) {
     for (const items of Object.values(p.slicers)) {
       for (const item of items) {
-        for (const [nozzle, presets] of Object.entries(item.presets ?? {})) {
+        for (const [key, presets] of Object.entries(item.presets ?? {})) {
+          // Presets of a size that can't be read ("?") name none, so a project naming one is read with its own.
+          const nozzle = key === "?" ? null : key;
           for (const preset of presets) {
             add(preset.name, p.id, nozzle);
             for (const old of preset.renamedFrom ?? []) add(old, p.id, nozzle);

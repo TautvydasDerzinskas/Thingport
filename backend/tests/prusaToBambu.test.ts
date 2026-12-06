@@ -655,6 +655,28 @@ describe("a PrusaSlicer project's copy for a printer", () => {
     }
   });
 
+  it("gives a brim an object names the project's width in a stand-in, and the user's profile's in another copy", async () => {
+    // The project names no width, so PrusaSlicer's none; the gear names an outer brim.
+    const project = await prusaProject({
+      config: CONFIG.replace("; brim_width = 0\n", ""),
+      modelConfig: MODEL_CONFIG.replace(
+        '<metadata type="object" key="perimeters" value="4"/>',
+        '<metadata type="object" key="perimeters" value="4"/><metadata type="object" key="brim_type" value="outer_only"/>',
+      ),
+    });
+    const gear = async (forPlan: AdaptPlan) => {
+      const { text } = await copyOf(project, forPlan);
+      return parseModelSettings(await text("Metadata/model_settings.config"))["3"].settings;
+    };
+    expect(await gear({ ...plan, standIn: true } as AdaptPlan)).toMatchObject({
+      brim_type: "no_brim",
+      brim_width: "0",
+    });
+    const own = await gear(plan);
+    expect(own).toMatchObject({ brim_type: "outer_only" });
+    expect(own).not.toHaveProperty("brim_width");
+  });
+
   it("reads a brim the project leaves out as PrusaSlicer does, an outer one of no width", async () => {
     const brimOf = async (brim: string, forPlan: AdaptPlan) => {
       const project = await prusaProject({ config: CONFIG.replace("; brim_width = 0", brim) });

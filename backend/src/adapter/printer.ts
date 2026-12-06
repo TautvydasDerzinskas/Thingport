@@ -8,7 +8,7 @@
 
 import { asArray, firstValue, type Settings } from "./settings";
 import { parseTransform, formatTransform } from "./transform";
-import { parseAttrs, replaceAttr, TAG_ATTRS } from "./xml";
+import { checkXml, parseAttrs, replaceAttr, TAG_ATTRS } from "./xml";
 import type { PlateSettings } from "./readers/bambuProject";
 
 /** A slicer's filament presets for a printer, by filament type ("PLA") and by product ("bambu pla basic"). */
@@ -210,6 +210,8 @@ export function plateMoves(plates: PlateSettings[], from: BedBox, to: BedBox): M
 
 /** The build section with each placed item moved; null when nothing moves. */
 export function moveBuildItems(buildXml: string, moves: Map<string, [number, number]>): string | null {
+  // Read as an XML reader would read it, or refused: the pattern below then ends each span and tag where it ends.
+  checkXml(buildXml);
   const seen: Record<string, number> = {};
   let moved = false;
   // Comments, processing instructions and CDATA are passed over whole: an item in one isn't one, nor counted among its

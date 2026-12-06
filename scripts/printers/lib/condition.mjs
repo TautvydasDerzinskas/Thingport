@@ -60,6 +60,14 @@ const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`;
 const LEADING_NUMBER = new RegExp(`^${NUMBER}`);
 const LEADING_INTEGER = /^[+-]?\d+/;
 
+/** The number a C++ stream reads (operator>>) at the start of a text, as text; null where it reads none. As far as
+ *  it's a number, but one it reads on into an exponent with no digits ("0.4e", "1E+") fails the read. */
+function streamNumber(text, integers = false) {
+  const number = (integers ? LEADING_INTEGER : LEADING_NUMBER).exec(text)?.[0];
+  if (number === undefined) return null;
+  return !integers && !/e/i.test(number) && /^e/i.test(text.slice(number.length)) ? null : number;
+}
+
 /** A list setting's items as the slicers split one (std::getline at commas): no item after a trailing comma. */
 const listItems = (text) => {
   const items = text.split(",");
@@ -78,8 +86,8 @@ export function slicerFloats(text, { emptyIsZero = false, integers = false } = {
   return listItems(text).map((raw) => {
     const item = raw.trim();
     if (item === "nil") return null;
-    const number = (integers ? LEADING_INTEGER : LEADING_NUMBER).exec(item);
-    return number ? Number(number[0]) : 0;
+    const number = streamNumber(item, integers);
+    return number === null ? 0 : Number(number);
   });
 }
 
@@ -134,9 +142,9 @@ function slicerStrings(text) {
  */
 export function optionValue(type, key, text, slicer, enums) {
   const orca = slicer === "orca";
-  const scalar = (pattern) => {
-    const number = pattern.exec(text.trimStart());
-    return number ? Number(number[0]) : undefined;
+  const scalar = (integers = false) => {
+    const number = streamNumber(text.trimStart(), integers);
+    return number === null ? undefined : Number(number);
   };
   switch (type) {
     case "coBool": {
@@ -152,14 +160,12 @@ export function optionValue(type, key, text, slicer, enums) {
       return flags.includes(undefined) ? undefined : flags;
     }
     case "coInt":
-      return scalar(LEADING_INTEGER);
+      return scalar(true);
     case "coFloat":
     case "coPercent":
-      return scalar(LEADING_NUMBER);
+      return scalar();
     case "coFloatOrPercent":
-      return text.includes("%") || key.endsWith(orca ? "line_width" : "extrusion_width")
-        ? undefined
-        : scalar(LEADING_NUMBER);
+      return text.includes("%") || key.endsWith(orca ? "line_width" : "extrusion_width") ? undefined : scalar();
     case "coInts":
       return slicerFloats(text, { integers: true });
     case "coFloats":
@@ -171,8 +177,8 @@ export function optionValue(type, key, text, slicer, enums) {
       return listItems(text).map((raw) => {
         const item = raw.trim();
         if (item === "nil" || item.includes("%")) return null;
-        const number = LEADING_NUMBER.exec(item);
-        return number ? Number(number[0]) : 0;
+        const number = streamNumber(item);
+        return number === null ? 0 : Number(number);
       });
     case "coString":
       return slicerString(text);
@@ -191,7 +197,7 @@ export function optionValue(type, key, text, slicer, enums) {
       // Points at commas, each "XxY", a coordinate read as far as it's a number and 0 where it isn't one
       // (deserialize); an item given as "[x, y]" (to_string). OrcaSlicer refuses one holding |, ; or .., a bed exclusion's.
       if (orca && /[|;]|\.\./.test(text)) return undefined;
-      const coordinate = (part = "") => Number(LEADING_NUMBER.exec(part.trimStart())?.[0] ?? 0);
+      const coordinate = (part = "") => Number(streamNumber(part.trimStart()) ?? 0);
       return listItems(text).map((item) => {
         const [x, y] = item.split("x");
         return `[${numberText(coordinate(x))}, ${numberText(coordinate(y))}]`;

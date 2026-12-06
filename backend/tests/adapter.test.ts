@@ -433,6 +433,11 @@ describe("a 3MF's start part", () => {
       `<!-- <Relationship Id="old" Target="/3D/old.model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/> --><Relationship `,
     );
     expect(findStartPart(["3D/old.model", "3D/main.model"], commented)).toBe("3D/main.model");
+    // Relationships an XML reader refuses name none, read in one pass however many comments they leave open.
+    const unclosed = rels("/3D/main.model").replace("<Relationship ", `${"<!--".repeat(100_000)}<Relationship `);
+    const started = performance.now();
+    expect(findStartPart(["3D/3dmodel.model", "3D/main.model"], unclosed)).toBe("3D/3dmodel.model");
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it("reads a target written with character references", () => {
@@ -930,6 +935,17 @@ describe("XML text", () => {
   it("passes over only the declaration unread, an instruction named otherwise left out", () => {
     expect(plainXml('<?xml version="1.0"?><model/>')).toBe('<?xml version="1.0"?><model/>');
     expect(plainXml('<?xml-note <item objectid="5"?><model/>')).toBe("<model/>");
+  });
+
+  it("is read in one pass, and what an XML reader refuses is refused however many spans it leaves open", () => {
+    expect(plainXml('<a/><!-- <b/> --><![CDATA[<c>]]><?pi x?><d k="1 > 0"/>')).toBe('<a/>&lt;c&gt;<d k="1 > 0"/>');
+    // One left open, a tag without its end, and a < inside a tag.
+    for (const bad of ["<a/><!-- open", "<a/><![CDATA[ open", "<a/><? open", '<a k="1/>', "<a <b/>", `<a k="<"/>`])
+      expect(() => plainXml(bad)).toThrow(/Not XML/);
+    const many = `<model>${"<!--".repeat(100_000)}</model>`;
+    const started = performance.now();
+    expect(() => plainXml(many)).toThrow(/never closed/);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
 

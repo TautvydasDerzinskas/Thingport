@@ -132,7 +132,8 @@ export function readPrusaProfiles(sourceDir) {
         continue;
       }
       try {
-        conditions.set(name, new Condition(unquote(text.trim())));
+        // Its quotes kept: a condition in quotes is text, not true or false, as the slicer reads it.
+        conditions.set(name, new Condition(text));
       } catch (err) {
         result.problems.push(`${bundle}: condition of ${name} not read: ${err.message}`);
       }

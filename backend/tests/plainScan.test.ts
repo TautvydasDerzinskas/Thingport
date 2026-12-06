@@ -10,6 +10,15 @@ describe("reading a plain 3MF's models in pieces", () => {
     expect(scan.result()).toEqual({ colours: 1, painted: true });
   });
 
+  it("reads colours and painting in either quotes, as XML quotes an attribute", () => {
+    const scan = plainModelScanner();
+    scan.add(
+      `<m:color color='#ff0000'/><base name='Blue' displaycolor='#0000FF'/><triangle v1="0" v2="1" v3="2" paint_color='4'/>`,
+    );
+    scan.endFile();
+    expect(scan.result()).toEqual({ colours: 2, painted: true });
+  });
+
   it("reads a tag that never ends once, rather than again with every piece", { timeout: 5000 }, () => {
     const scan = plainModelScanner();
     // 64 MiB of a comment with no end, in 64 KiB pieces: read again with each, that's terabytes of searching.

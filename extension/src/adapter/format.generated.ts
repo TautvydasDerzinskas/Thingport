@@ -11,7 +11,7 @@ import {
   type Settings,
   type SettingsDialect,
 } from "./settings.generated";
-import { decodeXml } from "./xml.generated";
+import { decodeXml, plainXml } from "./xml.generated";
 
 /** Bumped when classification changes, so stored formats are read again. */
 export const FORMAT_VERSION = 5;
@@ -92,7 +92,6 @@ export function parseGenerator(text: string | null | undefined): { app: string |
 const MODEL_RELATIONSHIP = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel";
 // Under any namespace prefix; a tag inside a comment isn't an element.
 const RELATIONSHIP_RE = /<(?:[\w.-]+:)?Relationship\b[^>]*>/gi;
-const XML_COMMENT_RE = /<!--[\s\S]*?-->/g;
 
 function xmlAttr(tag: string, name: string): string | null {
   const m = new RegExp(String.raw`\b${name}\s*=\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(tag);
@@ -113,7 +112,13 @@ export function partNames(entries: Iterable<string>): (part: string) => string |
  *  Windows' 3D Builder writes 3D/3DModel.model. */
 export function findStartPart(entries: Iterable<string>, rels: string | null): string | null {
   const named = partNames(entries);
-  for (const tag of rels?.replace(XML_COMMENT_RE, "").match(RELATIONSHIP_RE) ?? []) {
+  let plain = "";
+  try {
+    plain = rels ? plainXml(rels) : "";
+  } catch {
+    // Relationships an XML reader refuses name no part: the usual one is read.
+  }
+  for (const tag of plain.match(RELATIONSHIP_RE) ?? []) {
     const target = xmlAttr(tag, "Target");
     if (!target || xmlAttr(tag, "Type")?.toLowerCase() !== MODEL_RELATIONSHIP) continue;
     const found = named(target);
