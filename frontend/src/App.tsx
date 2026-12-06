@@ -144,8 +144,6 @@ const REFRESH_RETRY_MS = 60 * 1000;
 const MAX_TIMER_MS = 24 * 60 * 60 * 1000;
 // A request refused right after a silent renewal isn't about the token: that one signs out.
 const RECOVERY_GRACE_MS = 60 * 1000;
-// Theme saves wait in line behind the saved theme's read, so a read that hangs is given up on after this.
-const THEME_READ_TIMEOUT_MS = 10 * 1000;
 
 /** When a token is due for renewal. Unreadable ones are renewed now. */
 function refreshDueAt(token: string): number {
@@ -523,11 +521,10 @@ export default function App() {
   // Starts from this browser's copy so the first paint is in the theme the server is about to confirm.
   const [themeSelection, setThemeSelection] = React.useState<ThemeSelection>(() => readCachedTheme() ?? "light");
   const confirmedTheme = React.useRef<ThemeSelection>(themeSelection);
-  // Theme reads and saves run one at a time: a read sees what the saves before it left, and a failed save rolls back
-  // to the last saved theme, never a pending pick.
-  const themeRequests = React.useRef<Promise<unknown>>(Promise.resolve());
-  // Counts theme picks, so a read doesn't take a newer pick off screen.
+  // Theme picks are numbered: the latest, the latest whose save has finished either way, and the latest saved.
   const latestThemeSave = React.useRef(0);
+  const settledThemeSave = React.useRef(0);
+  const succeededThemeSave = React.useRef(0);
   const resolvedTheme = useResolvedTheme(themeSelection);
   const accent = useAccentColor();
   const muiTheme = React.useMemo(() => buildTheme(resolvedTheme, accent), [resolvedTheme, accent]);
@@ -593,27 +590,24 @@ export default function App() {
       return;
     }
     let active = true;
-    // Aborted when the session changes, so the next one's reads and saves don't wait on it.
+    // Aborted when the session changes: its answer would be dropped anyway.
     const read = new AbortController();
-    const picks = latestThemeSave.current;
-    themeRequests.current = themeRequests.current.then(async () => {
-      const timeout = window.setTimeout(() => read.abort(), THEME_READ_TIMEOUT_MS);
+    const savedBefore = succeededThemeSave.current;
+    (async () => {
       try {
-        if (!active) return;
         const saved = await settingsApi.getTheme(read.signal);
         // An answer for a token that's since changed belongs to someone else's session.
         if (!active) return;
-        // Null means never set: the theme and the accent are the defaults. That's what a failed pick goes back to; a
-        // pick made meanwhile stays on screen, and its save, queued behind this read, confirms it.
-        confirmedTheme.current = confirmSavedTheme(saved.theme);
-        if (latestThemeSave.current === picks) setThemeSelection(confirmedTheme.current);
+        // Null means never set: the theme and the accent are the defaults. A save that went through meanwhile is newer
+        // than this answer; otherwise it's what a failed pick goes back to, shown unless a pick is still being saved.
+        if (succeededThemeSave.current === savedBefore) {
+          confirmedTheme.current = confirmSavedTheme(saved.theme);
+          if (settledThemeSave.current === latestThemeSave.current) setThemeSelection(confirmedTheme.current);
+        }
         setCachedAccentColor(saved.accent ?? DEFAULT_ACCENT);
         setCachedRenderColor(saved.renderColor);
-      } catch {
-      } finally {
-        window.clearTimeout(timeout);
-      }
-    });
+      } catch {}
+    })();
     return () => {
       active = false;
       read.abort();
@@ -724,32 +718,37 @@ export default function App() {
     [],
   );
 
+  // Saves run one at a time so a failure rolls back to the last saved theme, never a pending pick.
+  const themeSaves = React.useRef<Promise<unknown>>(Promise.resolve());
   /** Resolves false when the save failed and the theme went back. */
   const handleThemeChange = React.useCallback(
     (selected: ThemeSelection): Promise<boolean> => {
       const save = ++latestThemeSave.current;
-      // Saved only for the account that picked it, should its turn come after a sign-out or another account's sign-in.
+      // A pick belongs to the account that made it: once that account has signed out, or another has signed in, it's
+      // neither sent nor confirmed, and a refusal of it signs no one out.
       const account = readUser()?.id;
+      const stillSignedIn = () => Boolean(readToken()) && readUser()?.id === account;
       setThemeSelection(selected);
       const goBack = () => {
+        settledThemeSave.current = save;
         if (save === latestThemeSave.current) setThemeSelection(confirmedTheme.current);
+        return false;
       };
-      const result = themeRequests.current.then(async () => {
-        if (!readToken() || readUser()?.id !== account) {
-          goBack();
-          return false;
-        }
+      const result = themeSaves.current.then(async () => {
+        if (!stillSignedIn()) return goBack();
         try {
           await settingsApi.updateTheme({ theme: selected });
-          confirmedTheme.current = confirmSavedTheme(selected);
-          return true;
         } catch (err) {
           goBack();
-          if (err instanceof UnauthorizedError) handleUnauthorized();
+          if (err instanceof UnauthorizedError && stillSignedIn()) handleUnauthorized();
           return false;
         }
+        if (!stillSignedIn()) return goBack();
+        settledThemeSave.current = succeededThemeSave.current = save;
+        confirmedTheme.current = confirmSavedTheme(selected);
+        return true;
       });
-      themeRequests.current = result;
+      themeSaves.current = result;
       return result;
     },
     [handleUnauthorized],
