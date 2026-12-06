@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -24,6 +23,7 @@ import { plateAssetHome } from "../../src/services/modelAssets";
 import { plateThumbExists, relocatePrint, reorganizeManagedPrints } from "../../src/services/printService";
 import sharp from "sharp";
 import { checkLibraryInvariants, faults, pauseAt, useStorageKit, type KitModel } from "../harness";
+import { rewriteKeepingTime } from "../helpers/rewriteInPlace";
 import { disputeTransactions } from "../helpers/transactions";
 
 // Plates, moves and removals on the journal (src/modelFiles/journal.ts): a model's files move or go in one operation
@@ -654,9 +654,18 @@ describe("a move of a model's files", () => {
       const opening = pauseAt("open:journal.move", 1, { path: from });
       const open = fsp.open;
       const copies: string[] = [];
+      const sourceOpens: string[] = [];
       const watching = vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
         if (String(args[0]).endsWith(".part")) copies.push(String(args[0]));
-        return Reflect.apply(open, fsp, args);
+        if (String(args[0]) !== from) return Reflect.apply(open, fsp, args);
+        try {
+          const handle: unknown = await Reflect.apply(open, fsp, args);
+          sourceOpens.push("opened");
+          return handle;
+        } catch (err) {
+          sourceOpens.push((err as NodeJS.ErrnoException).code ?? "failed");
+          throw err;
+        }
       }) as never);
       const moving = kit.start(() => relocate(model));
       try {
@@ -668,7 +677,8 @@ describe("a move of a model's files", () => {
       }
       try {
         await expect(moving).rejects.toMatchObject({ status: 409, code: "file_changed" });
-        // Nothing read through it: no copy was begun.
+        // Its open refused the link, and nothing was read through it: no copy was begun.
+        expect(sourceOpens).toEqual(["ELOOP"]);
         expect(copies).toEqual([]);
         expect(fs.lstatSync(from).isSymbolicLink()).toBe(true);
         expect((await rows(model.print.id)).plates[0].storagePath).toBe(model.plates[0].storagePath);
@@ -799,22 +809,14 @@ describe("a move of a model's files", () => {
       faults.at("rename:journal.move", 1, "EXDEV");
       const before = mismatchedFiles();
       // The removal's look at the copy, once the move commits: its first byte changed in place just before, and its
-      // modified time put back to the nanosecond (`touch -r` from a `cp -p` of it).
+      // modified time put back to the nanosecond.
       const removing = pauseAt("fileState:journal.remove", 1);
       const moving = kit.start(() => relocate(model));
       await removing.reachedBy(moving);
       let copy = "";
       try {
         copy = at((await rows(model.print.id)).plates[0].storagePath);
-        execFileSync("cp", ["-p", copy, `${copy}.times`]);
-        const fd = fs.openSync(copy, "r+");
-        try {
-          fs.writeSync(fd, Buffer.from([bytes[0] ^ 0xff]), 0, 1, 0);
-        } finally {
-          fs.closeSync(fd);
-        }
-        execFileSync("touch", ["-m", "-r", `${copy}.times`, copy]);
-        fs.rmSync(`${copy}.times`);
+        await rewriteKeepingTime(copy);
       } finally {
         removing.release();
       }
@@ -824,6 +826,43 @@ describe("a move of a model's files", () => {
       expect(mismatchedFiles()).toBe(before + 1);
       fs.rmSync(from);
       fs.writeFileSync(copy, bytes);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "never installs a copy across disks written to in place at its journalled name, its time put back",
+    async () => {
+      const owner = await kit.user();
+      const model = await kit.model(owner, { plates: ["Staged.stl"] });
+      const from = at(model.plates[0].storagePath);
+      const bytes = model.plates[0].bytes;
+      faults.at("rename:journal.move", 1, "EXDEV");
+      // The look at the copy once it's written and journalled, at its journalled name.
+      const looking = pauseAt("fileState:journal.place", 1);
+      const open = fsp.open;
+      const copies: string[] = [];
+      const watching = vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
+        if (String(args[0]).endsWith(".part")) copies.push(String(args[0]));
+        return Reflect.apply(open, fsp, args);
+      }) as never);
+      const moving = kit.start(() => relocate(model));
+      try {
+        await looking.reachedBy(moving);
+        // Opened to be written, then to be synced: the one copy.
+        expect(new Set(copies).size).toBe(1);
+        await rewriteKeepingTime(copies[0]);
+      } finally {
+        looking.release();
+        watching.mockRestore();
+      }
+      try {
+        await expect(moving).rejects.toMatchObject({ status: 409, code: "file_changed" });
+        expect(fs.readFileSync(from)).toEqual(bytes);
+        expect((await rows(model.print.id)).plates[0].storagePath).toBe(model.plates[0].storagePath);
+      } finally {
+        // Not its own as it wrote it, so its undo leaves it.
+        fs.rmSync(copies[0], { force: true });
+      }
     },
   );
 

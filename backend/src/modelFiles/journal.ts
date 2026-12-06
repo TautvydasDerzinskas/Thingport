@@ -340,8 +340,14 @@ async function placeAcross(
   const state = await entryState(temp, "journal.place");
   const copied = identityOf(state);
   if (!copied || state.state !== "file") throw new Error(`The copy at ${temp} is gone`);
-  // Still the file the copy wrote: one put at its journalled name since isn't installed in its place.
-  if (state.ino !== made.ino || state.size !== made.size || state.mtimeNs !== made.mtimeNs) {
+  // Still the file the copy wrote, its change time too while it's at its journalled name (the rename that installs it
+  // moves that): one put there or written to in place since isn't installed.
+  if (
+    state.ino !== made.ino ||
+    state.size !== made.size ||
+    state.mtimeNs !== made.mtimeNs ||
+    state.ctimeNs !== made.ctimeNs
+  ) {
     throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
   }
   await intend(op, [{ t: "place", candidates: [temp, to], staged: { ...copied, ino: state.ino } }]);
@@ -505,7 +511,8 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
       // Its change time as it is now, after the rename that moved it: the original goes only while the copy still has
       // it, so a copy written to in place since, its size and modified time put back, keeps the original.
       await amend(op, removalAt, { ...removal, copy: { path: to, ...copied, ino, ctimeNs: landed.ctimeNs } });
-      now = { ...copied, ino };
+      // With it, so the caller's last look before its commit sees such a write too.
+      now = { ...copied, ino, ctimeNs: landed.ctimeNs };
     }
     await syncChain(path.dirname(to));
     await syncEntry(path.dirname(from));

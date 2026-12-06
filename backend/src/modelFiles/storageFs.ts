@@ -300,9 +300,9 @@ export async function copyOpened(
   size: number,
   tell: {
     opened?: (ino: string) => void;
-    written?: (made: { size: number; mtimeNs: string; ino: string }) => void;
+    written?: (made: { size: number; mtimeNs: string; ino: string; ctimeNs: string }) => void;
   } = {},
-): Promise<{ size: number; mtimeNs: string; ino: string }> {
+): Promise<{ size: number; mtimeNs: string; ino: string; ctimeNs: string }> {
   const mode = (await source.stat()).mode & 0o777;
   const target = await fs.open(to, "wx", mode);
   try {
@@ -322,7 +322,13 @@ export async function copyOpened(
       at += bytesRead;
     }
     const stat = await target.stat({ bigint: true });
-    const made = { size: Number(stat.size), mtimeNs: String(stat.mtimeNs), ino: String(stat.ino) };
+    // Its change time too, which a write that puts the bytes and modified time back still moves.
+    const made = {
+      size: Number(stat.size),
+      mtimeNs: String(stat.mtimeNs),
+      ino: String(stat.ino),
+      ctimeNs: String(stat.ctimeNs),
+    };
     // Told before it's refused and before the handle closes, so the caller has the copy's stamp whatever fails after:
     // its undo takes away only that file, not one put at its name since.
     tell.written?.(made);

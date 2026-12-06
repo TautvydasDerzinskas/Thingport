@@ -311,8 +311,10 @@ regression or a bug in what it does, is a finding as usual.
   put back, never over a newer file, and what a stop leaves aside is put back at the next start. A create that answers with an error is
   looked up by its key: saved, its files go as if it had answered; not settled yet, they stay for the next run, with
   the zip or the packed scene's files they came from (even ones a scene that went in shares), and the run's own staged
-  copies of them go at its end; only one never saved sets them aside in Not imported. The watcher looks at files a run
-  kept again after a minute, twice as long each time they're still kept, up to 15 minutes.
+  copies of them go at its end; only one never saved sets them aside in Not imported. A scene set aside goes with its
+  files, hard-linked where the disk allows (so a write to an original before it goes is kept) and copied where it
+  doesn't, never over a file; a zip's scenes go together or not at all, so the next run sets each aside once. The
+  watcher looks at files a run kept again after a minute, twice as long each time they're still kept, up to 15 minutes.
 
 ## How to write a storage test
 

@@ -403,7 +403,12 @@ async function moveFileRowIn(
     const landed = "was" in found ? found.now : found;
     const now = await entryState(to, "rename.look");
     if (now.state !== "file") throw new HttpError(409, "The file is missing from storage", "file_missing");
-    if (now.ino !== landed.ino || now.size !== landed.size || now.mtimeNs !== landed.mtimeNs) {
+    if (
+      now.ino !== landed.ino ||
+      now.size !== landed.size ||
+      now.mtimeNs !== landed.mtimeNs ||
+      (landed.ctimeNs !== undefined && now.ctimeNs !== landed.ctimeNs)
+    ) {
       throw new HttpError(409, "The file changed while it was being renamed; try again", "file_changed");
     }
   } catch (err) {

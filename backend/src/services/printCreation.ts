@@ -1613,7 +1613,14 @@ async function landedStill(to: string, expected: Stamp): Promise<Extract<FileSta
   // Looked at as a move looks: a link at its place is no file of the model's (Fs 1).
   const now = await entryState(to, "rename.look");
   if (now.state !== "file") throw new HttpError(409, "The file is missing from storage", "file_missing");
-  if (now.ino !== expected.ino || now.size !== expected.size || now.mtimeNs !== expected.mtimeNs) {
+  // Its change time where the move knows it as it landed (a copy across disks): a write since that put the size and
+  // modified time back is seen too.
+  if (
+    now.ino !== expected.ino ||
+    now.size !== expected.size ||
+    now.mtimeNs !== expected.mtimeNs ||
+    (expected.ctimeNs !== undefined && now.ctimeNs !== expected.ctimeNs)
+  ) {
     throw new HttpError(409, "The file changed while it was being moved; try again", "file_changed");
   }
   return now;

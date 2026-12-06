@@ -22,6 +22,7 @@ import {
 } from "../src/services/printService";
 import { deletePreparedFile, saveFile, saveFileFromTemp } from "../src/services/printFileService";
 import { checkLibraryInvariants, faults, hits, pauseAt, useStorageKit, type KitUser } from "./harness";
+import { rewriteKeepingTime } from "./helpers/rewriteInPlace";
 import { disputeTransactions } from "./helpers/transactions";
 import { withModel } from "../src/modelFiles/lane";
 
@@ -2591,6 +2592,71 @@ describe("changing what a file is", () => {
       fs.rmSync(to);
       await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
     }));
+
+  it.skipIf(process.platform === "win32")(
+    "refuses to make a plate a supporting file when its copy across disks is written to in place before the commit",
+    () =>
+      withPlatesApart(async () => {
+        const made = await kit.model(owner, { plates: ["first.stl", "second.stl"] });
+        const [, second] = made.plates;
+        const from = path.join(STORAGE, second.storagePath);
+        const bytes = fs.readFileSync(from);
+        const print = await prisma.print.findUniqueOrThrow({ where: { id: made.print.id } });
+        const to = path.join(
+          STORAGE,
+          await printFileStoragePathFor(
+            print,
+            { storagePath: second.storagePath, folder: null, plateId: second.id },
+            "second.stl",
+          ),
+        );
+        faults.at("rename:journal.move", 1, "EXDEV");
+        // The last look before the commit, at the copy: written to in place just then, its time put back.
+        const looking = pauseAt("fileState:rename.look", 1, { path: to });
+        const res = kit.start(() => patch(made.print.id, second.id, { role: "supporting" }));
+        await looking.reachedBy(res);
+        try {
+          await rewriteKeepingTime(to);
+        } finally {
+          looking.release();
+        }
+        const done = await res;
+        expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
+        expect(await prisma.printFile.count({ where: { printId: made.print.id } })).toBe(0);
+        const kept = await prisma.plate.findUniqueOrThrow({ where: { id: second.id } });
+        expect(kept.storagePath).toBe(second.storagePath);
+        expect(fs.readFileSync(from)).toEqual(bytes);
+        fs.rmSync(to, { force: true });
+        await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+      }),
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "refuses a rename across disks when its copy is written to in place before the commit",
+    async () => {
+      const { print } = await model();
+      const [first] = (await add(print.id, [["notes.txt", "some notes"]])).body.results;
+      const row = await prisma.printFile.findUniqueOrThrow({ where: { id: first.id } });
+      const from = path.join(STORAGE, row.storagePath);
+      const renamed = path.join(path.dirname(from), "renamed.txt");
+      faults.at("rename:journal.move", 1, "EXDEV");
+      // The rename's last look before its commit, at the copy: written to in place just then, its time put back.
+      const looking = pauseAt("fileState:rename.look", 1, { path: renamed });
+      const res = kit.start(() => patch(print.id, first.id, { name: "renamed.txt" }));
+      await looking.reachedBy(res);
+      try {
+        await rewriteKeepingTime(renamed);
+      } finally {
+        looking.release();
+      }
+      const done = await res;
+      expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
+      expect((await prisma.printFile.findUniqueOrThrow({ where: { id: first.id } })).filename).toBe("notes.txt");
+      expect(fs.readFileSync(from, "utf8")).toBe("some notes");
+      fs.rmSync(renamed, { force: true });
+      await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+    },
+  );
 
   it("refuses to make a supporting file a plate when its file is gone at the last look before the commit", () =>
     withPlatesApart(async () => {
