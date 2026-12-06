@@ -6,8 +6,9 @@
 import JSZip from "jszip";
 import { encodePaintState } from "../paint";
 import { formatNumber, formatTransform, parseTransform } from "../transform";
-import { escapeXml, normalizePath, parseAttrs, pathKey } from "../xml";
+import { escapeXml, normalizePath, parseAttrs, pathKey, TAG_ATTRS } from "../xml";
 import {
+  fileObjectKey,
   indexZipFiles,
   NO_MODEL,
   parseModelSettings,
@@ -104,7 +105,7 @@ function triangleColours(file: ModelFile, obj: ModelObject): string[] {
 
 function objectAttrs(xml: string): Map<string, Record<string, string>> {
   const out = new Map<string, Record<string, string>>();
-  const re = /<object\b([^>]*)>/gi;
+  const re = new RegExp(String.raw`<object${TAG_ATTRS}>`, "gi");
   let m;
   while ((m = re.exec(xml))) {
     const attrs = parseAttrs(m[1]);
@@ -200,30 +201,40 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
     }
   };
 
-  // A file that says which filament each object and part prints in keeps those numbers for their colours: Thingport's
-  // own tools write Bambu Studio's model_settings.config beside their colours.
-  const modelSettingsXml = source["metadata/model_settings.config"];
-  const said = modelSettingsXml ? parseModelSettings(await modelSettingsXml.entry.async("string")) : {};
-  const give = (objectId: string, extruder: number) => {
-    const colour = firstColour(rootFile, objectId, new Set());
-    if (colour && extruder > 0 && extruder <= MAX_FILAMENTS && !palette[extruder - 1] && !palette.includes(colour))
-      palette[extruder - 1] = colour;
-  };
-  for (const [id, entry] of Object.entries(said)) {
-    if (!entry.parts.length) give(id, entry.extruder);
-    for (const part of entry.parts) {
-      if (part.id) give(part.id, part.extruder);
-    }
-  }
-
   // Each placed object from the model file its build item names, as it's placed.
   const items = rootFile.parsed.buildItems.length
     ? rootFile.parsed.buildItems.map((item) => ({ file: fileOf(item.path ?? null, rootFile), id: item.objectid }))
     : rootFile.parsed.objects.map((o) => ({ file: rootFile, id: o.id }));
+
+  // A file that says which filament each object and part prints in keeps those numbers for their colours: Thingport's
+  // own tools write Bambu Studio's model_settings.config beside their colours. It names an object by its id, found in
+  // the model file the first build item naming it places it from, and a part by its id in the file its component names.
+  const modelSettingsXml = source["metadata/model_settings.config"];
+  const said = modelSettingsXml ? parseModelSettings(await modelSettingsXml.entry.async("string")) : {};
+  const placedFrom = new Map<string, ModelFile>();
+  for (const { file, id } of items) if (file && objectIn(file, id) && !placedFrom.has(id)) placedFrom.set(id, file);
+  const give = (file: ModelFile | null, objectId: string, extruder: number) => {
+    const colour = file ? firstColour(file, objectId, new Set()) : null;
+    if (colour && extruder > 0 && extruder <= MAX_FILAMENTS && !palette[extruder - 1] && !palette.includes(colour))
+      palette[extruder - 1] = colour;
+  };
+  for (const [id, entry] of Object.entries(said)) {
+    const file = placedFrom.get(id) ?? rootFile;
+    if (!entry.parts.length) give(file, id, entry.extruder);
+    const components = objectIn(file, id)?.components ?? [];
+    for (const part of entry.parts) {
+      const component = components.find((c) => c.objectid === part.id);
+      if (part.id) give(component ? fileOf(component.path, file) : file, part.id, part.extruder);
+    }
+  }
+
+  // Each placed object's settings row, by its id, or by fileObjectKey in another model file than the root one, where
+  // two files can hold objects of one id.
   const modelSettings: Record<string, ObjectSettings> = {};
   for (const { file, id } of items) {
     const obj = file ? objectIn(file, id) : null;
-    if (!file || !obj || modelSettings[id]) continue;
+    const key = file === rootFile ? id : file ? fileObjectKey(file.relativePath, id) : "";
+    if (!file || !obj || modelSettings[key]) continue;
     const name = file.attrs.get(id)?.name ?? "";
     const parts: PartSettings[] = [];
     if (obj.hasMesh) visit(file, id, null, new Set());
@@ -241,7 +252,7 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
       });
     }
     const extruder = extruderOf(obj.hasMesh ? (ownColour(file, id) ?? firstColour(file, id, new Set())) : null);
-    modelSettings[id] = { id, name, extruder: extruder || parts[0]?.extruder || 1, parts, settings: {} };
+    modelSettings[key] = { id, name, extruder: extruder || parts[0]?.extruder || 1, parts, settings: {} };
   }
 
   // Model files with each triangle of another colour than its part's painted with its own, the materials' own

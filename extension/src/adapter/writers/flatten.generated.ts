@@ -9,6 +9,7 @@
 
 import { decodePaintState, encodePaintState, stateToMaterialIndex } from "../paint.generated";
 import {
+  fileObjectKey,
   NO_MODEL,
   type ModelMetadata,
   type ModelObject,
@@ -493,9 +494,11 @@ export function flattenProject({
   for (const item of items) {
     // An item names its object by id in its own model file, the root one unless it says another (one that isn't there
     // is refused). Its settings row goes by the id alone, as Bambu Studio finds it (and the check:
-    // threeMfCheck/layout.ts), whichever file the object is in.
+    // threeMfCheck/layout.ts), whichever file the object is in; a plain package's for an object in another file goes by
+    // the file too (fileObjectKey), as two files can hold objects of one id.
     const itemPath = item.path ?? rootPath;
-    const wrapper: Partial<ObjectSettings> = modelSettings[String(item.objectid)] || {};
+    const wrapper: Partial<ObjectSettings> =
+      modelSettings[fileObjectKey(itemPath, String(item.objectid))] || modelSettings[String(item.objectid)] || {};
     const own = wrapper.settings ?? {};
     const resolved = resolveTarget(parsedModels, rootPath, itemPath, item.objectid, item.transform, new Set());
     if (!resolved) continue;

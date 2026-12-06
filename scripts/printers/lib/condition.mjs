@@ -41,21 +41,131 @@ function tokenize(src) {
   return out;
 }
 
+const LEADING_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i;
+const LEADING_INTEGER = /^[+-]?\d+/;
+
+/** A list setting's items as the slicers split one (std::getline at commas): no item after a trailing comma. */
+const listItems = (text) => {
+  const items = text.split(",");
+  if (items.at(-1) === "") items.pop();
+  return items;
+};
+
 /**
  * A list of numbers as the slicers read one from a profile (ConfigOptionFloats::deserialize): split at commas, no item
  * after a trailing one, each item read as far as it's a number and 0 where it isn't one, "nil" unreadable (null), which
  * a condition reading it refuses. An empty text has no items; OrcaSlicer's reader makes it a single 0 (`emptyIsZero`).
+ * With `integers`, each item is read as far as it's a whole number, as ConfigOptionInts does.
  */
-export function slicerFloats(text, { emptyIsZero = false } = {}) {
+export function slicerFloats(text, { emptyIsZero = false, integers = false } = {}) {
   if (text === "") return emptyIsZero ? [0] : [];
-  const items = text.split(",");
-  if (items.at(-1) === "") items.pop();
-  return items.map((raw) => {
+  return listItems(text).map((raw) => {
     const item = raw.trim();
     if (item === "nil") return null;
-    const number = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i.exec(item);
+    const number = (integers ? LEADING_INTEGER : LEADING_NUMBER).exec(item);
     return number ? Number(number[0]) : 0;
   });
+}
+
+/** One string as the slicers read it (unescape_string_cstyle): \n and \r unescaped, any other escaped character kept;
+ *  undefined for a text ending in a lone backslash, which they refuse. */
+function slicerString(text) {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== "\\") out += text[i];
+    else if (++i === text.length) return undefined;
+    else out += text[i] === "n" ? "\n" : text[i] === "r" ? "\r" : text[i];
+  }
+  return out;
+}
+
+/** A list of strings as the slicers read one (unescape_strings_cstyle): items split at semicolons, each one bare or in
+ *  double quotes with \n, \r and \" escapes; undefined for a text they refuse. */
+function slicerStrings(text) {
+  const out = [];
+  let i = 0;
+  const skipBlanks = () => {
+    while (text[i] === " " || text[i] === "\t") i++;
+    return i === text.length;
+  };
+  if (text === "" || skipBlanks()) return out;
+  for (;;) {
+    let word = "";
+    if (text[i] === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) {
+        if (text[i] !== "\\") word += text[i];
+        else if (++i === text.length) return undefined;
+        else word += text[i] === "n" ? "\n" : text[i] === "r" ? "\r" : text[i];
+      }
+      if (i === text.length) return undefined;
+      i++;
+    } else for (; i < text.length && text[i] !== ";"; i++) word += text[i];
+    out.push(word);
+    if (i === text.length || skipBlanks()) return out;
+    if (text[i] !== ";") return undefined;
+    if (++i === text.length) return [...out, ""];
+    if (skipBlanks()) return out;
+  }
+}
+
+/**
+ * A setting's value as a condition reads it, from its text: read as the slicer reads its option's type (`type`, from
+ * optionTypes.mjs; each type's deserialize in Config.hpp), then given to the condition as its placeholder parser gives
+ * that type. `slicer` is "prusa" or "orca", where they differ. Undefined where a condition gets no value it can read:
+ * text the type refuses, points and lists of enums, and a float-or-percent given as a percent or naming a line width,
+ * which the slicer works out from other settings.
+ */
+export function optionValue(type, key, text, slicer) {
+  const orca = slicer === "orca";
+  const scalar = (pattern) => {
+    const number = pattern.exec(text.trimStart());
+    return number ? Number(number[0]) : undefined;
+  };
+  switch (type) {
+    case "coBool": {
+      // OrcaSlicer reads the first of a list too.
+      const flag = orca ? text.split(",")[0].trim() : text;
+      return flag === "1" ? true : flag === "0" ? false : undefined;
+    }
+    case "coBools": {
+      const flags = listItems(text).map((item) => {
+        const flag = item.trim();
+        return flag === "1" ? true : flag === "0" ? false : flag === "nil" ? null : undefined;
+      });
+      return flags.includes(undefined) ? undefined : flags;
+    }
+    case "coInt":
+      return scalar(LEADING_INTEGER);
+    case "coFloat":
+    case "coPercent":
+      return scalar(LEADING_NUMBER);
+    case "coFloatOrPercent":
+      return text.includes("%") || key.endsWith(orca ? "line_width" : "extrusion_width")
+        ? undefined
+        : scalar(LEADING_NUMBER);
+    case "coInts":
+      return slicerFloats(text, { integers: true });
+    case "coFloats":
+    case "coPercents":
+      return slicerFloats(text, { emptyIsZero: orca });
+    case "coFloatsOrPercents":
+      // Only OrcaSlicer's placeholder parser reads these; an item given as a percent is unreadable, as above.
+      if (!orca || key.endsWith("line_width")) return undefined;
+      return listItems(text).map((raw) => {
+        const item = raw.trim();
+        if (item === "nil" || item.includes("%")) return null;
+        const number = LEADING_NUMBER.exec(item);
+        return number ? Number(number[0]) : 0;
+      });
+    case "coString":
+      return slicerString(text);
+    case "coStrings":
+      return slicerStrings(text);
+    case "coEnum":
+      return text;
+    default:
+      return undefined;
+  }
 }
 
 const isNumber = (x) => typeof x === "number";

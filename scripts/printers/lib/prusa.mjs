@@ -5,9 +5,9 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { PRUSA_BOOLEANS } from "./booleans.mjs";
-import { Condition, slicerFloats } from "./condition.mjs";
+import { Condition, optionValue } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
+import { PRUSA_OPTIONS } from "./optionTypes.mjs";
 
 // PrusaSlicer's own defaults (PrintConfig.cpp) for keys no preset sets.
 const DEFAULTS = {
@@ -86,21 +86,20 @@ const unquote = (s) => {
     return s.slice(1, -1);
   }
 };
-/** `"a"; "b"` (or a bare `a`) as its names. */
-/** A printer setting as a condition reads it, as PrusaSlicer types it by its option: true or false for one it reads
- *  so, numbers (a list of them item by item) where each is one, its text otherwise. */
+/** A printer setting as a condition reads it, by the type PrusaSlicer reads its option as (optionValue); undefined
+ *  where a condition gets nothing it can read. A key PrusaSlicer doesn't know as a condition is likeliest to read it:
+ *  numbers (a list of them item by item) where each is one, its text otherwise. */
 function settingValue(key, raw) {
   const text = String(raw).trim();
+  const type = PRUSA_OPTIONS.get(key);
+  if (type) return optionValue(type, key, text, "prusa");
   const items = text.split(",").map((item) => item.trim());
-  if (PRUSA_BOOLEANS.has(key)) {
-    const flags = items.map((item) => item === "1" || item === "true");
-    return flags.length > 1 ? flags : flags[0];
-  }
   if (text && items.every((item) => /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(item)))
     return items.length > 1 ? items.map(Number) : Number(items[0]);
   return unquote(text);
 }
 
+/** `"a"; "b"` (or a bare `a`) as its names. */
 const quotedList = (s) => {
   const quoted = [...String(s ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
   return quoted.length ? quoted : String(s ?? "").trim() ? [String(s).trim()] : [];
@@ -153,21 +152,20 @@ export function readPrusaProfiles(sourceDir) {
         .filter((x) => x.trim())
         .map((x) => ["1", "true"].includes(x.trim()));
       const notes = unquote(keys.printer_notes ?? "");
-      // The per-extruder numbers a print's condition reads, as the slicer reads them, its default where the printer
-      // sets none.
-      const floats = (k) => slicerFloats(keys[k] ?? DEFAULTS[k]);
-      const sizes = floats("nozzle_diameter");
+      // Every setting the printer gives, and the slicer's default (DEFAULTS) for those it doesn't, as a condition reads
+      // them, so a condition reading one isn't refused.
+      const settings = Object.fromEntries(
+        Object.entries({ ...DEFAULTS, ...keys })
+          .map(([k, v]) => [k, settingValue(k, v)])
+          .filter(([, v]) => v !== undefined),
+      );
+      const sizes = settings.nozzle_diameter;
       // One per nozzle size, as the slicer counts them (Preset.cpp); never fewer than one.
       const extruders = Math.max(1, sizes.length);
       const env = {
-        // Every setting the printer gives, and the slicer's default (DEFAULTS) for those it doesn't, so a condition
-        // reading one isn't refused; the ones below as the slicer reads them.
-        ...Object.fromEntries(Object.entries({ ...DEFAULTS, ...keys }).map(([k, v]) => [k, settingValue(k, v)])),
+        ...settings,
         printer_notes: notes,
         printer_model: keys.printer_model ?? "",
-        nozzle_diameter: sizes,
-        min_layer_height: floats("min_layer_height"),
-        max_layer_height: floats("max_layer_height"),
         nozzle_high_flow: highFlow.length ? highFlow : Array(extruders).fill(false),
         num_extruders: extruders,
         single_extruder_multi_material: ["1", "true"].includes(get("single_extruder_multi_material")),

@@ -90,9 +90,14 @@ export type BambuPackage = {
   /** Those settings with the legacy nested process block merged in, {} without any. */
   settings: Settings;
   modelSettingsXml: string | null;
+  /** Each object's settings row by its id; a plain package's for an object in another model file by fileObjectKey. */
   modelSettings: Record<string, ObjectSettings>;
   plates: PlateSettings[];
 };
+
+/** Where a plain package keeps the settings row of an object in a model file other than the root one: Bambu's rows go
+ *  by the object's id alone, which two model files can share. */
+export const fileObjectKey = (path: string, id: string): string => `${pathKey(path)}#${id}`;
 
 export function indexZipFiles(zip: JSZip): Record<string, ZipRecord> {
   const filesByKey: Record<string, ZipRecord> = {};

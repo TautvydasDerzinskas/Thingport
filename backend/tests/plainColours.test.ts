@@ -222,4 +222,84 @@ describe("a plain 3MF's colours", () => {
     const model = await text("3D/3dmodel.model");
     expect([...model.matchAll(/name="cura:extruder_nr">(\d+)</g)].map((m) => m[1])).toEqual(["0", "1", "1"]);
   });
+
+  /** A plain 3MF whose root places objects from model files of their own: `files` by name, `items` their path and id. */
+  async function placedFrom(files: Record<string, string>, items: [string, string][], settings?: string) {
+    const zip = new JSZip();
+    const build = items.map(([file, id]) => `<item objectid="${id}" p:path="/3D/Objects/${file}"/>`).join("");
+    zip.file(
+      "3D/3dmodel.model",
+      `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" ${NS} xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+ <resources/>
+ <build>${build}</build>
+</model>`,
+    );
+    for (const [name, objects] of Object.entries(files))
+      zip.file(
+        `3D/Objects/${name}`,
+        `<?xml version="1.0"?><model unit="millimeter" ${NS}><resources>${objects}</resources><build/></model>`,
+      );
+    if (settings) zip.file("Metadata/model_settings.config", settings);
+    zip.file("[Content_Types].xml", '<?xml version="1.0"?><Types/>');
+    zip.file("_rels/.rels", '<?xml version="1.0"?><Relationships/>');
+    return zip.generateAsync({ type: "uint8array" });
+  }
+  const colourGroup = (id: string, colour: string) =>
+    `<m:colorgroup id="${id}"><m:color color="${colour}"/></m:colorgroup>`;
+  const extruders = async (bytes: Uint8Array) => {
+    const { text } = await copyOf(bytes, { output: "cura", from: "plain" });
+    return [...(await text("3D/3dmodel.model")).matchAll(/name="cura:extruder_nr">(\d+)</g)].map((m) => m[1]);
+  };
+
+  it("keep the filaments a file numbers objects of other model files with", async () => {
+    // Green 7 on the second filament and blue 8 on the first, in a model file the root has neither in.
+    const bytes = await placedFrom(
+      {
+        "parts.model": `${colourGroup("10", "#00FF00")}${colourGroup("11", "#0000FF")}
+${triangle("7", "green", 'pid="10" pindex="0"')}${triangle("8", "blue", 'pid="11" pindex="0"', 5)}`,
+      },
+      [
+        ["parts.model", "7"],
+        ["parts.model", "8"],
+      ],
+      `<config><object id="7"><metadata key="extruder" value="2"/></object>
+<object id="8"><metadata key="extruder" value="1"/></object></config>`,
+    );
+    const zip = await JSZip.loadAsync(bytes);
+    expect((await readPlainPackage(zip)).settings.filament_colour).toEqual(["#0000FF", "#00FF00"]);
+    expect(await extruders(bytes)).toEqual(["1", "0"]);
+  });
+
+  it("keep apart objects of one id in different model files", async () => {
+    const bytes = await placedFrom(
+      {
+        "red.model": `${colourGroup("10", "#FF0000")}${triangle("1", "red", 'pid="10" pindex="0"')}`,
+        "blue.model": `${colourGroup("10", "#0000FF")}${triangle("1", "blue", 'pid="10" pindex="0"')}`,
+      },
+      [
+        ["red.model", "1"],
+        ["blue.model", "1"],
+      ],
+    );
+    const pkg = await readPlainPackage(await JSZip.loadAsync(bytes));
+    expect(pkg.settings.filament_colour).toEqual(["#FF0000", "#0000FF"]);
+    expect(Object.values(pkg.modelSettings).map((o) => [o.name, o.extruder])).toEqual([
+      ["red", 1],
+      ["blue", 2],
+    ]);
+    expect(await extruders(bytes)).toEqual(["0", "1"]);
+  });
+
+  it("are read from an object whose attributes hold a >", async () => {
+    const pkg = await readPlainPackage(
+      await JSZip.loadAsync(await plainZip(plainModel().replace('name="base"', 'name="base > top"'))),
+    );
+    const plain = await readPlainPackage(await JSZip.loadAsync(await plainZip()));
+    expect(pkg.modelSettings["4"].parts[0].name).toBe("base > top");
+    expect(pkg.settings.filament_colour).toEqual(plain.settings.filament_colour);
+    expect(pkg.modelSettings["4"].parts.map((part) => part.extruder)).toEqual(
+      plain.modelSettings["4"].parts.map((part) => part.extruder),
+    );
+  });
 });

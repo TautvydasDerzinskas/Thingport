@@ -12,10 +12,11 @@ import {
   printersForBambuCode,
 } from "../src/printers/catalogue";
 // The generator's own parts (scripts/printers), which the committed catalogue is made with.
-import { Condition, slicerFloats } from "../../scripts/printers/lib/condition.mjs";
+import { Condition, optionValue, slicerFloats } from "../../scripts/printers/lib/condition.mjs";
 import { alternatives, nameKey, splitConfig, stripBrand } from "../../scripts/printers/lib/identity.mjs";
 import { readOrcaProfiles } from "../../scripts/printers/lib/orca.mjs";
 import { readPrusaProfiles } from "../../scripts/printers/lib/prusa.mjs";
+import { optionTypes } from "../../scripts/printers/option-types.mjs";
 
 const DIR = path.resolve(__dirname, "../assets/printers");
 
@@ -183,6 +184,87 @@ describe("the catalogue generator", () => {
     // Empty, no items, though OrcaSlicer makes it one 0.
     expect(slicerFloats("")).toEqual([]);
     expect(slicerFloats("", { emptyIsZero: true })).toEqual([0]);
+    // Whole numbers as far as they go.
+    expect(slicerFloats("2, 0.8,x,", { integers: true })).toEqual([2, 0, 0]);
+  });
+
+  it("reads a setting as the slicer reads its option's type", () => {
+    const read = (type: string, text: string, slicer = "prusa", key = "k") => optionValue(type, key, text, slicer);
+    // True or false only from 1 or 0; OrcaSlicer takes the first of a list.
+    expect([read("coBool", "1"), read("coBool", "0"), read("coBool", "true")]).toEqual([true, false, undefined]);
+    expect(read("coBool", "0, 1", "orca")).toBe(false);
+    expect(read("coBools", "1,0,nil,")).toEqual([true, false, null]);
+    expect(read("coBools", "1,yes")).toBeUndefined();
+    // Numbers as far as they go; a scalar that isn't one is refused.
+    expect([read("coInt", " 7.5"), read("coFloat", "0.2mm"), read("coPercent", "70%")]).toEqual([7, 0.2, 70]);
+    expect(read("coFloat", "abc")).toBeUndefined();
+    expect(read("coPercents", "70%,80%")).toEqual([70, 80]);
+    expect([read("coFloats", ""), read("coFloats", "", "orca")]).toEqual([[], [0]]);
+    // A float-or-percent only as a plain number: a percent, or a width, is worked out from other settings.
+    expect(read("coFloatOrPercent", "0.45")).toBe(0.45);
+    expect(read("coFloatOrPercent", "110%")).toBeUndefined();
+    expect(read("coFloatOrPercent", "0.45", "prusa", "extrusion_width")).toBeUndefined();
+    expect(read("coFloatOrPercent", "0.45", "orca", "line_width")).toBeUndefined();
+    expect(read("coFloatsOrPercents", "50,60%", "orca")).toEqual([50, null]);
+    expect(read("coFloatsOrPercents", "50")).toBeUndefined();
+    // Text stays text, unescaped; a list of it is split at semicolons, quoted or bare.
+    expect(read("coString", "0.20")).toBe("0.20");
+    expect(read("coString", String.raw`a\nb\"`)).toBe('a\nb"');
+    expect(read("coString", "a\\")).toBeUndefined();
+    expect(read("coStrings", String.raw`"a;b"; c ;"d\"e"`)).toEqual(["a;b", "c ", 'd"e']);
+    expect([read("coStrings", ""), read("coStrings", "a;"), read("coStrings", "a; ")]).toEqual([[], ["a", ""], ["a"]]);
+    expect(read("coStrings", '"a" b')).toBeUndefined();
+    expect(read("coEnum", "corexy")).toBe("corexy");
+    // Points and lists of enums: nothing a condition reads.
+    expect([read("coPoints", "0x0,200x0"), read("coEnums", "direct_drive")]).toEqual([undefined, undefined]);
+  });
+
+  it("reads each option's type from the slicer's own declarations", () => {
+    const types = optionTypes(
+      String.raw`
+      void PrintConfigDef::init_fff_params() {
+        def = this->add("plain", coBool);
+        def = this->add("tight",coBool);
+        def = this->add_nullable( "nullable" , coFloats );
+        // def = this->add("commented", coBool);
+        /* def = this->add("blocked", coBool); */
+        def->tooltip = L("Not a declaration: add("quoted", coBool) // nor this");
+        std::vector<AxisDefault> axes {
+            { "x", { 500., 200. } },
+            { "e", { 120., 120. } }
+        };
+        for (const AxisDefault &axis : axes)
+            def = this->add("machine_max_jerk_" + axis.name, coFloats);
+        for (const char* key : {"looped_a", "looped_b"}) {
+            def = this->add(key, coString);
+        }
+        auto add_remap = [this](const char *key, const std::string &label) {
+            auto def = this->add(key, coEnum);
+        };
+        add_remap("remap_x", "X");
+        add_remap("remap_y", "Y");
+        def = this->add(prefix + "support_head", coFloat);
+        def = this->add_nullable(std::string("filament_") + opt_key, it_opt->second.type);
+      }
+      void PrintConfigDef::handle_legacy(t_config_option_key &opt_key, std::string &value) {
+        def = this->add("legacy", coBool);
+      }`.replace("void PrintConfigDef::init_fff_params()", "PrintConfigDef::PrintConfigDef() {}\n void init()"),
+    );
+    expect(Object.fromEntries(types)).toEqual({
+      plain: "coBool",
+      tight: "coBool",
+      nullable: "coFloats",
+      machine_max_jerk_x: "coFloats",
+      machine_max_jerk_e: "coFloats",
+      looped_a: "coString",
+      looped_b: "coString",
+      remap_x: "coEnum",
+      remap_y: "coEnum",
+    });
+    // A declaration it can't read stops it, so a release's new kind isn't left out unnoticed.
+    expect(() =>
+      optionTypes("PrintConfigDef::PrintConfigDef() { add(key_for(1), coBool); } void PrintConfigDef::handle_legacy("),
+    ).toThrow(/can't read the key/);
   });
 
   it("reads an Orca printer's settings in a process's condition as the slicer reads them", () => {
@@ -206,12 +288,18 @@ describe("the catalogue generator", () => {
             max_layer_height: ["0.28"],
             single_extruder_multi_material: "0",
             printer_structure: "corexy",
+            extruder_colour: ["#FF0000"],
             extruder_type: ["Direct Drive"],
             use_relative_e_distances: "0",
+            default_print_profile: "0.20",
+            support_chamber_temp_control: "0",
+            retract_before_wipe: ["70%"],
+            retraction_length: "0.8,0.8,",
           },
         ],
         ["Acme One odd nozzle", { nozzle_diameter: ["abc"] }],
         ["Acme One three nozzles", { nozzle_diameter: ["0.4", "", "0.6"] }],
+        ["Acme One blank first", { nozzle_diameter: ["", "0.4"] }],
       ] as const)
         write(`Acme/machine/${name}.json`, {
           type: "machine",
@@ -228,11 +316,18 @@ describe("the catalogue generator", () => {
         ["Default layers", "min_layer_height[0] == 0.07 and max_layer_height[0] == 0"],
         [
           "Single",
-          '!single_extruder_multi_material and printer_structure == "corexy" and extruder_type[0] == "Direct Drive"',
+          '!single_extruder_multi_material and printer_structure == "corexy" and extruder_colour[0] == "#FF0000"',
         ],
         ["Multi", "single_extruder_multi_material"],
         // A true-or-false setting compares as one, not as the 0 the profile saves.
         ["Absolute E", "use_relative_e_distances == false"],
+        ["Chamber", "support_chamber_temp_control == false"],
+        // Each setting as its option's type: text stays text, a percent is its number, a list ends at a trailing comma.
+        ["Text", 'default_print_profile == "0.20"'],
+        ["Percent", "retract_before_wipe[0] < 100"],
+        ["Trailing comma", "retraction_length[0] == 0.8 and retraction_length[2] == 0.8"],
+        // A list of enums, which the slicer gives a condition as their numbers, isn't read.
+        ["Enum list", 'extruder_type[0] == "Direct Drive"'],
       ])
         write(`Acme/process/${name}.json`, {
           type: "process",
@@ -245,12 +340,27 @@ describe("the catalogue generator", () => {
       // A size that isn't a number, or is blank, is 0 in its place; any other setting the machine gives is read, and
       // a layer height or single-extruder multi-material it doesn't give is the slicer's default.
       expect(Object.fromEntries(fits)).toEqual({
-        "Acme One 0.4 nozzle": ["Absolute E", "Fine", "Own layers", "Single"],
+        "Acme One 0.4 nozzle": [
+          "Absolute E",
+          "Chamber",
+          "Fine",
+          "Own layers",
+          "Percent",
+          "Single",
+          "Text",
+          "Trailing comma",
+        ],
         "Acme One odd nozzle": ["Default layers", "Fine", "Multi", "Unread"],
         "Acme One three nozzles": ["Default layers", "Fine", "Multi", "Third"],
+        "Acme One blank first": ["Default layers", "Fine", "Multi", "Unread"],
       });
-      // As many extruders as the conditions count.
-      expect(variants.map((v: any) => v.extruders)).toEqual([1, 1, 3]);
+      // As many extruders as the conditions count, the nozzle named from the first size they read.
+      expect(variants.map((v: any) => [v.extruders, v.nozzle])).toEqual([
+        [1, "0.4"],
+        [2, "0"],
+        [1, "0"],
+        [3, "0.4"],
+      ]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -276,7 +386,9 @@ min_layer_height = 0.08,0.08,0.08,0.08
 max_layer_height = 0.28
 max_print_height = 210
 use_relative_e_distances = 1
-retract_length = 0.8,0.8,0.8,0.8
+retract_length = 0.8,0.8,0.8,0.8,
+default_print_profile = 0.20
+retract_before_wipe = 70%
 
 [printer:Acme One default]
 printer_model = ONE
@@ -292,11 +404,17 @@ compatible_printers_condition = use_relative_e_distances == true and max_print_h
 
 [print:Default settings]
 compatible_printers_condition = printer_technology == "FFF" and use_relative_e_distances == false and max_print_height == 200
+
+[print:Text]
+compatible_printers_condition = default_print_profile == "0.20"
+
+[print:Percent]
+compatible_printers_condition = retract_before_wipe[0] < 100
 `,
       );
       const { variants } = readPrusaProfiles(dir).vendors[0].models[0];
       expect(Object.fromEntries(variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name)]))).toEqual({
-        "Acme One own": ["Own", "Own settings"],
+        "Acme One own": ["Own", "Own settings", "Percent", "Text"],
         "Acme One default": ["Default", "Default settings"],
       });
       // As many extruders as the conditions count, the nozzle named from the size they read.

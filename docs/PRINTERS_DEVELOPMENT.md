@@ -33,7 +33,9 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
 - **`lib/prusa.mjs`**: PrusaSlicer's vendor bundles (`<Vendor>.ini`), whose presets may inherit several parents.
 - **`lib/cura.mjs`**: Cura's machine definitions, which inherit down to `fdmprinter`.
 - **`lib/condition.mjs`**: the `compatible_printers_condition` language presets use to say which printers they fit,
-  parsed rather than evaluated.
+  parsed rather than evaluated. A printer's settings reach a condition as the slicer reads each one's type, from
+  `lib/optionTypes.mjs`: every option PrusaSlicer and OrcaSlicer declare, with its type, which
+  `scripts/printers/option-types.mjs` generates from their `PrintConfig.cpp`.
 
 A copy for a printer (`backend/src/adapter/printer.ts`) names these presets. What it needs for one printer in one slicer
 is its recipe, which `backend/src/adapter/recipe.ts` makes of a catalogue printer: `backend/src/printers/targets.ts`
@@ -65,7 +67,8 @@ name the preset the user's slicer has for their printer.
 
 ## Updating it
 
-1. Bump a source's `ref` in `scripts/printers/sources.json` to its new release.
+1. Bump a source's `ref` in `scripts/printers/sources.json` to its new release. For PrusaSlicer or OrcaSlicer, run
+   `node scripts/printers/option-types.mjs` too, for their options' types.
 2. Run `npm run printers:update`. It prints what it read, then a line with the printer count, pictures and how many
    beds and heights the sources disagree on; the report, with each source's problems, is in the cache folder.
 3. Run the backend's `tests/printerCatalogue.test.ts` and Grab's `src/printers/catalogue.test.ts`, then commit
