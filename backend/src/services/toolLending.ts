@@ -28,7 +28,9 @@ async function canUseTools(userId: string): Promise<boolean> {
 /**
  * The models lent to `userId` through tools: each about an entry its writer marked as lending, in a repository tool
  * that's switched on and lends models, whose writer's entries reach them; and each the writer's own, so nobody passes
- * on a model someone else shared with them. Whether social features are on is the caller's to check.
+ * on a model someone else shared with them. In a tool that offers helpers, only while the writer lets those people
+ * change their entries: taking that back shuts the models at once, whatever the entries still say. Whether social
+ * features are on is the caller's to check.
  */
 export async function lentPrintIds(userId: string): Promise<string[]> {
   if (!(await canUseTools(userId))) return [];
@@ -44,6 +46,10 @@ export async function lentPrintIds(userId: string): Promise<string[]> {
       AND t.enabled
       AND t.manifest #>> '{shared,lendModels}' = 'true'
       AND (a."userId" IS NULL OR ${userId} = ANY(a."userIds"))
+      AND (
+        t.manifest #>> '{shared,helpers}' IS DISTINCT FROM 'true'
+        OR EXISTS (SELECT 1 FROM "ToolHelpers" h WHERE h."toolId" = d."toolId" AND h."userId" = d."userId")
+      )
     GROUP BY d."printId"
     ORDER BY max(d."updatedAt") DESC
     LIMIT ${LENT_MAX}`;

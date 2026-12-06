@@ -329,7 +329,10 @@ describe("lending", () => {
     const job = { status: "queued", name: "Bracket" };
     expect((await readModel(dad, model)).status).toBe(404);
 
+    // Lending in a tool with helpers is for the people she lets change hers.
     await share(mum, "job:1", { value: job, model, lend: true });
+    expect((await readModel(dad, model)).status).toBe(404);
+    expect((await audience(mum, { everyone: true, helpers: true })).status).toBe(200);
     expect((await readModel(dad, model)).status).toBe(200);
     expect((await readModel(son, model)).status).toBe(200);
 
@@ -343,6 +346,13 @@ describe("lending", () => {
     expect((await readModel(dad, model)).status).toBe(404);
     expect((await readModel(son, model)).status).toBe(200);
 
+    // Letting him only see her prints shuts it at once, though her entry still says it lends.
+    await audience(mum, { everyone: false, userIds: [son.id], helpers: false });
+    expect((await readModel(son, model)).status).toBe(404);
+    expect((await prisma.toolSharedData.findFirstOrThrow({ where: { toolId, key: "job:1" } })).lends).toBe(true);
+    await audience(mum, { everyone: false, userIds: [son.id], helpers: true });
+    expect((await readModel(son, model)).status).toBe(200);
+
     // Printed, it lends no more.
     await share(mum, "job:1", { value: { ...job, status: "printed" }, model, lend: false });
     expect((await readModel(son, model)).status).toBe(404);
@@ -352,15 +362,19 @@ describe("lending", () => {
     writeRepo();
     toolId = await install();
     const model = await upload(mum, "helpers-not-theirs.stl");
-    // Dad's entry about Mum's model, as one he could once read: it lends him nothing to pass on.
+    // Dad's entry about Mum's model, as one he could once read: it lends him nothing to pass on, though he lets
+    // people help.
     await prisma.toolSharedData.create({
       data: { toolId, userId: dad.id, key: "job:1", value: {}, size: 2, printId: model, lends: true },
     });
+    await audience(dad, { everyone: true, helpers: true });
     expect(await lentPrintIds(son.id)).not.toContain(model);
 
     await prisma.toolSharedData.create({
       data: { toolId, userId: mum.id, key: "job:1", value: {}, size: 2, printId: model, lends: true },
     });
+    expect(await lentPrintIds(son.id)).not.toContain(model);
+    await audience(mum, { everyone: true, helpers: true });
     expect(await lentPrintIds(son.id)).toContain(model);
     // Her own entries don't lend her anything she hasn't got.
     expect(await lentPrintIds(mum.id)).not.toContain(model);
@@ -376,5 +390,13 @@ describe("lending", () => {
     await share(mum, "job:2", { value: {}, model, lend: true });
     expect((await prisma.toolSharedData.findFirstOrThrow({ where: { toolId, key: "job:2" } })).lends).toBe(false);
     expect((await readModel(dad, model)).status).toBe(404);
+  });
+
+  it("lends without anyone let help in a tool that offers no helpers", async () => {
+    writeRepo({ lendModels: true });
+    toolId = await install();
+    const model = await upload(mum, "helpers-plain-lend.stl");
+    await share(mum, "job:1", { value: { status: "queued" }, model, lend: true });
+    expect((await readModel(dad, model)).status).toBe(200);
   });
 });
