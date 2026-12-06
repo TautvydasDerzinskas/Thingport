@@ -86,6 +86,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   // Counts reads of the author: only the latest one started goes on screen. Every save and claim starts one once it's
   // answered, so whatever order the answers come back in, the page ends on what the server holds.
   const authorReads = useRef(0);
+  // Counts reads of the author put on screen: a save's answer that one came after is older than what's shown.
+  const acceptedReads = useRef(0);
   // The author on screen, for a save that comes back after the page has moved on to another.
   const shownAuthorId = useRef(authorId);
   const { items, setItems, hasMore, setHasMore, loading, setLoading, returning, restored } = useRememberedList<
@@ -144,16 +146,28 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     return false;
   };
 
-  // Not for an author the page has left: that would drop the read of the one it's on.
+  // Not for an author the page has left: that would drop the read of the one it's on. A failed read offers a Retry:
+  // what's shown may be older than what the server holds.
   const refreshAuthor = (id: string) => {
     if (id !== shownAuthorId.current) return;
     const read = ++authorReads.current;
     authorsApi
       .get(id)
       .then((fresh) => {
-        if (read === authorReads.current && fresh.id === shownAuthorId.current) setAuthor(fresh);
+        if (read === authorReads.current && fresh.id === shownAuthorId.current) {
+          acceptedReads.current += 1;
+          setAuthor(fresh);
+        }
       })
-      .catch((err) => handleError(err));
+      .catch((err) => {
+        if (handleError(err) || read !== authorReads.current || id !== shownAuthorId.current) return;
+        showToast({
+          message: t("models:author.refreshFailed"),
+          severity: "error",
+          action: { label: t("common:retry"), onClick: () => refreshAuthor(id) },
+          autoHideMs: 10000,
+        });
+      });
   };
 
   useEffect(() => {
@@ -204,7 +218,9 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         }
         // The author goes on screen as soon as it's read, even if the list or the links then fail.
         const authorRead = authorsApi.get(authorId).then((authorResult) => {
-          if (!cancelled && read === authorReads.current) setAuthor(authorResult);
+          if (cancelled || read !== authorReads.current) return;
+          acceptedReads.current += 1;
+          setAuthor(authorResult);
         });
         const [, printsResult, linkedAuthors] = await Promise.all([
           authorRead,
@@ -578,14 +594,16 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         <EditAuthorDialog
           author={author}
           onClose={() => setEditingAuthor(null)}
-          onSaved={(saved, keepOpen, retryLeft) => {
+          onSending={() => acceptedReads.current}
+          onSaved={(saved, keepOpen, retryLeft, sentAfter) => {
             // A LICENSE.txt left to rewrite keeps the dialog open, with its warning and Retry. A Retry that went through
             // is saved even when edits made since keep the dialog open.
             if (!retryLeft) showToast({ message: t("models:author.editAuthor.saved") });
             // Saved after the page moved on to another author: that one's editor and read stand.
             if (saved.id !== shownAuthorId.current) return;
             if (!keepOpen) setEditingAuthor((open) => (open === editingAuthor ? null : open));
-            setAuthor(saved);
+            // Shown at once, unless a read put on screen since it was sent: that one is newer.
+            if (sentAfter === acceptedReads.current) setAuthor(saved);
             // Another save, or an import, may have crossed this one: the server's copy, read after it, is what stays.
             refreshAuthor(saved.id);
           }}

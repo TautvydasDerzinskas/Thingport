@@ -96,7 +96,11 @@ async function refreshFromImport(
     writes.push(
       prisma.author.updateMany({
         where: { id, bioEdited: false },
-        data: { bio: info.bio ?? undefined, bioTranslated: info.bioTranslated ?? undefined },
+        // A new bio takes its own translation, or none: the stored one is of the bio it replaces.
+        data:
+          info.bio != null
+            ? { bio: info.bio, bioTranslated: info.bioTranslated ?? null }
+            : { bioTranslated: info.bioTranslated },
       }),
     );
   }

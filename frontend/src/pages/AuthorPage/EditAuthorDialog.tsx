@@ -33,14 +33,16 @@ const NAME_MAX_LENGTH = 200;
 type Props = {
   author: Author;
   onClose: () => void;
+  /** As a save or Retry is sent: what it returns is handed back with the answer, to onSaved. */
+  onSending: () => number;
   /** After each save. `retryLeft`: a LICENSE.txt rewrite is still left to retry, so the dialog stays open with its
    *  warning and Retry. `keepOpen`: that, or a Retry went through while edits made since are still unsaved. */
-  onSaved: (author: Author, keepOpen: boolean, retryLeft: boolean) => void;
+  onSaved: (author: Author, keepOpen: boolean, retryLeft: boolean, sentAfter: number) => void;
   onUnauthorized?: () => void;
 };
 
 /** An imported author's name, bio and links. Nothing is kept until Save. */
-export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthorized }: Props) {
+export default function EditAuthorDialog({ author, onClose, onSending, onSaved, onUnauthorized }: Props) {
   const { t } = useTranslation(["models", "common"]);
   // What the author looked like when the dialog opened, or at its last save: drafts are compared to this, not to a later
   // `author`.
@@ -65,6 +67,7 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
   const send = async (sent: AuthorPatch, retry = false) => {
     setSaving(true);
     setError(null);
+    const sentAfter = onSending();
     try {
       const { license_sync_failed: failed, ...saved } = retry
         ? await authorsApi.retryLicenseFiles(author.id)
@@ -85,7 +88,7 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
         setInitial(next);
         setLicenseRetry(retryLeft);
       }
-      onSaved(saved, keepOpen, retryLeft);
+      onSaved(saved, keepOpen, retryLeft, sentAfter);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         onUnauthorized?.();

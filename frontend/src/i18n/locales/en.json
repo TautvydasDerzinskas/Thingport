@@ -6960,6 +6960,7 @@
       "linkConfirmLabel": "Yes, it's me",
       "linkSuccess": "Linked \"{{name}}\" to your account",
       "linkFailed": "Failed to link this author to your account",
+      "refreshFailed": "Couldn't reload the author",
       "editProfile": {
         "button": "Edit profile",
         "title": "Edit profile",

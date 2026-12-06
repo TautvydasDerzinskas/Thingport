@@ -6713,6 +6713,7 @@
       "linkConfirmLabel": "是的，是我",
       "linkSuccess": "已将“{{name}}”关联到你的账号",
       "linkFailed": "无法将此作者关联到你的账号",
+      "refreshFailed": "无法重新加载此作者",
       "editProfile": {
         "button": "编辑个人主页",
         "title": "编辑个人主页",

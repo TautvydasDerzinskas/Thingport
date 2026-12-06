@@ -7211,6 +7211,7 @@
       "linkConfirmLabel": "Sí, soy yo",
       "linkSuccess": "«{{name}}» vinculado a tu cuenta",
       "linkFailed": "No se pudo vincular este autor a tu cuenta",
+      "refreshFailed": "No se pudo volver a cargar el autor",
       "editProfile": {
         "button": "Editar perfil",
         "title": "Editar perfil",

@@ -7224,6 +7224,7 @@
       "linkConfirmLabel": "Oui, c’est moi",
       "linkSuccess": "« {{name}} » relié à votre compte",
       "linkFailed": "Impossible de relier cet auteur à votre compte",
+      "refreshFailed": "Impossible de recharger l’auteur",
       "editProfile": {
         "button": "Modifier le profil",
         "title": "Modifier le profil",

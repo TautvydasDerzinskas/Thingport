@@ -7353,6 +7353,7 @@
       "linkConfirmLabel": "Taip, tai aš",
       "linkSuccess": "„{{name}}“ susieta su jūsų paskyra",
       "linkFailed": "Nepavyko susieti šio autoriaus su jūsų paskyra",
+      "refreshFailed": "Nepavyko iš naujo įkelti autoriaus",
       "editProfile": {
         "button": "Redaguoti profilį",
         "title": "Redaguoti profilį",

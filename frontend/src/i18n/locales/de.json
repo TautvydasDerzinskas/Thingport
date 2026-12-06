@@ -6966,6 +6966,7 @@
       "linkConfirmLabel": "Ja, das bin ich",
       "linkSuccess": "„{{name}}“ mit deinem Konto verknüpft",
       "linkFailed": "Dieser Autor konnte nicht mit deinem Konto verknüpft werden",
+      "refreshFailed": "Der Autor konnte nicht neu geladen werden",
       "editProfile": {
         "button": "Profil bearbeiten",
         "title": "Profil bearbeiten",
