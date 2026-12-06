@@ -3998,6 +3998,12 @@
       "thanks": "Gracias a quienes ayudaron con la {{version}}",
       "contributor": "{{login}} en GitHub (se abre en una pestaña nueva)"
     },
+    "floatingPanel": {
+      "move": "Mover {{panel}}",
+      "moveHint": "Arrastra o usa las flechas del teclado",
+      "resize": "Cambiar el tamaño de {{panel}}",
+      "resizeHint": "Arrastra o usa las flechas del teclado. Doble clic o Intro para el tamaño predeterminado."
+    },
     "codeBlock": {
       "copy": "Copiar",
       "copied": "Copiado",
@@ -5099,6 +5105,7 @@
         "help": "Números con nombre que pueden seguir las medidas del diseño. En cualquier campo de medida, escribe = y una fórmula, como =wall * 2 + 10. Al cambiar aquí un parámetro, se vuelven a calcular todas las fórmulas que lo usan.",
         "follows": "Sigue = {{expression}}",
         "name": "Nombre",
+        "namePlaceholder": "holgura",
         "value": "Valor",
         "add": "Añadir parámetro",
         "delete": "Eliminar {{name}}",
@@ -5112,7 +5119,10 @@
         "uses_other": "Lo usan {{count}} campos",
         "noUnit": "Ninguna",
         "unit": "Unidad",
-        "unitOf": "Unidad de {{name}}"
+        "unitOf": "Unidad de {{name}}",
+        "pin": "Fijar junto a Propiedades",
+        "unpin": "Flotar sobre la vista",
+        "more": "Más para {{name}}"
       },
       "check": {
         "title": "Comprobar para imprimir",

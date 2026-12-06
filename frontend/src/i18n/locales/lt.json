@@ -4109,6 +4109,12 @@
       "thanks": "Ačiū visiems, kurie padėjo kurti {{version}}",
       "contributor": "{{login}} GitHub paskyra (atsidaro naujame skirtuke)"
     },
+    "floatingPanel": {
+      "move": "Perkelti: {{panel}}",
+      "moveHint": "Vilkite arba naudokite rodyklių klavišus",
+      "resize": "Keisti dydį: {{panel}}",
+      "resizeHint": "Vilkite arba naudokite rodyklių klavišus. Dukart spustelėkite arba paspauskite Enter – numatytasis dydis."
+    },
     "codeBlock": {
       "copy": "Kopijuoti",
       "copied": "Nukopijuota",
@@ -5215,6 +5221,7 @@
         "help": "Pavadinti skaičiai, pagal kuriuos gali keistis dizaino matmenys. Bet kuriame matmens laukelyje įrašykite = ir formulę, pvz., =wall * 2 + 10. Pakeitus parametrą čia, perskaičiuojamos visos jį naudojančios formulės.",
         "follows": "Pagal formulę = {{expression}}",
         "name": "Pavadinimas",
+        "namePlaceholder": "tarpas",
         "value": "Reikšmė",
         "add": "Pridėti parametrą",
         "delete": "Ištrinti {{name}}",
@@ -5228,7 +5235,10 @@
         "uses_other": "Naudoja {{count}} laukelių",
         "noUnit": "Nėra",
         "unit": "Vienetas",
-        "unitOf": "{{name}} vienetas"
+        "unitOf": "{{name}} vienetas",
+        "pin": "Prisegti prie Savybių",
+        "unpin": "Rodyti virš vaizdo",
+        "more": "Daugiau: {{name}}"
       },
       "check": {
         "title": "Patikrinti spausdinimui",

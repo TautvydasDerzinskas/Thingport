@@ -3831,6 +3831,12 @@
       "thanks": "Danke an alle, die bei {{version}} geholfen haben",
       "contributor": "{{login}} auf GitHub (öffnet in neuem Tab)"
     },
+    "floatingPanel": {
+      "move": "{{panel}} verschieben",
+      "moveHint": "Ziehen oder die Pfeiltasten verwenden",
+      "resize": "Größe von {{panel}} ändern",
+      "resizeHint": "Ziehen oder die Pfeiltasten verwenden. Doppelklick oder Eingabetaste stellt die Standardgröße her."
+    },
     "codeBlock": {
       "copy": "Kopieren",
       "copied": "Kopiert",
@@ -4901,6 +4907,7 @@
         "help": "Benannte Zahlen, denen die Maße des Designs folgen können. Gib in einem Maßfeld = und eine Formel ein, etwa =wall * 2 + 10. Änderst du hier einen Parameter, wird jede Formel, die ihn nutzt, neu berechnet.",
         "follows": "Folgt = {{expression}}",
         "name": "Name",
+        "namePlaceholder": "spiel",
         "value": "Wert",
         "add": "Parameter hinzufügen",
         "delete": "{{name}} löschen",
@@ -4913,7 +4920,10 @@
         "uses_other": "Von {{count}} Feldern verwendet",
         "noUnit": "Keine",
         "unit": "Einheit",
-        "unitOf": "Einheit von {{name}}"
+        "unitOf": "Einheit von {{name}}",
+        "pin": "Neben Eigenschaften anheften",
+        "unpin": "Über der Ansicht schweben lassen",
+        "more": "Mehr zu {{name}}"
       },
       "check": {
         "title": "Druckprüfung",
