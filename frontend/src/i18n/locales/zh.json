@@ -916,7 +916,7 @@
       },
       "topPrinted": {
         "title": "打印最多的模型",
-        "empty": "还没有打印记录——你下载过或在切片软件中打开过的模型会显示在这里。"
+        "empty": "还没有打印记录——在模型页面将它标记为已打印后，它会显示在这里。"
       },
       "topAuthors": {
         "title": "作者排行",
@@ -3663,6 +3663,12 @@
       "thanks": "感谢所有为 {{version}} 做出贡献的人",
       "contributor": "{{login}} 的 GitHub 主页（在新标签页中打开）"
     },
+    "floatingPanel": {
+      "move": "移动{{panel}}",
+      "moveHint": "拖动或使用方向键移动",
+      "resize": "调整{{panel}}大小",
+      "resizeHint": "拖动或使用方向键调整大小，双击或按 Enter 恢复默认大小。"
+    },
     "codeBlock": {
       "copy": "复制",
       "copied": "已复制",
@@ -3821,7 +3827,13 @@
         "everyoneHint": "这里所有能使用工具的人都能看到你在其中分享的内容。",
         "picked_other": "已与 {{count}} 人分享",
         "onlyYou": "尚未选择任何人，所以只有你能看到。",
-        "loadFailed": "无法读取谁能看到，所以暂时无法更改。"
+        "loadFailed": "无法读取谁能看到，所以暂时无法更改。",
+        "can": "他们可以",
+        "canHelp": "能看到你在这里分享的内容的人是否也能修改它，比如有人帮你打印你的请求。他们永远不能删除它。",
+        "see": "查看",
+        "help": "查看并修改",
+        "helpHint": "他们可以修改你在这里分享的内容，但不能删除。",
+        "helpHintModels": "他们可以修改你在这里分享的内容，但不能删除，还能打开借给他们的模型。"
       },
       "picker": {
         "title": "选择合集",
@@ -4694,6 +4706,7 @@
         "help": "设计中的尺寸可以引用的命名数值。在任意尺寸字段中输入 = 和公式，例如 =wall * 2 + 10。在这里修改参数后，所有用到它的公式都会重新计算。",
         "follows": "按公式 = {{expression}}",
         "name": "名称",
+        "namePlaceholder": "clearance",
         "value": "值",
         "add": "添加参数",
         "delete": "删除 {{name}}",
@@ -4705,7 +4718,10 @@
         "uses_other": "被 {{count}} 个字段使用",
         "noUnit": "无",
         "unit": "单位",
-        "unitOf": "{{name}} 的单位"
+        "unitOf": "{{name}} 的单位",
+        "pin": "固定到属性旁",
+        "unpin": "浮动在视图上方",
+        "more": "{{name}} 的更多操作"
       },
       "check": {
         "title": "打印检查",
@@ -5916,11 +5932,11 @@
     "sort": {
       "newest": "最新",
       "popular": "最受欢迎",
-      "downloads": "下载量",
+      "downloads": "打印最多",
       "relevance": "相关度",
       "oldest": "最早",
       "leastPopular": "热度最低",
-      "fewestDownloads": "下载最少",
+      "fewestDownloads": "打印最少",
       "leastRelevant": "相关性最低",
       "fewestModels": "模型最少",
       "reverseAlphabetical": "{{label}}（倒序）"
@@ -6030,6 +6046,13 @@
         "fromSourceHelp": "它来自另一个网站，所以按其许可证允许的方式，作为其页面的改编或转载发送。",
         "originalUrl": "原作链接",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "按 {{site}} 显示的方式计数：仅计文字，不含 Markdown 标记和链接地址。",
+          "markdown": "按 {{site}} 收到的方式计数：Markdown，不含此 Thingport 实例中的图片。",
+          "text": "按 {{site}} 收到的方式计数：不含 Markdown 标记的纯文本，每个网页或邮件链接的地址都会完整写出。",
+          "typed": "按输入计数：无法按 {{site}} 的方式计算，在那里可能更长。",
+          "pending": "在按 {{site}} 的方式计算完成前按输入计数，停止输入片刻后即会计算。"
+        },
         "summary": "简介",
         "reupload": "转载",
         "reuploadHelp": "转载：按原样发布别人的模型并注明其页面，仅限其许可证允许时。",
@@ -6101,6 +6124,7 @@
         "draftHelp": "以草稿形式留在 {{site}}，包含第一个打印配置，供你在那里完成。",
         "privateHelp": "{{site}} 检查后只对你发布。准备好后在那里设为公开。",
         "publicHelp": "{{site}} 会先审核公开模型再让其他人看到：需要更长时间，并要求每个打印件的真实照片。",
+        "measuring": "正在为 {{site}} 检查描述…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_other": "{{count}} 个打印配置",
         "pictures_other": "{{count}} 张图片"
@@ -6112,7 +6136,8 @@
         "tagCount": "标签最多 {{max}} 个",
         "description": "请填写描述",
         "descriptionLong": "请将描述缩短至 {{descriptionMax, number}} 个字符以内",
-        "descriptionPicturesOnly": "请在描述中添加文字：此 Thingport 实例中的图片和 HTML 不会发送到那里",
+        "descriptionPicturesOnly": "请在描述中添加文字：此 Thingport 实例中的图片和 HTML 标签不会发送到那里",
+        "descriptionLinksLong": "请减少或缩短链接和图片：写出每个地址后，描述超过 {{linksMax, number}} 个字符",
         "category": "请选择分类",
         "source": "请选择此网站接受的来源",
         "license": "请选择许可证",
@@ -6141,7 +6166,8 @@
         "PUBLISH_RUNNING": "它已在那里发布中。",
         "LICENSE_LOCKED": "改编作品沿用原作的许可证。",
         "SITE_LINK_LIMIT": "此模型已有 30 个链接：请移除一个后再发布。",
-        "DESCRIPTION_PICTURES_ONLY": "描述在那里不会显示任何内容：此 Thingport 实例中的图片和 HTML 不会发送过去。请添加文字。"
+        "DESCRIPTION_PICTURES_ONLY": "描述在那里不会显示任何内容：此 Thingport 实例中的图片和 HTML 标签不会发送过去。请添加文字。",
+        "DESCRIPTION_LINKS_LONG": "写出每个链接和图片的地址后，描述超过 1,000,000 个字符，超出任何网站的上限。请减少链接和图片，或缩短其地址。"
       },
       "progress": {
         "queued": "等待开始",
@@ -6190,6 +6216,7 @@
         "sites": "要发布的网站",
         "going": "它已在发往 {{site}} 的路上",
         "checkFailed": "无法检查打印配置",
+        "measuring": "正在计算描述长度…",
         "checkAgain": "重新检查",
         "siteFailed": "无法加载 {{site}} 所需的内容。请重试。",
         "finding": "正在确认是否已开始…",
@@ -7476,6 +7503,51 @@
       "renderFailed": "无法渲染图片。你的浏览器可能不支持 WebGL。",
       "previewAlt": "{{background}}, {{angle}}",
       "done": "完成"
+    },
+    "printRecord": {
+      "printed": "已打印",
+      "notPrinted": "未打印",
+      "printedCopies_other": "已打印 {{count}} 份",
+      "chipTip": "打印记录",
+      "markPrinted": "标记为已打印",
+      "marked": "已标记为已打印。",
+      "add": "记录打印",
+      "history": "打印历史",
+      "date": "打印日期",
+      "copies": "份数",
+      "fewer": "减少份数",
+      "more": "增加份数",
+      "printer": "打印机",
+      "printerSearch": "搜索打印机",
+      "yourPrinters": "你的打印机",
+      "nozzle": "{{size}} mm",
+      "filament": "耗材",
+      "fromProfile": "来自打印配置",
+      "recent": "最近使用",
+      "notes": "备注",
+      "addNotes": "添加备注",
+      "empty": "还没有打印记录。",
+      "copyCount_other": "{{count}} 份",
+      "remove": "移除",
+      "save": "保存",
+      "saving": "保存中…",
+      "saved": "已记录打印。",
+      "loadFailed": "无法加载打印历史。请关闭后重新打开。",
+      "saveFailed": "无法保存更改，请重试。",
+      "edit": "编辑打印记录",
+      "editOne": "编辑",
+      "updated": "打印记录已保存。",
+      "askTitle": "打印了吗？",
+      "askDownloaded": "你下载了它 · {{when}}",
+      "askOpened": "你在切片软件中打开了它 · {{when}}",
+      "askNo": "没有",
+      "askYes": "是的，已打印",
+      "askLater": "稍后再问",
+      "askDetails": "补充详情",
+      "detailsFailed": "无法打开打印记录。请在打印历史中查找。",
+      "filamentChip": "{{name}}，颜色 {{color}}",
+      "tooLong": "最多 {{max}} 个字符。",
+      "clearPrinter": "清除打印机"
     }
   },
   "providers": {

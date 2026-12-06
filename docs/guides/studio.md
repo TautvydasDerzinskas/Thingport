@@ -109,7 +109,10 @@ boolean was made from are folded under it in the feature list, and deleting the 
 
 **Parameters**, the sliders icon beside **Undo** and **Redo** in the **Edit** toolbar, lets you name the numbers a
 design depends on. A parameter can be a length (mm, cm or in, such as `wall = 2 mm`), an angle (°), or a count
-without a unit. Enter a formula such as `=wall * 2 + 10` in a size field in **Properties**. Studio marks the linked
+without a unit. The panel floats over the view, so you can see the model change while you try values: drag it by its
+header, resize it from its corner, and press **↑** or **↓** in a value to step it (**Shift** ×10, **Alt** ×0.1). Its pin
+puts it beside **Properties** and **Print** as a tab, and the pin on that tab floats it again. On a phone it's always a
+tab. Enter a formula such as `=wall * 2 + 10` in a size field in **Properties**. Studio marks the linked
 field with **ƒx** and updates it whenever the parameter changes. A formula takes `+ - * / % ^`, brackets, `pi`,
 functions such as `min`, `max`, `round` and `sqrt`, and numbers with units (`2 in + 5 mm`, `45°`). A length
 field takes only a length and a count only a plain number, so `wall * wall` in a width is refused. A bare number

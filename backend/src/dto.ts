@@ -242,6 +242,9 @@ export type PrintOut = {
   slicer_filename: string | null;
   view_count: number;
   print_count: number;
+  /** Set while the model, still unprinted, waits for its owner to say whether a download or slicer open of it got
+   *  printed: `at` is when that was. Null once answered, once printed, and on anyone else's view of it. */
+  print_ask: { at: string; kind: "download" | "slicer" } | null;
   is_favorite: boolean;
   // source_url is the reconstructed original model page.
   source_provider: string | null;
@@ -555,6 +558,10 @@ export function toPrintOut(
     slicer_filename: slicerFilename,
     view_count: print.viewCount,
     print_count: print.printCount,
+    print_ask:
+      print.printCount === 0 && print.printAskAt
+        ? { at: print.printAskAt.toISOString(), kind: print.printAskKind === "slicer" ? "slicer" : "download" }
+        : null,
     is_favorite: print.favoritedAt !== null,
     source_provider: print.sourceProvider,
     source_url: buildImportSourceUrl(print.sourceProvider, print.sourceExternalId),

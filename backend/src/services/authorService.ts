@@ -15,48 +15,37 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
   if (!info) return null;
   const id = buildAuthorId(info.provider, info.externalId);
   let author: Author;
-  let before: Pick<Author, "name" | "handle" | "nameEdited" | "bioEdited" | "linksEdited"> | null;
+  let before: Pick<Author, "name" | "handle"> | null = null;
   try {
     const profileUrl = authorProfileUrl(info);
-    // The row stays locked from reading the edit flags to writing, so an admin's edit landing in between waits, and
-    // one that landed first is what's read here: an edit is never overwritten.
-    ({ author, before } = await prisma.$transaction(async (tx) => {
-      const [found = null] = await tx.$queryRaw<
-        Pick<Author, "name" | "handle" | "nameEdited" | "bioEdited" | "linksEdited">[]
-      >`SELECT name, handle, "nameEdited", "bioEdited", "linksEdited" FROM "Author" WHERE id = ${id} FOR UPDATE`;
-      const saved = await tx.author.upsert({
-        where: { id },
-        create: {
-          id,
-          provider: info.provider,
-          externalId: info.externalId,
-          name: info.name,
-          handle: info.handle,
-          bio: info.bio,
-          bioTranslated: info.bioTranslated,
-          links: info.links,
-          profileUrl,
-          avatarUrl: info.avatarUrl,
-          backgroundUrl: info.backgroundUrl,
-        },
-        // Fields this import lacks are kept, so a creator-summary-only import doesn't wipe a fuller profile, and so
-        // are ones edited on the author's page.
-        update: info.unverified
-          ? {}
-          : {
-              name: found?.nameEdited ? undefined : (info.name ?? undefined),
-              handle: info.handle ?? undefined,
-              bio: found?.bioEdited ? undefined : (info.bio ?? undefined),
-              bioTranslated: found?.bioEdited ? undefined : (info.bioTranslated ?? undefined),
-              links: found?.linksEdited || !info.links.length ? undefined : info.links,
-              // Not an edited field: links edited on the author's page don't change their page on the site.
-              profileUrl: profileUrl ?? undefined,
-              avatarUrl: info.avatarUrl ?? undefined,
-              backgroundUrl: info.backgroundUrl ?? undefined,
-            },
-      });
-      return { author: saved, before: found };
-    }));
+    before = await prisma.author.findUnique({ where: { id }, select: { name: true, handle: true } });
+    author = await prisma.author.upsert({
+      where: { id },
+      create: {
+        id,
+        provider: info.provider,
+        externalId: info.externalId,
+        name: info.name,
+        handle: info.handle,
+        bio: info.bio,
+        bioTranslated: info.bioTranslated,
+        links: info.links,
+        profileUrl,
+        avatarUrl: info.avatarUrl,
+        backgroundUrl: info.backgroundUrl,
+      },
+      // Fields this import lacks are kept, so a creator-summary-only import doesn't wipe a fuller profile.
+      update: info.unverified
+        ? {}
+        : {
+            handle: info.handle ?? undefined,
+            // Not an edited field: links edited on the author's page don't change their page on the site.
+            profileUrl: profileUrl ?? undefined,
+            avatarUrl: info.avatarUrl ?? undefined,
+            backgroundUrl: info.backgroundUrl ?? undefined,
+          },
+    });
+    if (!info.unverified) author = await refreshUneditedFields(id, info, author);
   } catch {
     return null;
   }
@@ -74,6 +63,29 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
     );
   }
   return author;
+}
+
+/** The name, bio and links an import got, each written only while it hasn't been edited on the author's page. The
+ *  flag is checked by the write itself, so an edit saved while the import ran isn't overwritten. */
+async function refreshUneditedFields(id: string, info: ImportedAuthorInfo, author: Author): Promise<Author> {
+  const writes: Prisma.PrismaPromise<Prisma.BatchPayload>[] = [];
+  if (info.name != null) {
+    writes.push(prisma.author.updateMany({ where: { id, nameEdited: false }, data: { name: info.name } }));
+  }
+  if (info.bio != null || info.bioTranslated != null) {
+    writes.push(
+      prisma.author.updateMany({
+        where: { id, bioEdited: false },
+        data: { bio: info.bio ?? undefined, bioTranslated: info.bioTranslated ?? undefined },
+      }),
+    );
+  }
+  if (info.links.length) {
+    writes.push(prisma.author.updateMany({ where: { id, linksEdited: false }, data: { links: info.links } }));
+  }
+  if (!writes.length) return author;
+  await prisma.$transaction(writes);
+  return prisma.author.findUniqueOrThrow({ where: { id } });
 }
 
 /** Whether author `a` goes by `creator`: by name or handle, ignoring case and a leading "@". */

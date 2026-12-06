@@ -960,7 +960,7 @@
       },
       "topPrinted": {
         "title": "Top Printed Models",
-        "empty": "Nothing printed yet — models you download or open in a slicer will show up here."
+        "empty": "Nothing printed yet — mark a model as printed from its page and it shows up here."
       },
       "topAuthors": {
         "title": "Top Authors",
@@ -3828,6 +3828,12 @@
       "thanks": "Thanks to everyone who helped with {{version}}",
       "contributor": "{{login}} on GitHub (opens in a new tab)"
     },
+    "floatingPanel": {
+      "move": "Move {{panel}}",
+      "moveHint": "Drag to move, or use the arrow keys",
+      "resize": "Resize {{panel}}",
+      "resizeHint": "Drag to resize, or use the arrow keys. Double-click or press Enter for the default size."
+    },
     "codeBlock": {
       "copy": "Copy",
       "copied": "Copied",
@@ -3988,7 +3994,13 @@
         "picked_one": "Shared with {{count}} person",
         "picked_other": "Shared with {{count}} people",
         "onlyYou": "Nobody picked yet, so only you see it.",
-        "loadFailed": "Couldn't read whom this reaches, so it can't be changed yet."
+        "loadFailed": "Couldn't read whom this reaches, so it can't be changed yet.",
+        "can": "They can",
+        "canHelp": "Whether the people who see what you share here may change it too, as when someone prints your requests. They can never remove it.",
+        "see": "See it",
+        "help": "See and change it",
+        "helpHint": "They can change what you share here, but not remove it.",
+        "helpHintModels": "They can change what you share here, but not remove it, and open the models lent to them."
       },
       "picker": {
         "title": "Choose a collection",
@@ -4891,6 +4903,7 @@
         "help": "Named numbers the design's sizes can follow. In any size field, type = and a formula, such as =wall * 2 + 10. Change a parameter here and every formula that uses it is worked out again.",
         "follows": "Follows = {{expression}}",
         "name": "Name",
+        "namePlaceholder": "clearance",
         "value": "Value",
         "add": "Add parameter",
         "delete": "Delete {{name}}",
@@ -4903,7 +4916,10 @@
         "uses_other": "Used by {{count}} fields",
         "noUnit": "None",
         "unit": "Unit",
-        "unitOf": "{{name}}'s unit"
+        "unitOf": "{{name}}'s unit",
+        "pin": "Pin beside Properties",
+        "unpin": "Float over the view",
+        "more": "More for {{name}}"
       },
       "check": {
         "title": "Check for printing",
@@ -6144,11 +6160,11 @@
     "sort": {
       "newest": "Newest",
       "popular": "Popular",
-      "downloads": "Downloads",
+      "downloads": "Most printed",
       "relevance": "Relevance",
       "oldest": "Oldest",
       "leastPopular": "Least popular",
-      "fewestDownloads": "Fewest downloads",
+      "fewestDownloads": "Least printed",
       "leastRelevant": "Least relevant",
       "fewestModels": "Fewest models",
       "reverseAlphabetical": "{{label}} (Z–A)"
@@ -6262,6 +6278,13 @@
         "fromSourceHelp": "It came from another site, so it goes as a remix or a reupload of its page there, as its licence allows.",
         "originalUrl": "Original's link",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "Counted as {{site}} shows it: its text, without Markdown's marks or links' addresses.",
+          "markdown": "Counted as {{site}} gets it: Markdown, without pictures from this Thingport instance.",
+          "text": "Counted as {{site}} gets it: plain text without Markdown's marks, each web or email link's address written out.",
+          "typed": "Counted as typed: it couldn't be measured as {{site}} counts it, which can come out longer.",
+          "pending": "Counted as typed until it's measured as {{site}} counts it, a moment after typing stops."
+        },
         "summary": "Summary",
         "reupload": "Reupload",
         "reuploadHelp": "Reupload: someone else's model posted as it is, crediting its page, where its licence allows.",
@@ -6333,6 +6356,7 @@
         "draftHelp": "Left on {{site}} as a draft with the first print profile, for you to finish there.",
         "privateHelp": "Published for you only, once {{site}} has checked it. Make it public there when you're ready.",
         "publicHelp": "{{site}} reviews public models before anyone sees them: it takes longer, and wants real photos of each print.",
+        "measuring": "Checking the description for {{site}}…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} print profile",
         "profiles_other": "{{count}} print profiles",
@@ -6346,7 +6370,8 @@
         "tagCount": "Use up to {{max}} tags",
         "description": "Give it a description",
         "descriptionLong": "Shorten the description to {{descriptionMax, number}} characters",
-        "descriptionPicturesOnly": "Add words to the description: pictures from this Thingport instance and HTML don't go there",
+        "descriptionPicturesOnly": "Add words to the description: pictures from this Thingport instance and HTML tags don't go there",
+        "descriptionLinksLong": "Use fewer or shorter links and pictures: with each one's address written out, the description comes to over {{linksMax, number}} characters",
         "category": "Pick a category",
         "source": "Pick an origin this site takes",
         "license": "Pick a licence",
@@ -6375,7 +6400,8 @@
         "PUBLISH_RUNNING": "It's being published there already.",
         "LICENSE_LOCKED": "A remix keeps its original's licence.",
         "SITE_LINK_LIMIT": "This model has 30 links already: remove one to publish it.",
-        "DESCRIPTION_PICTURES_ONLY": "The description shows nothing there: pictures from this Thingport instance and HTML don't go there. Add words."
+        "DESCRIPTION_PICTURES_ONLY": "The description shows nothing there: pictures from this Thingport instance and HTML tags don't go there. Add words.",
+        "DESCRIPTION_LINKS_LONG": "The description comes to over 1,000,000 characters once each link's and picture's address is written out, more than any site takes. Use fewer links and pictures, or shorter addresses."
       },
       "progress": {
         "queued": "Waiting to start",
@@ -6424,6 +6450,7 @@
         "sites": "Sites to publish to",
         "going": "It's already on its way to {{site}}",
         "checkFailed": "Couldn't check its print profiles",
+        "measuring": "Measuring the description…",
         "checkAgain": "Check again",
         "siteFailed": "Couldn't load what {{site}} needs. Please try again.",
         "finding": "Checking whether it started…",
@@ -7809,6 +7836,53 @@
       "renderFailed": "Couldn't render the pictures. Your browser may not support WebGL.",
       "previewAlt": "{{background}}, {{angle}}",
       "done": "Done"
+    },
+    "printRecord": {
+      "printed": "Printed",
+      "notPrinted": "Not printed",
+      "printedCopies_one": "Printed, {{count}} copy",
+      "printedCopies_other": "Printed, {{count}} copies",
+      "chipTip": "Print records",
+      "markPrinted": "Mark as printed",
+      "marked": "Marked as printed.",
+      "add": "Add print record",
+      "history": "Print history",
+      "date": "Printed on",
+      "copies": "Copies",
+      "fewer": "Fewer copies",
+      "more": "More copies",
+      "printer": "Printer",
+      "printerSearch": "Search printers",
+      "yourPrinters": "Your printers",
+      "nozzle": "{{size}} mm",
+      "filament": "Filament",
+      "fromProfile": "From the profile",
+      "recent": "Recent",
+      "notes": "Notes",
+      "addNotes": "Add notes",
+      "empty": "No prints recorded yet.",
+      "copyCount_one": "{{count}} copy",
+      "copyCount_other": "{{count}} copies",
+      "remove": "Remove",
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "Print recorded.",
+      "loadFailed": "Could not load the print history. Close and reopen to retry.",
+      "saveFailed": "Could not save the change. Please try again.",
+      "edit": "Edit print record",
+      "editOne": "Edit",
+      "updated": "Print record saved.",
+      "askTitle": "Did you print it?",
+      "askDownloaded": "You downloaded it · {{when}}",
+      "askOpened": "You opened it in a slicer · {{when}}",
+      "askNo": "No",
+      "askYes": "Yes, printed",
+      "askLater": "Ask me later",
+      "askDetails": "Add details",
+      "detailsFailed": "Could not open the print record. Find it in Print history.",
+      "filamentChip": "{{name}}, colour {{color}}",
+      "tooLong": "At most {{max}} characters.",
+      "clearPrinter": "Clear printer"
     }
   },
   "providers": {

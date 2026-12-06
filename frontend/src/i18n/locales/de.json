@@ -960,7 +960,7 @@
       },
       "topPrinted": {
         "title": "Meistgedruckt",
-        "empty": "Noch nichts gedruckt – Modelle, die du herunterlädst oder im Slicer öffnest, erscheinen hier."
+        "empty": "Noch nichts gedruckt – markiere ein Modell auf seiner Seite als gedruckt, dann erscheint es hier."
       },
       "topAuthors": {
         "title": "Top-Autoren",
@@ -3831,6 +3831,12 @@
       "thanks": "Danke an alle, die bei {{version}} geholfen haben",
       "contributor": "{{login}} auf GitHub (öffnet in neuem Tab)"
     },
+    "floatingPanel": {
+      "move": "{{panel}} verschieben",
+      "moveHint": "Ziehen oder die Pfeiltasten verwenden",
+      "resize": "Größe von {{panel}} ändern",
+      "resizeHint": "Ziehen oder die Pfeiltasten verwenden. Doppelklick oder Eingabetaste stellt die Standardgröße her."
+    },
     "codeBlock": {
       "copy": "Kopieren",
       "copied": "Kopiert",
@@ -3991,7 +3997,13 @@
         "picked_one": "Mit {{count}} Person geteilt",
         "picked_other": "Mit {{count}} Personen geteilt",
         "onlyYou": "Noch niemand ausgewählt, also siehst nur du es.",
-        "loadFailed": "Wen das erreicht, konnte nicht geladen werden, deshalb lässt es sich noch nicht ändern."
+        "loadFailed": "Wen das erreicht, konnte nicht geladen werden, deshalb lässt es sich noch nicht ändern.",
+        "can": "Sie können",
+        "canHelp": "Ob die Personen, die sehen, was du hier teilst, es auch ändern dürfen, etwa wenn jemand deine Druckwünsche druckt. Entfernen können sie es nie.",
+        "see": "Ansehen",
+        "help": "Ansehen und ändern",
+        "helpHint": "Sie können ändern, was du hier teilst, aber nichts entfernen.",
+        "helpHintModels": "Sie können ändern, was du hier teilst, aber nichts entfernen, und die Modelle öffnen, die für sie freigegeben sind."
       },
       "picker": {
         "title": "Sammlung wählen",
@@ -4895,6 +4907,7 @@
         "help": "Benannte Zahlen, denen die Maße des Designs folgen können. Gib in einem Maßfeld = und eine Formel ein, etwa =wall * 2 + 10. Änderst du hier einen Parameter, wird jede Formel, die ihn nutzt, neu berechnet.",
         "follows": "Folgt = {{expression}}",
         "name": "Name",
+        "namePlaceholder": "spiel",
         "value": "Wert",
         "add": "Parameter hinzufügen",
         "delete": "{{name}} löschen",
@@ -4907,7 +4920,10 @@
         "uses_other": "Von {{count}} Feldern verwendet",
         "noUnit": "Keine",
         "unit": "Einheit",
-        "unitOf": "Einheit von {{name}}"
+        "unitOf": "Einheit von {{name}}",
+        "pin": "Neben Eigenschaften anheften",
+        "unpin": "Über der Ansicht schweben lassen",
+        "more": "Mehr zu {{name}}"
       },
       "check": {
         "title": "Druckprüfung",
@@ -6147,11 +6163,11 @@
     "sort": {
       "newest": "Neueste",
       "popular": "Beliebt",
-      "downloads": "Downloads",
+      "downloads": "Meistgedruckt",
       "relevance": "Relevanz",
       "oldest": "Älteste",
       "leastPopular": "Am wenigsten beliebt",
-      "fewestDownloads": "Wenigste Downloads",
+      "fewestDownloads": "Am wenigsten gedruckt",
       "leastRelevant": "Am wenigsten relevant",
       "fewestModels": "Wenigste Modelle",
       "reverseAlphabetical": "{{label}} (Z–A)"
@@ -6265,6 +6281,13 @@
         "fromSourceHelp": "Es stammt von einer anderen Plattform und geht deshalb als Remix oder Reupload seiner Seite dort, wie seine Lizenz es erlaubt.",
         "originalUrl": "Link zum Original",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "So gezählt, wie {{site}} sie zeigt: nur der Text, ohne Markdown-Zeichen und Linkadressen.",
+          "markdown": "So gezählt, wie {{site}} sie bekommt: Markdown, ohne Bilder von dieser Thingport-Instanz.",
+          "text": "So gezählt, wie {{site}} sie bekommt: reiner Text ohne Markdown-Zeichen, die Adresse jedes Web- oder E-Mail-Links ausgeschrieben.",
+          "typed": "Wie eingegeben gezählt: Sie ließ sich nicht so messen, wie {{site}} zählt, und kann dort länger ausfallen.",
+          "pending": "Wie eingegeben gezählt, bis sie so gemessen ist, wie {{site}} zählt – kurz nachdem du aufhörst zu tippen."
+        },
         "summary": "Zusammenfassung",
         "reupload": "Reupload",
         "reuploadHelp": "Reupload: das Modell einer anderen Person unverändert veröffentlicht, mit Nennung seiner Seite, wo seine Lizenz es erlaubt.",
@@ -6336,6 +6359,7 @@
         "draftHelp": "Bleibt als Entwurf mit dem ersten Druckprofil auf {{site}}, damit du ihn dort fertigstellst.",
         "privateHelp": "Nur für dich veröffentlicht, sobald {{site}} es geprüft hat. Stell es dort öffentlich, wenn du so weit bist.",
         "publicHelp": "{{site}} prüft öffentliche Modelle, bevor andere sie sehen: Das dauert länger und braucht echte Fotos jedes Drucks.",
+        "measuring": "Die Beschreibung wird für {{site}} geprüft…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} Druckprofil",
         "profiles_other": "{{count}} Druckprofile",
@@ -6349,7 +6373,8 @@
         "tagCount": "Höchstens {{max}} Tags",
         "description": "Gib eine Beschreibung ein",
         "descriptionLong": "Kürze die Beschreibung auf {{descriptionMax, number}} Zeichen",
-        "descriptionPicturesOnly": "Ergänze Text in der Beschreibung: Bilder von dieser Thingport-Instanz und HTML gehen dort nicht mit",
+        "descriptionPicturesOnly": "Ergänze Text in der Beschreibung: Bilder von dieser Thingport-Instanz und HTML-Tags gehen dort nicht mit",
+        "descriptionLinksLong": "Verwende weniger oder kürzere Links und Bilder: Mit jeder ausgeschriebenen Adresse kommt die Beschreibung auf über {{linksMax, number}} Zeichen",
         "category": "Wähle eine Kategorie",
         "source": "Wähle eine Herkunft, die diese Seite annimmt",
         "license": "Wähle eine Lizenz",
@@ -6378,7 +6403,8 @@
         "PUBLISH_RUNNING": "Es wird dort bereits veröffentlicht.",
         "LICENSE_LOCKED": "Ein Remix behält die Lizenz des Originals.",
         "SITE_LINK_LIMIT": "Dieses Modell hat schon 30 Links: Entferne einen, um es zu veröffentlichen.",
-        "DESCRIPTION_PICTURES_ONLY": "Die Beschreibung zeigt dort nichts: Bilder von dieser Thingport-Instanz und HTML gehen nicht mit. Ergänze Text."
+        "DESCRIPTION_PICTURES_ONLY": "Die Beschreibung zeigt dort nichts: Bilder von dieser Thingport-Instanz und HTML-Tags gehen nicht mit. Ergänze Text.",
+        "DESCRIPTION_LINKS_LONG": "Mit jeder ausgeschriebenen Link- und Bildadresse kommt die Beschreibung auf über 1.000.000 Zeichen, mehr als jede Seite annimmt. Verwende weniger Links und Bilder oder kürzere Adressen."
       },
       "progress": {
         "queued": "Wartet auf den Start",
@@ -6427,6 +6453,7 @@
         "sites": "Seiten zum Veröffentlichen",
         "going": "Es ist schon auf dem Weg zu {{site}}",
         "checkFailed": "Die Druckprofile konnten nicht geprüft werden",
+        "measuring": "Die Beschreibung wird gemessen…",
         "checkAgain": "Erneut prüfen",
         "siteFailed": "Was {{site}} braucht, konnte nicht geladen werden. Bitte versuche es erneut.",
         "finding": "Wird geprüft, ob es gestartet ist…",
@@ -7815,6 +7842,53 @@
       "renderFailed": "Die Bilder konnten nicht gerendert werden. Dein Browser unterstützt WebGL vielleicht nicht.",
       "previewAlt": "{{background}}, {{angle}}",
       "done": "Fertig"
+    },
+    "printRecord": {
+      "printed": "Gedruckt",
+      "notPrinted": "Nicht gedruckt",
+      "printedCopies_one": "Gedruckt, {{count}} Exemplar",
+      "printedCopies_other": "Gedruckt, {{count}} Exemplare",
+      "chipTip": "Druckeinträge",
+      "markPrinted": "Als gedruckt markieren",
+      "marked": "Als gedruckt markiert.",
+      "add": "Druck erfassen",
+      "history": "Druckverlauf",
+      "date": "Gedruckt am",
+      "copies": "Exemplare",
+      "fewer": "Weniger Exemplare",
+      "more": "Mehr Exemplare",
+      "printer": "Drucker",
+      "printerSearch": "Drucker suchen",
+      "yourPrinters": "Deine Drucker",
+      "nozzle": "{{size}} mm",
+      "filament": "Filament",
+      "fromProfile": "Aus dem Profil",
+      "recent": "Zuletzt",
+      "notes": "Notizen",
+      "addNotes": "Notizen hinzufügen",
+      "empty": "Noch keine Drucke erfasst.",
+      "copyCount_one": "{{count}} Exemplar",
+      "copyCount_other": "{{count}} Exemplare",
+      "remove": "Entfernen",
+      "save": "Speichern",
+      "saving": "Wird gespeichert…",
+      "saved": "Druck erfasst.",
+      "loadFailed": "Der Druckverlauf konnte nicht geladen werden. Schließe und öffne ihn erneut.",
+      "saveFailed": "Die Änderung konnte nicht gespeichert werden. Bitte erneut versuchen.",
+      "edit": "Druckeintrag bearbeiten",
+      "editOne": "Bearbeiten",
+      "updated": "Druckeintrag gespeichert.",
+      "askTitle": "Hast du es gedruckt?",
+      "askDownloaded": "Heruntergeladen · {{when}}",
+      "askOpened": "Im Slicer geöffnet · {{when}}",
+      "askNo": "Nein",
+      "askYes": "Ja, gedruckt",
+      "askLater": "Später fragen",
+      "askDetails": "Details ergänzen",
+      "detailsFailed": "Der Druckeintrag konnte nicht geöffnet werden. Du findest ihn im Druckverlauf.",
+      "filamentChip": "{{name}}, Farbe {{color}}",
+      "tooLong": "Höchstens {{max}} Zeichen.",
+      "clearPrinter": "Drucker leeren"
     }
   },
   "providers": {

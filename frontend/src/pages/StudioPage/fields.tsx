@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type React from "react";
 import { useTranslation } from "react-i18next";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -23,6 +24,19 @@ import { FIELD_DIGITS, typedLength, useDesignUnits } from "./units";
 const parsePlain = (text: string) => (/^\s*$/.test(text) ? Number.NaN : Number(text.replace(",", ".")));
 
 /**
+ * The number a field's text stands for. A text the field showed for a number it held, the first that matches in
+ * `shown`, stands for that number: shown rounded, as a step of ↑ / ↓ or a length in inches can be, it would come back a
+ * hair off. Anything else is read as typed.
+ */
+export function fieldNumber(
+  text: string,
+  shown: { text: string; value: number }[],
+  parse: (typed: string) => number,
+): number {
+  return shown.find((each) => each.text === text)?.value ?? parse(text);
+}
+
+/**
  * Kept on Enter or on leaving the field; Escape, or something that isn't a number, puts it back. Where `onExpression`
  * is given, "=" and a formula over the design's parameters makes the number follow it: the field's name then has ƒx
  * after it, and the field shows the formula while it's being edited.
@@ -41,6 +55,11 @@ export function NumberField({
   expression,
   onExpression,
   fixedUnit,
+  step,
+  adornment,
+  labelHidden,
+  onPutBack,
+  onUnmountEdit,
 }: {
   label: string;
   value: number;
@@ -56,6 +75,18 @@ export function NumberField({
   /** The formula the number follows, if it does. */
   expression?: string;
   onExpression?: (expression: string) => void;
+  /** ↑ and ↓ add or take this much, each press handed to onCommit (Shift ×10, Alt ×0.1). */
+  step?: number;
+  /** In place of the unit at the field's end, such as a menu to change it. */
+  adornment?: React.ReactNode;
+  /** Read out, but not drawn: for a row whose name says what the field is. */
+  labelHidden?: boolean;
+  /** Told when Escape or something that isn't a number puts the field back, such as to forget a step still waiting;
+   *  gives the number to show then, in place of `value`. */
+  onPutBack?: () => number;
+  /** Taken away while it's being edited, as a panel moving elsewhere can take it without a blur (Firefox sends none
+   *  then): given `keep`, which keeps what was typed as leaving it would. Without this, nothing typed is kept. */
+  onUnmountEdit?: (keep: () => void) => void;
 }) {
   const { t } = useTranslation("app");
   const units = useDesignUnits();
@@ -67,11 +98,31 @@ export function NumberField({
   const valid = (number: number) => Number.isFinite(number) && (validate?.(number) ?? true);
   const [text, setText] = useState(show(value));
   const [editing, setEditing] = useState(false);
+  // What the last ↑ / ↓ left in the field, unrounded, until it's typed over; and whether a step went to onCommit since
+  // the field was last left, so leaving it hands on what it ends with even when that's back where it started.
+  const stepped = useRef<{ text: string; value: number } | null>(null);
+  const stepsSent = useRef(false);
+  const shown = () => [...(stepped.current ? [stepped.current] : []), { text: show(value), value }];
+  // Typed over, its text is read as typed: "1.234" typed over 1.2345 shown rounded is 1.234. Otherwise it stands
+  // for the number it was shown for.
+  const typedOver = useRef(false);
+  const read = () => fieldNumber(text.trim(), typedOver.current ? [] : shown(), parse);
   useEffect(() => {
-    // While typing a live field, "1." is still 1: only an outside change rewrites it.
-    if (!editing) setText(show(value));
+    // While typing a live field, "1." is still 1: only an outside change rewrites it, and what its text stood for.
+    if (editing) return;
+    stepped.current = null;
+    typedOver.current = false;
+    setText(show(value));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, units]);
+  // Put back, it shows `onPutBack`'s number, rounded as ever; leaving it then reads that text as the exact number.
+  const putBack = () => {
+    const back = onPutBack?.() ?? value;
+    stepped.current = { text: show(back), value: back };
+    stepsSent.current = false;
+    typedOver.current = false;
+    return back;
+  };
   const formula = onExpression !== undefined && text.trim().startsWith("=");
   const commit = () => {
     setEditing(false);
@@ -80,13 +131,22 @@ export function NumberField({
       if (typed && typed !== expression) onExpression!(typed);
       return setText(show(value));
     }
-    // Left as shown, it's left alone: shown rounded in inches, it would come back a hair off.
-    if (text.trim() === show(value)) return;
-    const next = parse(text);
-    if (!valid(next)) return setText(show(value));
-    if (next !== value) onCommit(next);
+    const next = read();
+    typedOver.current = false;
+    const afterSteps = stepsSent.current;
+    stepped.current = null;
+    stepsSent.current = false;
+    if (next === value && !afterSteps) return setText(show(value));
+    if (!valid(next)) return setText(show(putBack()));
+    onCommit(next);
     setText(show(next));
   };
+  // What leaving it would keep, while it's being edited, for its going to keep too.
+  const onGone = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    onGone.current = editing && onUnmountEdit ? () => onUnmountEdit(commit) : null;
+  });
+  useEffect(() => () => onGone.current?.(), []);
   const follows = expression !== undefined && !editing;
   // A narrow field has no room for a mark beside its number: ƒx goes by its name, the formula in a tooltip.
   return (
@@ -95,7 +155,7 @@ export function NumberField({
         disabled={disabled}
         size="small"
         label={
-          follows ? (
+          labelHidden ? undefined : follows ? (
             <>
               {label}{" "}
               <Box component="span" sx={{ fontStyle: "italic", fontWeight: 700, color: "primary.main" }}>
@@ -109,18 +169,39 @@ export function NumberField({
         value={text}
         onFocus={() => {
           setEditing(true);
+          typedOver.current = false;
           if (expression !== undefined) setText(`=${expression}`);
         }}
         onChange={(event) => {
+          stepped.current = null;
+          typedOver.current = true;
           setText(event.target.value);
           const next = parse(event.target.value);
           if (live && !event.target.value.trim().startsWith("=") && valid(next) && next !== value) onCommit(next);
         }}
         onBlur={commit}
         onKeyDown={(event) => {
+          // Only the number's own keys: a menu opened from the field's end, such as a unit's, is inside it for React.
+          // None while an IME is composing either: its keys pick and confirm what it writes.
+          if (!(event.target instanceof HTMLInputElement) || event.nativeEvent.isComposing) return;
+          if (step && (event.key === "ArrowUp" || event.key === "ArrowDown") && !formula) {
+            event.preventDefault();
+            const from = read();
+            const by = step * (event.shiftKey ? 10 : event.altKey ? 0.1 : 1) * (event.key === "ArrowUp" ? 1 : -1);
+            // Rounded, so 0.1 + 0.2 doesn't come back as 0.30000000000000004.
+            const next = Number(((Number.isFinite(from) ? from : value) + by).toFixed(6));
+            if (!valid(next)) return;
+            stepped.current = { text: show(next), value: next };
+            stepsSent.current = true;
+            typedOver.current = false;
+            setText(show(next));
+            onCommit(next);
+            return;
+          }
           if (event.key === "Enter") (event.target as HTMLInputElement).blur();
           if (event.key === "Escape") {
-            setText(expression !== undefined ? `=${expression}` : show(value));
+            const back = putBack();
+            setText(expression !== undefined ? `=${expression}` : show(back));
             event.stopPropagation();
           }
         }}
@@ -130,8 +211,9 @@ export function NumberField({
             "aria-label": `${shownUnit ? `${label} (${shownUnit})` : label}${expression !== undefined ? `, = ${expression}` : ""}`,
           },
           input: {
-            endAdornment: shownUnit ? <InputAdornment position="end">{shownUnit}</InputAdornment> : undefined,
-            sx: shownUnit ? { pr: 1 } : undefined,
+            endAdornment:
+              adornment ?? (shownUnit ? <InputAdornment position="end">{shownUnit}</InputAdornment> : undefined),
+            sx: adornment ? { pr: 0.25 } : shownUnit ? { pr: 1 } : undefined,
           },
           inputLabel: { shrink: true },
         }}

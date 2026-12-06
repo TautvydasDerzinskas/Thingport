@@ -30,6 +30,7 @@ import { useRememberedList } from "../../hooks/useRememberedList";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { useToast } from "../../components/ToastProvider";
 import { importProviderInfo, printProviderInfo, providerChipSx } from "../../constants/importProviders";
+import { otherAuthorLinks } from "../../utils/authorLinks";
 import { SELF_AUTHOR_ID } from "../../constants/selfAuthor";
 import ModelCard from "../ModelsPage/ModelCard";
 import { CardSkeletons } from "../../components/media/CardSkeleton";
@@ -83,11 +84,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const listRun = useRef(0);
   // Counts saves of the author: a read started before one would put back what the save replaced.
   const authorSaves = useRef(0);
-  // The author on screen now: a save that finishes after the page moved to another author is ignored.
-  const activeAuthorId = useRef(authorId);
-  useEffect(() => {
-    activeAuthorId.current = authorId;
-  }, [authorId]);
+  // The author on screen, for a save that comes back after the page has moved on to another.
+  const shownAuthorId = useRef(authorId);
   const { items, setItems, hasMore, setHasMore, loading, setLoading, returning, restored } = useRememberedList<
     Print,
     AuthorAlongside
@@ -103,7 +101,12 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const [myLinks, setMyLinks] = useState<Author[]>(restored?.myLinks ?? []);
   const [linking, setLinking] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [editingAuthor, setEditingAuthor] = useState(false);
+  // Which opening of the editor is up, if any: a save closes the one that sent it, not one opened since.
+  const [editingAuthor, setEditingAuthor] = useState<number | null>(null);
+  const authorEditors = useRef(0);
+  // The latest opening whose save is on screen. One opening's save starts before the next can open, so a lower one
+  // coming back after it is the older save.
+  const shownSave = useRef(0);
   const [changingAvatar, setChangingAvatar] = useState(false);
   const [changingVisibility, setChangingVisibility] = useState(false);
   // Whether their models can be public at all: there's no Explore to show them on while social features are off.
@@ -124,7 +127,10 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         ? t("models:author.pageTitleWithName", { name: displayName })
         : undefined,
     subtitle: !isSelf && author ? t("models:author.subtitle") : undefined,
-    actions: !isSelf && author && isAdmin ? <AuthorActionsMenu onEdit={() => setEditingAuthor(true)} /> : undefined,
+    actions:
+      !isSelf && author && isAdmin ? (
+        <AuthorActionsMenu onEdit={() => setEditingAuthor(++authorEditors.current)} />
+      ) : undefined,
   });
 
   const handleError = (err: unknown, message?: string) => {
@@ -136,6 +142,12 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     if (message) showToast({ message, severity: "error" });
     return false;
   };
+
+  useEffect(() => {
+    shownAuthorId.current = authorId;
+    // Its draft and Save are the author it was opened for.
+    setEditingAuthor(null);
+  }, [authorId]);
 
   useEffect(() => {
     if (!authorId) return;
@@ -257,9 +269,16 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     });
     if (!confirmed) return;
     setLinking(true);
+    const savesBefore = authorSaves.current;
     try {
       const result = await authorsApi.link(author.id);
-      setAuthor((current) => (current?.id === result.author.id ? result.author : current));
+      setAuthor((current) => {
+        if (current?.id !== result.author.id) return current;
+        if (authorSaves.current === savesBefore) return result.author;
+        // An edit saved while the claim was out is newer than the name, bio and links the claim read.
+        const { name, bio, bio_translated, links } = current;
+        return { ...result.author, name, bio, bio_translated, links };
+      });
       setMyLinks((prev) => [...prev, result.author]);
       onUserUpdated?.(result.user);
       showToast({ message: t("models:author.linkSuccess", { name: displayName }) });
@@ -311,6 +330,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
 
   const providerInfo = isSelf ? null : importProviderInfo(author?.provider);
   const profileUrl = isSelf || !author ? null : author.profile_url;
+  const otherLinks = author ? otherAuthorLinks(author.links, profileUrl) : undefined;
   const bioText = isSelf ? viewer?.bio || null : author?.bio || author?.bio_translated;
   const avatarUrl = isSelf ? viewer?.avatar_url : (author?.avatar_url ?? undefined);
 
@@ -452,7 +472,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         bio={bioText}
         // A user's bio is shown as the other users see it on Explore.
         bioMarkdown={isSelf}
-        links={isSelf ? viewer?.links : author?.links}
+        links={isSelf ? viewer?.links : otherLinks}
         achievements={isSelf && social?.achievements ? <MyAchievements /> : undefined}
       >
         <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 2, mb: 2 }}>
@@ -538,19 +558,30 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
           onUnauthorized={onUnauthorized}
         />
       )}
-      {editingAuthor && author && (
+      {editingAuthor !== null && author && (
         <EditAuthorDialog
           author={author}
-          onClose={() => setEditingAuthor(false)}
+          onClose={() => setEditingAuthor(null)}
           onSaved={(saved, keepOpen) => {
-            if (saved.id === activeAuthorId.current) {
-              authorSaves.current += 1;
-              setAuthor(saved);
-            }
             // A LICENSE.txt left to rewrite keeps the dialog open, with its warning and Retry.
-            if (keepOpen) return;
-            setEditingAuthor(false);
-            showToast({ message: t("models:author.editAuthor.saved") });
+            if (!keepOpen) showToast({ message: t("models:author.editAuthor.saved") });
+            // Saved after the page moved on to another author: that one's editor and read stand.
+            if (saved.id !== shownAuthorId.current) return;
+            if (!keepOpen) setEditingAuthor((open) => (open === editingAuthor ? null : open));
+            authorSaves.current += 1;
+            if (editingAuthor < shownSave.current) {
+              // An older save back after a newer one: the server may have written them either way round, so read it.
+              const savesAtRead = authorSaves.current;
+              authorsApi
+                .get(saved.id)
+                .then((fresh) => {
+                  if (fresh.id === shownAuthorId.current && authorSaves.current === savesAtRead) setAuthor(fresh);
+                })
+                .catch((err) => handleError(err));
+              return;
+            }
+            shownSave.current = editingAuthor;
+            setAuthor(saved);
           }}
           onUnauthorized={onUnauthorized}
         />

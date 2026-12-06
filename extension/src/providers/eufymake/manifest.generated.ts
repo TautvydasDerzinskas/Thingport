@@ -58,6 +58,7 @@ export default {
       tagsMax: 20,
       descriptionRequired: true,
       descriptionMax: 3000,
+      descriptionAs: "text",
       minPictures: 1,
       maxPictures: 16,
       sources: ["original", "remix"],

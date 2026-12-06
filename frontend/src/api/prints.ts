@@ -274,6 +274,8 @@ export type Print = {
   slicer_filename?: string | null;
   view_count: number;
   print_count: number;
+  /** While the model, unprinted, waits for its owner to say whether a download or slicer open got printed. */
+  print_ask?: { at: string; kind: "download" | "slicer" } | null;
   is_favorite: boolean;
   source_provider?: string | null;
   source_url?: string | null;
@@ -1346,7 +1348,59 @@ export const printsApi = {
     return res.json();
   },
 
-  /** Bumps the print count and records the activity; returns the updated print. */
+  /** The printers and filaments of the user's latest records, newest first. */
+  recentPrintRecords: async (): Promise<RecentPrintRecords> => {
+    const res = await fetch(`${apiBase()}/print-records/recent`, { headers: authHeaders() });
+    assertOk(res, "Failed to load recent prints");
+    return res.json();
+  },
+  printRecords: async (id: string): Promise<PrintRecord[]> => {
+    const res = await fetch(`${apiBase()}/print/${id}/print-records`, { headers: authHeaders() });
+    assertOk(res, "Failed to load print history");
+    return res.json();
+  },
+  /** The model as it is now, and the new record's id (null from a server that doesn't say). */
+  recordPrint: async (id: string, input: PrintRecordInput): Promise<{ print: Print; recordId: string | null }> => {
+    const res = await fetch(`${apiBase()}/print/${id}/print-records`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(input),
+    });
+    assertOk(res, "Failed to record print");
+    return { print: await res.json(), recordId: recordIdFromLocation(res.headers.get("Location")) };
+  },
+  /** Replaces every field of one record; the model's count follows its copies. */
+  updatePrintRecord: async (id: string, recordId: string, input: PrintRecordInput): Promise<Print> => {
+    const res = await fetch(`${apiBase()}/print/${id}/print-records/${recordId}`, {
+      method: "PUT",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(input),
+    });
+    assertOk(res, "Failed to save print record");
+    return res.json();
+  },
+  removePrintRecord: async (id: string, recordId: string): Promise<Print> => {
+    const res = await fetch(`${apiBase()}/print/${id}/print-records/${recordId}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    });
+    assertOk(res, "Failed to remove print record");
+    return res.json();
+  },
+
+  /** "No" to the model page's "Did you print it?": not asked again until the next download or slicer open. `at` is
+   *  the question's own time, so a newer download's question stays. */
+  dismissPrintAsk: async (id: string, at: string): Promise<Print> => {
+    const res = await fetch(`${apiBase()}/print/${id}/print-ask?at=${encodeURIComponent(at)}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    });
+    assertOk(res, "Failed to answer");
+    return res.json();
+  },
+
+  /** Records the download or slicer open as activity (it isn't a print), and asks whether an unprinted model got
+   *  printed; returns the print. */
   recordDownload: async (id: string, kind: "download" | "slicer" = "download"): Promise<Print> => {
     const res = await fetch(`${apiBase()}/print/${id}/download`, {
       method: "POST",
@@ -1392,3 +1446,23 @@ export const printsApi = {
     return res.json();
   },
 };
+
+export type PrintRecordInput = {
+  printedOn: string;
+  quantity: number;
+  /** As typed; for a catalogue printer the server names it from the catalogue. */
+  printer: string;
+  printerId?: string | null;
+  filament: string;
+  /** "#RRGGBB". */
+  filamentColor?: string | null;
+  notes: string;
+};
+export type PrintRecord = Required<PrintRecordInput> & { id: string; createdAt: string };
+/** The record id at the end of a new record's Location ("/api/print/{id}/print-records/{recordId}"). */
+export function recordIdFromLocation(location: string | null): string | null {
+  const match = /\/print-records\/([^/?#]+)$/.exec(location ?? "");
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+export type RecentPrintRecords = { printerIds: string[]; filaments: { name: string; color: string | null }[] };

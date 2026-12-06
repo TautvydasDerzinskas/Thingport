@@ -1,14 +1,14 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app";
 import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { URLS } from "../src/providers/index.generated";
 import { authorProfileUrl } from "../src/services/authorProfileUrl";
-import { linkUnattributedPrints, upsertAuthorFromImport } from "../src/services/authorService";
+import { editAuthor, linkUnattributedPrints, upsertAuthorFromImport } from "../src/services/authorService";
 import { createPrint } from "../src/services/printCreation";
 import type { ImportedAuthorInfo } from "../src/services/importResolvers";
 import { getLicenseFiles, setLicenseFiles } from "../src/services/settingsService";
@@ -30,7 +30,13 @@ beforeAll(async () => {
       password: "password123",
     });
   userId = res.body.user.id;
-  memberToken = res.body.token;
+  // The first account on an empty database is made an admin: this one is a member whichever file runs first.
+  await prisma.user.update({ where: { id: userId }, data: { role: "MEMBER" } });
+  memberToken = (
+    await request(app)
+      .post("/api/login")
+      .send({ email: `author-linking-${stamp}@example.com`, password: "password123" })
+  ).body.token;
 
   const email = `author-admin-${stamp}@example.com`;
   const admin = await request(app)
@@ -251,6 +257,16 @@ describe("editing an author", () => {
     expect((await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).linksEdited).toBe(false);
   });
 
+  it("refuses a link with a space, as the web app does, so none is stored that the page would hide", async () => {
+    const author = (await upsertAuthorFromImport(authorInfo("makerworld", "edit-space", `Space ${stamp}`)))!;
+    const res = await request(app)
+      .patch(`/api/author/${author.id}`)
+      .set(auth(adminToken))
+      .send({ links: ["https://example.com/a b"] });
+    expect(res.status).toBe(400);
+    expect((await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).linksEdited).toBe(false);
+  });
+
   it("keeps an edited field through the next import, and updates the rest", async () => {
     const info = { ...authorInfo("makerworld", "edit-import", `Site name ${stamp}`), bio: "Old site bio" };
     const author = (await upsertAuthorFromImport(info))!;
@@ -264,6 +280,57 @@ describe("editing an author", () => {
     const after = await prisma.author.findUniqueOrThrow({ where: { id: author.id } });
     expect(after.name).toBe(`Fixed ${stamp}`);
     expect(after.bio).toBe("New site bio");
+  });
+
+  it("keeps an edit saved while an import was on its way", async () => {
+    const info = { ...authorInfo("makerworld", "edit-race", `Site name ${stamp}`), bio: "Site bio" };
+    const author = (await upsertAuthorFromImport(info))!;
+    const read = prisma.author.findUnique.bind(prisma.author);
+    // The admin's save lands after the import has read the author, before it writes.
+    const findUnique = vi.spyOn(prisma.author, "findUnique").mockImplementationOnce(((
+      args: Parameters<typeof read>[0],
+    ) =>
+      read(args).then(async (found) => {
+        await editAuthor(author.id, { name: `Fixed ${stamp}`, bio: "Admin bio" });
+        return found;
+      })) as never);
+    try {
+      await upsertAuthorFromImport({ ...info, name: `New site name ${stamp}`, bio: "New site bio" });
+    } finally {
+      findUnique.mockRestore();
+    }
+
+    expect(await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).toMatchObject({
+      name: `Fixed ${stamp}`,
+      bio: "Admin bio",
+      nameEdited: true,
+      bioEdited: true,
+    });
+  });
+
+  it("keeps an edit saved after the import's upsert, before it writes the name", async () => {
+    const info = {
+      ...authorInfo("makerworld", "edit-race-late", `Site name ${stamp}`),
+      links: ["https://example.com/a"],
+    };
+    const author = (await upsertAuthorFromImport(info))!;
+    const upsert = prisma.author.upsert.bind(prisma.author);
+    // The upsert's row still says nothing was edited; the admin's save lands right after it.
+    const spied = vi.spyOn(prisma.author, "upsert").mockImplementationOnce(((args: Parameters<typeof upsert>[0]) =>
+      upsert(args).then(async (row) => {
+        await editAuthor(author.id, { name: `Fixed ${stamp}`, links: ["https://example.com/admin"] });
+        return row;
+      })) as never);
+    try {
+      await upsertAuthorFromImport({ ...info, name: `New site name ${stamp}`, links: ["https://example.com/b"] });
+    } finally {
+      spied.mockRestore();
+    }
+
+    expect(await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).toMatchObject({
+      name: `Fixed ${stamp}`,
+      links: ["https://example.com/admin"],
+    });
   });
 
   it("says when a LICENSE.txt kept the old name, and rewrites it when the same name is saved again", async () => {
@@ -362,5 +429,17 @@ describe("an author's page on the provider", () => {
       ]),
     ).toBe("https://www.printables.com/de/@maker");
     expect(found(["https://www.printables.com/model/123456-benchy", "https://example.com/@maker"])).toBeNull();
+  });
+
+  it("passes over a link the site's parsers can't read, rather than fail", () => {
+    const links = ["https://www.printables.com/@%/collections/liked", "https://www.printables.com/@maker_4242"];
+    expect(authorProfileUrl({ provider: "printables", externalId: "1", links })).toBe(
+      "https://www.printables.com/@maker_4242",
+    );
+  });
+
+  it("has none for a site it doesn't know", () => {
+    const links = ["https://example.com/me"];
+    expect(authorProfileUrl({ provider: "somewhere-else", externalId: "1", links })).toBeNull();
   });
 });

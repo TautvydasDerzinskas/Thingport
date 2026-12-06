@@ -1,3 +1,4 @@
+import i18next from "i18next";
 import { authHeaders } from "../utils/auth";
 import type { AuthUser } from "./auth";
 import { apiBase, assertOk, readErrorMessage, UnauthorizedError } from "./client";
@@ -43,7 +44,9 @@ export const authorsApi = {
       body: JSON.stringify(patch),
     });
     if (res.status === 401) throw new UnauthorizedError();
-    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to save the author"));
+    if (!res.ok) {
+      throw new Error(await readErrorMessage(res, i18next.t("author.editAuthor.saveFailed", { ns: "models" })));
+    }
     return res.json();
   },
 };

@@ -20,8 +20,8 @@ export default function AuthorActionsMenu({ onEdit }: Props) {
   const menuId = useId();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const open = anchorEl !== null;
-  const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)", { noSsr: true });
   const closeMenu = () => setAnchorEl(null);
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)", { noSsr: true });
 
   return (
     <>
@@ -42,7 +42,7 @@ export default function AuthorActionsMenu({ onEdit }: Props) {
         anchorEl={anchorEl}
         open={open}
         onClose={closeMenu}
-        transitionDuration={reduceMotion ? 0 : "auto"}
+        transitionDuration={reducedMotion ? 0 : "auto"}
       >
         <MenuItem
           onClick={() => {

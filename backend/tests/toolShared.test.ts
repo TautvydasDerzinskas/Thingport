@@ -192,7 +192,12 @@ describe("shared entries", () => {
     const audience = (body: object) =>
       request(app).put(`/api/tools/${toolId}/audience`).set(auth(dad.token)).send(body);
 
-    expect((await audience({ everyone: false, userIds: [] })).body).toEqual({ everyone: false, people: [] });
+    expect((await audience({ everyone: false, userIds: [] })).body).toEqual({
+      everyone: false,
+      people: [],
+      helpers: null,
+      lends_models: false,
+    });
     expect(await list(son)).toEqual([]);
     expect(await list(dad)).toHaveLength(1);
 
@@ -203,6 +208,8 @@ describe("shared entries", () => {
     expect((await request(app).get(`/api/tools/${toolId}/audience`).set(auth(son.token))).body).toEqual({
       everyone: true,
       people: [],
+      helpers: null,
+      lends_models: false,
     });
 
     // Only someone who can use tools can be picked.
@@ -216,7 +223,12 @@ describe("shared entries", () => {
     expect((await request(app).get(`/api/tools/${toolId}/shared`).set(auth(son.token))).status).toBe(403);
 
     await setToolsAccess({ audience: "everyone" });
-    expect((await audience({ everyone: true })).body).toEqual({ everyone: true, people: [] });
+    expect((await audience({ everyone: true })).body).toEqual({
+      everyone: true,
+      people: [],
+      helpers: null,
+      lends_models: false,
+    });
     expect(await list(son)).toHaveLength(1);
 
     // Found by a whole email too, which isn't sent back.

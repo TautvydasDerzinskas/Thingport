@@ -126,7 +126,7 @@ export type ToolOut = {
 };
 
 /** The stored labels, ignoring anything that no longer fits the shape rather than refusing the whole tool. */
-function localesOf(tool: Pick<Tool, "locales">): ToolLocales {
+export function localesOf(tool: Pick<Tool, "locales">): ToolLocales {
   if (!tool.locales) return {};
   const parsed = toolLocalesSchema.safeParse(tool.locales);
   return parsed.success ? parsed.data : {};

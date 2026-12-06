@@ -5,9 +5,7 @@ import Fab from "@mui/material/Fab";
 import Tooltip from "@mui/material/Tooltip";
 import Zoom from "@mui/material/Zoom";
 import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
-import { useAiDescriptionRun, useAiRun } from "./AiRunContext";
-import { useStorageMove } from "./StorageMoveContext";
-import { useModelRepair } from "./ModelRepairContext";
+import { useBottomBarsHeight } from "./useBottomBarsHeight";
 
 const SCROLL_SHOW_THRESHOLD = 200;
 
@@ -20,10 +18,7 @@ function scrollToTop() {
 export default function BackToTopButton() {
   const { t } = useTranslation("app");
   const [visible, setVisible] = useState(false);
-  const { running: aiRunning } = useAiRun();
-  const { running: descriptionsRunning } = useAiDescriptionRun();
-  const { running: filesMoving } = useStorageMove();
-  const { running: repairing } = useModelRepair();
+  const barsHeight = useBottomBarsHeight();
 
   useEffect(() => {
     const onScroll = () => setVisible(window.scrollY > SCROLL_SHOW_THRESHOLD);
@@ -41,8 +36,7 @@ export default function BackToTopButton() {
         sx={{
           position: "fixed",
           right: 24,
-          bottom:
-            24 + (aiRunning ? 64 : 0) + (descriptionsRunning ? 64 : 0) + (filesMoving ? 64 : 0) + (repairing ? 64 : 0),
+          bottom: 24 + barsHeight,
           zIndex: (theme) => theme.zIndex.fab,
           transition: (theme) => theme.transitions.create("bottom"),
         }}

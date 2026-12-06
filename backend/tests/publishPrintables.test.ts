@@ -251,6 +251,14 @@ describe("publishing a model to Printables", () => {
     Object.assign(printablesTiming, pace);
   });
 
+  it("starts the wizard without a summary from a description whose links come to more than any site takes", async () => {
+    const printId = await model();
+    const notes = `${"[x][a] ".repeat(2000)}\n\n[a]: https://e.co/${"p".repeat(10_000)}`;
+    await prisma.print.update({ where: { id: printId }, data: { notes } });
+    const res = await form(printId);
+    expect([res.status, res.body.input?.summary]).toEqual([200, ""]);
+  });
+
   it("starts the wizard from the model's files, with a summary, Printables' own licences and categories", async () => {
     const printId = await model();
     // A licence of its own, so Thingport writes its LICENSE.txt.
