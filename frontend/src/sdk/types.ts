@@ -617,8 +617,9 @@ export interface SdkModels {
    * saved): wait for that try to settle, as a file still being saved isn't among the model's files yet, then look for
    * it there before sending it again, as one sent again is saved beside it under a numbered name. When none of them can be added, it throws
    * instead: the error of one whose outcome is unknown (so it may be saved), else the first one's. A network error, or an
-   * answer that couldn't be read, is thrown as it is, with no answer for each file: any of them may have been saved, so
-   * look for them among the model's files before sending one again. It also throws when the files went in
+   * answer that couldn't be read, is thrown as it is, with no answer for each file: any of them may have been saved, or
+   * still be being saved, so wait for that to settle as above before looking for them among the model's files, and only
+   * then send one again. It also throws when the files went in
    * but the model couldn't be read after them, naming the files added, so they aren't sent again: that error carries
    * `added` (`{ index, name }` of each) and `failed`, as it'd have been returned.
    *

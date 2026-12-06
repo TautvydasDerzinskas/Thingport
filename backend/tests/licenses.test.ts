@@ -26,7 +26,7 @@ import { syncLicenseFile } from "../src/services/licenseFile";
 import { reconcileAtBoot } from "../src/modelFiles/journal";
 import { BOOT_ID } from "../src/modelFiles/staging";
 import { disputeTransactions } from "./helpers/transactions";
-import { faults, pauseAt } from "./harness";
+import { faults, pauseAt, track } from "./harness";
 import { upsertAuthorFromImport } from "../src/services/authorService";
 import { buildZipEntries } from "../src/services/downloadZip";
 import { setProviderEnabled } from "../src/services/providerSettingsService";
@@ -794,7 +794,8 @@ describe("LICENSE.txt", () => {
     });
     try {
       const renaming = pauseAt("rename:journal.move");
-      const syncing = syncLicenseFile(printId);
+      // Tracked, so the harness waits for it however the test goes.
+      const syncing = track(syncLicenseFile(printId));
       await renaming.reachedBy(syncing);
       try {
         fs.appendFileSync(asideAt, "\nmore");

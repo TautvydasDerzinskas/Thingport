@@ -246,10 +246,12 @@ describe("adding files", () => {
       ["notes.txt", "notes"],
     ];
     const first = await add(print.id, files, { op_id: "replay-1" });
+    // The rows it saved, by their ids: the plate and the file beside it.
+    const [plate, notes] = first.body.results;
+    expect(await prisma.plate.findUnique({ where: { id: plate.id } })).toMatchObject({ filename: "extra.stl" });
+    expect(await prisma.printFile.findUnique({ where: { id: notes.id } })).toMatchObject({ filename: "notes.txt" });
     const again = await add(print.id, files, { op_id: "replay-1" });
-    expect(again.body.results.map((r: { id: string }) => r.id)).toEqual(
-      first.body.results.map((r: { id: string }) => r.id),
-    );
+    expect(again.body.results.map((r: { id: string }) => r.id)).toEqual([plate.id, notes.id]);
     expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(2);
     expect(await prisma.printFile.count({ where: { printId: print.id, role: "SUPPORTING" } })).toBe(1);
     // The same key with other bytes is another file, refused.
@@ -1443,8 +1445,9 @@ describe("changing what a file is", () => {
     const [job] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "supporting" })).body.results;
     const row = await prisma.printFile.findUniqueOrThrow({ where: { id: job.id } });
     const renamed = path.join(STORAGE, path.dirname(row.storagePath), "final.3mf");
-    // The role change's look at the renamed file: another file, not sliced, put in its place first.
-    const looking = pauseAt("fileState:rename.look", 1, { path: renamed });
+    // The role change's look at the renamed file, after the rename's own last look: another file, not sliced, put in its
+    // place first.
+    const looking = pauseAt("fileState:rename.look", 2, { path: renamed });
     const res = kit.start(() => patch(print.id, job.id, { name: "final.3mf", role: "prepared" }));
     await looking.reachedBy(res);
     try {
@@ -2739,6 +2742,27 @@ describe("changing what a file is", () => {
       await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
     },
   );
+
+  it("refuses a file's new name when its file is gone at the last look before the commit", async () => {
+    const made = await kit.model(owner, { plates: ["first.stl"], supporting: ["notes.txt"] });
+    const [notes] = made.files;
+    const from = path.join(STORAGE, notes.storagePath);
+    const to = path.join(path.dirname(from), "readme.txt");
+    const looking = pauseAt("fileState:rename.look", 1, { path: to });
+    const res = kit.start(() => patch(made.print.id, notes.id, { name: "readme.txt" }));
+    await looking.reachedBy(res);
+    try {
+      fs.renameSync(to, `${to}.gone`);
+    } finally {
+      looking.release();
+    }
+    const done = await res;
+    expect([done.status, done.body.code]).toEqual([409, "file_missing"]);
+    const kept = await prisma.printFile.findUniqueOrThrow({ where: { id: notes.id } });
+    expect([kept.filename, kept.storagePath]).toEqual([notes.filename, notes.storagePath]);
+    fs.renameSync(`${to}.gone`, from);
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
 
   it("refuses to make a plate the print when its file is gone at the last look before the commit", async () => {
     const { print } = await model();

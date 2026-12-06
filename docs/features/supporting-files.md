@@ -24,8 +24,8 @@ supporting files in a list of their own.
 
 Files added to a model you already have go where their kind says, unless you say otherwise: a 3D model you can view
 (STL, 3MF, OBJ and other meshes) becomes a plate, and anything else a supporting file, CAD sources such as F3D and laser
-files included, and the first sliced file becomes the prepared print only when the model has none,
-so a print you set is never replaced by one you add. Added as a supporting file, a 3D or sliced file stays one. A name another of the model's files has in the same folder gets a number. Plates, supporting files and the prepared print can be renamed, keeping their extension (Thingport's own `LICENSE.txt` excepted), and
+files included, and the first sliced file becomes the prepared print only when no separate file holds that place (a
+sliced first plate shown as the print doesn't), so one there is never replaced by one you add. Added as a supporting file, a 3D or sliced file stays one. A name another of the model's files has in the same folder gets a number. Plates, supporting files and the prepared print can be renamed, keeping their extension (Thingport's own `LICENSE.txt` excepted), and
 what it is can change: a plate a supporting file, or the prepared print when it's sliced (neither for the model's only
 plate, a tool's or a print profile's, which stay plates), a 3D, laser or sliced file a plate, a sliced supporting file
 the prepared print, the one before kept beside it. An assistant can do all of this over

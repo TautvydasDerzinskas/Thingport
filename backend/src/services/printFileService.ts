@@ -396,6 +396,14 @@ async function moveFileRowIn(
       throw new HttpError(409, "The file is missing from storage", "file_missing");
     }
     moved = "was" in found ? found : "stayed";
+    // The last look before the commit, after the folders' syncs: no row is written for a file that isn't there, or
+    // isn't the one the move landed (or found staying), as the row keeps what was known of that (Journal 1, Fs 3).
+    const landed = "was" in found ? found.now : found;
+    const now = await entryState(to, "rename.look");
+    if (now.state !== "file") throw new HttpError(409, "The file is missing from storage", "file_missing");
+    if (now.ino !== landed.ino || now.size !== landed.size || now.mtimeNs !== landed.mtimeNs) {
+      throw new HttpError(409, "The file changed while it was being renamed; try again", "file_changed");
+    }
   } catch (err) {
     await abort(op);
     throw err;

@@ -328,6 +328,43 @@ describe("a move of a model's files", () => {
     }
   });
 
+  it("takes back only its own copy across disks cut short once written, not a file put at its name", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Cut.stl"] });
+    const from = at(model.plates[0].storagePath);
+    faults.at("rename:journal.move", 1, "EXDEV");
+    // The copy cut short before the look at it, and another file put at its name once its handle closes.
+    const open = fsp.open;
+    let temp = "";
+    const cutting = vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
+      const handle = (await Reflect.apply(open, fsp, args)) as Awaited<ReturnType<typeof fsp.open>>;
+      if (!String(args[0]).endsWith(".part") || args[1] !== "wx" || temp) return handle;
+      temp = String(args[0]);
+      const stat = handle.stat.bind(handle) as (...a: unknown[]) => Promise<unknown>;
+      const close = handle.close.bind(handle);
+      Object.assign(handle, {
+        stat: async (...a: unknown[]) => {
+          fs.truncateSync(temp, 1);
+          return stat(...a);
+        },
+        close: async () => {
+          await close();
+          fs.writeFileSync(`${temp}.other`, "another file");
+          fs.renameSync(`${temp}.other`, temp);
+        },
+      });
+      return handle;
+    }) as never);
+    try {
+      await expect(relocate(model)).rejects.toMatchObject({ status: 409, code: "file_changed" });
+    } finally {
+      cutting.mockRestore();
+    }
+    expect(fs.readFileSync(temp, "utf8")).toBe("another file");
+    expect(fs.readFileSync(from)).toEqual(model.plates[0].bytes);
+    fs.rmSync(temp);
+  });
+
   it("takes back only its own copy across disks though the copy couldn't be closed once written", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { plates: ["Far.stl"] });

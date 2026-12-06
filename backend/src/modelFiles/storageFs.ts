@@ -295,14 +295,15 @@ export async function copyOpened(
       while (written < bytesRead) written += (await target.write(chunk, written, bytesRead - written)).bytesWritten;
       at += bytesRead;
     }
-    // Cut short (made shorter as it was copied): not a copy of the file opened, whatever it's made into after.
-    if (at < size) throw Object.assign(new Error(`The file copied to ${to} was cut short`), { code: "ESHORT" });
     const stat = await target.stat({ bigint: true });
     const made = { size: Number(stat.size), mtimeNs: String(stat.mtimeNs), ino: String(stat.ino) };
+    // Told before it's refused and before the handle closes, so the caller has the copy's stamp whatever fails after:
+    // its undo takes away only that file, not one put at its name since.
+    onWritten?.(made);
+    // Cut short (made shorter as it was copied): not a copy of the file opened, whatever it's made into after.
+    if (at < size) throw Object.assign(new Error(`The file copied to ${to} was cut short`), { code: "ESHORT" });
     // Not the bytes copied (another writer cut or added to it since): no copy of the file opened either.
     if (made.size !== size) throw Object.assign(new Error(`The copy at ${to} was changed`), { code: "ESHORT" });
-    // Told before the handle closes, so a close that fails still leaves the caller the copy's stamp.
-    onWritten?.(made);
     return made;
   } finally {
     await target.close();
