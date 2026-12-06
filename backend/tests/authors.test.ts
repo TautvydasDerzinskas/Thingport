@@ -244,6 +244,16 @@ describe("editing an author", () => {
     expect((await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).linksEdited).toBe(false);
   });
 
+  it("refuses a link with a space, as the web app does, so none is stored that the page would hide", async () => {
+    const author = (await upsertAuthorFromImport(authorInfo("makerworld", "edit-space", `Space ${stamp}`)))!;
+    const res = await request(app)
+      .patch(`/api/author/${author.id}`)
+      .set(auth(adminToken))
+      .send({ links: ["https://example.com/a b"] });
+    expect(res.status).toBe(400);
+    expect((await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).linksEdited).toBe(false);
+  });
+
   it("keeps an edited field through the next import, and updates the rest", async () => {
     const info = { ...authorInfo("makerworld", "edit-import", `Site name ${stamp}`), bio: "Old site bio" };
     const author = (await upsertAuthorFromImport(info))!;

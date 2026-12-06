@@ -10,7 +10,7 @@ export const withScheme = (value: string) => {
 
 /** What the backend takes: a web address, http or https -- never a javascript: one, which would run when opened. */
 export const isWebAddress = (value: string) => {
-  // Browsers' URL parsers let a space through that the server's refuses.
+  // A URL parser lets a space through in the path; the server's webAddress (routes/profile.ts) refuses one too.
   if (/\s/.test(value)) return false;
   try {
     return ["http:", "https:"].includes(new URL(value).protocol);

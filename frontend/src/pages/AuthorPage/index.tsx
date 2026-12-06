@@ -104,6 +104,9 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   // Which opening of the editor is up, if any: a save closes the one that sent it, not one opened since.
   const [editingAuthor, setEditingAuthor] = useState<number | null>(null);
   const authorEditors = useRef(0);
+  // The latest opening whose save is on screen. One opening's save starts before the next can open, so a lower one
+  // coming back after it is the older save.
+  const shownSave = useRef(0);
   const [changingAvatar, setChangingAvatar] = useState(false);
   const [changingVisibility, setChangingVisibility] = useState(false);
   // Whether their models can be public at all: there's no Explore to show them on while social features are off.
@@ -565,6 +568,18 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
             if (saved.id !== shownAuthorId.current) return;
             setEditingAuthor((open) => (open === editingAuthor ? null : open));
             authorSaves.current += 1;
+            if (editingAuthor < shownSave.current) {
+              // An older save back after a newer one: the server may have written them either way round, so read it.
+              const savesAtRead = authorSaves.current;
+              authorsApi
+                .get(saved.id)
+                .then((fresh) => {
+                  if (fresh.id === shownAuthorId.current && authorSaves.current === savesAtRead) setAuthor(fresh);
+                })
+                .catch((err) => handleError(err));
+              return;
+            }
+            shownSave.current = editingAuthor;
             setAuthor(saved);
           }}
           onUnauthorized={onUnauthorized}
