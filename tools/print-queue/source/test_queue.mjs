@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   allJobs,
+  boardSignature,
   cardDate,
   chipsOf,
   clashes,
@@ -18,8 +19,10 @@ import {
   people,
   printedBy,
   queueOrderAt,
+  saveOver,
   summaryOf,
   theirChange,
+  unlent,
   writesInTurn,
 } from "./queue.js";
 import { addPicked, run } from "./ui.js";
@@ -436,6 +439,67 @@ test("a change to someone else's job is kept over what was read, lending their m
   );
   assert.equal(theirChange("job:a", { value: queued, lend: false }, printing).next.lend, false);
   assert.deepEqual(theirChange("job:a", { value: queued }, printing).previous.lend, false);
+});
+
+test("the user's change to a job is kept only over what the board read, so a printer's change meanwhile stays", async () => {
+  const queued = newJob(model, at(1));
+  // Someone printing the user's jobs started it after the board read it.
+  let current = moved(queued, "printing", at(2), dad);
+  const sent = [];
+  const shared = {
+    replace: async (previous, next) => {
+      sent.push([previous, next]);
+      if (next.model === "gone") throw new Error("No such model");
+      if (JSON.stringify(previous.value) !== JSON.stringify(current)) return false;
+      current = next.value;
+      return true;
+    },
+  };
+  const noted = { ...queued, note: "Blue please" };
+  assert.equal(await saveOver(shared, "job:a", queued, noted, true), false);
+  assert.equal(current.printer.id, dad.id);
+  // Over what's there now, it's kept, lending its model while it waits or prints, once social features say so.
+  const answer = new Promise((resolve) => setTimeout(() => resolve(true), 5));
+  const printingNoted = { ...current, note: "Blue please" };
+  assert.equal(await saveOver(shared, "job:a", current, printingNoted, answer), true);
+  assert.deepEqual(sent.at(-1), [
+    { key: "job:a", store: "shared", value: moved(queued, "printing", at(2), dad) },
+    { key: "job:a", store: "shared", value: printingNoted, model: model.id, lend: true },
+  ]);
+  const printed = moved(current, "printed", at(3), dad);
+  assert.equal(await saveOver(shared, "job:a", current, printed, true), true);
+  assert.equal(sent.at(-1)[1].lend, false);
+  assert.equal(await saveOver(shared, "job:a", current, { ...current, note: "" }, Promise.resolve(false)), true);
+  assert.equal(sent.at(-1)[1].lend, false);
+  // Its model gone, it's saved without one.
+  const orphan = { ...current, modelId: "gone" };
+  assert.equal(await saveOver(shared, "job:a", current, orphan, true), true);
+  assert.deepEqual(sent.at(-1)[1], { key: "job:a", store: "shared", value: orphan });
+});
+
+test("the user's jobs waiting or printing without their models lent are the ones to lend", () => {
+  const queued = newJob(model, at(1));
+  const mine = (key, job, lend) => ({ ...entry(key, me, job, true), lend });
+  const waiting = mine("job:a", queued, false);
+  const printing = mine("job:b", moved(queued, "printing", at(2)), false);
+  const all = [
+    waiting,
+    printing,
+    mine("job:c", queued, true),
+    mine("job:d", moved(queued, "printed", at(3)), false),
+    { ...entry("job:e", dad, queued), lend: false },
+    // An older Thingport instance says nothing of lending: nothing is lent again.
+    entry("job:f", me, queued, true),
+  ];
+  assert.deepEqual(unlent(all), [waiting, printing]);
+});
+
+test("a read of the board that only changes who may print a job is still new", () => {
+  const job = entry("job:a", dad, newJob(model, at(1)));
+  const here = new Set();
+  assert.equal(boardSignature([job], here), boardSignature([{ ...job }], here));
+  assert.notEqual(boardSignature([job], here), boardSignature([{ ...job, editable: true }], here));
+  assert.notEqual(boardSignature([job], here), boardSignature([job], new Set(["dad:job:a"])));
 });
 
 test("a chip says who printed someone's request, and says you where it was you", () => {

@@ -222,6 +222,35 @@ export function clashes(entries) {
 /** A read of shared entries gives 5,000 at most, newest first. */
 const PAGE = 5000;
 
+/** Saves `value` over `before`, the user's job `key` as the board last read or saved it, only if it's still that: a
+ *  change someone printing theirs made meanwhile isn't overwritten. It's saved with its model, which it lends while it
+ *  waits or prints once `lending` (true or false, or a promise of either) says; without, once that model is gone.
+ *  True when saved, false when the job changed meanwhile or is gone. */
+export async function saveOver(shared, key, before, value, lending) {
+  const previous = { key, store: "shared", value: before };
+  const lend = Boolean(await lending) && lends(value);
+  try {
+    return await shared.replace(previous, { key, store: "shared", value, model: value.modelId, lend });
+  } catch (error) {
+    if (!/no such model/i.test(error?.message ?? "")) throw error;
+    return shared.replace(previous, { key, store: "shared", value });
+  }
+}
+
+/** The user's jobs waiting or printing whose models aren't lent, as those saved before anyone could print them. */
+export function unlent(entries) {
+  return entries.filter((entry) => entry.mine && entry.lend === false && lends(entry.value));
+}
+
+/** What a read of the board found, to tell whether the next finds anything new: each job and whether the reader may
+ *  change it, and which are on the model the board was opened from (`here`). */
+export function boardSignature(entries, here) {
+  return JSON.stringify([
+    entries.map((entry) => [entry.user?.id, entry.key, entry.value, entry.editable === true]),
+    [...here],
+  ]);
+}
+
 /** Everyone's jobs, or those on a model (`{ model }`), read on page by page, so an old one still queued can't fall
  *  off behind newer ones. */
 export async function allJobs(shared, options = {}, page = PAGE) {

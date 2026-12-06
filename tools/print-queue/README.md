@@ -44,7 +44,9 @@ Each job is a shared entry `job:<id>`, saved with the model it's about, so `shar
 model and every copy of it. It lends that model (`lend`) while it waits or prints and `thingport.social()` says social
 features are on. Someone else's job the reader may print comes back `editable`, and is changed with
 `shared.replace(previous, next, { owner, notify })`, with the value and `lend` it was read with as `previous`; it lends
-their model only while they did and it still waits or prints. The job keeps who moved it on as `printer`. The chips are worked out from those as the page shows them: for each person, a printing
+their model only while they did and it still waits or prints. The user's own changes go the same way, over the job as
+the board read it, so a change of the person printing it meanwhile isn't overwritten; letting people print them lends
+the models of the user's waiting and printing jobs that didn't yet. The job keeps who moved it on as `printer`. The chips are worked out from those as the page shows them: for each person, a printing
 job first, then a waiting one, then the latest finished. They're drawn again when a job changes on the page.
 
 Build after changing `source/`: `node source/build.mjs`, then `node source/test_queue.mjs`.

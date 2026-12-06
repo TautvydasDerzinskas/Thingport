@@ -6,6 +6,7 @@ import {
   JOB,
   STATUSES,
   allJobs,
+  boardSignature,
   cardDate,
   chipsOf,
   clashes,
@@ -19,8 +20,10 @@ import {
   people,
   printedBy,
   queueOrderAt,
+  saveOver,
   statusDate,
   theirChange,
+  unlent,
   writesInTurn,
 } from "./queue.js";
 
@@ -64,19 +67,16 @@ async function lendingOn(thingport) {
   }
 }
 
-/** Saved with the model it's about, so others' copies of it find it; without, once that model is gone. `job` can be a
- *  function giving it when its turn comes. While it waits or prints, it opens the model to whoever sees the queue,
- *  where `lending`. Gives back what was saved. */
+/** A new job, saved with the model it's about, so others' copies of it find it; without, once that model is gone.
+ *  It opens the model to whoever sees the queue, where `lending`. */
 function saveJob(shared, key, job, lending = false) {
   return inTurn(key, async () => {
-    const value = typeof job === "function" ? job() : job;
     try {
-      await shared.set(key, value, { model: value.modelId, lend: lending && lends(value) });
+      await shared.set(key, job, { model: job.modelId, lend: lending && lends(job) });
     } catch (error) {
       if (!/no such model/i.test(error?.message ?? "")) throw error;
-      await shared.set(key, value);
+      await shared.set(key, job);
     }
-    return value;
   });
 }
 
@@ -370,8 +370,9 @@ export default function mount(thingport) {
   // The card being dragged, by its writer and key: a key is its writer's own, so two people's can match.
   let dragKey = null;
   let dragWho = null;
-  // Whether jobs open their models to whoever sees the queue now, as social features say; asked once it opens.
-  let lending = false;
+  // Whether jobs open their models to whoever sees the queue now, as social features say: asked once it opens, and
+  // waited for by each save, so one made before the answer doesn't stop a job lending.
+  const lending = lendingOn(thingport);
   // Whom the user's prints reach, and whether those people may print them, as last read or chosen.
   let audience = null;
   let scrolled = false;
@@ -449,7 +450,7 @@ export default function mount(thingport) {
     stored.clear();
     for (const entry of all) if (entry.mine) stored.set(entry.key, entry.value);
     here = new Set(about.map((entry) => `${entry.user?.id}:${entry.key}`));
-    const found = JSON.stringify([all.map((entry) => [entry.user?.id, entry.key, entry.value]), [...here]]);
+    const found = boardSignature(all, here);
     // Nothing new, and no thumbnail to ask for again: the board stays as it is, focus and all.
     if (found !== lastRead || retry) render();
     lastRead = found;
@@ -604,12 +605,12 @@ export default function mount(thingport) {
     void refresh();
   }
 
-  /** Counts a change made here while `write` stores it. */
+  /** Counts a change made here while `write` stores it. Gives back what `write` does. */
   async function change(write) {
     changes += 1;
     saving += 1;
     try {
-      await write();
+      return await write();
     } catch (error) {
       saveFailed = true;
       throw error;
@@ -640,14 +641,17 @@ export default function mount(thingport) {
           render();
         }
       }
-      if (saved) return;
+      if (saved) return true;
       readAgain = true;
       ui.toast(t("toast.stale"), "info");
+      return false;
     });
   };
 
-  /** Changes a job on the board at once, and saves `edit` made to what's stored when its turn comes; when that fails,
-   *  the board goes back to what it showed before. Someone else's goes as `keepTheirs`, telling them `notify`. */
+  /** Changes a job on the board at once, and saves `edit` made to what's stored when its turn comes, kept only over
+   *  that, so a change someone printing it made meanwhile isn't overwritten. When that fails, or it was changed, the
+   *  board goes back to what it showed before, and reads again when it was. Someone else's goes as `keepTheirs`,
+   *  telling them `notify`. True when saved. */
   const keep = (entry, edit, notify) => {
     if (!entry.mine) return keepTheirs(entry, edit, notify);
     const before = entry.value;
@@ -655,16 +659,26 @@ export default function mount(thingport) {
     entry.value = after;
     render();
     return change(async () => {
+      let saved = false;
       try {
-        stored.set(entry.key, await saveJob(shared, entry.key, () => edit(stored.get(entry.key) ?? before), lending));
-      } catch (error) {
+        saved = await inTurn(entry.key, async () => {
+          const from = stored.get(entry.key) ?? before;
+          const value = edit(from);
+          if (!(await saveOver(shared, entry.key, from, value, lending))) return false;
+          stored.set(entry.key, value);
+          return true;
+        });
+      } finally {
         // Unless a later change has taken its place, which is saved after it.
-        if (entry.value === after) {
+        if (!saved && entry.value === after) {
           entry.value = before;
           render();
         }
-        throw error;
       }
+      if (saved) return true;
+      readAgain = true;
+      ui.toast(t("toast.stale"), "info");
+      return false;
     });
   };
 
@@ -738,7 +752,11 @@ export default function mount(thingport) {
     editing = null;
     const saved = keep(entry, (job) => ({ ...job, note: note.trim() }));
     if (due) refreshWhenIdle();
-    await saved;
+    // Changed meanwhile: the note stays open, as written, on the job as it is now.
+    if (await saved) return;
+    editing = key;
+    draft = note;
+    render();
   });
 
   function closeMenu({ restore = false } = {}) {
@@ -840,7 +858,15 @@ export default function mount(thingport) {
         help: t("share.help"),
         hint: t(audience?.lendsModels ? "share.helpHintModels" : "share.helpHint"),
       });
-      if (chosen) showAudience(chosen);
+      if (!chosen) return;
+      showAudience(chosen);
+      // Letting them print the user's jobs, as the hint says, opens the models of those waiting or printing.
+      if (chosen.helpers === true && (await lending))
+        await Promise.all(
+          unlent(entries ?? [])
+            .filter((entry) => !removing.has(entry.key))
+            .map((entry) => keep(entry, (job) => job)),
+        );
     }),
   );
 
@@ -951,9 +977,6 @@ export default function mount(thingport) {
   render();
   void refresh();
   void safely(async () => showAudience(await shared.audience()))();
-  void lendingOn(thingport).then((on) => {
-    lending = on;
-  });
 
   return () => {
     closed = true;
