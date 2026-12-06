@@ -34,7 +34,7 @@ type Props = {
   author: Author;
   onClose: () => void;
   /** After each save. `keepOpen`: a LICENSE.txt rewrite is still left to retry, so the dialog stays open with its
-   *  warning and Retry. */
+   *  warning and Retry; or a Retry went through while edits made since are still unsaved. */
   onSaved: (author: Author, keepOpen: boolean) => void;
   onUnauthorized?: () => void;
 };
@@ -68,16 +68,22 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
       const { license_sync_failed: failed, ...saved } = await authorsApi.update(author.id, sent);
       // A save without the name doesn't retry the rewrite, so one that failed before is still left to retry.
       const retryLeft = failed || (licenseRetry !== undefined && sent.name === undefined);
-      if (retryLeft) {
-        // What was sent is saved, so the form counts from it: only the rewrite is left, for Retry.
-        setInitial((current) => ({
-          name: sent.name !== undefined ? (sent.name ?? "") : current.name,
-          bio: sent.bio !== undefined ? (sent.bio ?? "") : current.bio,
-          links: sent.links ?? current.links,
-        }));
+      // What was sent is saved, so the form counts from it.
+      const next = {
+        name: sent.name !== undefined ? (sent.name ?? "") : initial.name,
+        bio: sent.bio !== undefined ? (sent.bio ?? "") : initial.bio,
+        links: sent.links ?? initial.links,
+      };
+      // Retry sends only the name, so drafts changed since the failed save are still unsaved.
+      const unsent =
+        Object.keys(authorPatch(next, { name, bio, links: links.map((link) => link.value) }).patch).length > 0;
+      const keepOpen = retryLeft || unsent;
+      if (keepOpen) {
+        setInitial(next);
         if (failed) setLicenseRetry(sent.name);
+        else if (!retryLeft) setLicenseRetry(undefined);
       }
-      onSaved(saved, retryLeft);
+      onSaved(saved, keepOpen);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         onUnauthorized?.();
