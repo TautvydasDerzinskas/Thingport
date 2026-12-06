@@ -362,7 +362,20 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   // Parameters is a tab only while it's pinned there.
   const shownRightTab: RightTab = rightTab === "parameters" && !parametersDocked ? "properties" : rightTab;
   const parametersShown = parametersDocked ? panels.properties && shownRightTab === "parameters" : parametersOpen;
+  // The pin that moved the panel is there again where it went, and the focus goes back to it when the move took it away,
+  // so the keyboard carries on from the panel rather than the page's start.
+  const floatPin = useRef<HTMLButtonElement>(null);
+  const dockPin = useRef<HTMLButtonElement>(null);
+  const movedByPin = useRef(false);
+  useEffect(() => {
+    if (!movedByPin.current) return;
+    movedByPin.current = false;
+    // What the panel shows can take it first, such as a parameter being added.
+    if (document.activeElement && document.activeElement !== document.body) return;
+    (parametersPinned ? dockPin : floatPin).current?.focus();
+  }, [parametersPinned]);
   const setParametersPinned = (pinned: boolean) => {
+    movedByPin.current = true;
     setParametersPinnedState(pinned);
     try {
       window.localStorage.setItem(PARAMETERS_PINNED_KEY, String(pinned));
@@ -1521,6 +1534,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
                 actions={
                   <Tooltip title={t("studio.parameters.pin")}>
                     <IconButton
+                      ref={floatPin}
                       size="small"
                       aria-label={t("studio.parameters.pin")}
                       onClick={() => setParametersPinned(true)}
@@ -1564,6 +1578,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
                     canFloat && (
                       <Tooltip title={t("studio.parameters.unpin")}>
                         <IconButton
+                          ref={dockPin}
                           size="small"
                           aria-label={t("studio.parameters.unpin")}
                           onClick={() => setParametersPinned(false)}
