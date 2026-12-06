@@ -79,5 +79,5 @@
   "toast.failed": "Enregistrement impossible : {error}",
   "toast.queued": "{name} est dans votre file d’impression",
   "toast.stale": "Quelqu'un l'a modifié entre-temps : le tableau se recharge.",
-  "toast.unread": "Impossible de lire toutes vos tâches : le tableau se recharge pour appliquer ce choix à chacune."
+  "toast.unread": "Impossible de lire toutes vos tâches : celles manquées suivront ce choix la prochaine fois que le tableau les lira."
 }

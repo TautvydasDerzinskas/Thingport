@@ -60,7 +60,8 @@ export function isJob(value) {
 
 /** Whether a job opens its model to the people who see the queue: while it waits or prints, when it's needed. */
 export function lends(job) {
-  return ACTIVE.has(job.status);
+  // Something else under a job's key, as someone printing it can write, lends nothing.
+  return isJob(job) && ACTIVE.has(job.status);
 }
 
 /** Someone else's job `key` changed to `value`, as the `previous` and `next` that `shared.replace` takes. `before` is
@@ -278,7 +279,7 @@ export async function saveOver(shared, key, before, value, lending) {
   const previous = { key, store: "shared", value: before.value };
   // A Thingport instance too old to say whether it lends doesn't compare it, nor say what it's stored with.
   if (typeof before.lend === "boolean") previous.lend = before.lend;
-  const model = before.model === undefined ? value.modelId : before.model;
+  const model = before.model === undefined ? value?.modelId : before.model;
   const choice = await lending;
   // No choice read, as when the read failed: it lends as it did, until it's done.
   const lend = Boolean(model) && (choice === null ? Boolean(before.lend) : Boolean(choice)) && lends(value);
@@ -299,7 +300,6 @@ export function relend(entries, lend) {
   return entries.filter(
     (entry) =>
       entry.mine &&
-      isJob(entry.value) &&
       typeof entry.lend === "boolean" &&
       // One saved without its model, gone since, has nothing to lend.
       entry.lend !== (lend && Boolean(entry.modelId) && lends(entry.value)),
@@ -780,13 +780,14 @@ export default function mount(thingport) {
     dropped.set(modelId, (dropped.get(modelId) ?? 0) + 1);
   };
 
+  // `afterClose`: for what goes on once the board is closed, which the user still hears about.
   const safely =
-    (fn) =>
+    (fn, { afterClose = false } = {}) =>
     async (...args) => {
       try {
         await fn(...args);
       } catch (error) {
-        if (!closed) ui.toast(t("toast.failed", { error: error?.message || String(error) }), "error");
+        if (!closed || afterClose) ui.toast(t("toast.failed", { error: error?.message || String(error) }), "error");
       }
     };
 
@@ -827,8 +828,7 @@ export default function mount(thingport) {
     lastRead = found;
     // Lending as the user chose, whichever board chose it, and after a save of that refused.
     const lending = all.some(
-      (entry) =>
-        entry.mine && isJob(entry.value) && typeof entry.lend === "boolean" && (entry.lend || lends(entry.value)),
+      (entry) => entry.mine && typeof entry.lend === "boolean" && (entry.lend || lends(entry.value)),
     );
     if (lending && Date.now() >= lendPausedUntil) void lendAfterRead(all);
   }
@@ -865,10 +865,11 @@ export default function mount(thingport) {
 
   /** Saves the user's jobs again where their models aren't lent as `lending`, the user's choice, says: just chosen,
    *  chosen on another board, or saved before there was one. Nothing when the choice couldn't be read. Each goes over
-   *  the job as `jobs` has it, with the choice as decided; one changed since is left to the read after. */
-  async function lendAsChosen(jobs, lending) {
+   *  the job as `jobs` has it, with the choice as decided; one changed since is left to the read after. `finish`, for a
+   *  choice made here: it goes on once the board is closed. */
+  async function lendAsChosen(jobs, lending, finish = false) {
     const lend = await lending;
-    if (closed || lend === null) return;
+    if ((closed && !finish) || lend === null) return;
     const unmatched = relend(jobs, lend).filter((entry) => !removing.has(entry.key));
     if (!unmatched.length) return;
     await change(async () => {
@@ -1273,8 +1274,17 @@ export default function mount(thingport) {
     const asked = ++menus;
     const entry = entries?.find((other) => other.key === key && (other.user?.id ?? "") === who);
     if (!entry) return;
-    const { readable } = await look(entry.value.modelId);
+    const modelId = entry.value.modelId;
+    const drops = dropped.get(modelId) ?? 0;
+    let { readable } = await look(modelId);
+    // Dropped while it went, as when a save lent the model meanwhile: what it says now.
+    if ((dropped.get(modelId) ?? 0) !== drops) ({ readable } = await look(modelId));
     if (closed || asked !== menus) return;
+    // The card's button as it is now: a redraw while the model was looked up replaces it.
+    const button = opener?.isConnected
+      ? opener
+      : board.querySelector(`.pq-card[data-who="${CSS.escape(who)}"][data-key="${CSS.escape(key)}"] .pq-more`);
+    if (!button) return;
     const own = entry.mine && !removing.has(key);
     // Someone else's the user may print: moved like their own, but its note and whether it stays are its writer's.
     const helping = !entry.mine && canChange(entry);
@@ -1333,12 +1343,17 @@ export default function mount(thingport) {
       element.append(button);
     }
     shell.append(element);
-    const box = opener.getBoundingClientRect();
+    const box = button.getBoundingClientRect();
     const frame = shell.getBoundingClientRect();
     const left = Math.min(box.right - frame.left - element.offsetWidth, frame.width - element.offsetWidth - 8);
     element.style.left = `${Math.max(8, left)}px`;
-    element.style.top = `${box.bottom - frame.top + 4}px`;
-    menu = { element, opener };
+    // Below the card, or above it where it fits only there or there's more room; scrolling where it fits neither.
+    const below = frame.bottom - box.bottom - 12;
+    const above = box.top - frame.top - 12;
+    const up = element.offsetHeight > below && above > below;
+    element.style.maxHeight = `${Math.max(96, up ? above : below)}px`;
+    element.style.top = `${up ? box.top - frame.top - 4 - element.offsetHeight : box.bottom - frame.top + 4}px`;
+    menu = { element, opener: button };
     element.querySelector("button")?.focus();
   }
 
@@ -1360,30 +1375,33 @@ export default function mount(thingport) {
   };
   root.querySelector("#pq-share").addEventListener(
     "click",
-    safely(async () => {
-      // The dialog's own hint says what helpers may do, models included, from what it reads as it opens.
-      const chosen = await shared.share({ see: t("share.see"), help: t("share.help") });
-      if (!chosen) return;
-      showAudience(chosen);
-      // Letting them print the user's jobs opens the models of those waiting or printing, and seeing only shuts them:
-      // all the user's jobs as stored now, those added on another device since too, read once more when that fails.
-      // Failing again, those the board read go now, and the user is told the board reads again for the rest. The
-      // choice is read again once they're in, as another board may have made a newer one; the one made here when that
-      // can't be read.
-      const read = await allJobs(shared)
-        .catch(() => allJobs(shared))
-        .catch(() => null);
-      const now = lendingOn(thingport).then((choice) => (choice === null ? lendingOn(thingport, chosen) : choice));
-      try {
-        await lendAsChosen(read ?? entries ?? [], now);
-      } finally {
-        if (read === null && !closed) {
-          ui.toast(t("toast.unread"), "warning");
-          readAgain = true;
-          if (!saving) settled();
+    safely(
+      async () => {
+        // The dialog's own hint says what helpers may do, models included, from what it reads as it opens.
+        const chosen = await shared.share({ see: t("share.see"), help: t("share.help") });
+        if (!chosen) return;
+        showAudience(chosen);
+        // Letting them print the user's jobs opens the models of those waiting or printing, and seeing only shuts them:
+        // all the user's jobs as stored now, those added on another device since too, read once more when that fails.
+        // Failing again, those the board read go now, and the user is told the rest wait for the board's next read. The
+        // choice is read again once they're in, as another board may have made a newer one; the one made here when that
+        // can't be read. It all goes on, and is told of, if the board is closed meanwhile.
+        const read = await allJobs(shared)
+          .catch(() => allJobs(shared))
+          .catch(() => null);
+        const now = lendingOn(thingport).then((choice) => (choice === null ? lendingOn(thingport, chosen) : choice));
+        try {
+          await lendAsChosen(read ?? entries ?? [], now, true);
+        } finally {
+          if (read === null) {
+            ui.toast(t("toast.unread"), "warning");
+            if (!closed) readAgain = true;
+            if (!saving) settled();
+          }
         }
-      }
-    }),
+      },
+      { afterClose: true },
+    ),
   );
 
   // The cards: their menus, notes, and dragging the user's own within the queue or between columns.

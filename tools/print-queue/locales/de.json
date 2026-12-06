@@ -77,5 +77,5 @@
   "toast.failed": "Das konnte nicht gespeichert werden: {error}",
   "toast.queued": "{name} ist in deiner Druckwarteschlange",
   "toast.stale": "Jemand hat das gerade geändert: Die Tafel wird neu geladen.",
-  "toast.unread": "Nicht alle deine Druckaufträge konnten gelesen werden: Die Tafel wird neu geladen, damit diese Wahl für jeden gilt."
+  "toast.unread": "Nicht alle deine Druckaufträge konnten gelesen werden: Für die übrigen gilt diese Wahl, sobald die Tafel sie das nächste Mal liest."
 }

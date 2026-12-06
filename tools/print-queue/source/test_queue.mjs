@@ -542,6 +542,14 @@ test("the user's change to a job is kept only over what the board read, so a pri
     model: null,
   });
   assert.equal("model" in sent.at(-1)[1], false);
+  // Something under its key that isn't a job, written by someone printing it, is saved over unlent.
+  current = null;
+  lent = true;
+  assert.deepEqual(await saveOver(shared, "job:a", { value: null, lend: true, model: model.id }, null, true), {
+    lend: false,
+    model: model.id,
+  });
+  assert.equal(lent, false);
 });
 
 test("models are lent only where the user lets people print theirs and social features are on; unread is no choice", async () => {
@@ -602,8 +610,14 @@ test("the user's jobs lending their models otherwise than they chose are the one
   // Letting people print them opens those waiting or printing; seeing only shuts those that do.
   assert.deepEqual(relend(all, true), [waiting, printing]);
   assert.deepEqual(relend(all, false), [lending]);
-  // Something under a job's key that isn't one is left alone.
-  assert.deepEqual(relend([{ ...mine("job:h", queued, false), value: null }], true), []);
+  // Something under a job's key that isn't one, as someone printing it can write, lends nothing: one still lent is
+  // shut whatever the choice, and one that isn't is left alone.
+  const broken = { ...mine("job:h", queued, true), value: null };
+  assert.deepEqual(relend([broken], true), [broken]);
+  assert.deepEqual(relend([broken], false), [broken]);
+  assert.deepEqual(relend([{ ...broken, lend: false }], true), []);
+  assert.equal(lends(null), false);
+  assert.equal(lends({ status: "queued" }), false);
 });
 
 test("a read of the board that only changes who may print a job is still new", () => {

@@ -56,7 +56,8 @@ export function isJob(value) {
 
 /** Whether a job opens its model to the people who see the queue: while it waits or prints, when it's needed. */
 export function lends(job) {
-  return ACTIVE.has(job.status);
+  // Something else under a job's key, as someone printing it can write, lends nothing.
+  return isJob(job) && ACTIVE.has(job.status);
 }
 
 /** Someone else's job `key` changed to `value`, as the `previous` and `next` that `shared.replace` takes. `before` is
@@ -274,7 +275,7 @@ export async function saveOver(shared, key, before, value, lending) {
   const previous = { key, store: "shared", value: before.value };
   // A Thingport instance too old to say whether it lends doesn't compare it, nor say what it's stored with.
   if (typeof before.lend === "boolean") previous.lend = before.lend;
-  const model = before.model === undefined ? value.modelId : before.model;
+  const model = before.model === undefined ? value?.modelId : before.model;
   const choice = await lending;
   // No choice read, as when the read failed: it lends as it did, until it's done.
   const lend = Boolean(model) && (choice === null ? Boolean(before.lend) : Boolean(choice)) && lends(value);
@@ -295,7 +296,6 @@ export function relend(entries, lend) {
   return entries.filter(
     (entry) =>
       entry.mine &&
-      isJob(entry.value) &&
       typeof entry.lend === "boolean" &&
       // One saved without its model, gone since, has nothing to lend.
       entry.lend !== (lend && Boolean(entry.modelId) && lends(entry.value)),

@@ -413,7 +413,10 @@
   .pq-menu {
     position: absolute;
     z-index: 10;
+    box-sizing: border-box;
     min-width: 190px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 6px 0;
     border-radius: 10px;
     background: var(--tp-paper);

@@ -81,5 +81,5 @@
   "toast.failed": "Nepavyko įrašyti: {error}",
   "toast.queued": "„{name}“ jūsų spausdinimo eilėje",
   "toast.stale": "Kažkas tai ką tik pakeitė – lenta įkeliama iš naujo.",
-  "toast.unread": "Nepavyko perskaityti visų jūsų užduočių – lenta įkeliama iš naujo, kad šis pasirinkimas tektų kiekvienai."
+  "toast.unread": "Nepavyko perskaityti visų jūsų užduočių – praleistoms šis pasirinkimas bus pritaikytas, kai lenta jas perskaitys kitą kartą."
 }

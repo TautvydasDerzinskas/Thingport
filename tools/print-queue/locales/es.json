@@ -79,5 +79,5 @@
   "toast.failed": "No se pudo guardar: {error}",
   "toast.queued": "{name} está en tu cola de impresión",
   "toast.stale": "Alguien lo cambió mientras tanto: se vuelve a cargar el tablero.",
-  "toast.unread": "No se pudieron leer todos tus trabajos: se vuelve a cargar el tablero para aplicar esta elección a cada uno."
+  "toast.unread": "No se pudieron leer todos tus trabajos: los que faltan seguirán esta elección la próxima vez que el tablero los lea."
 }

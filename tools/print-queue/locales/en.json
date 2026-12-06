@@ -35,7 +35,7 @@
   "note.label": "Note",
   "note.placeholder": "Settings, filament, how it went…",
   "note.save": "Save",
-  "notify.failed": "{name} failed for {who}",
+  "notify.failed": "{name} failed when {who} printed it",
   "notify.printed": "{who} printed {name}",
   "order.up": "Move up",
   "order.down": "Move down",
@@ -77,5 +77,5 @@
   "toast.failed": "Couldn't save that: {error}",
   "toast.queued": "{name} is in your print queue",
   "toast.stale": "Someone changed it meanwhile: reading the board again.",
-  "toast.unread": "Couldn't read all your jobs: reading the board again to apply this choice to each."
+  "toast.unread": "Couldn't read all your jobs: any it missed follow this choice the next time the board reads them."
 }
