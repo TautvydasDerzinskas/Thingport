@@ -138,7 +138,7 @@ ties an entry to a model, and \`list({ model })\` finds everyone's entries about
 A repository tool's metadata can add \`"shared": { "helpers": true, "lendModels": true }\`: helpers lets each user let
 the people theirs reach change them (\`editable\` entries, \`replace(previous, next, { owner, notify })\`), and
 lendModels lets \`set(key, value, { model, lend: true })\` open the writer's own model to them while social features
-are on (\`thingport.social()\`).
+are on (\`thingport.social()\`) and, with helpers, while the writer lets them change their entries.
 
 Never put anything private in a shared value, such as a model's thumbnail address, which carries the user's session.
 
