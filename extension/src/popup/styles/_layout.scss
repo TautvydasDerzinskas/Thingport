@@ -42,7 +42,12 @@ body {
     width: 32px;
     height: 32px;
     border-radius: t.r("sm");
-    @include m.focus-ring;
+
+    // The accent's darker step: the accent itself is under 3:1 on white.
+    &:focus-visible {
+      outline: 2px solid t.c("accent-hover");
+      outline-offset: 2px;
+    }
   }
 
   &__season {

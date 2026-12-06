@@ -87,6 +87,11 @@ describe("the season card's styles", () => {
     for (const selector of showing) expect(selector).toContain(":not([data-dismissed])");
   });
 
+  it("rings the focused icon in the accent's darker step, which keeps 3:1 on white", () => {
+    const focus = [...css.matchAll(/([^{}]*\.header__icon:focus-visible[^{}]*)\{([^}]*)\}/g)].map(([, , body]) => body);
+    expect(focus.join("")).toMatch(/outline:\s*2px solid var\(--tg-accent-hover\)/);
+  });
+
   it("writes its days in the text's colour, not the accent", () => {
     const when = rules.find(({ selectors }) => selectors.includes(".season-card__when"));
     expect(when?.body).toMatch(/color:\s*var\(--tg-text\)/);

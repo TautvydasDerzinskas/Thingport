@@ -79,6 +79,9 @@ describe("SeasonTooltip", () => {
       expect(about).toMatch(/north/);
       expect(about).toMatch(/south/);
     }
+    // An equinox's daylight runs a little past half the day.
+    expect(en.app.season.spring.about).toMatch(/nearly the same length/);
+    expect(en.app.season.autumn.about).toMatch(/nearly the same length/);
   });
 
   it("has words for every season", () => {

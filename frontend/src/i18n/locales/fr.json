@@ -5840,7 +5840,7 @@
       },
       "spring": {
         "name": "Équinoxe de mars",
-        "about": "Le jour et la nuit ont la même durée partout : printemps au nord, automne au sud."
+        "about": "Le jour et la nuit ont presque la même durée partout : printemps au nord, automne au sud."
       },
       "ramadan": {
         "name": "Ramadan et Aïd al-Fitr",
@@ -5876,7 +5876,7 @@
       },
       "autumn": {
         "name": "Équinoxe de septembre",
-        "about": "Le jour et la nuit ont la même durée partout : automne au nord, printemps au sud."
+        "about": "Le jour et la nuit ont presque la même durée partout : automne au nord, printemps au sud."
       },
       "coffee": {
         "name": "Journée internationale du café",

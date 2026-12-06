@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { easterSunday, equinox, formatSeasonDays, SEASONS, seasonDaysFor, seasonFor } from "./season";
 
 const on = (year: number, month: number, day: number) => seasonFor(new Date(year, month - 1, day, 12));
@@ -139,6 +139,19 @@ describe("seasonDaysFor", () => {
 
   it("is null on an ordinary day", () => {
     expect(seasonDaysFor(new Date(2026, 9, 14, 12))).toBeNull();
+  });
+
+  it("keeps a looked-up season's own days after a move west since the page loaded", async () => {
+    try {
+      vi.stubEnv("TZ", "Europe/Vilnius");
+      vi.resetModules();
+      const fresh = await import("./season");
+      vi.stubEnv("TZ", "America/New_York");
+      const found = fresh.seasonDaysFor(new Date(2026, 11, 6, 12));
+      expect([found?.season, found?.first.getDate(), found?.last.getDate()]).toEqual(["hanukkah", 4, 11]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 
