@@ -668,8 +668,10 @@ describe("a PrusaSlicer project's copy for a printer", () => {
       const { text } = await copyOf(project, forPlan);
       return parseModelSettings(await text("Metadata/model_settings.config"))["3"].settings;
     };
+    // A stand-in keeps its outer brim, of the project's no width, which Bambu Studio draws as none (Brim.cpp): its
+    // width isn't the object's own, so a copy made from the stand-in takes its profile's.
     expect(await gear({ ...plan, standIn: true } as AdaptPlan)).toMatchObject({
-      brim_type: "no_brim",
+      brim_type: "outer_only",
       brim_width: "0",
     });
     const own = await gear(plan);

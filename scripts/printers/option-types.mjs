@@ -2,7 +2,7 @@
 // each reads every option as, from the options PrintConfigDef declares (src/libslic3r/PrintConfig.cpp), the default
 // of each option a printer preset holds (Preset::printer_options in src/libslic3r/Preset.cpp), as a preset file writes
 // it, and the number each name of OrcaSlicer's lists of enums stands for (PrintConfig.hpp and the headers it includes);
-// and each other slicer of OrcaSlicer's format's own printer defaults. Run it after bumping any of their refs:
+// and the same of each other slicer of OrcaSlicer's format. Run it after bumping any of their refs:
 //
 //   node scripts/printers/option-types.mjs                       fetch each slicer's files from GitHub
 //   node scripts/printers/option-types.mjs prusaslicer=<dir> orcaslicer=<dir> …   or read them from a copy of libslic3r
@@ -21,9 +21,9 @@ const SLICERS = [
   { id: "prusaslicer", prefix: "PRUSA", lists: "nozzles", enumLists: false },
   { id: "orcaslicer", prefix: "ORCA", lists: "variants", enumLists: true },
 ];
-// Every other source of OrcaSlicer's format (Bambu Studio and the slicers built on either) is read with OrcaSlicer's
-// types and sizing, but a printer preset leaving an option out takes that slicer's own default: its printer defaults
-// are written too, as <PREFIX>_PRINTER_DEFAULTS, the prefix from its id.
+// Every other source of OrcaSlicer's format (Bambu Studio and the slicers built on either) is read with its own types,
+// enum numbers and printer defaults, written as <PREFIX>_OPTIONS and so on, the prefix from its id, but sized as
+// OrcaSlicer sizes a printer's lists.
 const prefixOf = (id) => id.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
 
 /** The text with its comments blanked out, so a declaration that's commented out isn't read. */
@@ -136,6 +136,16 @@ function keysOf(expr, code, plain, at) {
   }
   throw new Error(`can't read the key of add(${expr}, …): teach option-types.mjs this declaration`);
 }
+
+/** `text` with the names a loop or lambda makes a declaration with replaced by what its call gives each (`bind`). */
+const bound = (bind, text) =>
+  Object.entries(bind)
+    .toSorted(([a], [b]) => b.length - a.length)
+    .reduce(
+      (out, [name, value]) =>
+        out.replace(new RegExp(String.raw`(?<![\w.])${name.replace(".", String.raw`\.`)}(?!\w)`, "g"), value),
+      text,
+    );
 
 /** Each `add(<key>, <type>)` in PrintConfigDef's constructor, in order: the keys it declares, its type, and its code
  *  up to the next one, which sets its default. */
@@ -250,9 +260,10 @@ export function enumListValues(source, headers) {
   const lists = new Map();
   for (const declaration of declarations(source)) {
     if (declaration.type !== "coEnums") continue;
-    const declared = /ConfigOptionEnum<(\w+)>::get_enum_values|set_enum<(\w+)>/.exec(declaration.code);
-    const type = declared?.[1] ?? declared?.[2];
-    for (const { key } of declaration.keys) {
+    for (const { key, bind } of declaration.keys) {
+      // Its enum, where a lambda it's declared in is given it too.
+      const declared = /ConfigOptionEnum<(\w+)>::get_enum_values|set_enum<(\w+)>/.exec(bound(bind, declaration.code));
+      const type = declared?.[1] ?? declared?.[2];
       const names = keys.get(type);
       const values = constants.get(type);
       if (values === null) throw new Error(`${key}: its enum ${type} is defined twice`);
@@ -420,17 +431,9 @@ export function printerDefaults(source, presetSource, headers = []) {
       const sets = [...declaration.plain.matchAll(/\bset_default_value\s*\(/g)];
       if (sets.length !== 1) throw new Error(`${key}: ${sets.length} defaults`);
       // What a loop or lambda gives the names it's made with, in its default and in the code naming its enum.
-      const bound = (text) =>
-        Object.entries(bind)
-          .toSorted(([a], [b]) => b.length - a.length)
-          .reduce(
-            (out, [name, value]) =>
-              out.replace(new RegExp(String.raw`(?<![\w.])${name.replace(".", String.raw`\.`)}(?!\w)`, "g"), value),
-            text,
-          );
-      const expr = bound(callArguments(declaration.code, sets[0].index + sets[0][0].length - 1)[0]);
+      const expr = bound(bind, callArguments(declaration.code, sets[0].index + sets[0][0].length - 1)[0]);
       try {
-        defaults.set(key, defaultText(expr, declaration.type, enums, bound(declaration.code), constants));
+        defaults.set(key, defaultText(expr, declaration.type, enums, bound(bind, declaration.code), constants));
       } catch (err) {
         throw new Error(`${key}: ${err.message}`);
       }
@@ -502,7 +505,11 @@ async function main() {
   const { sources } = JSON.parse(readFileSync(path.join(HERE, "sources.json"), "utf8"));
   const given = Object.fromEntries(process.argv.slice(2).map((arg) => arg.split(/=(.*)/s).slice(0, 2)));
   const blocks = [];
-  for (const { id, prefix, lists: sizing, enumLists } of SLICERS) {
+  const forks = sources
+    .filter(({ id, format }) => format === "orca" && !SLICERS.some((s) => s.id === id))
+    .map(({ id }) => ({ id, prefix: prefixOf(id), lists: null, enumLists: true }));
+  const slicers = [...SLICERS, ...forks];
+  for (const { id, prefix, lists: sizing, enumLists } of slicers) {
     const source = sources.find((s) => s.id === id);
     const config = await read(given[id], source, "PrintConfig.cpp");
     const preset = await read(given[id], source, "Preset.cpp");
@@ -534,7 +541,8 @@ async function main() {
     }
     const keyWords = (name, doc, keys) =>
       `/** ${doc} */\nexport const ${prefix}_${name} = words(\`\n${wrap(keys.toSorted(), 118, "  ")}\n\`);`;
-    blocks.push(keyWords("EXTRUDER_KEYS", `The options ${label} sizes to a printer's nozzles.`, extruderKeys));
+    if (sizing)
+      blocks.push(keyWords("EXTRUDER_KEYS", `The options ${label} sizes to a printer's nozzles.`, extruderKeys));
     if (sizing === "variants") {
       const { variant, pair } = variantKeys(config, [...defaults.keys()]);
       blocks.push(
@@ -544,29 +552,24 @@ async function main() {
     }
     console.log(`${label}: ${types.size} options, ${defaults.size} printer defaults`);
   }
-  const forks = sources.filter(({ id, format }) => format === "orca" && !SLICERS.some((s) => s.id === id));
-  for (const source of forks) {
-    const label = `${source.name} ${source.ref}`;
-    const config = await read(given[source.id], source, "PrintConfig.cpp");
-    const preset = await read(given[source.id], source, "Preset.cpp");
-    const header = await read(given[source.id], source, "PrintConfig.hpp");
-    const { defaults } = printerDefaults(config, preset, [header]);
-    blocks.push(defaultsBlock(prefixOf(source.id), label, defaults));
-    console.log(`${label}: ${defaults.size} printer defaults`);
-  }
-  const ids = [...SLICERS.map(({ id, prefix }) => [id, prefix]), ...forks.map(({ id }) => [id, prefixOf(id)])];
   blocks.push(
-    `/** Each slicer's printer defaults, by its id in sources.json. */\nexport const PRINTER_DEFAULTS = {\n${ids
-      .map(
-        ([id, prefix]) => `  ${/^[A-Za-z_$][\w$]*$/.test(id) ? id : JSON.stringify(id)}: ${prefix}_PRINTER_DEFAULTS,`,
+    `/** Each slicer's tables, by its id in sources.json. */\nexport const SLICER_TABLES = {\n${slicers
+      .map(({ id, prefix, enumLists }) =>
+        [
+          `  ${/^[A-Za-z_$][\w$]*$/.test(id) ? id : JSON.stringify(id)}: {`,
+          `    options: ${prefix}_OPTIONS,`,
+          `    printerDefaults: ${prefix}_PRINTER_DEFAULTS,`,
+          ...(enumLists ? [`    enumValues: ${prefix}_ENUM_VALUES,`] : []),
+          "  },",
+        ].join("\n"),
       )
       .join("\n")}\n};`,
   );
   const out = `// Generated by scripts/printers/option-types.mjs from each slicer's PrintConfig.cpp, Preset.cpp and PrintConfig.hpp at
 // the release sources.json pins: don't edit it, run that again after bumping one. Each option the slicer knows, by key:
-// the type it reads it as; the default of each option a printer preset holds, as a preset file writes it; the options
-// it sizes to a printer's nozzles or extruder variants; and the number each name of a list of enums stands for, where a
-// condition reads one. Each other slicer of OrcaSlicer's format's own printer defaults too.
+// the type it reads it as; the default of each option a printer preset holds, as a preset file writes it; the number
+// each name of a list of enums stands for, where a condition reads one; and the options PrusaSlicer and OrcaSlicer size
+// to a printer's nozzles or extruder variants, as the other slicers of OrcaSlicer's format are read sizing them.
 
 const words = (text) => text.trim().split(/\\s+/);
 const table = (groups) =>

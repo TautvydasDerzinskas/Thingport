@@ -16,7 +16,7 @@ import { Condition, optionValue, slicerFloats } from "../../scripts/printers/lib
 import { alternatives, nameKey, splitConfig, stripBrand } from "../../scripts/printers/lib/identity.mjs";
 import { mergeCatalogue } from "../../scripts/printers/lib/merge.mjs";
 import { readOrcaProfiles } from "../../scripts/printers/lib/orca.mjs";
-import { PRINTER_DEFAULTS } from "../../scripts/printers/lib/optionTypes.mjs";
+import { SLICER_TABLES } from "../../scripts/printers/lib/optionTypes.mjs";
 import { readPrusaProfiles } from "../../scripts/printers/lib/prusa.mjs";
 import { writeCatalogue } from "../../scripts/printers/lib/write.mjs";
 import { enumListValues, optionTypes, printerDefaults, variantKeys } from "../../scripts/printers/option-types.mjs";
@@ -523,6 +523,18 @@ describe("the catalogue generator", () => {
     });
     // Without the header defining the names, that enum's are unread, and stop it.
     expect(() => printerDefaults(config, preset)).toThrow(/flow_type: can't read the names of FilamentVolumeType/);
+    // Each lambda call's list of enums numbered by its own enum too, the names given as constants read.
+    const numbers = `enum ExtruderType { etDirectDrive, etBowden }; enum NozzleVolumeType { nvtStandard, nvtHighFlow };
+      enum FilamentVolumeType { fvtStandard, fvtHighFlow };`;
+    expect(
+      Object.fromEntries(
+        [...enumListValues(config, [header, numbers])].map(([key, names]) => [key, Object.fromEntries(names)]),
+      ),
+    ).toEqual({
+      extruder_type: { "Direct Drive": 0, Bowden: 1 },
+      nozzle_volume_type: { Standard: 0, "High Flow": 1 },
+      flow_type: { standard: 0, high_flow: 1 },
+    });
   });
 
   it("reads which printer options OrcaSlicer sizes to the extruder variants", () => {
@@ -891,7 +903,8 @@ describe("the catalogue generator", () => {
         });
       for (const [name, condition] of [
         ["Second retraction", "retraction_length[1] == 1.2"],
-        ["Brass", "nozzle_type[0] == 4"],
+        // Any type but none: brass is 4 in OrcaSlicer, 3 in Creality Print.
+        ["Nozzle type", "nozzle_type[0] != 0"],
         ["Tall layers", "max_layer_height[0] > 0.2"],
       ])
         write(`Acme/process/${name}.json`, {
@@ -908,13 +921,13 @@ describe("the catalogue generator", () => {
           ]),
         );
       expect(fits({ id: "orcaslicer" })).toEqual({
-        "Acme One inherited": ["Brass", "Tall layers"],
-        "Acme One own": ["Brass", "Second retraction", "Tall layers"],
+        "Acme One inherited": ["Nozzle type", "Tall layers"],
+        "Acme One own": ["Nozzle type", "Second retraction", "Tall layers"],
       });
       // A slicer keeping a base as written (Creality Print's) sizes the printer's lists alone, the nils from its defaults.
       expect(fits({ id: "crealityprintlink" })).toEqual({
         "Acme One inherited": ["Second retraction", "Tall layers"],
-        "Acme One own": ["Brass", "Second retraction", "Tall layers"],
+        "Acme One own": ["Nozzle type", "Second retraction", "Tall layers"],
       });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -922,12 +935,13 @@ describe("the catalogue generator", () => {
   });
 
   it("gives a printer preset each slicer's own default for a setting it leaves out", () => {
-    // Every source of OrcaSlicer's format has its own.
+    // Every source of OrcaSlicer's format has its own, with its option types and enum numbers.
     const { sources } = JSON.parse(
       fs.readFileSync(path.resolve(__dirname, "../../scripts/printers/sources.json"), "utf8"),
     );
     const orcaFormat = sources.filter((s: any) => s.format === "orca").map((s: any) => s.id);
-    expect(orcaFormat.filter((id: string) => !(PRINTER_DEFAULTS as Record<string, object>)[id])).toEqual([]);
+    const tables = SLICER_TABLES as Record<string, { enumValues?: object }>;
+    expect(orcaFormat.filter((id: string) => !tables[id]?.enumValues)).toEqual([]);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-defaults-"));
     const write = (file: string, json: object) => {
       fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -959,6 +973,86 @@ describe("the catalogue generator", () => {
       expect(fits("qidistudio")).toEqual(["One material"]);
       expect(fits("orcaslicer")).toEqual([]);
       expect(fits("crealityprintlink")).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads a fork's presets with its own option types and enum names, and a nested JSON list as the slicer does", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-forks-"));
+    const write = (file: string, json: object) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), JSON.stringify(json));
+    };
+    try {
+      write("Acme.json", {
+        name: "Acme",
+        machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
+      });
+      write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
+      for (const [name, own] of [
+        // Its nested lists made text as the slicer makes them: "1,2#3,4", read as 1, 2 and 4; "a"#"c", which a list of
+        // strings can't be read from.
+        [
+          "Acme One standard",
+          {
+            nozzle_type: "brass",
+            grab_length: [
+              ["1", "2"],
+              ["3", "4"],
+            ],
+            imex_mode_names: [["a"], ["c"]],
+          },
+        ],
+        ["Acme One high flow", { nozzle_volume_type: ["high_flow"] }],
+        ["Acme One fans", { fan_max_speed: ["7"] }],
+      ] as const)
+        write(`Acme/machine/${name}.json`, {
+          type: "machine",
+          name,
+          instantiation: "true",
+          printer_model: "Acme One",
+          ...own,
+        });
+      for (const [name, condition] of [
+        ["Standard flow", "nozzle_volume_type[0] == 0"],
+        ["High flow", "nozzle_volume_type[0] == 1"],
+        ["Brass", 'nozzle_type == "brass"'],
+        ["Third grab 4", "grab_length[2] == 4"],
+        ["Third grab 3", "grab_length[2] == 3"],
+        ["Mode a", 'imex_mode_names[0] == "a"'],
+        ["Half fan", "fan_max_speed[0] / 2 == 3"],
+        ["Fan unindexed", "fan_max_speed == 7"],
+      ])
+        write(`Acme/process/${name}.json`, {
+          type: "process",
+          name,
+          instantiation: "true",
+          compatible_printers_condition: condition,
+        });
+      const fits = (id: string) =>
+        Object.fromEntries(
+          readOrcaProfiles(dir, { id }).vendors[0].models[0].variants.map((v: any) => [
+            v.preset,
+            v.processes.map((p: any) => p.name).toSorted(),
+          ]),
+        );
+      // Snapmaker Orca's flow types are "standard" (its default) and "high_flow", its nozzle type one name, not a list;
+      // it passes over the options it doesn't have, these lists among them.
+      expect(fits("snapmaker-orca")).toEqual({
+        "Acme One fans": ["Fan unindexed", "Standard flow"],
+        "Acme One high flow": ["High flow"],
+        "Acme One standard": ["Brass", "Standard flow"],
+      });
+      // OrcaSlicer has the lists, and makes text of them as it reads them; its fan speeds are fractions, a list of which
+      // it reads at the first without an index.
+      expect(fits("orcaslicer")).toEqual({
+        "Acme One fans": ["Fan unindexed"],
+        "Acme One high flow": [],
+        "Acme One standard": ["Third grab 4"],
+      });
+      // Bambu Studio's are whole numbers, halved to a whole one, a list of which it doesn't read without one.
+      expect(fits("bambustudio")["Acme One fans"]).toEqual(["Half fan"]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

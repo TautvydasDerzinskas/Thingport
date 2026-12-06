@@ -7,15 +7,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Condition, optionValue } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
-import {
-  ORCA_ENUM_VALUES,
-  ORCA_EXTRUDER_KEYS,
-  ORCA_OPTIONS,
-  ORCA_PRINTER_DEFAULTS,
-  ORCA_VARIANT_KEYS,
-  ORCA_VARIANT_PAIR_KEYS,
-  PRINTER_DEFAULTS,
-} from "./optionTypes.mjs";
+import { ORCA_EXTRUDER_KEYS, ORCA_VARIANT_KEYS, ORCA_VARIANT_PAIR_KEYS, SLICER_TABLES } from "./optionTypes.mjs";
 
 // Template printers, not real ones.
 const SKIP_VENDORS = new Set(["Custom", "OrcaArena"]);
@@ -33,23 +25,56 @@ const asList = (v) => {
   if (typeof v === "string" && v.includes(";")) return v.split(";").filter(Boolean);
   return [v];
 };
-// How OrcaSlicer reads a condition: its option types, and the count of extruders it gives one as a whole number.
-const RULES = { types: new Map([...ORCA_OPTIONS, ["num_extruders", "coInt"]]) };
-/** A key OrcaSlicer doesn't know (a fork's own option), as a condition is likeliest to read it: a number where its
- *  text is one, its text otherwise. */
-const untypedValue = (v) => {
-  const text = String(v).trim();
-  return /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) ? Number(text) : String(v);
+// The text a JSON list's items are set apart by, where it isn't a comma, by the option's type (load_from_json).
+const SEPARATORS = { coStrings: ";", coPointsGroups: "#" };
+/** A JSON list as the slicer makes text of it before it reads it (load_from_json's parse_str_arr): its items set apart
+ *  by `separator`, a list among them by "#" and its own items so; a list of strings' items quoted, with escapes. */
+function jsonListText(list, separator, quoted) {
+  return list
+    .map((item, i) => {
+      const text = Array.isArray(item)
+        ? jsonListText(item, separator, quoted)
+        : quoted
+          ? `"${String(item).replace(/[\\"\r\n]/g, (c) => ({ "\r": "\\r", "\n": "\\n" })[c] ?? `\\${c}`)}"`
+          : String(item);
+      return i ? `${Array.isArray(item) ? "#" : separator}${text}` : text;
+    })
+    .join("");
+}
+/** A machine setting as a condition reads it, by the type the slicer reads its option as (optionValue), from the text
+ *  the slicer makes of a JSON list; a flat list of strings is its strings. Undefined where a condition gets nothing it
+ *  can read, a key the slicer doesn't declare among them, which it passes over (handle_legacy). */
+const settingValue = (slicer, key, v) => {
+  const type = slicer.types.get(key);
+  if (!type) return undefined;
+  const nested = Array.isArray(v) && v.some(Array.isArray);
+  if (type === "coStrings" && Array.isArray(v) && !nested) return v.map(String);
+  const text = Array.isArray(v) ? jsonListText(v, SEPARATORS[type] ?? ",", type === "coStrings") : String(v);
+  return optionValue(type, key, text, "orca", slicer.enums[key]);
 };
-/** A machine setting as a condition reads it, by the type OrcaSlicer reads its option as (optionValue): from its text,
- *  a JSON list joined with commas first (load_from_json), but a list of strings is its strings. Undefined where a
- *  condition gets nothing it can read. */
-const settingValue = (key, v) => {
-  const type = ORCA_OPTIONS.get(key);
-  if (!type) return Array.isArray(v) ? v.map(untypedValue) : untypedValue(v);
-  if (type === "coStrings" && Array.isArray(v)) return v.map(String);
-  return optionValue(type, key, Array.isArray(v) ? v.map(String).join(",") : String(v), "orca", ORCA_ENUM_VALUES[key]);
-};
+
+const slicers = new Map();
+/** How a slicer of OrcaSlicer's format reads a preset, by its source id (OrcaSlicer's for one option-types.mjs hasn't
+ *  read): the type it reads each option as, the number each name of its lists of enums stands for, its rules for a
+ *  condition (those types, and the count of extruders as a whole number), and its own defaults for a printer preset as
+ *  a condition reads them, each it can't read left out and an empty list (which a preset file can't write) empty.
+ *  Never changed. */
+function slicerOf(id) {
+  if (slicers.has(id)) return slicers.get(id);
+  const tables = SLICER_TABLES[id]?.enumValues ? SLICER_TABLES[id] : SLICER_TABLES.orcaslicer;
+  const slicer = {
+    types: tables.options,
+    enums: tables.enumValues,
+    rules: { types: new Map([...tables.options, ["num_extruders", "coInt"]]) },
+  };
+  slicer.defaults = Object.fromEntries(
+    Object.entries(tables.printerDefaults)
+      .map(([key, v]) => [key, Array.isArray(v) && !v.length ? [] : settingValue(slicer, key, v)])
+      .filter(([, v]) => v !== undefined),
+  );
+  slicers.set(id, slicer);
+  return slicer;
+}
 
 /** A condition's text as the slicer reads the setting before it parses it: text with its escapes
  *  (unescape_string_cstyle). One ending in a lone backslash, which it won't load, throws. */
@@ -73,17 +98,17 @@ const variantCount = (settings) => settings.printer_extruder_variant?.length ?? 
 /** A machine's settings padded as the slicer pads each preset it loads (extend_default_config_length): one item per
  *  extruder variant (printer_extruder_variant), two for a machine limit, a list holding nothing but nil taking the first
  *  of `defaults`' (its parent's, or the slicer's defaults); a list of text or points it can't grow from nothing stays
- *  empty. */
-function padLists(settings, defaults) {
-  padKeys(settings, ORCA_VARIANT_KEYS, variantCount(settings), defaults);
-  padKeys(settings, ORCA_VARIANT_PAIR_KEYS, variantCount(settings) * 2, defaults);
+ *  empty. `types`: the slicer's option types. */
+function padLists(settings, defaults, types) {
+  padKeys(settings, ORCA_VARIANT_KEYS, variantCount(settings), defaults, types);
+  padKeys(settings, ORCA_VARIANT_PAIR_KEYS, variantCount(settings) * 2, defaults, types);
 }
 
-function padKeys(settings, keys, n, defaults) {
+function padKeys(settings, keys, n, defaults, types) {
   for (const key of keys) {
     const list = settings[key];
     if (!Array.isArray(list)) continue;
-    const nil = NIL_LISTS.has(ORCA_OPTIONS.get(key)) && list.every((v) => v === null);
+    const nil = NIL_LISTS.has(types.get(key)) && list.every((v) => v === null);
     if (nil) settings[key] = resized([], n, defaults[key]?.[0]);
     else if (list.length) settings[key] = resized(list, n);
   }
@@ -93,10 +118,11 @@ function padKeys(settings, keys, n, defaults) {
  * A machine's per-extruder lists sized as the slicer sizes them when it loads the machine: padded (padLists), then,
  * without single-extruder multi-material, one extruder variant list per nozzle, the variants rebuilt from it, and the
  * other per-extruder lists one item per nozzle (Preset::normalize, set_num_extruders), an empty one grown from the
- * slicer's `defaults`. `padded`: padLists has been.
+ * slicer's defaults (slicerOf). `padded`: padLists has been.
  */
-function sizeLists(settings, defaults, padded = false) {
-  if (!padded) padLists(settings, defaults);
+function sizeLists(settings, slicer, padded = false) {
+  const { defaults, types } = slicer;
+  if (!padded) padLists(settings, defaults, types);
   const variants = () => variantCount(settings);
   if (settings.single_extruder_multi_material !== false) return;
   const nozzles = settings.nozzle_diameter.length;
@@ -109,7 +135,7 @@ function sizeLists(settings, defaults, padded = false) {
     const split = settings.extruder_variant_list.map((v) => String(v).split(/,+/));
     settings.printer_extruder_variant = split.flat();
     settings.printer_extruder_id = split.flatMap((each, i) => each.map(() => i + 1));
-    padKeys(settings, ORCA_VARIANT_PAIR_KEYS, variants() * 2, defaults);
+    padKeys(settings, ORCA_VARIANT_PAIR_KEYS, variants() * 2, defaults, types);
   }
   for (const key of ORCA_EXTRUDER_KEYS) {
     if (key === "default_filament_profile" || !Array.isArray(settings[key])) continue;
@@ -190,32 +216,15 @@ const given = (own) =>
     Object.entries(own).filter(([k, v]) => FACTS.has(k.toLowerCase()) || typeof v === "string" || Array.isArray(v)),
   );
 
-/** `settings` with each of `raw`'s set over it as a condition reads it (settingValue), one it can't read taking away
- *  the one under it. */
-function setOver(settings, raw) {
+/** `settings` with each of `raw`'s set over it as the slicer's condition reads it (settingValue), one it can't read
+ *  taking away the one under it. */
+function setOver(settings, raw, slicer) {
   for (const [key, v] of Object.entries(raw)) {
-    const value = settingValue(key, v);
+    const value = settingValue(slicer, key, v);
     if (value === undefined) delete settings[key];
     else settings[key] = value;
   }
   return settings;
-}
-
-const typedDefaults = new Map();
-/** A slicer's own defaults for a printer preset, by its source id (OrcaSlicer's for one option-types.mjs hasn't read),
- *  as a condition reads them: each it can't read left out, an empty list (which a preset file can't write) empty.
- *  Never changed. */
-function defaultSettings(id) {
-  if (!typedDefaults.has(id))
-    typedDefaults.set(
-      id,
-      Object.fromEntries(
-        Object.entries(PRINTER_DEFAULTS[id] ?? ORCA_PRINTER_DEFAULTS)
-          .map(([key, v]) => [key, Array.isArray(v) && !v.length ? [] : settingValue(key, v)])
-          .filter(([, v]) => v !== undefined),
-      ),
-    );
-  return typedDefaults.get(id);
 }
 
 // The slicers that pad each machine preset as they load it, before one inheriting it takes its settings
@@ -323,6 +332,7 @@ export function readOrcaProfiles(sourceDir, source) {
     ? path.join(sourceDir, "resources", "profiles")
     : sourceDir;
   const result = { vendors: [], problems: [] };
+  const slicer = slicerOf(source.id);
   const bundles = readdirSync(profiles)
     .filter((f) => f.endsWith(".json"))
     .sort();
@@ -395,16 +405,16 @@ export function readOrcaProfiles(sourceDir, source) {
       const parent =
         own.inherits && !seen.has(own.inherits) && presets.machine.has(own.inherits)
           ? paddedSettings(own.inherits, new Set(seen).add(name))
-          : defaultSettings(source.id);
+          : slicer.defaults;
       const settings = { ...parent };
       for (const [key, v] of Object.entries(given(own))) {
         if (key === "inherits" || key === "instantiation") continue;
-        const value = settingValue(key, v);
+        const value = settingValue(slicer, key, v);
         if (value === undefined) delete settings[key];
         else settings[key] = value;
       }
-      padLists(settings, parent);
-      if (String(own.instantiation ?? "") !== "false") sizeLists(settings, defaultSettings(source.id), true);
+      padLists(settings, parent, slicer.types);
+      if (String(own.instantiation ?? "") !== "false") sizeLists(settings, slicer, true);
       padded.set(name, settings);
       return settings;
     };
@@ -465,8 +475,8 @@ export function readOrcaProfiles(sourceDir, source) {
       let settings;
       if (PADS_EACH_PRESET.has(source.id)) settings = { ...paddedSettings(name) };
       else {
-        settings = setOver({ ...defaultSettings(source.id) }, r);
-        sizeLists(settings, defaultSettings(source.id));
+        settings = setOver({ ...slicer.defaults }, r, slicer);
+        sizeLists(settings, slicer);
       }
       // One per nozzle size, as the slicer counts them; never fewer than one, as an empty list reads as one 0.
       const extruders = settings.nozzle_diameter.length;
@@ -485,7 +495,7 @@ export function readOrcaProfiles(sourceDir, source) {
         if (p.printers.has(name)) return true;
         if (!p.condition) return false;
         try {
-          return p.condition.test(env, RULES);
+          return p.condition.test(env, slicer.rules);
         } catch {
           return false;
         }

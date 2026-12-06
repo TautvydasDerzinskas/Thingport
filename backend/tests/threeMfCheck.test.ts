@@ -3008,6 +3008,42 @@ describe("3MF check for publishing", () => {
       }
     });
 
+    it("keeps an object's brim type in a PrusaSlicer project's copy without the project's brim of no width", async () => {
+      const m5 = await copyFor(await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] }), {
+        printer: { id: "ankermake-m5", nozzle: "0.4" },
+      });
+      const prusaBrim = async (own: Record<string, string>) => {
+        const zip = await JSZip.loadAsync(m5.copy!);
+        const config = await zip.file("Metadata/Slic3r_PE.config")!.async("string");
+        zip.file(
+          "Metadata/Slic3r_PE.config",
+          `${config.replace(/\n; brim_(?:type|width) = [^\n]*/g, "").trimEnd()}\n; brim_width = 0\n`,
+        );
+        const objects = await zip.file("Metadata/Slic3r_PE_model.config")!.async("string");
+        const metadata = Object.entries(own)
+          .map(([key, value]) => `\n  <metadata type="object" key="${key}" value="${value}"/>`)
+          .join("");
+        zip.file("Metadata/Slic3r_PE_model.config", objects.replace(/(<object id="\d+"[^>]*>)/, `$1${metadata}`));
+        const { objects: copied } = await filesOf(
+          (await copyFor(await zip.generateAsync({ type: "uint8array" }), { printer: M5C })).copy!,
+        );
+        return Object.fromEntries(
+          [...copied.matchAll(/<metadata type="object" key="(brim_\w+)" value="([^"]*)"\/>/g)].map((m) => [m[1], m[2]]),
+        );
+      };
+      // An object setting its brim type alone keeps it, its width the profile's, not the project's 0, which reads as
+      // no brim; one setting its width keeps that.
+      expect(await prusaBrim({ brim_type: "outer_only" })).toEqual({ brim_type: "outer_only" });
+      expect(await prusaBrim({ brim_type: "outer_only", brim_width: "0" })).toEqual({
+        brim_type: "no_brim",
+        brim_width: "0",
+      });
+      expect(await prusaBrim({ brim_type: "outer_only", brim_width: "3" })).toEqual({
+        brim_type: "outer_only",
+        brim_width: "3",
+      });
+    });
+
     it("makes a copy of the site's slicer's own project whose objects stand beyond its bed, as of any other", async () => {
       const made = await copyFor(await bambuProject({ objects: [coin()], items: [{ object: 0, at: [110, 110] }] }), {
         printer: M5C,
