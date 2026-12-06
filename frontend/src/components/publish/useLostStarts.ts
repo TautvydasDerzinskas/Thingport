@@ -9,7 +9,7 @@ type Handlers = {
   onRun: (site: string, run: PublishJob) => void;
   /** The start made no run: its refusal. */
   onRefused: (site: string, code: string) => void;
-  onLinksChanged: (links: SiteLink[]) => void;
+  onLinksChanged: (links: SiteLink[], revision?: number) => void;
   onUnauthorized?: () => void;
 };
 
@@ -52,7 +52,7 @@ export function useLostStarts(printId: string, handlers: Handlers) {
       const run = await publishApi.job(id);
       if (overtaken()) return true;
       handlersRef.current.onRun(site, run);
-      if (run.site_links) handlersRef.current.onLinksChanged(run.site_links);
+      if (run.site_links) handlersRef.current.onLinksChanged(run.site_links, run.site_links_revision);
       setUnread((prev) => (prev[site] === id ? without(prev, site) : prev));
       return true;
     } catch (err) {

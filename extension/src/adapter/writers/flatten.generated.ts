@@ -51,8 +51,9 @@ const CHUNK_CHARS = 1 << 20;
 
 export type FlattenMode = "merge" | "group";
 
-/** What each triangle's painting is written as: Bambu's names and PrusaSlicer's, or none (Cura reads neither). */
-export type PaintNames = "prusa" | "none";
+/** What each triangle's painting is written as: Bambu's names and PrusaSlicer's, those without the colours (a copy
+ *  printed in one filament keeps its support, seam and fuzzy skin painting), or none (Cura reads neither). */
+export type PaintNames = "prusa" | "prusa-uncoloured" | "none";
 
 /** One part of an object of the result, by its triangles in the object's mesh. */
 export type Volume = {
@@ -135,7 +136,7 @@ function displayColor(hex: unknown): string {
 function paintAttributes(paint: PaintNames, attrs: Record<string, string>, fallbackColor: string): string {
   if (paint === "none") return "";
   let out = "";
-  const color = attrs.paint_color || attrs["slic3rpe:mmu_segmentation"] || fallbackColor;
+  const color = paint === "prusa" ? attrs.paint_color || attrs["slic3rpe:mmu_segmentation"] || fallbackColor : "";
   if (color) out += ` paint_color="${escapeXml(color)}" slic3rpe:mmu_segmentation="${escapeXml(color)}"`;
   const supports = attrs.paint_supports || attrs["slic3rpe:custom_supports"];
   if (supports) out += ` paint_supports="${escapeXml(supports)}" slic3rpe:custom_supports="${escapeXml(supports)}"`;

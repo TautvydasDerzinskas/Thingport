@@ -22,7 +22,7 @@ import {
   removeAssetHome,
   saveThumbFromBytes,
 } from "./printService";
-import { assertLane, withModel, withModels, type Lane } from "../modelFiles/lane";
+import { assertLane, raiseRevision, withModel, withModels, type Lane } from "../modelFiles/lane";
 
 // Merging models into one, for a model whose parts each arrived as a model of their own. Only the user's own uploads:
 // an imported model is tied to its source, which knows nothing of the others' files.
@@ -253,6 +253,7 @@ async function mergeIn(lane: Lane, userId: string, ids: string[]) {
           other.preparedFileId && other.preparedFileId !== adoptedPrepared ? [other.preparedFileId] : [],
         );
         await tx.printFile.updateMany({ where: { id: { in: demoted } }, data: { role: "SUPPORTING" } });
+        await raiseRevision(tx, [primary.id]);
 
         // Locked and read again as the plates are, for a change of order. Stable: each model's own order stays within the
         // real pictures, and within the renders.
@@ -302,6 +303,8 @@ async function mergeIn(lane: Lane, userId: string, ids: string[]) {
           data: joining.map(({ id: _id, printId: _printId, ...link }) => ({ ...link, printId: primary.id })),
         });
 
+        await tx.printRecord.updateMany({ where: { printId: { in: otherIds } }, data: { printId: primary.id } });
+
         const memberships = await tx.collectionItem.findMany({
           where: { printId: { in: otherIds } },
           orderBy: { position: "asc" },
@@ -316,6 +319,13 @@ async function mergeIn(lane: Lane, userId: string, ids: string[]) {
         });
 
         const viewed = current.flatMap((print) => print.lastViewedAt ?? []);
+        const printCount = current.reduce((sum, print) => sum + print.printCount, 0);
+        // A printed model isn't asked, and removing its records later mustn't bring an old question back.
+        const asked = printCount
+          ? undefined
+          : current
+              .filter((print) => print.printAskAt)
+              .toSorted((a, b) => b.printAskAt!.getTime() - a.printAskAt!.getTime())[0];
         await tx.print.update({
           where: { id: primary.id },
           data: {
@@ -325,7 +335,9 @@ async function mergeIn(lane: Lane, userId: string, ids: string[]) {
             favoritedAt: current.find((print) => print.favoritedAt)?.favoritedAt ?? null,
             lastViewedAt: viewed.length ? new Date(Math.max(...viewed.map((date) => date.getTime()))) : null,
             viewCount: current.reduce((sum, print) => sum + print.viewCount, 0),
-            printCount: current.reduce((sum, print) => sum + print.printCount, 0),
+            printCount,
+            printAskAt: asked?.printAskAt ?? null,
+            printAskKind: asked?.printAskKind ?? null,
             ...(adoptedPrepared ? { preparedFileId: adoptedPrepared } : {}),
             // With the change itself, so a suggestion written from the old description can't outlive it.
             ...(notes === keptNow.notes ? {} : FORGOTTEN_AI_DESCRIPTION),

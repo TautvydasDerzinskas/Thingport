@@ -266,10 +266,10 @@ export const DOCS = [
     source: "docs/features/publishing.md",
     group: "Features",
     title:
-      "Publish to MakerWorld, Printables, Creality Cloud, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space and MakerOnline",
+      "Publish to MakerWorld, Printables, Thingiverse, Creality Cloud, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space and MakerOnline",
     nav: "Publishing",
     description:
-      "Send a model from your library to MakerWorld, Printables, Creality Cloud, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space or MakerOnline: its details, pictures and files. For the sites that take print profiles, each 3MF is checked as the site would, with the fixes Thingport can make.",
+      "Send a model from your library to MakerWorld, Printables, Thingiverse, Creality Cloud, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space or MakerOnline: its details, pictures and files. For the sites that take print profiles, each 3MF is checked as the site would, with the fixes Thingport can make.",
   },
   {
     slug: "features/supporting-files",

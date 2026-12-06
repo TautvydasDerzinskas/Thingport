@@ -25,6 +25,7 @@ import {
   type PublishJob,
 } from "../../api/publish";
 import { printsApi, type LicenseOption, type Print, type SiteLink } from "../../api/prints";
+import { ACCOUNT_DIALOGS } from "../../providers/accountDialogs";
 import { MANIFESTS, isProviderId } from "../../providers/index.generated";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import HelpTip from "../HelpTip";
@@ -34,6 +35,7 @@ import DetailsStep from "./DetailsStep";
 import PicturesStep from "./PicturesStep";
 import ProfilesStep from "./ProfilesStep";
 import PublishProgress from "./PublishProgress";
+import { useDescriptionLengths } from "./useDescriptionLengths";
 import { useLostStarts } from "./useLostStarts";
 import FilesStep from "./FilesStep";
 import { isOpenJob, missingByStep, openingStep, sentProfiles, stepsFor, type PublishStep } from "./publishSteps";
@@ -51,7 +53,8 @@ type Props = {
   open?: boolean;
   onClose: () => void;
   /** The model's links once it's published, its new page there among them. */
-  onLinksChanged: (links: SiteLink[]) => void;
+  /** The model's links as a run ended, with the revision they were read at when the server says. */
+  onLinksChanged: (links: SiteLink[], revision?: number) => void;
   /** Whether a run is going in it. */
   onRunning?: (running: boolean) => void;
   onUnauthorized?: () => void;
@@ -71,6 +74,9 @@ export default function PublishDialog({
   const { t } = useTranslation(["models", "common"]);
   const showToast = useToast();
   const site = isProviderId(provider) ? MANIFESTS[provider].name : provider;
+  // Where the user connects an account of their own in a dialog (Thingiverse), the wizard opens it.
+  const account = isProviderId(provider) ? ACCOUNT_DIALOGS[provider] : undefined;
+  const [connecting, setConnecting] = useState(false);
   const rules = (
     isProviderId(provider) && "publish" in MANIFESTS[provider].capabilities
       ? MANIFESTS[provider].capabilities.publish
@@ -126,7 +132,7 @@ export default function PublishDialog({
           // that fails fails the read, which is tried again: it isn't let go until they're in.
           const ended = jobs.find((j) => j.provider === provider);
           const read = ended ? await publishApi.job(ended.id) : null;
-          if (live && read?.site_links) onLinksChangedRef.current(read.site_links);
+          if (live && read?.site_links) onLinksChangedRef.current(read.site_links, read.site_links_revision);
         }
         if (live) setJobsRead(true);
       })
@@ -150,7 +156,7 @@ export default function PublishDialog({
   const { recover, lost, unread } = useLostStarts(print.id, {
     onRun: (_, run) => setJob((shown) => (shown && shown.id !== run.id ? shown : run)),
     onRefused: (_, code) => setRefusal(code),
-    onLinksChanged: (links) => onLinksChangedRef.current(links),
+    onLinksChanged: (links, revision) => onLinksChangedRef.current(links, revision),
     onUnauthorized: () => onUnauthorizedRef.current?.(),
   });
   const sending = starting || provider in lost;
@@ -199,12 +205,15 @@ export default function PublishDialog({
   }, [checkKey, print.id, provider, fail, reloads]);
 
   const steps = useMemo(() => (rules ? stepsFor(rules) : []), [rules]);
-  const missing = form && input && rules ? missingByStep(form, input, rules, checks) : null;
-  // Opens on the first step that needs something, once the checks have said what they find.
+  const measured = useDescriptionLengths(input?.description ?? "", Boolean(rules));
+  const missing = form && input && rules ? missingByStep(form, input, rules, checks, measured ?? null) : null;
+  // Opens on the first step that needs something, once the checks have said what they find and the description is
+  // measured: as its site counts it, and against what any site takes.
   const checked = toCheck.every(({ plateId }) => checks[plateId]);
+  const opened = measured !== undefined;
   useEffect(() => {
-    if (step === null && missing && checked) setStep(openingStep(steps, missing));
-  }, [step, missing, checked, steps]);
+    if (step === null && missing && checked && opened) setStep(openingStep(steps, missing));
+  }, [step, missing, checked, opened, steps]);
   const shown: PublishStep = step ?? "details";
 
   // A run going: its progress, looked at again until it ends. A look that fails is tried again, less often each time;
@@ -229,7 +238,7 @@ export default function PublishDialog({
             setPollFailures(0);
             setJob(next);
             // A run that ended after the site made its page hands back the model's links, that page among them.
-            if (next.site_links) onLinksChangedRef.current(next.site_links);
+            if (next.site_links) onLinksChangedRef.current(next.site_links, next.site_links_revision);
           })
           .catch((err: unknown) => {
             if (!live) return;
@@ -284,7 +293,7 @@ export default function PublishDialog({
       setJob(stopped);
       // Its page there, where the site made it before Stop reached the run (or the run finished first), is among the
       // model's links then.
-      if (stopped.site_links) onLinksChangedRef.current(stopped.site_links);
+      if (stopped.site_links) onLinksChangedRef.current(stopped.site_links, stopped.site_links_revision);
       if (stopped.status !== "done") showToast({ message: t("models:publish.progress.stopped") });
     } catch (err) {
       // Still going: it's looked at again, as after a failed look (a look that answered meanwhile was dropped), and Stop
@@ -296,11 +305,16 @@ export default function PublishDialog({
     }
   };
 
-  const update = (changes: Partial<PublishInput>) => setInput((prev) => (prev ? { ...prev, ...changes } : prev));
+  const update = (changes: Partial<PublishInput>) => {
+    // Changed before the opening step is picked: it stays on Details, the step shown meanwhile.
+    setStep((current) => current ?? "details");
+    setInput((prev) => (prev ? { ...prev, ...changes } : prev));
+  };
   const index = steps.indexOf(shown);
   const loaded = Boolean(form && input && rules && jobsRead);
   const blocked = form && form.problems.length > 0;
-  const ready = missing ? steps.every((s) => missing[s].length === 0) : false;
+  // Not while the description is being measured, a moment after typing stops.
+  const ready = missing && measured !== undefined ? steps.every((s) => missing[s].length === 0) : false;
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="publish-title">
@@ -344,7 +358,17 @@ export default function PublishDialog({
         <DialogContent>
           <Stack spacing={1}>
             {form.problems.map((problem) => (
-              <Alert key={problem} severity="warning">
+              <Alert
+                key={problem}
+                severity="warning"
+                action={
+                  problem === "not-signed-in" && account ? (
+                    <Button color="inherit" size="small" onClick={() => setConnecting(true)}>
+                      {t("models:publish.connect")}
+                    </Button>
+                  ) : undefined
+                }
+              >
                 {t(`models:publish.problems.${problem}`, { site })}
               </Alert>
             ))}
@@ -368,7 +392,15 @@ export default function PublishDialog({
             }}
           >
             {shown === "details" && (
-              <DetailsStep form={form} input={input} rules={rules} licenses={licenses} site={site} onChange={update} />
+              <DetailsStep
+                form={form}
+                input={input}
+                rules={rules}
+                measured={measured}
+                licenses={licenses}
+                site={site}
+                onChange={update}
+              />
             )}
             {shown === "pictures" && <PicturesStep form={form} input={input} rules={rules} onChange={update} />}
             {shown === "profiles" && (
@@ -382,6 +414,7 @@ export default function PublishDialog({
                 site={site}
                 steps={steps}
                 missing={missing}
+                measuring={measured === undefined}
                 onChange={update}
                 onGoTo={setStep}
               />
@@ -417,6 +450,17 @@ export default function PublishDialog({
           </Button>
         )}
       </DialogActions>
+      {account && (
+        <account.Dialog
+          open={connecting}
+          onClose={() => {
+            setConnecting(false);
+            // Its sign-in looked at again: the wizard opens once it's there.
+            reload();
+          }}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
     </Dialog>
   );
 }

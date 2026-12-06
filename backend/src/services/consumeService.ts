@@ -354,6 +354,72 @@ async function moveFile(from: string, to: string) {
   }
 }
 
+/** A new folder at `target`, numbered while that's taken: made here, so nothing else has it. */
+async function freshFolder(target: string): Promise<string> {
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  for (let n = 1; n < 1000; n++) {
+    const candidate = n === 1 ? target : `${target} (${n})`;
+    try {
+      await fs.mkdir(candidate);
+      return candidate;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException | null)?.code !== "EEXIST") throw err;
+    }
+  }
+  throw new Error(`No free folder for ${target}`);
+}
+
+/** Puts `from` at `to`, never over a file (EEXIST), and answers the file it put there: the same file by a hard link
+ *  where the disk allows one (so a write to the original before it goes is kept), else a copy. Looked at right after:
+ *  gone by then is ENOENT, and another file there (put in its place meanwhile: told from a link's source by its inode,
+ *  from a copy's by its bytes) is EEXIST, a place taken, never known as this one. */
+async function placeFile(from: string, to: string): Promise<fsSync.BigIntStats> {
+  let linked = true;
+  try {
+    await fs.link(from, to);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code ?? "";
+    if (!["EXDEV", "EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EMLINK"].includes(code)) throw err;
+    linked = false;
+    await fs.copyFile(from, to, fsSync.constants.COPYFILE_EXCL);
+  }
+  const there = await fs.lstat(to, { bigint: true }).catch(() => null);
+  if (!there?.isFile()) throw Object.assign(new Error(`${to} went before it was looked at`), { code: "ENOENT" });
+  const ours = linked
+    ? await fs.lstat(from, { bigint: true }).then(
+        (source) => sameLook(source, there, false),
+        () => false,
+      )
+    : await withBytesOf(to, from).then((held) => !!held && sameLook(held, there));
+  if (!ours) throw Object.assign(new Error(`Another file took the place of ${to}`), { code: "EEXIST" });
+  return there;
+}
+
+/** Whether two looks found the same file: its inode on its disk, and, unless only that's asked, unchanged. */
+function sameLook(a: fsSync.BigIntStats, b: fsSync.BigIntStats, unchanged = true): boolean {
+  if (a.ino !== b.ino || a.dev !== b.dev) return false;
+  return !unchanged || (a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs);
+}
+
+/** The file at `at` when it has the bytes `of` has, looked at before and after they're read: one replaced or written
+ *  to meanwhile is another file, whatever was read of the one opened. Null otherwise. */
+async function withBytesOf(at: string, of: string): Promise<fsSync.BigIntStats | null> {
+  const before = await fs.lstat(at, { bigint: true }).catch(() => null);
+  if (!before?.isFile()) return null;
+  const [there, own] = await Promise.all([
+    sha256OfRegularFile(at).catch(() => null),
+    sha256OfRegularFile(of).catch(() => null),
+  ]);
+  if (!there || there !== own) return null;
+  const after = await fs.lstat(at, { bigint: true }).catch(() => null);
+  return after && sameLook(before, after) ? after : null;
+}
+
+/** A place a copy can't go: a file there, or one where a folder on its way goes. */
+function isPlaceTaken(err: unknown): boolean {
+  return ["EEXIST", "ENOTDIR", "EISDIR"].includes((err as NodeJS.ErrnoException | null)?.code ?? "");
+}
+
 async function freePath(target: string) {
   const { dir, name, ext } = path.parse(target);
   let candidate = target;
@@ -415,9 +481,6 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   // Each .glb packed here from a .gltf, and the files it was packed from: those stay where they are until it's in.
   const packedFrom = new Map<Item, Item[]>();
 
-  // Files a failed scene shares with another, copied aside for it while the original stays for the other.
-  const copiedAside = new Set<Item>();
-
   /** Removes a source that went in; one it keeps for a later run is counted, so the watcher comes back for it. */
   const gone = async (item: Item) => {
     if (!(await removeSource(dir, item))) summary.kept += 1;
@@ -443,19 +506,16 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     if (sources) {
       packedFrom.delete(item);
       await fs.rm(item.path, { force: true });
-      // A file another scene still needs stays for it, and a copy goes aside with this one, so the .gltf set aside
-      // has its files even when the other scene goes in and its sources are cleared. Set aside once, however many fail.
+      // Its files go aside with it (placeSceneAside), so the .gltf set aside has them beside it, even where another
+      // scene's copy of one went elsewhere. One another scene still needs stays for it; the rest go. A scene that can't
+      // be set aside keeps its files, and their zip, for the next run.
       const stillUsed = new Set([...[...packedFrom.values()].flat(), ...heldSources]);
-      for (const source of sources) {
-        if (copiedAside.has(source)) {
-          if (!stillUsed.has(source)) await gone(source);
-        } else if (stillUsed.has(source)) {
-          copiedAside.add(source);
-          await setAside(source, true);
-        } else {
-          await notImported(source);
-        }
+      if (!(await placeSceneAside(sources))) {
+        hold(sources);
+        return;
       }
+      countAside(sources);
+      for (const source of sources) if (!stillUsed.has(source)) await gone(source);
       return;
     }
     await setAside(item, false);
@@ -474,6 +534,97 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     } catch (err) {
       console.error("Consume folder: couldn't set aside", item.rel, err);
     }
+  };
+
+  // Where each file set aside with a scene went, with what it was there: one is placed at each place a scene needs it.
+  type Copy = { ino: bigint; size: bigint; mtimeNs: bigint };
+  type Placed = { item: Item; at: string; copy: Copy };
+  const asideAt = new Map<Item, Map<string, Copy>>();
+  // The places this run set a file aside at and still holds: never another scene's to reuse, as a rollback may take
+  // one back from under it.
+  const placedThisRun = new Set<string>();
+  const countedAside = new Set<Item>();
+  const asideRoot = path.join(dir, NOT_IMPORTED_DIR);
+  const sameCopy = (stat: fsSync.BigIntStats | null, copy: Copy) =>
+    !!stat?.isFile() && stat.ino === copy.ino && stat.size === copy.size && stat.mtimeNs === copy.mtimeNs;
+  const lookAt = (at: string) => fs.lstat(at, { bigint: true }).catch(() => null);
+  /** Takes back files this run set aside, each only while it's still the one placed: one put there since stays. */
+  const takeBack = async (placed: Placed[]) => {
+    for (const { item, at, copy } of placed) {
+      if (sameCopy(await lookAt(at), copy)) {
+        await fs.rm(at, { force: true }).then(
+          () => placedThisRun.delete(at),
+          () => undefined,
+        );
+      }
+      asideAt.get(item)?.delete(at);
+    }
+  };
+  /** Counts a scene's files among those set aside, each once. */
+  const countAside = (scene: Item[]) => {
+    for (const item of scene) {
+      if (countedAside.has(item)) continue;
+      countedAside.add(item);
+      summary.failed.push(item.rel);
+    }
+  };
+  /** Sets a scene's files aside together, each at its path beside the others, so it can be fixed and dropped in again
+   *  whole: under Not imported, or, when one of those places is taken or in the way (another zip's scene with the same
+   *  paths, a file where a folder goes), in a new folder of its own. Each is linked there where the disk allows it (the
+   *  same file, so nothing written to the original before it goes is lost), else copied; never over a file: one
+   *  there, or put there meanwhile, stays, what was placed of the scene is taken back, and it tries the next folder. A
+   *  file already aside where this scene needs it, still as it was placed or with the same bytes, isn't placed again.
+   *  The originals stay for the caller. Returns what it placed, or null, nothing of it aside, when it can't be placed. */
+  const placeSceneAside = async (scene: Item[]): Promise<Placed[] | null> => {
+    const named = scene.find((item) => isGltfName(item.rel)) ?? scene[0];
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const made: Placed[] = [];
+      try {
+        const base = attempt === 0 ? asideRoot : await freshFolder(path.join(asideRoot, path.parse(named.rel).name));
+        for (const item of scene) {
+          const to = path.join(base, item.rel);
+          const copied = asideAt.get(item)?.get(to);
+          if (copied) {
+            // Set aside here for another scene: still that file, it serves this one too. Gone (moved away since), it's
+            // placed again; another file there is a place taken.
+            const there = await fs.lstat(to, { bigint: true }).catch((err: NodeJS.ErrnoException) => {
+              if (err?.code === "ENOENT" || err?.code === "ENOTDIR") return null;
+              throw err;
+            });
+            if (there) {
+              if (sameCopy(there, copied)) continue;
+              throw Object.assign(new Error(`${to} is no longer the file set aside`), { code: "EEXIST" });
+            }
+          }
+          await fs.mkdir(path.dirname(to), { recursive: true });
+          let stat: fsSync.BigIntStats;
+          try {
+            // What it is, to take back only it and for a later scene to tell it by. One gone before it's looked at
+            // isn't placed: the scene isn't aside, and its sources stay.
+            stat = await placeFile(item.path, to);
+          } catch (err) {
+            // A file already there with its bytes serves (set aside by an earlier run that kept its zip, or the same
+            // file dropped again), so a scene is never set aside twice; it isn't this run's to take back. One this run
+            // set aside for another scene doesn't: a rollback may take it back.
+            if (isPlaceTaken(err) && !placedThisRun.has(to) && (await withBytesOf(to, item.path))) continue;
+            throw err;
+          }
+          made.push({ item, at: to, copy: { ino: stat.ino, size: stat.size, mtimeNs: stat.mtimeNs } });
+        }
+      } catch (err) {
+        await takeBack(made);
+        if (isPlaceTaken(err)) continue;
+        console.error("Consume folder: couldn't set aside", named.rel, err);
+        return null;
+      }
+      for (const { item, at, copy } of made) {
+        asideAt.set(item, (asideAt.get(item) ?? new Map<string, Copy>()).set(at, copy));
+        placedThisRun.add(at);
+      }
+      return made;
+    }
+    console.error("Consume folder: no place to set aside", named.rel);
+    return null;
   };
 
   const items: Item[] = [];
@@ -539,10 +690,14 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   // Taken before any is packed, so scenes sharing a .bin or a texture each get it.
   const loose = [...importable, ...alreadyIn].filter((item) => !isGltfName(item.rel));
   const packable = (item: Item) => ({ name: item.rel, path: item.path, item });
-  const unpacked: Item[] = [];
+  // A scene packs with the files that came as it did: a zip's from that zip, a found one's from the folder, as two zips
+  // can hold the same paths.
+  const sameOrigin = (a: Item, b: Item) => (a.own?.archive ?? null) === (b.own?.archive ?? null);
+  const unpacked: Item[][] = [];
   for (const gltf of importable.filter((item) => isGltfName(item.rel))) {
+    const near = loose.filter((item) => sameOrigin(item, gltf));
     try {
-      const candidates = [gltf, ...loose];
+      const candidates = [gltf, ...near];
       const { files: left, packed } = await packGltfFiles(
         candidates.map(packable),
         tempPathIn(await bootStaging()),
@@ -563,26 +718,44 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       packedFrom.set(glb, [...used]);
     } catch (err) {
       console.error("Consume folder: couldn't pack", gltf.rel, err);
-      const referenced = await gltfReferencedFiles(loose.map(packable), packable(gltf));
+      const referenced = await gltfReferencedFiles(near.map(packable), packable(gltf));
       const scene = new Set([gltf, ...referenced.map((file) => file.item)]);
       importable = importable.filter((item) => !scene.has(item));
-      unpacked.push(...scene);
+      unpacked.push([...scene]);
     }
   }
-  // A .gltf that couldn't be packed goes aside with the files it points at, so it can be fixed and dropped in again
-  // whole, rather than its textures becoming models. A file a scene that did pack uses too stays for it, as a copy.
+  // A .gltf that couldn't be packed goes aside with the files it points at (placeSceneAside), rather than its textures
+  // becoming models. Once every such scene is aside, its files go, save one a scene that did pack uses, which stays for
+  // it. One whose scene couldn't be set aside stays for the next run, with its zip; and a zip's scenes go aside
+  // together or not at all, as the next run would find the others' files in the way and set them aside again: theirs
+  // are taken back, and they wait with it.
   const packedSources = new Set([...packedFrom.values()].flat());
-  for (const item of new Set(unpacked)) {
-    if (packedSources.has(item)) {
-      copiedAside.add(item);
-      await setAside(item, true);
-    } else {
-      await setAside(item, false);
+  const placedScenes: { scene: Item[]; placed: Placed[] }[] = [];
+  const waiting = new Set<string>();
+  for (const scene of unpacked) {
+    const placed = await placeSceneAside(scene);
+    if (placed) {
+      placedScenes.push({ scene, placed });
+      continue;
     }
+    hold(scene);
+    for (const item of scene) if (item.own?.archive) waiting.add(item.own.archive);
+  }
+  for (const { scene, placed } of placedScenes) {
+    if (scene.some((item) => item.own?.archive && waiting.has(item.own.archive))) {
+      await takeBack(placed);
+      hold(scene);
+    } else {
+      countAside(scene);
+    }
+  }
+  const unpackedItems = new Set(unpacked.flat());
+  for (const item of unpackedItems) {
+    if (!heldSources.has(item) && !packedSources.has(item)) await gone(item);
   }
   // The saved files no scene used go now; one a scene used goes with that scene's sources once it's in.
   for (const item of alreadyIn) {
-    if (!packedSources.has(item) && !unpacked.includes(item)) await gone(item);
+    if (!packedSources.has(item) && !unpackedItems.has(item)) await gone(item);
   }
 
   const categoryCache = new Map<string, string>();

@@ -14,6 +14,7 @@ export const NOTIFICATION_TYPES = [
   "federation",
   "share",
   "achievement",
+  "tool",
   "general",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

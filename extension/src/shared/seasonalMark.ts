@@ -4,6 +4,7 @@
 // mark alone, so its edition is the overlay around the mark, with that prop brought in as a badge at its corner.
 // April Fools' is Grab's own: turned upside down, as the web app's logo is, the mark alone looks much the same, so it
 // wears a disguise instead, and the floating icon dodges the pointer rather than reaching for it.
+// frontend/src/utils/seasonalMark.ts copies the composing half, for the web app's season card: change them together.
 
 import type { Season } from "./season";
 

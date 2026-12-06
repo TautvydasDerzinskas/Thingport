@@ -1430,6 +1430,30 @@ describe("Studio", () => {
       expect(await fsPromises.readdir(studioAssetDir(stored.userId, design.id))).toEqual([]);
     }, 60_000);
 
+    it("leaves a sliced plate out of a library import, though its name ends in .3mf", async () => {
+      const uploadResult = await request(app)
+        .post("/api/upload")
+        .set(auth(alice))
+        .field("mode", "multiplate")
+        .attach("files", Buffer.from(boxStl(10, 12, 5)), "Valid.stl")
+        .attach("files", Buffer.from("not opened"), "Job.gcode.3mf");
+      expect(uploadResult.status).toBe(200);
+      const model = uploadResult.body.prints[0];
+      const sliced = model.plates.find((plate: { filename: string }) => plate.filename === "Job.gcode.3mf");
+      expect(sliced).toBeDefined();
+      const design = (await request(app).post("/api/studio/designs").set(auth(alice)).send({})).body;
+      const all = await command(alice, design.id, "import_model", { model_id: model.id, all_files: true });
+      expect(all.status).toBe(200);
+      expect(all.body.design.document.features.map((feature: { name: string }) => feature.name)).toEqual(["Valid"]);
+      const other = (await request(app).post("/api/studio/designs").set(auth(alice)).send({})).body;
+      const one = await command(alice, other.id, "import_model", { model_id: model.id, file_id: sliced.id });
+      expect([one.status, one.body.code]).toEqual([400, "studio_no_importable_file"]);
+      // Nor is it listed for picking.
+      const library = await request(app).get("/api/studio/library").set(auth(alice)).query({ q: "Valid" });
+      const listed = library.body.models.find((each: { id: string }) => each.id === model.id);
+      expect(listed.files.map((file: { name: string }) => file.name)).toEqual(["Valid.stl"]);
+    }, 60_000);
+
     it("loads one 3MF build plate at a time from the design's own source snapshot", async () => {
       const zip = new JSZip();
       zip.file(

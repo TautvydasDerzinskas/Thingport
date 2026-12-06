@@ -27,9 +27,10 @@ type Props = {
   onChange: (changes: Partial<PublishInput>) => void;
 };
 
-/** The printers the site's profiles are for, its brand's (those of them it names, where it names some), each nozzle a
- *  choice of its own; `failed` once the catalogue couldn't be read, until `retry` reads it again. */
-function useBrandPrinters(brand: string | null, ids: readonly string[] | null) {
+/** The printers the site's profiles are for, its brand's (those of them it names, where it names some), each nozzle it
+ *  takes a choice of its own; `failed` once the catalogue couldn't be read, until `retry` reads it again. */
+function useBrandPrinters(form: Pick<PublishForm, "printer_brand" | "printer_ids" | "printer_nozzles">) {
+  const { printer_brand: brand, printer_ids: ids, printer_nozzles: nozzles } = form;
   const [printers, setPrinters] = useState<PrinterSummary[]>([]);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -40,7 +41,10 @@ function useBrandPrinters(brand: string | null, ids: readonly string[] | null) {
       .catalogue()
       .then(
         (catalogue) =>
-          live && setPrinters(sitePrinters(catalogue.printers, { printer_brand: brand, printer_ids: ids })),
+          live &&
+          setPrinters(
+            sitePrinters(catalogue.printers, { printer_brand: brand, printer_ids: ids, printer_nozzles: nozzles }),
+          ),
       )
       .catch(() => live && setFailed(true));
     return () => {
@@ -48,7 +52,7 @@ function useBrandPrinters(brand: string | null, ids: readonly string[] | null) {
     };
     // `attempt` isn't read here: it's what asks for the catalogue again.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
-  }, [attempt, brand, ids]);
+  }, [attempt, brand, ids, nozzles]);
   return {
     options: printers.flatMap((printer) => printer.nozzles.map((nozzle) => ({ printer, nozzle }))),
     failed,
@@ -62,7 +66,7 @@ const printerKey = (printer: PublishPrinter | null) => (printer ? `${printer.id}
  *  the copy sent fixes, and what only the slicer can. */
 export default function ProfilesStep({ form, input, rules, checks, print, onChange }: Props) {
   const { t } = useTranslation("models");
-  const printers = useBrandPrinters(form.printer_brand, form.printer_ids);
+  const printers = useBrandPrinters(form);
   // The site's slicer by its name, which what's fixed in a copy, and what only it can fix, name.
   const slicer = SLICER_OPTIONS.find((option) => option.id === form.printer_slicer)?.label ?? "";
   const thumbOf = new Map(

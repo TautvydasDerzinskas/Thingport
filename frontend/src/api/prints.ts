@@ -167,6 +167,11 @@ export type Author = {
   is_linked: boolean;
 };
 
+/** An addition the server refused: this try saved none of its files (printsApi.addFiles). With an `op_id`, what an
+ *  earlier try with it saved stays saved, a scene among it though this try can't pack it, so look among the model's
+ *  files before adding any under another key. */
+export class FilesRefusedError extends Error {}
+
 /** A zip the server won't make: more files, or more bytes, than a zip holds. */
 export class ZipTooLargeError extends Error {
   constructor() {
@@ -218,6 +223,8 @@ export class UploadReceiptLookupError extends Error {
 
 export type Print = {
   id: string;
+  /** Rises with every change to the model: the model page shows an answer only when it isn't older (modelSnapshot). */
+  revision?: number;
   /** Set on a model a tool brought: it can be opened, downloaded and printed, not edited or deleted. */
   tool_id?: string | null;
   name: string;
@@ -271,6 +278,8 @@ export type Print = {
   slicer_filename?: string | null;
   view_count: number;
   print_count: number;
+  /** While the model, unprinted, waits for its owner to say whether a download or slicer open got printed. */
+  print_ask?: { at: string; kind: "download" | "slicer" } | null;
   is_favorite: boolean;
   source_provider?: string | null;
   source_url?: string | null;
@@ -466,7 +475,14 @@ async function renamedPrint(res: Response, printId: string): Promise<{ print: Pr
   throw new PlateRenameResponseError();
 }
 
-export type PrintLicense = { license: License | null; pending: boolean; filling: boolean; failed: boolean };
+export type PrintLicense = {
+  license: License | null;
+  pending: boolean;
+  filling: boolean;
+  failed: boolean;
+  /** The model's revision when this was read (Print.revision); missing from a server before revisions. */
+  revision?: number;
+};
 
 export type ListPrintsResult = {
   items: Print[];
@@ -595,6 +611,20 @@ export type PrintQuality = {
   status: FileQualityStatus | "none";
   files: FileQuality[];
 };
+
+/** What a file is to its model. */
+export type ModelFileRole = "plate" | "supporting" | "prepared";
+
+/** One added file's answer (printsApi.addFiles). */
+export type AddedFileResult =
+  | { name: string; ok: true; id: string; filename: string; kind: ModelFileRole }
+  | { name: string; ok: false; status: number; error: string; code?: string };
+
+/** Whether a failure leaves it unknown whether the file was saved: a server error, a timeout (one a proxy answered
+ *  too), or the same request's first try still under way, which can still save it. */
+export function outcomeUnknown(failure: { status: number; code?: string | null }): boolean {
+  return failure.status >= 500 || failure.status === 408 || failure.code === "operation_in_progress";
+}
 
 export const printsApi = {
   fileUrl: (rel: string) => {
@@ -1008,17 +1038,66 @@ export const printsApi = {
     return res.text();
   },
 
-  uploadFile: async (id: string, file: File): Promise<Print> => {
+  /** Adds files to a model, each going where its kind says unless `as` says otherwise, and each answered on its own.
+   *  `opId`: the request's own key. Sent again with the same files in the same order (each file is keyed by its place,
+   *  so never only the ones that failed), it answers with what the first one saved while its receipts are kept (a
+   *  plate's with its model, a file's 7 days), and tries again the files it couldn't store. A .gltf scene is packed
+   *  again first: one saved before that can't be packed now answers with that error, still saved. */
+  addFiles: async (
+    printId: string,
+    files: File[],
+    options: { as?: "plate" | "supporting"; opId?: string } = {},
+  ): Promise<{
+    /** The model after the files went in; absent, with `print_error`, when it couldn't be read after them. */
+    print?: Print;
+    print_error?: string;
+    results: AddedFileResult[];
+  }> => {
     const body = new FormData();
-    body.set("file", file, file.name);
-    const res = await fetch(`${apiBase()}/print/${id}/files`, {
-      method: "POST",
-      headers: authHeaders(),
-      body,
+    if (options.opId) body.set("op_id", options.opId);
+    if (options.as) body.set("as", options.as);
+    for (const file of files) body.append("files", file, file.name);
+    const res = await fetch(`${apiBase()}/print/${printId}/files`, { method: "POST", headers: authHeaders(), body });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) {
+      // A refusal saved none of them this time; an unknown outcome says nothing either way. A 409 whose body can't be read could
+      // be a first try still under way, which can still save them: not called a refusal.
+      const readable = await res
+        .clone()
+        .json()
+        .then(
+          (parsed: unknown) => typeof parsed === "object" && parsed !== null,
+          () => false,
+        );
+      const { message, code } = await readCodedError(res, "Failed to add files");
+      const unknown = outcomeUnknown({ status: res.status, code }) || (res.status === 409 && !readable);
+      throw unknown ? new Error(message) : new FilesRefusedError(message);
+    }
+    return res.json();
+  },
+
+  /** Renames one of a model's files or changes what it is to the model: a plate, a supporting file or its prepared
+   *  print. A file that changes between plate and file comes back with a new id. */
+  changeFile: async (
+    printId: string,
+    fileId: string,
+    change: { name?: string; role?: ModelFileRole },
+  ): Promise<{
+    /** The model after the change; absent, with `print_error`, when it couldn't be read after it. */
+    print?: Print;
+    print_error?: string;
+    file: { id: string; filename: string; kind: ModelFileRole };
+  }> => {
+    const res = await fetch(`${apiBase()}/print/${printId}/files/${fileId}`, {
+      method: "PATCH",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(change),
     });
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) {
-      throw new Error(await readErrorMessage(res, "Failed to add file"));
+      // With its code: a rename saved whose file couldn't be moved yet (`rename_unfinished`) is sent again, not refused.
+      const { message, code } = await readCodedError(res, "Failed to change the file");
+      throw new PrintApiError(message, res.status, code);
     }
     return res.json();
   },
@@ -1112,7 +1191,9 @@ export const printsApi = {
     return ((await res.json()) as { print: Print }).print;
   },
 
-  linkSource: async (id: string, url: string): Promise<Print> => {
+  /** The linked model, and the ids of the site links the link took out (the page now its source). */
+  /** `removedSiteLinks`: the links the source took out; missing from a server before it named them. */
+  linkSource: async (id: string, url: string): Promise<{ print: Print; removedSiteLinks?: string[] }> => {
     const res = await fetch(`${apiBase()}/print/${id}/link-source`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
@@ -1120,7 +1201,8 @@ export const printsApi = {
     });
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) throw new Error(await readErrorMessage(res, "Linking this model failed"));
-    return ((await res.json()) as { print: Print }).print;
+    const body = (await res.json()) as { print: Print; removed_site_links?: string[] };
+    return { print: body.print, removedSiteLinks: body.removed_site_links };
   },
 
   delete: async (id: string) => {
@@ -1333,7 +1415,59 @@ export const printsApi = {
     return res.json();
   },
 
-  /** Bumps the print count and records the activity; returns the updated print. */
+  /** The printers and filaments of the user's latest records, newest first. */
+  recentPrintRecords: async (): Promise<RecentPrintRecords> => {
+    const res = await fetch(`${apiBase()}/print-records/recent`, { headers: authHeaders() });
+    assertOk(res, "Failed to load recent prints");
+    return res.json();
+  },
+  printRecords: async (id: string): Promise<PrintRecord[]> => {
+    const res = await fetch(`${apiBase()}/print/${id}/print-records`, { headers: authHeaders() });
+    assertOk(res, "Failed to load print history");
+    return res.json();
+  },
+  /** The model as it is now, and the new record's id (null from a server that doesn't say). */
+  recordPrint: async (id: string, input: PrintRecordInput): Promise<{ print: Print; recordId: string | null }> => {
+    const res = await fetch(`${apiBase()}/print/${id}/print-records`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(input),
+    });
+    assertOk(res, "Failed to record print");
+    return { print: await res.json(), recordId: recordIdFromLocation(res.headers.get("Location")) };
+  },
+  /** Replaces every field of one record; the model's count follows its copies. */
+  updatePrintRecord: async (id: string, recordId: string, input: PrintRecordInput): Promise<Print> => {
+    const res = await fetch(`${apiBase()}/print/${id}/print-records/${recordId}`, {
+      method: "PUT",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(input),
+    });
+    assertOk(res, "Failed to save print record");
+    return res.json();
+  },
+  removePrintRecord: async (id: string, recordId: string): Promise<Print> => {
+    const res = await fetch(`${apiBase()}/print/${id}/print-records/${recordId}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    });
+    assertOk(res, "Failed to remove print record");
+    return res.json();
+  },
+
+  /** "No" to the model page's "Did you print it?": not asked again until the next download or slicer open. `at` is
+   *  the question's own time, so a newer download's question stays. */
+  dismissPrintAsk: async (id: string, at: string): Promise<Print> => {
+    const res = await fetch(`${apiBase()}/print/${id}/print-ask?at=${encodeURIComponent(at)}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    });
+    assertOk(res, "Failed to answer");
+    return res.json();
+  },
+
+  /** Records the download or slicer open as activity (it isn't a print), and asks whether an unprinted model got
+   *  printed; returns the print. */
   recordDownload: async (id: string, kind: "download" | "slicer" = "download"): Promise<Print> => {
     const res = await fetch(`${apiBase()}/print/${id}/download`, {
       method: "POST",
@@ -1379,3 +1513,23 @@ export const printsApi = {
     return res.json();
   },
 };
+
+export type PrintRecordInput = {
+  printedOn: string;
+  quantity: number;
+  /** As typed; for a catalogue printer the server names it from the catalogue. */
+  printer: string;
+  printerId?: string | null;
+  filament: string;
+  /** "#RRGGBB". */
+  filamentColor?: string | null;
+  notes: string;
+};
+export type PrintRecord = Required<PrintRecordInput> & { id: string; createdAt: string };
+/** The record id at the end of a new record's Location ("/api/print/{id}/print-records/{recordId}"). */
+export function recordIdFromLocation(location: string | null): string | null {
+  const match = /\/print-records\/([^/?#]+)$/.exec(location ?? "");
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+export type RecentPrintRecords = { printerIds: string[]; filaments: { name: string; color: string | null }[] };

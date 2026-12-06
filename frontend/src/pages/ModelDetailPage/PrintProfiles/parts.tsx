@@ -76,7 +76,7 @@ export function OriginChip({
 const dotBorder = (theme: Theme) =>
   theme.palette.mode === "dark" ? alpha(theme.palette.common.white, 0.35) : alpha(theme.palette.common.black, 0.2);
 
-const dotSx = (size: number) => ({
+export const dotSx = (size: number) => ({
   width: size,
   height: size,
   flexShrink: 0,

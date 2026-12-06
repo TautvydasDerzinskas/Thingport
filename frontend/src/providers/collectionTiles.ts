@@ -25,6 +25,8 @@ import * as fab365 from "./fab365/CollectionTile";
 import * as threedexport from "./threedexport/CollectionTile";
 import * as qidimaker from "./qidimaker/CollectionTile";
 import * as voxelshare from "./voxelshare/CollectionTile";
+import * as youmagine from "./youmagine/CollectionTile";
+import * as redpah from "./redpah/CollectionTile";
 
 type Own = { Tile: (props: TileProps) => JSX.Element; TileSkeleton: (props: SkeletonProps) => JSX.Element };
 
@@ -51,4 +53,6 @@ export const COLLECTION_TILES: Partial<Record<BrowsableProvider, Own>> = {
   threedexport,
   qidimaker,
   voxelshare,
+  youmagine,
+  redpah,
 };

@@ -293,7 +293,7 @@
             },
             "add_model_files": {
               "title": "Dateien zu einem Modell hinzufügen",
-              "description": "Platten oder Zusatzdateien zu einem deiner Modelle hinzufügen."
+              "description": "Platten, Zusatzdateien oder einen vorbereiteten Druck zu einem deiner Modelle hinzufügen."
             },
             "remove_model_file": {
               "title": "Modelldatei entfernen",
@@ -301,7 +301,11 @@
             },
             "rename_model_file": {
               "title": "Modelldatei umbenennen",
-              "description": "Eine Platte eines Modells umbenennen."
+              "description": "Eine beliebige Datei eines Modells umbenennen."
+            },
+            "set_model_file_role": {
+              "title": "Ändern, was eine Datei für ihr Modell ist",
+              "description": "Eine Datei zur Platte, zur Zusatzdatei oder zum vorbereiteten Druck des Modells machen."
             },
             "delete_model": {
               "title": "Modell löschen",
@@ -960,7 +964,7 @@
       },
       "topPrinted": {
         "title": "Meistgedruckt",
-        "empty": "Noch nichts gedruckt – Modelle, die du herunterlädst oder im Slicer öffnest, erscheinen hier."
+        "empty": "Noch nichts gedruckt – markiere ein Modell auf seiner Seite als gedruckt, dann erscheint es hier."
       },
       "topAuthors": {
         "title": "Top-Autoren",
@@ -3831,6 +3835,12 @@
       "thanks": "Danke an alle, die bei {{version}} geholfen haben",
       "contributor": "{{login}} auf GitHub (öffnet in neuem Tab)"
     },
+    "floatingPanel": {
+      "move": "{{panel}} verschieben",
+      "moveHint": "Ziehen oder die Pfeiltasten verwenden",
+      "resize": "Größe von {{panel}} ändern",
+      "resizeHint": "Ziehen oder die Pfeiltasten verwenden. Doppelklick oder Eingabetaste stellt die Standardgröße her."
+    },
     "codeBlock": {
       "copy": "Kopieren",
       "copied": "Kopiert",
@@ -3991,7 +4001,13 @@
         "picked_one": "Mit {{count}} Person geteilt",
         "picked_other": "Mit {{count}} Personen geteilt",
         "onlyYou": "Noch niemand ausgewählt, also siehst nur du es.",
-        "loadFailed": "Wen das erreicht, konnte nicht geladen werden, deshalb lässt es sich noch nicht ändern."
+        "loadFailed": "Wen das erreicht, konnte nicht geladen werden, deshalb lässt es sich noch nicht ändern.",
+        "can": "Sie können",
+        "canHelp": "Ob die Personen, die sehen, was du hier teilst, es auch ändern dürfen, etwa wenn jemand deine Druckwünsche druckt. Entfernen können sie es nie.",
+        "see": "Ansehen",
+        "help": "Ansehen und ändern",
+        "helpHint": "Sie können ändern, was du hier teilst, aber nichts entfernen.",
+        "helpHintModels": "Sie können ändern, was du hier teilst, aber nichts entfernen, und die Modelle öffnen, die für sie freigegeben sind."
       },
       "picker": {
         "title": "Sammlung wählen",
@@ -4895,6 +4911,7 @@
         "help": "Benannte Zahlen, denen die Maße des Designs folgen können. Gib in einem Maßfeld = und eine Formel ein, etwa =wall * 2 + 10. Änderst du hier einen Parameter, wird jede Formel, die ihn nutzt, neu berechnet.",
         "follows": "Folgt = {{expression}}",
         "name": "Name",
+        "namePlaceholder": "spiel",
         "value": "Wert",
         "add": "Parameter hinzufügen",
         "delete": "{{name}} löschen",
@@ -4907,7 +4924,10 @@
         "uses_other": "Von {{count}} Feldern verwendet",
         "noUnit": "Keine",
         "unit": "Einheit",
-        "unitOf": "Einheit von {{name}}"
+        "unitOf": "Einheit von {{name}}",
+        "pin": "Neben Eigenschaften anheften",
+        "unpin": "Über der Ansicht schweben lassen",
+        "more": "Mehr zu {{name}}"
       },
       "check": {
         "title": "Druckprüfung",
@@ -5270,6 +5290,19 @@
       "mute": "Stummschalten",
       "unmute": "Stummschaltung aufheben",
       "join": "Beitreten",
+      "partnerRooms": "Räume bei Partnern",
+      "partnerRoomsHelp": "Öffentliche Räume auf verbundenen Thingport-Instanzen. Jeder bleibt auf der Instanz, die ihn betreibt; nach dem Beitreten siehst du seine neuesten Nachrichten.",
+      "searchRooms": "Räume durchsuchen",
+      "filterByInstance": "Instanz",
+      "allInstances": "Alle",
+      "joined": "Beigetreten",
+      "joinRoom": "{{name}} auf {{instance}} beitreten",
+      "openRoom": "{{name}} auf {{instance}} öffnen",
+      "memberCount_one": "{{count}} Mitglied",
+      "memberCount_other": "{{count}} Mitglieder",
+      "noPartnerRooms": "Verbundene Instanzen haben noch keine öffentlichen Räume.",
+      "noRoomsFound": "Keine passenden Räume.",
+      "partnerRoomsFailed": "Räume konnten nicht geladen werden.",
       "leave": "Raum verlassen",
       "members": "Mitglieder",
       "membersOf": "Mitglieder von {{name}}",
@@ -5538,6 +5571,100 @@
           "badge": "3MF-Aufräumer",
           "tool": "MakerWorld-3MF-Normalisierer"
         }
+      }
+    },
+    "season": {
+      "newYear": {
+        "name": "Neujahr",
+        "about": "Ein frisches Jahr voller Drucke. Frohes neues Jahr!"
+      },
+      "lunarNewYear": {
+        "name": "Mondneujahr",
+        "about": "Das Neujahr des Mondkalenders, begrüßt mit roten Laternen."
+      },
+      "valentines": {
+        "name": "Valentinstag",
+        "about": "Für die Menschen, die du liebst, und alles, was du für sie druckst."
+      },
+      "holi": {
+        "name": "Holi",
+        "about": "Das hinduistische Fest der Farben, das den Frühling begrüßt."
+      },
+      "womensDay": {
+        "name": "Internationaler Frauentag",
+        "about": "Ein Hoch auf Frauen überall, Makerinnen inklusive."
+      },
+      "stPatricks": {
+        "name": "St. Patrick's Day",
+        "about": "Irlands Feiertag: Kleeblätter und alles in Grün."
+      },
+      "spring": {
+        "name": "März-Tagundnachtgleiche",
+        "about": "Tag und Nacht überall fast gleich lang: Frühling im Norden, Herbst im Süden."
+      },
+      "ramadan": {
+        "name": "Ramadan und Eid al-Fitr",
+        "about": "Der Fastenmonat und Eid, das Fest, das ihn beendet."
+      },
+      "aprilFools": {
+        "name": "1. April",
+        "about": "Heute stimmt irgendwas nicht ganz …"
+      },
+      "easter": {
+        "name": "Ostern",
+        "about": "Karfreitag bis Ostermontag: Eier, Hasen und Frühling."
+      },
+      "saltibarsciai": {
+        "name": "Šaltibarščių diena",
+        "about": "Der Vilniuser Tag der Šaltibarščiai, der kalten rosa Rote-Bete-Suppe."
+      },
+      "summer": {
+        "name": "Juni-Sonnenwende",
+        "about": "Der längste Tag im Norden, der kürzeste im Süden."
+      },
+      "jonines": {
+        "name": "Joninės",
+        "about": "Litauischer Mittsommer: Feuer und die Suche nach der Farnblüte."
+      },
+      "birthday": {
+        "name": "Thingports Geburtstag",
+        "about": "Thingports erster Commit kam am 7. September 2026."
+      },
+      "programmersDay": {
+        "name": "Tag des Programmierers",
+        "about": "Der 256. Tag des Jahres, 2⁸, für alle, die Code schreiben."
+      },
+      "autumn": {
+        "name": "September-Tagundnachtgleiche",
+        "about": "Tag und Nacht überall fast gleich lang: Herbst im Norden, Frühling im Süden."
+      },
+      "coffee": {
+        "name": "Internationaler Tag des Kaffees",
+        "about": "Treibstoff für lange Drucke und spätes Slicing."
+      },
+      "diwali": {
+        "name": "Diwali",
+        "about": "Das Lichterfest: Lampen für den Sieg des Lichts über die Dunkelheit."
+      },
+      "halloween": {
+        "name": "Halloween",
+        "about": "Kürbisse, Kostüme und gruselige Drucke."
+      },
+      "muertos": {
+        "name": "Día de los Muertos",
+        "about": "Mexikos Tag der Toten: Man gedenkt der Verstorbenen mit Studentenblumen."
+      },
+      "hanukkah": {
+        "name": "Chanukka",
+        "about": "Das jüdische Lichterfest: an jedem der acht Abende eine Kerze mehr."
+      },
+      "winter": {
+        "name": "Dezember-Sonnenwende",
+        "about": "Die längste Nacht im Norden, die kürzeste im Süden."
+      },
+      "christmas": {
+        "name": "Weihnachten",
+        "about": "Frohe Weihnachten und schöne Feiertage!"
       }
     }
   },
@@ -6134,11 +6261,11 @@
     "sort": {
       "newest": "Neueste",
       "popular": "Beliebt",
-      "downloads": "Downloads",
+      "downloads": "Meistgedruckt",
       "relevance": "Relevanz",
       "oldest": "Älteste",
       "leastPopular": "Am wenigsten beliebt",
-      "fewestDownloads": "Wenigste Downloads",
+      "fewestDownloads": "Am wenigsten gedruckt",
       "leastRelevant": "Am wenigsten relevant",
       "fewestModels": "Wenigste Modelle",
       "reverseAlphabetical": "{{label}} (Z–A)"
@@ -6223,6 +6350,7 @@
       "title": "Auf {{site}} veröffentlichen",
       "help": "Sendet das Modell an {{site}}: seine Angaben, Bilder und Druckprofile, jedes 3MF so, wie die Plattform es braucht. Das Modell hier ändert sich nicht.",
       "loadFailed": "Was die Veröffentlichung braucht, konnte nicht geladen werden. Bitte versuche es erneut.",
+      "connect": "Verbinden",
       "back": "Zurück",
       "next": "Weiter",
       "publish": "Veröffentlichen",
@@ -6251,6 +6379,13 @@
         "fromSourceHelp": "Es stammt von einer anderen Plattform und geht deshalb als Remix oder Reupload seiner Seite dort, wie seine Lizenz es erlaubt.",
         "originalUrl": "Link zum Original",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "So gezählt, wie {{site}} sie zeigt: nur der Text, ohne Markdown-Zeichen und Linkadressen.",
+          "markdown": "So gezählt, wie {{site}} sie bekommt: Markdown, ohne Bilder von dieser Thingport-Instanz.",
+          "text": "So gezählt, wie {{site}} sie bekommt: reiner Text ohne Markdown-Zeichen, die Adresse jedes Web- oder E-Mail-Links ausgeschrieben.",
+          "typed": "Wie eingegeben gezählt: Sie ließ sich nicht so messen, wie {{site}} zählt, und kann dort länger ausfallen.",
+          "pending": "Wie eingegeben gezählt, bis sie so gemessen ist, wie {{site}} zählt – kurz nachdem du aufhörst zu tippen."
+        },
         "summary": "Zusammenfassung",
         "reupload": "Reupload",
         "reuploadHelp": "Reupload: das Modell einer anderen Person unverändert veröffentlicht, mit Nennung seiner Seite, wo seine Lizenz es erlaubt.",
@@ -6296,7 +6431,11 @@
         "overlapping-objects": "Objekte drucken ineinander",
         "no-tower-position": "keine Position für den Reinigungsturm",
         "tower-in-the-way": "Reinigungsturm im Weg",
-        "off-bed": "Objekte außerhalb des Druckbetts"
+        "off-bed": "Objekte außerhalb des Druckbetts",
+        "several-filaments": "druckt mit mehreren Filamenten",
+        "several-plates": "hat mehrere Platten",
+        "no-material-preset": "kein Preset für sein Material",
+        "height-ranges": "hat Einstellungen für einen Höhenbereich"
       },
       "fix": {
         "convert": "in {{slicer}} umgewandelt",
@@ -6304,7 +6443,11 @@
         "retarget": "auf {{slicer}}-Presets umgestellt",
         "set-nozzle": "Düse angegeben",
         "merge-objects": "Objekte zusammengefügt",
-        "place-tower": "Reinigungsturm verschoben"
+        "place-tower": "Reinigungsturm verschoben",
+        "one-filament": "in einem Filament gedruckt, Farben gehen verloren",
+        "split-plates": "jede Platte einzeln gesendet",
+        "nearest-preset": "mit dem nächstliegenden Preset gedruckt, Materialeinstellungen gehen verloren",
+        "drop-height-ranges": "Einstellungen für Höhenbereiche gehen verloren"
       },
       "send": {
         "as": "Senden als",
@@ -6314,6 +6457,7 @@
         "draftHelp": "Bleibt als Entwurf mit dem ersten Druckprofil auf {{site}}, damit du ihn dort fertigstellst.",
         "privateHelp": "Nur für dich veröffentlicht, sobald {{site}} es geprüft hat. Stell es dort öffentlich, wenn du so weit bist.",
         "publicHelp": "{{site}} prüft öffentliche Modelle, bevor andere sie sehen: Das dauert länger und braucht echte Fotos jedes Drucks.",
+        "measuring": "Die Beschreibung wird für {{site}} geprüft…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} Druckprofil",
         "profiles_other": "{{count}} Druckprofile",
@@ -6326,7 +6470,9 @@
         "tagLong": "Kürze die Tags über {{tagMax}} Zeichen",
         "tagCount": "Höchstens {{max}} Tags",
         "description": "Gib eine Beschreibung ein",
-        "descriptionLong": "Kürze die Beschreibung auf 100.000 Zeichen",
+        "descriptionLong": "Kürze die Beschreibung auf {{descriptionMax, number}} Zeichen",
+        "descriptionPicturesOnly": "Ergänze Text in der Beschreibung: Bilder von dieser Thingport-Instanz und HTML-Tags gehen dort nicht mit",
+        "descriptionLinksLong": "Verwende weniger oder kürzere Links und Bilder: Mit jeder ausgeschriebenen Adresse kommt die Beschreibung auf über {{linksMax, number}} Zeichen",
         "category": "Wähle eine Kategorie",
         "source": "Wähle eine Herkunft, die diese Seite annimmt",
         "license": "Wähle eine Lizenz",
@@ -6354,7 +6500,9 @@
         "failed": "Die Veröffentlichung konnte nicht gestartet werden. Bitte versuche es erneut.",
         "PUBLISH_RUNNING": "Es wird dort bereits veröffentlicht.",
         "LICENSE_LOCKED": "Ein Remix behält die Lizenz des Originals.",
-        "SITE_LINK_LIMIT": "Dieses Modell hat schon 30 Links: Entferne einen, um es zu veröffentlichen."
+        "SITE_LINK_LIMIT": "Dieses Modell hat schon 30 Links: Entferne einen, um es zu veröffentlichen.",
+        "DESCRIPTION_PICTURES_ONLY": "Die Beschreibung zeigt dort nichts: Bilder von dieser Thingport-Instanz und HTML-Tags gehen nicht mit. Ergänze Text.",
+        "DESCRIPTION_LINKS_LONG": "Mit jeder ausgeschriebenen Link- und Bildadresse kommt die Beschreibung auf über 1.000.000 Zeichen, mehr als jede Seite annimmt. Verwende weniger Links und Bilder oder kürzere Adressen."
       },
       "progress": {
         "queued": "Wartet auf den Start",
@@ -6388,6 +6536,10 @@
         "profile-gone": "Die Datei eines Druckprofils gibt es nicht mehr.",
         "not-publishable": "Die Datei eines Druckprofils kann nicht zu {{site}}: Sie ist gesliced, nicht lesbar oder hat keine Druckeinstellungen.",
         "license-not-offered": "{{site}} bietet diese Lizenz nicht an.",
+        "no-description": "{{site}} braucht eine Beschreibung mit Text: Bilder von dieser Thingport-Instanz gehen dort nicht mit.",
+        "made-unknown": "Thingport konnte nicht feststellen, ob {{site}} das Modell angelegt hat: Sieh in deinem {{site}}-Konto nach einem unveröffentlichten, bevor du es erneut veröffentlichst.",
+        "left-public": "{{site}} hat das Modell angelegt, aber nicht privat gestellt: Dort kann es jeder sehen, bis du es privat stellst oder löschst.",
+        "description-long": "Die Beschreibung ist als reiner Text, mit ausgeschriebener Adresse jedes Links, zu lang für {{site}}: Kürze sie.",
         "other-account": "Du bist bei einem anderen {{site}}-Konto angemeldet als dem, mit dem das begonnen wurde: Veröffentliche es erneut, um es dorthin zu senden.",
         "link-failed": "Es ist auf {{site}}, aber seine Seite konnte nicht zu den Links des Modells hinzugefügt werden.",
         "siteSaid": "{{site}} meldet: {{message}}"
@@ -6399,6 +6551,7 @@
         "sites": "Seiten zum Veröffentlichen",
         "going": "Es ist schon auf dem Weg zu {{site}}",
         "checkFailed": "Die Druckprofile konnten nicht geprüft werden",
+        "measuring": "Die Beschreibung wird gemessen…",
         "checkAgain": "Erneut prüfen",
         "siteFailed": "Was {{site}} braucht, konnte nicht geladen werden. Bitte versuche es erneut.",
         "finding": "Wird geprüft, ob es gestartet ist…",
@@ -7775,6 +7928,53 @@
       "renderFailed": "Die Bilder konnten nicht gerendert werden. Dein Browser unterstützt WebGL vielleicht nicht.",
       "previewAlt": "{{background}}, {{angle}}",
       "done": "Fertig"
+    },
+    "printRecord": {
+      "printed": "Gedruckt",
+      "notPrinted": "Nicht gedruckt",
+      "printedCopies_one": "Gedruckt, {{count}} Exemplar",
+      "printedCopies_other": "Gedruckt, {{count}} Exemplare",
+      "chipTip": "Druckeinträge",
+      "markPrinted": "Als gedruckt markieren",
+      "marked": "Als gedruckt markiert.",
+      "add": "Druck erfassen",
+      "history": "Druckverlauf",
+      "date": "Gedruckt am",
+      "copies": "Exemplare",
+      "fewer": "Weniger Exemplare",
+      "more": "Mehr Exemplare",
+      "printer": "Drucker",
+      "printerSearch": "Drucker suchen",
+      "yourPrinters": "Deine Drucker",
+      "nozzle": "{{size}} mm",
+      "filament": "Filament",
+      "fromProfile": "Aus dem Profil",
+      "recent": "Zuletzt",
+      "notes": "Notizen",
+      "addNotes": "Notizen hinzufügen",
+      "empty": "Noch keine Drucke erfasst.",
+      "copyCount_one": "{{count}} Exemplar",
+      "copyCount_other": "{{count}} Exemplare",
+      "remove": "Entfernen",
+      "save": "Speichern",
+      "saving": "Wird gespeichert…",
+      "saved": "Druck erfasst.",
+      "loadFailed": "Der Druckverlauf konnte nicht geladen werden. Schließe und öffne ihn erneut.",
+      "saveFailed": "Die Änderung konnte nicht gespeichert werden. Bitte erneut versuchen.",
+      "edit": "Druckeintrag bearbeiten",
+      "editOne": "Bearbeiten",
+      "updated": "Druckeintrag gespeichert.",
+      "askTitle": "Hast du es gedruckt?",
+      "askDownloaded": "Heruntergeladen · {{when}}",
+      "askOpened": "Im Slicer geöffnet · {{when}}",
+      "askNo": "Nein",
+      "askYes": "Ja, gedruckt",
+      "askLater": "Später fragen",
+      "askDetails": "Details ergänzen",
+      "detailsFailed": "Der Druckeintrag konnte nicht geöffnet werden. Du findest ihn im Druckverlauf.",
+      "filamentChip": "{{name}}, Farbe {{color}}",
+      "tooLong": "Höchstens {{max}} Zeichen.",
+      "clearPrinter": "Drucker leeren"
     }
   },
   "providers": {
@@ -8635,6 +8835,68 @@
       },
       "sync": {
         "notConnected": "Verbinde VoxelShare unter Konfiguration > Plattformen oder besuche es mit Thingport Grab, um hier deine Sammlungen und „Gefällt mir“ zu sehen."
+      }
+    },
+    "youmagine": {
+      "connect": {
+        "steps": [
+          "Am einfachsten: Öffne mit Thingport Grab einfach youmagine.com, während du angemeldet bist. Grab verbindet dein Konto und sendet eine neue Anmeldung, sobald sich deine dort ändert.",
+          "Oder von Hand: Melde dich bei youmagine.com an und öffne die Entwicklertools deines Browsers (F12).",
+          "Wechsle zum Tab „Network“, lade die Seite neu, klicke auf eine beliebige Anfrage an youmagine.com, kopiere ihren Cookie-Header und füge ihn unten ein. Das Cookie youmagine_com_session_01 darin ist die Anmeldung."
+        ],
+        "placeholder": "Der Cookie-Header einer angemeldeten Anfrage an youmagine.com"
+      },
+      "status": {
+        "notConnected": "YouMagine gibt seine Dateien nur angemeldeten Nutzern, auch die kostenlosen Modelle. Verbinde dein Konto, um sie zu importieren und deine Wunschliste zu lesen.",
+        "expired": "Anmeldung abgelaufen. Melde dich mit Thingport Grab auf youmagine.com an oder verbinde YouMagine unter Konfiguration → Plattformen erneut.",
+        "expiredStatus": "Anmeldung abgelaufen",
+        "disabledReason": "YouMagine: Verbinde dein Konto unter Konfiguration → Plattformen"
+      },
+      "about": {
+        "summary": "Eine 3D-Druck-Community, 2013 von Ultimaker gegründet und heute auf RC ausgerichtet: druckbare Teile für Autos, Trucks, Boote und Flugzeuge und ganze Bausätze, von ihren Designern verkauft oder verschenkt.",
+        "signIn": "Deine eigene Anmeldung, für die Dateien und deine Wunschliste.",
+        "grab": "Sendet deine Anmeldung, wenn du youmagine.com besuchst, und markiert die kostenpflichtigen Modelle, die du nicht gekauft hast.",
+        "setup": [
+          "Installiere Thingport Grab, erlaube es auf YouMagine und öffne youmagine.com angemeldet.",
+          "Von Hand: Kopiere den Cookie-Header einer angemeldeten Anfrage an youmagine.com und füge ihn unter Konfiguration → Plattformen ein."
+        ]
+      },
+      "admin": {
+        "description": "Modelle und die Wunschliste der Benutzer. Dateien und Wunschliste brauchen die eigene Anmeldung jedes Benutzers; die Modellseiten sind ohne sie lesbar. Kostenlose und verschenkte Modelle werden importiert, kostenpflichtige erst nach dem Kauf."
+      },
+      "sync": {
+        "notConnected": "Verbinde YouMagine unter Konfiguration > Plattformen oder besuche es mit Thingport Grab, um hier deine Wunschliste zu sehen."
+      }
+    },
+    "redpah": {
+      "connect": {
+        "steps": [
+          "Am einfachsten: Öffne mit Thingport Grab einfach redpah.com, während du angemeldet bist. Grab verbindet dein Konto und sendet eine neue Anmeldung, sobald du dich dort erneut anmeldest.",
+          "Oder von Hand: Melde dich bei redpah.com an und öffne die Entwicklertools deines Browsers (F12).",
+          "Kopiere unter „Application“ (Chrome, Edge) bzw. „Storage“ (Firefox) → „Local Storage“ → redpah.com den Wert von redpah_auth_token und füge ihn unten ein: eine Zahl, ein | und eine lange Folge aus Buchstaben und Ziffern."
+        ],
+        "placeholder": "Der Wert von redpah_auth_token"
+      },
+      "status": {
+        "notConnected": "Verbinde dein Konto, um deine „Gefällt mir“ von Redpah zu lesen und deine gekauften Modelle zu importieren. Die kostenlosen Modelle lassen sich auch ohne Anmeldung importieren.",
+        "expired": "Anmeldung abgelaufen. Melde dich mit Thingport Grab auf redpah.com an oder verbinde Redpah unter Konfiguration → Plattformen erneut.",
+        "expiredStatus": "Anmeldung abgelaufen",
+        "disabledReason": "Redpah: Verbinde dein Konto unter Konfiguration → Plattformen"
+      },
+      "about": {
+        "summary": "Ein Marktplatz für 3D-Druckdateien mit einem roten Elefanten im Logo: kostenlose und kostenpflichtige Modelle ihrer Designer, von Schmuck und Kunst bis zu Reparaturen im Haushalt und Spielzeug.",
+        "signIn": "Für kostenlose Modelle keine; deine Anmeldung ergänzt deine „Gefällt mir“ und gekauften Modelle.",
+        "grab": "Sendet deine Anmeldung, wenn du redpah.com besuchst, und markiert kostenpflichtige Modelle, die du nicht gekauft hast.",
+        "setup": [
+          "Importiere den Link eines beliebigen kostenlosen Modells; eine Anmeldung ist nicht nötig.",
+          "Für deine „Gefällt mir“ und gekauften Modelle: Installiere Thingport Grab, erlaube es auf Redpah und öffne redpah.com angemeldet."
+        ]
+      },
+      "admin": {
+        "description": "Modelle und die „Gefällt mir“ der Benutzer. Kostenlose Modelle lassen sich ohne Anmeldung importieren; für „Gefällt mir“ und gekaufte Modelle braucht jeder Benutzer seine eigene. Ein kostenpflichtiges Modell lässt sich erst nach dem Kauf importieren."
+      },
+      "sync": {
+        "notConnected": "Verbinde Redpah unter Konfiguration > Plattformen oder besuche es mit Thingport Grab, um hier deine „Gefällt mir“ zu sehen."
       }
     }
   }

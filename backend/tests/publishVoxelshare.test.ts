@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { setUserVoxelshareSession } from "../src/providers/voxelshare/session";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
 import { withInlay } from "./helpers/inlay";
+import { moveModelOnFirstFile } from "./helpers/publishMove";
 
 /** What the 3MF check does: the real one, unless a test puts something around it. */
 const checker = vi.hoisted(() => ({ around: null as null | (() => Promise<void>) }));
@@ -480,6 +481,15 @@ describe("publishing a model to VoxelShare", () => {
     expect(res.body.options.categories).toContainEqual({ id: "9", name: "Coins & Badges", parent_id: "6" });
   });
 
+  it("reads the model's files where they are now, though they moved as the run went", async () => {
+    const own = await model();
+    const body = await answers(own.id, { visibility: "draft" });
+    const moving = moveModelOnFirstFile(own.id);
+    const job = await finish((await start(own.id, body)).body.id);
+    expect(moving.moved()).toBe(true);
+    expect(job).toMatchObject({ status: "done" });
+  });
+
   it("leaves a draft: its first 3MF a Flash Studio project its server reads, put where it signs", async () => {
     const own = await model();
     const job = await finish((await start(own.id, await answers(own.id, { visibility: "draft" }))).body.id);
@@ -658,6 +668,9 @@ describe("publishing a model to VoxelShare", () => {
     const own = await model();
     const res = await start(own.id, await answers(own.id, { description: "  " }));
     expect([res.status, res.body.code]).toEqual([400, "DESCRIPTION"]);
+    // Nor one of only pictures from this instance, which don't go there.
+    const pictures = await start(own.id, await answers(own.id, { description: "![render](/api/print/x/images/y)\n" }));
+    expect([pictures.status, pictures.body.code]).toEqual([400, "DESCRIPTION_PICTURES_ONLY"]);
     expect(calls.filter((c) => c.path.startsWith("v3/model/upload"))).toEqual([]);
   });
 

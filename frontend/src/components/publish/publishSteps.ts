@@ -1,5 +1,7 @@
 // What the publish wizard's steps still need, and where it opens: the logic of PublishDialog, kept apart to be tested.
+import { Marked, type Token, type Tokens } from "marked";
 import type {
+  DescriptionLengths,
   PublishCheck,
   PublishForm,
   PublishInput,
@@ -19,6 +21,109 @@ export const stepsFor = (rules: PublishRules): PublishStep[] => [
   "send",
 ];
 
+// The server's Markdown, read as it reads a description before it goes to a site (services/publish/description.ts).
+const markdown = new Marked({ gfm: true, breaks: true });
+const PUBLIC_IMAGE = /^https:\/\//i;
+
+// Named references to a space, which HTML reads as one; any other reference stands for something seen.
+const SPACE_REFS = new Set([
+  "Tab",
+  "NewLine",
+  "nbsp",
+  "NonBreakingSpace",
+  "ensp",
+  "emsp",
+  "emsp13",
+  "emsp14",
+  "numsp",
+  "puncsp",
+  "thinsp",
+  "ThinSpace",
+  "hairsp",
+  "VeryThinSpace",
+  "MediumSpace",
+  "ThickSpace",
+]);
+
+// Character references, as Markdown reads them: each ends in `;`, a number of up to 7 digits (6 in hex). HTML reads a
+// number of any length, also without its `;`, and the one space of the names it reads without one (nbsp).
+const TEXT_REF = /&(?:#(?<dec>\d{1,7})|#[xX](?<hex>[\da-fA-F]{1,6})|(?<name>\w+));/g;
+const HTML_REF = /&(?:#(?<dec>\d+);?|#[xX](?<hex>[\da-fA-F]+);?|(?<name>\w+);|(?<bare>nbsp))/g;
+
+// The private character the server holds code blocks by, which it leaves out of raw HTML's words.
+const CODE_MARK = 0xe000;
+
+/** Text with its character references to a space read as one, as a browser shows it: blank only if that's blank. A
+ *  reference to a character HTML can't have is shown as one (U+FFFD). In raw HTML (`HTML_REF`), the server's code
+ *  mark is left out, written or referred to. */
+const spacesRead = (text: string, refs = TEXT_REF) =>
+  (refs === HTML_REF ? text.replaceAll(String.fromCodePoint(CODE_MARK), "") : text).replace(
+    refs,
+    (ref: string, ...args: unknown[]) => {
+      const { dec, hex, name, bare } = args.at(-1) as Partial<Record<"dec" | "hex" | "name" | "bare", string>>;
+      const named = name ?? bare;
+      if (named) return SPACE_REFS.has(named) ? " " : ref;
+      const code = dec ? Number(dec) : Number.parseInt(hex ?? "", 16);
+      if (code === CODE_MARK && refs === HTML_REF) return "";
+      const valid = code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
+      return valid && !String.fromCodePoint(code).trim() ? " " : ref;
+    },
+  );
+
+// A tag's attributes, to its end: a `>` inside a quoted value is still the tag's.
+const ATTRS = String.raw`(?:[^>"'=]|=\s*"[^"]*(?:"|$)|=\s*'[^']*(?:'|$)|[="'])*`;
+// Elements whose content HTML reads as text, tags and all, to their end tag: a textarea's and a title's with their
+// references read, the others' as written. A plaintext's runs to the end.
+const RAW_TEXT = "textarea|title|xmp|iframe|noembed|noframes|noscript";
+// The end tag of the element a group names, attributes and all, as HTML ends a script or a text element at one.
+const END = (group: number) => `<\\/\\${group}(?=[\\s/>]|$)${ATTRS}>?`;
+// Raw HTML read from the start as HTML is (a comment ends at --> or --!>, or at once with <!--> or <!--->): a comment, a script or a style with all in it, an element whose content is
+// text, a plaintext, any other tag, a doctype. Whichever starts first is taken whole, so one inside another's attribute
+// is that one's.
+const HTML_PARTS = new RegExp(
+  String.raw`<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<(script|style)(?=[\s/>]|$)${ATTRS}>?[\s\S]*?(?:${END(1)}|$)|<(${RAW_TEXT})(?=[\s/>]|$)${ATTRS}>?([\s\S]*?)(?:${END(2)}|$)|<plaintext(?=[\s/>]|$)${ATTRS}>?([\s\S]*)|<\/?[A-Za-z]${ATTRS}>?|<[!?][^>]*>?`,
+  "gi",
+);
+
+/** Raw HTML's text: without its tags, comments, scripts and styles, an element's content that's text kept. Text taken
+ *  as written has its `&` written as a reference, so nothing in it reads as a space. */
+const htmlText = (html: string) =>
+  html.replace(HTML_PARTS, (_part, _hidden?: string, raw?: string, content?: string, plain?: string) => {
+    if (raw !== undefined)
+      return /^(?:textarea|title)$/i.test(raw) ? (content ?? "") : (content ?? "").replaceAll("&", "&amp;");
+    return plain === undefined ? "" : plain.replaceAll("&", "&amp;");
+  });
+
+/** Whether raw HTML shows words, which go as text. */
+const htmlShowsWords = (html: string) => spacesRead(htmlText(html), HTML_REF).trim() !== "";
+
+/** Whether some of these show on a site: words, or a picture off the open web. Of raw HTML only a block's words go (a
+ *  tag in a line of text has its words in the text), and no picture in it, nor a picture this instance keeps, whose alt
+ *  text goes with it. */
+function showsAnything(tokens: Token[]): boolean {
+  return tokens.some((token) => {
+    if (token.type === "html") return token.block && htmlShowsWords(token.text);
+    if (token.type === "def") return false;
+    if (token.type === "image") return PUBLIC_IMAGE.test(token.href);
+    if (token.type === "list") return showsAnything(token.items);
+    if (token.type === "table") {
+      const cells = [...token.header, ...token.rows.flat()];
+      return cells.some((cell: Tokens.TableCell) => showsAnything(cell.tokens));
+    }
+    if ("tokens" in token && token.tokens) return showsAnything(token.tokens);
+    if (!("text" in token) || typeof token.text !== "string") return false;
+    // Code shows its references as written; text shows what they stand for.
+    const literal = token.type === "code" || token.type === "codespan" || ("escaped" in token && token.escaped);
+    return (literal ? token.text : spacesRead(token.text)).trim() !== "";
+  });
+}
+
+/** Whether a description, though written, shows nothing on a site once what doesn't go there is left out: pictures this
+ *  instance keeps, and raw HTML's tags. The server refuses it on a site that needs a description. */
+export function showsNothing(description: string): boolean {
+  return Boolean(description.trim()) && !showsAnything(markdown.lexer(description));
+}
+
 /** What a step lacks, by the key its message is under (models:publish.missing.*). */
 export type Missing =
   | "title"
@@ -26,6 +131,8 @@ export type Missing =
   | "tagLong"
   | "tagCount"
   | "description"
+  | "descriptionPicturesOnly"
+  | "descriptionLinksLong"
   | "descriptionLong"
   | "summary"
   | "summaryLong"
@@ -48,8 +155,17 @@ export const TAG_MAX = 100;
 
 /** Characters a tag may have on the site: its own limit, where it takes fewer than Thingport. */
 export const tagMaxOf = (rules: PublishRules) => rules.tagMax ?? TAG_MAX;
+/** Characters a description may have on the site: its own limit, else Thingport's. */
+export const descriptionMaxOf = (rules: PublishRules) => rules.descriptionMax ?? DESCRIPTION_MAX;
 /** The longest description the publish route takes. */
 export const DESCRIPTION_MAX = 100_000;
+/** The most a description may come to with its links' and pictures' addresses written out, on any site: the server's
+ *  CONVERTED_MAX, which it says a description is past (DescriptionLengths.linksTooLong). */
+export const LINKS_MAX = 1_000_000;
+/** The description's length as the site counts it toward its limit: as it gets it (descriptionAs), once the server has
+ *  measured it, else as typed. */
+export const descriptionLengthOf = (description: string, rules: PublishRules, measured: DescriptionLengths | null) =>
+  rules.descriptionAs && measured ? measured[rules.descriptionAs] : description.length;
 
 /** How many tags go, counted as the publish route counts them: trimmed, each once. */
 export const tagCount = (tags: string[]) => new Set(tags.map((tag) => tag.trim())).size;
@@ -62,11 +178,19 @@ export const sentProfiles = (input: PublishInput) =>
 export const checkId = (plateId: string, printer: PublishPrinter | null) => JSON.stringify([plateId, printer]);
 
 /** The catalogue's printers a site's print profiles can be for: its brand's, and of those the ones it names, where it
- *  names some (Snapmaker Space the U1 alone). */
-export const sitePrinters = <P extends { id: string; brand: string }>(
+ *  names some (Snapmaker Space the U1 alone), each with the nozzles it takes profiles for (eufyMake no 0.25 mm). */
+export const sitePrinters = <P extends { id: string; brand: string; nozzles: string[] }>(
   printers: P[],
-  form: Pick<PublishForm, "printer_brand" | "printer_ids">,
-) => printers.filter((p) => p.brand === form.printer_brand && (!form.printer_ids || form.printer_ids.includes(p.id)));
+  form: Pick<PublishForm, "printer_brand" | "printer_ids" | "printer_nozzles">,
+): P[] =>
+  printers
+    .filter((p) => p.brand === form.printer_brand && (!form.printer_ids || form.printer_ids.includes(p.id)))
+    .flatMap((p) => {
+      const taken = form.printer_nozzles;
+      if (!taken) return [p];
+      const nozzles = p.nozzles.filter((n) => taken.some((t) => Number(t) === Number(n)));
+      return nozzles.length ? [{ ...p, nozzles }] : [];
+    });
 
 /** The checks by plate, from those kept by request: each profile's for the printer it has now, none (still checking)
  *  until that one's back. */
@@ -128,12 +252,13 @@ export function sharedSources(sites: { form: PublishForm; rules: PublishRules }[
 }
 
 /** What each step still needs before the model can be sent. A profile's check still running counts, so Publish
- *  waits for it. */
+ *  waits for it. `measured`: the description's lengths as the server counts them (useDescriptionLengths). */
 export function missingByStep(
   form: PublishForm,
   input: PublishInput,
   rules: PublishRules,
   checks: Record<string, PublishCheck | undefined>,
+  measured: DescriptionLengths | null = null,
 ): Record<PublishStep, Missing[]> {
   const details: Missing[] = [];
   // Counted as they're sent, trimmed.
@@ -143,7 +268,11 @@ export function missingByStep(
   if (input.tags.some((tag) => tag.trim().length > tagMaxOf(rules))) details.push("tagLong");
   if (rules.tagsMax && tagCount(input.tags) > rules.tagsMax) details.push("tagCount");
   if (rules.descriptionRequired && !input.description.trim()) details.push("description");
-  else if (input.description.length > DESCRIPTION_MAX) details.push("descriptionLong");
+  else if (rules.descriptionRequired && showsNothing(input.description)) details.push("descriptionPicturesOnly");
+  else if (measured?.linksTooLong) details.push("descriptionLinksLong");
+  else if (descriptionLengthOf(input.description, rules, measured) > descriptionMaxOf(rules)) {
+    details.push("descriptionLong");
+  }
   if (rules.summaryMax) {
     const sentSummary = input.summary.trim();
     if (!sentSummary) details.push("summary");

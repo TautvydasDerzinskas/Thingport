@@ -298,7 +298,7 @@
             },
             "add_model_files": {
               "title": "Ajouter des fichiers à un modèle",
-              "description": "Ajoute des plateaux ou des fichiers annexes à l'un de vos modèles."
+              "description": "Ajoute des plateaux, des fichiers annexes ou une impression préparée à l'un de vos modèles."
             },
             "remove_model_file": {
               "title": "Supprimer un fichier du modèle",
@@ -306,7 +306,11 @@
             },
             "rename_model_file": {
               "title": "Renommer un fichier du modèle",
-              "description": "Renomme l'un des plateaux d'un modèle."
+              "description": "Renomme n'importe quel fichier d'un modèle."
+            },
+            "set_model_file_role": {
+              "title": "Changer ce qu'est un fichier pour son modèle",
+              "description": "Fait d'un fichier un plateau, un fichier annexe ou l'impression préparée du modèle."
             },
             "delete_model": {
               "title": "Supprimer un modèle",
@@ -998,7 +1002,7 @@
       },
       "topPrinted": {
         "title": "Modèles les plus imprimés",
-        "empty": "Rien n’a encore été imprimé : les modèles que vous téléchargez ou ouvrez dans un slicer apparaîtront ici."
+        "empty": "Rien n’a encore été imprimé : marquez un modèle comme imprimé depuis sa page et il apparaîtra ici."
       },
       "topAuthors": {
         "title": "Principaux auteurs",
@@ -4011,6 +4015,12 @@
       "thanks": "Merci à toutes les personnes qui ont contribué à la {{version}}",
       "contributor": "{{login}} sur GitHub (s’ouvre dans un nouvel onglet)"
     },
+    "floatingPanel": {
+      "move": "Déplacer {{panel}}",
+      "moveHint": "Faites glisser ou utilisez les flèches du clavier",
+      "resize": "Redimensionner {{panel}}",
+      "resizeHint": "Faites glisser ou utilisez les flèches du clavier. Double-cliquez ou appuyez sur Entrée pour la taille par défaut."
+    },
     "codeBlock": {
       "copy": "Copier",
       "copied": "Copié",
@@ -4173,7 +4183,13 @@
         "picked_many": "Partagé avec {{count}} personnes",
         "picked_other": "Partagé avec {{count}} personnes",
         "onlyYou": "Personne n’est encore choisi : vous seul le voyez.",
-        "loadFailed": "Impossible de lire qui le voit : il ne peut pas encore être modifié."
+        "loadFailed": "Impossible de lire qui le voit : il ne peut pas encore être modifié.",
+        "can": "Ces personnes peuvent",
+        "canHelp": "Si les personnes qui voient ce que vous partagez ici peuvent aussi le modifier, par exemple quand quelqu'un imprime vos demandes. Elles ne peuvent jamais le supprimer.",
+        "see": "Voir",
+        "help": "Voir et modifier",
+        "helpHint": "Elles peuvent modifier ce que vous partagez ici, mais pas le supprimer.",
+        "helpHintModels": "Elles peuvent modifier ce que vous partagez ici, mais pas le supprimer, et ouvrir les modèles qui leur sont prêtés."
       },
       "picker": {
         "title": "Choisir une collection",
@@ -5106,6 +5122,7 @@
         "help": "Des nombres nommés que les cotes du design peuvent suivre. Dans n'importe quel champ de cote, tapez = et une formule, comme =wall * 2 + 10. Modifiez un paramètre ici et toutes les formules qui l'utilisent sont recalculées.",
         "follows": "Suit = {{expression}}",
         "name": "Nom",
+        "namePlaceholder": "jeu",
         "value": "Valeur",
         "add": "Ajouter un paramètre",
         "delete": "Supprimer {{name}}",
@@ -5119,7 +5136,10 @@
         "uses_other": "Utilisé par {{count}} champs",
         "noUnit": "Aucune",
         "unit": "Unité",
-        "unitOf": "Unité de {{name}}"
+        "unitOf": "Unité de {{name}}",
+        "pin": "Épingler à côté des Propriétés",
+        "unpin": "Faire flotter au-dessus de la vue",
+        "more": "Plus pour {{name}}"
       },
       "check": {
         "title": "Vérifier pour l'impression",
@@ -5487,6 +5507,20 @@
       "mute": "Mettre en sourdine",
       "unmute": "Réactiver le son",
       "join": "Rejoindre",
+      "partnerRooms": "Salons des partenaires",
+      "partnerRoomsHelp": "Salons publics des instances Thingport connectées. Chacun reste sur l'instance qui l'héberge ; en le rejoignant, vous voyez ses derniers messages.",
+      "searchRooms": "Rechercher des salons",
+      "filterByInstance": "Instance",
+      "allInstances": "Toutes",
+      "joined": "Rejoint",
+      "joinRoom": "Rejoindre {{name}} sur {{instance}}",
+      "openRoom": "Ouvrir {{name}} sur {{instance}}",
+      "memberCount_one": "{{count}} membre",
+      "memberCount_many": "{{count}} membres",
+      "memberCount_other": "{{count}} membres",
+      "noPartnerRooms": "Les instances connectées n'ont pas encore de salons publics.",
+      "noRoomsFound": "Aucun salon ne correspond.",
+      "partnerRoomsFailed": "Impossible de charger les salons.",
       "leave": "Quitter le salon",
       "members": "Membres",
       "membersOf": "Membres de {{name}}",
@@ -5777,6 +5811,100 @@
           "badge": "Rangeur de 3MF",
           "tool": "Normaliseur 3MF MakerWorld"
         }
+      }
+    },
+    "season": {
+      "newYear": {
+        "name": "Nouvel An",
+        "about": "Une nouvelle année d'impressions. Bonne année !"
+      },
+      "lunarNewYear": {
+        "name": "Nouvel An lunaire",
+        "about": "Le nouvel an du calendrier lunaire, accueilli avec des lanternes rouges."
+      },
+      "valentines": {
+        "name": "Saint-Valentin",
+        "about": "Pour ceux que vous aimez, et ce que vous imprimez pour eux."
+      },
+      "holi": {
+        "name": "Holi",
+        "about": "La fête hindoue des couleurs, qui accueille le printemps."
+      },
+      "womensDay": {
+        "name": "Journée internationale des droits des femmes",
+        "about": "Pour les femmes du monde entier, créatrices comprises."
+      },
+      "stPatricks": {
+        "name": "Saint-Patrick",
+        "about": "La fête de l'Irlande : trèfles et tout en vert."
+      },
+      "spring": {
+        "name": "Équinoxe de mars",
+        "about": "Le jour et la nuit ont presque la même durée partout : printemps au nord, automne au sud."
+      },
+      "ramadan": {
+        "name": "Ramadan et Aïd al-Fitr",
+        "about": "Le mois du jeûne, et l'Aïd, la fête qui le clôt."
+      },
+      "aprilFools": {
+        "name": "Poisson d'avril",
+        "about": "Quelque chose cloche aujourd'hui…"
+      },
+      "easter": {
+        "name": "Pâques",
+        "about": "Du Vendredi saint au lundi de Pâques : œufs, lapins et printemps."
+      },
+      "saltibarsciai": {
+        "name": "Šaltibarščių diena",
+        "about": "La fête vilnoise des šaltibarščiai, la soupe froide et rose à la betterave."
+      },
+      "summer": {
+        "name": "Solstice de juin",
+        "about": "Le jour le plus long au nord, le plus court au sud."
+      },
+      "jonines": {
+        "name": "Joninės",
+        "about": "La Saint-Jean lituanienne : feux de joie et quête de la fleur de fougère."
+      },
+      "birthday": {
+        "name": "Anniversaire de Thingport",
+        "about": "Le premier commit de Thingport date du 7 septembre 2026."
+      },
+      "programmersDay": {
+        "name": "Journée internationale des programmeurs",
+        "about": "Le 256e jour de l'année, 2⁸, pour celles et ceux qui écrivent du code."
+      },
+      "autumn": {
+        "name": "Équinoxe de septembre",
+        "about": "Le jour et la nuit ont presque la même durée partout : automne au nord, printemps au sud."
+      },
+      "coffee": {
+        "name": "Journée internationale du café",
+        "about": "Du carburant pour les longues impressions et le tranchage tardif."
+      },
+      "diwali": {
+        "name": "Diwali",
+        "about": "La fête des lumières : des lampes allumées pour la victoire de la lumière sur l'obscurité."
+      },
+      "halloween": {
+        "name": "Halloween",
+        "about": "Citrouilles, déguisements et impressions qui font peur."
+      },
+      "muertos": {
+        "name": "Día de los Muertos",
+        "about": "Le jour des morts mexicain, où l'on honore ses proches avec des œillets d'Inde."
+      },
+      "hanukkah": {
+        "name": "Hanoucca",
+        "about": "La fête juive des lumières : une bougie de plus à chacune des huit nuits."
+      },
+      "winter": {
+        "name": "Solstice de décembre",
+        "about": "La nuit la plus longue au nord, la plus courte au sud."
+      },
+      "christmas": {
+        "name": "Noël",
+        "about": "Joyeux Noël et bonnes fêtes !"
       }
     }
   },
@@ -6375,11 +6503,11 @@
     "sort": {
       "newest": "Plus récents",
       "popular": "Populaires",
-      "downloads": "Téléchargements",
+      "downloads": "Les plus imprimés",
       "relevance": "Pertinence",
       "oldest": "Plus anciens",
       "leastPopular": "Moins populaires",
-      "fewestDownloads": "Moins de téléchargements",
+      "fewestDownloads": "Les moins imprimés",
       "leastRelevant": "Moins pertinents",
       "fewestModels": "Moins de modèles",
       "reverseAlphabetical": "{{label}} (Z–A)"
@@ -6468,6 +6596,7 @@
       "title": "Publier sur {{site}}",
       "help": "Envoie le modèle sur {{site}} : ses informations, images et profils d'impression, chaque 3MF tel que le site en a besoin. Le modèle ici ne change pas.",
       "loadFailed": "Impossible de charger ce dont la publication a besoin. Veuillez réessayer.",
+      "connect": "Connecter",
       "back": "Retour",
       "next": "Suivant",
       "publish": "Publier",
@@ -6496,6 +6625,13 @@
         "fromSourceHelp": "Il vient d'un autre site : il part donc comme remix ou republication de sa page là-bas, selon ce que permet sa licence.",
         "originalUrl": "Lien de l'original",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "Comptée comme {{site}} l'affiche : son texte, sans les marques Markdown ni les adresses des liens.",
+          "markdown": "Comptée comme {{site}} la reçoit : en Markdown, sans les images de cette instance Thingport.",
+          "text": "Comptée comme {{site}} la reçoit : en texte brut sans les marques Markdown, l'adresse de chaque lien web ou e-mail écrite en entier.",
+          "typed": "Comptée telle que saisie : impossible de la mesurer comme {{site}} la compte, où elle peut être plus longue.",
+          "pending": "Comptée telle que saisie jusqu'à ce qu'elle soit mesurée comme {{site}} la compte, peu après la fin de la saisie."
+        },
         "summary": "Résumé",
         "reupload": "Republication",
         "reuploadHelp": "Republication : le modèle de quelqu'un d'autre publié tel quel, en citant sa page, là où sa licence le permet.",
@@ -6541,7 +6677,11 @@
         "overlapping-objects": "des objets s'impriment les uns dans les autres",
         "no-tower-position": "pas de position pour la tour de purge",
         "tower-in-the-way": "la tour de purge gêne",
-        "off-bed": "des objets hors du plateau"
+        "off-bed": "des objets hors du plateau",
+        "several-filaments": "s'imprime en plusieurs filaments",
+        "several-plates": "a plusieurs plateaux",
+        "no-material-preset": "aucun profil pour son matériau",
+        "height-ranges": "a des réglages pour une plage de hauteurs"
       },
       "fix": {
         "convert": "converti en {{slicer}}",
@@ -6549,7 +6689,11 @@
         "retarget": "passé sur les profils {{slicer}}",
         "set-nozzle": "buse indiquée",
         "merge-objects": "objets réunis en un",
-        "place-tower": "tour de purge déplacée"
+        "place-tower": "tour de purge déplacée",
+        "one-filament": "imprimé en un seul filament, couleurs perdues",
+        "split-plates": "chaque plateau envoyé séparément",
+        "nearest-preset": "imprimé avec le profil le plus proche, réglages du matériau perdus",
+        "drop-height-ranges": "réglages par plage de hauteurs perdus"
       },
       "send": {
         "as": "Envoyer en",
@@ -6559,6 +6703,7 @@
         "draftHelp": "Reste sur {{site}} en brouillon avec le premier profil d'impression, pour que vous le terminiez là-bas.",
         "privateHelp": "Publié pour vous seul, une fois vérifié par {{site}}. Rendez-le public là-bas quand vous voulez.",
         "publicHelp": "{{site}} examine les modèles publics avant que d'autres les voient : c'est plus long, et il faut de vraies photos de chaque impression.",
+        "measuring": "Vérification de la description pour {{site}}…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} profil d'impression",
         "profiles_other": "{{count}} profils d'impression",
@@ -6573,7 +6718,9 @@
         "tagLong": "Raccourcissez les étiquettes de plus de {{tagMax}} caractères",
         "tagCount": "{{max}} étiquettes au maximum",
         "description": "Donnez une description",
-        "descriptionLong": "Raccourcissez la description à 100 000 caractères",
+        "descriptionLong": "Raccourcissez la description à {{descriptionMax, number}} caractères",
+        "descriptionPicturesOnly": "Ajoutez du texte à la description : les images de cette instance Thingport et les balises HTML n'y sont pas envoyées",
+        "descriptionLinksLong": "Utilisez moins de liens et d'images, ou des plus courts : avec l'adresse de chacun écrite en entier, la description dépasse {{linksMax, number}} caractères",
         "category": "Choisissez une catégorie",
         "source": "Choisissez une origine que ce site accepte",
         "license": "Choisissez une licence",
@@ -6601,7 +6748,9 @@
         "failed": "Impossible de lancer la publication. Veuillez réessayer.",
         "PUBLISH_RUNNING": "Il est déjà en cours de publication là-bas.",
         "LICENSE_LOCKED": "Un remix garde la licence de l'original.",
-        "SITE_LINK_LIMIT": "Ce modèle a déjà 30 liens : retirez-en un pour le publier."
+        "SITE_LINK_LIMIT": "Ce modèle a déjà 30 liens : retirez-en un pour le publier.",
+        "DESCRIPTION_PICTURES_ONLY": "La description n'y affiche rien : les images de cette instance Thingport et les balises HTML n'y sont pas envoyées. Ajoutez du texte.",
+        "DESCRIPTION_LINKS_LONG": "Avec l'adresse de chaque lien et image écrite en entier, la description dépasse 1 000 000 caractères, plus qu'aucun site n'accepte. Utilisez moins de liens et d'images, ou des adresses plus courtes."
       },
       "progress": {
         "queued": "En attente de démarrage",
@@ -6635,6 +6784,10 @@
         "profile-gone": "Le fichier d'un profil d'impression n'existe plus.",
         "not-publishable": "Le fichier d'un profil d'impression ne peut pas aller sur {{site}} : il est tranché, illisible ou sans réglages d'impression.",
         "license-not-offered": "{{site}} ne propose pas cette licence.",
+        "no-description": "{{site}} a besoin d'une description avec du texte : les images de cette instance Thingport n'y sont pas envoyées.",
+        "made-unknown": "Thingport n'a pas pu savoir si {{site}} a créé le modèle : cherchez-en un non publié dans votre compte {{site}} avant de le publier à nouveau.",
+        "left-public": "{{site}} a créé le modèle, mais ne l'a pas rendu privé : tout le monde peut le voir là-bas jusqu'à ce que vous le rendiez privé ou le supprimiez.",
+        "description-long": "La description est trop longue pour {{site}} en texte brut, avec l'adresse de chaque lien écrite en entier : raccourcissez-la.",
         "other-account": "Vous êtes connecté à un autre compte {{site}} que celui sur lequel cela a commencé : publiez-le à nouveau pour l'y envoyer.",
         "link-failed": "Il est sur {{site}}, mais sa page n'a pas pu être ajoutée aux liens du modèle.",
         "siteSaid": "{{site}} a répondu : {{message}}"
@@ -6646,6 +6799,7 @@
         "sites": "Sites où publier",
         "going": "Il est déjà en route vers {{site}}",
         "checkFailed": "Impossible de vérifier les profils d'impression",
+        "measuring": "Mesure de la description…",
         "checkAgain": "Vérifier à nouveau",
         "siteFailed": "Impossible de charger ce dont {{site}} a besoin. Veuillez réessayer.",
         "finding": "Vérification du démarrage…",
@@ -8120,6 +8274,55 @@
       "renderFailed": "Impossible de rendre les images. Votre navigateur ne prend peut-être pas en charge WebGL.",
       "previewAlt": "{{background}}, {{angle}}",
       "done": "Terminé"
+    },
+    "printRecord": {
+      "printed": "Imprimé",
+      "notPrinted": "Non imprimé",
+      "printedCopies_one": "Imprimé, {{count}} exemplaire",
+      "printedCopies_many": "Imprimé, {{count}} d’exemplaires",
+      "printedCopies_other": "Imprimé, {{count}} exemplaires",
+      "chipTip": "Impressions enregistrées",
+      "markPrinted": "Marquer comme imprimé",
+      "marked": "Marqué comme imprimé.",
+      "add": "Enregistrer une impression",
+      "history": "Historique d’impression",
+      "date": "Imprimé le",
+      "copies": "Exemplaires",
+      "fewer": "Moins d’exemplaires",
+      "more": "Plus d’exemplaires",
+      "printer": "Imprimante",
+      "printerSearch": "Rechercher une imprimante",
+      "yourPrinters": "Vos imprimantes",
+      "nozzle": "{{size}} mm",
+      "filament": "Filament",
+      "fromProfile": "Du profil",
+      "recent": "Récents",
+      "notes": "Notes",
+      "addNotes": "Ajouter des notes",
+      "empty": "Aucune impression enregistrée pour l’instant.",
+      "copyCount_one": "{{count}} exemplaire",
+      "copyCount_many": "{{count}} d’exemplaires",
+      "copyCount_other": "{{count}} exemplaires",
+      "remove": "Supprimer",
+      "save": "Enregistrer",
+      "saving": "Enregistrement…",
+      "saved": "Impression enregistrée.",
+      "loadFailed": "Impossible de charger l’historique d’impression. Fermez et rouvrez pour réessayer.",
+      "saveFailed": "Impossible d’enregistrer la modification. Veuillez réessayer.",
+      "edit": "Modifier l’impression",
+      "editOne": "Modifier",
+      "updated": "Impression enregistrée.",
+      "askTitle": "L’avez-vous imprimé ?",
+      "askDownloaded": "Téléchargé · {{when}}",
+      "askOpened": "Ouvert dans un trancheur · {{when}}",
+      "askNo": "Non",
+      "askYes": "Oui, imprimé",
+      "askLater": "Me demander plus tard",
+      "askDetails": "Ajouter des détails",
+      "detailsFailed": "Impossible d’ouvrir l’impression. Retrouvez-la dans l’historique d’impression.",
+      "filamentChip": "{{name}}, couleur {{color}}",
+      "tooLong": "{{max}} caractères au maximum.",
+      "clearPrinter": "Effacer l’imprimante"
     }
   },
   "providers": {
@@ -8980,6 +9183,68 @@
       },
       "sync": {
         "notConnected": "Connectez VoxelShare dans Configuration > Fournisseurs, ou visitez-le avec Thingport Grab, pour voir vos collections et vos « J’aime » ici."
+      }
+    },
+    "youmagine": {
+      "connect": {
+        "steps": [
+          "Le plus simple : avec Thingport Grab, il suffit d’ouvrir youmagine.com en étant connecté. Votre compte est relié, et une nouvelle connexion est envoyée chaque fois que la vôtre y change.",
+          "Ou manuellement : connectez-vous à youmagine.com et ouvrez les outils de développement de votre navigateur (F12).",
+          "Dans l’onglet Réseau, rechargez la page, cliquez sur n’importe quelle requête vers youmagine.com, copiez son en-tête Cookie et collez-le ci-dessous. Son cookie youmagine_com_session_01 est la connexion."
+        ],
+        "placeholder": "L’en-tête Cookie d’une requête à youmagine.com faite en étant connecté"
+      },
+      "status": {
+        "notConnected": "YouMagine ne remet ses fichiers qu’aux utilisateurs connectés, modèles gratuits compris. Reliez votre compte pour les importer et pour lire votre liste de souhaits.",
+        "expired": "La connexion a expiré. Connectez-vous à youmagine.com avec Thingport Grab, ou reconnectez YouMagine dans Configuration → Fournisseurs.",
+        "expiredStatus": "Connexion expirée",
+        "disabledReason": "YouMagine : connectez votre compte dans Configuration → Fournisseurs"
+      },
+      "about": {
+        "summary": "Une communauté d’impression 3D lancée par Ultimaker en 2013, aujourd’hui tournée vers le RC : pièces imprimables de voitures, camions, bateaux et avions et kits complets, vendus ou offerts par leurs créateurs.",
+        "signIn": "Votre propre connexion, pour les fichiers et votre liste de souhaits.",
+        "grab": "Envoie votre connexion lorsque vous visitez youmagine.com, et signale les modèles payants que vous n’avez pas achetés.",
+        "setup": [
+          "Installez Thingport Grab, activez-le sur YouMagine et ouvrez youmagine.com en étant connecté.",
+          "Manuellement : copiez l’en-tête Cookie d’une requête à youmagine.com faite en étant connecté et collez-le dans Configuration → Fournisseurs."
+        ]
+      },
+      "admin": {
+        "description": "Les modèles et la liste de souhaits de chaque utilisateur. Les fichiers et la liste de souhaits demandent la connexion de l’utilisateur ; les pages des modèles se lisent sans elle. Les modèles gratuits et offerts s’importent, un modèle payant seulement une fois acheté."
+      },
+      "sync": {
+        "notConnected": "Connectez YouMagine dans Configuration > Fournisseurs, ou visitez-le avec Thingport Grab, pour voir ici votre liste de souhaits."
+      }
+    },
+    "redpah": {
+      "connect": {
+        "steps": [
+          "Le plus simple : avec Thingport Grab, il suffit d’ouvrir redpah.com en étant connecté. Votre compte est relié, et une nouvelle connexion est envoyée chaque fois que vous vous y reconnectez.",
+          "Ou manuellement : connectez-vous à redpah.com et ouvrez les outils de développement de votre navigateur (F12).",
+          "Sous Application (Chrome, Edge) ou Stockage (Firefox) → Local Storage → redpah.com, copiez la valeur de redpah_auth_token et collez-la ci-dessous : un nombre, un | et une longue suite de lettres et de chiffres."
+        ],
+        "placeholder": "La valeur de redpah_auth_token"
+      },
+      "status": {
+        "notConnected": "Reliez votre compte pour lire vos « J’aime » Redpah et importer les modèles que vous avez achetés. Ses modèles gratuits s’importent sans lui.",
+        "expired": "La connexion a expiré. Connectez-vous à redpah.com avec Thingport Grab, ou reconnectez Redpah dans Configuration → Fournisseurs.",
+        "expiredStatus": "Connexion expirée",
+        "disabledReason": "Redpah : connectez votre compte dans Configuration → Fournisseurs"
+      },
+      "about": {
+        "summary": "Une place de marché de fichiers d’impression 3D avec un éléphant rouge pour logo : des modèles gratuits et payants de leurs créateurs, des bijoux et de l’art aux réparations pour la maison et aux jouets.",
+        "signIn": "Aucune pour les modèles gratuits ; votre connexion ajoute vos « J’aime » et les modèles achetés.",
+        "grab": "Envoie votre connexion quand vous visitez redpah.com, et signale les modèles payants que vous n’avez pas achetés.",
+        "setup": [
+          "Importez le lien de n’importe quel modèle gratuit ; aucune connexion n’est nécessaire.",
+          "Pour vos « J’aime » et modèles achetés : installez Thingport Grab, activez-le sur Redpah et ouvrez redpah.com en étant connecté."
+        ]
+      },
+      "admin": {
+        "description": "Les modèles et les « J’aime » de chaque utilisateur. Les modèles gratuits s’importent sans connexion ; les « J’aime » et les modèles achetés demandent celle de l’utilisateur. Un modèle payant ne s’importe qu’une fois acheté."
+      },
+      "sync": {
+        "notConnected": "Connectez Redpah dans Configuration > Fournisseurs, ou visitez-le avec Thingport Grab, pour voir vos « J’aime » ici."
       }
     }
   }

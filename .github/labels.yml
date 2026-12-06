@@ -117,4 +117,10 @@
 - name: "provider: VoxelShare"
   color: "00a0e9"
   description: "About VoxelShare, from the bug form's Provider answer"
+- name: "provider: YouMagine"
+  color: "164db2"
+  description: "About YouMagine, from the bug form's Provider answer"
+- name: "provider: Redpah"
+  color: "b5262d"
+  description: "About Redpah, from the bug form's Provider answer"
 # /providers:labels

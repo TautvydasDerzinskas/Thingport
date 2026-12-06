@@ -1,9 +1,9 @@
 # Thingport Grab privacy policy
 
-_Effective 3 December 2026._
+_Effective 4 December 2026._
 
 Thingport Grab is a browser extension that imports 3D-printing models from MakerWorld, Printables,
-Thingiverse and, once you allow them, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, VoxelShare and OwlCAD into **your own self-hosted Thingport instance**, and converts MakerWorld files for
+Thingiverse and, once you allow them, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine, Redpah and OwlCAD into **your own self-hosted Thingport instance**, and converts MakerWorld files for
 other slicers in your browser. It has no servers of its own: the
 extension's developer never receives any of your data, and nothing is shared with anyone else.
 
@@ -94,6 +94,10 @@ instance or account, so the new one has to be told.
   when it changes.
 - **Your VoxelShare sign-in (its `token` cookie),** and your sign-in to its China site, www.voxelshare.cn, as last
   sent to your Thingport instance, so each is only sent again when it changes.
+- **Your YouMagine sign-in (its `youmagine_com_session_01` cookie),** as last sent to your Thingport instance, so it's
+  only sent again when it changes.
+- **Your Redpah sign-in (the `redpah_auth_token` its site keeps in the page's own storage),** as last sent to your
+  Thingport instance, so it's only sent again when it changes.
 - **Which site each tab is on:** for every open tab showing one of the sites above, that site's name and the
   browser's number for the tab, so the popup can put the site you're looking at first -- it can't read the
   address of your tab itself. No address is kept, only which of the supported sites it is. A tab's entry is
@@ -253,6 +257,21 @@ from the image servers of the sites you viewed them on, without saying which pag
   way. Your Thingport instance uses it to read your likes and your
   own collections there, and sends it to VoxelShare with every collection it reads, so your own private ones read in
   full; anyone's public collections need no sign-in. Its models and their files are read without it.
+- If you're signed in to YouMagine in this browser, and have allowed the extension there: your YouMagine sign-in (its
+  `youmagine_com_session_01` cookie), when you open a signed-in YouMagine page and it changed since last sent. YouMagine
+  issues a new one with every page, so it's sent on most visits. Your Thingport instance sends it to YouMagine when it
+  imports a design, with the request for the design's page and for each of its files, the free ones' included; when it
+  reads your wishlist there, which only you can see; and when it's sent, to see whose account it is. A design's details,
+  when Thingport looks one up or fills in a model's details, and the site's featured designs are read without it.
+- If you're signed in to Redpah in this browser, and have allowed the extension there: your Redpah sign-in (the
+  `redpah_auth_token` the site keeps in the page's own storage, which the extension reads from an open redpah.com tab
+  the way the site does), when it changed since last sent; when it next finds you signed out there, on a redpah.com
+  page it reads, the extension tells your instance to forget the one it sent (closing the site after signing out
+  doesn't, until a redpah.com page is open again). Your Thingport instance sends it to Redpah to read your likes there;
+  when it imports a model, with the request for the model's details and for each of its files, the free ones' included
+  (a paid model's need it, to show you bought it); and when you connect it in Thingport, to see whose account it is. A
+  model's details, when Thingport looks one up or fills in a model's details, and the site's free models on the
+  dashboard are read without it.
 - On MakerOnline: the download links MakerOnline gives the page for the files of a model you import, or of the models
   waiting on your Thingport instance for the extension (it asks your instance for that list on each MakerOnline page).
   Your instance downloads the files from those links.
@@ -264,7 +283,7 @@ from the image servers of the sites you viewed them on, without saying which pag
   included), the models you liked there, and the models in the private collections you sync. Only
   you can see these on Printables, so this is how Thingport can sync them.
 
-**To MakerWorld, Printables, Thingiverse, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, VoxelShare and OwlCAD:**
+**To MakerWorld, Printables, Thingiverse, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine, Redpah and OwlCAD:**
 
 - On MakerWorld, to find a model's download link, the extension asks MakerWorld's own website for
   it, the same way the page does when you click Download, using your existing MakerWorld session.
@@ -338,6 +357,9 @@ from the image servers of the sites you viewed them on, without saying which pag
 - On CGTrader, once you've allowed it there: when you open the panel on a model page, the extension asks CGTrader for
   the model's details the page itself loads, with your existing CGTrader sign-in, to see whether you've bought a paid
   model. This doesn't download anything.
+- On Redpah, once you've allowed it there: when you open the panel on a model page while signed in there, the
+  extension asks Redpah's own API (api.redpah.com) for the model's details, with the sign-in the page keeps, the same
+  way the page does, to see whether you've bought a paid model. This doesn't download anything.
 - On Meshy, once you've allowed it there: when you open the panel on a post's page, the extension asks Meshy whether
   your account's plan may download the post's model, with the sign-in the page itself keeps, the same way the page
   does before it shows its Download button. This doesn't download anything.
@@ -347,8 +369,8 @@ from the image servers of the sites you viewed them on, without saying which pag
 **The extension reads, on supported pages only:** the model's title and main picture, MakerWorld's page data for the
 model, the model links listed on collection pages, on Thingiverse and MyMiniFactory your username from the page's
 header, on Thingiverse the address it sends you back to once you allow your own app for Thingport, for that sign-in, on Cults3D, Pinshape, Toymakr3D and GrabCAD whether the page shows you signed in, on MyMiniFactory and
-Cults3D whether a paid model's page offers you its download, and on Meshy the sign-in and device id cookies the page
-keeps, for the plan check above. On your Thingport instance, it reads only the address of
+Cults3D whether a paid model's page offers you its download, on Meshy the sign-in and device id cookies the page
+keeps, for the plan check above, and on Redpah the sign-in the page keeps in its own storage, for the purchase check above. On your Thingport instance, it reads only the address of
 the approval page it opens there while you pair it, for the code your instance puts in it. It doesn't read any other
 websites.
 

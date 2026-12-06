@@ -183,7 +183,7 @@ describe("a zip of models", () => {
     expect(entries.filter((name) => name.endsWith(".stl")).toSorted()).toEqual(["Base (2)/Base.stl", "Base/Base.stl"]);
   });
 
-  it("keeps supporting/, prepared/ and LICENSE.txt for what they hold, numbering a plate named like them", async () => {
+  it("keeps supporting/, prepared/ and LICENSE.txt for what they hold, a plate named like them apart", async () => {
     const { print } = await createPrint(userId, { title: `Layout ${stamp}` }, "Layout", [
       { filename: "part.stl", tempFilePath: tempFile(STL("part")) },
       { filename: "part.stl", tempFilePath: tempFile(STL("other")), folder: "supporting" },
@@ -209,7 +209,8 @@ describe("a zip of models", () => {
     expect(zip.names).toEqual([
       `${prefix}/part.stl`,
       `${prefix}/supporting (2)/part.stl`,
-      `${prefix}/LICENSE (2).txt`,
+      // A creator's own LICENSE.txt is kept as LICENSE (original).txt from the start, as any file of theirs is.
+      `${prefix}/LICENSE (original).txt`,
       `${prefix}/prepared (2)/part.stl`,
       `${prefix}/LICENSE.txt`,
       `${prefix}/supporting/notes.txt`,
@@ -217,7 +218,7 @@ describe("a zip of models", () => {
     ]);
     const text = async (name: string) => (await readZipEntry(zip.file, `${prefix}/${name}`, 100_000))?.toString();
     expect(await text("LICENSE.txt")).toContain("CC0");
-    expect(await text("LICENSE (2).txt")).toBe("a creator's own licence\n");
+    expect(await text("LICENSE (original).txt")).toBe("a creator's own licence\n");
   });
 
   it("unzips whole into a folder that ignores case", async () => {

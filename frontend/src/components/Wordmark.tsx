@@ -1,13 +1,13 @@
-import { useEffect, useState } from "react";
 import { keyframes } from "@emotion/react";
 import Box from "@mui/material/Box";
 import { useBrandLockup, useTintedSvg } from "../hooks/useBrandLogo";
-import { seasonFor } from "../utils/season";
+import { useSeasonalOverlay } from "../hooks/useSeasonalOverlay";
+import type { Season } from "../utils/season";
 
 type Props = {
   size?: "lg" | "md" | "sm";
-  /** Dresses the logo up for the season it is, if any. */
-  seasonal?: boolean;
+  /** Dresses the logo up for this season, as useTodaysSeason gives it. */
+  season?: Season | null;
 };
 
 const HEIGHTS: Record<NonNullable<Props["size"]>, string> = {
@@ -15,13 +15,6 @@ const HEIGHTS: Record<NonNullable<Props["size"]>, string> = {
   md: "1.5rem",
   sm: "1.125rem",
 };
-
-// Each season's overlay is named after it, in lower case; only today's is loaded. As text, so its Thingport green
-// can take the accent too; the colours it dresses the mark in, like Šaltibarščių diena's pink, stay its own.
-export const SEASONAL_OVERLAYS = import.meta.glob<string>("../assets/logos/seasonal/*.svg", {
-  query: "?raw",
-  import: "default",
-});
 
 // Upside down all day, with a wobble now and then as if it noticed.
 const upsideDown = keyframes`
@@ -32,22 +25,10 @@ const upsideDown = keyframes`
   94% { transform: rotate(183deg); }
 `;
 
-export default function Wordmark({ size = "md", seasonal = false }: Props) {
-  const [season] = useState(() => (seasonal ? seasonFor(new Date()) : null));
-  const [overlaySvg, setOverlaySvg] = useState<string | null>(null);
-  const overlay = useTintedSvg(overlaySvg);
+export default function Wordmark({ size = "md", season = null }: Props) {
+  const overlay = useTintedSvg(useSeasonalOverlay(season));
   const src = useBrandLockup();
   const height = HEIGHTS[size];
-
-  useEffect(() => {
-    const load = season && SEASONAL_OVERLAYS[`../assets/logos/seasonal/${season.toLowerCase()}.svg`];
-    if (!load) return;
-    let active = true;
-    void load().then((svg) => active && setOverlaySvg(svg));
-    return () => {
-      active = false;
-    };
-  }, [season]);
 
   const logo = (
     <Box

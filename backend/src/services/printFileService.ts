@@ -4,19 +4,37 @@ import { createLogger } from "../logger";
 import { prisma } from "../db";
 import { STORAGE, IMPORT_MAX_BYTES } from "../config";
 import { HttpError, mimeFromContentType } from "../utils/fileUtils";
-import { normalizeFileName } from "../files/names";
+import { keptFileName, normalizeFileName, preservesFileExtension } from "../files/names";
 import { normalizeFolder } from "../utils/fileFolder";
 import { isPreparedPrintFilename, inspectPreparedPrint } from "./preparedPrint";
-import { pruneEmptyStorageDirs, renderPrintFileStoragePath } from "./printService";
-import { reuseMarker, shareStoredCopy } from "./fileReuse";
+import {
+  availableFilename,
+  printFileStoragePathFor,
+  pruneEmptyStorageDirs,
+  renderPrintFileStoragePath,
+} from "./printService";
+import { reuseMarker, sha256OfRegularFile, shareStoredCopy } from "./fileReuse";
 import { findStoredCopies } from "./storedContent";
 import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
-import { fileState, type StorageSite } from "../modelFiles/storageFs";
-import { assertLane, withModel, type Lane } from "../modelFiles/lane";
-import { abort, beginOp, commit, intend, place, removalOf, removeWithRows } from "../modelFiles/journal";
+import { entryState, fileState, type StorageSite } from "../modelFiles/storageFs";
+import { assertLane, raiseRevision, withModel, type Lane } from "../modelFiles/lane";
+import {
+  abort,
+  beginOp,
+  bytesAfter,
+  commit,
+  move,
+  place,
+  removeWithRows,
+  stayed,
+  type Moved,
+  type Stamp,
+} from "../modelFiles/journal";
 import { stagingPath } from "../modelFiles/staging";
-import type { Prisma, Print, PrintFile } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import type { Print, PrintFile } from "@prisma/client";
+import { readFrom, type ReadFacts } from "./printCreation";
 
 const log = createLogger("model-files");
 
@@ -57,10 +75,10 @@ export async function listSupportingFiles(printId: string): Promise<PrintFile[]>
 }
 
 /**
- * Saves an uploaded file onto a print, beside its plates where the storage structure puts them. The role comes
- * from the filename (a .3mf containing gcode becomes PREPARED) unless `role` is given, as for a copy of a file whose
- * role is already known; a new PREPARED file replaces the existing one. The file is staged before the model's turn
- * (Lane 4) and placed in it through the journal: files first, rows last (Journal 1).
+ * Saves an uploaded file onto a print, beside its plates where the storage structure puts them, named apart from the
+ * model's other files in its folder. The role comes from the filename unless `role` is given (SaveFileOptions). The
+ * file is staged before the model's turn (Lane 4) and placed in it through the journal: files first, rows last
+ * (Journal 1).
  */
 export async function saveFileFromTemp(
   userId: string,
@@ -69,7 +87,29 @@ export async function saveFileFromTemp(
   originalFilename: string,
   contentType: string | null | undefined,
   options: SaveFileOptions = {},
-): Promise<Print> {
+): Promise<PrintFile> {
+  // Whose it is is checked before the lane (Lane 5), and again in the turn.
+  await ownPrint(userId, printId);
+  const staged = await stageSupportingFile(tempPath, originalFilename, options);
+  try {
+    // Answered with the row its commit wrote: nothing read after it can make a save that went through look failed.
+    return await withModel(printId, "save-file", (lane) =>
+      saveStagedFileIn(lane, userId, printId, staged, contentType, options),
+    );
+  } finally {
+    await staged.dispose();
+  }
+}
+
+/** saveFileFromTemp, answering with the file's row. */
+export async function saveFile(
+  userId: string,
+  printId: string,
+  tempPath: string,
+  originalFilename: string,
+  contentType: string | null | undefined,
+  options: SaveFileOptions = {},
+): Promise<PrintFile> {
   // Whose it is is checked before the lane (Lane 5), and again in the turn.
   await ownPrint(userId, printId);
   const staged = await stageSupportingFile(tempPath, originalFilename, options);
@@ -82,7 +122,22 @@ export async function saveFileFromTemp(
   }
 }
 
-export type SaveFileOptions = { role?: "SUPPORTING" | "PREPARED"; folder?: string | null };
+export type SaveFileOptions = {
+  /** Given for a copy of a file whose role is known, and then a prepared print takes the slot, the one before kept as
+   *  a supporting file. Otherwise a sliced file takes the prepared slot only while it's empty, and is kept as a
+   *  supporting file when it isn't (D4-J): replacing the model's print is a choice of its own
+   *  (modelFileEdits.setModelFileRole). */
+  role?: "SUPPORTING" | "PREPARED";
+  folder?: string | null;
+  /** The key a request named this save by: the same key again answers with the file the first one saved. */
+  clientKey?: string;
+  /** What was sent, hashed, when it isn't the file itself (a .gltf packed into a GLB): the key's repeat is checked
+   *  against it. */
+  keyedSha256?: string;
+  /** The upload ID the same request would have saved it under as a plate: refused once that store has it, so one key
+   *  never names a plate and a supporting file. */
+  plateKey?: string;
+};
 
 async function ownPrint(userId: string, printId: string): Promise<Print> {
   const print = await prisma.print.findFirst({ where: { id: printId, userId } });
@@ -99,7 +154,7 @@ export async function saveFileFromTempIn(
   originalFilename: string,
   contentType: string | null | undefined,
   options: SaveFileOptions = {},
-): Promise<Print> {
+): Promise<PrintFile> {
   assertLane(lane, printId);
   await ownPrint(userId, printId);
   const staged = await stageSupportingFile(tempPath, originalFilename, options);
@@ -119,6 +174,8 @@ export type StagedFile = {
   contentSha256: string | null;
   shared: boolean;
   metadata: Record<string, unknown> | null;
+  /** The hash of the bytes as sent when the save has a key, which a repeat of the key compares; null without one. */
+  keyedSha256: string | null;
   dispose: () => Promise<void>;
 };
 
@@ -127,14 +184,17 @@ export type StagedFile = {
 export async function stageSupportingFile(
   tempPath: string,
   originalFilename: string,
-  { role: givenRole }: SaveFileOptions,
+  { role: givenRole, folder, clientKey, keyedSha256: sent }: SaveFileOptions,
 ): Promise<StagedFile> {
-  const safeName = normalizeFileName(originalFilename || "supporting-file");
+  const safeName = keptFileName(normalizeFileName(originalFilename || "supporting-file"), normalizeFolder(folder));
   const role = givenRole ?? (isPreparedPrintFilename(safeName) ? "PREPARED" : "SUPPORTING");
   // Before normalisation, not after: an oversized upload is refused without anything reading through it.
   if ((await fs.stat(tempPath)).size > IMPORT_MAX_BYTES) {
     throw new HttpError(413, "Related file exceeds size limit");
   }
+  // A keyed save's repeat is checked against the bytes sent, so they're hashed before line endings change them, and
+  // here, before any turn (Lane 4).
+  const keyedSha256 = clientKey ? (sent ?? (await sha256OfRegularFile(tempPath))) : null;
   await normalizeGeneratorScript(tempPath, safeName);
   // Again, since dropping each CRLF's CR leaves the file shorter than it arrived.
   const { size } = await fs.stat(tempPath);
@@ -159,6 +219,7 @@ export async function stageSupportingFile(
     contentSha256,
     shared,
     metadata,
+    keyedSha256,
     dispose: async () => {
       await fs.rm(clone, { force: true }).catch(() => undefined);
       // The upload goes either way: placed, it was renamed; shared, the clone took its place.
@@ -168,33 +229,65 @@ export async function stageSupportingFile(
 }
 
 /** Places a staged supporting file in the model's turn, journalled, and commits its row with the operation (Journal 1,
- *  3). A replaced prepared print's file is removed after the commit (Journal 5). */
+ *  3). A prepared print it takes the place of is kept as a supporting file. A keyed repeat answers from its receipt
+ *  before anything is chosen for it. */
 async function saveStagedFileIn(
   lane: Lane,
   userId: string,
   printId: string,
   staged: StagedFile,
   contentType: string | null | undefined,
-  { role: givenRole, folder: givenFolder }: SaveFileOptions,
-): Promise<Print> {
+  { role: givenRole, folder: givenFolder, clientKey, plateKey }: SaveFileOptions,
+): Promise<PrintFile> {
   const print = await ownPrint(userId, printId);
-  const { safeName } = staged;
-  let role: "SUPPORTING" | "PREPARED" = givenRole ?? (isPreparedPrintFilename(safeName) ? "PREPARED" : "SUPPORTING");
+  const plateKeyed =
+    plateKey &&
+    (await prisma.plateUploadAttempt.findUnique({
+      where: { printId_clientUploadId: { printId, clientUploadId: plateKey } },
+    }));
+  if (plateKeyed) {
+    throw new HttpError(409, "This request's key was already used for a different file", "operation_key_reused");
+  }
+  let role: "SUPPORTING" | "PREPARED" =
+    givenRole ?? (isPreparedPrintFilename(staged.safeName) ? "PREPARED" : "SUPPORTING");
   if (staged.metadata && !givenRole) role = "PREPARED";
-  const mime = mimeFromContentType(contentType, safeName);
+  // Only a role given replaces the model's print; one read from the name takes an empty slot (D4-J).
+  if (role === "PREPARED" && !givenRole && print.preparedFileId) role = "SUPPORTING";
+  const mime = mimeFromContentType(contentType, staged.safeName);
   const folder = normalizeFolder(givenFolder);
-  const storagePath = await renderPrintFileStoragePath(print, safeName, folder);
-  const replaced =
-    role === "PREPARED" && print.preparedFileId
-      ? await prisma.printFile.findUnique({ where: { id: print.preparedFileId } })
-      : null;
 
-  const begun = await beginOp(lane, "add-files", { printId, userId });
-  if ("replay" in begun) throw new Error("A supporting file's save has no key to replay");
+  const begun = await beginOp(lane, "add-files", {
+    printId,
+    userId,
+    clientKey,
+    fingerprint: staged.keyedSha256 ?? staged.contentSha256,
+  });
+  if ("replay" in begun) {
+    const first = begun.replay as {
+      fileId?: string;
+      sha256?: string | null;
+      filename?: string;
+      role?: "SUPPORTING" | "PREPARED";
+    } | null;
+    // A key names one file: other bytes under it are another file, which a replay would report as saved.
+    const sha256 = staged.keyedSha256 ?? staged.contentSha256;
+    if (first?.sha256 && sha256 && first.sha256 !== sha256) {
+      throw new HttpError(409, "This request's key was already used for a different file", "operation_key_reused");
+    }
+    const fileId = first?.fileId;
+    const saved = fileId ? await prisma.printFile.findFirst({ where: { id: fileId, printId } }) : null;
+    if (!saved) throw new HttpError(409, "The file this request saved before has gone since", "operation_result_gone");
+    // Answered as the first request was: a rename or another print made since doesn't change what it saved.
+    return { ...saved, filename: first?.filename ?? saved.filename, role: first?.role ?? saved.role };
+  }
   const { op } = begun;
   let placed: string;
+  let safeName: string;
   try {
-    if (replaced) await intend(op, [await removalOf(managedPrintFilePath(replaced))]);
+    // A prepared print it replaces becomes a supporting file, so it's looked at first.
+    if (role === "PREPARED") await assertPreparedStillThere(printId);
+    safeName = await availableFilename(printId, staged.safeName, folder);
+    const storagePath = await renderPrintFileStoragePath(print, safeName, folder);
     placed = await place(op, staged.file, [path.join(STORAGE, storagePath)]);
   } catch (err) {
     await abort(op);
@@ -202,7 +295,7 @@ async function saveStagedFileIn(
   }
   const marker = await reuseMarker(placed, staged.shared, staged.contentSha256);
   const placedPath = path.relative(STORAGE, placed);
-  await commit(
+  const saved = await commit(
     op,
     async (tx) => {
       const created = await tx.printFile.create({
@@ -219,14 +312,17 @@ async function saveStagedFileIn(
           metadata: (staged.metadata as Prisma.InputJsonValue | undefined) ?? undefined,
         },
       });
-      if (role === "PREPARED") {
-        await tx.print.update({ where: { id: printId }, data: { preparedFileId: created.id } });
-        if (replaced) await tx.printFile.deleteMany({ where: { id: replaced.id } });
-      }
+      // The print before it, if any, stays as a supporting file.
+      if (role === "PREPARED") await makePreparedPrint(tx, printId, created.id);
       return created;
     },
     {
-      result: (created) => ({ fileId: created.id }),
+      result: (created) => ({
+        fileId: created.id,
+        sha256: staged.keyedSha256 ?? staged.contentSha256,
+        filename: created.filename,
+        role,
+      }),
       reread: async () => {
         const created = await prisma.printFile.findFirst({ where: { printId, storagePath: placedPath } });
         if (!created) throw new Error("The saved file's row is gone");
@@ -234,8 +330,181 @@ async function saveStagedFileIn(
       },
     },
   );
-  if (replaced) await pruneEmptyStorageDirs(path.dirname(managedPrintFilePath(replaced))).catch(() => undefined);
-  return prisma.print.findUniqueOrThrow({ where: { id: printId } });
+  return saved;
+}
+
+/** Renames one of the model's supporting files or its prepared print in a turn of its lane, keeping its extension: its
+ *  file moves to where the new name puts it and its row changes in the same operation (Journal 1, 3). A name another of
+ *  the model's files in its folder has gets a number; one of Thingport's own is kept apart (keptFileName). */
+export async function renameFileRowIn(lane: Lane, record: PrintFile, name: string): Promise<PrintFile> {
+  return (await renameFileMovingIn(lane, record, name)).renamed;
+}
+
+/** renameFileRowIn, with what its move did: "stayed" for a file left where it was. */
+export async function renameFileMovingIn(
+  lane: Lane,
+  record: PrintFile,
+  name: string,
+): Promise<{ renamed: PrintFile; moved: Moved | "stayed" }> {
+  assertLane(lane, record.printId);
+  const { printId } = record;
+  if (!preservesFileExtension(record.filename, name)) throw new HttpError(400, "Keep the file's original extension");
+  const target = keptFileName(normalizeFileName(name), record.folder);
+  if (target === record.filename) return { renamed: record, moved: "stayed" };
+  // Its own name aside, against every other file of its folder: a case-only change keeps its spelling while it's free.
+  const filename = await availableFilename(printId, target, record.folder, { fileId: record.id });
+  const print = await prisma.print.findUniqueOrThrow({ where: { id: printId } });
+  const storagePath = await printFileStoragePathFor(print, { ...record, printFileId: record.id }, filename);
+  return moveFileRowIn(lane, record, print.userId, filename, storagePath);
+}
+
+/** A file's name and place put back as they were, after a change in the same turn failed: no number, as the place was
+ *  its own a moment ago. */
+export async function putFileBackIn(
+  lane: Lane,
+  record: PrintFile,
+  was: Pick<PrintFile, "filename" | "storagePath">,
+  landed?: Stamp,
+): Promise<PrintFile> {
+  assertLane(lane, record.printId);
+  const print = await prisma.print.findUniqueOrThrow({ where: { id: record.printId } });
+  // Only the file the change moved there (`landed`): another put in its place since stays, and the put-back fails.
+  // Known by its inode, size and modified time: a move the failed change made and undid since renamed it, which moved
+  // its change time.
+  const file = landed && { ino: landed.ino, size: landed.size, mtimeNs: landed.mtimeNs };
+  return (await moveFileRowIn(lane, record, print.userId, was.filename, was.storagePath, file)).renamed;
+}
+
+/** Moves a file to `storagePath` under `filename`, its row switched in the same operation. */
+async function moveFileRowIn(
+  lane: Lane,
+  record: PrintFile,
+  userId: string,
+  filename: string,
+  storagePath: string,
+  expected?: Stamp,
+): Promise<{ renamed: PrintFile; moved: Moved | "stayed" }> {
+  const { printId } = record;
+  const from = managedPrintFilePath(record);
+  const to = path.join(STORAGE, storagePath);
+
+  const begun = await beginOp(lane, "rename-file", { printId, userId });
+  if ("replay" in begun) throw new Error("A rename has no key to replay");
+  const { op } = begun;
+  let moved: Moved | "stayed";
+  try {
+    // Staying where it is (two long names cut to one place), it's looked at as a move would look at it.
+    const found = from === to ? await stayed(from) : await move(op, from, to, expected);
+    if (found === "missing") {
+      throw new HttpError(409, "The file is missing from storage", "file_missing");
+    }
+    moved = "was" in found ? found : "stayed";
+    // The last look before the commit, after the folders' syncs: no row is written for a file that isn't there, or
+    // isn't the one the move landed (or found staying), as the row keeps what was known of that (Journal 1, Fs 3).
+    const landed = "was" in found ? found.now : found;
+    const now = await entryState(to, "rename.look");
+    if (now.state !== "file") throw new HttpError(409, "The file is missing from storage", "file_missing");
+    if (
+      now.ino !== landed.ino ||
+      now.size !== landed.size ||
+      now.mtimeNs !== landed.mtimeNs ||
+      (landed.ctimeNs !== undefined && now.ctimeNs !== landed.ctimeNs)
+    ) {
+      throw new HttpError(409, "The file changed while it was being renamed; try again", "file_changed");
+    }
+  } catch (err) {
+    await abort(op);
+    throw err;
+  }
+  const renamed = await commit(
+    op,
+    (tx) =>
+      tx.printFile.update({
+        where: { id: record.id },
+        data: {
+          filename,
+          storagePath,
+          ...bytesAfter(moved, record),
+          // What was read of a prepared print is of the bytes before a write as it moved (Fs 3).
+          ...(moved !== "stayed" && moved.rewritten ? { metadata: Prisma.DbNull } : {}),
+        },
+      }),
+    { reread: async () => prisma.printFile.findUniqueOrThrow({ where: { id: record.id } }) },
+  );
+  if (from !== to) await pruneEmptyStorageDirs(path.dirname(from)).catch(() => undefined);
+  return { renamed, moved };
+}
+
+/** Makes one of the model's files beside its plates its prepared print, keeping the one before as a supporting file, or
+ *  its prepared print a supporting file, emptying the slot, in a turn of its lane. Only a sliced file can be the print:
+ *  one by its name, or one whose facts were read (`facts`, kept on its row while it's still the file read). Its file
+ *  stays where it is. */
+export async function setFileRoleIn(
+  lane: Lane,
+  record: PrintFile,
+  role: "SUPPORTING" | "PREPARED",
+  facts: ReadFacts | null,
+): Promise<PrintFile> {
+  assertLane(lane, record.printId);
+  const { printId } = record;
+  // The one it replaces first, as it becomes a supporting file, so the look at this one below is the last before the
+  // change and decides both whether it's there and whether it's sliced.
+  if (role === "PREPARED") await assertPreparedStillThere(printId, record.id);
+  // Either way, a file that isn't there keeps its row as it is: not following a link, as one is no file of the
+  // model's, and a disk that can't answer throws (Fs 1).
+  const now = await entryState(managedPrintFilePath(record), "rename.look");
+  if (now.state !== "file") throw new HttpError(409, "The file is missing from storage", "file_missing");
+  if (role === "SUPPORTING") {
+    return lane.tx(async (tx) => {
+      await tx.print.updateMany({ where: { id: printId, preparedFileId: record.id }, data: { preparedFileId: null } });
+      return tx.printFile.update({ where: { id: record.id }, data: { role: "SUPPORTING" } });
+    });
+  }
+  // The same look decides both: a print that isn't there can't take the slot from one that is, and its facts are kept
+  // only while it's the file they were read from (inode, size and modified time, and change time where it's known).
+  const same = !!facts && readFrom(now, facts);
+  const metadata = same ? facts.metadata : null;
+  if (!isPreparedPrintFilename(record.filename) && !metadata) {
+    throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");
+  }
+  // Not the file its facts were read from (written over since, or not there when they were read): its hash may be of
+  // other bytes too, for the backfill to read again. Its size stays the one it was saved with.
+  const writtenOver = !same;
+  return lane.tx(async (tx) => {
+    // What was read of it now, or nothing: what its row held may be of bytes written over since (Fs 3).
+    await tx.printFile.update({
+      where: { id: record.id },
+      data: {
+        metadata: metadata ? (metadata as Prisma.InputJsonValue) : Prisma.DbNull,
+        ...(writtenOver ? { contentSha256: null } : {}),
+      },
+    });
+    await makePreparedPrint(tx, printId, record.id);
+    return tx.printFile.findUniqueOrThrow({ where: { id: record.id } });
+  });
+}
+
+/** The model's prepared print, unless it's `incoming`, looked at before another takes its place: one that isn't there,
+ *  a link included, keeps it, as its own role change would (Fs 1). Called in the model's turn, before anything is
+ *  placed. */
+export async function assertPreparedStillThere(printId: string, incoming?: string): Promise<void> {
+  const print = await prisma.print.findUnique({ where: { id: printId }, select: { preparedFileId: true } });
+  if (!print?.preparedFileId || print.preparedFileId === incoming) return;
+  const current = await prisma.printFile.findUnique({ where: { id: print.preparedFileId } });
+  if (!current) return;
+  if ((await entryState(managedPrintFilePath(current), "rename.look")).state !== "file") {
+    throw new HttpError(409, "The model's prepared print is missing from storage", "file_missing");
+  }
+}
+
+/** Makes the file the model's prepared print, keeping the one before as a supporting file. */
+export async function makePreparedPrint(tx: Prisma.TransactionClient, printId: string, fileId: string): Promise<void> {
+  const print = await tx.print.findUniqueOrThrow({ where: { id: printId }, select: { preparedFileId: true } });
+  if (print.preparedFileId && print.preparedFileId !== fileId) {
+    await tx.printFile.update({ where: { id: print.preparedFileId }, data: { role: "SUPPORTING" } });
+  }
+  await tx.printFile.update({ where: { id: fileId }, data: { role: "PREPARED" } });
+  await tx.print.update({ where: { id: printId }, data: { preparedFileId: fileId } });
 }
 
 export async function deleteSupportingFile(userId: string, printId: string, fileId: string): Promise<Print> {
@@ -307,24 +576,34 @@ export async function removeMissingPrintFilesIn(lane: Lane, printId: string): Pr
     }
   }
   if (!gone.length) return;
-  await prisma.printFile.deleteMany({ where: { id: { in: gone.map((row) => row.id) } } });
+  // With the model's revision, which no turn's commit raises here; raised as every turn raises it, leaving updatedAt.
+  await prisma.$transaction(async (tx) => {
+    await tx.printFile.deleteMany({ where: { id: { in: gone.map((row) => row.id) } } });
+    await raiseRevision(tx, [printId]);
+  });
   for (const row of gone) {
     const where = printFilePathOrNull(row);
     if (where) await pruneEmptyStorageDirs(path.dirname(where));
   }
 }
 
-export async function deletePreparedFile(userId: string, printId: string): Promise<Print> {
+export async function deletePreparedFile(userId: string, printId: string, fileId?: string): Promise<Print> {
   if (!(await prisma.print.count({ where: { id: printId, userId } })))
     throw new HttpError(404, "No prepared print file");
-  return withModel(printId, "delete-prepared", (lane) => deletePreparedFileIn(lane, printId));
+  return withModel(printId, "delete-prepared", (lane) => deletePreparedFileIn(lane, printId, fileId));
 }
 
-/** deletePreparedFile, in a turn of the model's lane, whose owner was checked before it. */
-export async function deletePreparedFileIn(lane: Lane, printId: string): Promise<Print> {
+/** deletePreparedFile, in a turn of the model's lane, whose owner was checked before it. With `fileId`, only while
+ *  that file is still the print: a role change landing first leaves every file as it is. */
+export async function deletePreparedFileIn(lane: Lane, printId: string, fileId?: string): Promise<Print> {
   assertLane(lane, printId);
   const print = await prisma.print.findUnique({ where: { id: printId } });
-  if (!print || !print.preparedFileId) throw new HttpError(404, "No prepared print file");
+  if (!print) throw new HttpError(404, "No prepared print file");
+  // Asked for by id, an emptied slot is a change landing first too.
+  if (fileId !== undefined && print.preparedFileId !== fileId) {
+    throw new HttpError(409, "That file isn't the model's prepared print any more", "not_prepared");
+  }
+  if (!print.preparedFileId) throw new HttpError(404, "No prepared print file");
   const record = await prisma.printFile.findUnique({ where: { id: print.preparedFileId } });
   if (!record || record.printId !== printId || record.role !== "PREPARED") {
     throw new HttpError(404, "No prepared print file");

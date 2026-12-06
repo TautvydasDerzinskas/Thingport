@@ -99,6 +99,7 @@ export const MERGED_TABLES = new Set<Prisma.ModelName>([
   "DescriptionImage",
   "PrintFile",
   "PrintSiteLink",
+  "PrintRecord",
   "Author",
   "AuthorLink",
   "Activity",
@@ -121,6 +122,7 @@ export const MERGED_TABLES = new Set<Prisma.ModelName>([
   "ToolData",
   "ToolSharedData",
   "ToolAudience",
+  "ToolHelpers",
   "StudioDesign",
   "StudioRevision",
   "StudioMessage",
@@ -185,7 +187,14 @@ const OWN_AVATAR = /^\/api\/avatars\/([a-f0-9]{32}\.webp)$/;
 const OWN_COVER = /^\/api\/covers\/([a-f0-9]{32}\.webp)$/;
 
 type SourcePrint = Prisma.PrintGetPayload<{
-  include: { plates: true; previewImages: true; descriptionImages: true; files: true; siteLinks: true };
+  include: {
+    plates: true;
+    previewImages: true;
+    descriptionImages: true;
+    files: true;
+    siteLinks: true;
+    printRecords: true;
+  };
 }>;
 
 /** One run of the merge; `report` says what it did so far, also when it stopped part-way. */
@@ -426,7 +435,14 @@ export class Merge {
     for (;;) {
       const batch: SourcePrint[] = await this.source.print.findMany({
         where: { userId: sourceUserId, originalId: copies ? { not: null } : null },
-        include: { plates: true, previewImages: true, descriptionImages: true, files: true, siteLinks: true },
+        include: {
+          plates: true,
+          previewImages: true,
+          descriptionImages: true,
+          files: true,
+          siteLinks: true,
+          printRecords: true,
+        },
         orderBy: { id: "asc" },
         take: 25,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
@@ -492,6 +508,7 @@ export class Merge {
       descriptionImages: _descriptions,
       files: _files,
       siteLinks,
+      printRecords,
       ...row
     } = print;
     try {
@@ -552,6 +569,7 @@ export class Merge {
               ),
             });
           }
+          if (printRecords.length) await tx.printRecord.createMany({ data: printRecords });
           if (siteLinks.length) await tx.printSiteLink.createMany({ data: siteLinks });
           if (print.preparedFileId && copied.files.some((file) => file.id === print.preparedFileId)) {
             await tx.print.update({ where: { id: print.id }, data: { preparedFileId: print.preparedFileId } });
@@ -1052,6 +1070,23 @@ export class Merge {
             SELECT id FROM unnest(COALESCE("ToolAudience"."userIds", '{}')) AS id WHERE id = ANY(EXCLUDED."userIds")
           ),
           "updatedAt" = now()`;
+    }
+    // Who let the people theirs reach change them: a new account as it was there; an account here only where both
+    // did, as with whom they reach, so neither's entries are opened to helpers the other didn't allow.
+    const helping = await this.source.toolHelpers.findMany({ where: { userId: { in: sourceIds } } });
+    const helpedThere = new Set(helping.map((row) => `${row.toolId}:${row.userId}`));
+    const helpersKept = helping.flatMap((row) => {
+      const toolId = this.tools.get(row.toolId);
+      return toolId && this.created.has(row.userId)
+        ? [{ toolId, userId: this.users.get(row.userId)!, updatedAt: row.updatedAt }]
+        : [];
+    });
+    if (helpersKept.length) await prisma.toolHelpers.createMany({ data: helpersKept, skipDuplicates: true });
+    for (const userId of sourceIds) {
+      if (this.created.has(userId)) continue;
+      const notThere = [...this.tools].flatMap(([from, to]) => (helpedThere.has(`${from}:${userId}`) ? [] : [to]));
+      if (notThere.length)
+        await prisma.toolHelpers.deleteMany({ where: { userId: this.users.get(userId)!, toolId: { in: notThere } } });
     }
     // What they share through tools, still about the same models: an original that's another model here is known
     // by that one's first original, as its copies are. A page at a time, as each writer may keep 5 MB.

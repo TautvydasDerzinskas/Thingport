@@ -291,7 +291,7 @@
             },
             "add_model_files": {
               "title": "向模型添加文件",
-              "description": "向你的某个模型添加盘或附加文件。"
+              "description": "向你的某个模型添加盘、附加文件或切片文件。"
             },
             "remove_model_file": {
               "title": "移除模型文件",
@@ -299,7 +299,11 @@
             },
             "rename_model_file": {
               "title": "重命名模型文件",
-              "description": "重命名模型的某个盘。"
+              "description": "重命名模型的任意文件。"
+            },
+            "set_model_file_role": {
+              "title": "更改文件在模型中的角色",
+              "description": "将文件设为盘、附加文件或模型的切片文件。"
             },
             "delete_model": {
               "title": "删除模型",
@@ -916,7 +920,7 @@
       },
       "topPrinted": {
         "title": "打印最多的模型",
-        "empty": "还没有打印记录——你下载过或在切片软件中打开过的模型会显示在这里。"
+        "empty": "还没有打印记录——在模型页面将它标记为已打印后，它会显示在这里。"
       },
       "topAuthors": {
         "title": "作者排行",
@@ -3663,6 +3667,12 @@
       "thanks": "感谢所有为 {{version}} 做出贡献的人",
       "contributor": "{{login}} 的 GitHub 主页（在新标签页中打开）"
     },
+    "floatingPanel": {
+      "move": "移动{{panel}}",
+      "moveHint": "拖动或使用方向键移动",
+      "resize": "调整{{panel}}大小",
+      "resizeHint": "拖动或使用方向键调整大小，双击或按 Enter 恢复默认大小。"
+    },
     "codeBlock": {
       "copy": "复制",
       "copied": "已复制",
@@ -3821,7 +3831,13 @@
         "everyoneHint": "这里所有能使用工具的人都能看到你在其中分享的内容。",
         "picked_other": "已与 {{count}} 人分享",
         "onlyYou": "尚未选择任何人，所以只有你能看到。",
-        "loadFailed": "无法读取谁能看到，所以暂时无法更改。"
+        "loadFailed": "无法读取谁能看到，所以暂时无法更改。",
+        "can": "他们可以",
+        "canHelp": "能看到你在这里分享的内容的人是否也能修改它，比如有人帮你打印你的请求。他们永远不能删除它。",
+        "see": "查看",
+        "help": "查看并修改",
+        "helpHint": "他们可以修改你在这里分享的内容，但不能删除。",
+        "helpHintModels": "他们可以修改你在这里分享的内容，但不能删除，还能打开借给他们的模型。"
       },
       "picker": {
         "title": "选择合集",
@@ -4694,6 +4710,7 @@
         "help": "设计中的尺寸可以引用的命名数值。在任意尺寸字段中输入 = 和公式，例如 =wall * 2 + 10。在这里修改参数后，所有用到它的公式都会重新计算。",
         "follows": "按公式 = {{expression}}",
         "name": "名称",
+        "namePlaceholder": "clearance",
         "value": "值",
         "add": "添加参数",
         "delete": "删除 {{name}}",
@@ -4705,7 +4722,10 @@
         "uses_other": "被 {{count}} 个字段使用",
         "noUnit": "无",
         "unit": "单位",
-        "unitOf": "{{name}} 的单位"
+        "unitOf": "{{name}} 的单位",
+        "pin": "固定到属性旁",
+        "unpin": "浮动在视图上方",
+        "more": "{{name}} 的更多操作"
       },
       "check": {
         "title": "打印检查",
@@ -5061,6 +5081,18 @@
       "mute": "静音",
       "unmute": "取消静音",
       "join": "加入",
+      "partnerRooms": "伙伴实例的聊天室",
+      "partnerRoomsHelp": "已连接的 Thingport 实例上的公开聊天室。每个聊天室都保留在托管它的实例上；加入后可以看到它最近的消息。",
+      "searchRooms": "搜索聊天室",
+      "filterByInstance": "实例",
+      "allInstances": "全部",
+      "joined": "已加入",
+      "joinRoom": "加入 {{instance}} 上的 {{name}}",
+      "openRoom": "打开 {{instance}} 上的 {{name}}",
+      "memberCount_other": "{{count}} 名成员",
+      "noPartnerRooms": "已连接的实例还没有公开聊天室。",
+      "noRoomsFound": "没有匹配的聊天室。",
+      "partnerRoomsFailed": "无法加载聊天室。",
       "leave": "退出聊天室",
       "members": "成员",
       "membersOf": "{{name}} 的成员",
@@ -5309,6 +5341,100 @@
           "badge": "3MF 整理师",
           "tool": "MakerWorld 3MF 规范化工具"
         }
+      }
+    },
+    "season": {
+      "newYear": {
+        "name": "新年",
+        "about": "新的一年，新的打印。新年快乐！"
+      },
+      "lunarNewYear": {
+        "name": "农历新年",
+        "about": "农历的新年，以红灯笼迎接。"
+      },
+      "valentines": {
+        "name": "情人节",
+        "about": "献给你爱的人，和你为他们打印的一切。"
+      },
+      "holi": {
+        "name": "洒红节",
+        "about": "印度教的色彩节，迎接春天的到来。"
+      },
+      "womensDay": {
+        "name": "国际妇女节",
+        "about": "致敬世界各地的女性，也包括女创客。"
+      },
+      "stPatricks": {
+        "name": "圣帕特里克节",
+        "about": "爱尔兰的节日：三叶草和满眼的绿色。"
+      },
+      "spring": {
+        "name": "三月春分",
+        "about": "全球昼夜几乎等长：北半球进入春天，南半球进入秋天。"
+      },
+      "ramadan": {
+        "name": "斋月与开斋节",
+        "about": "斋戒之月，以及结束斋月的开斋节。"
+      },
+      "aprilFools": {
+        "name": "愚人节",
+        "about": "今天好像有点不对劲……"
+      },
+      "easter": {
+        "name": "复活节",
+        "about": "从耶稣受难日到复活节星期一：彩蛋、兔子和春天。"
+      },
+      "saltibarsciai": {
+        "name": "Šaltibarščių diena",
+        "about": "维尔纽斯的冷甜菜汤节，庆祝这道粉红色的冷汤。"
+      },
+      "summer": {
+        "name": "六月夏至",
+        "about": "北半球白昼最长、南半球白昼最短的一天。"
+      },
+      "jonines": {
+        "name": "Joninės",
+        "about": "立陶宛的仲夏节：篝火，还有寻找蕨花。"
+      },
+      "birthday": {
+        "name": "Thingport 生日",
+        "about": "Thingport 的第一次提交是在 2026 年 9 月 7 日。"
+      },
+      "programmersDay": {
+        "name": "国际程序员节",
+        "about": "一年中的第 256 天，即 2⁸，献给写代码的人。"
+      },
+      "autumn": {
+        "name": "九月秋分",
+        "about": "全球昼夜几乎等长：北半球进入秋天，南半球进入春天。"
+      },
+      "coffee": {
+        "name": "国际咖啡日",
+        "about": "为长时间的打印和深夜切片加油。"
+      },
+      "diwali": {
+        "name": "排灯节",
+        "about": "印度的灯火节：点亮灯盏，庆祝光明战胜黑暗。"
+      },
+      "halloween": {
+        "name": "万圣节",
+        "about": "南瓜、装扮，还有吓人的打印件。"
+      },
+      "muertos": {
+        "name": "亡灵节",
+        "about": "墨西哥的亡灵节，用万寿菊缅怀逝去的亲人。"
+      },
+      "hanukkah": {
+        "name": "光明节",
+        "about": "犹太教的灯节：八个夜晚，每晚多点一支蜡烛。"
+      },
+      "winter": {
+        "name": "十二月冬至",
+        "about": "北半球黑夜最长、南半球黑夜最短的一天。"
+      },
+      "christmas": {
+        "name": "圣诞节",
+        "about": "圣诞快乐，节日快乐！"
       }
     }
   },
@@ -5904,11 +6030,11 @@
     "sort": {
       "newest": "最新",
       "popular": "最受欢迎",
-      "downloads": "下载量",
+      "downloads": "打印最多",
       "relevance": "相关度",
       "oldest": "最早",
       "leastPopular": "热度最低",
-      "fewestDownloads": "下载最少",
+      "fewestDownloads": "打印最少",
       "leastRelevant": "相关性最低",
       "fewestModels": "模型最少",
       "reverseAlphabetical": "{{label}}（倒序）"
@@ -5989,6 +6115,7 @@
       "title": "发布到 {{site}}",
       "help": "将模型发送到 {{site}}：包括它的信息、图片和打印配置，每个 3MF 都按网站的要求处理。这里的模型不会改变。",
       "loadFailed": "无法加载发布所需的内容。请重试。",
+      "connect": "连接",
       "back": "上一步",
       "next": "下一步",
       "publish": "发布",
@@ -6017,6 +6144,13 @@
         "fromSourceHelp": "它来自另一个网站，所以按其许可证允许的方式，作为其页面的改编或转载发送。",
         "originalUrl": "原作链接",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "按 {{site}} 显示的方式计数：仅计文字，不含 Markdown 标记和链接地址。",
+          "markdown": "按 {{site}} 收到的方式计数：Markdown，不含此 Thingport 实例中的图片。",
+          "text": "按 {{site}} 收到的方式计数：不含 Markdown 标记的纯文本，每个网页或邮件链接的地址都会完整写出。",
+          "typed": "按输入计数：无法按 {{site}} 的方式计算，在那里可能更长。",
+          "pending": "在按 {{site}} 的方式计算完成前按输入计数，停止输入片刻后即会计算。"
+        },
         "summary": "简介",
         "reupload": "转载",
         "reuploadHelp": "转载：按原样发布别人的模型并注明其页面，仅限其许可证允许时。",
@@ -6062,7 +6196,11 @@
         "overlapping-objects": "对象相互打印重叠",
         "no-tower-position": "没有擦料塔位置",
         "tower-in-the-way": "擦料塔挡住了",
-        "off-bed": "对象超出热床"
+        "off-bed": "对象超出热床",
+        "several-filaments": "使用多种耗材打印",
+        "several-plates": "包含多个盘",
+        "no-material-preset": "没有适合其耗材的预设",
+        "height-ranges": "含有高度范围设置"
       },
       "fix": {
         "convert": "已转换为 {{slicer}}",
@@ -6070,7 +6208,11 @@
         "retarget": "已改用 {{slicer}} 预设",
         "set-nozzle": "已注明喷嘴",
         "merge-objects": "对象已合并为一个",
-        "place-tower": "擦料塔已移动"
+        "place-tower": "擦料塔已移动",
+        "one-filament": "以单一耗材打印，颜色丢失",
+        "split-plates": "每个盘单独发送",
+        "nearest-preset": "使用最接近的预设打印，耗材设置丢失",
+        "drop-height-ranges": "高度范围设置丢失"
       },
       "send": {
         "as": "发送方式",
@@ -6080,6 +6222,7 @@
         "draftHelp": "以草稿形式留在 {{site}}，包含第一个打印配置，供你在那里完成。",
         "privateHelp": "{{site}} 检查后只对你发布。准备好后在那里设为公开。",
         "publicHelp": "{{site}} 会先审核公开模型再让其他人看到：需要更长时间，并要求每个打印件的真实照片。",
+        "measuring": "正在为 {{site}} 检查描述…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_other": "{{count}} 个打印配置",
         "pictures_other": "{{count}} 张图片"
@@ -6090,7 +6233,9 @@
         "tagLong": "请缩短超过 {{tagMax}} 个字符的标签",
         "tagCount": "标签最多 {{max}} 个",
         "description": "请填写描述",
-        "descriptionLong": "请将描述缩短至 100,000 个字符以内",
+        "descriptionLong": "请将描述缩短至 {{descriptionMax, number}} 个字符以内",
+        "descriptionPicturesOnly": "请在描述中添加文字：此 Thingport 实例中的图片和 HTML 标签不会发送到那里",
+        "descriptionLinksLong": "请减少或缩短链接和图片：写出每个地址后，描述超过 {{linksMax, number}} 个字符",
         "category": "请选择分类",
         "source": "请选择此网站接受的来源",
         "license": "请选择许可证",
@@ -6118,7 +6263,9 @@
         "failed": "无法开始发布。请重试。",
         "PUBLISH_RUNNING": "它已在那里发布中。",
         "LICENSE_LOCKED": "改编作品沿用原作的许可证。",
-        "SITE_LINK_LIMIT": "此模型已有 30 个链接：请移除一个后再发布。"
+        "SITE_LINK_LIMIT": "此模型已有 30 个链接：请移除一个后再发布。",
+        "DESCRIPTION_PICTURES_ONLY": "描述在那里不会显示任何内容：此 Thingport 实例中的图片和 HTML 标签不会发送过去。请添加文字。",
+        "DESCRIPTION_LINKS_LONG": "写出每个链接和图片的地址后，描述超过 1,000,000 个字符，超出任何网站的上限。请减少链接和图片，或缩短其地址。"
       },
       "progress": {
         "queued": "等待开始",
@@ -6152,6 +6299,10 @@
         "profile-gone": "打印配置的文件已不存在。",
         "not-publishable": "打印配置的文件无法发送到 {{site}}：它已切片、无法读取或没有打印设置。",
         "license-not-offered": "{{site}} 不提供该许可证。",
+        "no-description": "{{site}} 需要带文字的描述：此 Thingport 实例中的图片不会发送到那里。",
+        "made-unknown": "Thingport 无法确定 {{site}} 是否已创建该模型：再次发布前，请在你的 {{site}} 账号中查找未发布的模型。",
+        "left-public": "{{site}} 已创建该模型，但没有将其设为私密：在你将其设为私密或删除之前，任何人都能在那里看到它。",
+        "description-long": "以纯文本计（每个链接都写出其地址），描述对 {{site}} 来说太长了：请缩短。",
         "other-account": "你登录的 {{site}} 账号不是开始发布时的那个：请重新发布，发送到当前账号。",
         "link-failed": "模型已在 {{site}} 上，但无法将其页面添加到模型的链接中。",
         "siteSaid": "{{site}} 回复：{{message}}"
@@ -6163,6 +6314,7 @@
         "sites": "要发布的网站",
         "going": "它已在发往 {{site}} 的路上",
         "checkFailed": "无法检查打印配置",
+        "measuring": "正在计算描述长度…",
         "checkAgain": "重新检查",
         "siteFailed": "无法加载 {{site}} 所需的内容。请重试。",
         "finding": "正在确认是否已开始…",
@@ -7437,6 +7589,51 @@
       "renderFailed": "无法渲染图片。你的浏览器可能不支持 WebGL。",
       "previewAlt": "{{background}}, {{angle}}",
       "done": "完成"
+    },
+    "printRecord": {
+      "printed": "已打印",
+      "notPrinted": "未打印",
+      "printedCopies_other": "已打印 {{count}} 份",
+      "chipTip": "打印记录",
+      "markPrinted": "标记为已打印",
+      "marked": "已标记为已打印。",
+      "add": "记录打印",
+      "history": "打印历史",
+      "date": "打印日期",
+      "copies": "份数",
+      "fewer": "减少份数",
+      "more": "增加份数",
+      "printer": "打印机",
+      "printerSearch": "搜索打印机",
+      "yourPrinters": "你的打印机",
+      "nozzle": "{{size}} mm",
+      "filament": "耗材",
+      "fromProfile": "来自打印配置",
+      "recent": "最近使用",
+      "notes": "备注",
+      "addNotes": "添加备注",
+      "empty": "还没有打印记录。",
+      "copyCount_other": "{{count}} 份",
+      "remove": "移除",
+      "save": "保存",
+      "saving": "保存中…",
+      "saved": "已记录打印。",
+      "loadFailed": "无法加载打印历史。请关闭后重新打开。",
+      "saveFailed": "无法保存更改，请重试。",
+      "edit": "编辑打印记录",
+      "editOne": "编辑",
+      "updated": "打印记录已保存。",
+      "askTitle": "打印了吗？",
+      "askDownloaded": "你下载了它 · {{when}}",
+      "askOpened": "你在切片软件中打开了它 · {{when}}",
+      "askNo": "没有",
+      "askYes": "是的，已打印",
+      "askLater": "稍后再问",
+      "askDetails": "补充详情",
+      "detailsFailed": "无法打开打印记录。请在打印历史中查找。",
+      "filamentChip": "{{name}}，颜色 {{color}}",
+      "tooLong": "最多 {{max}} 个字符。",
+      "clearPrinter": "清除打印机"
     }
   },
   "providers": {
@@ -8297,6 +8494,68 @@
       },
       "sync": {
         "notConnected": "在“配置 > 模型网站”中连接 VoxelShare，或在装有 Thingport Grab 的浏览器中访问它，即可在这里看到你的合集和点赞。"
+      }
+    },
+    "youmagine": {
+      "connect": {
+        "steps": [
+          "最简单的方法：装好 Thingport Grab 后，在已登录状态下打开 youmagine.com 即可。它会连接你的账号，并在你在该网站的登录信息变化时发送新的登录信息。",
+          "或手动操作：登录 youmagine.com，然后打开浏览器的开发者工具（F12）。",
+          "切换到网络（Network）标签页，刷新页面，点击任意一个 youmagine.com 请求，复制它的 Cookie 请求头，然后粘贴到下方。其中的 youmagine_com_session_01 Cookie 就是登录信息。"
+        ],
+        "placeholder": "已登录的 youmagine.com 请求的 Cookie 请求头"
+      },
+      "status": {
+        "notConnected": "YouMagine 只向已登录用户提供文件，免费模型也不例外。连接账号后，即可导入这些模型并读取你的心愿单。",
+        "expired": "登录信息已过期。请在装有 Thingport Grab 的浏览器中登录 youmagine.com，或在“配置 → 模型网站”中重新连接 YouMagine。",
+        "expiredStatus": "登录信息已过期",
+        "disabledReason": "YouMagine：请在“配置 → 模型网站”中连接你的账号"
+      },
+      "about": {
+        "summary": "由 Ultimaker 于 2013 年创办的 3D 打印社区，如今专注于遥控模型：可打印的汽车、卡车、船和飞机零件以及整套套件，由设计者出售或免费赠送。",
+        "signIn": "你自己的登录信息，用于下载文件和读取你的心愿单。",
+        "grab": "你访问 youmagine.com 时，它会发送你的登录信息，并标出你尚未购买的付费模型。",
+        "setup": [
+          "安装 Thingport Grab，在 YouMagine 上启用它，然后在已登录状态下打开 youmagine.com。",
+          "手动操作：复制已登录的 youmagine.com 请求的 Cookie 请求头，粘贴到“配置 → 模型网站”中。"
+        ]
+      },
+      "admin": {
+        "description": "模型及每个用户的心愿单。文件和心愿单都需要用户自己的登录信息；模型页面无需登录即可读取。免费和赠送的模型可以导入，付费模型需购买后才能导入。"
+      },
+      "sync": {
+        "notConnected": "在“配置 > 模型网站”中连接 YouMagine，或在装有 Thingport Grab 的浏览器中访问它，即可在这里看到你的心愿单。"
+      }
+    },
+    "redpah": {
+      "connect": {
+        "steps": [
+          "最简单的方法：装好 Thingport Grab 后，在已登录状态下打开 redpah.com 即可。它会连接你的账号，并在你每次重新登录该网站时发送新的登录信息。",
+          "或手动操作：登录 redpah.com，然后打开浏览器的开发者工具（F12）。",
+          "在 Chrome、Edge 的应用（Application）或 Firefox 的存储（Storage）→ 本地存储（Local Storage）→ redpah.com 中，复制 redpah_auth_token 的值，粘贴到下方：它由一个数字、一个 | 和一长串字母与数字组成。"
+        ],
+        "placeholder": "redpah_auth_token 的值"
+      },
+      "status": {
+        "notConnected": "连接账号后即可读取你在 Redpah 上的点赞，并导入你购买的模型。无需连接也能导入其免费模型。",
+        "expired": "登录信息已过期。请在装有 Thingport Grab 的浏览器中登录 redpah.com，或在“配置 → 模型网站”中重新连接 Redpah。",
+        "expiredStatus": "登录信息已过期",
+        "disabledReason": "Redpah：请在“配置 → 模型网站”中连接你的账号"
+      },
+      "about": {
+        "summary": "以一头红色大象为标志的 3D 打印文件市场：设计师出售或免费提供的模型，从首饰和艺术品到家居修补和玩具。",
+        "signIn": "免费模型无需登录；登录后可加入你的点赞和已购模型。",
+        "grab": "在你访问 redpah.com 时发送你的登录信息，并标出你尚未购买的付费模型。",
+        "setup": [
+          "导入任意免费模型的链接，无需登录。",
+          "如需点赞和已购模型：安装 Thingport Grab，在 Redpah 上启用它，并在已登录状态下打开 redpah.com。"
+        ]
+      },
+      "admin": {
+        "description": "模型及每个用户的点赞。免费模型无需登录即可导入；点赞和已购模型需要用户自己的登录信息。付费模型须购买后才能导入。"
+      },
+      "sync": {
+        "notConnected": "在“配置 > 模型网站”中连接 Redpah，或在装有 Thingport Grab 的浏览器中访问它，即可在这里看到你的点赞。"
       }
     }
   }

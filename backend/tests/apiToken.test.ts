@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app";
@@ -195,5 +197,43 @@ describe("scopeForPath", () => {
     expect(scopeForPath("/profile/api-token")).toBe("other");
     expect(scopeForPath("/searchx")).toBe("other");
     expect(scopeForPath("/plate/p1/thumbxjpg")).toBe("other");
+  });
+});
+
+describe("the set_model_file_role grant", () => {
+  const MIGRATION = path.join(process.cwd(), "prisma/migrations/20261230120000_model_file_role_grant/migration.sql");
+
+  it("goes to every token that may add files, once, and to no other", async () => {
+    const make = async (label: string, tools: string[]) =>
+      (
+        await prisma.user.create({
+          data: {
+            email: `grant-${label}-${Date.now()}@example.com`,
+            displayName: label,
+            apiTokenHash: `hash-${label}-${Date.now()}`,
+            apiTokenMcpTools: tools,
+          },
+        })
+      ).id;
+    const adds = await make("adds", ["search_models", "add_model_files"]);
+    const has = await make("has", ["add_model_files", "set_model_file_role"]);
+    const reads = await make("reads", ["search_models"]);
+    // Anyone else it reaches, put back after: the database is shared with the files that run later.
+    const others = await prisma.user.findMany({
+      where: { id: { notIn: [adds, has, reads] }, apiTokenMcpTools: { has: "add_model_files" } },
+      select: { id: true, apiTokenMcpTools: true },
+    });
+    try {
+      await prisma.$executeRawUnsafe(fs.readFileSync(MIGRATION, "utf8"));
+      const tools = async (id: string) => (await prisma.user.findUniqueOrThrow({ where: { id } })).apiTokenMcpTools;
+      expect(await tools(adds)).toEqual(["search_models", "add_model_files", "set_model_file_role"]);
+      expect(await tools(has)).toEqual(["add_model_files", "set_model_file_role"]);
+      expect(await tools(reads)).toEqual(["search_models"]);
+    } finally {
+      await prisma.user.deleteMany({ where: { id: { in: [adds, has, reads] } } });
+      for (const other of others) {
+        await prisma.user.update({ where: { id: other.id }, data: { apiTokenMcpTools: other.apiTokenMcpTools } });
+      }
+    }
   });
 });

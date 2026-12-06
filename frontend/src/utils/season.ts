@@ -181,7 +181,9 @@ function windowsAround(year: number): Window[] {
 
 const rank = (window: Window) => (window.minor ? 1000 : 0) + window.days;
 
-const LOOKED_UP: Window[] = [
+// Built on each call, as windowsAround's are: dates made once would keep the midnights of the time zone they were made
+// in, and read as the day before after a move west.
+const lookedUp = (): Window[] => [
   ...fromTable("lunarNewYear", LUNAR_NEW_YEAR, 0, 2),
   ...fromTable("holi", HOLI, 0, 2),
   // Ramadan's first day, then Eid al-Fitr on both days it may fall, after 29 or 30 days of fasting.
@@ -191,17 +193,33 @@ const LOOKED_UP: Window[] = [
   ...fromTable("hanukkah", HANUKKAH, 0, 8),
 ];
 
+/** A season and the days it's on, its first and its last, as midnights by the user's own calendar. */
+export type SeasonDays = { season: Season; first: Date; last: Date };
+
 /**
- * The season `date` falls in, by the user's own calendar day; null on an ordinary day. Where two overlap, a holiday
- * beats a minor one, then the shorter wins, so e.g. Diwali shows through Halloween's three days.
+ * The season `date` falls in, by the user's own calendar day, with its days; null on an ordinary day. Where two
+ * overlap, a holiday beats a minor one, then the shorter wins, so e.g. Diwali shows through Halloween's three days.
+ * The days are the winner's own: Christmas's are its three from the Eve, and its fortnight either side of them.
  */
-export function seasonFor(date: Date): Season | null {
+export function seasonDaysFor(date: Date): SeasonDays | null {
   const today = atMidnight(date);
   let best: Window | null = null;
-  for (const window of [...windowsAround(today.getFullYear()), ...LOOKED_UP]) {
+  for (const window of [...windowsAround(today.getFullYear()), ...lookedUp()]) {
     // Round: a day that crosses a daylight saving change is an hour short or long.
     const into = Math.round((today.getTime() - window.start.getTime()) / DAY_MS);
     if (into >= 0 && into < window.days && (!best || rank(window) < rank(best))) best = window;
   }
-  return best?.season ?? null;
+  if (!best) return null;
+  const { season, start, days } = best;
+  return { season, first: start, last: new Date(start.getFullYear(), start.getMonth(), start.getDate() + days - 1) };
+}
+
+/** The season `date` falls in; null on an ordinary day. See seasonDaysFor. */
+export function seasonFor(date: Date): Season | null {
+  return seasonDaysFor(date)?.season ?? null;
+}
+
+/** A season's days as a reader of `locale` writes them: "4–11 December", "December 4 – 11", or the one day. */
+export function formatSeasonDays({ first, last }: SeasonDays, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long" }).formatRange(first, last);
 }

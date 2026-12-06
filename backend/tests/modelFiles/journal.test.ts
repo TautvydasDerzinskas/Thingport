@@ -14,6 +14,7 @@ import {
   reconcileAtBoot,
   removalOf,
   unsettledOperations,
+  type Entry,
   type Op,
 } from "../../src/modelFiles/journal";
 import { withModel } from "../../src/modelFiles/lane";
@@ -21,7 +22,7 @@ import { BOOT_ID, stagingPath } from "../../src/modelFiles/staging";
 import { syncEntry } from "../../src/modelFiles/storageFs";
 import { dropPendingRows, managedPrintFilePath, saveFileFromTemp } from "../../src/services/printFileService";
 import { testHealth } from "../../src/services/systemHealthService";
-import { checkLibraryInvariants, faults, useStorageKit } from "../harness";
+import { checkLibraryInvariants, faults, pauseAt, useStorageKit } from "../harness";
 import { disputeTransactions } from "../helpers/transactions";
 
 // The journal (src/modelFiles/journal.ts): files first, rows last, one row decides. A supporting file's save is its
@@ -43,6 +44,26 @@ async function newModel() {
 }
 
 const operations = (printId: string) => prisma.modelOperation.findMany({ where: { printId } });
+
+/** A file's inode, size and modified time, as a copy across disks is journalled. */
+function stampOf(at: string) {
+  const stat = fs.statSync(at, { bigint: true });
+  return { path: at, ino: String(stat.ino), size: Number(stat.size), mtimeNs: String(stat.mtimeNs) };
+}
+
+/** An operation an earlier boot committed and didn't finish cleaning up after. */
+async function committedWith(printId: string, entries: Entry[]) {
+  await prisma.modelOperation.create({
+    data: {
+      id: `op-${kit.nonce()}`,
+      printId,
+      kind: "remove",
+      status: "COMMITTED",
+      bootId: "crashed",
+      entries: entries as never,
+    },
+  });
+}
 
 describe("a supporting file's save", () => {
   it("places the staged upload by a rename, keeping its inode, and leaves no operation behind", async () => {
@@ -185,17 +206,21 @@ describe("a supporting file's save", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
-  it("removes a replaced prepared print's file after the commit, or at the next start when it couldn't", async () => {
+  it("keeps the prepared print a given role takes the place of, as a supporting file with its file", async () => {
     const { owner, model } = await newModel();
     await saveFileFromTemp(owner.id, model.print.id, await staged(), "first.gcode", null, { role: "PREPARED" });
     const first = await prisma.printFile.findFirstOrThrow({ where: { printId: model.print.id, role: "PREPARED" } });
-    faults.at("remove:journal.remove", 1, "EIO");
     await saveFileFromTemp(owner.id, model.print.id, await staged(), "second.gcode", null, { role: "PREPARED" });
-    // Saved, its row gone with the commit; the file waits for the removal the commit journalled.
-    expect(await prisma.printFile.findUnique({ where: { id: first.id } })).toBeNull();
-    expect(fs.existsSync(managedPrintFilePath(first))).toBe(true);
-    await reconcileAtBoot({ bootIds: [BOOT_ID] });
-    expect(fs.existsSync(managedPrintFilePath(first))).toBe(false);
+    // Nothing is removed: the print before is one of the model's files still.
+    const kept = await prisma.printFile.findUniqueOrThrow({ where: { id: first.id } });
+    expect(kept.role).toBe("SUPPORTING");
+    expect(fs.existsSync(managedPrintFilePath(kept))).toBe(true);
+    const second = await prisma.printFile.findFirstOrThrow({
+      where: { printId: model.print.id, filename: "second.gcode" },
+    });
+    expect(second.role).toBe("PREPARED");
+    const print = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
+    expect(print.preparedFileId).toBe(second.id);
     expect(await operations(model.print.id)).toEqual([]);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
@@ -245,6 +270,121 @@ describe("settling at start-up", () => {
     expect(mismatchedFiles()).toBe(before + 1);
     fs.rmSync(at);
   });
+
+  it("leaves a file to remove that another took the place of, though its size and modified time match", async () => {
+    const { model } = await newModel();
+    const at = path.join(STORAGE, path.dirname(model.plates[0].storagePath), "replaced.txt");
+    fs.writeFileSync(at, "as journalled");
+    const removal = (await removalOf(at)) as Extract<Entry, { t: "remove" }>;
+    // Made beside it while it still holds its inode, so the replacement's can't be the same.
+    const beside = `${at}.new`;
+    fs.writeFileSync(beside, "another file!");
+    const now = fs.statSync(beside, { bigint: true });
+    expect(String(now.ino)).not.toBe(removal.identity!.ino);
+    fs.renameSync(beside, at);
+    // Only its inode tells it apart.
+    const entry = {
+      ...removal,
+      identity: { ...removal.identity!, size: Number(now.size), mtimeNs: String(now.mtimeNs) },
+    };
+    await committedWith(model.print.id, [entry]);
+    const before = mismatchedFiles();
+    await reconcileAtBoot({ bootIds: ["crashed"] });
+    expect(fs.readFileSync(at, "utf8")).toBe("another file!");
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(at);
+  });
+
+  it("keeps the original of a move across disks whose copy is gone, and counts it", async () => {
+    const { model } = await newModel();
+    const folder = path.join(STORAGE, path.dirname(model.plates[0].storagePath));
+    const from = path.join(folder, "original.txt");
+    const to = path.join(folder, "copy.txt");
+    fs.writeFileSync(from, "the bytes");
+    fs.writeFileSync(to, "the bytes");
+    const copy = stampOf(to);
+    const removal = (await removalOf(from)) as Extract<Entry, { t: "remove" }>;
+    fs.rmSync(to);
+    await committedWith(model.print.id, [{ ...removal, copy }]);
+    const before = mismatchedFiles();
+    await reconcileAtBoot({ bootIds: ["crashed"] });
+    expect(fs.readFileSync(from, "utf8")).toBe("the bytes");
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(from);
+  });
+
+  it("keeps the original of a move across disks whose copy changed in place since, and counts it", async () => {
+    const { model } = await newModel();
+    const folder = path.join(STORAGE, path.dirname(model.plates[0].storagePath));
+    const from = path.join(folder, "original.txt");
+    const to = path.join(folder, "copy.txt");
+    fs.writeFileSync(from, "the bytes");
+    fs.writeFileSync(to, "the bytes");
+    const copy = stampOf(to);
+    const removal = (await removalOf(from)) as Extract<Entry, { t: "remove" }>;
+    // Cut short where it is: the same inode, other bytes.
+    fs.truncateSync(to, 3);
+    await committedWith(model.print.id, [{ ...removal, copy }]);
+    const before = mismatchedFiles();
+    await reconcileAtBoot({ bootIds: ["crashed"] });
+    expect(fs.readFileSync(from, "utf8")).toBe("the bytes");
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(from);
+    fs.rmSync(to);
+  });
+
+  it("looks at a copied original last, after its copy, so one put in its place meanwhile is left", async () => {
+    const { model } = await newModel();
+    const folder = path.join(STORAGE, path.dirname(model.plates[0].storagePath));
+    const from = path.join(folder, "original.txt");
+    const to = path.join(folder, "copy.txt");
+    fs.writeFileSync(from, "the bytes");
+    fs.writeFileSync(to, "the bytes");
+    const copy = stampOf(to);
+    const removal = (await removalOf(from)) as Extract<Entry, { t: "remove" }>;
+    await committedWith(model.print.id, [{ ...removal, copy }]);
+    const atCopy = pauseAt("fileState:journal.remove", 1, { path: to });
+    const before = mismatchedFiles();
+    // Tracked, and waited for however the change below goes, so it never runs on into another test.
+    const reconciling = kit.start(() => reconcileAtBoot({ bootIds: ["crashed"] }));
+    await atCopy.reachedBy(reconciling);
+    try {
+      fs.writeFileSync(`${from}.new`, "another file");
+      fs.renameSync(`${from}.new`, from);
+    } finally {
+      atCopy.release();
+      await reconciling;
+    }
+    expect(fs.readFileSync(from, "utf8")).toBe("another file");
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(from);
+    fs.rmSync(to);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "keeps a copied original when a link has taken its copy's place",
+    async () => {
+      const { model } = await newModel();
+      const folder = path.join(STORAGE, path.dirname(model.plates[0].storagePath));
+      const from = path.join(folder, "original.txt");
+      const to = path.join(folder, "copy.txt");
+      fs.writeFileSync(from, "the bytes");
+      fs.writeFileSync(to, "the bytes");
+      const copy = stampOf(to);
+      const removal = (await removalOf(from)) as Extract<Entry, { t: "remove" }>;
+      await committedWith(model.print.id, [{ ...removal, copy }]);
+      // The copy put aside, a link to it at its place: the copy isn't where it landed.
+      fs.renameSync(to, `${to}.real`);
+      fs.symlinkSync(`${to}.real`, to);
+      const before = mismatchedFiles();
+      await reconcileAtBoot({ bootIds: ["crashed"] });
+      expect(fs.readFileSync(from, "utf8")).toBe("the bytes");
+      expect(mismatchedFiles()).toBe(before + 1);
+      fs.rmSync(from);
+      fs.rmSync(to);
+      fs.rmSync(`${to}.real`);
+    },
+  );
 
   it("counts an earlier boot's operation whose clean-up hasn't finished as unsettled", async () => {
     const { model } = await newModel();

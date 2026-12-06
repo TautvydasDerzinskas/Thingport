@@ -25,7 +25,7 @@ import {
 } from "../services/collectionService";
 import { getDashboardSummary } from "../services/dashboardService";
 import { printOutById } from "../services/printLoader";
-import { kindOfStored, type Kind } from "../files/kinds";
+import { kindOfStored, type FileRole, type Kind } from "../files/kinds";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import type { PrintProfileOut } from "../services/printProfileService";
 import { listPrints, PRINT_SORT_MODES, SELF_AUTHOR_ID, type PrintListPage } from "../services/printQuery";
@@ -47,7 +47,14 @@ import { listTools as listUserTools, saveOwnTool } from "../services/toolsServic
 import { parseToolManifest, toolLocalesSchema, validateToolManifest } from "../services/toolFormat";
 import { TOOL_GUIDE } from "../services/toolGuide";
 import { ICON_MAX_BYTES, listIcons as listUserIcons, saveIcon } from "../services/iconService";
-import { removePlate, renamePlate, resolvePlateFilePath } from "../services/printCreation";
+import { removePlate, resolvePlateFilePath } from "../services/printCreation";
+import {
+  addModelFiles as addModelFileEdits,
+  type AddedFile,
+  outcomeUnknown,
+  renameModelFile as renameModelFileEdit,
+  setModelFileRole,
+} from "../services/modelFileEdits";
 import {
   deletePreparedFile,
   deleteSupportingFile,
@@ -56,7 +63,6 @@ import {
 } from "../services/printFileService";
 import { notifyUpload } from "../services/modelNotifications";
 import {
-  addUploadedFiles,
   addUploadedPreviewImages,
   createUploadedModel,
   type FileKind,
@@ -664,7 +670,11 @@ async function withTempFiles<F extends DecodedFile, T>(
     const uploaded = [];
     for (const { buffer, name, ...rest } of files) {
       // Each in its own name, so two files called the same don't overwrite each other here.
-      const tempPath = path.join(dir, `${crypto.randomBytes(8).toString("hex")}${path.extname(name)}`);
+      // Its extension from the name it'll be kept under: what a name sent may hold (a NUL) is no path's.
+      const tempPath = path.join(
+        dir,
+        `${crypto.randomBytes(8).toString("hex")}${path.extname(normalizeFileName(name))}`,
+      );
       await fs.writeFile(tempPath, buffer);
       uploaded.push({ ...rest, path: tempPath, originalname: name });
     }
@@ -992,12 +1002,21 @@ const addModelFiles: McpToolDefinition = {
   name: "add_model_files",
   title: "Add files to a model",
   description:
-    "Add files to one of the user's models, as its page's Add files does: e.g. a fixed version of a part, or a " +
-    "variant. 3D files (STL, 3MF, STEP, OBJ) become plates, other files supporting files; a sliced print (G-code, " +
-    "a sliced 3MF) takes the place of the model's own. `kind` overrides that. " +
+    "Add files to one of the user's models, as its page's Add files does: e.g. a fixed version of a part, a variant, " +
+    "or its instructions. 3D files (STL, 3MF, STEP, OBJ) become plates and other files supporting files; the first " +
+    "sliced print (G-code, a sliced 3MF) becomes the model's prepared print only when it has none, and any other is " +
+    "kept as a supporting file (make one the print with set_model_file_role). `kind` says otherwise. A name another " +
+    "of the model's files in the same folder has gets a number, and a LICENSE.txt at the top level is kept as " +
+    "'LICENSE (original).txt'. Each file is " +
+    "answered on its own in `results`: one that fails leaves the others added. Sent again with the same `op_id` and " +
+    "the whole list in its order (each file is keyed by its place, so never only the ones that failed), the files " +
+    "the first call saved answer with what it saved instead of being added twice, and those it couldn't store are " +
+    "tried again; a .gltf scene is packed again first, so one saved before that can't be packed now answers with " +
+    "that error, still saved. `files` is the model's files after; when they can't be read, `files_error` says so and " +
+    "list_model_files gives them, the files added all the same. " +
     `Files go as base64, up to ${MCP_UPLOAD_MAX_BYTES / MB} MB in all.`,
   readOnly: false,
-  destructive: true,
+  destructive: false,
   inputSchema: {
     model_id: z.string().min(1).describe("The model's id, from search_models or list_models."),
     files: z
@@ -1006,25 +1025,85 @@ const addModelFiles: McpToolDefinition = {
           kind: z
             .enum(["plate", "supporting"])
             .optional()
-            .describe("plate (a 3D file to print) or supporting (anything else), when the extension doesn't say."),
+            .describe(
+              "plate (a 3D, laser or sliced file to print) or supporting (kept beside the plates, never the print).",
+            ),
         }),
       )
       .min(1)
       .max(20)
       .describe("The files to add."),
+    op_id: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .regex(/^[\w.:-]+$/)
+      .optional()
+      .describe(
+        "A key of your own for this call (letters, digits, '.', ':', '_' or '-'), to retry it safely: a retry sends " +
+          "every file again, in the same order.",
+      ),
   },
   async run(ctx, args) {
     const { userId } = ctx;
     const modelId = args.model_id as string;
     // Before decoding: a model that isn't there says so, not that a file is too big.
     if (!(await prisma.print.count({ where: { id: modelId, userId } }))) throw new HttpError(404, "Print not found");
-    const { files } = decodeUploads(args.files as { name: string; base64: string; kind?: FileKind }[], []);
-    const added = await withTempFiles(files, (uploaded) => addUploadedFiles(userId, modelId, uploaded));
-    return {
-      plates_added: added.plates,
-      files_added: added.files,
-      files: (await modelFiles(userId, modelId)).map((file) => fileOut(ctx, file)),
-    };
+    // Each decoded on its own, so one that can't be is answered at its place and the others still go in; the limit
+    // on the call's size is for all of them.
+    const sent = args.files as { name: string; base64: string; kind?: FileKind }[];
+    const answers = new Map<number, AddedFile>();
+    const decoded: (DecodedFile & { kind?: FileKind; at: number })[] = [];
+    const tooBig = (file: DecodedFile) => file.buffer.length > IMPORT_MAX_BYTES;
+    for (const [at, { base64, ...file }] of sent.entries()) {
+      try {
+        // As sent: the addition reads junk by the name sent as well as kept, and keeps the name it normalises.
+        decoded.push({ ...file, buffer: decodeBase64(base64, file.name), at });
+      } catch (error) {
+        if (!(error instanceof HttpError)) throw error;
+        answers.set(at, { name: file.name, ok: false, status: error.status, error: error.message });
+      }
+    }
+    // Every file the call carried counts, one too big on its own too: an oversized call saves nothing.
+    if (decoded.reduce((sum, file) => sum + file.buffer.length, 0) > MCP_UPLOAD_MAX_BYTES) {
+      throw new HttpError(413, `Up to ${MCP_UPLOAD_MAX_BYTES / MB} MB in all`);
+    }
+    for (const file of decoded.filter(tooBig)) {
+      answers.set(file.at, { name: file.name, ok: false, status: 413, error: `${file.name} is over the size limit` });
+    }
+    decoded.splice(0, decoded.length, ...decoded.filter((file) => !tooBig(file)));
+    const added = decoded.length
+      ? await withTempFiles(decoded, (uploaded) =>
+          addModelFileEdits(
+            userId,
+            modelId,
+            uploaded.map(({ kind, at, ...file }) => ({ ...file, as: kind, keyAt: at })),
+            { opId: args.op_id as string | undefined },
+          ),
+        )
+      : [];
+    // One answer an upload, in their order: each back at its place among the files sent.
+    for (const [i, answer] of added.entries()) answers.set(decoded[i].at, answer);
+    // Each told by the name it was sent under; the saved one is its filename.
+    const results = [...answers.entries()]
+      .toSorted(([a], [b]) => a - b)
+      .map(([at, answer]) => ({ ...answer, name: sent[at].name }));
+    // None added: as the REST route answers it, the first whose outcome is unknown (outcomeUnknown), else the first.
+    const failed = results.flatMap((result) => (result.ok ? [] : [result]));
+    if (results.length && failed.length === results.length) {
+      const answer = failed.find(outcomeUnknown) ?? failed[0];
+      throw new HttpError(answer.status, answer.error, answer.code);
+    }
+    // Saved: a list that can't be read after them never takes the results out of the answer.
+    try {
+      return { results, files: (await modelFiles(userId, modelId)).map((file) => fileOut(ctx, file)) };
+    } catch {
+      return {
+        results,
+        files_error: "The model's files couldn't be read after the addition; list_model_files gives them",
+      };
+    }
   },
 };
 
@@ -1049,7 +1128,8 @@ const removeModelFile: McpToolDefinition = {
       const print = await prisma.print.findFirstOrThrow({ where: { id: modelId, userId } });
       await removePlate(print, file.id);
     } else if (file.kind === "prepared") {
-      await deletePreparedFile(userId, modelId);
+      // Only while it's still the print: a role change landing between leaves every file as it is.
+      await deletePreparedFile(userId, modelId, file.id);
     } else {
       await deleteSupportingFile(userId, modelId, file.id);
     }
@@ -1192,14 +1272,15 @@ const renameModelFile: McpToolDefinition = {
   name: "rename_model_file",
   title: "Rename a model file",
   description:
-    "Rename one of a model's plates (its 3D files), by its id from list_model_files. A name another plate has gets " +
-    "a number added; the extension should stay the same.",
+    "Rename one of a model's files (a plate, a supporting file or its prepared print), by its id from " +
+    "list_model_files. The extension stays the same; a name another of the model's files in that folder has gets " +
+    "a number added.",
   readOnly: false,
   destructive: true,
   idempotent: true,
   inputSchema: {
     model_id: z.string().min(1).describe("The model's id."),
-    file_id: z.string().min(1).describe("The plate's id, from list_model_files."),
+    file_id: z.string().min(1).describe("The file's id, from list_model_files."),
     name: z.string().trim().min(1).max(255).describe("Its new name with its extension, e.g. bracket-left.stl."),
   },
   async run(ctx, args) {
@@ -1207,10 +1288,52 @@ const renameModelFile: McpToolDefinition = {
     const modelId = args.model_id as string;
     const file = (await modelFiles(userId, modelId)).find((f) => f.id === args.file_id);
     if (!file) throw new HttpError(404, "File not found");
-    if (file.kind !== "plate") throw new HttpError(400, "Only a plate can be renamed");
-    const print = await prisma.print.findFirstOrThrow({ where: { id: modelId, userId } });
-    const name = await renamePlate(print, file.id, args.name as string);
-    return { id: file.id, name, previous_name: file.name };
+    const renamed = await renameModelFileEdit(userId, modelId, file.id, args.name as string);
+    return { id: renamed.id, name: renamed.filename, previous_name: file.name };
+  },
+};
+
+const setModelFileRoleTool: McpToolDefinition = {
+  name: "set_model_file_role",
+  title: "Change what a model file is",
+  description:
+    "Make one of a model's files, by its id from list_model_files, a plate (a 3D, laser or sliced file to print), " +
+    "a supporting file (kept beside the plates) or the model's prepared print (a sliced file ready to print as it " +
+    "is). Making a file the prepared print keeps the one before as a supporting file; making the current prepared " +
+    "print a supporting file or a plate empties the print's place, and any other file's role leaves it. A model's " +
+    "only plate, a tool's and a print profile's stay plates. A file that changes between plate and file gets a new " +
+    "id, which the answer gives: a retry uses it. previous_id and previous_kind are the file as this call found it " +
+    "before changing it. files is the model's files after the change; when they can't be read, files_error says so " +
+    "and list_model_files gives them, the change made all the same.",
+  readOnly: false,
+  destructive: true,
+  inputSchema: {
+    model_id: z.string().min(1).describe("The model's id."),
+    file_id: z.string().min(1).describe("The file's id, from list_model_files."),
+    role: z.enum(["plate", "supporting", "prepared"]).describe("What the file is to be to the model."),
+  },
+  async run(ctx, args) {
+    const { userId } = ctx;
+    const modelId = args.model_id as string;
+    const before = (await modelFiles(userId, modelId)).find((f) => f.id === args.file_id);
+    if (!before) throw new HttpError(404, "File not found");
+    const changed = await setModelFileRole(userId, modelId, before.id, args.role as FileRole);
+    const answer = {
+      id: changed.id,
+      name: changed.filename,
+      kind: changed.kind,
+      previous_id: before.id,
+      previous_kind: before.kind,
+    };
+    // The change is saved: a list that can't be read after it never takes the new id out of the answer.
+    try {
+      return { ...answer, files: (await modelFiles(userId, modelId)).map((f) => fileOut(ctx, f)) };
+    } catch {
+      return {
+        ...answer,
+        files_error: "The model's files couldn't be read after the change; list_model_files gives them",
+      };
+    }
   },
 };
 
@@ -1608,6 +1731,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
   addModelFiles,
   removeModelFile,
   renameModelFile,
+  setModelFileRoleTool,
   deleteModel,
   createCategoryTool,
   createCollectionTool,

@@ -159,7 +159,30 @@
                 </span>
                 <span class="featured__status" id="featured-status"></span>
               </div>
-              <p class="featured__desc" id="featured-desc"></p>
+              <div class="featured__about">
+                <p class="featured__desc" id="featured-desc"></p>
+                <button
+                  type="button"
+                  class="text-btn featured__more"
+                  id="featured-more"
+                  aria-controls="featured-desc"
+                  aria-expanded="false"
+                  hidden
+                >
+                  <span id="featured-more-label" data-i18n="aboutMore">More</span>
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </button>
+              </div>
             </div>
             <ul class="sites" id="sites-list" data-i18n-aria-label="providers" aria-label="Providers"></ul>
             <!-- What the line along some tiles' bottom edge means, and the way to Adapt 3MFs' settings (popup/adapt.ts). -->

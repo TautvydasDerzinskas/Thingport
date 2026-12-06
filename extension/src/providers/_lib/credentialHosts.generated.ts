@@ -96,5 +96,11 @@ export const CREDENTIAL_HOSTS = {
   "voxelshare-api": {
     exact: ["api.voxelshare.com", "api.voxelshare.cn"],
   },
+  "youmagine-session": {
+    exact: ["youmagine.com"],
+  },
+  "redpah-api": {
+    exact: ["api.redpah.com"],
+  },
 } as const;
 export type CredentialDestination = keyof typeof CREDENTIAL_HOSTS;

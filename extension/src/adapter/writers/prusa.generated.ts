@@ -29,13 +29,20 @@ function metadata(type: "object" | "volume", key: string, value: string | number
   return `<metadata type="${type}" key="${escapeXml(key)}" value="${escapeXml(value)}"/>`;
 }
 
-function slic3rModelConfig(objects: ObjectMeta[], projectSettings: Record<string, string>): string {
+/** Each object's settings: the project's, its own as PrusaSlicer names them, then what `own` adds of its own; each
+ *  part's, its own then what `ownVolume` adds. */
+export function slic3rModelConfig(
+  objects: ObjectMeta[],
+  projectSettings: Record<string, string>,
+  own: (obj: ObjectMeta) => Record<string, string> = () => ({}),
+  ownVolume: (vol: ObjectMeta["volumes"][number]) => Record<string, string> = () => ({}),
+): string {
   const chunks = ['<?xml version="1.0" encoding="UTF-8"?>', "<config>"];
   for (const obj of objects) {
     chunks.push(` <object id="${obj.id}" instancescount="1">`);
     if (obj.name) chunks.push(`  ${metadata("object", "name", obj.name)}`);
     if (obj.extruder) chunks.push(`  ${metadata("object", "extruder", obj.extruder)}`);
-    const settings = { ...projectSettings, ...prusaObjectSettings(obj.settings) };
+    const settings = { ...projectSettings, ...prusaObjectSettings(obj.settings), ...own(obj) };
     for (const [key, value] of Object.entries(settings)) chunks.push(`  ${metadata("object", key, value)}`);
     // PrusaSlicer makes an object of the volumes listed here and nothing else, so even a single mesh is one.
     for (const vol of obj.volumes) {
@@ -44,7 +51,7 @@ function slic3rModelConfig(objects: ObjectMeta[], projectSettings: Record<string
       chunks.push(`   ${metadata("volume", "volume_type", VOLUME_TYPES[vol.role])}`);
       if (vol.role === "normal_part")
         chunks.push(`   ${metadata("volume", "extruder", vol.extruder || obj.extruder || 1)}`);
-      for (const [key, value] of Object.entries(prusaVolumeSettings(vol.settings))) {
+      for (const [key, value] of Object.entries({ ...prusaVolumeSettings(vol.settings), ...ownVolume(vol) })) {
         chunks.push(`   ${metadata("volume", key, value)}`);
       }
       chunks.push("  </volume>");

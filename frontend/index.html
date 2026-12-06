@@ -16,6 +16,15 @@
     <meta name="apple-mobile-web-app-title" content="Thingport" />
     <meta name="theme-color" content="#f7f7f7" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#181f39" media="(prefers-color-scheme: dark)" />
+    <script>
+      // Paints the page in the theme this browser last showed, before the app loads: otherwise a dark theme opens
+      // on a white page. The key and colours are src/utils/themeCache.ts's and theme.ts's pageBackground.
+      try {
+        var theme = localStorage.getItem("thingport_theme");
+        if (theme === "system") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        if (theme === "dark") document.documentElement.style.cssText = "background:#181f39;color-scheme:dark";
+      } catch (e) {}
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

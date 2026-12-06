@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as esbuild from "esbuild";
 import * as sass from "sass";
-import { SEASONS, seasonFor, type Season } from "../src/shared/season";
+import { SEASONS, formatSeasonDays, seasonDaysFor, seasonFor, type Season } from "../src/shared/season";
 import { SEASONAL_PLACEMENT, composeSeasonalMark, svgDataUrl } from "../src/shared/seasonalMark";
 import {
   SHARED_SCRIPT_EXPLAINER,
@@ -49,6 +49,16 @@ const NAMES: Record<Season, string> = {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const dateLabel = (date: Date) => date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+/** The first day, from today, that shows `season`; null if none in the next two years. */
+function nextDay(season: Season, from: Date): Date | null {
+  const start = new Date(from.getFullYear(), from.getMonth(), from.getDate(), 12);
+  for (let i = 0; i < 800; i++) {
+    const day = new Date(start.getTime() + i * DAY_MS);
+    if (seasonFor(day) === season) return day;
+  }
+  return null;
+}
 
 /** The next run of days, from today, that shows `season`. */
 function nextDays(season: Season, from: Date): string {
@@ -91,6 +101,26 @@ function popupHeader(overlay: string | null, dark: boolean): string {
     <div class="header__text"><h1 class="header__title">Thingport Grab</h1>
     <div class="instance"><span class="instance__url">thingport.example.com</span></div></div></header></body></html>`;
   return `<iframe class="popup" title="Popup header" srcdoc="${doc.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"></iframe>`;
+}
+
+// The card the popup's icon opens on its days (src/popup/seasonCard.ts), shown open, in English.
+const english = JSON.parse(await readFile(path.join(SRC, "shared", "locales", "en.json"), "utf8")) as Record<
+  string,
+  string
+>;
+function popupCard(season: Season, overlay: string | null, dark: boolean): string {
+  const day = nextDay(season, new Date());
+  const days = day && seasonDaysFor(day);
+  const doc = `<!doctype html><html><head><style>${popupCss}${dark ? darkVars : ""}
+    body { width: auto; height: 190px; padding: 16px 16px 8px; overflow: hidden; } .header { margin: 0; }
+    .season-card { visibility: visible; opacity: 1; transform: none; }</style></head><body>
+    <header class="header header--seasonal"><span class="header__icon">${icon}${overlayImg(overlay, "header__season")}</span>
+    <span class="season-card"><span class="season-card__picture"><span class="season-card__icon">${icon}${overlayImg(overlay, "season-card__season")}</span></span>
+    <span class="season-card__text"><span class="season-card__name">${english[`seasonName.${season}`]}</span>
+    <span class="season-card__about">${english[`seasonAbout.${season}`]}</span>
+    <span class="season-card__when">${days ? formatSeasonDays(days, "en-GB") : ""}</span></span></span>
+    <div class="header__text"><h1 class="header__title">Thingport Grab</h1></div></header></body></html>`;
+  return `<iframe class="popup popup--card" title="Popup card" srcdoc="${doc.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"></iframe>`;
 }
 
 // The floating icon's stylesheet, with both palettes as classes instead of following the system.
@@ -146,6 +176,7 @@ for (const season of [null, ...SEASONS] as (Season | null)[]) {
     <div class="card__row">
       <div class="big tg-light">${mark(overlay, false, " big__mark")}</div>
       <div class="stack">${popupHeader(overlay, false)}${popupHeader(overlay, true)}</div>
+      ${season ? `<div class="stack">${popupCard(season, overlay, false)}${popupCard(season, overlay, true)}</div>` : ""}
       <div class="page tg-light">${fab(overlay, dodge)}</div>
       <div class="page page--dark tg-dark">${fab(overlay, dodge)}</div>
       <div class="page page--noted tg-light">${fabWithNote(overlay, dodge, true)}</div>
@@ -182,6 +213,7 @@ h1 { margin: 0 0 4px; font-size: 22px; }
 .big .big__mark { width: 64px; height: 64px; transform: none; }
 .stack { display: flex; flex-direction: column; gap: 6px; }
 .popup { display: block; width: 216px; height: 72px; border: 1px solid var(--line); border-radius: 8px; }
+.popup--card { width: 330px; height: 190px; }
 /* 140px apart, the pull's reach: hovering one doesn't tug its neighbour. */
 .page { position: relative; display: grid; place-items: center; width: 130px; height: 140px; border-radius: 10px;
   background: #eef0f4; border: 1px solid var(--line); }
@@ -194,7 +226,8 @@ h1 { margin: 0 0 4px; font-size: 22px; }
 </head>
 <body>
 <h1>Grab seasonal icons</h1>
-<p class="lead">Each occasion's icon as Grab shows it: large, in the popup's header (light, dark), as the floating
+<p class="lead">Each occasion's icon as Grab shows it: large, in the popup's header (light, dark), the card that header
+icon opens when pointed at or focused (light, dark), as the floating
 icon on a page (light, dark), then with the line it wears under it on a model built from a generator script -- the
 script shared (light, dark), and the script kept back by its creator (light, dark). Bring the mouse near a floating
 icon to feel its pull; on April Fools' it dodges. Hover a line for what it says. Made ${dateLabel(new Date())}.</p>

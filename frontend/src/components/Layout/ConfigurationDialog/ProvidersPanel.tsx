@@ -257,7 +257,15 @@ export default function ProvidersPanel({ isAdmin, onUnauthorized }: Props) {
             ? null
             : publishReady
               ? t("providers.publishOn")
-              : t(publishSlot(id) === "publish" ? "providers.publishGrab" : "providers.publishConnect", { site: name });
+              : // A sign-in Grab sends (Printables'), unless the user connects their own account in a dialog (Thingiverse).
+                t(
+                  publishSlot(id) === "publish" && !ACCOUNT_DIALOGS[id]
+                    ? "providers.publishGrab"
+                    : "providers.publishConnect",
+                  {
+                    site: name,
+                  },
+                );
           const tileExpired = isExpired(id);
           const missing = missingOf(id);
           const status = connected === null ? null : connected && !tileExpired && !missing;

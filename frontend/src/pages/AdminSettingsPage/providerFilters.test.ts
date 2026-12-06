@@ -34,6 +34,8 @@ describe("provider filters", () => {
       "pixup3d",
       "fab365",
       "threedexport",
+      "youmagine",
+      "redpah",
     ]);
   });
 

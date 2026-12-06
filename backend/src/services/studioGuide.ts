@@ -42,8 +42,8 @@ read it again (studio_get_design) before building on something.
 - studio_import_model accepts defer_plates: true for a 3MF in a new design. The result lists pending_plate_ids,
   and studio_get_design marks those plates with pending_import. Use studio_load_source_plate with the plate_id
   to bring in its bodies before editing or viewing that plate. Load all shown pending plates before studio_check_print.
-- Use studio_import_model with all_files: true to open a library model's importable files as separate profiles in
-  a new design. Its 3MF build plates load on demand.
+- Use studio_import_model with all_files: true to open a library model's 3D plates as separate profiles in a new
+  design. Sliced and laser plates and supporting files are left out. Its 3MF build plates load on demand.
 - studio_view_design can show an individual plate by plate_id. Saving to the library preserves plates and colors in 3MF;
   studio_save_to_library's picture_plate_id picks the plate the new model is pictured by.
 

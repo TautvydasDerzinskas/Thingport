@@ -1,0 +1,160 @@
+{
+  "data": {
+    "id": 4259,
+    "name": "EU Schuko/Fr 230V Mains Plug Relay 2x NC/NO",
+    "slug": "schuko-eu-mains-plug-relay-2x-nc-no",
+    "price": 0,
+    "description": "<p><b>European (Schuko/FR) Mains Plug with 2 Independent Auxiliary Contacts NC-COM-NO (relay)</b><br /><br />Module can be used on controlled sockets (eg. domotic modules) to open or close electric contacts.<br /><br /><b><i>Simple additional items:</i></b><br /></p>\n\n<ul><li><b>1x </b>30061B Poliplast Eletta Schuko White 90° Mains Plug<br />(https://www.ebay.it/itm/162445640320)</li><li><b>1x </b>RT424730 Relay electromagnetic DPDT 8A/250VAC<br />(https://www.ebay.it/itm/221884524443)</li><li><b>2x </b>3 Pin 5.08mm Pitch PCB Mount Screw Terminal Block<br />(https://www.amazon.it/gp/product/B00SWONXEQ)</li></ul>\n\n<p><br />Normally filaments are insulating but I recommend to use fireproof material (PCABS)<br /><br /><b>HERE ARE OTHER PROJECTS FOR ELECTRIC WORLD</b><b><br /></b>https://www.redpah.com/product/4714 (Container for DIN bar)<b><br /></b>https://www.redpah.com/product/4583 (Mini relay box)<b><br /></b>https://www.redpah.com/product/4698 (Gewiss box Extender)<b><br /></b>https://www.redpah.com/product/4681 (AC-BOX multifunction)<b><br /></b>https://www.redpah.com/product/4533 (Sliding anchor clip)<b><br /></b>https://www.redpah.com/product/4496 (Cover for distribution boards)<b><br /></b>https://www.redpah.com/product/4418 (Wireless control motorized projector screen)<b><br /></b>https://www.redpah.com/product/4272 (EU controlled timed output)<b><br /></b>https://www.redpah.com/product/4259 (EU Mains Plug Relay 2x NC/NO)<br /></p>",
+    "views": 5732,
+    "likes": 15,
+    "purchases": 4,
+    "downloads": 3491,
+    "comments_count": 1,
+    "deleted": false,
+    "created_at": "2018-11-02T00:15:38.000000Z",
+    "liked": false,
+    "purchased": false,
+    "category": {
+      "id": 4,
+      "slug": "tools",
+      "name": "Tools",
+      "subcategory_title": null,
+      "order": 6
+    },
+    "user": {
+      "id": 12187,
+      "name": "stv-is-it",
+      "slug": "stv-is-it",
+      "website": "http://stv.is.it",
+      "twitter": null,
+      "profile_text": "<p>3D maker for passion.<br />Thanks to anyone who can give me a little help too.<br />All my products here http://stv.is.it<br />Thank's for your visit</p>"
+    },
+    "license": {
+      "id": 7,
+      "name": "Attribution - Non-Commercial - No Derivatives",
+      "html": "<a rel=\"license\" href=\"http://creativecommons.org/licenses/by-nc-nd/4.0/\"><img alt=\"Creative Commons License\" style=\"border-width:0\" src=\"https://i.creativecommons.org/l/by-nc-nd/4.0/88x31.png\" /></a><br />This work is licensed under a <a rel=\"license\" href=\"http://creativecommons.org/licenses/by-nc-nd/4.0/\">Creative Commons Attribution-NoDerivs 2.5 Generic</a>."
+    },
+    "images": [
+      {
+        "id": 19211,
+        "order": 0,
+        "urls": {
+          "small": "https://s3.amazonaws.com/redpah/product-images/hjTrXugeGTIZ2WZCeGEaOJO9-small.jpg",
+          "thumbnail": "https://s3.amazonaws.com/redpah/product-images/hjTrXugeGTIZ2WZCeGEaOJO9-thumbnail.jpg",
+          "large": "https://s3.amazonaws.com/redpah/product-images/hjTrXugeGTIZ2WZCeGEaOJO9-large.jpg",
+          "original": "https://s3.amazonaws.com/redpah/product-images/hjTrXugeGTIZ2WZCeGEaOJO9-original.jpg"
+        }
+      },
+      {
+        "id": 19212,
+        "order": 2,
+        "urls": {
+          "small": "https://s3.amazonaws.com/redpah/product-images/Ug0MrngGUclz16pZKQRJVFYa-small.jpg",
+          "thumbnail": "https://s3.amazonaws.com/redpah/product-images/Ug0MrngGUclz16pZKQRJVFYa-thumbnail.jpg",
+          "large": "https://s3.amazonaws.com/redpah/product-images/Ug0MrngGUclz16pZKQRJVFYa-large.jpg",
+          "original": "https://s3.amazonaws.com/redpah/product-images/Ug0MrngGUclz16pZKQRJVFYa-original.jpg"
+        }
+      },
+      {
+        "id": 19213,
+        "order": 3,
+        "urls": {
+          "small": "https://s3.amazonaws.com/redpah/product-images/fKLRpwsa9PwTs2XXcwuXTdui-small.jpg",
+          "thumbnail": "https://s3.amazonaws.com/redpah/product-images/fKLRpwsa9PwTs2XXcwuXTdui-thumbnail.jpg",
+          "large": "https://s3.amazonaws.com/redpah/product-images/fKLRpwsa9PwTs2XXcwuXTdui-large.jpg",
+          "original": "https://s3.amazonaws.com/redpah/product-images/fKLRpwsa9PwTs2XXcwuXTdui-original.jpg"
+        }
+      },
+      {
+        "id": 19214,
+        "order": 4,
+        "urls": {
+          "small": "https://s3.amazonaws.com/redpah/product-images/Ydyz1nXJQ2Nr9nRO6dlGpQVw-small.jpg",
+          "thumbnail": "https://s3.amazonaws.com/redpah/product-images/Ydyz1nXJQ2Nr9nRO6dlGpQVw-thumbnail.jpg",
+          "large": "https://s3.amazonaws.com/redpah/product-images/Ydyz1nXJQ2Nr9nRO6dlGpQVw-large.jpg",
+          "original": "https://s3.amazonaws.com/redpah/product-images/Ydyz1nXJQ2Nr9nRO6dlGpQVw-original.jpg"
+        }
+      },
+      {
+        "id": 19215,
+        "order": 5,
+        "urls": {
+          "small": "https://s3.amazonaws.com/redpah/product-images/UowI0WmIJ9BzfhWJ3zSrqZFX-small.jpg",
+          "thumbnail": "https://s3.amazonaws.com/redpah/product-images/UowI0WmIJ9BzfhWJ3zSrqZFX-thumbnail.jpg",
+          "large": "https://s3.amazonaws.com/redpah/product-images/UowI0WmIJ9BzfhWJ3zSrqZFX-large.jpg",
+          "original": "https://s3.amazonaws.com/redpah/product-images/UowI0WmIJ9BzfhWJ3zSrqZFX-original.jpg"
+        }
+      },
+      {
+        "id": 19216,
+        "order": 6,
+        "urls": {
+          "small": "https://s3.amazonaws.com/redpah/product-images/9C6NzTYycp3KzeyQFISwghms-small.jpg",
+          "thumbnail": "https://s3.amazonaws.com/redpah/product-images/9C6NzTYycp3KzeyQFISwghms-thumbnail.jpg",
+          "large": "https://s3.amazonaws.com/redpah/product-images/9C6NzTYycp3KzeyQFISwghms-large.jpg",
+          "original": "https://s3.amazonaws.com/redpah/product-images/9C6NzTYycp3KzeyQFISwghms-original.jpg"
+        }
+      },
+      {
+        "id": 19217,
+        "order": 7,
+        "urls": {
+          "small": "https://s3.amazonaws.com/redpah/product-images/tEIn0Q402hrT7ZW9pxHpbNaQ-small.jpg",
+          "thumbnail": "https://s3.amazonaws.com/redpah/product-images/tEIn0Q402hrT7ZW9pxHpbNaQ-thumbnail.jpg",
+          "large": "https://s3.amazonaws.com/redpah/product-images/tEIn0Q402hrT7ZW9pxHpbNaQ-large.jpg",
+          "original": "https://s3.amazonaws.com/redpah/product-images/tEIn0Q402hrT7ZW9pxHpbNaQ-original.jpg"
+        }
+      },
+      {
+        "id": 19218,
+        "order": 8,
+        "urls": {
+          "small": "https://s3.amazonaws.com/redpah/product-images/GddoPIumgl9zcMqYDDylzMw3-small.jpg",
+          "thumbnail": "https://s3.amazonaws.com/redpah/product-images/GddoPIumgl9zcMqYDDylzMw3-thumbnail.jpg",
+          "large": "https://s3.amazonaws.com/redpah/product-images/GddoPIumgl9zcMqYDDylzMw3-large.jpg",
+          "original": "https://s3.amazonaws.com/redpah/product-images/GddoPIumgl9zcMqYDDylzMw3-original.jpg"
+        }
+      },
+      {
+        "id": 19219,
+        "order": 9,
+        "urls": {
+          "small": "https://s3.amazonaws.com/redpah/product-images/yIvRxeR3jqsohtBqXw6HuaEY-small.jpg",
+          "thumbnail": "https://s3.amazonaws.com/redpah/product-images/yIvRxeR3jqsohtBqXw6HuaEY-thumbnail.jpg",
+          "large": "https://s3.amazonaws.com/redpah/product-images/yIvRxeR3jqsohtBqXw6HuaEY-large.jpg",
+          "original": "https://s3.amazonaws.com/redpah/product-images/yIvRxeR3jqsohtBqXw6HuaEY-original.jpg"
+        }
+      },
+      {
+        "id": 19220,
+        "order": 1,
+        "urls": {
+          "small": "https://s3.amazonaws.com/redpah/product-images/xQU4gA989zVhTTCwdZk77Hqu-small.jpg",
+          "thumbnail": "https://s3.amazonaws.com/redpah/product-images/xQU4gA989zVhTTCwdZk77Hqu-thumbnail.jpg",
+          "large": "https://s3.amazonaws.com/redpah/product-images/xQU4gA989zVhTTCwdZk77Hqu-large.jpg",
+          "original": "https://s3.amazonaws.com/redpah/product-images/xQU4gA989zVhTTCwdZk77Hqu-original.jpg"
+        }
+      }
+    ],
+    "files": [
+      {
+        "id": 8668,
+        "original_filename": "EU-OICx2-v2_CILINDRO.stl",
+        "ext": "stl",
+        "filesize": 4884
+      },
+      {
+        "id": 8669,
+        "original_filename": "EU-OICx2-v2_PRINCIPALE.stl",
+        "ext": "stl",
+        "filesize": 382184
+      },
+      {
+        "id": 8670,
+        "original_filename": "EU-OICx2-v2_SPINA-Eletta.stl",
+        "ext": "stl",
+        "filesize": 166984
+      }
+    ]
+  }
+}

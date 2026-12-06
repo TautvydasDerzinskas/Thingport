@@ -13,9 +13,8 @@ import sharp from "sharp";
 import { firstValue } from "../../adapter/settings";
 import { prisma } from "../../db";
 import { createLogger } from "../../logger";
-import { previewImagePath } from "../../services/previewImageService";
 import { descriptionHtml } from "../../services/publish/description";
-import { plateFileToPublish } from "../../services/publish/files";
+import { copyToPublish, readToPublish } from "../../services/publish/files";
 import {
   PublishFailure,
   type ProviderPublisher,
@@ -252,7 +251,7 @@ type Profile = {
 async function profileOf(
   call: Call,
   dir: string,
-  plate: { id: string; filename: string; storagePath: string; sourcePath: string | null },
+  plate: { id: string; printId: string; filename: string },
   printer: PublishInput["profiles"][number]["printer"],
   checkpoint: () => Promise<void>,
   sent: Record<number, SiteFile>,
@@ -260,7 +259,7 @@ async function profileOf(
 ): Promise<Profile> {
   // Read once, into a file of the run's own: what's checked is what's sent, whatever happens to the plate's file meanwhile.
   const src = path.join(dir, `${plate.id}.source.3mf`);
-  await fs.copyFile(plateFileToPublish(plate), src);
+  await copyToPublish({ printId: plate.printId, kind: "plate", id: plate.id }, src);
   const copy = path.join(dir, `${plate.id}.3mf`);
   const fixed = await fixThreeMf(src, copy, qidimakerThreeMfRules, { printer });
   // One that's no project whatever the copy changes, as the wizard holds back too: nothing of it goes.
@@ -467,8 +466,7 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
   const print = await prisma.print.findUnique({
     where: { id: run.printId },
     select: {
-      assetsPath: true,
-      plates: { select: { id: true, filename: true, storagePath: true, sourcePath: true } },
+      plates: { select: { id: true, printId: true, filename: true } },
     },
   });
   if (!print) throw new PublishFailure("model-gone");
@@ -488,12 +486,12 @@ async function publish(run: PublishRun): Promise<PublishOutcome | "pending"> {
     state.pictures ??= {};
     for (const id of pictureIds) {
       if (state.pictures[id]) continue;
-      const bytes = await fs.readFile(previewImagePath(id, print.assetsPath));
+      const bytes = await readToPublish({ printId: run.printId, kind: "picture", id });
       state.pictures[id] = await uploadPicture(call, bytes, id, USE_PICTURE, checkpoint);
       await run.save({ state });
     }
     if (!state.covers) {
-      const cover = await fs.readFile(previewImagePath(input.pictures[0], print.assetsPath));
+      const cover = await readToPublish({ printId: run.printId, kind: "picture", id: input.pictures[0] });
       const web = await upload(
         call,
         await coverCrop(cover, COVER_WEB, run.jobId),

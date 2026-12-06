@@ -447,6 +447,42 @@ describe.skipIf(!DB_A || !DB_B)("two instances pairing", () => {
       return !detail.body.members.some((member: { remote: unknown }) => member.remote) && detail.body;
     });
 
+    // A public room on A is listed on B: Rūta finds it under Rooms on partners, joins it there, and is sent what was
+    // said in it before she came.
+    const square = await call(a, "POST", "/chats/rooms", { name: "Town square", is_public: true });
+    expect(square.status).toBe(200);
+    expect((await call(a, "POST", `/chats/${square.body.id}/messages`, { body: "Welcome, all" })).status).toBe(200);
+    const listedThere = await until("B lists A's public room", async () => {
+      const rooms = await call(ruta, "GET", "/chats/partner-rooms");
+      return rooms.body.rooms?.find((item: { name: string }) => item.name === "Town square");
+    });
+    expect(listedThere).toMatchObject({ instance: { origin: a.base }, chat_id: null });
+    const joinedThere = await call(ruta, "POST", `/chats/partner-rooms/${listedThere.id}/join`);
+    expect(joinedThere.status).toBe(200);
+    expect(joinedThere.body).toMatchObject({ name: "Town square", hosted_by: { origin: a.base } });
+    await until("Rūta has what was said before she came", async () => {
+      const page = await call(ruta, "GET", `/chats/${joinedThere.body.id}/messages`);
+      return page.body.messages?.some((message: { body: string }) => message.body === "Welcome, all");
+    });
+    await until("A's public room has Rūta", async () => {
+      const detail = await call(a, "GET", `/chats/${square.body.id}`);
+      return detail.body.members.some((member: { id: string }) => member.id === rutaThere.id) && detail.body;
+    });
+    // And B takes A's answer: her place in its copy no longer waiting on the host.
+    const { PrismaClient } = await import("@prisma/client");
+    const dbB = new PrismaClient({ datasources: { db: { url: DB_B! } } });
+    try {
+      const rutaUser = await dbB.user.findFirstOrThrow({ where: { email: "ruta@example.com" } });
+      await until("B confirms Rūta in its copy", async () => {
+        const member = await dbB.chatMember.findUnique({
+          where: { chatId_userId: { chatId: joinedThere.body.id, userId: rutaUser.id } },
+        });
+        return member !== null && member.joinAskedAt === null;
+      });
+    } finally {
+      await dbB.$disconnect();
+    }
+
     // Alex shares a collection with Rūta alone: B is told, reads it from A, and keeps it for her, not for Bea.
     const deskForm = new FormData();
     deskForm.append("files", new Blob(["solid tray endsolid"]), "desk-tray.stl");

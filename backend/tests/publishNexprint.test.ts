@@ -12,6 +12,7 @@ import { nexprintReviewTiming } from "../src/providers/nexprint/publish";
 import { getNexprintConnection, setUserNexprintSession } from "../src/providers/nexprint/session";
 import { cancelPublishJob, kickPublishRunner, publishTiming } from "../src/services/publish";
 import { withInlay } from "./helpers/inlay";
+import { moveModelOnFirstFile } from "./helpers/publishMove";
 
 // Publishing to NexPrint against its recorded answers: what its upload page (/upload) calls on its API, and the
 // storage it signs addresses for. The real site is never called: docs/PROVIDER_DEVELOPMENT.md's live check proves the
@@ -363,6 +364,15 @@ describe("publishing a model to NexPrint", () => {
       { id: "1422473859006464", name: "Miniature Model", parent_id: "1422473858908160" },
     ]);
     expect(res.body.profiles).toHaveLength(2);
+  });
+
+  it("reads the model's files where they are now, though they moved as the run went", async () => {
+    const own = await model();
+    const body = await answers(own.id, { visibility: "draft" });
+    const moving = moveModelOnFirstFile(own.id);
+    const job = await finish((await start(own.id, body)).body.id);
+    expect(moving.moved()).toBe(true);
+    expect(job).toMatchObject({ status: "done" });
   });
 
   it("leaves a draft: each 3MF an Elegoo project for the printer picked, put where it signs and recorded", async () => {

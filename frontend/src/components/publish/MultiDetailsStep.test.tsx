@@ -1,11 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ThemeProvider } from "@mui/material/styles";
-import type { PublishForm, PublishInput } from "../../api/publish";
+import type { DescriptionLengths, PublishForm, PublishInput } from "../../api/publish";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import { buildTheme } from "../../theme";
 import DetailsStep from "./DetailsStep";
 import MultiDetailsStep, { type SiteForm } from "./MultiDetailsStep";
+import SendStep from "./SendStep";
 
 const input: PublishInput = {
   title: "Coin",
@@ -32,6 +33,7 @@ const form: PublishForm = {
   profiles: [],
   printer_brand: null,
   printer_ids: null,
+  printer_nozzles: null,
   printer_slicer: null,
   files: [],
   pictures: [],
@@ -53,7 +55,14 @@ describe("the Details step for several sites", () => {
     const site: SiteForm = { site: "printables", name: "Printables", form, input, rules };
     const html = renderToStaticMarkup(
       <ThemeProvider theme={buildTheme("light")}>
-        <MultiDetailsStep sites={[site]} shared={input} licenses={[]} onShared={() => {}} onSite={() => {}} />
+        <MultiDetailsStep
+          sites={[site]}
+          shared={input}
+          measured={null}
+          licenses={[]}
+          onShared={() => {}}
+          onSite={() => {}}
+        />
       </ThemeProvider>,
     );
     // Title, licence (the select's hidden input), the original's page (a remix's), category, summary, changes.
@@ -90,6 +99,7 @@ describe("the Details step's tag limits for several sites", () => {
         <MultiDetailsStep
           sites={[printables, creality, qidi]}
           shared={shared}
+          measured={null}
           licenses={[]}
           onShared={() => {}}
           onSite={() => {}}
@@ -129,6 +139,7 @@ describe("the Details step for a site that keeps only its own tags and wants a d
         <MultiDetailsStep
           sites={withVoxelshare ? [printables, voxelshare] : [printables]}
           shared={original}
+          measured={null}
           licenses={[]}
           onShared={() => {}}
           onSite={() => {}}
@@ -144,6 +155,7 @@ describe("the Details step for a site that keeps only its own tags and wants a d
           form={form}
           input={original}
           rules={voxelshareRules}
+          measured={null}
           licenses={[]}
           site="VoxelShare"
           onChange={() => {}}
@@ -164,9 +176,78 @@ describe("the Details step for one site", () => {
   it("marks the original's page required for a remix", () => {
     const html = renderToStaticMarkup(
       <ThemeProvider theme={buildTheme("light")}>
-        <DetailsStep form={form} input={input} rules={rules} licenses={[]} site="Printables" onChange={() => {}} />
+        <DetailsStep
+          form={form}
+          input={input}
+          rules={rules}
+          measured={null}
+          licenses={[]}
+          site="Printables"
+          onChange={() => {}}
+        />
       </ThemeProvider>,
     );
     expect(html).toMatch(/<input[^>]*required=""[^>]*value="https:\/\/example.com\/m\/1"/);
+  });
+});
+
+describe("the Details step for a site that counts a description as it gets it", () => {
+  const eufymake: PublishRules = { ...rules, remixNote: undefined, descriptionMax: 3000, descriptionAs: "text" };
+  const original: PublishInput = { ...input, source: "original", original_url: null, description: "[a](b)" };
+  const render = (measured: DescriptionLengths | null | undefined) =>
+    renderToStaticMarkup(
+      <ThemeProvider theme={buildTheme("light")}>
+        <DetailsStep
+          form={form}
+          input={original}
+          rules={eufymake}
+          measured={measured}
+          licenses={[]}
+          site="eufyMake"
+          onChange={() => {}}
+        />
+      </ThemeProvider>,
+    );
+
+  it("says how it counts it behind a ?, and holds it to its limit as measured", () => {
+    const measured = { html: 1, markdown: 6, text: 20, linksTooLong: false };
+    expect(render(measured)).toContain('aria-label="publish.details.countedAs.text"');
+    expect(render(measured)).not.toContain("publish.missing.descriptionLong");
+    expect(render({ ...measured, text: 3001 })).toContain("publish.missing.descriptionLong");
+  });
+
+  it("says it's counted as typed while it's measured, and where it couldn't be", () => {
+    expect(render(null)).toContain('aria-label="publish.details.countedAs.typed"');
+    expect(render(undefined)).toContain('aria-label="publish.details.countedAs.pending"');
+  });
+
+  it("says where its links written out come to more than any site takes, rather than the site's own limit", () => {
+    const html = render({ html: 1_000_001, markdown: 6, text: 3001, linksTooLong: true });
+    expect(html).toContain("publish.missing.descriptionLinksLong");
+    expect(html).not.toContain("publish.missing.descriptionLong");
+  });
+});
+
+describe("the Send step", () => {
+  const none = { details: [], pictures: [], profiles: [], files: [], send: [] };
+  const render = (measuring: boolean) =>
+    renderToStaticMarkup(
+      <ThemeProvider theme={buildTheme("light")}>
+        <SendStep
+          input={input}
+          rules={rules}
+          site="eufyMake"
+          steps={["details", "send"]}
+          missing={none}
+          measuring={measuring}
+          onChange={() => {}}
+          onGoTo={() => {}}
+        />
+      </ThemeProvider>,
+    );
+
+  it("says Publish waits while the description is measured", () => {
+    expect(render(true)).toContain("publish.send.measuring");
+    expect(render(false)).not.toContain("publish.send.measuring");
   });
 });

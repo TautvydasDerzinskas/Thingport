@@ -7,6 +7,7 @@ import { getAchievementSettings, getPublicUrl, getSocialSettings } from "./setti
 import { isFederationLive } from "../federation/settings";
 import { profileOut, type PublicProfileOut } from "./publicProfileService";
 import { avatarUrlOf } from "./avatarService";
+import { lentPrintIds } from "./toolLending";
 import { achievementsOf, type AchievementOut } from "./achievementService";
 import {
   listPrints,
@@ -48,8 +49,10 @@ const sentInChatsOf = (userId: string): Prisma.PrintWhereInput => ({
 
 /** The models of every user who made their own public: as their My models lists them, and only theirs -- another
  *  user's import of the same design stays that user's. One query; few users share. */
-async function publicDesigners(): Promise<{ userId: string; since: number; where: Prisma.PrintWhereInput }[]> {
-  const users = await prisma.user.findMany({
+async function publicDesigners(
+  db: Pick<Prisma.TransactionClient, "user"> = prisma,
+): Promise<{ userId: string; since: number; where: Prisma.PrintWhereInput }[]> {
+  const users = await db.user.findMany({
     where: { modelsPublic: true },
     select: { id: true, modelsPublicAt: true, authorLinks: { select: { authorId: true } } },
   });
@@ -60,13 +63,36 @@ async function publicDesigners(): Promise<{ userId: string; since: number; where
   }));
 }
 
-async function publicDesigns(): Promise<Prisma.PrintWhereInput[]> {
-  return (await publicDesigners()).map((designer) => designer.where);
+async function publicDesigns(db: Pick<Prisma.TransactionClient, "user"> = prisma): Promise<Prisma.PrintWhereInput[]> {
+  return (await publicDesigners(db)).map((designer) => designer.where);
 }
 
-/** What anyone's models the others can see: one in a public collection, or one of a user's own they made public. */
-async function sharedPrintWhere(): Promise<Prisma.PrintWhereInput> {
-  return { OR: [IN_PUBLIC_COLLECTION, ...(await publicDesigns())] };
+/** What anyone's models the others can see: one in a public collection, or one of a user's own they made public. Read
+ *  with `db`, a transaction's client inside one. */
+async function sharedPrintWhere(db: Pick<Prisma.TransactionClient, "user"> = prisma): Promise<Prisma.PrintWhereInput> {
+  return { OR: [IN_PUBLIC_COLLECTION, ...(await publicDesigns(db))] };
+}
+
+/** Which of `printIds` their owners share on Explore now, as `sharedPrintWhere` decides, each with its owner. Read with
+ *  `db`, a transaction's client inside one. */
+export async function sharedPrintOwners(
+  printIds: string[],
+  db: Pick<Prisma.TransactionClient, "user" | "print"> = prisma,
+): Promise<Map<string, string>> {
+  if (!printIds.length) return new Map();
+  const kept = await db.print.findMany({
+    where: { id: { in: printIds }, AND: [await sharedPrintWhere(db)] },
+    select: { id: true, userId: true },
+  });
+  return new Map(kept.map((print) => [print.id, print.userId]));
+}
+
+/** Which of `printIds` their owners share on Explore now. */
+export async function sharedPrintIds(
+  printIds: string[],
+  db: Pick<Prisma.TransactionClient, "user" | "print"> = prisma,
+): Promise<Set<string>> {
+  return new Set((await sharedPrintOwners(printIds, db)).keys());
 }
 
 /** Everyone who shares, with when they last did -- filed something in a public collection, made one public or
@@ -101,8 +127,11 @@ export async function sharers(): Promise<{ userId: string; at: Date }[]> {
 
 /** What one user shares of their own models, as everyone else here sees it: those in their public collections, and
  *  their own designs once they made those public. */
-export async function sharedModelsWhere(userId: string): Promise<Prisma.PrintWhereInput> {
-  return { userId, AND: [await sharedPrintWhere()] };
+export async function sharedModelsWhere(
+  userId: string,
+  db: Pick<Prisma.TransactionClient, "user"> = prisma,
+): Promise<Prisma.PrintWhereInput> {
+  return { userId, AND: [await sharedPrintWhere(db)] };
 }
 
 /** How many models each of `userIds` shares, as `sharedModelsWhere` decides: counted together, not one by one. */
@@ -184,11 +213,13 @@ export async function socialStatus(): Promise<SocialStatusOut> {
 }
 
 /** The models `userId` may open, download and copy: their own, and while social features are on, every model in a
- *  public collection, one shared with them or a public profile, and with chats on, every model sent in a chat they can
- *  read. Only for reading: whatever changes a model stays `{ userId }`. */
+ *  public collection, one shared with them or a public profile, one a tool's entry lends them (a print request), and
+ *  with chats on, every model sent in a chat they can read. Only for reading: whatever changes a model stays
+ *  `{ userId }`. */
 export async function readablePrintWhere(userId: string): Promise<Prisma.PrintWhereInput> {
   const { enabled, chats } = await getSocialSettings();
   if (!enabled) return { userId };
+  const lent = await lentPrintIds(userId);
   return {
     OR: [
       { userId },
@@ -196,6 +227,7 @@ export async function readablePrintWhere(userId: string): Promise<Prisma.PrintWh
       { collectionItems: { some: { collection: sharedWithWhere(userId) } } },
       ...(await publicDesigns()),
       ...(chats ? [sentInChatsOf(userId)] : []),
+      ...(lent.length ? [{ id: { in: lent } }] : []),
     ],
   };
 }
@@ -294,6 +326,7 @@ function sharedPrintOut(out: PrintOut, owner: UserCardOut, libraryCopyId: string
     storage_path: null,
     view_count: 0,
     print_count: 0,
+    print_ask: null,
     is_favorite: false,
     source_gaps: null,
     owner,

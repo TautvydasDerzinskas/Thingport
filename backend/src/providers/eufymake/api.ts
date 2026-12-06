@@ -90,11 +90,12 @@ async function post(
   path: string,
   body: unknown,
   auth: EufymakeAuth | null,
+  base: string,
 ): Promise<{ status: number; json: unknown }> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
   try {
-    const res = await credentialRequest("eufymake-api", `${API_BASE}/${path}`, {
+    const res = await credentialRequest("eufymake-api", `${base}/${path}`, {
       method: "POST",
       headers: {
         Accept: "application/json",
@@ -115,22 +116,36 @@ async function post(
   }
 }
 
+export type EufymakeAnswer = { code: number | null; message: string | null; data: unknown };
+
 /** One call's answer. A burst past its limit is waited out a few times, then a 429. */
 async function fetchApi(
   path: string,
   body: unknown,
   auth: EufymakeAuth | null,
-): Promise<{ code: number | null; message: string | null; data: unknown }> {
-  let res = await post(path, body, auth);
+  base: string = API_BASE,
+): Promise<EufymakeAnswer> {
+  let res = await post(path, body, auth, base);
   for (let retry = 1; retry <= RATE_LIMIT_RETRIES && res.status === 429; retry++) {
     await sleep(RATE_LIMIT_WAIT_MS * retry);
-    res = await post(path, body, auth);
+    res = await post(path, body, auth, base);
   }
   if (res.status === 429) throw new HttpError(429, "eufyMake rate-limited this request. Wait a bit and try again.");
   const { json } = res;
   const code = isRecord(json) && typeof json.code === "number" ? json.code : null;
   if (auth && (code === CODE_UNAUTHORIZED || res.status === 401)) throw new EufymakeAuthError();
   return { code, message: isRecord(json) ? str(json.msg) : null, data: isRecord(json) ? json.data : null };
+}
+
+/** A call as the user, as publishing makes them: to its models' API, or to `uploads`, which signs where a file goes.
+ *  Throws EufymakeAuthError for a sign-in it turns down. */
+export function eufymakeRequest(
+  path: string,
+  body: unknown,
+  auth: EufymakeAuth,
+  endpoint: "api" | "uploads" = "api",
+): Promise<EufymakeAnswer> {
+  return fetchApi(path, body, auth, manifest.endpoints[endpoint]);
 }
 
 function failure(what: string, code: number | null, message: string | null): Error {

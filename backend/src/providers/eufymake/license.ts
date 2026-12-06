@@ -44,3 +44,8 @@ export function readEufymakeLicense(_userId: string, externalId: string): Promis
   lastRead = read.catch(() => undefined).then(() => sleep(READ_GAP_MS));
   return read;
 }
+
+/** The licences its upload form offers, by Thingport licence id, in its order: each its number there. */
+export const EUFYMAKE_PUBLISH_LICENSES: Readonly<Record<string, number>> = Object.fromEntries(
+  Object.entries(LICENSES).map(([id, licence]) => [licence, Number(id)]),
+);

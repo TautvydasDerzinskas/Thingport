@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UnauthorizedError } from "./client";
 import {
   BULK_LIMIT,
+  FilesRefusedError,
   PlateUploadCapabilityError,
   PICTURE_UPLOAD_BATCH,
   PlateRenameResponseError,
@@ -9,6 +10,7 @@ import {
   PlateReorderResponseError,
   PlateSetChangedError,
   PlateUploadOutcomeUnknownError,
+  PrintApiError,
   printsApi,
   UploadReceiptLookupError,
   ZipTooLargeError,
@@ -449,5 +451,67 @@ describe("printsApi.reorderPlates", () => {
     }
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     await expect(printsApi.reorderPlates("print", ["plate"])).rejects.toBeInstanceOf(PlateReorderResponseError);
+  });
+});
+
+describe("printsApi.changeFile", () => {
+  beforeEach(() => vi.stubGlobal("window", { localStorage: { getItem: () => null } }));
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps an error's status and code, so a rename saved but not yet moved can be sent again", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ detail: "Saved; its file couldn't be moved yet", code: "rename_unfinished" }), {
+          status: 409,
+        }),
+      ),
+    );
+    const sent = printsApi.changeFile("print", "file", { name: "arm.stl" });
+    await expect(sent).rejects.toBeInstanceOf(PrintApiError);
+    await expect(sent).rejects.toMatchObject({
+      status: 409,
+      code: "rename_unfinished",
+      message: "Saved; its file couldn't be moved yet",
+    });
+  });
+});
+
+describe("printsApi.addFiles", () => {
+  beforeEach(() => vi.stubGlobal("window", { localStorage: { getItem: () => null } }));
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  const respond = (status: number) =>
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "No" }), { status })));
+  const file = () => new File(["x"], "notes.txt");
+
+  it("calls a 4xx a refusal, but not a timeout or a server error, which may have saved them", async () => {
+    respond(400);
+    await expect(printsApi.addFiles("print", [file()])).rejects.toBeInstanceOf(FilesRefusedError);
+    for (const status of [408, 500, 502]) {
+      respond(status);
+      const sent = printsApi.addFiles("print", [file()]);
+      await expect(sent).rejects.toThrow("No");
+      await expect(sent).rejects.not.toBeInstanceOf(FilesRefusedError);
+    }
+  });
+
+  it("doesn't call a repeat answered while its first try is still under way a refusal, as that one can still save", async () => {
+    const coded = (code: string) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "Busy", code }), { status: 409 })),
+      );
+    coded("operation_in_progress");
+    const sent = printsApi.addFiles("print", [file()], { opId: "op" });
+    await expect(sent).rejects.toThrow("Busy");
+    await expect(sent).rejects.not.toBeInstanceOf(FilesRefusedError);
+    coded("operation_key_reused");
+    await expect(printsApi.addFiles("print", [file()], { opId: "op" })).rejects.toBeInstanceOf(FilesRefusedError);
+    // A 409 whose code can't be read, from something in between: it could be that first try's.
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>Conflict</html>", { status: 409 })));
+    await expect(printsApi.addFiles("print", [file()], { opId: "op" })).rejects.not.toBeInstanceOf(FilesRefusedError);
   });
 });

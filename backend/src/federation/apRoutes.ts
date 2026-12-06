@@ -11,6 +11,7 @@ import {
   collectionModelsPage,
   collectionsPage,
   directory,
+  publicRooms,
   modelsPage,
   parseModelsCursor,
   person,
@@ -140,6 +141,16 @@ router.get(
     const page = Number(req.query.page ?? 0);
     if (Number.isInteger(page) && page >= 0 && page < 1000) activityJson(res, await directory(page));
     else res.status(404).json({ error: "Not found" });
+  }),
+);
+router.get(
+  "/rooms",
+  partnerOnly,
+  asyncHandler(async (_req, res) => {
+    const rooms = await publicRooms();
+    // Chats off for now: unavailable, not an empty list, so a partner reading it takes none of its rooms as gone.
+    if (rooms) activityJson(res, rooms);
+    else res.status(503).set("Retry-After", "3600").json({ error: "Chats are off" });
   }),
 );
 router.get(

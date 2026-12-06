@@ -4,6 +4,7 @@
 // imports when connected, and recently viewed models either way.
 
 import { fillIcons } from "../shared/icon";
+import { seasonDaysFor } from "../shared/season";
 import { seasonalIcon } from "../shared/seasonalIcon";
 import { dressMark } from "../shared/seasonalMark";
 import { send, type Connection, type ExtensionState } from "../shared/messages";
@@ -16,6 +17,7 @@ import { confirmAction } from "./confirm";
 import { clearError, els, opensInTab, showError } from "./dom";
 import { loadRecentImports } from "./recentImports";
 import { loadRecentlyViewed } from "./recentlyViewed";
+import { addSeasonCard, localizeSeasonCard } from "./seasonCard";
 import { loadSites } from "./sites";
 import "./support";
 import "./styles/popup.scss";
@@ -28,9 +30,15 @@ const browserLocale = detectLocale();
 setLocale(browserLocale);
 document.documentElement.lang = browserLocale;
 applyTranslations();
-dressMark(els.headerIcon, seasonalIcon(), "header__season");
-// Room above for a hat.
-if (els.headerIcon.dataset.season) els.headerIcon.closest(".header")?.classList.add("header--seasonal");
+const now = new Date();
+const dressed = seasonalIcon(now);
+const seasonDays = seasonDaysFor(now);
+dressMark(els.headerIcon, dressed, "header__season");
+if (dressed && seasonDays) {
+  // Room above for a hat.
+  els.headerIcon.closest(".header")?.classList.add("header--seasonal");
+  addSeasonCard(els.headerIcon, dressed, seasonDays);
+}
 // Bumped by semantic-release in package.json, which the build copies into the manifest.
 els.version.textContent = `v${chrome.runtime.getManifest().version}`;
 // The instance's address, shown once connected, opens it.
@@ -69,6 +77,7 @@ function localizeDynamicContent(): void {
   els.viewedClearWrap.dataset.tooltip = t("clearRecentlyViewed");
   els.pairNote.textContent = t(pairNoteKey);
   localizeInstanceLink();
+  localizeSeasonCard();
   refreshAppearance();
   renderAdapt();
   void loadRecentlyViewed();
