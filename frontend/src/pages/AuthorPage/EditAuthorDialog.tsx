@@ -5,7 +5,7 @@ import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
-import { authorsApi, type Author, type AuthorPatch } from "../../api/authors";
+import { authorsApi, type Author } from "../../api/authors";
 import { UnauthorizedError } from "../../api/client";
 import { newLocalId } from "../../utils/localId";
 import { isWebAddress, withScheme } from "../../utils/webAddress";
@@ -24,6 +24,7 @@ import Alert from "@mui/material/Alert";
 import { keyframes } from "@emotion/react";
 import CircularProgress from "@mui/material/CircularProgress";
 import HelpTip from "../../components/HelpTip";
+import { authorPatch } from "./authorPatch";
 
 const appear = keyframes`from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; }`;
 const NAME_MAX_LENGTH = 200;
@@ -46,14 +47,7 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const trimmedBio = bio.trim();
-  const bioChanged = trimmedBio !== initial.bio.trim();
-  const cleanLinks = links.map((link) => withScheme(link.value)).filter(Boolean);
-  const linksChanged = cleanLinks.join("\n") !== initial.links.join("\n");
-  const linksValid = cleanLinks.every(isWebAddress);
-  const trimmedName = name.trim();
-  const nameChanged = trimmedName !== initial.name.trim();
-  const dirty = bioChanged || linksChanged || nameChanged;
+  const { patch, savable } = authorPatch(initial, { name, bio, links: links.map((link) => link.value) });
 
   const setLink = (id: string, value: string) =>
     setLinks((current) => current.map((link) => (link.id === id ? { ...link, value } : link)));
@@ -64,10 +58,6 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
     setSaving(true);
     setError(null);
     try {
-      const patch: AuthorPatch = {};
-      if (nameChanged) patch.name = trimmedName || null;
-      if (bioChanged) patch.bio = trimmedBio || null;
-      if (linksChanged) patch.links = cleanLinks;
       onSaved(await authorsApi.update(author.id, patch));
     } catch (err) {
       if (err instanceof UnauthorizedError) {
@@ -204,7 +194,7 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
         <Button
           variant="contained"
           onClick={save}
-          disabled={saving || !dirty || !linksValid}
+          disabled={saving || !savable}
           startIcon={saving ? <CircularProgress size={14} /> : undefined}
         >
           {t("common:save")}

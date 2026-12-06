@@ -84,6 +84,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const listRun = useRef(0);
   // Counts saves of the author: a read started before one would put back what the save replaced.
   const authorSaves = useRef(0);
+  // The author on screen, for a save that comes back after the page has moved on to another.
+  const shownAuthorId = useRef(authorId);
   const { items, setItems, hasMore, setHasMore, loading, setLoading, returning, restored } = useRememberedList<
     Print,
     AuthorAlongside
@@ -132,6 +134,12 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     if (message) showToast({ message, severity: "error" });
     return false;
   };
+
+  useEffect(() => {
+    shownAuthorId.current = authorId;
+    // Its draft and Save are the author it was opened for.
+    setEditingAuthor(false);
+  }, [authorId]);
 
   useEffect(() => {
     if (!authorId) return;
@@ -540,10 +548,12 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
           author={author}
           onClose={() => setEditingAuthor(false)}
           onSaved={(saved) => {
-            authorSaves.current += 1;
-            setAuthor(saved);
             setEditingAuthor(false);
             showToast({ message: t("models:author.editAuthor.saved") });
+            // Saved after the page moved on to another author: that one's read stands.
+            if (saved.id !== shownAuthorId.current) return;
+            authorSaves.current += 1;
+            setAuthor(saved);
           }}
           onUnauthorized={onUnauthorized}
         />

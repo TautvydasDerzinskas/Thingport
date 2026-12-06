@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import { authorProfileUrl } from "./authorProfileUrl";
+import { URLS } from "../providers/index.generated";
+
+const author = (provider: string, links: string[]) => ({ provider, external_id: "4242", links });
+
+describe("authorProfileUrl", () => {
+  it("builds the page from the id where the site does", () => {
+    expect(authorProfileUrl(author("makerworld", ["https://example.com/shop"]))).toBe(
+      URLS.makerworld.authorUrl!("4242"),
+    );
+  });
+
+  it("takes the creator's link on the site, never a shop or portfolio elsewhere", () => {
+    const links = ["https://example.com/shop", "https://www.printables.com/@maker_4242"];
+    expect(authorProfileUrl(author("printables", links))).toBe("https://www.printables.com/@maker_4242");
+  });
+
+  it("passes over the site's model and collection pages", () => {
+    const links = [
+      "https://www.printables.com/model/12345-a-bracket",
+      "https://www.printables.com/@maker_4242/collections/678",
+      "https://www.printables.com/@maker_4242",
+    ];
+    expect(authorProfileUrl(author("printables", links))).toBe("https://www.printables.com/@maker_4242");
+    expect(authorProfileUrl(author("printables", links.slice(0, 2)))).toBeNull();
+  });
+
+  it("has none for a site it doesn't know", () => {
+    expect(authorProfileUrl(author("somewhere-else", ["https://example.com/me"]))).toBeNull();
+  });
+});
