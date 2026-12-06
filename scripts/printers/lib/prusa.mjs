@@ -123,10 +123,16 @@ export function readPrusaProfiles(sourceDir) {
     const prints = [...(resolved.get("print") ?? new Map())].filter(([name]) => !isAbstract(name));
     const conditions = new Map();
     for (const [name, keys] of prints) {
-      const src = unquote(keys.compatible_printers_condition?.trim() ?? "");
-      if (!src) continue;
+      const raw = keys.compatible_printers_condition?.trim() ?? "";
+      if (!raw) continue;
+      // Read as the slicer reads the setting, as text with its escapes (unescape_string_cstyle), then parsed.
+      const text = optionValue("coString", "compatible_printers_condition", raw, "prusa");
+      if (text === undefined) {
+        result.problems.push(`${bundle}: condition of ${name} not read: it ends in a lone backslash`);
+        continue;
+      }
       try {
-        conditions.set(name, new Condition(src));
+        conditions.set(name, new Condition(unquote(text.trim())));
       } catch (err) {
         result.problems.push(`${bundle}: condition of ${name} not read: ${err.message}`);
       }

@@ -101,14 +101,21 @@ function designChoices(settings: Record<string, string>, standIn: boolean): Reco
 }
 
 /** The project's PrusaSlicer settings with its brim as the slicer reads one they leave out: an outer brim, of no
- *  width. Without them a copy would take its profile's brim, Bambu's automatic one. */
-function withPrusaBrim(config: Record<string, string>): Record<string, string> {
+ *  width. Without them a copy would take its profile's brim, Bambu's automatic one. A stand-in, which reads as
+ *  PrusaSlicer reads the project, takes its seam too: aligned. Other copies take theirs from the user's profile. */
+function withPrusaDefaults(config: Record<string, string>, standIn: boolean): Record<string, string> {
   const said = (key: string) => (Object.hasOwn(config, key) ? config[key].trim() : "");
-  return { ...config, brim_type: said("brim_type") || "outer_only", brim_width: said("brim_width") || "0" };
+  const out: Record<string, string> = {
+    ...config,
+    brim_type: said("brim_type") || "outer_only",
+    brim_width: said("brim_width") || "0",
+  };
+  if (standIn && !said("seam_position")) out.seam_position = "aligned";
+  return out;
 }
 
 /** An object's own PrusaSlicer settings with its brim read whole: a brim type or width it sets goes with the project's
- *  other (as withPrusaBrim reads it), before a brim of no width is taken for none. The project's no brim isn't added,
+ *  other (as withPrusaDefaults reads it), before a brim of no width is taken for none. The project's no brim isn't added,
  *  as the project's settings already say it where they're kept. */
 function withProjectBrim(own: Record<string, string>, project: Record<string, string>): Record<string, string> {
   if (!Object.hasOwn(own, "brim_type") && !Object.hasOwn(own, "brim_width")) return own;
@@ -347,7 +354,7 @@ export async function writeBambuFromPrusa(
   const dialect: SettingsDialect = plan.dialect ?? "bambu";
   const target = plan.printer && recipe ? recipe : null;
   const config = pkg.config;
-  const projectSettings = withPrusaBrim(config);
+  const projectSettings = withPrusaDefaults(config, plan.standIn === true);
   // PrusaSlicer prints what's set on an extruder the project hasn't with the first (clamp_exturder_to_default). It has
   // one per nozzle diameter, a list of numbers.
   const extruders = String(config.nozzle_diameter ?? "")

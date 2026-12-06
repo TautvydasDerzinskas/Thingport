@@ -218,6 +218,18 @@ describe("a PrusaSlicer project's files", () => {
       },
     ]);
     expect(objects["2"].volumes[0]).toMatchObject({ role: "normal_part", settings: {} });
+    // A row in a comment isn't read, as PrusaSlicer's XML reader skips it; one in single quotes is.
+    const commented = parsePrusaModelConfig(
+      MODEL_CONFIG.replace(
+        ' <object id="2"',
+        ` <!-- <object id='1'><metadata type='object' key='extruder' value='2'/></object> -->\n <object id="2"`,
+      ),
+    );
+    expect(commented["1"]).toMatchObject({ name: "Gear & axle", extruder: 1 });
+    const quoted = parsePrusaModelConfig(
+      "<config><object id='3'><metadata type='object' key='extruder' value='2'/></object></config>",
+    );
+    expect(quoted["3"]).toMatchObject({ extruder: 2 });
     // Before PrusaSlicer 2.4 a modifier said only that; text is decoded once.
     const older = parsePrusaModelConfig(`<config><object id="7">
   <metadata type="object" key="name" value="Tom &amp;amp; Jerry"/>
@@ -373,6 +385,16 @@ describe("a PrusaSlicer project's copy for the Bambu family", () => {
     const objects = parseModelSettings(await text("Metadata/model_settings.config"));
     // A zero brim width is PrusaSlicer's no brim, which Bambu's default (an automatic one) isn't.
     expect(objects["3"].settings).toMatchObject({ brim_type: "no_brim", brim_width: "0", seam_position: "back" });
+  });
+
+  it("gives a stand-in PrusaSlicer's seam where the project leaves it out, and other copies none", async () => {
+    const project = await prusaProject({ config: CONFIG.replace("; seam_position = rear\n", "") });
+    const seamOf = async (forPlan: AdaptPlan) => {
+      const { text } = await copyOf(project, forPlan);
+      return parseModelSettings(await text("Metadata/model_settings.config"))["3"].settings;
+    };
+    expect(await seamOf({ ...plan, standIn: true } as AdaptPlan)).toMatchObject({ seam_position: "aligned" });
+    expect(await seamOf(plan)).not.toHaveProperty("seam_position");
   });
 
   it("puts each bed's objects on a plate of their own, laid out as the slicers lay out plates", async () => {

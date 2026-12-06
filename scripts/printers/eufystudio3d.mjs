@@ -312,6 +312,8 @@ function savedCondition(src, unreadable) {
   return text ?? "";
 }
 
+const PLACEHOLDER_TYPES = new Map([["num_extruders", "coInt"]]);
+
 function fits(src, env, unreadable) {
   const text = conditionText(src ?? "");
   // One the slicer won't load.
@@ -342,7 +344,8 @@ function fits(src, env, unreadable) {
     return false;
   }
   try {
-    return condition.test(env);
+    // The one placeholder PresetBundle gives a type of its own: a whole number, which halves to one.
+    return condition.test(env, { types: PLACEHOLDER_TYPES });
   } catch {
     // Anything else it can't evaluate.
     unreadable.add(text);

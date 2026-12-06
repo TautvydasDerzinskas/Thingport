@@ -3,7 +3,7 @@
 // with in Metadata/Slic3r_PE.config.
 
 import JSZip from "jszip";
-import { parseAttrs } from "../xml";
+import { parseAttrs, plainXml } from "../xml";
 import {
   indexZipFiles,
   NO_MODEL,
@@ -102,8 +102,10 @@ const extruderOf = (value: string | undefined) => {
   return Number.isFinite(n) && n > 0 ? n : 0;
 };
 
-/** Slic3r_PE_model.config: each object's name, filament and settings, and its parts as ranges of its triangles. */
-export function parsePrusaModelConfig(xml: string): Record<string, PrusaObject> {
+/** Slic3r_PE_model.config: each object's name, filament and settings, and its parts as ranges of its triangles. Its
+ *  comments are left out, as PrusaSlicer's XML reader leaves them, so a row in one isn't read. */
+export function parsePrusaModelConfig(source: string): Record<string, PrusaObject> {
+  const xml = plainXml(source);
   const objects: Record<string, PrusaObject> = {};
   const objectRe = /<object\b([^>]*)>([\s\S]*?)<\/object>/gi;
   let m;

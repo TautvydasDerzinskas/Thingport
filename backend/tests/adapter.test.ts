@@ -560,6 +560,11 @@ describe("classify3mf", () => {
     // What Thingport's own tools write: colour groups and painting every slicer reads, with part names beside them.
     const tool = classify3mf({ ...base, entries: ["3D/3dmodel.model", "Metadata/model_settings.config"] });
     expect(tool.kind).toBe("plain");
+    // Parts in 3D/Objects are a project's with its rows or its settings beside them, and a plain 3MF's without.
+    const objects = ["3D/3dmodel.model", "3D/Objects/object_1.model"];
+    expect(classify3mf({ ...base, entries: objects }).kind).toBe("plain");
+    expect(classify3mf({ ...base, entries: [...objects, "Metadata/model_settings.config"] }).kind).toBe("bambu");
+    expect(classify3mf({ ...base, entries: [...objects, "Metadata/project_settings.config"] }).kind).toBe("bambu");
   });
 
   it("notes the OrcaSlicer tag Orca 2.5 writes beside a Bambu one", () => {

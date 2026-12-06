@@ -50,6 +50,14 @@ const settingValue = (key, v) => {
   return optionValue(type, key, Array.isArray(v) ? v.map(String).join(",") : String(v), "orca", ORCA_ENUM_VALUES[key]);
 };
 
+/** A condition's text as the slicer reads the setting before it parses it: text with its escapes
+ *  (unescape_string_cstyle). One ending in a lone backslash, which it won't load, throws. */
+function conditionText(src) {
+  const text = optionValue("coString", "compatible_printers_condition", String(src), "orca");
+  if (text === undefined) throw new Error("it ends in a lone backslash");
+  return text;
+}
+
 // The list types with a value that may be nil, which one holding no other reads as (is_nil).
 const NIL_LISTS = new Set(["coFloats", "coPercents", "coFloatsOrPercents", "coInts", "coEnums", "coBools"]);
 const VARIANT_KEYS = new Set(ORCA_VARIANT_KEYS);
@@ -83,15 +91,19 @@ function sizeLists(settings) {
   const variants = () => settings.printer_extruder_variant?.length ?? settings.nozzle_diameter.length;
   pad(ORCA_VARIANT_KEYS, variants());
   pad(ORCA_VARIANT_PAIR_KEYS, variants() * 2);
-  const list = settings.extruder_variant_list;
-  if (settings.single_extruder_multi_material !== false || !list?.length) return;
+  if (settings.single_extruder_multi_material !== false) return;
   const nozzles = settings.nozzle_diameter.length;
-  settings.extruder_variant_list = resized("extruder_variant_list", list, nozzles);
-  // Each extruder's variants, split at commas, run together, with the extruder each is one of.
-  const split = settings.extruder_variant_list.map((v) => String(v).split(/,+/));
-  settings.printer_extruder_variant = split.flat();
-  settings.printer_extruder_id = split.flatMap((each, i) => each.map(() => i + 1));
-  pad(ORCA_VARIANT_PAIR_KEYS, variants() * 2);
+  const list = settings.extruder_variant_list;
+  // An empty variant list has no first item to grow from (the slicer's resize reads one that isn't there): the variants
+  // stay as they are, and the other lists are sized all the same.
+  if (list?.length) {
+    settings.extruder_variant_list = resized("extruder_variant_list", list, nozzles);
+    // Each extruder's variants, split at commas, run together, with the extruder each is one of.
+    const split = settings.extruder_variant_list.map((v) => String(v).split(/,+/));
+    settings.printer_extruder_variant = split.flat();
+    settings.printer_extruder_id = split.flatMap((each, i) => each.map(() => i + 1));
+    pad(ORCA_VARIANT_PAIR_KEYS, variants() * 2);
+  }
   for (const key of ORCA_EXTRUDER_KEYS) {
     if (key === "default_filament_profile" || !Array.isArray(settings[key])) continue;
     settings[key] = resized(key, settings[key], VARIANT_KEYS.has(key) ? variants() : nozzles);
@@ -189,7 +201,7 @@ function readFilaments(profiles, bundles, problems) {
       let condition = null;
       if (!printers.length && r.compatible_printers_condition) {
         try {
-          condition = new Condition(String(first(r.compatible_printers_condition)));
+          condition = new Condition(conditionText(first(r.compatible_printers_condition)));
         } catch (err) {
           problems.push(`${dir}: condition of filament ${name} not read: ${err.message}`);
           continue;
@@ -336,7 +348,7 @@ export function readOrcaProfiles(sourceDir, source) {
       const src = r.compatible_printers_condition;
       if (src && !asList(r.compatible_printers).length) {
         try {
-          condition = new Condition(String(src));
+          condition = new Condition(conditionText(src));
         } catch (err) {
           result.problems.push(`${vendorDir}: condition of ${name} not read: ${err.message}`);
         }
@@ -394,7 +406,8 @@ export function readOrcaProfiles(sourceDir, source) {
       const fits = processes.filter(goesWith);
       model.variants.push({
         preset: name,
-        nozzle: nozzleName(r.printer_variant ?? settings.nozzle_diameter[0]),
+        // A variant that names no size ("HS") leaves it to the nozzle's.
+        nozzle: nozzleName(r.printer_variant) ?? nozzleName(settings.nozzle_diameter[0]),
         extruders,
         bed: bedGeometry(parsePoints(r.printable_area)),
         exclude: exclude.length ? exclude : null,

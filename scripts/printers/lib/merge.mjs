@@ -74,7 +74,8 @@ function recordsOf(source, read, brands) {
       const presets = {};
       for (const v of variants) {
         if (source.format === "cura") continue;
-        const key = v.nozzle ?? nozzleName(v.preset) ?? "?";
+        // One whose size can't be read is listed under none, which no nozzle picks: a name's number needn't be a size.
+        const key = v.nozzle ?? "?";
         (presets[key] ??= []).push({
           name: v.preset,
           ...(v.defaultProcess ? { defaultProcess: v.defaultProcess } : {}),

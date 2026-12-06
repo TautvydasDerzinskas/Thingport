@@ -348,11 +348,19 @@ function defaultText(expr, type, enums, code) {
   }
 }
 
-/** A `static std::vector<std::string> <name> { … }` list's keys. */
+/** A `static std::vector<std::string> <name> { … }` list's keys, each a literal: any other entry (a constant, say)
+ *  stops it, so that no key is left out unseen. */
 function keyList(text, name) {
   const m = new RegExp(String.raw`\b${name}\s*=?\s*\{([^{}]*)\}`).exec(text);
   if (!m) throw new Error(`${name} not found`);
-  return literals(m[1]);
+  const entries = m[1].split(",").map((entry) => entry.trim());
+  // A trailing comma leaves an empty last entry.
+  if (entries.at(-1) === "") entries.pop();
+  return entries.map((entry) => {
+    const key = /^"([A-Za-z0-9_]+)"$/.exec(entry)?.[1];
+    if (!key) throw new Error(`${name}: can't read the entry ${entry || "(empty)"}`);
+    return key;
+  });
 }
 
 /** The options a printer preset holds (Preset::printer_options): each one's default as a preset file writes it, by key,

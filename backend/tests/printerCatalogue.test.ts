@@ -14,6 +14,7 @@ import {
 // The generator's own parts (scripts/printers), which the committed catalogue is made with.
 import { Condition, optionValue, slicerFloats } from "../../scripts/printers/lib/condition.mjs";
 import { alternatives, nameKey, splitConfig, stripBrand } from "../../scripts/printers/lib/identity.mjs";
+import { mergeCatalogue } from "../../scripts/printers/lib/merge.mjs";
 import { readOrcaProfiles } from "../../scripts/printers/lib/orca.mjs";
 import { readPrusaProfiles } from "../../scripts/printers/lib/prusa.mjs";
 import { enumListValues, optionTypes, printerDefaults, variantKeys } from "../../scripts/printers/option-types.mjs";
@@ -456,6 +457,14 @@ describe("the catalogue generator", () => {
     // A printer option it can't find or read stops it.
     expect(() => printerDefaults(config, preset('"gcode_flavor", "unknown"'))).toThrow(/doesn't declare: unknown/);
     expect(() => printerDefaults(config, preset('"print_settings_id"'))).toThrow(/print_settings_id: .*not a string/);
+    // So does an entry of a list that isn't a key's literal, rather than leave that key out; a trailing comma doesn't.
+    expect(() => printerDefaults(config, preset('"gcode_flavor", height_key'))).toThrow(
+      /s_Preset_printer_options: can't read the entry height_key/,
+    );
+    expect(() => printerDefaults(config, preset('"gcode_flavor",, "bed_shape"'))).toThrow(
+      /can't read the entry \(empty\)/,
+    );
+    expect([...printerDefaults(config, preset('"gcode_flavor", "bed_shape",')).defaults.keys()]).toContain("bed_shape");
   });
 
   it("reads which printer options OrcaSlicer sizes to the extruder variants", () => {
@@ -559,7 +568,8 @@ describe("the catalogue generator", () => {
         ],
         ["Acme One odd nozzle", { nozzle_diameter: ["abc"] }],
         ["Acme One three nozzles", { nozzle_diameter: ["0.4", "", "0.6"] }],
-        ["Acme One blank first", { nozzle_diameter: ["", "0.4"] }],
+        ["Acme One blank 1st", { nozzle_diameter: ["", "0.4"] }],
+        ["Acme One HS", { printer_variant: "HS", nozzle_diameter: ["0.6"] }],
       ] as const)
         write(`Acme/machine/${name}.json`, {
           type: "machine",
@@ -584,6 +594,9 @@ describe("the catalogue generator", () => {
         ["Chamber", "support_chamber_temp_control == false"],
         // Each setting as its option's type: text stays text, a percent is its number, a list ends at a trailing comma.
         ["Text", 'default_print_profile == "0.20"'],
+        // A condition is read as text first, its escapes with it: a pattern of 0, an escaped dot, then 20.
+        ["Escaped", "default_print_profile =~ /0\\\\.20/"],
+        ["Lone backslash", 'default_print_profile == "0.20" \\'],
         ["Percent", "retract_before_wipe[0] < 100"],
         ["Trailing comma", "retraction_length[0] == 0.8 and retraction_length[2] == 0.8"],
         // An item of a list of enums is the number its name stands for; a list of them isn't read without an index.
@@ -601,7 +614,9 @@ describe("the catalogue generator", () => {
           instantiation: "true",
           compatible_printers_condition: condition,
         });
-      const { variants } = readOrcaProfiles(dir, {}).vendors[0].models[0];
+      const read = readOrcaProfiles(dir, {});
+      const { variants } = read.vendors[0].models[0];
+      expect(read.problems).toContainEqual(expect.stringMatching(/condition of Lone backslash not read/));
       const fits = variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name).toSorted()]);
       // A size that isn't a number, or is blank, is 0 in its place; any other setting the machine gives is read, and
       // one it doesn't give is the slicer's default: a retraction length of 0.8, read past its one item as its first.
@@ -610,6 +625,7 @@ describe("the catalogue generator", () => {
           "Absolute E",
           "Bowden",
           "Chamber",
+          "Escaped",
           "Fine",
           "Own layers",
           "Percent",
@@ -636,7 +652,7 @@ describe("the catalogue generator", () => {
           "Third",
           "Trailing comma",
         ],
-        "Acme One blank first": [
+        "Acme One blank 1st": [
           "Default layers",
           "Direct drive",
           "Fine",
@@ -645,15 +661,22 @@ describe("the catalogue generator", () => {
           "Trailing comma",
           "Unread",
         ],
+        "Acme One HS": ["Default layers", "Direct drive", "Multi", "Relative E", "Trailing comma"],
       });
       // As many extruders as the conditions count, the nozzle named from the first size they read.
-      // A size of 0, as an unreadable one reads, names no nozzle.
-      expect(variants.map((v: any) => [v.extruders, v.nozzle])).toEqual([
-        [1, "0.4"],
-        [2, null],
-        [1, null],
-        [3, "0.4"],
+      // A size of 0, as an unreadable one reads, names no nozzle; a variant that names no size leaves it to the nozzle's.
+      expect(variants.map((v: any) => [v.preset, v.extruders, v.nozzle])).toEqual([
+        ["Acme One 0.4 nozzle", 1, "0.4"],
+        ["Acme One blank 1st", 2, null],
+        ["Acme One HS", 1, "0.6"],
+        ["Acme One odd nozzle", 1, null],
+        ["Acme One three nozzles", 3, "0.4"],
       ]);
+      // Listed under no size rather than one read off the preset's name: "blank 1st" isn't a 1 mm nozzle.
+      const { printers } = mergeCatalogue([{ id: "orcaslicer", format: "orca", brand: "Acme" }], { orcaslicer: read });
+      const presets = printers[0].slicers.orcaslicer[0].presets;
+      expect(Object.keys(presets).toSorted()).toEqual(["0.4", "0.6", "?"]);
+      expect(presets["?"].map((p: any) => p.name).toSorted()).toEqual(["Acme One blank 1st", "Acme One odd nozzle"]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -697,6 +720,16 @@ describe("the catalogue generator", () => {
             min_layer_height: ["0.08", "0.1", "0.12"],
           },
         ],
+        // The same with an empty variant list: nothing to rebuild the variants from, but one layer limit per nozzle.
+        [
+          "Acme One emptied",
+          {
+            single_extruder_multi_material: "0",
+            nozzle_diameter: ["0.4"],
+            extruder_variant_list: [],
+            min_layer_height: ["0.07", "0.09"],
+          },
+        ],
       ] as const)
         write(`Acme/machine/${name}.json`, {
           type: "machine",
@@ -711,6 +744,7 @@ describe("the catalogue generator", () => {
         ["Nil", "nozzle_type[0] == 0"],
         ["Variants", 'printer_extruder_id[2] == 2 and printer_extruder_variant[1] == "Direct Drive High Flow"'],
         ["Layers", "min_layer_height[2] == 0.08"],
+        ["Second layer", "min_layer_height[1] == 0.09"],
       ])
         write(`Acme/process/${name}.json`, {
           type: "process",
@@ -721,6 +755,7 @@ describe("the catalogue generator", () => {
       const { variants } = readOrcaProfiles(dir, {}).vendors[0].models[0];
       const fits = variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name).toSorted()]);
       expect(Object.fromEntries(fits)).toEqual({
+        "Acme One emptied": ["Machine limit", "Nil"],
         "Acme One nozzles": ["Layers", "Machine limit", "Nil", "Variants"],
         "Acme One single": ["Machine limit", "Nil"],
         "Acme One variants": ["Machine limit", "Nil", "Second retraction"],
@@ -788,6 +823,12 @@ compatible_printers_condition = retract_lift[3] == 0.2
 [print:Notes]
 compatible_printers_condition = printer_notes == "MK4\\n" + "HF"
 
+[print:Escaped notes]
+compatible_printers_condition = printer_notes == "MK4\\\\nHF"
+
+[print:Lone backslash]
+compatible_printers_condition = printer_notes =~ /MK4/ \\
+
 [print:Bed]
 compatible_printers_condition = bed_shape[1] == "[200, 0]"
 
@@ -801,13 +842,25 @@ compatible_printers_condition = retract_speed[1] == 30
 compatible_printers_condition = retract_lift_above[0] == 0
 `,
       );
-      const { variants } = readPrusaProfiles(dir).vendors[0].models[0];
+      const read = readPrusaProfiles(dir);
+      const { variants } = read.vendors[0].models[0];
       // A setting the printer doesn't give is the slicer's default (no retraction before a wipe), and each list is one
       // item per nozzle, as the slicer makes it: grown with its first item, cut, or its default's where it's empty.
-      // Text is unescaped, and a point given as "[x, y]".
+      // Text is unescaped, a condition as text too before it's read, and a point given as "[x, y]".
       const fits = variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name).toSorted()]);
       expect(Object.fromEntries(fits)).toEqual({
-        "Acme One own": ["Bed", "Emptied", "Exponent", "Grown", "Notes", "Own", "Own settings", "Percent", "Text"],
+        "Acme One own": [
+          "Bed",
+          "Emptied",
+          "Escaped notes",
+          "Exponent",
+          "Grown",
+          "Notes",
+          "Own",
+          "Own settings",
+          "Percent",
+          "Text",
+        ],
         "Acme One default": ["Bed", "Cut", "Default", "Default settings", "Emptied", "Exponent", "Named", "Percent"],
       });
       // As many extruders as the conditions count, the nozzle named from the size they read.
@@ -815,6 +868,8 @@ compatible_printers_condition = retract_lift_above[0] == 0
         [4, "0.4"],
         [1, "0.4"],
       ]);
+      // One ending in a lone backslash, which the slicer won't load, is reported.
+      expect(read.problems).toEqual([expect.stringMatching(/condition of Lone backslash not read/)]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

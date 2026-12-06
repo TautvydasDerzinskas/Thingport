@@ -185,8 +185,11 @@ export function classify3mf(files: ThreeMfFiles): ThreeMfFormat {
 
   const prusaApp = app !== null && PRUSA_APPS.test(app);
   // model_settings.config alone isn't a project: Thingport's own tools write one beside the colour groups and
-  // painting they give every slicer.
-  const bambuLayout = has("metadata/project_settings.config") || names.some((name) => name.startsWith("3d/objects/"));
+  // painting they give every slicer. Parts in 3D/Objects without it aren't either: with no rows to give each part its
+  // filament, the plain reader's colours are what tell them apart.
+  const bambuLayout =
+    has("metadata/project_settings.config") ||
+    (has("metadata/model_settings.config") && names.some((name) => name.startsWith("3d/objects/")));
   if (bambuLayout && !prusaApp) {
     const settings = readJson(files.projectSettings) ?? {};
     const plates = files.modelSettings ? (files.modelSettings.match(/<plate>/gi)?.length ?? 0) : 0;

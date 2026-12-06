@@ -614,6 +614,20 @@ describe("eufyMake Studio presets", () => {
     expect(savedPrinter.default_print_profile).toBe("N-PLA");
   });
 
+  it("reads the number of nozzles as a whole number, as PrusaSlicer types it", () => {
+    // Halved as a whole number: nozzle 0, not 0.5, which isn't one.
+    const bundle = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:Halved]",
+      "filament_type = PLA",
+      "compatible_printers_condition = nozzle_diameter[num_extruders / 2] == 0.4",
+    ]);
+    expect(bundle.unreadable).toEqual([]);
+    expect(bundle.printers[0].prints[0].filaments).toEqual(["Halved"]);
+  });
+
   it("reads a list of one empty name as naming no printer, and true-or-false settings as true or false", () => {
     const bundle = built([
       ...PRINTER,

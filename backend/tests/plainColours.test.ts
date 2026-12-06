@@ -5,6 +5,7 @@ import {
   classify3mf,
   planAdaptation,
   planKey,
+  plainModelScanner,
   slicerProfile,
   storedFormat,
   type AdaptPlan,
@@ -363,6 +364,36 @@ ${triangle("1", "red", 'pid="10" pindex="0"')}${triangle("2", "blue", 'pid="11" 
       },
       [["assembly.model", "9"]],
     );
+    expect(await extruders(bytes)).toEqual(["0", "1"]);
+  });
+
+  it("are read as a plain 3MF's when its parts are in 3D/Objects with no project's rows to number them", async () => {
+    // A red and blue pair in a model file of its own, as Bambu Studio lays parts out, but with no settings of a project.
+    const bytes = await placedFrom(
+      {
+        "pair.model": `${colourGroup("10", "#FF0000")}${colourGroup("11", "#0000FF")}
+${triangle("1", "red", 'pid="10" pindex="0"')}${triangle("2", "blue", 'pid="11" pindex="0"', 5)}
+<object id="9" type="model" name="pair"><components><component objectid="1"/><component objectid="2"/></components></object>`,
+      },
+      [["pair.model", "9"]],
+    );
+    // As the server and Grab read it: the entries, the root's head, and every model file through the scanner.
+    const zip = await JSZip.loadAsync(bytes);
+    const scanner = plainModelScanner();
+    for (const name of Object.keys(zip.files).filter((entry) => entry.endsWith(".model"))) {
+      scanner.add(await zip.file(name)!.async("string"));
+      scanner.endFile();
+    }
+    const format = classify3mf({
+      entries: Object.keys(zip.files),
+      modelHead: await zip.file("3D/3dmodel.model")!.async("string"),
+      projectSettings: null,
+      modelSettings: null,
+      prusaConfig: null,
+      plainModel: scanner.result(),
+    });
+    expect(format).toMatchObject({ kind: "plain", filaments: 2 });
+    expect(planAdaptation(format, slicerProfile("cura"))).toEqual({ output: "cura", from: "plain" });
     expect(await extruders(bytes)).toEqual(["0", "1"]);
   });
 

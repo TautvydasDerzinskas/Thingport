@@ -2534,27 +2534,6 @@
      {
       "model": "Flashforge Adventurer 4 Series",
       "presets": {
-       "4": [
-        {
-         "name": "Flashforge Adventurer 4 Series HS Nozzle",
-         "defaultProcess": "0.20mm High-Speed @Flashforge AD4 HS Nozzle",
-         "processes": [
-          {
-           "name": "0.20mm High-Speed @Flashforge AD4 HS Nozzle",
-           "layerHeight": 0.2
-          }
-         ],
-         "defaultFilament": "Flashforge Generic PLA",
-         "filaments": {
-          "types": {
-           "PLA": "Generic PLA High Speed @Flashforge AD4"
-          },
-          "products": {
-           "generic pla high speed": "Generic PLA High Speed @Flashforge AD4"
-          }
-         }
-        }
-       ],
        "0.3": [
         {
          "name": "Flashforge Adventurer 4 Series 0.3 Nozzle",
@@ -2623,6 +2602,25 @@
            "generic pla silk": "Generic PLA Silk @Flashforge AD4",
            "generic pla-cf10": "Generic PLA-CF10 @Flashforge AD4",
            "generic tpu": "Generic TPU @Flashforge AD4"
+          }
+         }
+        },
+        {
+         "name": "Flashforge Adventurer 4 Series HS Nozzle",
+         "defaultProcess": "0.20mm High-Speed @Flashforge AD4 HS Nozzle",
+         "processes": [
+          {
+           "name": "0.20mm High-Speed @Flashforge AD4 HS Nozzle",
+           "layerHeight": 0.2
+          }
+         ],
+         "defaultFilament": "Flashforge Generic PLA",
+         "filaments": {
+          "types": {
+           "PLA": "Generic PLA High Speed @Flashforge AD4"
+          },
+          "products": {
+           "generic pla high speed": "Generic PLA High Speed @Flashforge AD4"
           }
          }
         }
@@ -2668,27 +2666,6 @@
      {
       "model": "Flashforge Adventurer 4 Series",
       "presets": {
-       "4": [
-        {
-         "name": "Flashforge Adventurer 4 Series HS Nozzle",
-         "defaultProcess": "0.20mm High-Speed @Flashforge AD4 HS Nozzle",
-         "processes": [
-          {
-           "name": "0.20mm High-Speed @Flashforge AD4 HS Nozzle",
-           "layerHeight": 0.2
-          }
-         ],
-         "defaultFilament": "Flashforge Generic PLA",
-         "filaments": {
-          "types": {
-           "PLA": "Generic PLA High Speed @Flashforge AD4"
-          },
-          "products": {
-           "generic pla high speed": "Generic PLA High Speed @Flashforge AD4"
-          }
-         }
-        }
-       ],
        "0.3": [
         {
          "name": "Flashforge Adventurer 4 Series 0.3 Nozzle",
@@ -2757,6 +2734,25 @@
            "generic pla-cf10": "Generic PLA-CF10 @Flashforge AD4",
            "generic tpu": "Generic TPU @Flashforge AD4",
            "pla silk": "PLA Silk @Flashforge AD4"
+          }
+         }
+        },
+        {
+         "name": "Flashforge Adventurer 4 Series HS Nozzle",
+         "defaultProcess": "0.20mm High-Speed @Flashforge AD4 HS Nozzle",
+         "processes": [
+          {
+           "name": "0.20mm High-Speed @Flashforge AD4 HS Nozzle",
+           "layerHeight": 0.2
+          }
+         ],
+         "defaultFilament": "Flashforge Generic PLA",
+         "filaments": {
+          "types": {
+           "PLA": "Generic PLA High Speed @Flashforge AD4"
+          },
+          "products": {
+           "generic pla high speed": "Generic PLA High Speed @Flashforge AD4"
           }
          }
         }
