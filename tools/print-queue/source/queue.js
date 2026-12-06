@@ -260,25 +260,28 @@ export async function socialOn(thingport) {
   }
 }
 
-/** Saves `value` over `before`, the user's job `key` as the board last read or saved it (`{ value, lend }`), only if
- *  it's still that, its lending too: a change someone printing it made meanwhile, or a choice to stop lending saved on
- *  another board, isn't overwritten. It's saved with its model, which it lends while it waits or prints once `lending`
- *  (`lendingOn`'s answer, or a promise of it) says; without, once that model is gone. Gives back `{ lend }`, as saved, or
- *  null when the job changed meanwhile or is gone. */
+/** Saves `value` over `before`, the user's job `key` as the board last read or saved it (`{ value, lend, model }`),
+ *  only if it's still that, its lending too: a change someone printing it made meanwhile, or a choice to stop lending
+ *  saved on another board, isn't overwritten. It's saved with the model it's stored with (`model`, the entry's
+ *  `modelId`), never one named in the value, which someone printing it can write; it lends that model while the job
+ *  waits or prints once `lending` (`lendingOn`'s answer, or a promise of it) says, and is saved without one once it's
+ *  gone. Gives back `{ lend, model }`, as saved, or null when the job changed meanwhile or is gone. */
 export async function saveOver(shared, key, before, value, lending) {
   const previous = { key, store: "shared", value: before.value };
-  // A Thingport instance too old to say whether it lends doesn't compare it.
+  // A Thingport instance too old to say whether it lends doesn't compare it, nor say what it's stored with.
   if (typeof before.lend === "boolean") previous.lend = before.lend;
+  const model = before.model === undefined ? value.modelId : before.model;
   const choice = await lending;
   // No choice read, as when the read failed: it lends as it did, until it's done.
-  const lend = (choice === null ? Boolean(before.lend) : Boolean(choice)) && lends(value);
+  const lend = Boolean(model) && (choice === null ? Boolean(before.lend) : Boolean(choice)) && lends(value);
+  const bare = async () =>
+    (await shared.replace(previous, { key, store: "shared", value })) ? { lend: false, model: null } : null;
+  if (!model) return bare();
   try {
-    return (await shared.replace(previous, { key, store: "shared", value, model: value.modelId, lend }))
-      ? { lend }
-      : null;
+    return (await shared.replace(previous, { key, store: "shared", value, model, lend })) ? { lend, model } : null;
   } catch (error) {
     if (!/no such model/i.test(error?.message ?? "")) throw error;
-    return (await shared.replace(previous, { key, store: "shared", value })) ? { lend: false } : null;
+    return bare();
   }
 }
 
@@ -288,6 +291,7 @@ export function relend(entries, lend) {
   return entries.filter(
     (entry) =>
       entry.mine &&
+      isJob(entry.value) &&
       typeof entry.lend === "boolean" &&
       // One saved without its model, gone since, has nothing to lend.
       entry.lend !== (lend && Boolean(entry.modelId) && lends(entry.value)),

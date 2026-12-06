@@ -264,25 +264,28 @@ export async function socialOn(thingport) {
   }
 }
 
-/** Saves `value` over `before`, the user's job `key` as the board last read or saved it (`{ value, lend }`), only if
- *  it's still that, its lending too: a change someone printing it made meanwhile, or a choice to stop lending saved on
- *  another board, isn't overwritten. It's saved with its model, which it lends while it waits or prints once `lending`
- *  (`lendingOn`'s answer, or a promise of it) says; without, once that model is gone. Gives back `{ lend }`, as saved, or
- *  null when the job changed meanwhile or is gone. */
+/** Saves `value` over `before`, the user's job `key` as the board last read or saved it (`{ value, lend, model }`),
+ *  only if it's still that, its lending too: a change someone printing it made meanwhile, or a choice to stop lending
+ *  saved on another board, isn't overwritten. It's saved with the model it's stored with (`model`, the entry's
+ *  `modelId`), never one named in the value, which someone printing it can write; it lends that model while the job
+ *  waits or prints once `lending` (`lendingOn`'s answer, or a promise of it) says, and is saved without one once it's
+ *  gone. Gives back `{ lend, model }`, as saved, or null when the job changed meanwhile or is gone. */
 export async function saveOver(shared, key, before, value, lending) {
   const previous = { key, store: "shared", value: before.value };
-  // A Thingport instance too old to say whether it lends doesn't compare it.
+  // A Thingport instance too old to say whether it lends doesn't compare it, nor say what it's stored with.
   if (typeof before.lend === "boolean") previous.lend = before.lend;
+  const model = before.model === undefined ? value.modelId : before.model;
   const choice = await lending;
   // No choice read, as when the read failed: it lends as it did, until it's done.
-  const lend = (choice === null ? Boolean(before.lend) : Boolean(choice)) && lends(value);
+  const lend = Boolean(model) && (choice === null ? Boolean(before.lend) : Boolean(choice)) && lends(value);
+  const bare = async () =>
+    (await shared.replace(previous, { key, store: "shared", value })) ? { lend: false, model: null } : null;
+  if (!model) return bare();
   try {
-    return (await shared.replace(previous, { key, store: "shared", value, model: value.modelId, lend }))
-      ? { lend }
-      : null;
+    return (await shared.replace(previous, { key, store: "shared", value, model, lend })) ? { lend, model } : null;
   } catch (error) {
     if (!/no such model/i.test(error?.message ?? "")) throw error;
-    return (await shared.replace(previous, { key, store: "shared", value })) ? { lend: false } : null;
+    return bare();
   }
 }
 
@@ -292,6 +295,7 @@ export function relend(entries, lend) {
   return entries.filter(
     (entry) =>
       entry.mine &&
+      isJob(entry.value) &&
       typeof entry.lend === "boolean" &&
       // One saved without its model, gone since, has nothing to lend.
       entry.lend !== (lend && Boolean(entry.modelId) && lends(entry.value)),
@@ -797,7 +801,8 @@ export default function mount(thingport) {
     for (const modelId of missed) looks.delete(modelId);
     missed.clear();
     stored.clear();
-    for (const entry of all) if (entry.mine) stored.set(entry.key, { value: entry.value, lend: entry.lend });
+    for (const entry of all)
+      if (entry.mine) stored.set(entry.key, { value: entry.value, lend: entry.lend, model: entry.modelId });
     here = new Set(about.map((entry) => `${entry.user?.id}:${entry.key}`));
     const found = boardSignature(all, here);
     // Nothing new, and no thumbnail to ask for again: the board stays as it is, focus and all.
@@ -805,7 +810,8 @@ export default function mount(thingport) {
     lastRead = found;
     // Lending as the user chose, whichever board chose it, and after a save of that refused.
     const lending = all.some(
-      (entry) => entry.mine && typeof entry.lend === "boolean" && (entry.lend || lends(entry.value)),
+      (entry) =>
+        entry.mine && isJob(entry.value) && typeof entry.lend === "boolean" && (entry.lend || lends(entry.value)),
     );
     if (lending && Date.now() >= lendPausedUntil) void lendAfterRead(all);
   }
@@ -853,12 +859,13 @@ export default function mount(thingport) {
       const results = await Promise.allSettled(
         unmatched.map((entry) =>
           inTurn(entry.key, async () => {
-            const read = { value: entry.value, lend: entry.lend };
+            const read = { value: entry.value, lend: entry.lend, model: entry.modelId };
             const kept = await saveOver(shared, entry.key, read, read.value, lend);
             if (!kept) return void (readAgain = true);
             entry.lend = kept.lend;
+            entry.modelId = kept.model;
             // What was saved: the job as read, a change made on the board meanwhile still to be saved over it.
-            if (stored.has(entry.key)) stored.set(entry.key, { value: read.value, lend: kept.lend });
+            if (stored.has(entry.key)) stored.set(entry.key, { value: read.value, ...kept });
           }),
         ),
       );
@@ -876,6 +883,15 @@ export default function mount(thingport) {
       chip(null, t("board.everyone")),
       ...everyone.map((person) => chip(person.id, person.mine ? t("board.you") : person.name, person)),
     ].join("");
+  }
+
+  /** Who's printing it or printed it, as its band says; empty when that's whoever asked for it. */
+  function printerLabel(entry) {
+    const job = entry.value;
+    const printer = printedBy(job, entry.user?.id ?? null);
+    return printer
+      ? t(`part.${job.status}By${printer.id === thingport.user?.id ? "You" : ""}`, { name: printer.name })
+      : "";
   }
 
   function card(entry) {
@@ -897,9 +913,7 @@ export default function mount(thingport) {
     const editingThis = entry.mine && editing === entry.key;
     // Who's printing it, or printed it, when that's someone other than whoever asked for it.
     const printer = printedBy(job, entry.user?.id ?? null);
-    const byLabel = printer
-      ? t(`part.${job.status}By${printer.id === thingport.user?.id ? "You" : ""}`, { name: printer.name })
-      : "";
+    const byLabel = printerLabel(entry);
     // Cut to fit on a narrow board: the whole of it on hover, and to a screen reader, which reads the text.
     const band = printer
       ? `<span class="pq-band" data-status="${job.status}" title="${escapeHtml(byLabel)}">${avatar(printer)}<span>${escapeHtml(byLabel)}</span></span>`
@@ -1094,13 +1108,14 @@ export default function mount(thingport) {
       let saved = false;
       try {
         saved = await inTurn(entry.key, async () => {
-          const from = stored.get(entry.key) ?? { value: before, lend: entry.lend };
+          const from = stored.get(entry.key) ?? { value: before, lend: entry.lend, model: entry.modelId };
           const value = edit(from.value);
           // Whether it lends is asked as it's saved, so a choice made since, on any board, is the one followed.
           const kept = await saveOver(shared, entry.key, from, value, lendingOn(thingport));
           if (!kept) return false;
-          stored.set(entry.key, { value, lend: kept.lend });
+          stored.set(entry.key, { value, ...kept });
           entry.lend = kept.lend;
+          entry.modelId = kept.model;
           return true;
         });
       } finally {
@@ -1260,6 +1275,15 @@ export default function mount(thingport) {
     const element = document.createElement("div");
     element.className = "pq-menu";
     element.setAttribute("role", "menu");
+    // The band's whole label, which a narrow card cuts, for whoever can't hover it; a screen reader reads the band.
+    const by = printerLabel(entry);
+    if (by) {
+      const head = document.createElement("div");
+      head.className = "pq-menu-head";
+      head.setAttribute("aria-hidden", "true");
+      head.textContent = by;
+      element.append(head, document.createElement("hr"));
+    }
     for (const item of items) {
       if (item === "hr") {
         element.append(document.createElement("hr"));

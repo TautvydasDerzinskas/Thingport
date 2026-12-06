@@ -22,8 +22,9 @@ to **Printing**, **Printed** or **Failed**, and keep the history, so nobody prin
   always see everyone's who shares with you.
 - **Let someone else print your requests**: in the same dialog, pick **See and print them**. Those people then get
   **Print it** on your waiting cards, and can drag your prints between columns and reorder your queue, as you can;
-  your notes and removing a print stay yours. A band on the card says who's printing it or printed it, and so does your
-  chip on the model's page. When they mark it **Printed** or **Failed**, you get a notification that opens the board.
+  removing a print stays yours, as Thingport makes sure, and the board doesn't offer them your notes (Thingport lets
+  people you allow change what you share, so that part is the board's). A band on the card, and its menu, say who's
+  printing it or printed it, and so does your chip on the model's page. When they mark it **Printed** or **Failed**, you get a notification that opens the board.
 - **Your models open to them while they wait or print**, so whoever prints them can view, download and slice them,
   without you sharing them in a collection first. Only with **See and print them** picked, only your own models, and
   only while the instance's social features are on. A model closes once none of your prints of it is waiting or
@@ -54,8 +55,11 @@ their model lent while the job waits or prints, and lends it again when the job 
 reader print theirs (`editable`) is their choice to lend, while social features are on. The user's own changes go the same way, over the job as
 the board read it, so a change of the person printing it meanwhile isn't overwritten, and each asks the user's choice
 again as it saves. Choosing in the share dialog (all the user's jobs as stored then) and every read of the board save the user's jobs
-again where their lending doesn't match the choice; after one that fails, reads wait two minutes. A choice that can't
-be read (`lendingOn` gives null) changes no lending. The job keeps who moved it on as `printer`. The chips are worked out from those as the page shows them: for each person, a printing
+again where their lending doesn't match the choice; after one that fails, reads wait two minutes. When the choice can't
+be read (`lendingOn` gives null), a save keeps the lending of a waiting or printing job, a new job is saved unlent,
+and a job moved to Printed or Failed stops lending, as always; reads match nothing. The user's saves give the model
+the job is stored with (the entry's `modelId`), never the one its value names: Thingport keeps that link whatever a
+helper writes in the value, so a helper can't point a job at another of the user's models to have it lent. The job keeps who moved it on as `printer`. The chips are worked out from those as the page shows them: for each person, a printing
 job first, then a waiting one, then the latest finished. They're drawn again when a job changes on the page.
 
 Build after changing `source/`: `node source/build.mjs`, then `node source/test_queue.mjs`.
