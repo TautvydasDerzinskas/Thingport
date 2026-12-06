@@ -131,11 +131,14 @@ describe("an addition sent under its key", () => {
     fresh.settle();
   });
 
-  it("sends files refused under an unsettled try's key again at once, under one of their own", async () => {
+  it.each([
+    ["used for other files", "operation_key_reused"],
+    ["whose saved files are gone since", "operation_result_gone"],
+  ])("sends files refused under a key %s again at once, under one of their own", async (_, code) => {
     const lost = new Error("Network down");
     await expect(
       addUnderKey(
-        "m-reused",
+        `m-${code}`,
         [file("a.stl")],
         undefined,
         async () => {
@@ -146,12 +149,12 @@ describe("an addition sent under its key", () => {
     ).rejects.toBe(lost);
     const sent: string[] = [];
     const { answer, settle } = await addUnderKey(
-      "m-reused",
+      `m-${code}`,
       [file("a.stl")],
       undefined,
       async (opId) => {
         sent.push(opId);
-        if (sent.length === 1) throw new FilesRefusedError("Used for a different file", "operation_key_reused");
+        if (sent.length === 1) throw new FilesRefusedError("That key can't serve these files", code);
         return "saved";
       },
       newId,

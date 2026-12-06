@@ -84,8 +84,12 @@ export function addKeyFor(
 // however many went since, the same files sent again go under its key.
 const unsettledAdds = new Map<string, AddKey[]>();
 
-/** Sends an addition under its key (addKeyFor), kept until `settle` is called once its answer is in. Other files that
- *  only look like an unsettled try's are refused under its key: they go again at once under one of their own. */
+// Refusals that say a key can't serve these files any more: it saved other files, or what it saved is gone since.
+const STALE_KEY = new Set(["operation_key_reused", "operation_result_gone"]);
+
+/** Sends an addition under its key (addKeyFor), kept until `settle` is called once its answer is in. Files refused
+ *  under a key that can't serve them any more (other files that only look like an unsettled try's, or the same ones
+ *  after what it saved was removed) go again at once under one of their own. */
 export async function addUnderKey<T>(
   printId: string,
   files: readonly File[],
@@ -109,7 +113,7 @@ export async function addUnderKey<T>(
   try {
     answer = await send(key.opId);
   } catch (error) {
-    if (!(error instanceof FilesRefusedError) || error.code !== "operation_key_reused") throw error;
+    if (!(error instanceof FilesRefusedError) || !STALE_KEY.has(error.code ?? "")) throw error;
     forget(key);
     key = keep();
     answer = await send(key.opId);
