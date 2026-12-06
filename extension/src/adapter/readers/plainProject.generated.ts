@@ -43,17 +43,15 @@ const GROUP_RE = new RegExp(
 const COLOR_RE = new RegExp(String.raw`<(?:[\w-]+:)?color${TAG_ATTRS}\/?>`, "gi");
 const BASE_RE = new RegExp(String.raw`<(?:[\w-]+:)?base${TAG_ATTRS}\/?>`, "gi");
 const MODEL_RE = new RegExp(String.raw`<model${TAG_ATTRS}>`, "i");
-// The tags a unit scales, and the comments, CDATA sections and processing instructions passed over whole.
-const SCALED_RE = new RegExp(
-  String.raw`<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(model|vertex|component|item)${TAG_ATTRS}(\/?)>`,
-  "gi",
-);
-// Objects, with the comments, CDATA sections and processing instructions around them passed over whole.
-const OBJECT_RE = new RegExp(
-  String.raw`<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<object${TAG_ATTRS}>([\s\S]*?)<\/object>`,
-  "gi",
-);
+// Comments, CDATA sections and processing instructions, which the patterns below pass over whole.
+const NOT_ELEMENTS = String.raw`<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>`;
+// The tags a unit scales.
+const SCALED_RE = new RegExp(String.raw`${NOT_ELEMENTS}|<(model|vertex|component|item)${TAG_ATTRS}(\/?)>`, "gi");
+// An object's start, and the end of its body: its own closing tag, not one in a comment inside it.
+const OBJECT_RE = new RegExp(String.raw`${NOT_ELEMENTS}|<object${TAG_ATTRS}>`, "gi");
+const OBJECT_END_RE = new RegExp(String.raw`${NOT_ELEMENTS}|(<\/object>)`, "gi");
 const TRIANGLE_RE = /<triangle\b([^>]*?)\/?>/gi;
+const PAINTED_RE = new RegExp(String.raw`${NOT_ELEMENTS}|${TRIANGLE_RE.source}`, "gi");
 const COLOUR_ATTRS = new Set(["pid", "p1", "p2", "p3"]);
 
 /** "#RRGGBB" of a 3MF colour ("#RRGGBB" or "#RRGGBBAA"), or null. */
@@ -227,6 +225,22 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
     }
   };
 
+  // What the copies place for an object (flatten.ts: resolveTarget): through objects of one component, to a mesh or
+  // an assembly.
+  const placedAs = (file: ModelFile, id: string, obj: ModelObject) => {
+    let [at, atId, target] = [file, id, obj];
+    const seen = new Set<string>();
+    while (!target.hasMesh && target.components.length === 1) {
+      seen.add(`${at.relativePath}::${atId}`);
+      const c = target.components[0];
+      const child = fileOf(c.path, at);
+      const childObj = child ? objectIn(child, c.objectid) : null;
+      if (!child || !childObj || seen.has(`${child.relativePath}::${c.objectid}`)) break;
+      [at, atId, target] = [child, c.objectid, childObj];
+    }
+    return { at, atId, target };
+  };
+
   // Each placed object from the model file its build item names, as it's placed.
   const items = rootFile.parsed.buildItems.length
     ? rootFile.parsed.buildItems.map((item) => ({ file: fileOf(item.path ?? null, rootFile), id: item.objectid }))
@@ -247,28 +261,15 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
   for (const [id, entry] of Object.entries(said)) {
     const file = placedFrom.get(id) ?? rootFile;
     if (!entry.parts.length) give(file, id, entry.extruder);
-    const components = objectIn(file, id)?.components ?? [];
+    // Its parts are the components of what the copies place for it, past any wrappers (flatten.ts: partInfo).
+    const obj = objectIn(file, id);
+    const { at, target } = obj ? placedAs(file, id, obj) : { at: file, target: null };
     for (const part of entry.parts) {
-      const component = components.find((c) => c.objectid === part.id);
-      if (part.id) give(component ? fileOf(component.path, file) : file, part.id, part.extruder);
+      const component = target?.components.find((c) => c.objectid === part.id);
+      if (part.id) give(component ? fileOf(component.path, at) : at, part.id, part.extruder);
     }
   }
 
-  // What the copies place for an object (flatten.ts: resolveTarget): through objects of one component, to a mesh or
-  // an assembly.
-  const placedAs = (file: ModelFile, id: string, obj: ModelObject) => {
-    let [at, atId, target] = [file, id, obj];
-    const seen = new Set<string>();
-    while (!target.hasMesh && target.components.length === 1) {
-      seen.add(`${at.relativePath}::${atId}`);
-      const c = target.components[0];
-      const child = fileOf(c.path, at);
-      const childObj = child ? objectIn(child, c.objectid) : null;
-      if (!child || !childObj || seen.has(`${child.relativePath}::${c.objectid}`)) break;
-      [at, atId, target] = [child, c.objectid, childObj];
-    }
-    return { at, atId, target };
-  };
   // An assembly's part rows: one per component, in order, which is how the copies find a part's row (flatten.ts:
   // partInfo) without an id, as components in two model files can name objects of one id. A part that is an assembly
   // itself has its own parts' rows, each mesh printing in its own part's colour.
@@ -343,17 +344,26 @@ function paintedXml(
   const chunks: string[] = [];
   let last = 0;
   const re = new RegExp(OBJECT_RE.source, OBJECT_RE.flags);
+  const endRe = new RegExp(OBJECT_END_RE.source, OBJECT_END_RE.flags);
   let m;
   while ((m = re.exec(file.xml))) {
     if (m[1] === undefined) continue;
+    const start = re.lastIndex;
+    endRe.lastIndex = start;
+    let end = endRe.exec(file.xml);
+    while (end && end[1] === undefined) end = endRe.exec(file.xml);
+    if (!end) break;
+    re.lastIndex = end.index + end[0].length;
     const id = parseAttrs(m[1]).id;
-    const body = m[2];
+    const body = file.xml.slice(start, end.index);
     if (!/<mesh[\s>]/i.test(body)) continue;
     const own = ownColour(file, id);
     const part = againstOf(id);
     const needs = /<triangle\b[^>]*\b(?:pid|p1)\s*=/i.test(body) || (own !== null && own !== part);
     if (!needs) continue;
-    const painted = body.replace(new RegExp(TRIANGLE_RE.source, TRIANGLE_RE.flags), (_tag: string, attrs: string) => {
+    // A triangle in a comment stays as it is.
+    const painted = body.replace(new RegExp(PAINTED_RE.source, PAINTED_RE.flags), (tag: string, attrs?: string) => {
+      if (attrs === undefined) return tag;
       const t = parseAttrs(attrs);
       const colour = triangleColour(file, id, t) ?? own;
       const kept = Object.entries(t).filter(([key]) => !COLOUR_ATTRS.has(key));
@@ -363,10 +373,8 @@ function paintedXml(
           : "";
       return `<triangle ${kept.map(([key, value]) => `${key}="${escapeXml(value)}"`).join(" ")}${paint}/>`;
     });
-    // The body starts after `<object`, its attributes and `>`.
-    const start = m.index + "<object".length + m[1].length + 1;
     chunks.push(file.xml.slice(last, start), painted);
-    last = start + body.length;
+    last = end.index;
   }
   chunks.push(file.xml.slice(last));
   return chunks.join("");

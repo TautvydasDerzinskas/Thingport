@@ -236,6 +236,26 @@ describe("a plain 3MF's colours", () => {
     expect(tag.match(/paint_color=/g) ?? []).toHaveLength(1);
   });
 
+  it("paint an object's triangles after a comment inside it, and leave the comment as it is", async () => {
+    // The tag in the first colour group's second colour, one triangle in its first; a comment in its mesh holds a
+    // closing tag and a triangle.
+    const comment = '<!-- </object> <triangle v1="0" v2="1" v3="2" p1="0"/> -->';
+    const model = plainModel()
+      .replace(
+        '<object id="5" type="model" name="Tag" pid="12" pindex="0">\n   <mesh>',
+        `<object id="5" type="model" name="Tag" pid="11" pindex="1">\n   <mesh>${comment}`,
+      )
+      .replace('<triangle v1="0" v2="1" v3="2" pid="11" p1="1"/>', '<triangle v1="0" v2="1" v3="2" p1="0"/>');
+    expect(model).toContain(comment);
+    const root = await (await readPlainPackage(await plainZip(model))).root.entry.async("string");
+    const tag = root.slice(root.indexOf('<object id="5"'), root.indexOf("</resources>"));
+    expect(tag).toContain(comment);
+    const outside = tag.replace(comment, "");
+    expect(outside).not.toMatch(/\bp1=/);
+    expect(outside.match(/paint_color=/g) ?? []).toHaveLength(1);
+    expect(tag.match(/paint_color=/g) ?? []).toHaveLength(1);
+  });
+
   it("are read from colours whose names hold a >", async () => {
     const model = plainModel().replace('<base name="Black"', '<base name="Black > Grey"');
     expect((await readPlainPackage(await plainZip(model))).settings.filament_colour).toEqual(
@@ -344,6 +364,30 @@ ${triangle("1", "red", 'pid="10" pindex="0"')}${triangle("2", "blue", 'pid="11" 
       [["assembly.model", "9"]],
     );
     expect(await extruders(bytes)).toEqual(["0", "1"]);
+  });
+
+  it("keep the filaments a file numbers the parts of an assembly behind a wrapper with", async () => {
+    // Object 9 holds only assembly 8, of red 1 and blue 2 in model files of their own; the file puts red on the second
+    // filament and blue on the first.
+    const bytes = await placedFrom(
+      {
+        "assembly.model": `<object id="8" type="model" name="pair"><components>
+<component p:path="/3D/Objects/red.model" objectid="1"/>
+<component p:path="/3D/Objects/blue.model" objectid="2" transform="1 0 0 0 1 0 0 0 1 5 0 0"/>
+</components></object>
+<object id="9" type="model" name="wrapped"><components><component objectid="8"/></components></object>`,
+        "red.model": `${colourGroup("10", "#FF0000")}${triangle("1", "red", 'pid="10" pindex="0"')}`,
+        "blue.model": `${colourGroup("10", "#0000FF")}${triangle("2", "blue", 'pid="10" pindex="0"')}`,
+      },
+      [["assembly.model", "9"]],
+      `<config><object id="9">
+  <part id="1" subtype="normal_part"><metadata key="extruder" value="2"/></part>
+  <part id="2" subtype="normal_part"><metadata key="extruder" value="1"/></part>
+</object></config>`,
+    );
+    const pkg = await readPlainPackage(await JSZip.loadAsync(bytes));
+    expect(pkg.settings.filament_colour).toEqual(["#0000FF", "#FF0000"]);
+    expect(await extruders(bytes)).toEqual(["1", "0"]);
   });
 
   it("give each mesh of an assembly inside an assembly its own filament", async () => {
