@@ -24,3 +24,11 @@ export function authorPatch(initial: AuthorFields, draft: AuthorFields): { patch
   const savable = Object.keys(patch).length > 0 && (!linksChanged || links.every(isWebAddress));
   return { patch, savable };
 }
+
+/** The models on the page, each one's own copy of `author` swapped for this newer one, as just saved or read: a card
+ *  shows the name from it. An embedded author is never marked claimed, so that stays as it was. */
+export function withAuthor<T extends { author?: Author | null }>(items: T[], author: Author): T[] {
+  return items.map((item) =>
+    item.author?.id === author.id ? { ...item, author: { ...author, is_linked: item.author.is_linked } } : item,
+  );
+}

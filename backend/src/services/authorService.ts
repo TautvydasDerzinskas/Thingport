@@ -32,18 +32,10 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
         avatarUrl: info.avatarUrl,
         backgroundUrl: info.backgroundUrl,
       },
-      // Fields this import lacks are kept, so a creator-summary-only import doesn't wipe a fuller profile.
-      update: info.unverified
-        ? {}
-        : {
-            // The site's name is kept for matching even where an edited name is shown.
-            sourceName: info.name ?? undefined,
-            handle: info.handle ?? undefined,
-            avatarUrl: info.avatarUrl ?? undefined,
-            backgroundUrl: info.backgroundUrl ?? undefined,
-          },
+      // An existing author is refreshed below, in one transaction.
+      update: {},
     });
-    if (!info.unverified) author = await refreshUneditedFields(id, info, author);
+    if (!info.unverified) author = await refreshFromImport(id, info, author);
   } catch {
     return null;
   }
@@ -63,10 +55,23 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
   return author;
 }
 
-/** The name, bio and links an import got, each written only while it hasn't been edited on the author's page. The
- *  flag is checked by the write itself, so an edit saved while the import ran isn't overwritten. */
-async function refreshUneditedFields(id: string, info: ImportedAuthorInfo, author: Author): Promise<Author> {
+/** Writes what an import got, in one transaction: two imports crossing can't leave the names (shown, the site's, the
+ *  handle, which models known only by name are matched on) from different ones. Fields it lacks are kept, so a
+ *  creator-summary-only import doesn't wipe a fuller profile. The name, bio and links are written only while they
+ *  haven't been edited on the author's page: the flag is checked by the write itself, so an edit saved while the
+ *  import ran isn't overwritten. */
+async function refreshFromImport(id: string, info: ImportedAuthorInfo, author: Author): Promise<Author> {
   const writes: Prisma.PrismaPromise<Prisma.BatchPayload>[] = [];
+  const always = {
+    // The site's name is kept for matching even where an edited name is shown.
+    sourceName: info.name ?? undefined,
+    handle: info.handle ?? undefined,
+    avatarUrl: info.avatarUrl ?? undefined,
+    backgroundUrl: info.backgroundUrl ?? undefined,
+  };
+  if (Object.values(always).some((value) => value !== undefined)) {
+    writes.push(prisma.author.updateMany({ where: { id }, data: always }));
+  }
   if (info.name != null) {
     writes.push(prisma.author.updateMany({ where: { id, nameEdited: false }, data: { name: info.name } }));
   }

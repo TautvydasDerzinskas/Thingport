@@ -47,6 +47,7 @@ import { usePrintSort } from "../../hooks/usePrintSort";
 import SortTabs from "../ModelsPage/SortTabs";
 import EditProfileDialog from "./EditProfileDialog";
 import EditAuthorDialog from "./EditAuthorDialog";
+import { withAuthor } from "./authorPatch";
 import HandleChip from "../../components/profile/HandleChip";
 import ModelsVisibilityToggle from "./ModelsVisibilityToggle";
 import AvatarDialog from "../../components/profile/AvatarDialog";
@@ -141,6 +142,12 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     return false;
   };
 
+  // The page's copy of the author, and the model cards' own, which they take the name from.
+  const showAuthor = (next: Author) => {
+    setAuthor(next);
+    setItems((current) => withAuthor(current, next));
+  };
+
   // Not for an author the page has left: that would drop the read of the one it's on.
   const refreshAuthor = (id: string) => {
     if (id !== shownAuthorId.current) return;
@@ -148,7 +155,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     authorsApi
       .get(id)
       .then((fresh) => {
-        if (read === authorReads.current && fresh.id === shownAuthorId.current) setAuthor(fresh);
+        if (read === authorReads.current && fresh.id === shownAuthorId.current) showAuthor(fresh);
       })
       .catch((err) => handleError(err));
   };
@@ -577,7 +584,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
             // Saved after the page moved on to another author: that one's editor and read stand.
             if (saved.id !== shownAuthorId.current) return;
             setEditingAuthor((open) => (open === editingAuthor ? null : open));
-            setAuthor(saved);
+            showAuthor(saved);
             // Another save, or an import, may have crossed this one: the server's copy, read after it, is what stays.
             refreshAuthor(saved.id);
           }}

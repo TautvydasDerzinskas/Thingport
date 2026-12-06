@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { authorFields, authorPatch } from "./authorPatch";
+import type { Author } from "../../api/authors";
+import { authorFields, authorPatch, withAuthor } from "./authorPatch";
 
 const stored = { name: "Site name", bio: "Site bio", links: ["https://example.com/a b"] };
 
@@ -36,5 +37,34 @@ describe("authorFields", () => {
     expect(authorFields(author)).toEqual({ name: "", bio: "Translated bio", links: [] });
     expect(authorFields({ ...author, bio: "Own bio" }).bio).toBe("Own bio");
     expect(authorFields({ ...author, bio_translated: null }).bio).toBe("");
+  });
+});
+
+describe("withAuthor", () => {
+  const author = (id: string, name: string): Author => ({
+    id,
+    provider: "makerworld",
+    external_id: id,
+    name,
+    handle: null,
+    bio: null,
+    bio_translated: null,
+    links: [],
+    avatar_url: null,
+    background_url: null,
+    is_linked: false,
+  });
+
+  it("puts a saved name on the cards of that author's models, and leaves the others and their own flag be", () => {
+    const items = [
+      { id: "m1", author: author("a", "Old name") },
+      { id: "m2", author: author("b", "Someone else") },
+      { id: "m3", author: null },
+    ];
+    const saved = { ...author("a", "New name"), is_linked: true };
+    const next = withAuthor(items, saved);
+    expect(next.map((item) => item.author?.name)).toEqual(["New name", "Someone else", undefined]);
+    expect(next[0].author?.is_linked).toBe(false);
+    expect(next[1]).toBe(items[1]);
   });
 });

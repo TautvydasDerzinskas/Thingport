@@ -344,6 +344,29 @@ describe("editing an author", () => {
     expect((await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).name).toBe(`Shown name ${stamp}`);
   });
 
+  it("leaves an author's names from one import when two cross, never the site's name of one and the other's", async () => {
+    const info = authorInfo("makerworld", "crossing", `First name ${stamp}`, `first_${stamp}`);
+    const author = (await upsertAuthorFromImport(info))!;
+    const upsert = prisma.author.upsert.bind(prisma.author);
+    // A second import runs from start to end between the first one's upsert and its other writes.
+    const spied = vi.spyOn(prisma.author, "upsert").mockImplementationOnce(((args: Parameters<typeof upsert>[0]) =>
+      upsert(args).then(async (row) => {
+        await upsertAuthorFromImport({ ...info, name: `Second name ${stamp}`, handle: `second_${stamp}` });
+        return row;
+      })) as never);
+    try {
+      await upsertAuthorFromImport({ ...info, name: `Third name ${stamp}`, handle: `third_${stamp}` });
+    } finally {
+      spied.mockRestore();
+    }
+
+    expect(await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).toMatchObject({
+      name: `Third name ${stamp}`,
+      sourceName: `Third name ${stamp}`,
+      handle: `third_${stamp}`,
+    });
+  });
+
   it("rewrites LICENSE.txt for a saved name that matches the one it read: an import may have renamed them since", async () => {
     const info = authorInfo("makerworld", "edit-licence", `Licence name ${stamp}`);
     const author = (await upsertAuthorFromImport(info))!;
