@@ -44,12 +44,14 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
   over, as it passes one over), each option a printer preset holds and it doesn't set at that slicer's own default
   (Bambu Studio's and QIDI Studio's single-extruder multi-material is off, the other Orca forks' on) and no other
   setting (each slicer removes any other from a printer preset, a process's layer height say),
-  per-extruder lists sized as the slicer sizes them when it loads the preset (PrusaSlicer's one item per nozzle,
-  OrcaSlicer's one per extruder variant, and per nozzle too without single-extruder multi-material; Bambu Studio and
-  QIDI Studio do neither, keeping a printer's lists as written; OrcaSlicer, Elegoo
-  Slicer and Orca-Flashforge pad each base preset that way before another inherits it, the other forks keep a base as
-  written), and an item of an Orca-format slicer's lists of enums as the number its own name stands for. A JSON setting
-  that isn't text or a list (null, a number, true), or a list of mixed items, is passed over, as the Orca forks pass it
+  per-extruder lists sized as the slicer sizes them when it loads the preset (PrusaSlicer's one item per nozzle;
+  OrcaSlicer's padded to one per extruder variant, and without single-extruder multi-material its variants rebuilt one
+  list per nozzle and each of its extruder options sized per nozzle or variant; Elegoo Slicer and Orca-Flashforge as
+  OrcaSlicer, each by its own extruder options, and padding each base preset before another inherits it too; Creality
+  Print, Snapmaker Orca and Anycubic Slicer Next padding none and rebuilding no variants, only sizing their own
+  extruder options; Bambu Studio and QIDI Studio doing none of it, keeping a printer's lists as written), and an item
+  of an Orca-format slicer's lists of enums as the number its own name stands for. A JSON setting that isn't text or a
+  list (null, a number, true), or a list of mixed items, is passed over, as the Orca forks pass it
   over, leaving the inherited one; a JSON list is read from the text the slicers make of it, a list within it set apart
   by `#`. A preset is listed unless its `instantiation` is `false` exactly, as the slicers compare it, or, stating none,
   its name says G-code (`Acme One gcode`, a template only there to be included). OrcaSlicer's
@@ -58,11 +60,14 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
   starts using one shows in the update's report. A filament whose printers are given only in such a list, its own or
   one it inherits, is left out with a problem rather than read as fitting every printer; a condition whose text is
   empty (an empty JSON list's) restricts nothing, as one not given doesn't: a filament naming no printers then fits
-  every one, and a process, listed only for the printers it names or its condition fits, is listed for none. A `nil` in a list of an option the slicer
+  every one, and an Orca-format process, listed only for the printers it names or, where it names none, its condition
+  fits, is listed for none (a PrusaSlicer print naming neither fits every printer). A preset that names its printers
+  goes with those alone, its condition unread, as in the slicers. A `nil` in a list of an option the slicer
   doesn't let be nil fails the file (PrusaSlicer's bundle) when the slicer loads it: the reader passes that setting
   over, leaving the inherited one, and reports it. `lib/optionTypes.mjs`
-  holds those types, defaults, numbers and the options that may be nil for PrusaSlicer and each Orca-format source, and
-  the lists PrusaSlicer and OrcaSlicer size (the forks are sized as OrcaSlicer sizes them);
+  holds those types, defaults, numbers, the options that may be nil and the options sized to a printer's nozzles for
+  PrusaSlicer and each Orca-format source, and the lists OrcaSlicer sizes to its extruder variants (a fork that has
+  variants is sized as OrcaSlicer sizes them);
   `scripts/printers/option-types.mjs` generates it from their `PrintConfig.cpp`, `Preset.cpp` and `PrintConfig.hpp`.
 
 A copy for a printer (`backend/src/adapter/printer.ts`) names these presets. What it needs for one printer in one slicer

@@ -221,7 +221,9 @@ export function moveBuildItems(buildXml: string, moves: Map<string, [number, num
     (whole: string, attrStr: string | undefined, close: string | undefined) => {
       if (attrStr === undefined) return whole;
       const attrs = parseAttrs(attrStr);
-      if (!attrs.objectid) return whole;
+      // Plates name the root model's items (as the check reads them: threeMfCheck/layout.ts): one placing another
+      // model file's object is neither numbered among them nor moved.
+      if (!attrs.objectid || attrs["p:path"]) return whole;
       const instance = seen[attrs.objectid] ?? 0;
       seen[attrs.objectid] = instance + 1;
       const move = moves.get(`${attrs.objectid}:${instance}`);

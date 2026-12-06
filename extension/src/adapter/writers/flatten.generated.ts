@@ -83,6 +83,8 @@ export type OutBuildItem = {
   printable: string;
   sourceObjectId: string;
   sourceInstanceId: number;
+  /** The model file the item placed its object from, where that isn't the root one, whose objects plates don't name. */
+  sourcePath: string | null;
   outInstanceId?: number;
 };
 
@@ -343,9 +345,14 @@ function settingsKey(settings: Record<string, string>): string {
 
 function assignInstancesToPlates(sourcePlates: PlateSettings[], emitted: OutBuildItem[]): PlateSettings[] {
   const remaining = emitted.slice();
+  // A plate names the root file's items, by object and instance (as the check reads it: threeMfCheck/layout.ts);
+  // another file's go on the last plate.
   const take = (sourceObjectId: string, sourceInstanceId: number) => {
     const idx = remaining.findIndex(
-      (item) => item.sourceObjectId === String(sourceObjectId) && item.sourceInstanceId === sourceInstanceId,
+      (item) =>
+        item.sourcePath === null &&
+        item.sourceObjectId === String(sourceObjectId) &&
+        item.sourceInstanceId === sourceInstanceId,
     );
     return idx < 0 ? null : remaining.splice(idx, 1)[0];
   };
@@ -509,7 +516,11 @@ export function flattenProject({
     const resolved = resolveTarget(parsedModels, rootPath, itemPath, item.objectid, item.transform, new Set());
     if (!resolved) continue;
     const printable = item.printable ?? "1";
-    const source = { sourceObjectId: String(item.objectid), sourceInstanceId: item.instanceId };
+    const source = {
+      sourceObjectId: String(item.objectid),
+      sourceInstanceId: item.instanceId,
+      sourcePath: item.path ?? null,
+    };
     if (resolved.kind === "mesh") {
       // A single mesh is the object's one part, printed whatever its entry says, in the part's filament if it has one.
       const part = partInfo(wrapper, resolved.objectId, 0);

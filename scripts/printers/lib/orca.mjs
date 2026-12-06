@@ -63,6 +63,10 @@ const BAMBU_PARSER = new Set(["bambustudio", "crealityprintlink", "qidistudio"])
 // (set_num_extruders) as they load their vendors' presets, calling Preset::normalize alone: they keep them as written.
 const KEEPS_LISTS = new Set(["bambustudio", "qidistudio"]);
 
+// The slicers whose set_num_extruders first makes one extruder variant list per nozzle and rebuilds the variants from it
+// (extend_extruder_variant): the other forks size each list alone.
+const EXTENDS_VARIANTS = new Set(["orcaslicer", "elegooslicer", "orca-flashforge"]);
+
 const slicers = new Map();
 /** How a slicer of OrcaSlicer's format reads a preset, by its source id (OrcaSlicer's for one option-types.mjs hasn't
  *  read): the type it reads each option as, the number each name of its lists of enums stands for, its rules for a
@@ -80,6 +84,9 @@ function slicerOf(id) {
     nullable: new Set(tables.nullableKeys),
     readsIncludes: READS_INCLUDES.has(id),
     keepsLists: KEEPS_LISTS.has(id),
+    extendsVariants: EXTENDS_VARIANTS.has(id),
+    // The options it sizes to a printer's nozzles (its extruder option keys).
+    extruderKeys: tables.extruderKeys ?? ORCA_EXTRUDER_KEYS,
   };
   slicer.defaults = Object.fromEntries(
     Object.entries(tables.printerDefaults)
@@ -138,26 +145,24 @@ function padKeys(settings, keys, n, defaults, types) {
 }
 
 /**
- * A machine's per-extruder lists sized as the slicer sizes them when it loads the machine: padded (padLists), then,
- * without single-extruder multi-material, one extruder variant list per nozzle, the variants rebuilt from it, the
- * machine limits two per rebuilt variant, and the other per-extruder lists one item per nozzle or per variant
- * (Preset::normalize, set_num_extruders), an empty one grown from the slicer's defaults (slicerOf). A list sized to the
- * variants that isn't an extruder option (hotend_cooling_rate) keeps its padded length, as the slicer resizes neither.
- * A slicer that keeps them as written (KEEPS_LISTS) neither pads nor sizes them, as its vendor loader calls neither
- * (load_vendor_configs_from_json: Preset::normalize alone).
- * `padded`: padLists has been.
+ * A machine's per-extruder lists sized as the slicer sizes them when it loads the machine, without single-extruder
+ * multi-material (Preset::normalize, set_num_extruders): where it extends the variants (EXTENDS_VARIANTS), one extruder
+ * variant list per nozzle, the variants rebuilt from it and the machine limits two per rebuilt variant; then each of its
+ * own extruder options one item per nozzle, or per variant (get_parameter_size), an empty one grown from the slicer's
+ * defaults (slicerOf). A list sized to the variants that isn't an extruder option (hotend_cooling_rate) keeps its
+ * length, as the slicer resizes neither. Only the slicers that pad each preset (PADS_EACH_PRESET) have padded them first
+ * (padLists): no other has extend_default_config_length. A slicer that keeps them as written (KEEPS_LISTS) sizes none
+ * either, as its vendor loader calls Preset::normalize alone (load_vendor_configs_from_json).
  */
-function sizeLists(settings, slicer, padded = false) {
-  if (slicer.keepsLists) return;
+function sizeLists(settings, slicer) {
+  if (slicer.keepsLists || settings.single_extruder_multi_material !== false) return;
   const { defaults, types } = slicer;
-  if (!padded) padLists(settings, defaults, types);
   const variants = () => variantCount(settings);
-  if (settings.single_extruder_multi_material !== false) return;
   const nozzles = settings.nozzle_diameter.length;
   const list = settings.extruder_variant_list;
   // An empty variant list has no first item to grow from (the slicer's resize reads one that isn't there): the variants
   // stay as they are, and the other lists are sized all the same.
-  if (list?.length) {
+  if (slicer.extendsVariants && list?.length) {
     settings.extruder_variant_list = resized(list, nozzles);
     // Each extruder's variants, split at commas, run together, with the extruder each is one of.
     const split = settings.extruder_variant_list.map((v) => String(v).split(/,+/));
@@ -165,7 +170,7 @@ function sizeLists(settings, slicer, padded = false) {
     settings.printer_extruder_id = split.flatMap((each, i) => each.map(() => i + 1));
     padKeys(settings, ORCA_VARIANT_PAIR_KEYS, variants() * 2, defaults, types);
   }
-  for (const key of ORCA_EXTRUDER_KEYS) {
+  for (const key of slicer.extruderKeys) {
     if (key === "default_filament_profile" || !Array.isArray(settings[key])) continue;
     settings[key] = resized(settings[key], VARIANT_KEYS.has(key) ? variants() : nozzles, defaults[key]?.[0]);
   }
@@ -252,10 +257,18 @@ const given = (own) =>
     ),
   );
 
-// Whether a preset, or one it inherits, gives the printers it goes with in a list the slicer refuses (readableList).
+// Which of the settings giving the printers a preset goes with it, or one it inherits, gives in a list the slicer refuses
+// (readableList): each until a preset inheriting it gives that one as the slicer reads it, an empty list too.
 const REFUSED_FIT = Symbol("refused fit");
-const refusedFit = (own) =>
-  ["compatible_printers", "compatible_printers_condition"].some((k) => Array.isArray(own[k]) && !readableList(own[k]));
+const refusedFit = (own, inherited) => {
+  const refused = new Set(inherited);
+  for (const key of ["compatible_printers", "compatible_printers_condition"]) {
+    const v = own[key];
+    if (Array.isArray(v) && !readableList(v)) refused.add(key);
+    else if (typeof v === "string" || Array.isArray(v)) refused.delete(key);
+  }
+  return refused;
+};
 
 /** Whether the slicer lists a preset rather than keeping it as a base to inherit from, as it compares its
  *  instantiation: anything but "false" ("False" too, with an error logged); none only where its name doesn't say G-code
@@ -285,7 +298,8 @@ function setOver(settings, raw, slicer) {
 }
 
 // The slicers that pad each machine preset as they load it, before one inheriting it takes its settings
-// (resolve_vendor_preset, parse_subfile): the others keep a base preset as written, and size the printer's alone.
+// (resolve_vendor_preset, parse_subfile, extend_default_config_length): the others pad none, and size the printer's
+// lists alone (sizeLists).
 const PADS_EACH_PRESET = new Set(["orcaslicer", "elegooslicer", "orca-flashforge"]);
 
 // The slicers that layer the presets a preset `includes` over its parent (resolve_vendor_preset): OrcaSlicer alone,
@@ -343,7 +357,7 @@ function readFilaments(profiles, bundles, problems, slicer) {
       const own = presets.get(name) ?? library.get(name);
       if (!own || seen.has(name)) return null;
       const base = own.inherits ? (resolve(own.inherits, new Set(seen).add(name)) ?? {}) : {};
-      const merged = { ...base, ...given(own), [REFUSED_FIT]: base[REFUSED_FIT] || refusedFit(own) };
+      const merged = { ...base, ...given(own), [REFUSED_FIT]: refusedFit(own, base[REFUSED_FIT]) };
       resolved.set(name, merged);
       return merged;
     };
@@ -365,7 +379,7 @@ function readFilaments(profiles, bundles, problems, slicer) {
       }
       // Which printers it goes with given in a list the slicer refuses, and none it inherits, nor a condition that
       // restricts it: not every printer, as passing that over would make it, but unread.
-      if (!printers.length && !condition && r[REFUSED_FIT]) {
+      if (!printers.length && !condition && r[REFUSED_FIT].size) {
         problems.push(`${dir}: printers of filament ${name} not read: given in a list the slicer refuses`);
         continue;
       }
@@ -507,7 +521,7 @@ export function readOrcaProfiles(sourceDir, source) {
         else settings[key] = value;
       }
       padLists(settings, parent, slicer.types);
-      if (instantiated(own)) sizeLists(settings, slicer, true);
+      if (instantiated(own)) sizeLists(settings, slicer);
       padded.set(name, settings);
       return settings;
     };

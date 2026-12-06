@@ -20,7 +20,7 @@ import {
 } from "../src/adapter";
 import { findStartPart, partNames } from "../src/adapter/format";
 import { decodePaintState, encodePaintState, stateToMaterialIndex } from "../src/adapter/paint";
-import { parseModelSettings, parsePlates } from "../src/adapter/readers/bambuProject";
+import { parseModelSettings, parseModelXml, parsePlates } from "../src/adapter/readers/bambuProject";
 import {
   curaObjectSettings,
   curaPrintSettings,
@@ -984,6 +984,35 @@ describe("the PrusaSlicer copy's objects", () => {
       { range: "4-4", name: "Blocker", volume_type: "SupportBlocker" },
     ]);
     expect((await readOut(zip, "3D/3dmodel.model")).match(/paint_color=/g)).toHaveLength(1);
+  });
+
+  it("numbers a build item among its own model file's, and gives a plate the root file's", async () => {
+    // Plate 1 names object 2's first item, plate 2 its second: the root file has one, after another file's.
+    const plate = (id: number, object: string, instance: number) =>
+      `<plate><metadata key="plater_id" value="${id}"/><model_instance><metadata key="object_id" value="${object}"/>` +
+      `<metadata key="instance_id" value="${instance}"/></model_instance></plate>`;
+    const input = await projectZip({
+      root: triangleMesh("2", 100),
+      build: `<item p:path="/3D/Objects/object_1.model" objectid="2" printable="1"/><item objectid="2" printable="1"/>`,
+      meshes: triangleMesh("2", 7),
+      objects: plate(1, "2", 0) + plate(2, "2", 1),
+    });
+    const root = await readOut(await JSZip.loadAsync(input), "3D/3dmodel.model");
+    expect(parseModelXml(root).buildItems.map((item) => [item.path, item.instanceId])).toEqual([
+      ["3D/Objects/object_1.model", 0],
+      [null, 0],
+    ]);
+    // The root file's item on plate 1, the other file's after it on the last: none is plate 2's.
+    const { report } = await generate(input, { output: "prusa" });
+    expect(report).toMatchObject({ stats: { plates: 1 } });
+    // Plate 2 names an object 2, which only another file's item places: not that one, which goes on the last plate.
+    const elsewhere = await projectZip({
+      root: triangleMesh("3", 100),
+      build: `<item objectid="3" printable="1"/><item p:path="/3D/Objects/object_1.model" objectid="2" printable="1"/>`,
+      meshes: triangleMesh("2", 7),
+      objects: plate(1, "3", 0) + plate(2, "2", 0),
+    });
+    expect((await generate(elsewhere, { output: "prusa" })).report).toMatchObject({ stats: { plates: 1 } });
   });
 
   it("places a build item's object from the model file it names, and refuses a project placing one it hasn't got", async () => {

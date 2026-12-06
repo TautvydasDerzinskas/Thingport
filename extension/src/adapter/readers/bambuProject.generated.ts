@@ -81,6 +81,8 @@ export type SourceBuildItem = {
   path?: string | null;
   transform: string | null;
   printable?: string;
+  /** Its place among the items placing the same object from the same model file, as Bambu Studio numbers an object's
+   *  instances (by file and id); model_settings.config's plates name the root file's (threeMfCheck/layout.ts too). */
   instanceId: number;
 };
 export type ParsedModel = { objects: ModelObject[]; buildItems: SourceBuildItem[]; metadata: ModelMetadata[] };
@@ -240,17 +242,20 @@ function extractObjects(xml: string): ModelObject[] {
 
 function extractBuildItems(xml: string): SourceBuildItem[] {
   const items: SourceBuildItem[] = [];
-  const instanceCount: Record<string, number> = {};
+  const instanceCount = new Map<string, number>();
   const re = new RegExp(String.raw`<item${TAG_ATTRS}\/?>`, "gi");
   let m;
   while ((m = re.exec(xml))) {
     const attrs = parseAttrs(m[1]);
     if (!attrs.objectid) continue;
-    const n = instanceCount[attrs.objectid] || 0;
-    instanceCount[attrs.objectid] = n + 1;
+    const path = attrs["p:path"] ? normalizePath(attrs["p:path"]) : null;
+    // Another model file's object 2 isn't the root file's.
+    const key = path === null ? attrs.objectid : `${path}#${attrs.objectid}`;
+    const n = instanceCount.get(key) ?? 0;
+    instanceCount.set(key, n + 1);
     items.push({
       objectid: attrs.objectid,
-      path: attrs["p:path"] ? normalizePath(attrs["p:path"]) : null,
+      path,
       transform: attrs.transform || null,
       printable: attrs.printable,
       instanceId: n,

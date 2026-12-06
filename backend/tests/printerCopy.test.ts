@@ -220,6 +220,7 @@ describe("a copy's plates", () => {
     expect(moves.get("2:1")).toEqual([216 - 420 - 85, -70]);
     const build = `<build>
   <!-- <item objectid='2' transform='1 0 0 0 1 0 0 0 1 0 0 0'/> --><?note <item objectid="2"/> ?><item:note objectid="2"/>
+  <item p:path='/3D/Objects/object_1.model' objectid='2' transform='1 0 0 0 1 0 0 0 1 50 50 0'/>
   <item objectid="2" transform='1 0 0 0 1 0 0 0 1 175 160 0' printable="1"/>
   <item objectid='2' partnumber="A > B" transform="1 0 0 0 1 0 0 0 1 600 150 0"/>
   <item objectid="4" partnumber="transform='x'" ext:é="transform='y'" printable="1"/>
@@ -239,8 +240,11 @@ describe("a copy's plates", () => {
     expect(out).toContain(
       `<!-- <item objectid='2' transform='1 0 0 0 1 0 0 0 1 0 0 0'/> --><?note <item objectid="2"/> ?><item:note objectid="2"/>`,
     );
-    // On no plate: left where it was.
+    // On no plate: left where it was, as is an item of another model file's object, which plates don't name or count.
     expect(out).toContain('<item objectid="9" transform="1 0 0 0 1 0 0 0 1 5 5 0"/>');
+    expect(out).toContain(
+      "<item p:path='/3D/Objects/object_1.model' objectid='2' transform='1 0 0 0 1 0 0 0 1 50 50 0'/>",
+    );
     // A build an XML reader refuses is refused in one read, however many spans it leaves open.
     const unclosed = `<build>${"<!--".repeat(100_000)}<item objectid="2"/></build>`;
     const started = performance.now();

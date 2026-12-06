@@ -14,7 +14,7 @@
 import { readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Condition } from "./lib/condition.mjs";
+import { Condition, streamNumber } from "./lib/condition.mjs";
 import { PRUSA_OPTIONS } from "./lib/optionTypes.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -483,7 +483,9 @@ function settingsEnv(keys) {
       env[key] = flags.length > 1 ? flags : flags[0];
       continue;
     }
-    const numbers = items.every(isNumber) ? items.map(Number) : null;
+    // A whole number as PrusaSlicer reads one (ConfigOptionInt's `iss >> value`): as far as it's whole, 2.5 being 2.
+    const whole = ["coInt", "coInts"].includes(placeholderType(key));
+    const numbers = items.every(isNumber) ? items.map((item) => Number(whole ? streamNumber(item, true) : item)) : null;
     env[key] = numbers ? (numbers.length > 1 ? numbers : numbers[0]) : value;
   }
   return env;

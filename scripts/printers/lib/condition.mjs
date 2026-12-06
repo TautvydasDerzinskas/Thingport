@@ -63,7 +63,7 @@ const LEADING_INTEGER = /^[+-]?\d+/;
 
 /** The number a C++ stream reads (operator>>) at the start of a text, as text; null where it reads none. As far as
  *  it's a number, but one it reads on into an exponent with no digits ("0.4e", "1E+") fails the read. */
-function streamNumber(text, integers = false) {
+export function streamNumber(text, integers = false) {
   const number = (integers ? LEADING_INTEGER : LEADING_NUMBER).exec(text)?.[0];
   if (number === undefined) return null;
   return !integers && !/e/i.test(number) && /^e/i.test(text.slice(number.length)) ? null : number;
@@ -134,8 +134,8 @@ function slicerStrings(text) {
 }
 
 // The lists whose deserialize refuses a nil where the option isn't nullable ("Deserializing nil into a non-nullable
-// object", Config.hpp), which fails the whole file.
-const NIL_REFUSING = new Set(["coFloats", "coPercents", "coFloatsOrPercents", "coInts", "coBools"]);
+// object", Config.hpp, ConfigOptionEnumsGeneric's too), which fails the whole file.
+const NIL_REFUSING = new Set(["coFloats", "coPercents", "coFloatsOrPercents", "coInts", "coEnums", "coBools"]);
 
 /** Whether a list of that type, as the text the slicer makes of it, holds a nil, which its deserialize reads at commas. */
 export const holdsNil = (type, text) =>

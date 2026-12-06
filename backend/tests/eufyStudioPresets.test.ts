@@ -512,6 +512,22 @@ describe("eufyMake Studio presets", () => {
       ["N", ["F", "G"]],
       ["Thin", ["G"]],
     ]);
+    // A whole number as PrusaSlicer reads one, as far as it's whole: 3.5 perimeters are 3, twice which isn't 7.
+    const whole = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "perimeters = 3.5",
+      "[filament:F]",
+      "filament_type = PLA",
+      "compatible_prints_condition = perimeters * 2 == 6",
+      "[filament:G]",
+      "filament_type = PLA",
+      "compatible_prints_condition = perimeters * 2 == 7",
+    ]);
+    expect(whole.printers[0].prints.map((p: { name: string; filaments: string[] }) => [p.name, p.filaments])).toEqual([
+      ["N", ["F"]],
+    ]);
     // A text list item by item: `"F";"G"` is F and G.
     const listed = built([
       ...PRINTER,

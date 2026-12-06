@@ -885,7 +885,7 @@ describe("the catalogue generator", () => {
           instantiation: "true",
           compatible_printers_condition: condition,
         });
-      const { variants } = readOrcaProfiles(dir, {}).vendors[0].models[0];
+      const { variants } = readOrcaProfiles(dir, { id: "orcaslicer" }).vendors[0].models[0];
       const fits = variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name).toSorted()]);
       expect(Object.fromEntries(fits)).toEqual({
         "Acme One emptied": ["Machine limit", "Nil"],
@@ -980,7 +980,8 @@ describe("the catalogue generator", () => {
   });
 
   it("gives a printer preset each slicer's own default for a setting it leaves out", () => {
-    // Every source of OrcaSlicer's format has its own, with its option types, enum numbers and options that may be nil.
+    // Every source of OrcaSlicer's format has its own, with its option types, enum numbers, options that may be nil and
+    // options sized to the nozzles.
     const { sources } = JSON.parse(
       fs.readFileSync(path.resolve(__dirname, "../../scripts/printers/sources.json"), "utf8"),
     );
@@ -990,7 +991,8 @@ describe("the catalogue generator", () => {
       t?.options?.size > 0 &&
       Object.keys(t.printerDefaults ?? {}).length > 0 &&
       Object.keys(t.enumValues ?? {}).length > 0 &&
-      Array.isArray(t.nullableKeys);
+      Array.isArray(t.nullableKeys) &&
+      t.extruderKeys?.length > 0;
     expect(orcaFormat.filter((id: string) => !whole(tables[id]))).toEqual([]);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-defaults-"));
     const write = (file: string, json: object) => {
@@ -1234,6 +1236,7 @@ describe("the catalogue generator", () => {
         instantiation: "false",
         printer_model: "Acme One",
         grab_length: ["5"],
+        extruder_type: ["Bowden"],
       });
       write("Acme/machine/Acme One 0.6.json", {
         type: "machine",
@@ -1243,6 +1246,14 @@ describe("the catalogue generator", () => {
         printer_variant: "0.6",
         nozzle_diameter: ["0.6"],
         grab_length: ["7", "nil"],
+        extruder_type: ["nil"],
+      });
+      // A list of enums too, which the slicer reads as the number each name stands for.
+      write("Acme/process/Bowden.json", {
+        type: "process",
+        name: "Bowden",
+        instantiation: "true",
+        compatible_printers_condition: "extruder_type[0] == 1",
       });
       write("Acme/machine/Acme One 0.8.json", {
         type: "machine",
@@ -1262,13 +1273,13 @@ describe("the catalogue generator", () => {
           .find((v: any) => v.preset === preset)
           .processes.map((p: any) => p.name)
           .toSorted();
-      expect(variant("Acme One 0.6")).toContain("Grab");
+      expect(variant("Acme One 0.6")).toEqual(expect.arrayContaining(["Grab", "Bowden"]));
       expect(variant("Acme One 0.8")).toContain("Grab");
       expect(family.problems.filter((p: string) => p.includes("nil"))).toEqual([
         path.join("Acme", "machine", "Acme One 0.4.json") +
           ": grab_length given nil, which the slicer refuses, failing the file",
         path.join("Acme", "machine", "Acme One 0.6.json") +
-          ": grab_length given nil, which the slicer refuses, failing the file",
+          ": grab_length, extruder_type given nil, which the slicer refuses, failing the file",
       ]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -1315,6 +1326,79 @@ describe("the catalogue generator", () => {
       // reads its first past the end; Bambu Studio and QIDI Studio cut neither.
       expect(fits("orcaslicer")).toEqual([]);
       for (const id of ["bambustudio", "qidistudio"]) expect([id, fits(id)]).toEqual([id, ["Second", "Variant"]]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("sizes a fork's lists as it does, Snapmaker Orca padding none, sizing its own extruder options", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-fork-lists-"));
+    const write = (file: string, json: object) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), JSON.stringify(json));
+    };
+    try {
+      write("Acme.json", {
+        name: "Acme",
+        machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
+      });
+      write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
+      // Single-extruder multi-material on: OrcaSlicer pads a machine limit to two per extruder variant, Snapmaker Orca
+      // keeps all three.
+      write("Acme/machine/Acme One 0.4.json", {
+        type: "machine",
+        name: "Acme One 0.4",
+        instantiation: "true",
+        printer_model: "Acme One",
+        printer_variant: "0.4",
+        nozzle_diameter: ["0.4"],
+        single_extruder_multi_material: "1",
+        machine_max_speed_x: ["500", "300", "200"],
+      });
+      // Off: Snapmaker Orca sizes z_hop_when_prime, one of its own extruder options, to the one nozzle.
+      write("Acme/machine/Acme One 0.6.json", {
+        type: "machine",
+        name: "Acme One 0.6",
+        instantiation: "true",
+        printer_model: "Acme One",
+        printer_variant: "0.6",
+        nozzle_diameter: ["0.6"],
+        single_extruder_multi_material: "0",
+        z_hop_when_prime: ["1", "0"],
+      });
+      // Off, with a variant list per nozzle: OrcaSlicer rebuilds the variants from it, the third of the extruder's they
+      // are of, Creality Print doesn't (extend_extruder_variant).
+      write("Acme/machine/Acme One 0.8.json", {
+        type: "machine",
+        name: "Acme One 0.8",
+        instantiation: "true",
+        printer_model: "Acme One",
+        printer_variant: "0.8",
+        nozzle_diameter: ["0.8", "0.8"],
+        single_extruder_multi_material: "0",
+        extruder_variant_list: ["Direct Drive Standard,Direct Drive High Flow", "Direct Drive Standard"],
+      });
+      for (const [name, condition] of [
+        ["Third speed", "machine_max_speed_x[2] == 200"],
+        ["Prime", "z_hop_when_prime[1]"],
+        ["Rebuilt", "printer_extruder_id[2] == 2"],
+      ])
+        write(`Acme/process/${name}.json`, {
+          type: "process",
+          name,
+          instantiation: "true",
+          compatible_printers_condition: condition,
+        });
+      const fits = (id: string, preset: string) =>
+        readOrcaProfiles(dir, { id })
+          .vendors[0].models[0].variants.find((v: any) => v.preset === preset)
+          .processes.map((p: any) => p.name);
+      expect(fits("orcaslicer", "Acme One 0.4")).not.toContain("Third speed");
+      expect(fits("snapmaker-orca", "Acme One 0.4")).toContain("Third speed");
+      // One item, which an index past it reads.
+      expect(fits("snapmaker-orca", "Acme One 0.6")).toContain("Prime");
+      expect(fits("orcaslicer", "Acme One 0.8")).toContain("Rebuilt");
+      expect(fits("crealityprintlink", "Acme One 0.8")).not.toContain("Rebuilt");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -1440,6 +1524,23 @@ describe("the catalogue generator", () => {
         compatible_printers: ["Acme One 0.4", true],
         compatible_printers_condition: [],
       });
+      // Inheriting that, both given again as empty lists, which restrict nothing: for every printer. Only the
+      // condition given again: the printers still unread.
+      write("Acme/filament/Cleared.json", {
+        type: "filament",
+        name: "Cleared filament",
+        inherits: "Refused printers",
+        instantiation: "true",
+        compatible_printers: [],
+        compatible_printers_condition: [],
+      });
+      write("Acme/filament/Condition cleared.json", {
+        type: "filament",
+        name: "Condition cleared",
+        inherits: "Refused printers",
+        instantiation: "true",
+        compatible_printers_condition: [],
+      });
       // Its printers in a list of mixed items, which the slicer refuses: not one for every printer.
       write("Acme/filament/Refused.json", {
         type: "filament",
@@ -1454,8 +1555,12 @@ describe("the catalogue generator", () => {
       expect(variant.processes.map((p: any) => p.name)).toEqual(["Plain process"]);
       expect(orca.problems.filter((p: string) => p.includes("Empty"))).toEqual([]);
       expect(Object.values(variant.filaments.products)).toEqual(["Plain filament"]);
-      expect(Object.values(orca.filaments.products).toSorted()).toEqual(["Empty filament", "Included filament"]);
-      for (const name of ["Refused filament", "Refused printers"])
+      expect(Object.values(orca.filaments.products).toSorted()).toEqual([
+        "Cleared filament",
+        "Empty filament",
+        "Included filament",
+      ]);
+      for (const name of ["Refused filament", "Refused printers", "Condition cleared"])
         expect(orca.problems).toContain(
           `Acme: printers of filament ${name} not read: given in a list the slicer refuses`,
         );
