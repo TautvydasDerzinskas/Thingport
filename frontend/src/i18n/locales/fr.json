@@ -5839,8 +5839,8 @@
         "about": "La fête de l'Irlande : trèfles et tout en vert."
       },
       "spring": {
-        "name": "Premier jour du printemps",
-        "about": "L'équinoxe de mars : le jour et la nuit ont la même durée."
+        "name": "Équinoxe de mars",
+        "about": "Le jour et la nuit ont la même durée partout : printemps au nord, automne au sud."
       },
       "ramadan": {
         "name": "Ramadan et Aïd al-Fitr",
@@ -5859,8 +5859,8 @@
         "about": "La fête vilnoise des šaltibarščiai, la soupe froide et rose à la betterave."
       },
       "summer": {
-        "name": "Premier jour de l'été",
-        "about": "Le solstice de juin : le jour le plus long de l'année."
+        "name": "Solstice de juin",
+        "about": "Le jour le plus long au nord, le plus court au sud."
       },
       "jonines": {
         "name": "Joninės",
@@ -5875,8 +5875,8 @@
         "about": "Le 256e jour de l'année, 2⁸, pour celles et ceux qui écrivent du code."
       },
       "autumn": {
-        "name": "Premier jour de l'automne",
-        "about": "L'équinoxe de septembre : le jour et la nuit ont la même durée."
+        "name": "Équinoxe de septembre",
+        "about": "Le jour et la nuit ont la même durée partout : automne au nord, printemps au sud."
       },
       "coffee": {
         "name": "Journée internationale du café",
@@ -5899,8 +5899,8 @@
         "about": "La fête juive des lumières : une bougie de plus à chacune des huit nuits."
       },
       "winter": {
-        "name": "Premier jour de l'hiver",
-        "about": "Le solstice de décembre : la nuit la plus longue de l'année."
+        "name": "Solstice de décembre",
+        "about": "La nuit la plus longue au nord, la plus courte au sud."
       },
       "christmas": {
         "name": "Noël",

@@ -72,6 +72,15 @@ describe("SeasonTooltip", () => {
     expect(html).not.toMatch(/color:\s*#00b800/i);
   });
 
+  it("words the equinoxes and solstices for both hemispheres, where the seasons are each other's", () => {
+    for (const season of ["spring", "summer", "autumn", "winter"] as const) {
+      const { name, about } = en.app.season[season];
+      expect(name).toMatch(/equinox|solstice/);
+      expect(about).toMatch(/north/);
+      expect(about).toMatch(/south/);
+    }
+  });
+
   it("has words for every season", () => {
     const seasons = en.app.season as Record<string, { name: string; about: string }>;
     expect(Object.keys(seasons).toSorted()).toEqual([...SEASONS].toSorted());

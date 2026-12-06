@@ -5599,8 +5599,8 @@
         "about": "Irlands Feiertag: Kleeblätter und alles in Grün."
       },
       "spring": {
-        "name": "Frühlingsanfang",
-        "about": "Die März-Tagundnachtgleiche: Tag und Nacht sind gleich lang."
+        "name": "März-Tagundnachtgleiche",
+        "about": "Tag und Nacht überall gleich lang: Frühling im Norden, Herbst im Süden."
       },
       "ramadan": {
         "name": "Ramadan und Eid al-Fitr",
@@ -5619,8 +5619,8 @@
         "about": "Der Vilniuser Tag der Šaltibarščiai, der kalten rosa Rote-Bete-Suppe."
       },
       "summer": {
-        "name": "Sommeranfang",
-        "about": "Die Juni-Sonnenwende: der längste Tag des Jahres."
+        "name": "Juni-Sonnenwende",
+        "about": "Der längste Tag im Norden, der kürzeste im Süden."
       },
       "jonines": {
         "name": "Joninės",
@@ -5635,8 +5635,8 @@
         "about": "Der 256. Tag des Jahres, 2⁸, für alle, die Code schreiben."
       },
       "autumn": {
-        "name": "Herbstanfang",
-        "about": "Die September-Tagundnachtgleiche: Tag und Nacht sind gleich lang."
+        "name": "September-Tagundnachtgleiche",
+        "about": "Tag und Nacht überall gleich lang: Herbst im Norden, Frühling im Süden."
       },
       "coffee": {
         "name": "Internationaler Tag des Kaffees",
@@ -5659,8 +5659,8 @@
         "about": "Das jüdische Lichterfest: an jedem der acht Abende eine Kerze mehr."
       },
       "winter": {
-        "name": "Winteranfang",
-        "about": "Die Dezember-Sonnenwende: die längste Nacht des Jahres."
+        "name": "Dezember-Sonnenwende",
+        "about": "Die längste Nacht im Norden, die kürzeste im Süden."
       },
       "christmas": {
         "name": "Weihnachten",

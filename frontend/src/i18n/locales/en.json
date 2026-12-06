@@ -5595,8 +5595,8 @@
         "about": "Ireland's day: shamrocks and everything green."
       },
       "spring": {
-        "name": "First day of spring",
-        "about": "The March equinox: day and night the same length."
+        "name": "March equinox",
+        "about": "Day and night the same length the world over: spring begins in the north, autumn in the south."
       },
       "ramadan": {
         "name": "Ramadan and Eid al-Fitr",
@@ -5615,8 +5615,8 @@
         "about": "Vilnius's day of šaltibarščiai, the cold pink beetroot soup."
       },
       "summer": {
-        "name": "First day of summer",
-        "about": "The June solstice: the longest day of the year."
+        "name": "June solstice",
+        "about": "The longest day north of the equator, and the shortest south of it."
       },
       "jonines": {
         "name": "Joninės",
@@ -5631,8 +5631,8 @@
         "about": "The 256th day of the year, 2⁸, for the people who write code."
       },
       "autumn": {
-        "name": "First day of autumn",
-        "about": "The September equinox: day and night the same length."
+        "name": "September equinox",
+        "about": "Day and night the same length the world over: autumn begins in the north, spring in the south."
       },
       "coffee": {
         "name": "International Coffee Day",
@@ -5655,8 +5655,8 @@
         "about": "The Jewish festival of lights: one more candle on each of eight nights."
       },
       "winter": {
-        "name": "First day of winter",
-        "about": "The December solstice: the longest night of the year."
+        "name": "December solstice",
+        "about": "The longest night north of the equator, and the shortest south of it."
       },
       "christmas": {
         "name": "Christmas",

@@ -5964,8 +5964,8 @@
         "about": "Airijos šventė: dobilai ir viskas žalia."
       },
       "spring": {
-        "name": "Pirmoji pavasario diena",
-        "about": "Kovo lygiadienis: diena ir naktis vienodo ilgio."
+        "name": "Kovo lygiadienis",
+        "about": "Diena ir naktis visame pasaulyje vienodo ilgio: šiaurėje prasideda pavasaris, pietuose – ruduo."
       },
       "ramadan": {
         "name": "Ramadanas ir Eid al Fitr",
@@ -5984,8 +5984,8 @@
         "about": "Vilniaus šventė šaltibarščiams – šaltai rožinei burokėlių sriubai."
       },
       "summer": {
-        "name": "Pirmoji vasaros diena",
-        "about": "Birželio saulėgrįža: ilgiausia metų diena."
+        "name": "Birželio saulėgrįža",
+        "about": "Ilgiausia diena šiauriniame pusrutulyje, trumpiausia – pietiniame."
       },
       "jonines": {
         "name": "Joninės",
@@ -6000,8 +6000,8 @@
         "about": "256-oji metų diena, 2⁸, tiems, kurie rašo kodą."
       },
       "autumn": {
-        "name": "Pirmoji rudens diena",
-        "about": "Rugsėjo lygiadienis: diena ir naktis vienodo ilgio."
+        "name": "Rugsėjo lygiadienis",
+        "about": "Diena ir naktis visame pasaulyje vienodo ilgio: šiaurėje prasideda ruduo, pietuose – pavasaris."
       },
       "coffee": {
         "name": "Tarptautinė kavos diena",
@@ -6024,8 +6024,8 @@
         "about": "Žydų šviesų šventė: kiekvieną iš aštuonių vakarų uždegama dar viena žvakė."
       },
       "winter": {
-        "name": "Pirmoji žiemos diena",
-        "about": "Gruodžio saulėgrįža: ilgiausia metų naktis."
+        "name": "Gruodžio saulėgrįža",
+        "about": "Ilgiausia naktis šiauriniame pusrutulyje, trumpiausia – pietiniame."
       },
       "christmas": {
         "name": "Kalėdos",
