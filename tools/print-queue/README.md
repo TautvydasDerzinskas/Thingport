@@ -30,13 +30,12 @@ to **Printing**, **Printed** or **Failed**, and keep the history, so nobody prin
 - **Your models open to them while they wait or print**, so whoever prints them can view, download and slice them,
   without you sharing them in a collection first. Only with **See and print them** picked, only your own models, and
   only while the instance's social features are on. A model closes once none of your prints of it is waiting or
-  printing: with two of it queued, finishing one leaves it open for the other. **See my prints** closes them again:
-  your board saves your prints to match the choice, and checks again as it reads them, so a choice made on another
+  printing: with two of it queued, finishing one leaves it open for the other. **See my prints** closes them at once, as
+  Thingport stops lending them the moment you choose it; your board also saves your prints to match the choice, and checks again as it reads them, so a choice made on another
   device is followed once your board is open. A choice you make finishes even if you close the board straight after;
   when it can't read your prints as you choose, it says so, and the ones it missed follow at the board's next read.
   When a save the board makes as it reads fails, it keeps reading but waits two minutes before saving again; when it
-  can't read your choice, it changes nothing. A change to a print saved at the very moment you choose, on another
-  device, can still open its model until your board next reads it.
+  can't read your choice, it changes nothing.
 
 It keeps everything in Thingport, through `thingport.shared`: no outside service, nothing about the model's files.
 Thumbnails are read as whoever looks at the board, so a model they can't open shows its initial instead.
@@ -54,7 +53,8 @@ Each job is a shared entry `job:<id>`, saved with the model it's about, so `shar
 model and every copy of it. It lends that model (`lend`) while it waits or prints, once the user lets people print
 theirs (the audience's `helpers`) and the audience's `lendsModels` says models can open (social features on;
 `thingport.social()` where an older Thingport instance doesn't say); the model stays open while any
-of the user's jobs lends it. Someone else's job the reader may print comes back `editable`, and is changed with
+of the user's jobs lends it, and Thingport shuts them all the moment the user takes back **See and print them**, whatever
+the entries still say. Someone else's job the reader may print comes back `editable`, and is changed with
 `shared.replace(previous, next, { owner, notify })`, with the value and `lend` it was read with as `previous`. It keeps
 their model lent while the job waits or prints, and lends it again when the job goes back there, since letting the
 reader print theirs (`editable`) is their choice to lend, while social features are on as the reader's board last read

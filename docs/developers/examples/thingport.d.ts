@@ -933,8 +933,9 @@ export interface SdkAudience {
   people: SdkPerson[];
   /** Whether those people may change the user's entries too; `null` where the tool doesn't allow helpers. */
   helpers: boolean | null;
-  /** Whether the user's entries can open their models to those people now: the tool lends models, and the instance's
-   *  social features are on. */
+  /** Whether the tool can open the user's models to those people: it lends models, and the instance's social features
+   *  are on. It leaves `helpers` out, so a sharing dialog can say what allowing them would do: in a tool that allows
+   *  helpers, entries open models only while `helpers` is true as well. */
   lendsModels: boolean;
 }
 
@@ -943,7 +944,8 @@ export interface SdkAudience {
  * whoever wrote it, so a user changes and removes only their own; they all read each other's, unless someone keeps
  * theirs to the people they picked (`share()`). A repository tool can do more, as its metadata's `shared` says:
  * `helpers` lets each user allow the people theirs reach to change them too (never remove them), and `lendModels` lets
- * an entry open the writer's own model to those people while the instance's social features are on.
+ * an entry open the writer's own model to those people while the instance's social features are on; with both, only
+ * while the writer lets them change their entries, so taking that back shuts the models at once.
  */
 export interface SdkShared {
   /**
@@ -974,7 +976,8 @@ export interface SdkShared {
    * @param value Anything JSON can hold.
    * @param options `model`: the model it's about, one the user can open, so `list({ model })` finds it from that model
    * or any copy of it. `lend`: in a tool whose metadata lends models, whether the entry opens that model (when it's the
-   * user's own) to the people their entries reach, to view, download and open in a slicer; `false` when left out.
+   * user's own) to the people their entries reach, to view, download and open in a slicer; `false` when left out. In a
+   * tool that allows helpers too, it opens only while the user lets those people change their entries.
    * @example
    * await thingport.shared.set(`job:${id}`, job, { model: modelId, lend: true });
    */

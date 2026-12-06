@@ -163,7 +163,9 @@ queue the household keeps together:
 - **Lending models, where the metadata says `"shared": { "lendModels": true }`.** `set(key, value, { model, lend: true })`
   opens the writer's own model to the people their entries reach, to view, download and open in a slicer, while social
   features are on (`thingport.social()` says whether they are). A model someone else shared with the writer is never
-  lent on. The Print queue lends a job's model while it waits or prints.
+  lent on. In a tool with helpers too, it opens only while the writer lets those people change their entries: taking
+  that back in `share()` shuts every model at once, whatever the entries say. The Print queue lends a job's model while
+  it waits or prints.
 
 Both work in a repository tool only, which an admin installed after reading it; in a user's own tool they do nothing.
 
