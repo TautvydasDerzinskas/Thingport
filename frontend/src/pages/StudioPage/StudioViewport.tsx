@@ -40,6 +40,7 @@ import { AdaptiveGrid } from "./grid";
 import type { StudioGridSettings } from "../../api/studio";
 import { evaluateInWorker, type WorkerBody } from "./geometryClient";
 import { createViewCube, type ViewCube, type ViewCubeStyle } from "./viewCube";
+import { typing } from "./typing";
 
 // The design in 3D: Z up, on a bed of 10 mm squares. It only shows the document and reports what the pointer did; the
 // page turns that into commands, so nothing changes here that an assistant couldn't change the same way.
@@ -1492,6 +1493,8 @@ const StudioViewport = forwardRef<StudioViewportHandle, Props>(function StudioVi
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (latest.current.handMode) return;
+      // Keys typed into a field, a menu or a dialog are theirs: Backspace edits a field's text, Enter keeps it.
+      if (typing(event.target)) return;
       if (s.drawing?.tool === "chain") {
         // Enter closes it straight back to its start; Backspace takes back the last click.
         if (event.key === "Enter") {
