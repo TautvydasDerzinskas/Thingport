@@ -1631,7 +1631,7 @@ export async function factsStill(facts: ReadFacts | null, storagePath: string): 
 /** Whether the file at `storagePath` is still the one `facts` were read from. One that isn't was written over since:
  *  what was read of its bytes then, its hash among it, is of other bytes (Fs 3). */
 export async function factsHold(facts: ReadFacts, storagePath: string): Promise<boolean> {
-  const now = await fileState(path.join(STORAGE, storagePath), "rename.look");
+  const now = await entryState(path.join(STORAGE, storagePath), "rename.look");
   return now.state === "file" && now.ino === facts.ino && now.size === facts.size && now.mtimeNs === facts.mtimeNs;
 }
 

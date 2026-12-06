@@ -11,6 +11,7 @@ import { STORAGE } from "../src/config";
 import { mismatchedFiles } from "../src/modelFiles/journal";
 import JSZip from "jszip";
 import { outcomeUnknown } from "../src/services/modelFileEdits";
+import { HttpError } from "../src/utils/fileUtils";
 import { addPlatesToPrint, createPrint, factsMoved, factsStill } from "../src/services/printCreation";
 import {
   getStorageTemplate,
@@ -284,6 +285,53 @@ describe("adding files", () => {
     expect((await patch(print.id, saved.id, { name: "rim.stl" })).status).toBe(200);
     const [replayed] = (await add(print.id, [["wheel.stl", body]], { op_id: "replay-plate" })).body.results;
     expect([replayed.id, replayed.kind, replayed.filename]).toEqual([saved.id, "plate", "wheel.stl"]);
+  });
+
+  it("answers a buffer two scenes share, on a repeat that packs neither, as the one whose outcome isn't known", async () => {
+    const { print } = await model();
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "shared.bin" }] });
+    const files: [string, string | Buffer][] = [
+      ["a.gltf", scene],
+      ["b.gltf", scene],
+      ["shared.bin", Buffer.from([1, 2, 3, 4])],
+      // One that goes in each time, so the call answers each file.
+      ["notes.txt", "notes"],
+    ];
+    const first = await add(print.id, files, { op_id: "shared-repeat" });
+    expect(first.body.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, true, true, true]);
+    // The first scene's .glb fails as the disk does (not known), the second's is refused.
+    const write = fsPromises.writeFile;
+    let glbs = 0;
+    const writing = vi.spyOn(fsPromises, "writeFile").mockImplementation((async (...args: unknown[]) => {
+      if (String(args[0]).endsWith(".glb")) {
+        glbs += 1;
+        if (glbs === 1) throw Object.assign(new Error("disk failing"), { code: "EIO" });
+        throw new HttpError(400, "The scene can't be packed", "bad_scene");
+      }
+      return Reflect.apply(write, fsPromises, args);
+    }) as never);
+    let again: Awaited<ReturnType<typeof add>>;
+    try {
+      again = await add(print.id, files, { op_id: "shared-repeat" });
+    } finally {
+      writing.mockRestore();
+    }
+    const [a, b, shared, notes] = again.body.results;
+    expect([a.ok, a.status, b.status, notes.ok]).toEqual([false, 500, 400, true]);
+    expect([shared.ok, shared.status]).toEqual([false, 500]);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("answers a numbered plate's request sent again with the name it was saved as, though it's been renamed", async () => {
+    const { print } = await model();
+    const body = "solid n\nendsolid n\n";
+    expect((await add(print.id, [["wheel.stl", "solid other\nendsolid other\n"]])).body.results[0].ok).toBe(true);
+    const [saved] = (await add(print.id, [["wheel.stl", body]], { op_id: "replay-numbered" })).body.results;
+    expect([saved.kind, saved.filename]).toEqual(["plate", "wheel (2).stl"]);
+    expect((await patch(print.id, saved.id, { name: "rim.stl" })).status).toBe(200);
+    const [replayed] = (await add(print.id, [["wheel.stl", body]], { op_id: "replay-numbered" })).body.results;
+    expect([replayed.id, replayed.kind, replayed.filename]).toEqual([saved.id, "plate", "wheel (2).stl"]);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
   it("answers a plate's request sent again with a 409 once the plate became a file, adding it no second time", async () => {
@@ -1598,6 +1646,37 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
+  it.skipIf(process.platform === "win32")(
+    "leaves a link put in place of a moved file before it could be put back at once",
+    async () => {
+      const { print } = await model();
+      const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+      const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+      const from = path.join(STORAGE, row.storagePath);
+      const to = path.join(path.dirname(from), "print.3mf");
+      faults.at("fileState:journal.landed", 1, "EIO");
+      // The put-back's look at the new place: the moved file put aside there, a link to it in its place.
+      const puttingBack = pauseAt("fileState:journal.undo", 1, { path: to });
+      const before = mismatchedFiles();
+      const res = kit.start(() => patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
+      await puttingBack.reachedBy(res);
+      try {
+        fs.renameSync(to, `${to}.real`);
+        fs.symlinkSync(`${to}.real`, to);
+      } finally {
+        puttingBack.release();
+      }
+      expect((await res).status).toBe(500);
+      // The link isn't moved back for the file: left, and counted.
+      expect(fs.lstatSync(to).isSymbolicLink()).toBe(true);
+      expect(fs.existsSync(from)).toBe(false);
+      expect(mismatchedFiles()).toBe(before + 1);
+      fs.rmSync(to);
+      fs.renameSync(`${to}.real`, from);
+      await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+    },
+  );
+
   it("leaves a file put at a move's new place while its old place was looked at, before it could be put back at once", async () => {
     const { print } = await model();
     const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
@@ -2607,6 +2686,35 @@ describe("changing what a file is", () => {
         fs.renameSync(`${abs}.real`, abs);
       }
       await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "never reads a sliced file that's a link before its role change",
+    async () => {
+      const { print } = await model();
+      const [part] = (await add(print.id, [["job.gcode", "; job\nG28\n"]], { as: "supporting" })).body.results;
+      const row = await prisma.printFile.findUniqueOrThrow({ where: { id: part.id } });
+      const abs = path.join(STORAGE, row.storagePath);
+      fs.renameSync(abs, `${abs}.real`);
+      fs.symlinkSync(`${abs}.real`, abs);
+      // Its facts, read before the turn: through the link, the inspector would open it.
+      const open = fsPromises.open;
+      const opened: string[] = [];
+      const watching = vi.spyOn(fsPromises, "open").mockImplementation((async (...args: unknown[]) => {
+        opened.push(String(args[0]));
+        return Reflect.apply(open, fsPromises, args);
+      }) as never);
+      try {
+        const done = await patch(print.id, part.id, { role: "prepared" });
+        expect([done.status, done.body.code]).toEqual([409, "file_missing"]);
+        expect(opened.filter((at) => at === abs || at === `${abs}.real`)).toEqual([]);
+      } finally {
+        watching.mockRestore();
+        fs.rmSync(abs, { force: true });
+        fs.renameSync(`${abs}.real`, abs);
+      }
+      await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
     },
   );
 

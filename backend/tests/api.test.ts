@@ -819,11 +819,13 @@ describe("plate add/remove/reorder/rename", () => {
   });
 
   it.each([
-    ["goes", false],
-    ["is a folder", true],
+    ["goes", "gone"],
+    ["is a folder", "folder"],
+    ["is a link", "link"],
   ])(
     "leaves a rename unfinished when its plate keeps waiting aside and its file %s after the rename looked",
-    async (_, folder) => {
+    async (_, becomes) => {
+      if (becomes === "link" && process.platform === "win32") return;
       const uploaded = await auth(request(app).post("/api/upload"))
         .field("mode", "multiplate")
         .attach("files", Buffer.from("solid hold a endsolid"), "hold-a.stl")
@@ -851,9 +853,11 @@ describe("plate add/remove/reorder/rename", () => {
         );
         await looking.reachedBy(res);
         try {
-          fs.rmSync(path.join(STORAGE, aside));
-          // A folder isn't the file either.
-          if (folder) fs.mkdirSync(path.join(STORAGE, aside));
+          // Nor is a folder or a link, to a rename.
+          if (becomes === "link") fs.renameSync(path.join(STORAGE, aside), path.join(STORAGE, `${aside}.real`));
+          fs.rmSync(path.join(STORAGE, aside), { force: true });
+          if (becomes === "folder") fs.mkdirSync(path.join(STORAGE, aside));
+          if (becomes === "link") fs.symlinkSync(path.join(STORAGE, `${aside}.real`), path.join(STORAGE, aside));
         } finally {
           looking.release();
         }
@@ -864,6 +868,7 @@ describe("plate add/remove/reorder/rename", () => {
       } finally {
         fs.rmSync(holder);
         fs.rmSync(path.join(STORAGE, aside), { recursive: true, force: true });
+        fs.rmSync(path.join(STORAGE, `${aside}.real`), { force: true });
       }
       await auth(request(app).delete(`/api/print/${modelId}`)).expect(200);
     },

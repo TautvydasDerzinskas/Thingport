@@ -361,6 +361,31 @@ describe("settling at start-up", () => {
     fs.rmSync(to);
   });
 
+  it.skipIf(process.platform === "win32")(
+    "keeps a copied original when a link has taken its copy's place",
+    async () => {
+      const { model } = await newModel();
+      const folder = path.join(STORAGE, path.dirname(model.plates[0].storagePath));
+      const from = path.join(folder, "original.txt");
+      const to = path.join(folder, "copy.txt");
+      fs.writeFileSync(from, "the bytes");
+      fs.writeFileSync(to, "the bytes");
+      const copy = stampOf(to);
+      const removal = (await removalOf(from)) as Extract<Entry, { t: "remove" }>;
+      await committedWith(model.print.id, [{ ...removal, copy }]);
+      // The copy put aside, a link to it at its place: the copy isn't where it landed.
+      fs.renameSync(to, `${to}.real`);
+      fs.symlinkSync(`${to}.real`, to);
+      const before = mismatchedFiles();
+      await reconcileAtBoot({ bootIds: ["crashed"] });
+      expect(fs.readFileSync(from, "utf8")).toBe("the bytes");
+      expect(mismatchedFiles()).toBe(before + 1);
+      fs.rmSync(from);
+      fs.rmSync(to);
+      fs.rmSync(`${to}.real`);
+    },
+  );
+
   it("counts an earlier boot's operation whose clean-up hasn't finished as unsettled", async () => {
     const { model } = await newModel();
     const before = await unsettledOperations();

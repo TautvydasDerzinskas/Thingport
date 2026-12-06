@@ -42,7 +42,7 @@ import {
 } from "../modelFiles/template";
 import { printTemplateValues } from "../modelFiles/templateValues";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
-import { entryState, fileState, sameEntry } from "../modelFiles/storageFs";
+import { entryState, sameEntry } from "../modelFiles/storageFs";
 import { abort, beginOp, bytesAfter, commit, move, type Moved, type Op } from "../modelFiles/journal";
 import { createLogger } from "../logger";
 import { assertLane, inTurnOf, withModel, type Lane } from "../modelFiles/lane";
@@ -453,8 +453,8 @@ class Relocation {
 
   /** A file that stays where it is, looked at as a move would: one that isn't there is reported. */
   async stays(at: string): Promise<void> {
-    // A folder there isn't the file either.
-    if ((await fileState(at, "rename.look")).state !== "file") this.missing.push(path.resolve(at));
+    // A folder there isn't the file either, nor a link, looked at as a move looks (Fs 1).
+    if ((await entryState(at, "rename.look")).state !== "file") this.missing.push(path.resolve(at));
     else this.stayed.push(path.resolve(at));
   }
 

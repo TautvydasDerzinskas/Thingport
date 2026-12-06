@@ -1,8 +1,8 @@
 # Connect other apps with an API token
 
 An API token lets another app, script or dashboard read your Thingport library as you, without your password. Over the
-REST API it can't change anything: it only reads. The only way it can change your library is through the MCP tools you
-turn on for it yourself (see [Connect an AI assistant](#connect-an-ai-assistant)).
+REST API it can't change anything: it only reads. It changes your library only through the MCP tools its **Token
+permissions** allow, a few of them on from the start (see [Connect an AI assistant](#connect-an-ai-assistant)).
 
 Each user has their own token, and it sees what that user sees: their own library and, while an admin has social
 features on, the collections and models other users made public, under the Collections permission.

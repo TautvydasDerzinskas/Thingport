@@ -8,7 +8,7 @@ import { HttpError, mimeFromContentType } from "../utils/fileUtils";
 import { isJunk, keptFileName, normalizeFileName } from "../files/names";
 import { LEGACY, type FileRole } from "../files/kinds";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
-import { fileState } from "../modelFiles/storageFs";
+import { entryState } from "../modelFiles/storageFs";
 import { assertLane, withModel, type Lane } from "../modelFiles/lane";
 import { inspectPreparedPrint, isPreparedPrintFilename } from "./preparedPrint";
 import {
@@ -194,7 +194,12 @@ export async function addModelFiles(
         const answer = answers.get(atOf.get(gltf)!)!;
         for (const part of parts) {
           held.add(part);
-          answers.set(atOf.get(part)!, { ...answer, name: uploads[atOf.get(part)!].originalname });
+          // Two scenes that share it: not known over refused, as the parts of scenes that went in are answered.
+          const partAt = atOf.get(part)!;
+          const was = answers.get(partAt);
+          if (!was || (!was.ok && answerRank(answer) >= answerRank(was))) {
+            answers.set(partAt, { ...answer, name: uploads[partAt].originalname });
+          }
         }
       }
       for (const part of new Set([...[...partsOf.values()].flat(), ...held])) {
@@ -576,12 +581,13 @@ async function factsBefore(found: Awaited<ReturnType<typeof fileOf>>): Promise<R
   if (found.plate?.sourcePath) return null;
   const { filename } = found.plate ?? found.file;
   const abs = found.plate ? managedPlatePath(found.plate) : managedPrintFilePath(found.file);
-  const seen = await fileState(abs, "rename.look");
+  // Not following a link, so a file of the model's that's a link is never read (Fs 1).
+  const seen = await entryState(abs, "rename.look");
   if (seen.state !== "file") return null;
   const metadata = await inspectPreparedPrint(abs, filename);
   // Read again after: facts read while another file took its place are no file's. They're answered as of the file
   // first seen, with nothing read, which the file there now isn't: so nothing is taken of them, and its hash goes.
-  const after = await fileState(abs, "rename.look");
+  const after = await entryState(abs, "rename.look");
   const same =
     after.state === "file" && after.ino === seen.ino && after.size === seen.size && after.mtimeNs === seen.mtimeNs;
   return { ino: seen.ino, size: seen.size, mtimeNs: seen.mtimeNs, metadata: same ? metadata : null };

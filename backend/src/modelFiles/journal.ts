@@ -16,7 +16,6 @@ import { BOOT_ID } from "./staging";
 import {
   copyOpened,
   entryState,
-  fileState,
   listFolder,
   makeFolder,
   openStored,
@@ -230,7 +229,7 @@ async function placement(
   staged: string,
   candidates: readonly string[],
 ): Promise<{ entry: Extract<Entry, { t: "place" }> }> {
-  const state = await fileState(staged, "journal.place");
+  const state = await entryState(staged, "journal.place");
   const identity = identityOf(state);
   if (!identity || state.state !== "file") throw new Error(`Nothing is staged at ${staged}`);
   await syncEntry(staged);
@@ -256,7 +255,7 @@ async function renameIntoPlace(
         } catch (err) {
           const code = (err as NodeJS.ErrnoException)?.code;
           if (code === "EXDEV") return "other disk";
-          if (code === "ENOENT" && (await fileState(staged, "journal.place")).state === "file") return "folder gone";
+          if (code === "ENOENT" && (await entryState(staged, "journal.place")).state === "file") return "folder gone";
           throw err;
         }
       }, op.printId);
@@ -265,7 +264,7 @@ async function renameIntoPlace(
       if (outcome !== "other disk") return { to, at: identity };
       const { copied, ino } = await placeAcross(op, staged, to);
       // And still the copy where it landed, as a moved file is looked at: another put there since stays, refused.
-      if (!sameStamp(await fileState(to, "journal.landed"), { ...copied, ino })) {
+      if (!sameStamp(await entryState(to, "journal.landed"), { ...copied, ino })) {
         throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
       }
       return { to, at: { ...copied, ino } };
@@ -519,7 +518,7 @@ async function syncChain(dir: string): Promise<void> {
 
 /** The files the operation removes once it commits, as they are now. */
 export async function removalOf(abs: string): Promise<Entry> {
-  const state = await fileState(abs, "journal.remove");
+  const state = await entryState(abs, "journal.remove");
   const identity = state.state === "file" ? { size: state.size, mtimeNs: state.mtimeNs, ino: state.ino } : null;
   return { t: "remove", path: abs, identity };
 }
@@ -660,7 +659,7 @@ async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string |
       continue;
     }
     if (entry.t === "placed") {
-      const there = await fileState(entry.path, "journal.undo");
+      const there = await entryState(entry.path, "journal.undo");
       if (journalledFile(there, entry.staged)) await removeFile(entry.path, "journal.undo");
       else if (there.state !== "missing") reportMismatch(opId, entry.path, "place");
       await pruneEmptyFolders(path.dirname(entry.path), STORAGE);
@@ -673,7 +672,7 @@ async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string |
     const candidates = entry.t === "place" && !recorded ? entry.candidates : [];
     const temps = entry.t === "temp" ? [entry.path] : [];
     for (const candidate of [...candidates, ...temps]) {
-      const there = await fileState(candidate, "journal.undo");
+      const there = await entryState(candidate, "journal.undo");
       if (entry.t === "temp") {
         const copy = entry.copy ?? copiesWritten.get(opId)?.get(candidate);
         if (there.state === "file" && (!copy || sameStamp(there, copy))) {
@@ -725,14 +724,14 @@ async function putBack(op: Op, from: string, to: string, ino: string, via?: stri
       // A file at the journalled name stays: a rename would replace it.
       if (through && (await entryState(through, "journal.undo")).state !== "missing") return false;
       // The file at the new place looked at last, right before it's renamed: one put there meanwhile stays.
-      const there = await fileState(to, "journal.undo");
+      const there = await entryState(to, "journal.undo");
       if (there.state !== "file" || there.ino !== ino) return false;
       if (through) {
         await renameEntry(to, through, "journal.undo");
         // Looked at again before the second step, the old spelling first and the file at the journalled name last,
         // right before the rename: one put at either meanwhile stays where it is, for the undo to find.
         if ((await entryState(from, "journal.undo")).state !== "missing") return false;
-        const between = await fileState(through, "journal.undo");
+        const between = await entryState(through, "journal.undo");
         if (between.state !== "file" || between.ino !== ino) return false;
         await renameEntry(through, from, "journal.undo");
         return true;
@@ -765,14 +764,14 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
   if (via && (await sameEntry(entry.to, entry.from, "journal.undo"))) {
     // Already in its old spelling: never renamed, or put back at once by the move, written to since, which is taken by
     // its inode only on the move's word for it.
-    const there = await fileState(entry.from, "journal.undo");
+    const there = await entryState(entry.from, "journal.undo");
     const spelled = (await listFolder(path.dirname(entry.from))).includes(path.basename(entry.from));
     if (spelled && (journalledFile(there, entry.identity) || putBackThere(opId, entry.from, there))) {
       // Synced, as every put-back is, before the journal goes: the move's own put-back had none.
       await syncChain(path.dirname(entry.from));
       return;
     }
-    if (!journalledFile(await fileState(entry.to, "journal.undo"), entry.identity)) {
+    if (!journalledFile(await entryState(entry.to, "journal.undo"), entry.identity)) {
       reportMismatch(opId, entry.to, "move");
       return;
     }
@@ -781,10 +780,10 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
     const undone = await claim(async () => {
       // A file at the journalled name stays: a rename would replace it.
       if ((await entryState(via, "journal.undo")).state !== "missing") return entry.to;
-      if (!journalledFile(await fileState(entry.to, "journal.undo"), entry.identity)) return entry.to;
+      if (!journalledFile(await entryState(entry.to, "journal.undo"), entry.identity)) return entry.to;
       await renameEntry(entry.to, via, "journal.undo");
       if ((await entryState(entry.from, "journal.undo")).state !== "missing") return via;
-      if (!journalledFile(await fileState(via, "journal.undo"), entry.identity)) return via;
+      if (!journalledFile(await entryState(via, "journal.undo"), entry.identity)) return via;
       await renameEntry(via, entry.from, "journal.undo");
       return null;
     }, opId);
@@ -795,7 +794,7 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
     await syncChain(path.dirname(entry.from));
     return;
   }
-  const atFrom = await fileState(entry.from, "journal.undo");
+  const atFrom = await entryState(entry.from, "journal.undo");
   // Never moved, or put back at once by the move (written to since, so taken by its inode, and only on the move's word
   // for it): only the folder made for it goes, while it's empty.
   const backByInode = entry.identity.ino !== undefined && putBackThere(opId, entry.from, atFrom);
@@ -806,22 +805,22 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
     return;
   }
   for (const at of [entry.to, ...(entry.via ? [entry.via] : [])]) {
-    if (!journalledFile(await fileState(at, "journal.undo"), entry.identity)) continue;
+    if (!journalledFile(await entryState(at, "journal.undo"), entry.identity)) continue;
     await makeFolder(path.dirname(entry.from));
     // The old path looked at first, then the file here last, right before each rename: one put here meanwhile stays.
     const back = await claim(async () => {
       if ((await entryState(entry.from, "journal.undo")).state !== "missing") {
         if (!(await sameEntry(at, entry.from, "journal.undo"))) return false;
-        if (!journalledFile(await fileState(at, "journal.undo"), entry.identity)) return false;
+        if (!journalledFile(await entryState(at, "journal.undo"), entry.identity)) return false;
         // A case-only rename in a folder that folds case: back through a name of its own.
         const aside = `${at}.back`;
         await renameEntry(at, aside, "journal.undo");
         if ((await entryState(entry.from, "journal.undo")).state !== "missing") return false;
-        if (!journalledFile(await fileState(aside, "journal.undo"), entry.identity)) return false;
+        if (!journalledFile(await entryState(aside, "journal.undo"), entry.identity)) return false;
         await renameEntry(aside, entry.from, "journal.undo");
         return true;
       }
-      if (!journalledFile(await fileState(at, "journal.undo"), entry.identity)) return false;
+      if (!journalledFile(await entryState(at, "journal.undo"), entry.identity)) return false;
       await renameEntry(at, entry.from, "journal.undo");
       return true;
     }, opId);
@@ -876,11 +875,11 @@ async function finishCommitted(opId: string): Promise<void> {
       } catch (err) {
         // A copy that can't be looked at decides nothing once the original is gone: that removal is done. While the
         // original is there, it stays for the next try.
-        if ((await fileState(entry.path, "journal.remove")).state !== "missing") throw err;
+        if ((await entryState(entry.path, "journal.remove")).state !== "missing") throw err;
         await pruneEmptyFolders(path.dirname(entry.path), STORAGE);
         continue;
       }
-      const there = await fileState(entry.path, "journal.remove");
+      const there = await entryState(entry.path, "journal.remove");
       if (there.state !== "missing") {
         if (copied && journalledFile(there, entry.identity)) await removeFile(entry.path, "journal.remove");
         else reportMismatch(opId, entry.path, "remove");
@@ -895,7 +894,7 @@ async function finishCommitted(opId: string): Promise<void> {
  *  as it landed (inode, size and modified time). One gone or changed since would leave the original the last of it. */
 async function copyStillThere(entry: Extract<Entry, { t: "remove" }>): Promise<boolean> {
   if (!entry.copy) return true;
-  return sameStamp(await fileState(entry.copy.path, "journal.remove"), entry.copy);
+  return sameStamp(await entryState(entry.copy.path, "journal.remove"), entry.copy);
 }
 
 function entriesOf(value: Prisma.JsonValue): Entry[] {
