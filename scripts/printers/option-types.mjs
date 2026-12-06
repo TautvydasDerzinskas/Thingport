@@ -1,18 +1,22 @@
-// Writes lib/optionTypes.mjs: the type PrusaSlicer and OrcaSlicer read each option as, from the options their
-// PrintConfigDef declares in src/libslic3r/PrintConfig.cpp at the release sources.json pins. Run it after bumping
-// either one's ref:
+// Writes lib/optionTypes.mjs from PrusaSlicer's and OrcaSlicer's own code at the release sources.json pins: the type
+// each reads every option as, from the options PrintConfigDef declares (src/libslic3r/PrintConfig.cpp), and the default
+// of each option a printer preset holds (Preset::printer_options in src/libslic3r/Preset.cpp), as a preset file writes
+// it. Run it after bumping either one's ref:
 //
-//   node scripts/printers/option-types.mjs                 fetch each PrintConfig.cpp from GitHub
-//   node scripts/printers/option-types.mjs prusaslicer=<file> orcaslicer=<file>   or read a copy
+//   node scripts/printers/option-types.mjs                       fetch each slicer's files from GitHub
+//   node scripts/printers/option-types.mjs prusaslicer=<dir> orcaslicer=<dir>   or read them from a copy of libslic3r
 
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+// `sizesLists`: the slicer sizes a printer's per-extruder lists to its nozzles when it loads one (Preset::normalize).
+// OrcaSlicer does so only for a printer without single-extruder multi-material, by its extruder variants, which the
+// readers don't follow, so its lists stay as the preset gives them.
 const SLICERS = [
-  { id: "prusaslicer", name: "PRUSA_OPTIONS" },
-  { id: "orcaslicer", name: "ORCA_OPTIONS" },
+  { id: "prusaslicer", prefix: "PRUSA", sizesLists: true },
+  { id: "orcaslicer", prefix: "ORCA", sizesLists: false },
 ];
 
 /** The text with its comments blanked out, so a declaration that's commented out isn't read. */
@@ -34,7 +38,11 @@ function withoutComments(text) {
   return out;
 }
 
-/** The arguments of the call whose "(" is at `open`, split at its top-level commas. */
+/** The text with each string literal's characters blanked, so nothing inside one is taken for code. */
+const outsideStrings = (text) =>
+  text.replace(/'(?:[^'\\]|\\.)'|"(?:[^"\\]|\\.)*"/g, (s) => (s.startsWith('"') ? `"${" ".repeat(s.length - 2)}"` : s));
+
+/** The arguments of the call or list whose "(" or "{" is at `open`, split at its top-level commas. */
 function callArguments(text, open) {
   const args = [];
   let depth = 0;
@@ -47,7 +55,8 @@ function callArguments(text, open) {
     } else if (c === "(" || c === "{" || c === "[") depth++;
     else if (c === ")" || c === "}" || c === "]") {
       if (--depth === 0) {
-        args.push(text.slice(start, i).trim());
+        const last = text.slice(start, i).trim();
+        if (last || args.length) args.push(last);
         return args;
       }
     } else if (c === "," && depth === 1) {
@@ -60,18 +69,29 @@ function callArguments(text, open) {
 
 const literals = (text) => [...text.matchAll(/"([A-Za-z0-9_]+)"/g)].map((m) => m[1]);
 const lastMatch = (text, re) => [...text.matchAll(re)].at(-1);
+const lastWord = (text) => /(\w+)\W*$/.exec(text)?.[1];
 
-/** The keys an `add(<key>, …)` declares, read from the code before it, or null for one the printer and print presets
- *  the readers read never hold: the SLA support options made per prefix, and the overrides of other options a filament
- *  or an SLA material preset makes (filament_*, material_ow_*). */
-function keysOf(expr, code, at) {
+/** The keys an `add(<key>, …)` declares, each with what the code around it binds its names to (a loop's variable, a
+ *  lambda's parameters), read from the code before it; or null for one the printer and print presets the readers read
+ *  never hold: the SLA support options made per prefix, and the overrides of other options a filament or an SLA
+ *  material preset makes (filament_*, material_ow_*). */
+function keysOf(expr, code, plain, at) {
   const literal = /^"([A-Za-z0-9_]+)"$/.exec(expr);
-  if (literal) return [literal[1]];
-  const perAxis = /^"([A-Za-z0-9_]+)"\s*\+\s*axis\.name$/.exec(expr);
+  if (literal) return [{ key: literal[1], bind: {} }];
+  const perAxis = /^"([A-Za-z0-9_]+)"\s*\+\s*(\w+)\.name$/.exec(expr);
   if (perAxis) {
-    const axes = lastMatch(code.slice(0, at), /std::vector<AxisDefault>\s+axes\s*\{([\s\S]*?)\};/g);
+    // for (const AxisDefault &axis : axes) { … add("machine_max_feedrate_" + axis.name, …) }
+    const axes = lastMatch(code.slice(0, at), /std::vector<AxisDefault>\s+axes\s*\{/g);
     if (!axes) throw new Error(`no axes before ${expr}`);
-    return [...axes[1].matchAll(/\{\s*"([a-z]+)"\s*,/g)].map((m) => perAxis[1] + m[1]);
+    // Each axis's fields by the struct's names; its name is the first.
+    const struct = lastMatch(code.slice(0, at), /struct\s+AxisDefault\s*\{([\s\S]*?)\};/g);
+    const fields = struct ? struct[1].split(";").map(lastWord).filter(Boolean) : ["name"];
+    const variable = perAxis[2];
+    return callArguments(code, axes.index + axes[0].length - 1).map((entry) => {
+      const values = callArguments(entry, 0);
+      const bind = Object.fromEntries(fields.map((field, i) => [`${variable}.${field}`, values[i]]));
+      return { key: perAxis[1] + JSON.parse(bind[`${variable}.name`]), bind };
+    });
   }
   if (/^prefix\s*\+\s*"/.test(expr) || /^(?:std::string\("[a-z_]+"\)\s*\+\s*)?opt_key$/.test(expr)) return null;
   if (/^[A-Za-z_]\w*$/.test(expr)) {
@@ -83,41 +103,221 @@ function keysOf(expr, code, at) {
       before,
       new RegExp(String.raw`auto\s+(\w+)\s*=\s*\[[^\]]*\]\s*\(\s*const\s+char\s*\*\s*${expr}\b`, "g"),
     );
-    if (lambda && (!loop || lambda.index > loop.index))
-      return [...code.slice(at).matchAll(new RegExp(String.raw`\b${lambda[1]}\s*\(\s*"([A-Za-z0-9_]+)"`, "g"))].map(
-        (m) => m[1],
-      );
-    if (loop) return literals(loop[1]);
+    if (lambda && (!loop || lambda.index > loop.index)) {
+      const params = callArguments(code, code.indexOf("(", lambda.index + lambda[0].indexOf("]"))).map(lastWord);
+      // Its calls, up to where a lambda of that name is made again.
+      const next = new RegExp(String.raw`auto\s+${lambda[1]}\s*=`, "g");
+      next.lastIndex = at;
+      const end = next.exec(plain)?.index ?? plain.length;
+      return [...plain.slice(at, end).matchAll(new RegExp(String.raw`\b${lambda[1]}\s*\(`, "g"))].map((m) => {
+        const args = callArguments(code, at + m.index + m[0].length - 1);
+        const bind = Object.fromEntries(params.map((param, i) => [param, args[i]]));
+        const key = /^"([A-Za-z0-9_]+)"$/.exec(bind[expr] ?? "");
+        if (!key) throw new Error(`${lambda[1]}(${args.join(", ")}): no key`);
+        return { key: key[1], bind };
+      });
+    }
+    if (loop) return literals(loop[1]).map((key) => ({ key, bind: {} }));
   }
   throw new Error(`can't read the key of add(${expr}, …): teach option-types.mjs this declaration`);
 }
 
-/** Each option PrintConfigDef declares, by key: its type (coBool, coFloats, …). */
-export function optionTypes(source) {
+/** Each `add(<key>, <type>)` in PrintConfigDef's constructor, in order: the keys it declares, its type, and its code
+ *  up to the next one, which sets its default. */
+function declarations(source) {
   const text = withoutComments(source);
   const from = text.indexOf("PrintConfigDef::PrintConfigDef()");
   const to = text.indexOf("void PrintConfigDef::handle_legacy(");
   if (from < 0 || to < from) throw new Error("PrintConfigDef's declarations not found");
   const code = text.slice(from, to);
   // Calls are looked for outside strings, a tooltip's text included.
-  const outsideStrings = code.replace(/'(?:[^'\\]|\\.)'|"(?:[^"\\]|\\.)*"/g, (s) =>
-    s.startsWith('"') ? `"${" ".repeat(s.length - 2)}"` : s,
-  );
-  const types = new Map();
-  for (const m of outsideStrings.matchAll(/\badd(?:_nullable)?\s*\(/g)) {
+  const plain = outsideStrings(code);
+  const calls = [...plain.matchAll(/\badd(?:_nullable)?\s*\(/g)];
+  return calls.flatMap((m, i) => {
     const args = callArguments(code, m.index + m[0].length - 1);
     if (args.length !== 2) throw new Error(`add(${args.join(", ")}): not a key and a type`);
-    const keys = keysOf(args[0], code, m.index);
-    if (!keys) continue;
+    const keys = keysOf(args[0], code, plain, m.index);
+    if (!keys) return [];
     if (!/^co[A-Za-z]+$/.test(args[1])) throw new Error(`add(${args[0]}, ${args[1]}): no type`);
     if (!keys.length) throw new Error(`add(${args[0]}, …) declares nothing`);
-    for (const key of keys) {
-      if (types.has(key) && types.get(key) !== args[1])
-        throw new Error(`${key} is declared as both ${types.get(key)} and ${args[1]}`);
-      types.set(key, args[1]);
+    const end = i + 1 < calls.length ? calls[i + 1].index : code.length;
+    return [{ keys, type: args[1], code: code.slice(m.index, end), plain: plain.slice(m.index, end) }];
+  });
+}
+
+/** Each option PrintConfigDef declares, by key: its type (coBool, coFloats, …). */
+export function optionTypes(source) {
+  const types = new Map();
+  for (const { keys, type } of declarations(source))
+    for (const { key } of keys) {
+      if (types.has(key) && types.get(key) !== type)
+        throw new Error(`${key} is declared as both ${types.get(key)} and ${type}`);
+      types.set(key, type);
     }
-  }
   return types;
+}
+
+/** Each enum's names by the value each stands for (its s_keys_map_*): where two share one, the one sorting last, as
+ *  enum_names_from_keys_map leaves it, iterating a std::map. */
+function enumNames(text) {
+  const enums = new Map();
+  for (const m of text.matchAll(/\bs_keys_map_(\w+)\s*=?\s*\{([\s\S]*?)\};/g)) {
+    const names = new Map();
+    for (const e of m[2].matchAll(/\{\s*"((?:[^"\\]|\\.)*)"\s*,\s*([^{}]+?)\s*\}/g)) {
+      const value = lastWord(e[2]);
+      if (!names.has(value) || names.get(value) < e[1]) names.set(value, e[1]);
+    }
+    enums.set(m[1], names);
+  }
+  return enums;
+}
+
+/** The name an enum's value is written as: its type from `ConfigOptionEnum<T>`, its own `T::` or the declaration's
+ *  keys map, else the only enum that has it. */
+function enumName(value, type, enums, code) {
+  const parts = value.replace(/\s+/g, "").split("::");
+  const name = parts.at(-1);
+  const own = parts.length > 1 ? parts.at(-2) : null;
+  const declared = /ConfigOptionEnum<(\w+)>::get_enum_values|set_enum<(\w+)>/.exec(code);
+  const candidates = [type, own, declared?.[1] ?? declared?.[2]].filter((t) => t && enums.has(t));
+  const found = candidates.length ? [enums.get(candidates[0])] : [...enums.values()].filter((names) => names.has(name));
+  if (found.length !== 1 || !found[0].has(name)) throw new Error(`no name for the enum value ${value}`);
+  return found[0].get(name);
+}
+
+const NUMBER = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?f?$/i;
+const C_ESCAPES = { n: "\n", r: "\r", t: "\t", "\\": "\\", '"': '"', "'": "'", 0: "\0" };
+
+/** A default's number as text. */
+function numberText(value, nullable) {
+  if (nullable && /nil_value\s*\(\s*\)$/.test(value)) return "nil";
+  if (!NUMBER.test(value)) throw new Error(`${value}: not a number`);
+  return String(Number(value.replace(/f$/i, "")));
+}
+
+/** A C++ string: its literals, run together, or a translated one's. */
+function stringValue(value) {
+  const bare = value.replace(/^(?:L|_u8L|_L|u8)\s*\(([\s\S]*)\)$/, "$1").trim();
+  if (/^std::string\s*\(\s*\)$/.test(bare)) return "";
+  const parts = [...bare.matchAll(/"((?:[^"\\]|\\.)*)"/g)];
+  if (!parts.length || bare.replace(/"(?:[^"\\]|\\.)*"/g, "").trim()) throw new Error(`${value}: not a string`);
+  return parts.map((m) => m[1].replace(/\\(.)/g, (s, c) => C_ESCAPES[c] ?? c)).join("");
+}
+
+/** A string as a preset file writes one (escape_string_cstyle). */
+const escapeString = (s) => s.replace(/[\\"\r\n]/g, (c) => ({ "\r": "\\r", "\n": "\\n" })[c] ?? `\\${c}`);
+
+/** Strings as a preset file writes a list of them (escape_strings_cstyle): each bare, or quoted with escapes where it
+ *  holds a blank, a semicolon, a quote, a backslash or a line break, or is the list's only one and empty. */
+const escapeStrings = (list) =>
+  list
+    .map((s) =>
+      /[ \t;\\"\r\n]/.test(s) || (list.length === 1 && !s)
+        ? `"${s.replace(/[\\"\r\n]/g, (c) => ({ "\r": "\\r", "\n": "\\n" })[c] ?? `\\${c}`)}"`
+        : s,
+    )
+    .join(";");
+
+/** A `Vec2d(x, y)` as a preset file writes a point. */
+function pointText(value) {
+  const m = /^Vec2d\s*\(([^,()]+),([^,()]+)\)$/.exec(value);
+  if (!m) throw new Error(`${value}: not a point`);
+  return `${numberText(m[1].trim())}x${numberText(m[2].trim())}`;
+}
+
+/** An option's default, `new ConfigOption…(…)`, as a preset file writes its value. */
+function defaultText(expr, type, enums, code) {
+  const m = /^new\s+ConfigOption(\w+?)(Nullable)?(?:<\s*(\w+)\s*>)?\s*[({]/.exec(expr);
+  if (!m) throw new Error(`${expr}: not a default`);
+  const [, kind, nullable, enumType] = m;
+  const expected = { Enum: "coEnum", EnumsGeneric: "coEnums" }[kind] ?? `co${kind}`;
+  if (expected !== type) throw new Error(`${expr}: a ${type}'s default`);
+  let args = callArguments(expr, m[0].length - 1);
+  // ConfigOptionFloats({ 1, 2 }) and the like.
+  if (args.length === 1 && args[0].startsWith("{")) args = callArguments(args[0], 0);
+  const enumValue = (value) => enumName(value, enumType, enums, code);
+  const number = (value) => numberText(value, nullable);
+  const bool = (value) => {
+    if (!/^(?:true|false|0|1)$/.test(value)) throw new Error(`${value}: not true or false`);
+    return value === "true" || value === "1" ? "1" : "0";
+  };
+  switch (kind) {
+    case "Float":
+    case "Int":
+      return args.length ? number(args[0]) : "0";
+    case "Bool":
+      return args.length ? bool(args[0]) : "0";
+    case "Percent":
+      return `${args.length ? number(args[0]) : "0"}%`;
+    case "FloatOrPercent":
+      return `${number(args[0])}${args[1] && bool(args[1]) === "1" ? "%" : ""}`;
+    case "String":
+      return args.length ? escapeString(stringValue(args[0])) : "";
+    case "Point":
+      return args.length ? pointText(args[0]) : "0x0";
+    case "Enum":
+      return enumValue(args[0]);
+    case "Strings":
+      return escapeStrings(args.map(stringValue));
+    case "Points":
+      return args.map(pointText).join(",");
+    case "PointsGroups":
+      if (args.length) throw new Error(`${expr}: point groups`);
+      return "";
+    case "EnumsGeneric":
+      return args.map(enumValue).join(",");
+    case "Floats":
+    case "Ints":
+    case "Bools":
+    case "Percents":
+      // An empty list isn't one a preset file can write: OrcaSlicer reads an empty text as one 0.
+      if (!args.length) throw new Error(`${expr}: an empty list`);
+      return args
+        .map((value) => (kind === "Bools" ? bool(value) : `${number(value)}${kind === "Percents" ? "%" : ""}`))
+        .join(",");
+    default:
+      throw new Error(`${expr}: teach option-types.mjs this kind of default`);
+  }
+}
+
+/** A `static std::vector<std::string> <name> { … }` list's keys. */
+function keyList(text, name) {
+  const m = new RegExp(String.raw`\b${name}\s*=?\s*\{([^{}]*)\}`).exec(text);
+  if (!m) throw new Error(`${name} not found`);
+  return literals(m[1]);
+}
+
+/** The options a printer preset holds (Preset::printer_options): each one's default as a preset file writes it, by key,
+ *  and those sized to its nozzles (PrintConfigDef's extruder option keys). */
+export function printerDefaults(source, presetSource) {
+  const text = withoutComments(source);
+  const presets = withoutComments(presetSource);
+  const extruderKeys = keyList(text, "m_extruder_option_keys");
+  const wanted = new Set([
+    ...keyList(presets, "s_Preset_printer_options"),
+    ...keyList(presets, "s_Preset_machine_limits_options"),
+    ...extruderKeys,
+  ]);
+  const enums = enumNames(text);
+  const defaults = new Map();
+  for (const declaration of declarations(source))
+    for (const { key, bind } of declaration.keys) {
+      if (!wanted.has(key)) continue;
+      const sets = [...declaration.plain.matchAll(/\bset_default_value\s*\(/g)];
+      if (sets.length !== 1) throw new Error(`${key}: ${sets.length} defaults`);
+      let expr = callArguments(declaration.code, sets[0].index + sets[0][0].length - 1)[0];
+      // What a loop or lambda gives the names it's made with.
+      for (const [name, value] of Object.entries(bind).toSorted(([a], [b]) => b.length - a.length))
+        expr = expr.replace(new RegExp(String.raw`(?<![\w.])${name.replace(".", String.raw`\.`)}(?!\w)`, "g"), value);
+      try {
+        defaults.set(key, defaultText(expr, declaration.type, enums, declaration.code));
+      } catch (err) {
+        throw new Error(`${key}: ${err.message}`);
+      }
+    }
+  const missing = [...wanted].filter((key) => !defaults.has(key));
+  if (missing.length) throw new Error(`printer options PrintConfigDef doesn't declare: ${missing.join(", ")}`);
+  return { defaults, extruderKeys };
 }
 
 /** Words wrapped into lines of at most `width`, each indented. */
@@ -134,44 +334,61 @@ function wrap(words, width = 118, indent = "  ") {
   return lines.join("\n");
 }
 
+/** A string as prettier writes it: in double quotes, unless it holds more of them than single ones. */
+function quoted(s) {
+  const json = JSON.stringify(s);
+  const doubles = (s.match(/"/g) ?? []).length;
+  const singles = (s.match(/'/g) ?? []).length;
+  return doubles > singles ? `'${json.slice(1, -1).replace(/\\"/g, '"').replace(/'/g, "\\'")}'` : json;
+}
+
+async function read(given, source, file) {
+  if (given) return readFileSync(path.join(given, file), "utf8");
+  const url = `https://raw.githubusercontent.com/${source.repo}/${source.ref}/src/libslic3r/${file}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return res.text();
+}
+
 async function main() {
   const { sources } = JSON.parse(readFileSync(path.join(HERE, "sources.json"), "utf8"));
   const given = Object.fromEntries(process.argv.slice(2).map((arg) => arg.split(/=(.*)/s).slice(0, 2)));
   const blocks = [];
-  for (const { id, name } of SLICERS) {
+  for (const { id, prefix, sizesLists } of SLICERS) {
     const source = sources.find((s) => s.id === id);
-    let text;
-    if (given[id]) text = readFileSync(given[id], "utf8");
-    else {
-      const url = `https://raw.githubusercontent.com/${source.repo}/${source.ref}/src/libslic3r/PrintConfig.cpp`;
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-      text = await res.text();
-    }
-    const types = optionTypes(text);
+    const config = await read(given[id], source, "PrintConfig.cpp");
+    const preset = await read(given[id], source, "Preset.cpp");
+    const types = optionTypes(config);
+    const { defaults, extruderKeys } = printerDefaults(config, preset);
     const byType = new Map();
     for (const [key, type] of [...types].toSorted(([a], [b]) => a.localeCompare(b)))
       byType.set(type, [...(byType.get(type) ?? []), key]);
     const groups = [...byType]
       .toSorted(([a], [b]) => a.localeCompare(b))
       .map(([type, keys]) => `  ${type}: \`\n${wrap(keys, 118, "    ")}\n  \`,`);
+    const label = `${source.name} ${source.ref}`;
     blocks.push(
-      `/** ${source.name} ${source.ref}'s ${types.size}. */\nexport const ${name} = table({\n${groups.join("\n")}\n});`,
+      `/** ${label}'s ${types.size}. */\nexport const ${prefix}_OPTIONS = table({\n${groups.join("\n")}\n});`,
+      `/** ${label}'s defaults of the ${defaults.size} options a printer preset holds. */\nexport const ${prefix}_PRINTER_DEFAULTS = {\n${[
+        ...defaults,
+      ]
+        .toSorted(([a], [b]) => a.localeCompare(b))
+        .map(([key, value]) => `  ${key}: ${quoted(value)},`)
+        .join("\n")}\n};`,
     );
-    console.log(`${source.name} ${source.ref}: ${types.size} options`);
+    if (sizesLists)
+      blocks.push(
+        `/** The options ${label} sizes to a printer's nozzles. */\nexport const ${prefix}_EXTRUDER_KEYS = words(\`\n${wrap(extruderKeys.toSorted(), 118, "  ")}\n\`);`,
+      );
+    console.log(`${label}: ${types.size} options, ${defaults.size} printer defaults`);
   }
-  const out = `// Generated by scripts/printers/option-types.mjs from each slicer's PrintConfig.cpp at the release sources.json pins:
-// don't edit it, run that again after bumping one. Each option the slicer knows, by key: the type it reads it as.
+  const out = `// Generated by scripts/printers/option-types.mjs from each slicer's PrintConfig.cpp and Preset.cpp at the release
+// sources.json pins: don't edit it, run that again after bumping one. Each option the slicer knows, by key: the type it
+// reads it as; and the default of each option a printer preset holds, as a preset file writes it.
 
+const words = (text) => text.trim().split(/\\s+/);
 const table = (groups) =>
-  new Map(
-    Object.entries(groups).flatMap(([type, keys]) =>
-      keys
-        .trim()
-        .split(/\\s+/)
-        .map((key) => [key, type]),
-    ),
-  );
+  new Map(Object.entries(groups).flatMap(([type, keys]) => words(keys).map((key) => [key, type])));
 
 ${blocks.join("\n\n")}
 `;

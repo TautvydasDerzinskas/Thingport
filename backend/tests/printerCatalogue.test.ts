@@ -16,7 +16,7 @@ import { Condition, optionValue, slicerFloats } from "../../scripts/printers/lib
 import { alternatives, nameKey, splitConfig, stripBrand } from "../../scripts/printers/lib/identity.mjs";
 import { readOrcaProfiles } from "../../scripts/printers/lib/orca.mjs";
 import { readPrusaProfiles } from "../../scripts/printers/lib/prusa.mjs";
-import { optionTypes } from "../../scripts/printers/option-types.mjs";
+import { optionTypes, printerDefaults } from "../../scripts/printers/option-types.mjs";
 
 const DIR = path.resolve(__dirname, "../assets/printers");
 
@@ -284,6 +284,74 @@ describe("the catalogue generator", () => {
     ).toThrow(/can't read the key/);
   });
 
+  it("reads each printer option's default from the slicer's own declarations, as a preset file writes it", () => {
+    const config = String.raw`
+      static t_config_enum_values s_keys_map_GCodeFlavor { { "reprap", gcfRepRapSprinter }, { "marlinlegacy", gcfMarlinLegacy }, { "marlin", gcfMarlinLegacy } };
+      static const t_config_enum_values s_keys_map_RemapAxis = { { "pos_x", int(RemapAxis::PosX) }, { "pos_y", int(RemapAxis::PosY) } };
+      static t_config_enum_values s_keys_map_ZHopType = { { "Normal Lift", zhtNormal }, { "Slope Lift", zhtSlope } };
+      PrintConfigDef::PrintConfigDef() {}
+      void PrintConfigDef::init_fff_params() {
+        def = this->add("gcode_flavor", coEnum);
+        def->set_default_value(new ConfigOptionEnum<GCodeFlavor>(gcfMarlinLegacy));
+        def = this->add("bed_shape", coPoints);
+        def->set_default_value(new ConfigOptionPoints{ Vec2d(0, 0), Vec2d(200., 0) });
+        def = this->add("start_gcode", coString);
+        def->set_default_value(new ConfigOptionString("G28 ; home\n" "M117 \"Hi\""));
+        def = this->add("extruder_colour", coStrings);
+        def->set_default_value(new ConfigOptionStrings { "" });
+        def = this->add("retract_before_wipe", coPercents);
+        def->set_default_value(new ConfigOptionPercents { 100 });
+        def = this->add("z_offset", coFloatOrPercent);
+        def->set_default_value(new ConfigOptionFloatOrPercent(15, true));
+        def = this->add("z_hop_types", coEnums);
+        def->set_default_value(new ConfigOptionEnumsGeneric{ zhtSlope });
+        def = this->add("wipe", coBools);
+        def->set_default_value(new ConfigOptionBools { false, true });
+        def = this->add("print_settings_id", coString);
+        def->set_default_value(new ConfigOptionString(settings_id()));
+        struct AxisDefault { std::string name; std::vector<double> max_feedrate; };
+        std::vector<AxisDefault> axes { { "x", { 500., 200. } }, { "e", { 120., 120. } } };
+        for (const AxisDefault &axis : axes) {
+          def = this->add("machine_max_feedrate_" + axis.name, coFloats);
+          def->set_default_value(new ConfigOptionFloats(axis.max_feedrate));
+        }
+        auto add_remap = [this](const char *key, const std::string &label, RemapAxis default_axis) {
+          auto def = this->add(key, coEnum);
+          def->set_default_value(new ConfigOptionEnum<RemapAxis>(default_axis));
+        };
+        add_remap("gcode_remap_x", L("X"), RemapAxis::PosX);
+        add_remap("gcode_remap_y", L("Y"), RemapAxis::PosY);
+      }
+      void PrintConfigDef::init_extruder_option_keys() { m_extruder_option_keys = { "wipe", "retract_before_wipe", "extruder_colour" }; }
+      void PrintConfigDef::handle_legacy(t_config_option_key &opt_key, std::string &value) {}`;
+    const preset = (options: string) => `
+      static std::vector<std::string> s_Preset_machine_limits_options { "machine_max_feedrate_x", "machine_max_feedrate_e" };
+      static std::vector<std::string> s_Preset_printer_options { ${options} };`;
+    const { defaults, extruderKeys } = printerDefaults(
+      config,
+      preset('"gcode_flavor", "bed_shape", "start_gcode", "z_offset", "z_hop_types", "gcode_remap_x", "gcode_remap_y"'),
+    );
+    // An enum's value is the name that sorts last of those it has.
+    expect(Object.fromEntries(defaults)).toEqual({
+      gcode_flavor: "marlinlegacy",
+      bed_shape: "0x0,200x0",
+      start_gcode: String.raw`G28 ; home\nM117 \"Hi\"`,
+      z_offset: "15%",
+      z_hop_types: "Slope Lift",
+      gcode_remap_x: "pos_x",
+      gcode_remap_y: "pos_y",
+      machine_max_feedrate_x: "500,200",
+      machine_max_feedrate_e: "120,120",
+      wipe: "0,1",
+      retract_before_wipe: "100%",
+      extruder_colour: '""',
+    });
+    expect(extruderKeys).toEqual(["wipe", "retract_before_wipe", "extruder_colour"]);
+    // A printer option it can't find or read stops it.
+    expect(() => printerDefaults(config, preset('"gcode_flavor", "unknown"'))).toThrow(/doesn't declare: unknown/);
+    expect(() => printerDefaults(config, preset('"print_settings_id"'))).toThrow(/print_settings_id: .*not a string/);
+  });
+
   it("reads an Orca printer's settings in a process's condition as the slicer reads them", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-profiles-"));
     const write = (file: string, json: object) => {
@@ -358,7 +426,7 @@ describe("the catalogue generator", () => {
       const { variants } = readOrcaProfiles(dir, {}).vendors[0].models[0];
       const fits = variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name).toSorted()]);
       // A size that isn't a number, or is blank, is 0 in its place; any other setting the machine gives is read, and
-      // a layer height or single-extruder multi-material it doesn't give is the slicer's default.
+      // one it doesn't give is the slicer's default: a retraction length of 0.8, read past its one item as its first.
       expect(Object.fromEntries(fits)).toEqual({
         "Acme One 0.4 nozzle": [
           "Absolute E",
@@ -370,9 +438,9 @@ describe("the catalogue generator", () => {
           "Text",
           "Trailing comma",
         ],
-        "Acme One odd nozzle": ["Default layers", "Fine", "Multi", "Named", "Relative E", "Unread"],
-        "Acme One three nozzles": ["Default layers", "Fine", "Multi", "Relative E", "Third"],
-        "Acme One blank first": ["Default layers", "Fine", "Multi", "Relative E", "Unread"],
+        "Acme One odd nozzle": ["Default layers", "Fine", "Multi", "Named", "Relative E", "Trailing comma", "Unread"],
+        "Acme One three nozzles": ["Default layers", "Fine", "Multi", "Relative E", "Third", "Trailing comma"],
+        "Acme One blank first": ["Default layers", "Fine", "Multi", "Relative E", "Trailing comma", "Unread"],
       });
       // As many extruders as the conditions count, the nozzle named from the first size they read.
       expect(variants.map((v: any) => [v.extruders, v.nozzle])).toEqual([
@@ -409,9 +477,12 @@ use_relative_e_distances = 1
 retract_length = 0.8,0.8,0.8,0.8,
 default_print_profile = 0.20
 retract_before_wipe = 70%
+retract_lift = 0.2,0.4
 
 [printer:Acme One default]
 printer_model = ONE
+retract_speed = 30,50
+retract_lift_above =
 
 [print:Own]
 compatible_printers_condition = min_layer_height[0] == 0.08 and max_layer_height[0] == 0.28 and nozzle_diameter[1] == 0 and nozzle_diameter[3] == 0.6 and num_extruders == 4
@@ -433,12 +504,24 @@ compatible_printers_condition = retract_before_wipe[0] < 100
 
 [print:Named]
 compatible_printers_condition = printer_preset == "Acme One default"
+
+[print:Grown]
+compatible_printers_condition = retract_lift[3] == 0.4
+
+[print:Cut]
+compatible_printers_condition = retract_speed[1] == 30
+
+[print:Emptied]
+compatible_printers_condition = retract_lift_above[0] == 0
 `,
       );
       const { variants } = readPrusaProfiles(dir).vendors[0].models[0];
-      expect(Object.fromEntries(variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name)]))).toEqual({
-        "Acme One own": ["Own", "Own settings", "Percent", "Text"],
-        "Acme One default": ["Default", "Default settings", "Named"],
+      // A setting the printer doesn't give is the slicer's default (no retraction before a wipe), and each list is one
+      // item per nozzle, as the slicer makes it: grown with its last item, cut, or its default's where it's empty.
+      const fits = variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name).toSorted()]);
+      expect(Object.fromEntries(fits)).toEqual({
+        "Acme One own": ["Emptied", "Grown", "Own", "Own settings", "Percent", "Text"],
+        "Acme One default": ["Cut", "Default", "Default settings", "Emptied", "Named", "Percent"],
       });
       // As many extruders as the conditions count, the nozzle named from the size they read.
       expect(variants.map((v: any) => [v.extruders, v.nozzle])).toEqual([

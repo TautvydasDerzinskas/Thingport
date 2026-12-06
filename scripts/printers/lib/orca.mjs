@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Condition, optionValue } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
-import { ORCA_OPTIONS } from "./optionTypes.mjs";
+import { ORCA_OPTIONS, ORCA_PRINTER_DEFAULTS } from "./optionTypes.mjs";
 
 // Template printers, not real ones.
 const SKIP_VENDORS = new Set(["Custom", "OrcaArena"]);
@@ -24,15 +24,6 @@ const asList = (v) => {
   if (Array.isArray(v)) return v;
   if (typeof v === "string" && v.includes(";")) return v.split(";").filter(Boolean);
   return [v];
-};
-// The slicer's own defaults (PrintConfig.cpp) for machine settings a process's condition reads that the profile may
-// not give.
-const CONDITION_DEFAULTS = {
-  nozzle_diameter: "0.4",
-  min_layer_height: "0.07",
-  max_layer_height: "0",
-  single_extruder_multi_material: "1",
-  use_relative_e_distances: "1",
 };
 /** A key OrcaSlicer doesn't know (a fork's own option), as a condition is likeliest to read it: a number where its
  *  text is one, its text otherwise. */
@@ -313,10 +304,11 @@ export function readOrcaProfiles(sourceDir, source) {
       }
       let exclude = parsePoints(r.bed_exclude_area);
       if (exclude.every(([x, y]) => x === 0 && y === 0)) exclude = [];
-      // Every setting the machine gives, and the slicer's default for those above it doesn't, as a condition reads
-      // them, so a condition reading one isn't refused.
+      // Every setting the machine gives, and the slicer's default for each other one a printer preset holds, as a
+      // condition reads them, so a condition reading one isn't refused. The slicer sizes per-extruder lists to the
+      // nozzles only without single-extruder multi-material, by extruder variants: they stay as the preset gives them.
       const settings = Object.fromEntries(
-        Object.entries({ ...CONDITION_DEFAULTS, ...r })
+        Object.entries({ ...ORCA_PRINTER_DEFAULTS, ...r })
           .map(([key, v]) => [key, settingValue(key, v)])
           .filter(([, v]) => v !== undefined),
       );

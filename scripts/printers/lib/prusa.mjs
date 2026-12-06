@@ -7,20 +7,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Condition, optionValue } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
-import { PRUSA_OPTIONS } from "./optionTypes.mjs";
-
-// PrusaSlicer's own defaults (PrintConfig.cpp) for keys no preset sets.
-const DEFAULTS = {
-  bed_shape: "0x0,200x0,200x200,0x200",
-  max_print_height: "200",
-  gcode_flavor: "reprap",
-  use_relative_e_distances: "0",
-  nozzle_diameter: "0.4",
-  min_layer_height: "0.07",
-  max_layer_height: "0",
-  single_extruder_multi_material: "0",
-  printer_technology: "FFF",
-};
+import { PRUSA_EXTRUDER_KEYS, PRUSA_OPTIONS, PRUSA_PRINTER_DEFAULTS } from "./optionTypes.mjs";
 
 function parseIni(text) {
   const sections = [];
@@ -143,32 +130,34 @@ export function readPrusaProfiles(sourceDir) {
 
     for (const [name, keys] of resolved.get("printer") ?? new Map()) {
       if (isAbstract(name)) continue;
-      const get = (k) => (keys[k] == null || keys[k] === "" ? DEFAULTS[k] : keys[k]);
+      const get = (k) => (keys[k] == null || keys[k] === "" ? PRUSA_PRINTER_DEFAULTS[k] : keys[k]);
       if (get("printer_technology") !== "FFF") continue;
       const model = models.get(keys.printer_model);
       if (!model) continue;
-      const highFlow = String(keys.nozzle_high_flow ?? "")
-        .split(",")
-        .filter((x) => x.trim())
-        .map((x) => ["1", "true"].includes(x.trim()));
       const notes = unquote(keys.printer_notes ?? "");
-      // Every setting the printer gives, and the slicer's default (DEFAULTS) for those it doesn't, as a condition reads
-      // them, so a condition reading one isn't refused.
+      // Every setting the printer gives, and the slicer's default for each other one a printer preset holds, as a
+      // condition reads them, so a condition reading one isn't refused.
       const settings = Object.fromEntries(
-        Object.entries({ ...DEFAULTS, ...keys })
+        Object.entries({ ...PRUSA_PRINTER_DEFAULTS, ...keys })
           .map(([k, v]) => [k, settingValue(k, v)])
           .filter(([, v]) => v !== undefined),
       );
       const sizes = settings.nozzle_diameter;
+      // Each per-extruder list one item per nozzle, as the slicer makes it when it loads the preset (Preset::normalize):
+      // cut, or grown with its last item, or its default's first where it has none.
+      for (const key of PRUSA_EXTRUDER_KEYS) {
+        const list = settings[key];
+        if (key === "default_filament_profile" || !Array.isArray(list)) continue;
+        const fill = list.length ? list.at(-1) : settingValue(key, PRUSA_PRINTER_DEFAULTS[key])?.[0];
+        settings[key] = Array.from({ length: sizes.length }, (_, i) => (i < list.length ? list[i] : fill));
+      }
       // One per nozzle size, as the slicer counts them (Preset.cpp); never fewer than one.
       const extruders = Math.max(1, sizes.length);
       const env = {
         ...settings,
         printer_notes: notes,
         printer_model: keys.printer_model ?? "",
-        nozzle_high_flow: highFlow.length ? highFlow : Array(extruders).fill(false),
         num_extruders: extruders,
-        single_extruder_multi_material: ["1", "true"].includes(get("single_extruder_multi_material")),
         printer_variant: keys.printer_variant ?? "",
         printer_technology: "FFF",
         // The preset's own name, which the slicer gives a condition too (Preset.cpp).
