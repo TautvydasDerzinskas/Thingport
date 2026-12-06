@@ -321,6 +321,9 @@ export async function copyOpened(
       while (written < bytesRead) written += (await target.write(chunk, written, bytesRead - written)).bytesWritten;
       at += bytesRead;
     }
+    // Flushed through its own handle, which may write: reopened to flush, a read-only copy would be made writable on
+    // Windows first, which moves the change time it's known by.
+    await target.sync();
     const stat = await target.stat({ bigint: true });
     // Its change time too, which a write that puts the bytes and modified time back still moves.
     const made = {

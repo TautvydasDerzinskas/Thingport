@@ -471,6 +471,50 @@ describe("consume folder", () => {
     expect(fs.readdirSync(path.join(aside, "part", "kit")).toSorted()).toEqual(["mesh.bin", "part.gltf"]);
   });
 
+  it("never takes back a file put in a scene's file's place before it was looked at", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    await unpackableScene("Swapped.zip", Buffer.from([3, 3, 3, 3]));
+    const aside = path.join(dir, NOT_IMPORTED_DIR);
+    // Once the scene is put aside, before it's looked at: replaced by hand, and a buffer put where its own goes.
+    const lstat = fsp.lstat;
+    const scene = path.join(aside, "kit", "part.gltf");
+    let replaced = false;
+    const racing = vi.spyOn(fsp, "lstat").mockImplementation((async (...args: unknown[]) => {
+      if (String(args[0]) === scene && !replaced) {
+        replaced = true;
+        fs.writeFileSync(`${scene}.new`, "replaced by hand");
+        fs.renameSync(`${scene}.new`, scene);
+        fs.writeFileSync(path.join(aside, "kit", "mesh.bin"), "put back by hand");
+      }
+      return Reflect.apply(lstat, fsp, args);
+    }) as never);
+    try {
+      expect((await consumeFolder(dir))?.failed).toHaveLength(2);
+    } finally {
+      racing.mockRestore();
+    }
+    expect(replaced).toBe(true);
+    expect(fs.readFileSync(scene, "utf8")).toBe("replaced by hand");
+    expect(fs.readFileSync(path.join(aside, "kit", "mesh.bin"), "utf8")).toBe("put back by hand");
+    expect(fs.readdirSync(path.join(aside, "part", "kit")).toSorted()).toEqual(["mesh.bin", "part.gltf"]);
+  });
+
+  it("sets a scene aside once, though an earlier run set the same files aside", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    const aside = path.join(dir, NOT_IMPORTED_DIR);
+    await unpackableScene("Again.zip", Buffer.from([4, 4, 4, 4]));
+    expect((await consumeFolder(dir))?.failed).toHaveLength(2);
+    // The same zip again, as a run that kept it (another of its scenes couldn't go aside) finds it: its files already
+    // there, with their bytes.
+    await unpackableScene("Again.zip", Buffer.from([4, 4, 4, 4]));
+    expect((await consumeFolder(dir))?.failed).toHaveLength(2);
+    expect(fs.readdirSync(aside)).toEqual(["kit"]);
+    expect(fs.readdirSync(path.join(aside, "kit")).toSorted()).toEqual(["mesh.bin", "part.gltf"]);
+    expect(fs.existsSync(path.join(dir, "Again.zip"))).toBe(false);
+  });
+
   it("copies a buffer two scenes share aside again for the second when the first one's copy was moved away", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });
@@ -570,6 +614,14 @@ describe("consume folder", () => {
     );
     const source = path.join(dir, "kit", "mesh.bin");
     put("kit/mesh.bin", Buffer.from([1, 1, 1, 1]));
+    // Whether this disk makes links: a copy, where it doesn't, keeps the bytes it was set aside with.
+    let links = true;
+    try {
+      fs.linkSync(source, `${source}.probe`);
+      fs.rmSync(`${source}.probe`);
+    } catch {
+      links = false;
+    }
     fs.utimesSync(source, 1_700_000_000, 1_700_000_000);
     const aside = path.join(dir, NOT_IMPORTED_DIR);
     // Once it's aside, its original is written to in place, same size, its modified time put back.
@@ -584,7 +636,9 @@ describe("consume folder", () => {
       writing.mockRestore();
     }
     expect(fs.existsSync(source)).toBe(false);
-    expect(fs.readFileSync(path.join(aside, "kit", "mesh.bin"))).toEqual(Buffer.from([2, 2, 2, 2]));
+    expect(fs.readFileSync(path.join(aside, "kit", "mesh.bin"))).toEqual(
+      Buffer.from(links ? [2, 2, 2, 2] : [1, 1, 1, 1]),
+    );
   });
 
   it("packs a scene in a folder with a file beside it that it names in a folder of its own", async () => {

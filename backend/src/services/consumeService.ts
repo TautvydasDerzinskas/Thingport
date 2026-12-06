@@ -369,15 +369,39 @@ async function freshFolder(target: string): Promise<string> {
   throw new Error(`No free folder for ${target}`);
 }
 
-/** `from` at `to` as the same file, a hard link, where the disk allows one, else a copy; never over a file (EEXIST). */
-async function linkOrCopy(from: string, to: string): Promise<void> {
+/** Puts `from` at `to`, never over a file (EEXIST), and answers the file it put there: the same file by a hard link
+ *  where the disk allows one (so a write to the original before it goes is kept), else a copy. Looked at right after:
+ *  gone by then is ENOENT, and another file there (put in its place meanwhile: told from a link's source by its inode,
+ *  from a copy's by its bytes) is EEXIST, a place taken, never known as this one. */
+async function placeFile(from: string, to: string): Promise<fsSync.BigIntStats> {
+  let linked = true;
   try {
     await fs.link(from, to);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | null)?.code ?? "";
     if (!["EXDEV", "EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EMLINK"].includes(code)) throw err;
+    linked = false;
     await fs.copyFile(from, to, fsSync.constants.COPYFILE_EXCL);
   }
+  const there = await fs.lstat(to, { bigint: true }).catch(() => null);
+  if (!there?.isFile()) throw Object.assign(new Error(`${to} went before it was looked at`), { code: "ENOENT" });
+  const ours = linked
+    ? await fs.lstat(from, { bigint: true }).then(
+        (source) => source.ino === there.ino && source.dev === there.dev,
+        () => false,
+      )
+    : await holdsBytesOf(to, from);
+  if (!ours) throw Object.assign(new Error(`Another file took the place of ${to}`), { code: "EEXIST" });
+  return there;
+}
+
+/** Whether `at` is a file with the bytes `of` has. */
+async function holdsBytesOf(at: string, of: string): Promise<boolean> {
+  const [there, own] = await Promise.all([
+    sha256OfRegularFile(at).catch(() => null),
+    sha256OfRegularFile(of).catch(() => null),
+  ]);
+  return !!there && there === own;
 }
 
 /** A place a copy can't go: a file there, or one where a folder on its way goes. */
@@ -530,8 +554,8 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
    *  paths, a file where a folder goes), in a new folder of its own. Each is linked there where the disk allows it (the
    *  same file, so nothing written to the original before it goes is lost), else copied; never over a file: one
    *  there, or put there meanwhile, stays, what was placed of the scene is taken back, and it tries the next folder. A
-   *  file already aside where this scene needs it, and still as it was placed, isn't placed again. The originals stay
-   *  for the caller. Returns what it placed, or null, nothing of it aside, when it can't be placed. */
+   *  file already aside where this scene needs it, still as it was placed or with the same bytes, isn't placed again.
+   *  The originals stay for the caller. Returns what it placed, or null, nothing of it aside, when it can't be placed. */
   const placeSceneAside = async (scene: Item[]): Promise<Placed[] | null> => {
     const named = scene.find((item) => isGltfName(item.rel)) ?? scene[0];
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -554,11 +578,17 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
             }
           }
           await fs.mkdir(path.dirname(to), { recursive: true });
-          await linkOrCopy(item.path, to);
-          // What it is, to take back only it and for a later scene to tell it by. One gone before it's looked at isn't
-          // placed: the scene isn't aside, and its sources stay.
-          const stat = await lookAt(to);
-          if (!stat?.isFile()) throw Object.assign(new Error(`${to} went before it was looked at`), { code: "ENOENT" });
+          let stat: fsSync.BigIntStats;
+          try {
+            // What it is, to take back only it and for a later scene to tell it by. One gone before it's looked at
+            // isn't placed: the scene isn't aside, and its sources stay.
+            stat = await placeFile(item.path, to);
+          } catch (err) {
+            // A file already there with its bytes serves (set aside by an earlier run that kept its zip, or the same
+            // file dropped again), so a scene is never set aside twice; it isn't this run's to take back.
+            if (isPlaceTaken(err) && (await holdsBytesOf(to, item.path))) continue;
+            throw err;
+          }
           made.push({ item, at: to, copy: { ino: stat.ino, size: stat.size, mtimeNs: stat.mtimeNs } });
         }
       } catch (err) {

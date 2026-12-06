@@ -1634,8 +1634,21 @@ async function refreshAfterRoleChange(printId: string): Promise<void> {
   );
 }
 
-/** A sliced file's facts as read before a turn, with the file they were read from: its inode, size and mtime then. */
-export type ReadFacts = { ino: string; size: number; mtimeNs: string; metadata: unknown };
+/** A sliced file's facts as read before a turn, with the file they were read from: its inode, size and mtime then, and
+ *  its change time where it's known. */
+export type ReadFacts = { ino: string; size: number; mtimeNs: string; ctimeNs?: string; metadata: unknown };
+
+/** Whether `file` is the one `facts` were read from: its inode, size and mtime, and its change time where both know it,
+ *  which a write that puts the size and mtime back still moves. Never compared across a rename, which moves it too: a
+ *  move carries the facts to where it landed (factsMoved). */
+export function readFrom(file: { ino: string; size: number; mtimeNs: string; ctimeNs?: string }, facts: ReadFacts) {
+  return (
+    file.ino === facts.ino &&
+    file.size === facts.size &&
+    file.mtimeNs === facts.mtimeNs &&
+    (file.ctimeNs === undefined || facts.ctimeNs === undefined || file.ctimeNs === facts.ctimeNs)
+  );
+}
 
 /** The facts, while the file at `storagePath` is still the one they were read from (its inode, size and mtime, which a
  *  rename keeps); else null, so a file written over while its request waited isn't taken for the one read. */
@@ -1647,7 +1660,7 @@ export async function factsStill(facts: ReadFacts | null, storagePath: string): 
  *  what was read of its bytes then, its hash among it, is of other bytes (Fs 3). */
 export async function factsHold(facts: ReadFacts, storagePath: string): Promise<boolean> {
   const now = await entryState(path.join(STORAGE, storagePath), "rename.look");
-  return now.state === "file" && now.ino === facts.ino && now.size === facts.size && now.mtimeNs === facts.mtimeNs;
+  return now.state === "file" && readFrom(now, facts);
 }
 
 /** The facts, at the place a move put their file: a rename keeps the file, a copy across disks is of the file found.
@@ -1658,8 +1671,9 @@ export function factsMoved(facts: ReadFacts | null, moved: Moved | "stayed"): Re
   if (!facts || moved === "stayed") return facts;
   if (moved.rewritten) return null;
   const { was, now } = moved;
-  const same = was.ino === facts.ino && was.size === facts.size && was.mtimeNs === facts.mtimeNs;
-  return same ? { ...facts, ino: now.ino, size: now.size, mtimeNs: now.mtimeNs } : { ...facts, ino: "", size: -1 };
+  return readFrom(was, facts)
+    ? { ...facts, ino: now.ino, size: now.size, mtimeNs: now.mtimeNs, ctimeNs: now.ctimeNs }
+    : { ...facts, ino: "", size: -1 };
 }
 
 /** A plate's thumbnail and format, made once the turn that saved it has ended (Lane 4). Never throws. */

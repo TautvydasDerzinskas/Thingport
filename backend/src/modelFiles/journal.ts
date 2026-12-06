@@ -336,7 +336,7 @@ async function placeAcross(
   }
   // Its own copy, by its inode and stamp, so an undo takes away only that and not a file put in its place.
   await amend(op, tempAt, { t: "temp", path: temp, copy: made });
-  await syncEntry(temp);
+  // Already synced, through the handle that wrote it (copyOpened).
   const state = await entryState(temp, "journal.place");
   const copied = identityOf(state);
   if (!copied || state.state !== "file") throw new Error(`The copy at ${temp} is gone`);
@@ -350,7 +350,9 @@ async function placeAcross(
   ) {
     throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
   }
-  await intend(op, [{ t: "place", candidates: [temp, to], staged: { ...copied, ino: state.ino } }]);
+  // Its final place only: the journalled name is the temp entry's, whose undo knows the copy by its change time too,
+  // so one written to there since stays.
+  await intend(op, [{ t: "place", candidates: [to], staged: { ...copied, ino: state.ino } }]);
   await claim(async () => {
     if ((await entryState(to, "journal.place")).state !== "missing") {
       throw new HttpError(409, "Another file was just saved at the same path; try again");
@@ -387,6 +389,8 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
   }
   // The file as it landed, when it was written to between the last look and the rename.
   let landedAs: Stamp | undefined;
+  // Its change time as it landed, after the rename (which moves it): the caller's last look compares it.
+  let landedChange: string | undefined;
   let rewritten = false;
   const changed = () => new HttpError(409, "The file changed while it was being moved; try again", "file_changed");
   const caseOnly = from !== to && from.toLowerCase() === to.toLowerCase();
@@ -472,6 +476,7 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
         throw err;
       }
       if (landed.state !== "file" || landed.ino !== was.ino) throw changed();
+      landedChange = landed.ctimeNs;
       if (!sameStamp(landed, was)) {
         landedAs = { size: landed.size, mtimeNs: landed.mtimeNs, ino: landed.ino };
         rewritten = true;
@@ -485,7 +490,7 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
         }
       }
     }
-    let now: Stamp = landedAs ?? was;
+    let now: Stamp = { ...(landedAs ?? was), ...(landedChange === undefined ? {} : { ctimeNs: landedChange }) };
     if (outcome === "other disk") {
       await keptInPlace();
       const { copied, ino, sourceCtimeNs } = await placeAcross(op, from, to, looked);
@@ -509,14 +514,18 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
       const landed = await entryState(to, "journal.landed");
       if (landed.state !== "file" || !sameStamp(landed, { ...copied, ino })) throw changed();
       // Its change time as it is now, after the rename that moved it: the original goes only while the copy still has
-      // it, so a copy written to in place since, its size and modified time put back, keeps the original.
-      await amend(op, removalAt, { ...removal, copy: { path: to, ...copied, ino, ctimeNs: landed.ctimeNs } });
-      // With it, so the caller's last look before its commit sees such a write too.
-      now = { ...copied, ino, ctimeNs: landed.ctimeNs };
+      // it, so a copy written to in place since, its size and modified time put back, keeps the original; an undo
+      // takes the copy away only while it has it, leaving one written to; and the caller's last look before its
+      // commit sees such a write too.
+      const landedCopy: Stamp = { ...copied, ino, ctimeNs: landed.ctimeNs };
+      await amend(op, removalAt - 1, { t: "placed", path: to, staged: landedCopy });
+      await amend(op, removalAt, { ...removal, copy: { path: to, ...landedCopy } });
+      now = landedCopy;
     }
     await syncChain(path.dirname(to));
     await syncEntry(path.dirname(from));
-    return { was, now, rewritten };
+    // The file found as first looked at, its change time with it, for facts read of it before the move (factsMoved).
+    return { was: looked, now, rewritten };
   }
   throw new Error(`The folder ${path.dirname(to)} kept going away`);
 }
@@ -533,7 +542,7 @@ function journalledFile(state: FileState, identity: Staged): boolean {
 
 /** Whether `state` is the file `stamp` was taken of: its inode, size and modified time, and its change time where the
  *  stamp has one. */
-function sameStamp(state: FileState, stamp: Stamp): boolean {
+export function sameStamp(state: FileState, stamp: Stamp): boolean {
   return (
     state.state === "file" &&
     state.ino === stamp.ino &&
@@ -552,7 +561,9 @@ function sameChange(state: FileState, identity: Identity): boolean {
 export async function stayed(abs: string): Promise<Stamp | "missing"> {
   const found = await entryState(abs, "rename.look");
   const identity = identityOf(found);
-  return identity && found.state === "file" ? { ...identity, ino: found.ino } : "missing";
+  // Its change time too: nothing renames it before the caller's last look, which a write since that put the size and
+  // modified time back still fails.
+  return identity && found.state === "file" ? { ...identity, ino: found.ino, ctimeNs: found.ctimeNs } : "missing";
 }
 
 /** Syncs `dir` and every folder above it up to STORAGE, so a power cut keeps the file and the folders on its way: one

@@ -172,7 +172,8 @@ function keptAs(filename: string, name: string): boolean {
   const got = filename.toLowerCase();
   if (got === kept.toLowerCase()) return true;
   // Numbered as the server numbers it: near the length limit, its stem is cut to make room for " (n)".
-  const n = / \((\d+)\)(\.[^.]*)?$/.exec(filename)?.[1];
+  // The number before the whole extension: "Benchy (2).gcode.3mf".
+  const n = / \((\d+)\)(\..*)?$/.exec(filename)?.[1];
   return n !== undefined && got === numberedName(kept, Number(n)).toLowerCase();
 }
 
@@ -220,10 +221,19 @@ async function answersNameTheirRows(
     } catch {
       continue;
     }
-    // As kept, both sides: "mesh.bin " sent for a scene's "mesh.bin" is its file.
-    const named = new Set(uris.map((uri) => normalizeFileName(path.posix.basename(decodeURIComponent(uri)))));
+    // As the packer takes them: the name spelled exactly, else one kept as it ("mesh.bin " for a scene's "mesh.bin").
+    const companions = new Set<number>();
+    for (const uri of uris) {
+      const name = path.posix.basename(decodeURIComponent(uri));
+      const others = [...sent.entries()].filter(([other]) => other !== at);
+      const exact = others.filter(([, part]) => part.name === name);
+      const kept = exact.length
+        ? exact
+        : others.filter(([, part]) => normalizeFileName(part.name) === normalizeFileName(name));
+      for (const [other] of kept) companions.add(other);
+    }
     for (const [other, part] of sent.entries()) {
-      if (other === at || answered.has(other) || !named.has(normalizeFileName(part.name))) continue;
+      if (answered.has(other) || !companions.has(other)) continue;
       answered.add(other);
       const got = results[other];
       const same = got?.ok && got.id === scene.id && got.filename === scene.filename && got.kind === scene.kind;

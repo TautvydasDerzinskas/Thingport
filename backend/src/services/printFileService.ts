@@ -34,7 +34,7 @@ import {
 import { stagingPath } from "../modelFiles/staging";
 import { Prisma } from "@prisma/client";
 import type { Print, PrintFile } from "@prisma/client";
-import type { ReadFacts } from "./printCreation";
+import { readFrom, type ReadFacts } from "./printCreation";
 
 const log = createLogger("model-files");
 
@@ -87,16 +87,15 @@ export async function saveFileFromTemp(
   originalFilename: string,
   contentType: string | null | undefined,
   options: SaveFileOptions = {},
-): Promise<Print> {
+): Promise<PrintFile> {
   // Whose it is is checked before the lane (Lane 5), and again in the turn.
   await ownPrint(userId, printId);
   const staged = await stageSupportingFile(tempPath, originalFilename, options);
   try {
-    // The model read in the same turn: a delete after it can't make a save that went through look failed.
-    return await withModel(printId, "save-file", async (lane) => {
-      await saveStagedFileIn(lane, userId, printId, staged, contentType, options);
-      return prisma.print.findUniqueOrThrow({ where: { id: printId } });
-    });
+    // Answered with the row its commit wrote: nothing read after it can make a save that went through look failed.
+    return await withModel(printId, "save-file", (lane) =>
+      saveStagedFileIn(lane, userId, printId, staged, contentType, options),
+    );
   } finally {
     await staged.dispose();
   }
@@ -155,13 +154,12 @@ export async function saveFileFromTempIn(
   originalFilename: string,
   contentType: string | null | undefined,
   options: SaveFileOptions = {},
-): Promise<Print> {
+): Promise<PrintFile> {
   assertLane(lane, printId);
   await ownPrint(userId, printId);
   const staged = await stageSupportingFile(tempPath, originalFilename, options);
   try {
-    await saveStagedFileIn(lane, userId, printId, staged, contentType, options);
-    return await prisma.print.findUniqueOrThrow({ where: { id: printId } });
+    return await saveStagedFileIn(lane, userId, printId, staged, contentType, options);
   } finally {
     await staged.dispose();
   }
@@ -371,7 +369,10 @@ export async function putFileBackIn(
   assertLane(lane, record.printId);
   const print = await prisma.print.findUniqueOrThrow({ where: { id: record.printId } });
   // Only the file the change moved there (`landed`): another put in its place since stays, and the put-back fails.
-  return (await moveFileRowIn(lane, record, print.userId, was.filename, was.storagePath, landed)).renamed;
+  // Known by its inode, size and modified time: a move the failed change made and undid since renamed it, which moved
+  // its change time.
+  const file = landed && { ino: landed.ino, size: landed.size, mtimeNs: landed.mtimeNs };
+  return (await moveFileRowIn(lane, record, print.userId, was.filename, was.storagePath, file)).renamed;
 }
 
 /** Moves a file to `storagePath` under `filename`, its row switched in the same operation. */
@@ -460,8 +461,8 @@ export async function setFileRoleIn(
     });
   }
   // The same look decides both: a print that isn't there can't take the slot from one that is, and its facts are kept
-  // only while it's the file they were read from (inode, size and modified time).
-  const same = facts && now.ino === facts.ino && now.size === facts.size && now.mtimeNs === facts.mtimeNs;
+  // only while it's the file they were read from (inode, size and modified time, and change time where it's known).
+  const same = !!facts && readFrom(now, facts);
   const metadata = same ? facts.metadata : null;
   if (!isPreparedPrintFilename(record.filename) && !metadata) {
     throw new HttpError(400, "Only a sliced file can be the model's prepared print", "not_sliced");

@@ -43,7 +43,7 @@ import {
 import { printTemplateValues } from "../modelFiles/templateValues";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { entryState, sameEntry } from "../modelFiles/storageFs";
-import { abort, beginOp, bytesAfter, commit, move, type Moved, type Op } from "../modelFiles/journal";
+import { abort, beginOp, bytesAfter, commit, move, sameStamp, type Moved, type Op } from "../modelFiles/journal";
 import { createLogger } from "../logger";
 import { assertLane, inTurnOf, withModel, type Lane } from "../modelFiles/lane";
 
@@ -420,6 +420,8 @@ class Relocation {
   readonly stayed: string[] = [];
   private op: Op | null = null;
   private readonly writes: ((tx: Prisma.TransactionClient) => Promise<unknown>)[] = [];
+  /** Each moved file's place and the file that landed there, looked at again right before the commit. */
+  private readonly landed: { to: string; now: Moved["now"] }[] = [];
   constructor(
     private readonly lane: Lane,
     private readonly printId: string,
@@ -447,6 +449,7 @@ class Relocation {
       return;
     }
     this.writes.push((tx) => write(tx, moved));
+    this.landed.push({ to, now: moved.now });
     this.moved += 1;
     this.movedFrom.push(path.resolve(from));
   }
@@ -466,6 +469,13 @@ class Relocation {
   async commit(): Promise<void> {
     if (!this.writes.length && !this.op) return;
     const op = await this.begun();
+    // Each file still as it landed, its change time too, after every move of the pass: a row keeps nothing read of
+    // other bytes (Fs 3), and one written to since puts the pass back.
+    for (const { to, now } of this.landed) {
+      if (sameStamp(await entryState(to, "rename.look"), now)) continue;
+      await abort(op);
+      throw new HttpError(409, "A file changed while the model's files were being moved; try again", "file_changed");
+    }
     await commit(
       op,
       async (tx) => {

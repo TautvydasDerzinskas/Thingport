@@ -19,6 +19,7 @@ import {
   renamePlateIn,
   factsMoved,
   factsStill,
+  readFrom,
   sniffPlateAfter,
   type ReadFacts,
 } from "./printCreation";
@@ -591,7 +592,7 @@ async function factsBefore(found: Awaited<ReturnType<typeof fileOf>>): Promise<R
   // Read again after: facts read while another file took its place are no file's. They're answered as of the file
   // first seen, with nothing read, which the file there now isn't: so nothing is taken of them, and its hash goes.
   const after = await entryState(abs, "rename.look");
-  const same =
-    after.state === "file" && after.ino === seen.ino && after.size === seen.size && after.mtimeNs === seen.mtimeNs;
-  return { ino: seen.ino, size: seen.size, mtimeNs: seen.mtimeNs, metadata: same ? metadata : null };
+  const first = { ino: seen.ino, size: seen.size, mtimeNs: seen.mtimeNs, ctimeNs: seen.ctimeNs };
+  const same = after.state === "file" && readFrom(after, { ...first, metadata: null });
+  return { ...first, metadata: same ? metadata : null };
 }

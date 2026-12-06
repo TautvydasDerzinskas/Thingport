@@ -306,40 +306,47 @@ describe("adding files", () => {
     expect([replayed.id, replayed.kind, replayed.filename]).toEqual([saved.id, "plate", "wheel.stl"]);
   });
 
-  it("answers a buffer two scenes share, on a repeat that packs neither, as the one whose outcome isn't known", async () => {
-    const { print } = await model();
-    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "shared.bin" }] });
-    const files: [string, string | Buffer][] = [
-      ["a.gltf", scene],
-      ["b.gltf", scene],
-      ["shared.bin", Buffer.from([1, 2, 3, 4])],
-      // One that goes in each time, so the call answers each file.
-      ["notes.txt", "notes"],
-    ];
-    const first = await add(print.id, files, { op_id: "shared-repeat" });
-    expect(first.body.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, true, true, true]);
-    // The first scene's .glb fails as the disk does (not known), the second's is refused.
-    const write = fsPromises.writeFile;
-    let glbs = 0;
-    const writing = vi.spyOn(fsPromises, "writeFile").mockImplementation((async (...args: unknown[]) => {
-      if (String(args[0]).endsWith(".glb")) {
-        glbs += 1;
-        if (glbs === 1) throw Object.assign(new Error("disk failing"), { code: "EIO" });
-        throw new HttpError(400, "The scene can't be packed", "bad_scene");
+  it.each([
+    ["first", 1],
+    ["second", 2],
+  ])(
+    "answers a buffer two scenes share, on a repeat that packs neither, as the one whose outcome isn't known (%s)",
+    async (_order, unknownAt) => {
+      const { print } = await model();
+      const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "shared.bin" }] });
+      const files: [string, string | Buffer][] = [
+        ["a.gltf", scene],
+        ["b.gltf", scene],
+        ["shared.bin", Buffer.from([1, 2, 3, 4])],
+        // One that goes in each time, so the call answers each file.
+        ["notes.txt", "notes"],
+      ];
+      const first = await add(print.id, files, { op_id: "shared-repeat" });
+      expect(first.body.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, true, true, true]);
+      // One scene's .glb fails as the disk does (not known), the other's is refused, in either order.
+      const write = fsPromises.writeFile;
+      let glbs = 0;
+      const writing = vi.spyOn(fsPromises, "writeFile").mockImplementation((async (...args: unknown[]) => {
+        if (String(args[0]).endsWith(".glb")) {
+          glbs += 1;
+          if (glbs === unknownAt) throw Object.assign(new Error("disk failing"), { code: "EIO" });
+          throw new HttpError(400, "The scene can't be packed", "bad_scene");
+        }
+        return Reflect.apply(write, fsPromises, args);
+      }) as never);
+      let again: Awaited<ReturnType<typeof add>>;
+      try {
+        again = await add(print.id, files, { op_id: "shared-repeat" });
+      } finally {
+        writing.mockRestore();
       }
-      return Reflect.apply(write, fsPromises, args);
-    }) as never);
-    let again: Awaited<ReturnType<typeof add>>;
-    try {
-      again = await add(print.id, files, { op_id: "shared-repeat" });
-    } finally {
-      writing.mockRestore();
-    }
-    const [a, b, shared, notes] = again.body.results;
-    expect([a.ok, a.status, b.status, notes.ok]).toEqual([false, 500, 400, true]);
-    expect([shared.ok, shared.status]).toEqual([false, 500]);
-    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
-  });
+      const [a, b, shared, notes] = again.body.results;
+      expect([a.ok, b.ok, notes.ok]).toEqual([false, false, true]);
+      expect([a.status, b.status].toSorted()).toEqual([400, 500]);
+      expect([shared.ok, shared.status]).toEqual([false, 500]);
+      await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+    },
+  );
 
   it("answers a numbered plate's request sent again with the name it was saved as, though it's been renamed", async () => {
     const { print } = await model();
@@ -1345,6 +1352,12 @@ describe("changing what a file is", () => {
     faults.at("rename:journal.move", 1, "EXDEV");
     const opening = pauseAt("open:journal.move", 1, { path: original });
     const opened = pauseAt("opened:journal.move", 1, { path: original });
+    const open = fsPromises.open;
+    const copies: string[] = [];
+    const watching = vi.spyOn(fsPromises, "open").mockImplementation((async (...args: unknown[]) => {
+      if (String(args[0]).endsWith(".part")) copies.push(String(args[0]));
+      return Reflect.apply(open, fsPromises, args);
+    }) as never);
     const res = kit.start(() => patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
     // Another file in its place as the copy opens it, then the original back before anything looks at it again.
     await opening.reachedBy(res);
@@ -1361,7 +1374,10 @@ describe("changing what a file is", () => {
       opened.release();
     }
     const done = await res;
+    watching.mockRestore();
     expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
+    // Refused as it was opened: nothing of the file in its place was copied.
+    expect(copies).toEqual([]);
     expect(fs.readFileSync(original)).toEqual(bytes);
     expect(fs.existsSync(path.join(path.dirname(original), "print.3mf"))).toBe(false);
     expect(await prisma.plate.findUnique({ where: { id: plate.id } })).not.toBeNull();
@@ -1454,6 +1470,44 @@ describe("changing what a file is", () => {
     expect(fs.readFileSync(landedAt, "utf8")).toBe("another file");
     expect(await prisma.printFile.count({ where: { printId: print.id, filename: "notes.txt" } })).toBe(0);
     fs.rmSync(landedAt);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "takes no sliced facts for the prepared print from a file written to in place since they were read, its time put back",
+    async () => {
+      const { print } = await model();
+      const [job] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "supporting" })).body.results;
+      const row = await prisma.printFile.findUniqueOrThrow({ where: { id: job.id } });
+      const abs = path.join(STORAGE, row.storagePath);
+      // The turn's look, after the two that read its facts: written to in place just then.
+      const looking = pauseAt("fileState:rename.look", 3, { path: abs });
+      const res = kit.start(() => patch(print.id, job.id, { role: "prepared" }));
+      await looking.reachedBy(res);
+      try {
+        await rewriteKeepingTime(abs);
+      } finally {
+        looking.release();
+      }
+      const done = await res;
+      expect([done.status, done.body.code]).toEqual([400, "not_sliced"]);
+      expect((await prisma.print.findUniqueOrThrow({ where: { id: print.id } })).preparedFileId).not.toBe(job.id);
+      await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+    },
+  );
+
+  it("answers a saved file with the row its commit wrote, reading the model no more after it", async () => {
+    const { print } = await model();
+    const temp = path.join(fs.mkdtempSync(path.join(STORAGE, "..", "save-")), "notes.txt");
+    fs.writeFileSync(temp, "notes");
+    const reads = vi.spyOn(prisma.print, "findUniqueOrThrow").mockRejectedValue(new Error("database gone"));
+    let saved: Awaited<ReturnType<typeof saveFileFromTemp>>;
+    try {
+      saved = await saveFileFromTemp(owner.id, print.id, temp, "notes.txt", "text/plain");
+    } finally {
+      reads.mockRestore();
+    }
+    expect(saved).toMatchObject({ printId: print.id, filename: "notes.txt", role: "SUPPORTING" });
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
@@ -2626,6 +2680,8 @@ describe("changing what a file is", () => {
         const kept = await prisma.plate.findUniqueOrThrow({ where: { id: second.id } });
         expect(kept.storagePath).toBe(second.storagePath);
         expect(fs.readFileSync(from)).toEqual(bytes);
+        // Not the copy as it landed, so its undo leaves it where it is.
+        expect(fs.existsSync(to)).toBe(true);
         fs.rmSync(to, { force: true });
         await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
       }),
@@ -2657,6 +2713,70 @@ describe("changing what a file is", () => {
       await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
     },
   );
+
+  it.skipIf(process.platform === "win32")(
+    "refuses to make a supporting file a plate when it's written to in place after its move, its time put back",
+    () =>
+      withPlatesApart(async () => {
+        const made = await kit.model(owner, { plates: ["first.stl"], supporting: ["part.stl"] });
+        const [part] = made.files;
+        const print = await prisma.print.findUniqueOrThrow({ where: { id: made.print.id } });
+        const to = path.join(STORAGE, await plateStoragePathFor(print, part, "part.stl", 1));
+        expect(to).not.toBe(path.join(STORAGE, part.storagePath));
+        // The last look before the commit, at the place the rename put it: written to in place just then.
+        const looking = pauseAt("fileState:rename.look", 1, { path: to });
+        const res = kit.start(() => patch(made.print.id, part.id, { role: "plate" }));
+        await looking.reachedBy(res);
+        try {
+          await rewriteKeepingTime(to);
+        } finally {
+          looking.release();
+        }
+        const done = await res;
+        expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
+        expect(await prisma.printFile.findUnique({ where: { id: part.id } })).not.toBeNull();
+        expect(await prisma.plate.count({ where: { printId: made.print.id } })).toBe(1);
+        await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+      }),
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "refuses to make a supporting file a plate in place when it's written to before the commit, its time put back",
+    async () => {
+      const made = await kit.model(owner, { plates: ["first.stl"], supporting: ["part.stl"] });
+      const [part] = made.files;
+      const abs = path.join(STORAGE, part.storagePath);
+      // Staying where it is: the last look before the commit, after the one that found it staying.
+      const looking = pauseAt("fileState:rename.look", 2, { path: abs });
+      const res = kit.start(() => patch(made.print.id, part.id, { role: "plate" }));
+      await looking.reachedBy(res);
+      try {
+        await rewriteKeepingTime(abs);
+      } finally {
+        looking.release();
+      }
+      const done = await res;
+      expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
+      expect(await prisma.printFile.findUnique({ where: { id: part.id } })).not.toBeNull();
+      expect(await prisma.plate.count({ where: { printId: made.print.id } })).toBe(1);
+      await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+    },
+  );
+
+  it("puts a renamed file's name back when its role change fails once it's moved, though that moved it again", () =>
+    withPlatesApart(async () => {
+      const made = await kit.model(owner, { plates: ["first.stl"], supporting: ["part.stl"] });
+      const [part] = made.files;
+      const abs = path.join(STORAGE, part.storagePath);
+      // The role change's move, after the rename's: its look where it landed fails, so it's put back at once, which
+      // renames the file again.
+      faults.at("fileState:journal.landed", 2, "EIO");
+      const done = await patch(made.print.id, part.id, { name: "renamed.stl", role: "plate" });
+      expect(done.status).toBeGreaterThanOrEqual(500);
+      expect((await prisma.printFile.findUniqueOrThrow({ where: { id: part.id } })).filename).toBe("part.stl");
+      expect(fs.existsSync(abs)).toBe(true);
+      await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+    }));
 
   it("refuses to make a supporting file a plate when its file is gone at the last look before the commit", () =>
     withPlatesApart(async () => {

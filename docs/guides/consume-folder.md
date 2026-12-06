@@ -80,9 +80,13 @@ and the notification says how many files ended up there. That covers:
   inside a model's folder are attached instead)
 - ZIPs that are damaged or not really ZIPs
 - files over the size limit, 512 MB per file by default (`IMPORT_MAX_MB`)
+- glTF scenes that can't be packed because a file they name is missing. The scene goes in with the files it names,
+  under the same paths, or in a folder of its own named after it when those places are taken
 
 Thingport never looks inside **Not imported** again, so nothing is retried forever. If a file with the same name is
-already there, the new one gets " (2)". To try again, fix the file and move it back into the consume folder.
+already there, the new one gets " (2)". To try again, fix the file and move it back into the consume folder; for a glTF
+scene, move the whole group back together, so it finds its files. A scene already there with the same files isn't
+set aside twice, and a ZIP whose scenes can't be set aside stays in the consume folder for the next run.
 
 ## Tips for large libraries
 
