@@ -85,6 +85,8 @@ export type AuthorOut = {
   is_linked: boolean;
   /** Their page on the provider: the one the import saved, else built from their id (MakerWorld) or found in `links`. */
   profile_url: string | null;
+  /** When the row last changed: of two copies of an author, the page keeps the later one, whatever order they came in. */
+  updated_at: string;
 };
 
 export function toAuthorOut(author: Author, isLinked = false): AuthorOut {
@@ -102,6 +104,7 @@ export function toAuthorOut(author: Author, isLinked = false): AuthorOut {
     is_linked: isLinked,
     // Never from links an admin edited: those aren't the site's, and the page the provider builds from the id stays.
     profile_url: author.profileUrl ?? authorProfileUrl({ ...author, links: author.linksEdited ? [] : author.links }),
+    updated_at: author.updatedAt.toISOString(),
   };
 }
 

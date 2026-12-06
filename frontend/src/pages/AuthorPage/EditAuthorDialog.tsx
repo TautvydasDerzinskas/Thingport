@@ -5,7 +5,7 @@ import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
-import { authorsApi, type Author, type AuthorPatch } from "../../api/authors";
+import { AuthorSaveError, authorsApi, type Author, type AuthorPatch } from "../../api/authors";
 import { UnauthorizedError } from "../../api/client";
 import { newLocalId } from "../../utils/localId";
 import { isWebAddress, withScheme } from "../../utils/webAddress";
@@ -91,7 +91,8 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
         onUnauthorized?.();
         return;
       }
-      setError(err instanceof Error ? err.message : t("models:author.editAuthor.saveFailed"));
+      // The server's reason when it refused; when the request never reached it, the browser's words aren't shown.
+      setError(err instanceof AuthorSaveError ? err.message : t("models:author.editAuthor.saveFailed"));
     } finally {
       setSaving(false);
     }

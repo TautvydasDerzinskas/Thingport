@@ -53,6 +53,7 @@ import ModelsVisibilityToggle from "./ModelsVisibilityToggle";
 import AvatarDialog from "../../components/profile/AvatarDialog";
 import EditableAvatar from "../../components/profile/EditableAvatar";
 import AuthorActionsMenu from "./AuthorActionsMenu";
+import { latestAuthor, withNewerEmbedded } from "./latestAuthor";
 
 const PAGE_SIZE = 24;
 // What the page shows beside the grid, put back with it on the way back.
@@ -83,11 +84,12 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const isBackgroundReload = useBackgroundReload(finishedVersion);
   // A page on its way when the list reloads belongs to the old list, and is dropped.
   const listRun = useRef(0);
-  // Counts reads of the author: only the latest one started goes on screen. Every save and claim starts one once it's
-  // answered, so whatever order the answers come back in, the page ends on what the server holds.
+  // Counts reads of the author started. Which copy shows is settled by its own time (latestAuthor), in whatever order
+  // they come; this only says whose failure speaks for the page: the latest one started, as a later one may yet come.
   const authorReads = useRef(0);
-  // A save's or claim's answer is on screen and no read since has: one that fails meanwhile offers a Retry.
-  const unreconciled = useRef(false);
+  // Set as a save's or claim's answer goes on screen, to the reads started by then: a read started after it confirms
+  // what's shown, or fails and offers a Retry, as someone else may have changed the author since. Null once confirmed.
+  const unconfirmedSince = useRef<number | null>(null);
   // The author on screen, for a save that comes back after the page has moved on to another.
   const shownAuthorId = useRef(authorId);
   const { items, setItems, hasMore, setHasMore, loading, setLoading, returning, restored } = useRememberedList<
@@ -96,7 +98,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   >({ loadingAtFirst: true, alongside: (): AuthorAlongside => ({ author, myLinks }) });
   const [retainedAuthor, setAuthor] = useState<Author | null>(restored?.author ?? null);
   const author = retainedAuthor?.id === authorId ? retainedAuthor : null;
-  const [settledAuthorId, setSettledAuthorId] = useState(authorId);
+  // Its read failed: "not found" shows, unless an author is already on screen.
   const [failedAuthorId, setFailedAuthorId] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [offset, setOffset] = useState(items.length);
@@ -105,6 +107,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const shownItems = useMemo(() => (author ? withAuthor(items, author) : items), [items, author]);
   // Authors the viewer has claimed: self-mode provider chips, and whether "It's me!" shows.
   const [myLinks, setMyLinks] = useState<Author[]>(restored?.myLinks ?? []);
+  // "It's me!" waits for them: an author of a provider the viewer already claimed one of can't be claimed.
+  const [myLinksRead, setMyLinksRead] = useState(Boolean(restored));
   const [linking, setLinking] = useState(false);
   const [editing, setEditing] = useState(false);
   // Which opening of the editor is up, if any: a save closes the one that sent it, not one opened since.
@@ -154,29 +158,42 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
       autoHideMs: 10000,
     });
 
-  // Not for an author the page has left: that would drop the read of the one it's on. A failed read offers a Retry:
-  // what's shown may be older than what the server holds.
+  // A copy of the author, from a read, a save or a claim: shown if it's the page's author and no older than what is.
+  const showAuthor = (incoming: Author) => {
+    if (incoming.id !== shownAuthorId.current) return;
+    setAuthor((current) => latestAuthor(current, incoming));
+  };
+
+  const authorReadDone = (read: number, fresh: Author) => {
+    if (fresh.id !== shownAuthorId.current) return;
+    showAuthor(fresh);
+    if (unconfirmedSince.current !== null && read > unconfirmedSince.current) unconfirmedSince.current = null;
+  };
+
+  // Whether the failure is the page's: not when a later read is on its way, or the page has left the author.
+  const authorReadFailed = (read: number, id: string, err: unknown) => {
+    if (handleError(err) || read !== authorReads.current || id !== shownAuthorId.current) return false;
+    if (unconfirmedSince.current !== null && read > unconfirmedSince.current) offerRefreshRetry(id);
+    return true;
+  };
+
+  // After a save or claim: its answer is shown, and the server's copy, read after it, is what stays. Not for an author
+  // the page has left.
   const refreshAuthor = (id: string) => {
     if (id !== shownAuthorId.current) return;
-    unreconciled.current = true;
+    unconfirmedSince.current = authorReads.current;
     const read = ++authorReads.current;
-    authorsApi
-      .get(id)
-      .then((fresh) => {
-        if (read === authorReads.current && fresh.id === shownAuthorId.current) {
-          unreconciled.current = false;
-          setAuthor(fresh);
-        }
-      })
-      .catch((err) => {
-        if (handleError(err) || read !== authorReads.current || id !== shownAuthorId.current) return;
-        offerRefreshRetry(id);
-      });
+    authorsApi.get(id).then(
+      (fresh) => authorReadDone(read, fresh),
+      (err: unknown) => {
+        authorReadFailed(read, id, err);
+      },
+    );
   };
 
   useEffect(() => {
     shownAuthorId.current = authorId;
-    unreconciled.current = false;
+    unconfirmedSince.current = null;
     // Its draft and Save are the author it was opened for.
     setEditingAuthor(null);
   }, [authorId]);
@@ -184,7 +201,6 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   useEffect(() => {
     if (!authorId) return;
     let cancelled = false;
-    const read = ++authorReads.current;
     listRun.current += 1;
     setLoadingMore(false);
     // Back to this list puts it back as it was left, then checks it quietly, like a reload nobody asked for.
@@ -196,79 +212,56 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
       setLoading(true);
       setFailedAuthorId(null);
     }
-    (async () => {
-      try {
-        if (isSelf) {
-          const [printsResult, linkedAuthors] = await Promise.all([
-            printsApi.list({
-              author_id: SELF_AUTHOR_ID,
-              generative: generative || undefined,
-              hide_providers: hiddenProviders,
-              license_allows: licenseAllows,
-              licensed: licensed || undefined,
-              order_by: sortMode,
-              order_direction: direction,
-              limit,
-              offset: 0,
-            }),
-            authorsApi.myLinks(),
-          ]);
-          if (cancelled) return;
-          setAuthor(null);
-          setMyLinks(linkedAuthors);
-          setItems(printsResult.items);
-          setOffset(printsResult.items.length);
-          setHasMore(printsResult.hasMore);
-          return;
-        }
-        // The author goes on screen as soon as it's read, even if the list or the links then fail. A read a newer one
-        // replaced, from a save or a claim, is dropped whether it comes back or fails. One that replaced a save's read and
-        // fails in the background offers a Retry, as that read would have: what's shown may be older than the server's.
-        const authorRead = authorsApi.get(authorId).then(
-          (authorResult) => {
-            if (cancelled || read !== authorReads.current) return;
-            unreconciled.current = false;
-            setAuthor(authorResult);
-          },
-          (err: unknown) => {
-            if (read !== authorReads.current) return;
-            if (!cancelled && background && unreconciled.current && !(err instanceof UnauthorizedError)) {
-              offerRefreshRetry(authorId);
-            }
-            throw err;
-          },
-        );
-        const [, printsResult, linkedAuthors] = await Promise.all([
-          authorRead,
-          printsApi.list({
-            author_id: authorId,
-            generative: generative || undefined,
-            hide_providers: hiddenProviders,
-            license_allows: licenseAllows,
-            licensed: licensed || undefined,
-            order_by: sortMode,
-            order_direction: direction,
-            limit,
-            offset: 0,
-          }),
-          authorsApi.myLinks(),
-        ]);
+    // The author, their models and the viewer's claimed authors are read side by side, and each goes on screen as it
+    // comes: a list that fails doesn't take the author, or an editor open on them, with it.
+    if (!isSelf) {
+      const read = ++authorReads.current;
+      authorsApi.get(authorId).then(
+        (fresh) => authorReadDone(read, fresh),
+        (err: unknown) => {
+          if (authorReadFailed(read, authorId, err)) setFailedAuthorId(authorId);
+        },
+      );
+    }
+    printsApi
+      .list({
+        author_id: isSelf ? SELF_AUTHOR_ID : authorId,
+        generative: generative || undefined,
+        hide_providers: hiddenProviders,
+        license_allows: licenseAllows,
+        licensed: licensed || undefined,
+        order_by: sortMode,
+        order_direction: direction,
+        limit,
+        offset: 0,
+      })
+      .then((result) => {
         if (cancelled) return;
-        setMyLinks(linkedAuthors);
-        setItems(printsResult.items);
-        setOffset(printsResult.items.length);
-        setHasMore(printsResult.hasMore);
-      } catch (err) {
+        setAuthor((current) => withNewerEmbedded(current, result.items));
+        setItems(result.items);
+        setOffset(result.items.length);
+        setHasMore(result.hasMore);
+      })
+      .catch((err: unknown) => {
+        if (cancelled || handleError(err) || background) return;
+        // The list asked for isn't the one shown before it.
+        setItems([]);
+        setHasMore(false);
+        showToast({ message: t("models:errors.loadFailed"), severity: "error" });
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    authorsApi
+      .myLinks()
+      .then((linked) => {
         if (cancelled) return;
-        if (handleError(err) || background) return;
-        setFailedAuthorId(authorId);
-      } finally {
-        if (!cancelled) {
-          setSettledAuthorId(authorId);
-          setLoading(false);
-        }
-      }
-    })();
+        setMyLinks(linked);
+        setMyLinksRead(true);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) handleError(err);
+      });
     return () => {
       cancelled = true;
     };
@@ -292,6 +285,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         offset,
       });
       if (run !== listRun.current) return;
+      setAuthor((current) => withNewerEmbedded(current, result.items));
       setItems((prev) => [...prev, ...result.items]);
       setOffset(offset + result.items.length);
       setHasMore(result.hasMore);
@@ -306,7 +300,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
 
   const linkedToMe = Boolean(author && myLinks.some((a) => a.id === author.id));
   const viewerHasProviderLinked = Boolean(author && myLinks.some((a) => a.provider === author.provider));
-  const canClaim = !isSelf && Boolean(author) && !author!.is_linked && !viewerHasProviderLinked;
+  const canClaim = !isSelf && myLinksRead && Boolean(author) && !author!.is_linked && !viewerHasProviderLinked;
 
   const handleClaim = async () => {
     if (!author) return;
@@ -319,13 +313,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     setLinking(true);
     try {
       const result = await authorsApi.link(author.id);
-      // A claim changes who they are, not their name, bio or links: those shown may be newer than the ones it read,
-      // from a save or a read since, and the read after it brings anything else.
-      setAuthor((current) => {
-        if (current?.id !== result.author.id) return current;
-        const { name, bio, bio_translated, links } = current;
-        return { ...result.author, name, bio, bio_translated, links };
-      });
+      showAuthor(result.author);
       refreshAuthor(result.author.id);
       setMyLinks((prev) => [...prev, result.author]);
       onUserUpdated?.(result.user);
@@ -364,11 +352,11 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     }
   };
 
-  if (!isSelf && !author && (loading || settledAuthorId !== authorId)) {
+  if (!isSelf && !author && failedAuthorId !== authorId) {
     return <ProfileLayoutSkeleton />;
   }
 
-  if (failedAuthorId === authorId || (!isSelf && !author)) {
+  if (!isSelf && !author) {
     return (
       <Stack alignItems="center" spacing={1} sx={{ py: 8, color: "text.secondary" }}>
         <Typography variant="body2">{t("models:author.notFound")}</Typography>
@@ -617,10 +605,9 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
             // Saved after the page moved on to another author: that one's editor and read stand.
             if (saved.id !== shownAuthorId.current) return;
             if (!keepOpen) setEditingAuthor((open) => (open === editingAuthor ? null : open));
-            // Shown at once: a read started before this answer came may hold the name from before it, and
-            // refreshAuthor below drops any such read still on its way. Another save, or an import, may have crossed
-            // this one: the server's copy, read after it, is what stays.
-            setAuthor(saved);
+            // Shown at once, unless a copy written after it is already on screen. Another save, or an import, may have
+            // crossed this one: the server's copy, read after it, is what stays.
+            showAuthor(saved);
             refreshAuthor(saved.id);
           }}
           onUnauthorized={onUnauthorized}

@@ -92,16 +92,27 @@ async function refreshFromImport(
   if (info.name != null) {
     writes.push(prisma.author.updateMany({ where: { id, nameEdited: false }, data: { name: info.name } }));
   }
-  if (info.bio != null || info.bioTranslated != null) {
+  if (info.bio != null) {
+    // A different bio takes its own translation, or none: the stored one is of the bio it replaces. The same bio keeps
+    // the stored translation unless the import brings one. Each write compares with the bio stored as it runs, so an
+    // import crossing this one can't make the choice stale.
     writes.push(
       prisma.author.updateMany({
-        where: { id, bioEdited: false },
-        // A new bio takes its own translation, or none: the stored one is of the bio it replaces.
-        data:
-          info.bio != null
-            ? { bio: info.bio, bioTranslated: info.bioTranslated ?? null }
-            : { bioTranslated: info.bioTranslated },
+        where: { id, bioEdited: false, OR: [{ bio: null }, { bio: { not: info.bio } }] },
+        data: { bio: info.bio, bioTranslated: info.bioTranslated ?? null },
       }),
+    );
+    if (info.bioTranslated != null) {
+      writes.push(
+        prisma.author.updateMany({
+          where: { id, bioEdited: false, bio: info.bio },
+          data: { bioTranslated: info.bioTranslated },
+        }),
+      );
+    }
+  } else if (info.bioTranslated != null) {
+    writes.push(
+      prisma.author.updateMany({ where: { id, bioEdited: false }, data: { bioTranslated: info.bioTranslated } }),
     );
   }
   if (info.links.length) {

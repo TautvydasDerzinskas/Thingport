@@ -197,7 +197,9 @@ export default function EditProfileDialog({ user, linkedAuthors, onClose, onSave
   const bioChanged = trimmedBio !== (user.bio ?? "").trim();
   const cleanLinks = links.map((link) => withScheme(link.value)).filter(Boolean);
   const linksChanged = cleanLinks.join("\n") !== (user.links ?? []).join("\n");
-  const linksValid = cleanLinks.every(isWebAddress);
+  // Only links being saved are checked: a stored one the server now refuses (a space in it) doesn't block a bio edit,
+  // which doesn't send the links.
+  const linksValid = !linksChanged || cleanLinks.every(isWebAddress);
   const usernameChanged = Boolean(handleHost) && usernameState !== "unchanged";
   const dirty = coverChanged || positionChanged || bioChanged || linksChanged || usernameChanged;
 

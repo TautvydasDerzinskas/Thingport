@@ -16,6 +16,18 @@ export type AuthorPatch = {
  *  them as before; `retryLicenseFiles` retries those. */
 export type SavedAuthor = Author & { license_sync_failed: boolean };
 
+/** The server answered a save with a refusal: its message says why. Anything else thrown on a save (the request never
+ *  reaching it) is the browser's, in the browser's words, and is better shown as the translated "couldn't save". */
+export class AuthorSaveError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AuthorSaveError";
+  }
+}
+
+const saveRefused = async (res: Response) =>
+  new AuthorSaveError(await readErrorMessage(res, i18next.t("author.editAuthor.saveFailed", { ns: "models" })));
+
 export const authorsApi = {
   get: async (id: string): Promise<Author> => {
     const res = await fetch(`${apiBase()}/author/${id}`, { headers: authHeaders() });
@@ -44,9 +56,7 @@ export const authorsApi = {
       body: JSON.stringify(patch),
     });
     if (res.status === 401) throw new UnauthorizedError();
-    if (!res.ok) {
-      throw new Error(await readErrorMessage(res, i18next.t("author.editAuthor.saveFailed", { ns: "models" })));
-    }
+    if (!res.ok) throw await saveRefused(res);
     return res.json();
   },
 
@@ -55,9 +65,7 @@ export const authorsApi = {
   retryLicenseFiles: async (id: string): Promise<SavedAuthor> => {
     const res = await fetch(`${apiBase()}/author/${id}/license-files`, { method: "POST", headers: authHeaders() });
     if (res.status === 401) throw new UnauthorizedError();
-    if (!res.ok) {
-      throw new Error(await readErrorMessage(res, i18next.t("author.editAuthor.saveFailed", { ns: "models" })));
-    }
+    if (!res.ok) throw await saveRefused(res);
     return res.json();
   },
 };

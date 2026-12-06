@@ -334,6 +334,24 @@ describe("editing an author", () => {
     expect(after.bioTranslated).toBeNull();
   });
 
+  it("keeps the translation when an import brings the same bio without one", async () => {
+    const info = {
+      ...authorInfo("makerworld", "bio-same", `Site name ${stamp}`),
+      bio: "Labas",
+      bioTranslated: "Hello",
+    };
+    const author = (await upsertAuthorFromImport(info))!;
+
+    await upsertAuthorFromImport({ ...info, bioTranslated: null });
+    let after = await prisma.author.findUniqueOrThrow({ where: { id: author.id } });
+    expect(after.bio).toBe("Labas");
+    expect(after.bioTranslated).toBe("Hello");
+
+    await upsertAuthorFromImport({ ...info, bioTranslated: "Hi" });
+    after = await prisma.author.findUniqueOrThrow({ where: { id: author.id } });
+    expect(after.bioTranslated).toBe("Hi");
+  });
+
   it("keeps an edit saved while an import was on its way", async () => {
     const info = { ...authorInfo("makerworld", "edit-race", `Site name ${stamp}`), bio: "Site bio" };
     const author = (await upsertAuthorFromImport(info))!;

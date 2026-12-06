@@ -166,6 +166,8 @@ export type Author = {
   // Always false on an Author embedded in a Print; only the author endpoints compute it.
   is_linked: boolean;
   profile_url: string | null;
+  /** When the server last changed it: of two copies, the later is the one to show. */
+  updated_at: string;
 };
 
 /** A zip the server won't make: more files, or more bytes, than a zip holds. */
