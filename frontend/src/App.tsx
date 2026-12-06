@@ -722,14 +722,20 @@ export default function App() {
       // Saved only for the account that picked it, should its turn come after a sign-out or another account's sign-in.
       const account = readUser()?.id;
       setThemeSelection(selected);
+      const goBack = () => {
+        if (save === latestThemeSave.current) setThemeSelection(confirmedTheme.current);
+      };
       const result = themeRequests.current.then(async () => {
-        if (!readToken() || readUser()?.id !== account) return false;
+        if (!readToken() || readUser()?.id !== account) {
+          goBack();
+          return false;
+        }
         try {
           await settingsApi.updateTheme({ theme: selected });
           confirmedTheme.current = confirmSavedTheme(selected);
           return true;
         } catch (err) {
-          if (save === latestThemeSave.current) setThemeSelection(confirmedTheme.current);
+          goBack();
           if (err instanceof UnauthorizedError) handleUnauthorized();
           return false;
         }
