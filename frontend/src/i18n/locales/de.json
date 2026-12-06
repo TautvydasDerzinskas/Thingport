@@ -5572,6 +5572,100 @@
           "tool": "MakerWorld-3MF-Normalisierer"
         }
       }
+    },
+    "season": {
+      "newYear": {
+        "name": "Neujahr",
+        "about": "Ein frisches Jahr voller Drucke. Frohes neues Jahr!"
+      },
+      "lunarNewYear": {
+        "name": "Mondneujahr",
+        "about": "Das Neujahr des Mondkalenders, begrüßt mit roten Laternen."
+      },
+      "valentines": {
+        "name": "Valentinstag",
+        "about": "Für die Menschen, die du liebst, und alles, was du für sie druckst."
+      },
+      "holi": {
+        "name": "Holi",
+        "about": "Das hinduistische Fest der Farben, das den Frühling begrüßt."
+      },
+      "womensDay": {
+        "name": "Internationaler Frauentag",
+        "about": "Ein Hoch auf Frauen überall, Makerinnen inklusive."
+      },
+      "stPatricks": {
+        "name": "St. Patrick's Day",
+        "about": "Irlands Feiertag: Kleeblätter und alles in Grün."
+      },
+      "spring": {
+        "name": "Frühlingsanfang",
+        "about": "Die März-Tagundnachtgleiche: Tag und Nacht sind gleich lang."
+      },
+      "ramadan": {
+        "name": "Ramadan und Eid al-Fitr",
+        "about": "Der Fastenmonat und Eid, das Fest, das ihn beendet."
+      },
+      "aprilFools": {
+        "name": "1. April",
+        "about": "Heute stimmt irgendwas nicht ganz …"
+      },
+      "easter": {
+        "name": "Ostern",
+        "about": "Karfreitag bis Ostermontag: Eier, Hasen und Frühling."
+      },
+      "saltibarsciai": {
+        "name": "Šaltibarščių diena",
+        "about": "Der Vilniuser Tag der Šaltibarščiai, der kalten rosa Rote-Bete-Suppe."
+      },
+      "summer": {
+        "name": "Sommeranfang",
+        "about": "Die Juni-Sonnenwende: der längste Tag des Jahres."
+      },
+      "jonines": {
+        "name": "Joninės",
+        "about": "Litauischer Mittsommer: Feuer und die Suche nach der Farnblüte."
+      },
+      "birthday": {
+        "name": "Thingports Geburtstag",
+        "about": "Thingports erster Commit kam am 7. September 2026."
+      },
+      "programmersDay": {
+        "name": "Tag des Programmierers",
+        "about": "Der 256. Tag des Jahres, 2⁸, für alle, die Code schreiben."
+      },
+      "autumn": {
+        "name": "Herbstanfang",
+        "about": "Die September-Tagundnachtgleiche: Tag und Nacht sind gleich lang."
+      },
+      "coffee": {
+        "name": "Internationaler Tag des Kaffees",
+        "about": "Treibstoff für lange Drucke und spätes Slicing."
+      },
+      "diwali": {
+        "name": "Diwali",
+        "about": "Das Lichterfest: Lampen für den Sieg des Lichts über die Dunkelheit."
+      },
+      "halloween": {
+        "name": "Halloween",
+        "about": "Kürbisse, Kostüme und gruselige Drucke."
+      },
+      "muertos": {
+        "name": "Día de los Muertos",
+        "about": "Mexikos Tag der Toten: Man gedenkt der Verstorbenen mit Studentenblumen."
+      },
+      "hanukkah": {
+        "name": "Chanukka",
+        "about": "Das jüdische Lichterfest: an jedem der acht Abende eine Kerze mehr."
+      },
+      "winter": {
+        "name": "Winteranfang",
+        "about": "Die Dezember-Sonnenwende: die längste Nacht des Jahres."
+      },
+      "christmas": {
+        "name": "Weihnachten",
+        "about": "Frohe Weihnachten und schöne Feiertage!"
+      }
     }
   },
   "common": {

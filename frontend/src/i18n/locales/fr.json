@@ -5812,6 +5812,100 @@
           "tool": "Normaliseur 3MF MakerWorld"
         }
       }
+    },
+    "season": {
+      "newYear": {
+        "name": "Nouvel An",
+        "about": "Une nouvelle année d'impressions. Bonne année !"
+      },
+      "lunarNewYear": {
+        "name": "Nouvel An lunaire",
+        "about": "Le nouvel an du calendrier lunaire, accueilli avec des lanternes rouges."
+      },
+      "valentines": {
+        "name": "Saint-Valentin",
+        "about": "Pour ceux que vous aimez, et ce que vous imprimez pour eux."
+      },
+      "holi": {
+        "name": "Holi",
+        "about": "La fête hindoue des couleurs, qui accueille le printemps."
+      },
+      "womensDay": {
+        "name": "Journée internationale des droits des femmes",
+        "about": "Pour les femmes du monde entier, créatrices comprises."
+      },
+      "stPatricks": {
+        "name": "Saint-Patrick",
+        "about": "La fête de l'Irlande : trèfles et tout en vert."
+      },
+      "spring": {
+        "name": "Premier jour du printemps",
+        "about": "L'équinoxe de mars : le jour et la nuit ont la même durée."
+      },
+      "ramadan": {
+        "name": "Ramadan et Aïd al-Fitr",
+        "about": "Le mois du jeûne, et l'Aïd, la fête qui le clôt."
+      },
+      "aprilFools": {
+        "name": "Poisson d'avril",
+        "about": "Quelque chose cloche aujourd'hui…"
+      },
+      "easter": {
+        "name": "Pâques",
+        "about": "Du Vendredi saint au lundi de Pâques : œufs, lapins et printemps."
+      },
+      "saltibarsciai": {
+        "name": "Šaltibarščių diena",
+        "about": "La fête vilnoise des šaltibarščiai, la soupe froide et rose à la betterave."
+      },
+      "summer": {
+        "name": "Premier jour de l'été",
+        "about": "Le solstice de juin : le jour le plus long de l'année."
+      },
+      "jonines": {
+        "name": "Joninės",
+        "about": "La Saint-Jean lituanienne : feux de joie et quête de la fleur de fougère."
+      },
+      "birthday": {
+        "name": "Anniversaire de Thingport",
+        "about": "Le premier commit de Thingport date du 7 septembre 2026."
+      },
+      "programmersDay": {
+        "name": "Journée internationale des programmeurs",
+        "about": "Le 256e jour de l'année, 2⁸, pour celles et ceux qui écrivent du code."
+      },
+      "autumn": {
+        "name": "Premier jour de l'automne",
+        "about": "L'équinoxe de septembre : le jour et la nuit ont la même durée."
+      },
+      "coffee": {
+        "name": "Journée internationale du café",
+        "about": "Du carburant pour les longues impressions et le tranchage tardif."
+      },
+      "diwali": {
+        "name": "Diwali",
+        "about": "La fête des lumières : des lampes allumées pour la victoire de la lumière sur l'obscurité."
+      },
+      "halloween": {
+        "name": "Halloween",
+        "about": "Citrouilles, déguisements et impressions qui font peur."
+      },
+      "muertos": {
+        "name": "Día de los Muertos",
+        "about": "Le jour des morts mexicain, où l'on honore ses proches avec des œillets d'Inde."
+      },
+      "hanukkah": {
+        "name": "Hanoucca",
+        "about": "La fête juive des lumières : une bougie de plus à chacune des huit nuits."
+      },
+      "winter": {
+        "name": "Premier jour de l'hiver",
+        "about": "Le solstice de décembre : la nuit la plus longue de l'année."
+      },
+      "christmas": {
+        "name": "Noël",
+        "about": "Joyeux Noël et bonnes fêtes !"
+      }
     }
   },
   "common": {
