@@ -515,6 +515,86 @@ describe("consume folder", () => {
     expect(fs.existsSync(path.join(dir, "Again.zip"))).toBe(false);
   });
 
+  it("sets a scene aside anew when a file already there is replaced as its bytes are read", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    const aside = path.join(dir, NOT_IMPORTED_DIR);
+    await unpackableScene("Again.zip", Buffer.from([5, 5, 5, 5]));
+    expect((await consumeFolder(dir))?.failed).toHaveLength(2);
+    await unpackableScene("Again.zip", Buffer.from([5, 5, 5, 5]));
+    // The buffer already there, once it's opened to tell whether it serves: replaced by hand.
+    const open = fsp.open;
+    const there = path.join(aside, "kit", "mesh.bin");
+    let replaced = false;
+    const racing = vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
+      const handle: unknown = await Reflect.apply(open, fsp, args);
+      if (String(args[0]) === there && !replaced) {
+        replaced = true;
+        fs.writeFileSync(`${there}.new`, "replaced by hand");
+        fs.renameSync(`${there}.new`, there);
+      }
+      return handle;
+    }) as never);
+    try {
+      expect((await consumeFolder(dir))?.failed).toHaveLength(2);
+    } finally {
+      racing.mockRestore();
+    }
+    expect(replaced).toBe(true);
+    expect(fs.readFileSync(there, "utf8")).toBe("replaced by hand");
+    expect(fs.readdirSync(path.join(aside, "part", "kit")).toSorted()).toEqual(["mesh.bin", "part.gltf"]);
+  });
+
+  it("never reuses a file this run set aside for another zip's scene, which a rollback may take back", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    const scene = (bin: string) =>
+      JSON.stringify({
+        asset: { version: "2.0" },
+        buffers: [
+          { byteLength: 4, uri: bin },
+          { byteLength: 4, uri: "missing.bin" },
+        ],
+      });
+    // A.zip holds two scenes, one of which can't go aside, so the other waits with it; B.zip holds the first again,
+    // file for file.
+    const first = new JSZip();
+    first.file("kit/a.gltf", scene("a.bin"));
+    first.file("kit/a.bin", Buffer.from([1, 1, 1, 1]));
+    first.file("kit/b.gltf", scene("b.bin"));
+    first.file("kit/b.bin", Buffer.from([2, 2, 2, 2]));
+    put("A.zip", await first.generateAsync({ type: "nodebuffer" }));
+    const second = new JSZip();
+    second.file("kit/a.gltf", scene("a.bin"));
+    second.file("kit/a.bin", Buffer.from([1, 1, 1, 1]));
+    put("B.zip", await second.generateAsync({ type: "nodebuffer" }));
+    const aside = path.join(dir, NOT_IMPORTED_DIR);
+    const lstat = fsp.lstat;
+    const vanishing = path.join(aside, "kit", "b.gltf");
+    let vanished = false;
+    const racing = vi.spyOn(fsp, "lstat").mockImplementation((async (...args: unknown[]) => {
+      if (String(args[0]) === vanishing && !vanished) {
+        vanished = true;
+        fs.rmSync(vanishing);
+      }
+      return Reflect.apply(lstat, fsp, args);
+    }) as never);
+    try {
+      await consumeFolder(dir);
+    } finally {
+      racing.mockRestore();
+    }
+    expect(vanished).toBe(true);
+    expect([fs.existsSync(path.join(dir, "A.zip")), fs.existsSync(path.join(dir, "B.zip"))]).toEqual([true, false]);
+    // B's scene, whole, somewhere under Not imported.
+    const scenes = fs
+      .readdirSync(aside, { recursive: true })
+      .map(String)
+      .filter((rel) => path.basename(rel) === "a.gltf");
+    expect(scenes).toHaveLength(1);
+    expect(fs.readFileSync(path.join(aside, path.dirname(scenes[0]), "a.bin"))).toEqual(Buffer.from([1, 1, 1, 1]));
+  });
+
   it("copies a buffer two scenes share aside again for the second when the first one's copy was moved away", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });

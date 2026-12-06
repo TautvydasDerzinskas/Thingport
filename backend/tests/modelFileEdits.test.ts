@@ -342,8 +342,11 @@ describe("adding files", () => {
       }
       const [a, b, shared, notes] = again.body.results;
       expect([a.ok, b.ok, notes.ok]).toEqual([false, false, true]);
-      expect([a.status, b.status].toSorted()).toEqual([400, 500]);
-      expect([shared.ok, shared.status]).toEqual([false, 500]);
+      // Each scene with its own failure, in the order the two were written.
+      expect([a.status, b.status]).toEqual(unknownAt === 1 ? [500, 400] : [400, 500]);
+      // The buffer answers as the scene whose outcome isn't known, with that scene's error.
+      const unknown = unknownAt === 1 ? a : b;
+      expect([shared.ok, shared.status, shared.error, shared.code]).toEqual([false, 500, unknown.error, unknown.code]);
       await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
     },
   );
@@ -1358,23 +1361,27 @@ describe("changing what a file is", () => {
       if (String(args[0]).endsWith(".part")) copies.push(String(args[0]));
       return Reflect.apply(open, fsPromises, args);
     }) as never);
-    const res = kit.start(() => patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
-    // Another file in its place as the copy opens it, then the original back before anything looks at it again.
-    await opening.reachedBy(res);
+    let done: Awaited<ReturnType<typeof patch>>;
     try {
-      fs.renameSync(original, `${original}.away`);
-      fs.writeFileSync(original, "another file");
+      const res = kit.start(() => patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
+      // Another file in its place as the copy opens it, then the original back before anything looks at it again.
+      await opening.reachedBy(res);
+      try {
+        fs.renameSync(original, `${original}.away`);
+        fs.writeFileSync(original, "another file");
+      } finally {
+        opening.release();
+      }
+      await opened.reachedBy(res);
+      try {
+        fs.renameSync(`${original}.away`, original);
+      } finally {
+        opened.release();
+      }
+      done = await res;
     } finally {
-      opening.release();
+      watching.mockRestore();
     }
-    await opened.reachedBy(res);
-    try {
-      fs.renameSync(`${original}.away`, original);
-    } finally {
-      opened.release();
-    }
-    const done = await res;
-    watching.mockRestore();
     expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
     // Refused as it was opened: nothing of the file in its place was copied.
     expect(copies).toEqual([]);
@@ -2727,15 +2734,22 @@ describe("changing what a file is", () => {
         const looking = pauseAt("fileState:rename.look", 1, { path: to });
         const res = kit.start(() => patch(made.print.id, part.id, { role: "plate" }));
         await looking.reachedBy(res);
+        let rewritten = Buffer.alloc(0);
         try {
           await rewriteKeepingTime(to);
+          rewritten = fs.readFileSync(to);
         } finally {
           looking.release();
         }
         const done = await res;
         expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
-        expect(await prisma.printFile.findUnique({ where: { id: part.id } })).not.toBeNull();
         expect(await prisma.plate.count({ where: { printId: made.print.id } })).toBe(1);
+        // Put back by the rollback, as it is now, where its row still has it.
+        const row = await prisma.printFile.findUniqueOrThrow({ where: { id: part.id } });
+        expect(row.storagePath).toBe(part.storagePath);
+        expect(fs.readFileSync(path.join(STORAGE, part.storagePath))).toEqual(rewritten);
+        expect(fs.existsSync(to)).toBe(false);
+        expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
         await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
       }),
   );

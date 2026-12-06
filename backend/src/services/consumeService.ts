@@ -387,21 +387,32 @@ async function placeFile(from: string, to: string): Promise<fsSync.BigIntStats> 
   if (!there?.isFile()) throw Object.assign(new Error(`${to} went before it was looked at`), { code: "ENOENT" });
   const ours = linked
     ? await fs.lstat(from, { bigint: true }).then(
-        (source) => source.ino === there.ino && source.dev === there.dev,
+        (source) => sameLook(source, there, false),
         () => false,
       )
-    : await holdsBytesOf(to, from);
+    : await withBytesOf(to, from).then((held) => !!held && sameLook(held, there));
   if (!ours) throw Object.assign(new Error(`Another file took the place of ${to}`), { code: "EEXIST" });
   return there;
 }
 
-/** Whether `at` is a file with the bytes `of` has. */
-async function holdsBytesOf(at: string, of: string): Promise<boolean> {
+/** Whether two looks found the same file: its inode on its disk, and, unless only that's asked, unchanged. */
+function sameLook(a: fsSync.BigIntStats, b: fsSync.BigIntStats, unchanged = true): boolean {
+  if (a.ino !== b.ino || a.dev !== b.dev) return false;
+  return !unchanged || (a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs);
+}
+
+/** The file at `at` when it has the bytes `of` has, looked at before and after they're read: one replaced or written
+ *  to meanwhile is another file, whatever was read of the one opened. Null otherwise. */
+async function withBytesOf(at: string, of: string): Promise<fsSync.BigIntStats | null> {
+  const before = await fs.lstat(at, { bigint: true }).catch(() => null);
+  if (!before?.isFile()) return null;
   const [there, own] = await Promise.all([
     sha256OfRegularFile(at).catch(() => null),
     sha256OfRegularFile(of).catch(() => null),
   ]);
-  return !!there && there === own;
+  if (!there || there !== own) return null;
+  const after = await fs.lstat(at, { bigint: true }).catch(() => null);
+  return after && sameLook(before, after) ? after : null;
 }
 
 /** A place a copy can't go: a file there, or one where a folder on its way goes. */
@@ -529,6 +540,9 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   type Copy = { ino: bigint; size: bigint; mtimeNs: bigint };
   type Placed = { item: Item; at: string; copy: Copy };
   const asideAt = new Map<Item, Map<string, Copy>>();
+  // The places this run set a file aside at and still holds: never another scene's to reuse, as a rollback may take
+  // one back from under it.
+  const placedThisRun = new Set<string>();
   const countedAside = new Set<Item>();
   const asideRoot = path.join(dir, NOT_IMPORTED_DIR);
   const sameCopy = (stat: fsSync.BigIntStats | null, copy: Copy) =>
@@ -537,7 +551,12 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   /** Takes back files this run set aside, each only while it's still the one placed: one put there since stays. */
   const takeBack = async (placed: Placed[]) => {
     for (const { item, at, copy } of placed) {
-      if (sameCopy(await lookAt(at), copy)) await fs.rm(at, { force: true }).catch(() => undefined);
+      if (sameCopy(await lookAt(at), copy)) {
+        await fs.rm(at, { force: true }).then(
+          () => placedThisRun.delete(at),
+          () => undefined,
+        );
+      }
       asideAt.get(item)?.delete(at);
     }
   };
@@ -585,8 +604,9 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
             stat = await placeFile(item.path, to);
           } catch (err) {
             // A file already there with its bytes serves (set aside by an earlier run that kept its zip, or the same
-            // file dropped again), so a scene is never set aside twice; it isn't this run's to take back.
-            if (isPlaceTaken(err) && (await holdsBytesOf(to, item.path))) continue;
+            // file dropped again), so a scene is never set aside twice; it isn't this run's to take back. One this run
+            // set aside for another scene doesn't: a rollback may take it back.
+            if (isPlaceTaken(err) && !placedThisRun.has(to) && (await withBytesOf(to, item.path))) continue;
             throw err;
           }
           made.push({ item, at: to, copy: { ino: stat.ino, size: stat.size, mtimeNs: stat.mtimeNs } });
@@ -599,6 +619,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       }
       for (const { item, at, copy } of made) {
         asideAt.set(item, (asideAt.get(item) ?? new Map<string, Copy>()).set(at, copy));
+        placedThisRun.add(at);
       }
       return made;
     }

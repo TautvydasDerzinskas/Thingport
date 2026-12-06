@@ -472,7 +472,15 @@ class Relocation {
     // Each file still as it landed, its change time too, after every move of the pass: a row keeps nothing read of
     // other bytes (Fs 3), and one written to since puts the pass back.
     for (const { to, now } of this.landed) {
-      if (sameStamp(await entryState(to, "rename.look"), now)) continue;
+      // A look that fails puts the pass back too, rather than leave its files moved and their rows not.
+      const same = await entryState(to, "rename.look").then(
+        (state) => sameStamp(state, now),
+        async (err: unknown) => {
+          await abort(op);
+          throw err;
+        },
+      );
+      if (same) continue;
       await abort(op);
       throw new HttpError(409, "A file changed while the model's files were being moved; try again", "file_changed");
     }

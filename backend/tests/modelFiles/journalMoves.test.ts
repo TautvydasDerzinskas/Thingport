@@ -107,6 +107,18 @@ describe("a move of a model's files", () => {
     },
   );
 
+  it("puts every file back when a moved file can't be looked at before the commit", async () => {
+    const model = await twoPlatesAndNotes();
+    const before = [...model.plates.map((p) => at(p.storagePath)), ...model.files.map((f) => at(f.storagePath))];
+    // The look at each landed file before the commit: the disk fails the first.
+    faults.at("fileState:rename.look", 1, "EIO");
+    await expect(relocate(model)).rejects.toMatchObject({ code: "EIO" });
+    const after = await rows(model.print.id);
+    expect(after.plates.map((p) => p.storagePath)).toEqual(model.plates.map((p) => p.storagePath));
+    expect(before.every((file) => fs.existsSync(file))).toBe(true);
+    expect(await operations(model.print.id)).toEqual([]);
+  });
+
   it("puts every file back when the commit rolls back, with no row changed", async () => {
     const model = await twoPlatesAndNotes();
     const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
