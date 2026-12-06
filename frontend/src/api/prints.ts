@@ -167,7 +167,9 @@ export type Author = {
   is_linked: boolean;
 };
 
-/** An addition the server refused, none of its files saved (printsApi.addFiles). */
+/** An addition the server refused: this try saved none of its files (printsApi.addFiles). With an `op_id`, what an
+ *  earlier try with it saved stays saved, a scene among it though this try can't pack it, so look among the model's
+ *  files before adding any under another key. */
 export class FilesRefusedError extends Error {}
 
 /** A zip the server won't make: more files, or more bytes, than a zip holds. */
@@ -1056,7 +1058,7 @@ export const printsApi = {
     const res = await fetch(`${apiBase()}/print/${printId}/files`, { method: "POST", headers: authHeaders(), body });
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) {
-      // A refusal saved none of them; an unknown outcome says nothing either way. A 409 whose body can't be read could
+      // A refusal saved none of them this time; an unknown outcome says nothing either way. A 409 whose body can't be read could
       // be a first try still under way, which can still save them: not called a refusal.
       const readable = await res
         .clone()

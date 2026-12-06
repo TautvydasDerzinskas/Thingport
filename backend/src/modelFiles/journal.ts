@@ -302,8 +302,11 @@ async function placeAcross(
     }
     // Known at once, in memory, before either handle is closed or the journal amended: any of them failing still
     // leaves an undo in this process the copy's stamp.
+    // Started in this process: its undo here takes a copy only by what it learns of it, never unseen.
+    copiesOpened.set(op.id, (copiesOpened.get(op.id) ?? new Map<string, string | null>()).set(temp, null));
     made = await copyOpened(source.handle, temp, source.size, {
-      opened: (ino) => copiesOpened.set(op.id, (copiesOpened.get(op.id) ?? new Map<string, string>()).set(temp, ino)),
+      opened: (ino) =>
+        copiesOpened.set(op.id, (copiesOpened.get(op.id) ?? new Map<string, string | null>()).set(temp, ino)),
       written: (stamp) => {
         copiesWritten.set(op.id, (copiesWritten.get(op.id) ?? new Map<string, Stamp>()).set(temp, stamp));
       },
@@ -681,11 +684,12 @@ async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string |
       const there = await entryState(candidate, "journal.undo");
       if (entry.t === "temp") {
         const copy = entry.copy ?? copiesWritten.get(opId)?.get(candidate);
-        // One that failed before it was written whole: in this process, the inode its exclusive open made.
+        // One that failed before it was written whole: in this process, the inode its exclusive open made, and none
+        // (null) where that couldn't be read, so what's there is left; only after a restart is it taken unseen.
         const openedAs = copiesOpened.get(opId)?.get(candidate);
         const own = copy
           ? sameStamp(there, copy)
-          : openedAs === undefined || (there.state === "file" && there.ino === openedAs);
+          : openedAs === undefined || (openedAs !== null && there.state === "file" && there.ino === openedAs);
         if (there.state === "file" && own) {
           await removeFile(candidate, "journal.undo");
         }
@@ -712,8 +716,9 @@ const putBackAtOnce = new Map<string, Set<string>>();
 const copiesWritten = new Map<string, Map<string, Stamp>>();
 
 /** The inode each of those copies' exclusive open made, by operation and journalled name, told before a byte is
- *  written: an undo in this process takes away a copy that failed part-way only while it's that file. */
-const copiesOpened = new Map<string, Map<string, string>>();
+ *  written (null from the copy's start until then): an undo in this process takes away a copy that failed part-way
+ *  only while it's that file. */
+const copiesOpened = new Map<string, Map<string, string | null>>();
 
 function rememberPutBack(opId: string, from: string, ino: string): void {
   const files = putBackAtOnce.get(opId) ?? new Set<string>();

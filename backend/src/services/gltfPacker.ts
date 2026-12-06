@@ -251,9 +251,10 @@ function findReferenced<T extends PackableFile>(
     if (byKeptPath.length) return byKeptPath.length === 1 ? byKeptPath[0] : undefined;
   }
   // By its name alone, then by its name as it'll be kept ("buffer.bin " sent for a scene's "buffer.bin"), each when
-  // that finds one file: among files that came without folders, wherever the scene is, and those in the folder the
-  // scene names, so one in another folder is never taken for it. That folder is read as kept only from a caller's
-  // names; on disk a folder spelled otherwise is another.
+  // that finds one file: first among those beside the scene and in the folder it names, then, from a caller's names,
+  // among files that came without folders, wherever the scene is; so one in another folder is never taken for it, and
+  // one beside it goes before one that lost its folder. That folder is read as kept only from a caller's names; on disk
+  // a folder spelled otherwise is another.
   const base = path.posix.basename(wanted).toLowerCase();
   const inFolder = (file: T) => folder === "." || pathOf(file).startsWith(`${folder}/`);
   const bare = (file: T) => !pathOf(file).includes("/");
@@ -262,21 +263,27 @@ function findReferenced<T extends PackableFile>(
     looseNames
       ? dirKey(pathOf(file)) === folder.toLowerCase()
       : path.posix.dirname(rawPathOf(file)) === path.posix.normalize(rawFolder);
-  const near = (file: T, inItsFolder: (file: T) => boolean) =>
-    (looseNames && bare(file)) || besideScene(file) || (inFolder(file) && inItsFolder(file));
-  const byName = files.filter(
-    (file) => path.posix.basename(pathOf(file)).toLowerCase() === base && near(file, sameDir),
-  );
-  if (byName.length) return byName.length === 1 ? byName[0] : undefined;
   const keptDir = (relative: string) => {
     const parent = path.posix.dirname(relative);
     return parent === "." ? "" : keptPath(parent);
   };
   const sameKeptDir = (file: T) => keptDir(pathOf(file)) === keptDir(wanted);
-  const byKept = files.filter(
-    (file) => kept(path.posix.basename(pathOf(file))) === kept(base) && near(file, looseNames ? sameKeptDir : sameDir),
-  );
-  return byKept.length === 1 ? byKept[0] : undefined;
+  const near = [
+    (file: T, inItsFolder: (file: T) => boolean) => besideScene(file) || (inFolder(file) && inItsFolder(file)),
+    (file: T) => looseNames && bare(file),
+  ];
+  for (const among of near) {
+    const byName = files.filter(
+      (file) => path.posix.basename(pathOf(file)).toLowerCase() === base && among(file, sameDir),
+    );
+    if (byName.length) return byName.length === 1 ? byName[0] : undefined;
+    const byKept = files.filter(
+      (file) =>
+        kept(path.posix.basename(pathOf(file))) === kept(base) && among(file, looseNames ? sameKeptDir : sameDir),
+    );
+    if (byKept.length) return byKept.length === 1 ? byKept[0] : undefined;
+  }
+  return undefined;
 }
 
 /**

@@ -982,6 +982,31 @@ describe("the tools that write", () => {
     expect(data.results[2].id).not.toBe(data.results[0].id);
   });
 
+  it("add_model_files packs a scene with a file beside it, sent padded, before one that came without a folder", async () => {
+    const id = await upload(writer.session, "lamp.stl");
+    const scene = JSON.stringify({
+      asset: { version: "2.0" },
+      buffers: [{ byteLength: 4, uri: "resources/mesh.bin" }],
+    });
+    const { data, isError } = await callTool(writer.token, "add_model_files", {
+      model_id: id,
+      files: [
+        { name: "left/scene.gltf", base64: b64(scene) },
+        { name: "left/mesh.bin ", base64: Buffer.from([1, 1, 1, 1]).toString("base64") },
+        { name: "mesh.bin", base64: Buffer.from([2, 2, 2, 2]).toString("base64") },
+      ],
+    });
+    expect(isError).toBe(false);
+    // The scene took the buffer beside it; the one without a folder is kept on its own.
+    expect(data.results.map((r: { ok: boolean; kind: string }) => [r.ok, r.kind])).toEqual([
+      [true, "plate"],
+      [true, "plate"],
+      [true, "supporting"],
+    ]);
+    expect(data.results[1].id).toBe(data.results[0].id);
+    expect(data.results[2].id).not.toBe(data.results[0].id);
+  });
+
   it("add_model_files packs only the scene, keeping a file whose name sent reads as one but isn't kept as one", async () => {
     const id = await upload(writer.session, "lamp.stl");
     const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "mesh.bin" }] });

@@ -401,6 +401,41 @@ describe("a move of a model's files", () => {
     fs.rmSync(temp);
   });
 
+  it("leaves a file put at a copy's name when its own inode couldn't be read once made", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Unread.stl"] });
+    const from = at(model.plates[0].storagePath);
+    faults.at("rename:journal.move", 1, "EXDEV");
+    // The copy made, its first look at itself failing, and another file put at its name once its handle closes.
+    const open = fsp.open;
+    let temp = "";
+    const failing = vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
+      const handle = (await Reflect.apply(open, fsp, args)) as Awaited<ReturnType<typeof fsp.open>>;
+      if (!String(args[0]).endsWith(".part") || args[1] !== "wx" || temp) return handle;
+      temp = String(args[0]);
+      const close = handle.close.bind(handle);
+      Object.assign(handle, {
+        stat: async () => {
+          throw Object.assign(new Error("EIO looking at the copy"), { code: "EIO" });
+        },
+        close: async () => {
+          await close();
+          fs.writeFileSync(`${temp}.other`, "another file");
+          fs.renameSync(`${temp}.other`, temp);
+        },
+      });
+      return handle;
+    }) as never);
+    try {
+      await expect(relocate(model)).rejects.toThrow("EIO looking at the copy");
+    } finally {
+      failing.mockRestore();
+    }
+    expect(fs.readFileSync(temp, "utf8")).toBe("another file");
+    expect(fs.readFileSync(from)).toEqual(model.plates[0].bytes);
+    fs.rmSync(temp);
+  });
+
   it.skipIf(process.platform === "win32")("takes a model's link away with it, leaving what it points at", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { plates: ["first.stl", "Linked.stl"] });

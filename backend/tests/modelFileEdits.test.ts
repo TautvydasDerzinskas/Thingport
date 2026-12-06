@@ -12,6 +12,7 @@ import { mismatchedFiles } from "../src/modelFiles/journal";
 import JSZip from "jszip";
 import { outcomeUnknown } from "../src/services/modelFileEdits";
 import { HttpError } from "../src/utils/fileUtils";
+import { inspectPreparedPrint } from "../src/services/preparedPrint";
 import { addPlatesToPrint, createPrint, factsMoved, factsStill } from "../src/services/printCreation";
 import {
   getStorageTemplate,
@@ -2819,11 +2820,30 @@ describe("changing what a file is", () => {
     const made = await kit.model(owner, { plates: ["first.stl", "second.stl"] });
     const [first, second] = made.plates;
     await prisma.print.update({ where: { id: made.print.id }, data: { preparedMetadata: { print_time: 60 } } });
-    // The read of the new first plate's file, after the turn.
+    // The read of the new first plate's file, in the turn once the role change commits, fails.
     faults.at("fileState:scan.plate", 1, "EIO", { path: path.join(STORAGE, second.storagePath) });
     const res = await patch(made.print.id, first.id, { role: "supporting" });
     expect(res.status).toBe(200);
     expect((await prisma.print.findUniqueOrThrow({ where: { id: made.print.id } })).preparedMetadata).toBeNull();
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
+  it("takes a model's print facts from its next plate when its first becomes a file", async () => {
+    const sliced = new JSZip();
+    sliced.file("3D/3dmodel.model", "<model/>");
+    sliced.file("Metadata/plate_1.gcode", "; estimated printing time (normal mode) = 1h 2m 3s\nG28\n");
+    const made = await kit.model(owner, {
+      plates: ["first.stl", { name: "second.3mf", bytes: await sliced.generateAsync({ type: "nodebuffer" }) }],
+    });
+    const [first, second] = made.plates;
+    await prisma.print.update({ where: { id: made.print.id }, data: { preparedMetadata: { print_time: 60 } } });
+    const expected = await inspectPreparedPrint(path.join(STORAGE, second.storagePath), "second.3mf");
+    expect(expected).not.toBeNull();
+    const res = await patch(made.print.id, first.id, { role: "supporting" });
+    expect(res.status).toBe(200);
+    // The new first plate's facts, read in the role change's turn, not the old one's.
+    const after = await prisma.print.findUniqueOrThrow({ where: { id: made.print.id } });
+    expect(after.preparedMetadata).toEqual(JSON.parse(JSON.stringify(expected)));
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
