@@ -525,6 +525,8 @@ export default function App() {
   const latestThemeSave = React.useRef(0);
   const settledThemeSave = React.useRef(0);
   const succeededThemeSave = React.useRef(0);
+  // Whose the latest pick is: another account's, still being saved, doesn't keep this one's theme off screen.
+  const latestThemeSaveAccount = React.useRef<string | undefined>(undefined);
   const resolvedTheme = useResolvedTheme(themeSelection);
   const accent = useAccentColor();
   const muiTheme = React.useMemo(() => buildTheme(resolvedTheme, accent), [resolvedTheme, accent]);
@@ -599,10 +601,13 @@ export default function App() {
         // An answer for a token that's since changed belongs to someone else's session.
         if (!active) return;
         // Null means never set: the theme and the accent are the defaults. A save that went through meanwhile is newer
-        // than this answer; otherwise it's what a failed pick goes back to, shown unless a pick is still being saved.
+        // than this answer; otherwise it's what a failed pick goes back to, shown unless this account's pick is still
+        // being saved.
         if (succeededThemeSave.current === savedBefore) {
           confirmedTheme.current = confirmSavedTheme(saved.theme);
-          if (settledThemeSave.current === latestThemeSave.current) setThemeSelection(confirmedTheme.current);
+          const picking =
+            settledThemeSave.current !== latestThemeSave.current && latestThemeSaveAccount.current === readUser()?.id;
+          if (!picking) setThemeSelection(confirmedTheme.current);
         }
         setCachedAccentColor(saved.accent ?? DEFAULT_ACCENT);
         setCachedRenderColor(saved.renderColor);
@@ -727,6 +732,7 @@ export default function App() {
       // A pick belongs to the account that made it: once that account has signed out, or another has signed in, it's
       // neither sent nor confirmed, and a refusal of it signs no one out.
       const account = readUser()?.id;
+      latestThemeSaveAccount.current = account;
       const stillSignedIn = () => Boolean(readToken()) && readUser()?.id === account;
       setThemeSelection(selected);
       const goBack = () => {
