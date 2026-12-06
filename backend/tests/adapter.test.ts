@@ -1168,6 +1168,14 @@ describe("a project's object rows", () => {
 <!-- <object id='4'><metadata key='extruder' value='1'/></object> --></config>`);
     expect(rows["4"].extruder).toBe(2);
   });
+
+  it("put instances on the file's own plates, not one in a comment", () => {
+    const plates = parsePlates(`<config><plate><metadata key="plater_id" value="1"/>
+<model_instance><metadata key="object_id" value="4"/><metadata key="instance_id" value="0"/></model_instance></plate>
+<!-- <plate><metadata key="plater_id" value="2"/><model_instance><metadata key="object_id" value="4"/></model_instance></plate> -->
+</config>`);
+    expect(plates.map((plate) => [plate.id, plate.instances.map((i) => i.objectId)])).toEqual([["1", ["4"]]]);
+  });
 });
 
 describe("a project's parts", () => {

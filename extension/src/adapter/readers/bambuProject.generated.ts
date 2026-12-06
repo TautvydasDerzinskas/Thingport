@@ -45,6 +45,8 @@ const PART_INFO_KEYS = new Set([
 
 export type PartSettings = {
   id?: string;
+  /** A plain package's part that is an assembly itself: its own parts' rows, in its components' order. */
+  parts?: PartSettings[];
   name: string;
   extruder: number;
   role: PartRole;
@@ -145,7 +147,9 @@ export function parseModelSettings(source: string): Record<string, ObjectSetting
   return objects;
 }
 
-export function parsePlates(xml: string): PlateSettings[] {
+export function parsePlates(source: string): PlateSettings[] {
+  // Without its comments, so a plate in one isn't read.
+  const xml = plainXml(source);
   const plates: PlateSettings[] = [];
   const plateRe = /<plate>([\s\S]*?)<\/plate>/gi;
   let m;

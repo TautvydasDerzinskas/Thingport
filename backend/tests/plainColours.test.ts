@@ -346,6 +346,20 @@ ${triangle("1", "red", 'pid="10" pindex="0"')}${triangle("2", "blue", 'pid="11" 
     expect(await extruders(bytes)).toEqual(["0", "1"]);
   });
 
+  it("give each mesh of an assembly inside an assembly its own filament", async () => {
+    // Object 9 holds assembly 8 and a green mesh; assembly 8 a red mesh and a blue one.
+    const bytes = await placedFrom(
+      {
+        "assembly.model": `${colourGroup("10", "#FF0000")}${colourGroup("11", "#0000FF")}${colourGroup("12", "#00FF00")}
+${triangle("1", "red", 'pid="10" pindex="0"')}${triangle("2", "blue", 'pid="11" pindex="0"', 5)}${triangle("3", "green", 'pid="12" pindex="0"', 10)}
+<object id="8" type="model" name="pair"><components><component objectid="1"/><component objectid="2"/></components></object>
+<object id="9" type="model" name="set"><components><component objectid="8"/><component objectid="3"/></components></object>`,
+      },
+      [["assembly.model", "9"]],
+    );
+    expect(await extruders(bytes)).toEqual(["0", "1", "2"]);
+  });
+
   it("keep the filaments a file numbers objects of other model files with", async () => {
     // Green 7 on the second filament and blue 8 on the first, in a model file the root has neither in.
     const bytes = await placedFrom(

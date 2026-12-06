@@ -144,6 +144,16 @@ describe("the catalogue generator", () => {
     expect(test("num_extruders == 1.0000001")).toBe(false);
     expect(test("num_extruders < 1.000000001 and num_extruders > 0.999999999")).toBe(true);
     expect(test("num_extruders <= 1 and num_extruders >= 1 and !(num_extruders < 1)")).toBe(true);
+    // And, or and not only take true or false values; a condition holds only where it comes to true.
+    expect(() => test("num_extruders == 2 and -num_extruders")).toThrow(/isn't true or false/);
+    expect(() => test("num_extruders == 1 or nozzle_diameter[0]")).toThrow(/isn't true or false/);
+    expect(() => test("!num_extruders")).toThrow(/isn't true or false/);
+    expect(test("num_extruders")).toBe(false);
+    expect(new Condition('"true"').test({})).toBe(true);
+    // A number beside text is written as the slicers write it, to 6 significant digits.
+    const text = (src: string) => new Condition(src).test({ h: 123.4567, small: 0.00001, big: 1234567.5, d: 0.4 });
+    expect(text('h == "123.457" and h != "123.4567" and d == "0.4"')).toBe(true);
+    expect(text('small == "1e-05" and big == "1.23457e+06"')).toBe(true);
     // True or false only equals, or not, another such; beside text it's "true" or "false"; beside a number, refused.
     const flags = (src: string) => new Condition(src).test({ relative: false, flavour: "marlin", n: 0 });
     expect(flags("relative == false and relative != true")).toBe(true);

@@ -252,16 +252,9 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
     }
   }
 
-  // Each placed object's settings row, by its id, or by fileObjectKey in another model file than the root one, where
-  // two files can hold objects of one id.
-  const modelSettings: Record<string, ObjectSettings> = {};
-  for (const { file, id } of items) {
-    const obj = file ? objectIn(file, id) : null;
-    const key = file === rootFile ? id : file ? fileObjectKey(file.relativePath, id) : "";
-    if (!file || !obj || modelSettings[key]) continue;
-    const name = file.attrs.get(id)?.name ?? "";
-    // What the copies place for it (flatten.ts: resolveTarget): through objects of one component, to a mesh or an
-    // assembly, whose parts the rows are.
+  // What the copies place for an object (flatten.ts: resolveTarget): through objects of one component, to a mesh or
+  // an assembly.
+  const placedAs = (file: ModelFile, id: string, obj: ModelObject) => {
     let [at, atId, target] = [file, id, obj];
     const seen = new Set<string>();
     while (!target.hasMesh && target.components.length === 1) {
@@ -272,21 +265,44 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
       if (!child || !childObj || seen.has(`${child.relativePath}::${c.objectid}`)) break;
       [at, atId, target] = [child, c.objectid, childObj];
     }
-    const parts: PartSettings[] = [];
-    if (target.hasMesh) visit(at, atId, null, new Set());
-    // One per component, in order, which is how the copies find a part's row (flatten.ts: partInfo) without an id:
-    // components in two model files can name objects of one id.
-    for (const c of target.hasMesh ? [] : target.components) {
-      const child = fileOf(c.path, at);
+    return { at, atId, target };
+  };
+  // An assembly's part rows: one per component, in order, which is how the copies find a part's row (flatten.ts:
+  // partInfo) without an id, as components in two model files can name objects of one id. A part that is an assembly
+  // itself has its own parts' rows, each mesh printing in its own part's colour.
+  const partRows = (file: ModelFile, assembly: ModelObject, seen: Set<string>): PartSettings[] =>
+    assembly.components.map((c) => {
+      const child = fileOf(c.path, file);
+      const obj = child ? objectIn(child, c.objectid) : null;
       const colour = child ? firstColour(child, c.objectid, new Set()) : null;
-      if (child) visit(child, c.objectid, colour, new Set());
-      parts.push({
+      let parts: PartSettings[] = [];
+      if (child && obj) {
+        const { at, atId, target } = placedAs(child, c.objectid, obj);
+        const mark = `${at.relativePath}::${atId}`;
+        // Its own parts first, so their meshes keep their own colours.
+        if (!target.hasMesh && !seen.has(mark)) parts = partRows(at, target, new Set(seen).add(mark));
+        visit(child, c.objectid, colour, new Set());
+      }
+      return {
         name: child?.attrs.get(c.objectid)?.name ?? "",
         extruder: extruderOf(colour) || 1,
         role: "normal_part",
         settings: {},
-      });
-    }
+        ...(parts.length ? { parts } : {}),
+      };
+    });
+
+  // Each placed object's settings row, by its id, or by fileObjectKey in another model file than the root one, where
+  // two files can hold objects of one id.
+  const modelSettings: Record<string, ObjectSettings> = {};
+  for (const { file, id } of items) {
+    const obj = file ? objectIn(file, id) : null;
+    const key = file === rootFile ? id : file ? fileObjectKey(file.relativePath, id) : "";
+    if (!file || !obj || modelSettings[key]) continue;
+    const name = file.attrs.get(id)?.name ?? "";
+    const { at, atId, target } = placedAs(file, id, obj);
+    if (target.hasMesh) visit(at, atId, null, new Set());
+    const parts = target.hasMesh ? [] : partRows(at, target, new Set([`${at.relativePath}::${atId}`]));
     const extruder = extruderOf(target.hasMesh ? (ownColour(at, atId) ?? firstColour(at, atId, new Set())) : null);
     modelSettings[key] = { id, name, extruder: extruder || parts[0]?.extruder || 1, parts, settings: {} };
   }

@@ -169,8 +169,20 @@ export function optionValue(type, key, text, slicer) {
 }
 
 const isNumber = (x) => typeof x === "number";
-// The placeholder parser compares as text when either side is text ("0.4" == 0.4 holds).
-const asText = (x) => (isNumber(x) ? x.toFixed(6).replace(/\.?0+$/, "") : String(x));
+/** A number as the placeholder parser writes one to compare it with text (std::ostream's default, as printf's %g with
+ *  6 significant digits): "0.4" == 0.4 holds, and 123.4567 reads "123.457". */
+function numberText(x) {
+  if (x === 0 || !Number.isFinite(x)) return String(x);
+  const exponent = Number(x.toExponential(5).split("e")[1]);
+  const trim = (digits) => (digits.includes(".") ? digits.replace(/\.?0+$/, "") : digits);
+  if (exponent < -4 || exponent >= 6) {
+    const [mantissa] = x.toExponential(5).split("e");
+    return `${trim(mantissa)}e${exponent < 0 ? "-" : "+"}${String(Math.abs(exponent)).padStart(2, "0")}`;
+  }
+  return trim(x.toFixed(5 - exponent));
+}
+// The placeholder parser compares as text when either side is text.
+const asText = (x) => (isNumber(x) ? numberText(x) : String(x));
 
 export class Condition {
   constructor(src) {
@@ -255,7 +267,9 @@ export class Condition {
 
   /** Whether the printer whose settings are `env` matches. */
   test(env) {
-    return Boolean(this.evaluate(env, this.ast));
+    // The slicers take a condition whose value reads "true" (process_macro's text), so a number never holds.
+    const value = this.evaluate(env, this.ast);
+    return value === true || value === "true";
   }
 
   evaluate(env, node) {
@@ -265,10 +279,16 @@ export class Condition {
         // Both read, as the slicers read every operand: one that can't be (a sign on text, a pattern that isn't one) is
         // refused even where the other decides.
         const [a, b] = [this.evaluate(env, node[1]), this.evaluate(env, node[2])];
-        return node[0] === "or" ? Boolean(a || b) : Boolean(a && b);
+        // Only on true or false values (logical_op).
+        if (typeof a !== "boolean" || typeof b !== "boolean")
+          throw new Error(`${node[0]} of a value that isn't true or false`);
+        return node[0] === "or" ? a || b : a && b;
       }
-      case "not":
-        return !this.evaluate(env, node[1]);
+      case "not": {
+        const value = this.evaluate(env, node[1]);
+        if (typeof value !== "boolean") throw new Error("not of a value that isn't true or false");
+        return !value;
+      }
       case "lit":
         return node[1];
       case "neg":

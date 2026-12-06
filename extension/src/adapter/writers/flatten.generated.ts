@@ -466,7 +466,7 @@ export function flattenProject({
   // the way down are in it already. `ancestors` stops a file whose assemblies hold each other.
   function gatherParts(
     node: Resolved | null,
-    info: Pick<PartSettings, "name" | "extruder" | "role" | "settings">,
+    info: Pick<PartSettings, "name" | "extruder" | "role" | "settings" | "parts">,
     wrapper: Partial<ObjectSettings>,
     ancestors: Set<string>,
   ): Part[] {
@@ -483,7 +483,10 @@ export function flattenProject({
       const childPath = c.path ? normalizePath(c.path) : node.filePath;
       const placed = formatTransform(composeTransform(local, c.transform));
       const child = resolveTarget(parsedModels, rootPath, childPath, c.objectid, placed, new Set(inside));
-      out.push(...gatherParts(child, part, { name: part.name, extruder: part.extruder, parts: [] }, inside));
+      // A part that is an assembly itself takes its own parts' rows where it has them (a plain package's).
+      out.push(
+        ...gatherParts(child, part, { name: part.name, extruder: part.extruder, parts: part.parts ?? [] }, inside),
+      );
     });
     return out;
   }
