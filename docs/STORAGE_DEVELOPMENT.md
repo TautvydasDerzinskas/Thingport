@@ -39,7 +39,9 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   and Z14), `tests/upgradeCompat.test.ts`'s older Grab and `tests/generativeFilter.test.ts`.
 - **Fs 1: only a missing file counts as missing.** Whether a plate's or a `PrintFile`'s file is there is asked through
   the file door (`modelFiles/storageFs.ts`): `fileState` answers file, missing or not-a-file, `openStored` opens one.
-  Only ENOENT and ENOTDIR mean missing, and a folder isn't a file. Any other error (EIO, EACCES, ELOOP) stops the
+  Only ENOENT and ENOTDIR mean missing, and a folder isn't a file; nor, to a move, is a link, looked at without following
+  it, so one in a model's folder is never moved away from where its target is found (its row stays, the file answered
+  missing; `tests/modelFiles/journalMoves.test.ts`). Any other error (EIO, EACCES, ELOOP) stops the
   operation before it removes or records anything, save in the repair's sweep, which runs once the plates are in: there
   the row whose look failed stays, and the rest go on. It holds for downloads and the zip, copies, Send to, MCP's
   `get_model_file`, partners' downloads, Migrate's export, publishing to a site, free paths, moves, a rename's look at the files it will move, the

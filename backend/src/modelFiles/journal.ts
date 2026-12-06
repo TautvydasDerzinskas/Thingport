@@ -300,10 +300,11 @@ async function placeAcross(
     if (was && (source.ino !== was.ino || source.size !== was.size || source.mtimeNs !== was.mtimeNs)) {
       throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
     }
-    made = await copyOpened(source.handle, temp, source.size);
-    // Known at once, in memory, before the source is closed or the journal amended: either failing still leaves an
-    // undo in this process the copy's stamp.
-    copiesWritten.set(op.id, (copiesWritten.get(op.id) ?? new Map<string, Stamp>()).set(temp, made));
+    // Known at once, in memory, before either handle is closed or the journal amended: any of them failing still
+    // leaves an undo in this process the copy's stamp.
+    made = await copyOpened(source.handle, temp, source.size, (stamp) => {
+      copiesWritten.set(op.id, (copiesWritten.get(op.id) ?? new Map<string, Stamp>()).set(temp, stamp));
+    });
   } catch (err) {
     if ((err as { code?: string } | null)?.code === "ESHORT") {
       throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
@@ -344,7 +345,9 @@ async function placeAcross(
  *  meanwhile is made again (Staging 5). Throws 409 when `to` holds another file, or when the original changes while
  *  it's copied. Returns what was moved (Moved). */
 export async function move(op: Op, from: string, to: string, expected?: Stamp): Promise<Moved | "missing"> {
-  const found = await fileState(from, "journal.move");
+  // Not followed: a link is no file to move, as a folder isn't, so one is never taken away from where its target is
+  // found.
+  const found = await entryState(from, "journal.move");
   const identity = identityOf(found);
   if (!identity || found.state !== "file") return "missing";
   const was: Stamp = { ...identity, ino: found.ino };

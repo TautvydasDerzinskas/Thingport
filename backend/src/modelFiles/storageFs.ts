@@ -264,12 +264,14 @@ export async function removeTree(abs: string): Promise<void> {
 /** A copy of `from` at `to`, never over a file there: a placement across disks (EXDEV). */
 /** Copies the first `size` bytes `source` holds (its size when opened) to a new file at `to` (EEXIST when one is
  *  there), with the source's permissions: the bytes of the file opened, whatever its path holds by now,
- *  and no more of them however long a writer keeps adding. Returns the copy as written, from its own handle. The source
- *  handle stays open, for its caller to close. */
+ *  and no more of them however long a writer keeps adding. ESHORT when the source or the copy ends up another size.
+ *  Returns the copy as written, from its own handle, and tells `onWritten` it first. The source handle stays open, for
+ *  its caller to close. */
 export async function copyOpened(
   source: FileHandle,
   to: string,
   size: number,
+  onWritten?: (made: { size: number; mtimeNs: string; ino: string }) => void,
 ): Promise<{ size: number; mtimeNs: string; ino: string }> {
   const mode = (await source.stat()).mode & 0o777;
   const target = await fs.open(to, "wx", mode);
@@ -289,8 +291,13 @@ export async function copyOpened(
     }
     // Cut short (made shorter as it was copied): not a copy of the file opened, whatever it's made into after.
     if (at < size) throw Object.assign(new Error(`The file copied to ${to} was cut short`), { code: "ESHORT" });
-    const made = await target.stat({ bigint: true });
-    return { size: Number(made.size), mtimeNs: String(made.mtimeNs), ino: String(made.ino) };
+    const stat = await target.stat({ bigint: true });
+    const made = { size: Number(stat.size), mtimeNs: String(stat.mtimeNs), ino: String(stat.ino) };
+    // Not the bytes copied (another writer cut or added to it since): no copy of the file opened either.
+    if (made.size !== size) throw Object.assign(new Error(`The copy at ${to} was changed`), { code: "ESHORT" });
+    // Told before the handle closes, so a close that fails still leaves the caller the copy's stamp.
+    onWritten?.(made);
+    return made;
   } finally {
     await target.close();
   }

@@ -41,7 +41,7 @@ import {
 } from "../files/names";
 import { normalizeFolder } from "../utils/fileFolder";
 import { normalizeTags } from "../utils/tagNormalization";
-import { fileState, fileStateSync, isMissingError, type StorageSite } from "../modelFiles/storageFs";
+import { fileState, fileStateSync, isMissingError, type FileState, type StorageSite } from "../modelFiles/storageFs";
 import { inspectPreparedPrint, isPreparedPrintFilename, type PreparedMetadata } from "./preparedPrint";
 import {
   availableFilename,
@@ -1467,9 +1467,7 @@ export async function plateToFileIn(
     // Its facts are kept only while it's the file they were read from, right up to the commit; across disks, while
     // it's the copy the move made of that file. A rewrite during the move is the move's own row's (`bytesAfter`).
     const after = held ? factsMoved(facts, moved) : null;
-    // The last look before the commit, whatever facts it has: no row is written for a file gone since the move's.
-    const now = await fileState(to, "rename.look");
-    if (now.state !== "file") throw new HttpError(409, "The file is missing from storage", "file_missing");
+    const now = await landedStill(to, moved);
     const stillHeld = !!after && now.ino === after.ino && now.size === after.size && now.mtimeNs === after.mtimeNs;
     if (metadata && !stillHeld) {
       throw new HttpError(409, "The file changed while it was being made the print; try again", "file_changed");
@@ -1556,6 +1554,7 @@ export async function fileToPlateIn(lane: Lane, print: Print, fileId: string): P
     const found = from === to ? await stayed(from) : await move(op, from, to);
     if (found === "missing") throw new HttpError(409, "The file is missing from storage", "file_missing");
     moved = found;
+    await landedStill(to, moved);
   } catch (err) {
     await abort(op);
     throw err;
@@ -1589,6 +1588,20 @@ export async function fileToPlateIn(lane: Lane, print: Print, fileId: string): P
   await pruneEmptyStorageDirs(path.dirname(from)).catch(() => undefined);
   if (position === 0) await refreshAfterRoleChange(print.id);
   return plate;
+}
+
+/** The last look before a role change commits: no row is written for a file that isn't at `to` (Journal 1), nor, once
+ *  a move put it there, for one that isn't the file it landed as, as the row keeps what was known of that (Fs 3). */
+async function landedStill(to: string, moved: Moved | "stayed"): Promise<Extract<FileState, { state: "file" }>> {
+  const now = await fileState(to, "rename.look");
+  if (now.state !== "file") throw new HttpError(409, "The file is missing from storage", "file_missing");
+  if (
+    moved !== "stayed" &&
+    (now.ino !== moved.now.ino || now.size !== moved.now.size || now.mtimeNs !== moved.now.mtimeNs)
+  ) {
+    throw new HttpError(409, "The file changed while it was being moved; try again", "file_changed");
+  }
+  return now;
 }
 
 /** The model's print facts after a role change moved its first plate: the change is saved, so one that fails is

@@ -12,6 +12,12 @@ import { mismatchedFiles } from "../src/modelFiles/journal";
 import JSZip from "jszip";
 import { outcomeUnknown } from "../src/services/modelFileEdits";
 import { addPlatesToPrint, createPrint, factsMoved, factsStill } from "../src/services/printCreation";
+import {
+  getStorageTemplate,
+  plateStoragePathFor,
+  printFileStoragePathFor,
+  setStorageTemplate,
+} from "../src/services/printService";
 import { deletePreparedFile, saveFile, saveFileFromTemp } from "../src/services/printFileService";
 import { checkLibraryInvariants, faults, hits, pauseAt, useStorageKit, type KitUser } from "./harness";
 import { disputeTransactions } from "./helpers/transactions";
@@ -2421,7 +2427,7 @@ describe("changing what a file is", () => {
     const [, second] = made.plates;
     const abs = path.join(STORAGE, second.storagePath);
     const to = path.join(path.dirname(abs), "kept.stl");
-    // Renamed as it's made a file: its first look at the new place goes after the move.
+    // Renamed first, in a change of its own: the role change's look at it, staying where the rename put it.
     const looking = pauseAt("fileState:rename.look", 1, { path: to });
     const res = kit.start(() => patch(made.print.id, second.id, { name: "kept.stl", role: "supporting" }));
     await looking.reachedBy(res);
@@ -2436,6 +2442,73 @@ describe("changing what a file is", () => {
     fs.renameSync(`${to}.gone`, abs);
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
+
+  // A layout where plates and files have places of their own, so a change between them moves the file.
+  async function withPlatesApart<T>(run: () => Promise<T>): Promise<T> {
+    const previous = await getStorageTemplate();
+    await setStorageTemplate("{category-or-folder}/{model}/plate-{plate}/{filename}");
+    try {
+      return await run();
+    } finally {
+      await setStorageTemplate(previous);
+    }
+  }
+
+  it("refuses to make a plate a supporting file when another file took its place once moved", () =>
+    withPlatesApart(async () => {
+      const made = await kit.model(owner, { plates: ["first.stl", "second.stl"] });
+      const [, second] = made.plates;
+      const print = await prisma.print.findUniqueOrThrow({ where: { id: made.print.id } });
+      const to = path.join(
+        STORAGE,
+        await printFileStoragePathFor(
+          print,
+          { storagePath: second.storagePath, folder: null, plateId: second.id },
+          "second.stl",
+        ),
+      );
+      expect(to).not.toBe(path.join(STORAGE, second.storagePath));
+      // The last look, at the place the move put it: another file put there just then.
+      const looking = pauseAt("fileState:rename.look", 1, { path: to });
+      const res = kit.start(() => patch(made.print.id, second.id, { role: "supporting" }));
+      await looking.reachedBy(res);
+      try {
+        fs.writeFileSync(`${to}.other`, "another file");
+        fs.renameSync(`${to}.other`, to);
+      } finally {
+        looking.release();
+      }
+      const done = await res;
+      expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
+      expect(await prisma.printFile.count({ where: { printId: made.print.id } })).toBe(0);
+      // Not the file moved: left where it was put.
+      expect(fs.readFileSync(to, "utf8")).toBe("another file");
+      fs.rmSync(to);
+      await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+    }));
+
+  it("refuses to make a supporting file a plate when its file is gone at the last look before the commit", () =>
+    withPlatesApart(async () => {
+      const made = await kit.model(owner, { plates: ["first.stl"], supporting: ["part.stl"] });
+      const [part] = made.files;
+      const print = await prisma.print.findUniqueOrThrow({ where: { id: made.print.id } });
+      const to = path.join(STORAGE, await plateStoragePathFor(print, part, "part.stl", 1));
+      expect(to).not.toBe(path.join(STORAGE, part.storagePath));
+      const looking = pauseAt("fileState:rename.look", 1, { path: to });
+      const res = kit.start(() => patch(made.print.id, part.id, { role: "plate" }));
+      await looking.reachedBy(res);
+      try {
+        fs.renameSync(to, `${to}.gone`);
+      } finally {
+        looking.release();
+      }
+      const done = await res;
+      expect([done.status, done.body.code]).toEqual([409, "file_missing"]);
+      expect(await prisma.printFile.findUnique({ where: { id: part.id } })).not.toBeNull();
+      expect(await prisma.plate.count({ where: { printId: made.print.id } })).toBe(1);
+      fs.renameSync(`${to}.gone`, path.join(STORAGE, part.storagePath));
+      await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+    }));
 
   it("refuses to make a plate the print when its file is gone at the last look before the commit", async () => {
     const { print } = await model();

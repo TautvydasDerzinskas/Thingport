@@ -299,6 +299,86 @@ describe("a move of a model's files", () => {
     fs.rmSync(temp);
   });
 
+  it("refuses a copy across disks cut short once written", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "copy-"));
+    const from = path.join(dir, "whole.bin");
+    const target = path.join(dir, "copy.bin");
+    fs.writeFileSync(from, "every byte of it");
+    // Another writer cuts the copy short between its last write and the look at it.
+    const open = fsp.open;
+    const cutting = vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
+      const handle = (await Reflect.apply(open, fsp, args)) as Awaited<ReturnType<typeof fsp.open>>;
+      if (String(args[0]) !== target) return handle;
+      const stat = handle.stat.bind(handle) as (...a: unknown[]) => Promise<unknown>;
+      Object.assign(handle, {
+        stat: async (...a: unknown[]) => {
+          fs.truncateSync(target, 1);
+          return stat(...a);
+        },
+      });
+      return handle;
+    }) as never);
+    const opened = await openStored(from, "journal.move");
+    try {
+      await expect(copyOpened(opened!.handle, target, opened!.size)).rejects.toMatchObject({ code: "ESHORT" });
+    } finally {
+      cutting.mockRestore();
+      await opened!.handle.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("takes back only its own copy across disks though the copy couldn't be closed once written", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Far.stl"] });
+    const from = at(model.plates[0].storagePath);
+    faults.at("rename:journal.move", 1, "EXDEV");
+    // The copy's own handle fails to close, once another file is put at its name.
+    const open = fsp.open;
+    let temp = "";
+    const closing = vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
+      const handle = (await Reflect.apply(open, fsp, args)) as Awaited<ReturnType<typeof fsp.open>>;
+      if (!String(args[0]).endsWith(".part") || args[1] !== "wx" || temp) return handle;
+      temp = String(args[0]);
+      const close = handle.close.bind(handle);
+      Object.assign(handle, {
+        close: async () => {
+          await close();
+          fs.writeFileSync(`${temp}.other`, "another file");
+          fs.renameSync(`${temp}.other`, temp);
+          throw Object.assign(new Error("EIO closing the copy"), { code: "EIO" });
+        },
+      });
+      return handle;
+    }) as never);
+    try {
+      await expect(relocate(model)).rejects.toThrow("EIO closing the copy");
+    } finally {
+      closing.mockRestore();
+    }
+    expect(fs.readFileSync(temp, "utf8")).toBe("another file");
+    expect(fs.readFileSync(from)).toEqual(model.plates[0].bytes);
+    fs.rmSync(temp);
+  });
+
+  it.skipIf(process.platform === "win32")("never moves a link in a model's folder away from its target", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Linked.stl"] });
+    const from = at(model.plates[0].storagePath);
+    // A link at the plate's place, to its bytes beside it by a relative path.
+    fs.renameSync(from, `${from}.real`);
+    fs.symlinkSync(`${path.basename(from)}.real`, from);
+    try {
+      await relocate(model);
+      expect(fs.lstatSync(from).isSymbolicLink()).toBe(true);
+      expect(fs.readFileSync(from)).toEqual(model.plates[0].bytes);
+      expect((await rows(model.print.id)).plates[0].storagePath).toBe(model.plates[0].storagePath);
+    } finally {
+      fs.rmSync(from, { force: true });
+      fs.renameSync(`${from}.real`, from);
+    }
+  });
+
   it("takes back only its own copy across disks though the original couldn't be closed once copied", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { plates: ["Far.stl"] });

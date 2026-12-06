@@ -5,7 +5,7 @@ import type { Express } from "express";
 import request from "supertest";
 import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
-import { isJunk, normalizeFileName } from "../../src/files/names";
+import { isJunk, keptFileName, normalizeFileName } from "../../src/files/names";
 import { DEFAULT_MCP_TOOL_NAMES } from "../../src/mcp/tools";
 import { consumeFolder, NOT_IMPORTED_DIR, setConsumeSettings } from "../../src/services/consumeService";
 import { binary, html, json, type FetchHandler } from "../providers/support";
@@ -156,16 +156,40 @@ function leftOut(sent: string[], results: FileAnswer[]): string[] {
   return results.filter((result) => !result.ok && result.code !== "junk").map((result) => result.name);
 }
 
-/** Each saved file's answer names its row in the model, with that row's name and kind; a scene packed with the files
- *  it names answers each of them as it answered itself, with its .glb. A file it took has no row of its own, so
- *  nothing else would tell a wrong answer for it; one two scenes share answers with the first that went in. */
+/** The ids of the model's rows, plates and files. */
+async function rowIds(printId: string): Promise<Set<string>> {
+  const [plates, files] = await Promise.all([
+    prisma.plate.findMany({ where: { printId }, select: { id: true } }),
+    prisma.printFile.findMany({ where: { printId }, select: { id: true } }),
+  ]);
+  return new Set([...plates, ...files].map((row) => row.id));
+}
+
+/** Whether a row's name is the one a file sent as `name` is kept under: numbered apart (" (2)") when that was taken, a
+ *  scene's as its .glb. */
+function keptAs(filename: string, name: string): boolean {
+  const kept = keptFileName(normalizeFileName(name))
+    .replace(/\.gltf$/i, ".glb")
+    .toLowerCase();
+  const got = filename.toLowerCase();
+  return got === kept || got.replace(/ \(\d+\)/, "") === kept;
+}
+
+/** Each saved file's answer names its own row, one the call made, with that row's name and kind and the name the file
+ *  is kept under; a scene packed with the files it names answers each of them as it answered itself, with its .glb. A
+ *  file it took has no row of its own, so nothing else would tell a wrong answer for it; one two scenes share answers
+ *  with the first that went in. `before`: the model's rows before the call. */
 async function answersNameTheirRows(
   printId: string,
   sent: { name: string; bytes: Buffer }[],
   results: FileAnswer[],
+  before: Set<string>,
 ): Promise<void> {
   for (const result of results) {
     if (!result.ok) continue;
+    if (result.id && before.has(result.id)) {
+      throw new Error(`${result.name} answered with a row the model held before: ${JSON.stringify(result)}`);
+    }
     const plate = result.id ? await prisma.plate.findFirst({ where: { id: result.id, printId } }) : null;
     const row = result.id && !plate ? await prisma.printFile.findFirst({ where: { id: result.id, printId } }) : null;
     const saved = plate
@@ -203,6 +227,17 @@ async function answersNameTheirRows(
       const same = got?.ok && got.id === scene.id && got.filename === scene.filename && got.kind === scene.kind;
       if (!same) throw new Error(`${part.name} answered as ${JSON.stringify(got)}, not as its scene ${scene.name}`);
     }
+  }
+  // Every other file its own row, under its own name: one answered with another's isn't answered at all.
+  const owners = new Map<string, string>();
+  for (const [at, result] of results.entries()) {
+    if (!result.ok || answered.has(at)) continue;
+    if (!keptAs(result.filename ?? "", sent[at].name)) {
+      throw new Error(`${result.name} answered as ${JSON.stringify(result)}, not under the name it's kept as`);
+    }
+    const owner = owners.get(result.id ?? "");
+    if (owner !== undefined) throw new Error(`${result.name} answered with ${owner}'s row`);
+    owners.set(result.id ?? "", result.name);
   }
 }
 
@@ -367,6 +402,7 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
     case "add-file": {
       // All of them in one request, as the model page sends them; one sent as `file` is the same file on its own.
       const id = await baseModel(app, account, seed);
+      const before = await rowIds(id);
       let req = request(app).post(`/api/print/${id}/files`).set(auth(account));
       const sent = await filesOf(tree, seed);
       for (const file of sent) {
@@ -386,6 +422,7 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
         id,
         sent.map((file) => ({ name: path.basename(file.path), bytes: file.bytes })),
         results,
+        before,
       );
       return { models: await made(), ...(left.length ? { left } : {}) };
     }
@@ -394,6 +431,7 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
       const id = await baseModel(app, account, seed);
       const token = await mcpToken(app, account);
       const files = await base64Files(tree, seed);
+      const before = await rowIds(id);
       const result = await mcpCall(app, token, "add_model_files", { model_id: id, files });
       if (result.isError) return { refused: result.text, models: await made() };
       // Answered as the REST route is: a file of the call can fail without the call being an error.
@@ -406,6 +444,7 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
         id,
         files.map((file) => ({ name: file.name, bytes: Buffer.from(file.base64, "base64") })),
         results,
+        before,
       );
       return { models: await made(), ...(left.length ? { left } : {}) };
     }
