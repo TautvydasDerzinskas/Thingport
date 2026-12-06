@@ -191,8 +191,6 @@ function findReferenced<T extends PackableFile>(
   // The file named exactly as the scene writes it, first: two names can differ only in how they're composed.
   const exact = files.find((file) => rawPathOf(file) === path.posix.normalize(path.posix.join(rawFolder, decoded)));
   if (exact) return exact;
-  // Then composed on both sides, as names are kept, but only when that finds one file: a scene written on one
-  // system names a file another composed.
   const folder = rawFolder.normalize("NFC");
   const wanted = path.posix.normalize(path.posix.join(folder, decoded.normalize("NFC")));
   const pathOf = (file: T) => rawPathOf(file).normalize("NFC");
@@ -209,9 +207,6 @@ function findReferenced<T extends PackableFile>(
     const parts = rawPathOf(file).split("/");
     return own.every((part, at) => parts[at] === part);
   };
-  const byPath = files.filter((file) => pathOf(file) === wanted && inOwnFolder(file));
-  if (byPath.length === 1) return byPath[0];
-  if (byPath.length > 1) return undefined;
   // A file's folder, and the one the scene names: in any case where names may have lost their folders' spelling on
   // the way; as spelled where they're read from disk, which may tell "Left" and "left" apart, the scene's own folder
   // as spelled there.
@@ -228,10 +223,16 @@ function findReferenced<T extends PackableFile>(
       .join("/");
   const keptName = (relative: string) => kept(path.posix.basename(relative));
   // In the folder spelled as the scene writes it first, then in one only composed alike, or in another case from a
-  // caller's names: the folder it names, when it's there, before another that only reads the same.
+  // caller's names: the folder it names, when it's there, before another that only reads the same, for every way a
+  // name is matched in it.
   const rawWantedDir = path.posix.dirname(path.posix.normalize(path.posix.join(rawFolder, decoded)));
   const asWritten = (file: T) => sameDir(file) && path.posix.dirname(rawPathOf(file)) === rawWantedDir;
   for (const inDir of [asWritten, sameDir]) {
+    // Composed on both sides, as names are kept, but only when that finds one file: a scene written on one
+    // system names a file another composed.
+    const byPath = files.filter((file) => pathOf(file) === wanted && inDir(file));
+    if (byPath.length === 1) return byPath[0];
+    if (byPath.length > 1) return undefined;
     // Then the whole path, its name in any case, when that finds one file: "Base.png" for a scene's "base.png".
     const byCase = files.filter((file) => inDir(file) && baseKey(pathOf(file)) === baseKey(wanted));
     if (byCase.length === 1) return byCase[0];

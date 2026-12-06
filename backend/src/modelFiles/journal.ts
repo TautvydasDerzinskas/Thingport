@@ -264,6 +264,10 @@ async function renameIntoPlace(
       if (outcome === "folder gone") continue;
       if (outcome !== "other disk") return { to, at: identity };
       const { copied, ino } = await placeAcross(op, staged, to);
+      // And still the copy where it landed, as a moved file is looked at: another put there since stays, refused.
+      if (!sameStamp(await fileState(to, "journal.landed"), { ...copied, ino })) {
+        throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
+      }
       return { to, at: { ...copied, ino } };
     }
   }
@@ -318,6 +322,10 @@ async function placeAcross(
   await claim(async () => {
     if ((await entryState(to, "journal.place")).state !== "missing") {
       throw new HttpError(409, "Another file was just saved at the same path; try again");
+    }
+    // Looked at again just before it's installed: no claim keeps another writer from its journalled name.
+    if (!sameStamp(await fileState(temp, "journal.place"), made)) {
+      throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
     }
     await renameEntry(temp, to, "journal.place");
   }, op.printId);

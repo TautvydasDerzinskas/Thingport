@@ -226,6 +226,29 @@ describe("a move of a model's files", () => {
     }
   });
 
+  it.skipIf(process.platform === "win32")(
+    "gives a copy across disks its source's permissions whatever the umask",
+    async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "copy-"));
+      const umask = process.umask(0o077);
+      try {
+        const from = path.join(dir, "shared.bin");
+        fs.writeFileSync(from, "shared");
+        fs.chmodSync(from, 0o664);
+        const opened = await openStored(from, "journal.move");
+        try {
+          await copyOpened(opened!.handle, path.join(dir, "copy.bin"), opened!.size);
+        } finally {
+          await opened!.handle.close();
+        }
+        expect(fs.statSync(path.join(dir, "copy.bin")).mode & 0o777).toBe(0o664);
+      } finally {
+        process.umask(umask);
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("copies a file across disks beside its place, and removes the original once the move commits", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { plates: ["Far.stl"] });

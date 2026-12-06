@@ -1286,6 +1286,62 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
+  it("refuses a copy across disks that another file took the place of just before it's installed", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    const original = path.join(STORAGE, row.storagePath);
+    const bytes = fs.readFileSync(original);
+    const folder = path.dirname(original);
+    faults.at("rename:journal.move", 1, "EXDEV");
+    // The claim's look at the copy's place, after the copy was looked at once written.
+    const claiming = pauseAt("fileState:journal.place", 2);
+    const res = kit.start(() => patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
+    await claiming.reachedBy(res);
+    let temp = "";
+    try {
+      temp = path.join(
+        folder,
+        fs.readdirSync(folder).find((name) => name.endsWith(".part"))!,
+      );
+      fs.writeFileSync(`${temp}.other`, "another file");
+      fs.renameSync(`${temp}.other`, temp);
+    } finally {
+      claiming.release();
+    }
+    const done = await res;
+    expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
+    expect(fs.readFileSync(original)).toEqual(bytes);
+    // Never installed: it stays at the copy's name, which the undo leaves as not the copy's own.
+    expect(fs.existsSync(path.join(folder, "print.3mf"))).toBe(false);
+    expect(fs.readFileSync(temp, "utf8")).toBe("another file");
+    fs.rmSync(temp);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("refuses a file added across disks that another took the place of once it landed, and leaves that one", async () => {
+    const { print } = await model();
+    const [first] = (await add(print.id, [["a.txt", "a"]])).body.results;
+    const row = await prisma.printFile.findUniqueOrThrow({ where: { id: first.id } });
+    const landedAt = path.join(STORAGE, path.dirname(row.storagePath), "notes.txt");
+    faults.at("rename:journal.place", 1, "EXDEV");
+    const landing = pauseAt("fileState:journal.landed", 1);
+    const res = kit.start(() => add(print.id, [["notes.txt", "notes"]]));
+    await landing.reachedBy(res);
+    try {
+      fs.writeFileSync(`${landedAt}.other`, "another file");
+      fs.renameSync(`${landedAt}.other`, landedAt);
+    } finally {
+      landing.release();
+    }
+    const done = await res;
+    expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
+    expect(fs.readFileSync(landedAt, "utf8")).toBe("another file");
+    expect(await prisma.printFile.count({ where: { printId: print.id, filename: "notes.txt" } })).toBe(0);
+    fs.rmSync(landedAt);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
   it("leaves a file put in a renamed file's place where it is when its role change fails after the rename", async () => {
     const { print } = await model();
     const [job] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "supporting" })).body.results;

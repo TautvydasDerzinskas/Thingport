@@ -263,7 +263,7 @@ export async function removeTree(abs: string): Promise<void> {
 
 /** A copy of `from` at `to`, never over a file there: a placement across disks (EXDEV). */
 /** Copies the first `size` bytes `source` holds (its size when opened) to a new file at `to` (EEXIST when one is
- *  there), with no wider permissions than the source's: the bytes of the file opened, whatever its path holds by now,
+ *  there), with the source's permissions: the bytes of the file opened, whatever its path holds by now,
  *  and no more of them however long a writer keeps adding. Returns the copy as written, from its own handle. The source
  *  handle stays open, for its caller to close. */
 export async function copyOpened(
@@ -271,8 +271,12 @@ export async function copyOpened(
   to: string,
   size: number,
 ): Promise<{ size: number; mtimeNs: string; ino: string }> {
-  const target = await fs.open(to, "wx", (await source.stat()).mode & 0o777);
+  const mode = (await source.stat()).mode & 0o777;
+  const target = await fs.open(to, "wx", mode);
   try {
+    // Set again, as the process's umask narrows the mode a file is made with. Where the disk lets it: a share that
+    // sets modes itself refuses, and keeps its own.
+    await target.chmod(mode).catch(() => undefined);
     // Read and written by position, so neither handle is closed by a stream's end.
     const chunk = Buffer.allocUnsafe(1 << 20);
     let at = 0;
