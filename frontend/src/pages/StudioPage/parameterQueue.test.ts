@@ -223,4 +223,14 @@ describe("parameterQueue", () => {
     queue.unit("p", "cm", 2);
     expect(sent.at(-1)).toEqual({ name: "p", value: 2, unit: "cm" });
   });
+
+  it("lets go of a value and unit whose send failed", async () => {
+    const queue = parameterQueue(() => Promise.reject(new Error("apply failed")), 300);
+    queue.unit("p", "cm", 2);
+    queue.later("p", 5, 2);
+    queue.flush("p");
+    expect([queue.held("p"), queue.unitHeld("p")]).toEqual([5, "cm"]);
+    await vi.runAllTimersAsync();
+    expect([queue.held("p"), queue.unitHeld("p")]).toEqual([undefined, undefined]);
+  });
 });

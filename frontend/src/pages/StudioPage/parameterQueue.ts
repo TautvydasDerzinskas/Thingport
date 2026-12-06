@@ -41,13 +41,14 @@ export function parameterQueue(send: (change: ParameterChange) => Promise<unknow
     sent.set(change.name, { value: change.value, send: own });
     if (change.unit) units.set(change.name, { unit: change.unit, send: own });
     changed();
-    void send(change).then(() => {
-      // Answered, the design shows it; refused, it keeps its own value. Either way it isn't on its way any more, unless
-      // a later send has the parameter now: an earlier answer showing the same number doesn't speak for that one.
+    // Answered, the design shows it; refused or failed, it keeps its own value. Either way it isn't on its way any
+    // more, unless a later send has the parameter now: an earlier answer showing the same number doesn't speak for that one.
+    const settle = () => {
       const value = sent.get(change.name)?.send === own && sent.delete(change.name);
       const unit = units.get(change.name)?.send === own && units.delete(change.name);
       if (value || unit) changed();
-    });
+    };
+    void send(change).then(settle, settle);
   };
   const drop = (name: string) => {
     const entry = waiting.get(name);

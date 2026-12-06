@@ -85,7 +85,8 @@ export default function ParametersPanel({ doc, run, queue, draft, onDraft }: Pro
   const menuUses = menu ? (uses.get(menu.name) ?? []) : [];
 
   return (
-    <Box sx={{ p: 1, pt: 0.75 }}>
+    // Enter on a button here presses it: the view's own Enter, which finishes a shape being sketched, stays out.
+    <Box sx={{ p: 1, pt: 0.75 }} onKeyDown={(event) => event.key === "Enter" && event.stopPropagation()}>
       {parameters.length ? (
         <Stack component="ul" spacing={0.25} sx={{ listStyle: "none", m: 0, p: 0 }}>
           {parameters.map((parameter) => {
