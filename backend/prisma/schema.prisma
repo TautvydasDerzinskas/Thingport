@@ -729,6 +729,8 @@ model Author {
   bio           String?
   bioTranslated String?
   links         String[]    @default([])
+  /// Their page on the provider, as the import found it. Kept apart from `links`, which an admin can edit.
+  profileUrl    String?
   avatarUrl     String?
   backgroundUrl String?
   /// Set once someone edits it on the author's page: imports keep the edit instead of the site's.

@@ -3,6 +3,7 @@ import { prisma } from "../db";
 import { HttpError } from "../utils/fileUtils";
 import type { ImportedAuthorInfo } from "./importResolvers";
 import type { Author, User } from "@prisma/client";
+import { authorProfileUrl } from "./authorProfileUrl";
 
 export function buildAuthorId(provider: string, externalId: string): string {
   return `${provider}:${externalId}`;
@@ -16,6 +17,7 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
   let author: Author;
   let before: Pick<Author, "name" | "handle"> | null = null;
   try {
+    const profileUrl = authorProfileUrl(info);
     before = await prisma.author.findUnique({ where: { id }, select: { name: true, handle: true } });
     author = await prisma.author.upsert({
       where: { id },
@@ -29,13 +31,14 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
         bio: info.bio,
         bioTranslated: info.bioTranslated,
         links: info.links,
+        profileUrl,
         avatarUrl: info.avatarUrl,
         backgroundUrl: info.backgroundUrl,
       },
       // An existing author is refreshed below, in one transaction.
       update: {},
     });
-    if (!info.unverified) author = await refreshFromImport(id, info, author);
+    if (!info.unverified) author = await refreshFromImport(id, info, profileUrl, author);
   } catch {
     return null;
   }
@@ -60,12 +63,19 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
  *  creator-summary-only import doesn't wipe a fuller profile. The name, bio and links are written only while they
  *  haven't been edited on the author's page: the flag is checked by the write itself, so an edit saved while the
  *  import ran isn't overwritten. */
-async function refreshFromImport(id: string, info: ImportedAuthorInfo, author: Author): Promise<Author> {
+async function refreshFromImport(
+  id: string,
+  info: ImportedAuthorInfo,
+  profileUrl: string | null,
+  author: Author,
+): Promise<Author> {
   const writes: Prisma.PrismaPromise<Prisma.BatchPayload>[] = [];
   const always = {
     // The site's name is kept for matching even where an edited name is shown.
     sourceName: info.name ?? undefined,
     handle: info.handle ?? undefined,
+    // Not an edited field: links edited on the author's page don't change their page on the site.
+    profileUrl: profileUrl ?? undefined,
     avatarUrl: info.avatarUrl ?? undefined,
     backgroundUrl: info.backgroundUrl ?? undefined,
   };
@@ -158,7 +168,10 @@ export type AuthorEdit = { name?: string | null; bio?: string | null; links?: st
 
 /** Authors are shared by everyone on the instance, so only an admin edits one (the route checks). Each field sent is
  *  marked edited, and imports keep it from then on. */
-export async function editAuthor(authorId: string, edit: AuthorEdit): Promise<Author> {
+export async function editAuthor(
+  authorId: string,
+  edit: AuthorEdit,
+): Promise<{ author: Author; licenseSyncFailed: boolean }> {
   const author = await prisma.author.findUnique({ where: { id: authorId } });
   if (!author) throw new HttpError(404, "Author not found");
 
@@ -181,13 +194,15 @@ export async function editAuthor(authorId: string, edit: AuthorEdit): Promise<Au
 
   // LICENSE.txt names the author, as after an import that renames them. Whenever a name is saved, not only a changed
   // one: an import may have renamed them, and rewritten the files, since the read above.
+  let failed = 0;
   if (edit.name !== undefined) {
     const { syncAuthorLicenseFiles } = await import("./licenseFile");
-    await syncAuthorLicenseFiles(updated.id).catch((err) =>
-      console.error("Couldn't rewrite the author's LICENSE.txt files", err),
-    );
+    failed = await syncAuthorLicenseFiles(updated.id).catch((err) => {
+      console.error("Couldn't rewrite the author's LICENSE.txt files", err);
+      return 1;
+    });
   }
-  return updated;
+  return { author: updated, licenseSyncFailed: failed > 0 };
 }
 
 /** Enforces AuthorLink's rules, then copies the author's bio, cover and picture onto the user where they have none of

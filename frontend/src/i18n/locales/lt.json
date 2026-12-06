@@ -7429,7 +7429,8 @@
         "bioPlaceholder": "Keli žodžiai apie autorių ir tai, ką jis kuria",
         "linksHelp": "Iki {{count}} interneto adresų, rodomų po autoriaus biografija: jo puslapiai modelių svetainėse, parduotuvė, portfolio.",
         "saveFailed": "Nepavyko išsaugoti autoriaus.",
-        "saved": "Autorius išsaugotas"
+        "saved": "Autorius išsaugotas",
+        "licenseSyncFailed": "Išsaugota, bet kai kurių šio autoriaus modelių LICENSE.txt vis dar rodo seną vardą"
       }
     },
     "avatar": {

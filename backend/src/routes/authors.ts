@@ -43,8 +43,11 @@ router.patch(
   requireAdmin,
   asyncHandler(async (req, res) => {
     const edit = parseBody(authorEditSchema, req.body);
-    const author = await editAuthor(req.params.id, edit);
-    res.json(toAuthorOut(author, await isAuthorLinked(author.id)));
+    const { author, licenseSyncFailed } = await editAuthor(req.params.id, edit);
+    res.json({
+      ...toAuthorOut(author, await isAuthorLinked(author.id)),
+      license_sync_failed: licenseSyncFailed,
+    });
   }),
 );
 

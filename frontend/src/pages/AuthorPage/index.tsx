@@ -30,7 +30,7 @@ import { useRememberedList } from "../../hooks/useRememberedList";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { useToast } from "../../components/ToastProvider";
 import { importProviderInfo, printProviderInfo, providerChipSx } from "../../constants/importProviders";
-import { authorProfileUrl, otherAuthorLinks } from "../../utils/authorProfileUrl";
+import { otherAuthorLinks } from "../../utils/authorLinks";
 import { SELF_AUTHOR_ID } from "../../constants/selfAuthor";
 import ModelCard from "../ModelsPage/ModelCard";
 import { CardSkeletons } from "../../components/media/CardSkeleton";
@@ -346,7 +346,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   }
 
   const providerInfo = isSelf ? null : importProviderInfo(author?.provider);
-  const profileUrl = isSelf || !author ? null : authorProfileUrl(author);
+  const profileUrl = isSelf || !author ? null : author.profile_url;
   const otherLinks = author ? otherAuthorLinks(author.links, profileUrl) : undefined;
   const bioText = isSelf ? viewer?.bio || null : author?.bio || author?.bio_translated;
   const avatarUrl = isSelf ? viewer?.avatar_url : (author?.avatar_url ?? undefined);
@@ -579,11 +579,13 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         <EditAuthorDialog
           author={author}
           onClose={() => setEditingAuthor(null)}
-          onSaved={(saved) => {
-            showToast({ message: t("models:author.editAuthor.saved") });
+          onSaved={(saved, keepOpen, retryLeft) => {
+            // A LICENSE.txt left to rewrite keeps the dialog open, with its warning and Retry. A Retry that went through
+            // is saved even when edits made since keep the dialog open.
+            if (!retryLeft) showToast({ message: t("models:author.editAuthor.saved") });
             // Saved after the page moved on to another author: that one's editor and read stand.
             if (saved.id !== shownAuthorId.current) return;
-            setEditingAuthor((open) => (open === editingAuthor ? null : open));
+            if (!keepOpen) setEditingAuthor((open) => (open === editingAuthor ? null : open));
             showAuthor(saved);
             // Another save, or an import, may have crossed this one: the server's copy, read after it, is what stays.
             refreshAuthor(saved.id);

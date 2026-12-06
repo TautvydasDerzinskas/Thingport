@@ -7287,7 +7287,8 @@
         "bioPlaceholder": "Unas palabras sobre el autor y lo que crea",
         "linksHelp": "Hasta {{count}} direcciones web, mostradas bajo la biografía del autor: sus páginas en sitios de modelos, una tienda, un portafolio.",
         "saveFailed": "No se pudo guardar el autor.",
-        "saved": "Autor guardado"
+        "saved": "Autor guardado",
+        "licenseSyncFailed": "Guardado, pero el LICENSE.txt de algunos modelos de este autor aún muestra el nombre anterior"
       }
     },
     "avatar": {

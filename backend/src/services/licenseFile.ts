@@ -237,15 +237,20 @@ async function removeLicenseFile(lane: Lane, file: PrintFile): Promise<void> {
 }
 
 /** After an author's name or handle changes, or models are linked to it: LICENSE.txt names it, whoever's models they
- *  are. */
-export async function syncAuthorLicenseFiles(authorId: string): Promise<void> {
+ *  are. Returns how many models' LICENSE.txt couldn't be rewritten. */
+export async function syncAuthorLicenseFiles(authorId: string): Promise<number> {
+  let failed = 0;
   const prints = await prisma.print.findMany({
     where: { authorId, OR: [{ license: { not: Prisma.DbNull } }, { files: { some: { role: "LICENSE" } } }] },
     select: { id: true },
   });
   for (const { id } of prints) {
-    await syncLicenseFile(id).catch((err) => log.warn("couldn't sync LICENSE.txt", { print: id, err }));
+    await syncLicenseFile(id).catch((err) => {
+      log.warn("couldn't sync LICENSE.txt", { print: id, err });
+      failed += 1;
+    });
   }
+  return failed;
 }
 
 let sweeping: Promise<void> | null = null;

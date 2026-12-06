@@ -7040,7 +7040,8 @@
         "bioPlaceholder": "Ein paar Worte über den Autor und was er erstellt",
         "linksHelp": "Bis zu {{count}} Webadressen, angezeigt unter der Beschreibung des Autors: seine Seiten auf Modellplattformen, ein Shop, ein Portfolio.",
         "saveFailed": "Der Autor konnte nicht gespeichert werden.",
-        "saved": "Autor gespeichert"
+        "saved": "Autor gespeichert",
+        "licenseSyncFailed": "Gespeichert, aber in der LICENSE.txt einiger Modelle dieses Autors steht noch der alte Name"
       }
     },
     "avatar": {

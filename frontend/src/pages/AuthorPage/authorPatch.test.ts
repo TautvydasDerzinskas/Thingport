@@ -50,6 +50,7 @@ describe("withAuthor", () => {
     bio: null,
     bio_translated: null,
     links: [],
+    profile_url: null,
     avatar_url: null,
     background_url: null,
     is_linked: false,

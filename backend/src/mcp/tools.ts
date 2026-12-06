@@ -446,7 +446,9 @@ const listCategories: McpToolDefinition = {
 const getAuthor: McpToolDefinition = {
   name: "get_author",
   title: "Get an author",
-  description: "A designer the library has models from: who they are, where to find them, and their models here.",
+  description:
+    "A designer the library has models from: who they are, where to find them (profile_url, their page on the site " +
+    "they were imported from; links, their other pages), and their models here.",
   readOnly: true,
   inputSchema: {
     id: z.string().min(1).describe("The author's id, from a model's author."),
@@ -469,6 +471,7 @@ const getAuthor: McpToolDefinition = {
       handle: out.handle,
       provider: out.provider,
       bio: out.bio_translated ?? out.bio,
+      profile_url: out.profile_url,
       links: out.links,
       ...page(ctx, result),
     };

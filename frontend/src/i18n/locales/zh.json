@@ -6785,7 +6785,8 @@
         "bioPlaceholder": "简单介绍一下作者和他们的作品",
         "linksHelp": "最多 {{count}} 个网址，显示在作者简介下方，例如其在模型网站上的主页、店铺或作品集。",
         "saveFailed": "无法保存作者。",
-        "saved": "作者已保存"
+        "saved": "作者已保存",
+        "licenseSyncFailed": "已保存，但该作者部分模型的 LICENSE.txt 仍显示旧名称"
       }
     },
     "avatar": {

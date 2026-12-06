@@ -229,6 +229,9 @@ export type ProviderUrls = {
   /** A creator's page by the id Thingport keeps for them, where the links their profile gives can't stand in for it
    *  (MakerWorld's are their bio's). */
   authorUrl?(externalId: string): string;
+  /** A creator's page on the site, where `authorUrl` can't build one: tells it apart from the site's other pages
+   *  (models, collections) among the links a creator has. */
+  isAuthorUrl?(url: string): boolean;
 };
 
 /** What the docs say of a provider beyond what its manifest shows (docs/PROVIDER_SETUP.md and the website, written by

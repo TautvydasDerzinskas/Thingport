@@ -12,6 +12,10 @@ export type AuthorPatch = {
   links?: string[];
 };
 
+/** The author as saved. `license_sync_failed`: the name was saved, but some of their models' LICENSE.txt still name
+ *  them as before; saving the same name again retries those. */
+export type SavedAuthor = Author & { license_sync_failed: boolean };
+
 export const authorsApi = {
   get: async (id: string): Promise<Author> => {
     const res = await fetch(`${apiBase()}/author/${id}`, { headers: authHeaders() });
@@ -33,7 +37,7 @@ export const authorsApi = {
     return res.json();
   },
 
-  update: async (id: string, patch: AuthorPatch): Promise<Author> => {
+  update: async (id: string, patch: AuthorPatch): Promise<SavedAuthor> => {
     const res = await fetch(`${apiBase()}/author/${id}`, {
       method: "PATCH",
       headers: authHeaders({ "Content-Type": "application/json" }),

@@ -7034,7 +7034,8 @@
         "bioPlaceholder": "A few words about the author and what they make",
         "linksHelp": "Up to {{count}} web addresses, shown under the author's bio: their pages on model sites, a shop, a portfolio",
         "saveFailed": "Couldn't save the author",
-        "saved": "Author saved"
+        "saved": "Author saved",
+        "licenseSyncFailed": "Saved, but some of this author's models still show the old name in LICENSE.txt"
       }
     },
     "avatar": {

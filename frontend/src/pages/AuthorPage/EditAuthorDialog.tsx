@@ -5,7 +5,7 @@ import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
-import { authorsApi, type Author } from "../../api/authors";
+import { authorsApi, type Author, type AuthorPatch } from "../../api/authors";
 import { UnauthorizedError } from "../../api/client";
 import { newLocalId } from "../../utils/localId";
 import { isWebAddress, withScheme } from "../../utils/webAddress";
@@ -33,21 +33,26 @@ const NAME_MAX_LENGTH = 200;
 type Props = {
   author: Author;
   onClose: () => void;
-  onSaved: (author: Author) => void;
+  /** After each save. `retryLeft`: a LICENSE.txt rewrite is still left to retry, so the dialog stays open with its
+   *  warning and Retry. `keepOpen`: that, or a Retry went through while edits made since are still unsaved. */
+  onSaved: (author: Author, keepOpen: boolean, retryLeft: boolean) => void;
   onUnauthorized?: () => void;
 };
 
 /** An imported author's name, bio and links. Nothing is kept until Save. */
 export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthorized }: Props) {
   const { t } = useTranslation(["models", "common"]);
-  // What the author looked like when the dialog opened: drafts are compared to this, not to a later `author`.
-  const [initial] = useState(() => authorFields(author));
+  // What the author looked like when the dialog opened, or at its last save: drafts are compared to this, not to a later
+  // `author`.
+  const [initial, setInitial] = useState(() => authorFields(author));
   const [name, setName] = useState(initial.name);
   const [bio, setBio] = useState(initial.bio);
   const [links, setLinks] = useState(() => initial.links.map((value) => ({ id: newLocalId(), value })));
   const [saving, setSaving] = useState(false);
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)", { noSsr: true });
   const [error, setError] = useState<string | null>(null);
+  // The name saved while some LICENSE.txt couldn't be rewritten: sending it again retries them. Undefined when none failed.
+  const [licenseRetry, setLicenseRetry] = useState<string | null | undefined>(undefined);
 
   const { patch, savable } = authorPatch(initial, { name, bio, links: links.map((link) => link.value) });
 
@@ -56,11 +61,29 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
   const completeLink = (id: string, value: string) => {
     if (withScheme(value) !== value.trim()) setLink(id, withScheme(value));
   };
-  const save = async () => {
+  const send = async (sent: AuthorPatch) => {
     setSaving(true);
     setError(null);
     try {
-      onSaved(await authorsApi.update(author.id, patch));
+      const { license_sync_failed: failed, ...saved } = await authorsApi.update(author.id, sent);
+      // A save without the name doesn't retry the rewrite, so one that failed before is still left to retry.
+      const retryLeft = failed || (licenseRetry !== undefined && sent.name === undefined);
+      // What was sent is saved, so the form counts from it.
+      const next = {
+        name: sent.name !== undefined ? (sent.name ?? "") : initial.name,
+        bio: sent.bio !== undefined ? (sent.bio ?? "") : initial.bio,
+        links: sent.links ?? initial.links,
+      };
+      // Retry sends only the name, so drafts changed since the failed save are still unsaved.
+      const unsent =
+        Object.keys(authorPatch(next, { name, bio, links: links.map((link) => link.value) }).patch).length > 0;
+      const keepOpen = retryLeft || unsent;
+      if (keepOpen) {
+        setInitial(next);
+        if (failed) setLicenseRetry(sent.name);
+        else if (!retryLeft) setLicenseRetry(undefined);
+      }
+      onSaved(saved, keepOpen, retryLeft);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         onUnauthorized?.();
@@ -71,6 +94,8 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
       setSaving(false);
     }
   };
+  // Only what changed is sent: a name sent rewrites every LICENSE.txt of the author's, which Retry does on purpose.
+  const save = () => send(patch);
 
   return (
     <Dialog
@@ -192,12 +217,25 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
               </Button>
             )}
           </Box>
+          {licenseRetry !== undefined && (
+            <Alert
+              severity="warning"
+              action={
+                <Button color="inherit" size="small" disabled={saving} onClick={() => send({ name: licenseRetry })}>
+                  {t("common:retry")}
+                </Button>
+              }
+            >
+              {t("models:author.editAuthor.licenseSyncFailed")}
+            </Alert>
+          )}
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={saving}>
-          {t("common:cancel")}
+          {/* After a save that left a rewrite to retry, there's nothing left to cancel. */}
+          {t(licenseRetry !== undefined ? "common:close" : "common:cancel")}
         </Button>
         <Button
           variant="contained"

@@ -44,6 +44,7 @@ import type { LineOut, OwnQueue, QueueJobRow, QueueJobView } from "./services/im
 import type { ImportOutcome } from "./services/modelNotifications";
 import { capsOf, kindOfStored, type Caps, type FileRole, type Kind } from "./files/kinds";
 import { withPlace } from "./modelFiles/pending";
+import { authorProfileUrl } from "./services/authorProfileUrl";
 
 export type UserOut = {
   id: string;
@@ -82,6 +83,8 @@ export type AuthorOut = {
   background_url: string | null;
   // Whether any account has claimed this author. Only GET /author/:id computes it; false elsewhere.
   is_linked: boolean;
+  /** Their page on the provider: the one the import saved, else built from their id (MakerWorld) or found in `links`. */
+  profile_url: string | null;
 };
 
 export function toAuthorOut(author: Author, isLinked = false): AuthorOut {
@@ -97,6 +100,7 @@ export function toAuthorOut(author: Author, isLinked = false): AuthorOut {
     avatar_url: author.avatarUrl,
     background_url: author.backgroundUrl,
     is_linked: isLinked,
+    profile_url: author.profileUrl ?? authorProfileUrl(author),
   };
 }
 

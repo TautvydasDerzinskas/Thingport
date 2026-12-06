@@ -7300,7 +7300,8 @@
         "bioPlaceholder": "Quelques mots sur l’auteur et ce qu’il crée",
         "linksHelp": "Jusqu’à {{count}} adresses web, affichées sous la biographie de l’auteur : ses pages sur des sites de modèles, une boutique, un portfolio.",
         "saveFailed": "Impossible d’enregistrer l’auteur.",
-        "saved": "Auteur enregistré"
+        "saved": "Auteur enregistré",
+        "licenseSyncFailed": "Enregistré, mais le LICENSE.txt de certains modèles de cet auteur affiche encore l'ancien nom"
       }
     },
     "avatar": {
