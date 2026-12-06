@@ -269,6 +269,37 @@ describe("consume folder", () => {
     }
   });
 
+  it("sets each zip's scene that couldn't be packed aside with its own files, though another's has the same paths", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    // Each names a buffer neither zip holds, so neither packs.
+    const scene = JSON.stringify({
+      asset: { version: "2.0" },
+      buffers: [
+        { byteLength: 4, uri: "mesh.bin" },
+        { byteLength: 4, uri: "missing.bin" },
+      ],
+    });
+    const bins = [Buffer.from([1, 1, 1, 1]), Buffer.from([2, 2, 2, 2])];
+    for (const [at, bin] of bins.entries()) {
+      const zip = new JSZip();
+      zip.file("kit/part.gltf", scene);
+      zip.file("kit/mesh.bin", bin);
+      put(`Scene${at}.zip`, await zip.generateAsync({ type: "nodebuffer" }));
+    }
+    const result = await consumeFolder(dir);
+    expect(result.failed).toHaveLength(4);
+    // One where it was, the other in a folder of its own, each scene beside its own buffer under the name it gives.
+    const aside = path.join(dir, NOT_IMPORTED_DIR);
+    expect(fs.readdirSync(aside).toSorted()).toEqual(["kit", "part"]);
+    expect(fs.readdirSync(path.join(aside, "kit")).toSorted()).toEqual(["mesh.bin", "part.gltf"]);
+    expect(fs.readdirSync(path.join(aside, "part", "kit")).toSorted()).toEqual(["mesh.bin", "part.gltf"]);
+    const kept = [path.join(aside, "kit", "mesh.bin"), path.join(aside, "part", "kit", "mesh.bin")].map((file) =>
+      fs.readFileSync(file),
+    );
+    expect(kept.toSorted(Buffer.compare)).toEqual(bins);
+  });
+
   it("packs a scene in a folder with a file beside it that it names in a folder of its own", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });

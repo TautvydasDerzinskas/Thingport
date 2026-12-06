@@ -2723,6 +2723,29 @@ describe("changing what a file is", () => {
   );
 
   it.skipIf(process.platform === "win32")(
+    "keeps the model's prepared print when a link is at its place as it's made a supporting file",
+    async () => {
+      const { print } = await model();
+      const [job] = (await add(print.id, [["job.gcode", "; job\nG28\n"]])).body.results;
+      expect(job.kind).toBe("prepared");
+      const row = await prisma.printFile.findUniqueOrThrow({ where: { id: job.id } });
+      const abs = path.join(STORAGE, row.storagePath);
+      fs.renameSync(abs, `${abs}.real`);
+      fs.symlinkSync(`${abs}.real`, abs);
+      try {
+        const done = await patch(print.id, job.id, { role: "supporting" });
+        expect([done.status, done.body.code]).toEqual([409, "file_missing"]);
+        expect((await prisma.printFile.findUniqueOrThrow({ where: { id: job.id } })).role).toBe("PREPARED");
+        expect((await prisma.print.findUniqueOrThrow({ where: { id: print.id } })).preparedFileId).toBe(job.id);
+      } finally {
+        fs.rmSync(abs, { force: true });
+        fs.renameSync(`${abs}.real`, abs);
+      }
+      await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
     "keeps the prepared print's place from a sliced file that's a link",
     async () => {
       const { print } = await model();

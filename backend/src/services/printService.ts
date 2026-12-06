@@ -597,6 +597,7 @@ async function relocatePlates(
   printValues: Awaited<ReturnType<typeof printTemplateValues>>,
   leaving?: ReadonlySet<string>,
   requested = true,
+  renamed = false,
 ): Promise<void> {
   for (const plate of plates) {
     // A tool's plate reads the tool's file, which isn't the model's to move.
@@ -645,8 +646,9 @@ async function relocatePlates(
       return written;
     };
     if (plate.storagePath === newRelative) {
-      // One the request named, still waiting aside, has to have its file there: one gone is reported as a move's is.
-      if (requested && isWaitingAside(plate, print.id)) await moves.stays(oldPath);
+      // One a rename named, still waiting aside, has to have its file there: one gone is reported as a move's is. A
+      // whole model's move has no such plate to answer for, so it doesn't look.
+      if (renamed && isWaitingAside(plate, print.id)) await moves.stays(oldPath);
       continue;
     }
     if (path.resolve(oldPath) === path.resolve(newPath)) moves.record(write);
@@ -679,7 +681,7 @@ export async function relocateRenamedPlates(
   const unresolved = new Set<string>();
   const pass = async (these: Plate[], away?: ReadonlySet<string>, requested = true) => {
     const done = await relocating(lane, print.id, (moves) =>
-      relocatePlates(moves, print, these, safeTemplate, printValues, away, requested),
+      relocatePlates(moves, print, these, safeTemplate, printValues, away, requested, requested),
     );
     // Another plate's file gone isn't this rename's: it's logged, and the rename stands.
     for (const from of done.missing) {

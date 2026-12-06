@@ -54,7 +54,8 @@ sync tool you use. Within a few seconds of the copy finishing, Thingport picks t
 - Folders become folders in Thingport, however deep.
 - A ZIP is unpacked as if it were a folder named after it. If everything in it already sits inside one top folder
   (`Benchy.zip` holding `Benchy/...`), that folder is used rather than nesting it twice. ZIPs can sit anywhere in the
-  tree, and unpack where they are. A `.gltf` scene in a ZIP packs only with files from that ZIP.
+  tree, and unpack where they are. A `.gltf` scene in a ZIP packs only with files from that ZIP: a texture it names that the ZIP lacks is left out of
+  the model, though a file at that path sits beside the ZIP.
 - Hidden files and system clutter (`.DS_Store`, `Thumbs.db`, `desktop.ini`, `__MACOSX` inside ZIPs) are ignored.
 - Imported files are moved into Thingport's storage, and folders left empty are removed, so the consume folder empties
   itself.

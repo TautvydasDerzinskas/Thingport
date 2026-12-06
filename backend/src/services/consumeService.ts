@@ -542,7 +542,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   // A scene packs with the files that came as it did: a zip's from that zip, a found one's from the folder, as two zips
   // can hold the same paths.
   const sameOrigin = (a: Item, b: Item) => (a.own?.archive ?? null) === (b.own?.archive ?? null);
-  const unpacked: Item[] = [];
+  const unpacked: Item[][] = [];
   for (const gltf of importable.filter((item) => isGltfName(item.rel))) {
     const near = loose.filter((item) => sameOrigin(item, gltf));
     try {
@@ -570,23 +570,49 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       const referenced = await gltfReferencedFiles(near.map(packable), packable(gltf));
       const scene = new Set([gltf, ...referenced.map((file) => file.item)]);
       importable = importable.filter((item) => !scene.has(item));
-      unpacked.push(...scene);
+      unpacked.push([...scene]);
     }
   }
   // A .gltf that couldn't be packed goes aside with the files it points at, so it can be fixed and dropped in again
   // whole, rather than its textures becoming models. A file a scene that did pack uses too stays for it, as a copy.
+  // Each keeps its files where they were beside it: when one of those places is taken (another zip's scene with the
+  // same paths), the scene and its files go in a folder of their own, never one numbered apart from the name it's
+  // given in the scene.
   const packedSources = new Set([...packedFrom.values()].flat());
-  for (const item of new Set(unpacked)) {
-    if (packedSources.has(item)) {
-      copiedAside.add(item);
-      await setAside(item, true);
-    } else {
-      await setAside(item, false);
+  const asideAt = new Map<Item, string>();
+  const asideRoot = path.join(dir, NOT_IMPORTED_DIR);
+  for (const scene of unpacked) {
+    const placeTaken = scene.some((item) => {
+      const to = path.join(asideRoot, item.rel);
+      return asideAt.get(item) !== to && fsSync.existsSync(to);
+    });
+    const base = placeTaken ? await freePath(path.join(asideRoot, path.parse(scene[0].rel).name)) : asideRoot;
+    for (const item of scene) {
+      const to = path.join(base, item.rel);
+      const was = asideAt.get(item);
+      if (was === to) continue;
+      if (!was) summary.failed.push(item.rel);
+      try {
+        await fs.mkdir(path.dirname(to), { recursive: true });
+        // Already aside with another scene, or used by one that packed: a copy goes with this one.
+        if (was) {
+          await fs.copyFile(was, to);
+        } else if (packedSources.has(item)) {
+          copiedAside.add(item);
+          await fs.copyFile(item.path, to);
+        } else {
+          await moveFile(item.path, to);
+        }
+        if (!was) asideAt.set(item, to);
+      } catch (err) {
+        console.error("Consume folder: couldn't set aside", item.rel, err);
+      }
     }
   }
   // The saved files no scene used go now; one a scene used goes with that scene's sources once it's in.
+  const unpackedItems = new Set(unpacked.flat());
   for (const item of alreadyIn) {
-    if (!packedSources.has(item) && !unpacked.includes(item)) await gone(item);
+    if (!packedSources.has(item) && !unpackedItems.has(item)) await gone(item);
   }
 
   const categoryCache = new Map<string, string>();

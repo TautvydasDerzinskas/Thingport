@@ -14,7 +14,7 @@ import { listZipEntries } from "../src/utils/zipReader";
 import { resolvePlateFilePath } from "../src/services/printCreation";
 import { relocatePrint } from "../src/services/printService";
 import { checkLibraryInvariants } from "./harness";
-import { faults, pauseAt, track } from "./harness/lifecycle";
+import { faults, hits, pauseAt, track } from "./harness/lifecycle";
 import { disputeTransactions } from "./helpers/transactions";
 
 const app = createApp();
@@ -730,6 +730,33 @@ describe("plate add/remove/reorder/rename", () => {
       "solid half b endsolid",
     ]);
     expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
+  });
+
+  it("moves a whole model without looking at a plate that keeps waiting aside", async () => {
+    const uploaded = await auth(request(app).post("/api/upload"))
+      .field("mode", "multiplate")
+      .attach("files", Buffer.from("solid wait a endsolid"), "wait-a.stl")
+      .attach("files", Buffer.from("solid wait b endsolid"), "wait-b.stl");
+    const modelId: string = uploaded.body.prints[0].id;
+    await trackPrint(modelId);
+    const [a] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
+    // Waiting aside, as a swap a failed request leaves it, for its own place, which an unrelated file now holds.
+    const aside = path.join(path.dirname(a.storagePath), modelId, a.id, "wait-a.stl");
+    fs.mkdirSync(path.join(STORAGE, path.dirname(aside)), { recursive: true });
+    fs.renameSync(path.join(STORAGE, a.storagePath), path.join(STORAGE, aside));
+    await prisma.plate.update({ where: { id: a.id }, data: { storagePath: aside } });
+    const holder = path.join(STORAGE, a.storagePath);
+    fs.writeFileSync(holder, "unrelated");
+    try {
+      const before = hits("fileState:rename.look");
+      await relocatePrint({ id: modelId });
+      // Kept waiting, and not looked at: only a rename that names it answers for its file.
+      expect((await prisma.plate.findUniqueOrThrow({ where: { id: a.id } })).storagePath).toBe(aside);
+      expect(hits("fileState:rename.look") - before).toBe(0);
+    } finally {
+      fs.rmSync(holder, { force: true });
+    }
+    await auth(request(app).delete(`/api/print/${modelId}`)).expect(200);
   });
 
   it("finishes a rename though another plate waiting aside has lost its file", async () => {

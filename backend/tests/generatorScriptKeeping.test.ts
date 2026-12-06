@@ -83,8 +83,11 @@ describe("keepGeneratorScripts", () => {
 
     await keepGeneratorScripts(userId, print.id, [script()]);
     await keepGeneratorScripts(userId, print.id, [script()]);
-
     expect(await filesOf(print.id)).toEqual(["part (2).scad"]);
+    // Another version of it isn't a repeat: it's kept too.
+    await keepGeneratorScripts(userId, print.id, [{ filename: "part.scad", tempFilePath: tempFile(dir, "w = 2;\n") }]);
+
+    expect(await filesOf(print.id)).toEqual(["part (2).scad", "part (3).scad"]);
   });
 
   it("knows a repeat by its numbered copy when numbering cut its name to fit", async () => {

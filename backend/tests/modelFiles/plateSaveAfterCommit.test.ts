@@ -41,8 +41,8 @@ describe("a plate's save after its commit", () => {
     fs.writeFileSync(plate, kit.distinctBytes());
     fs.writeFileSync(notes, "notes");
     const added = await addUploadedFiles(owner.id, model.print.id, [
-      { path: plate, originalname: "Sliced.3mf", mimetype: "model/3mf", size: 64, kind: "plate" } as never,
-      { path: notes, originalname: "notes.txt", mimetype: "text/plain", size: 5 } as never,
+      { path: plate, originalname: "Sliced.3mf", mimetype: "model/3mf", kind: "plate" },
+      { path: notes, originalname: "notes.txt", mimetype: "text/plain" },
     ]);
     expect(added).toEqual({ plates: 1, files: 1 });
     expect(await prisma.plate.count({ where: { printId: model.print.id } })).toBe(2);
@@ -56,7 +56,7 @@ describe("a plate's save after its commit", () => {
     const gcode = path.join(kit.tempStorage(), `print-${kit.nonce()}.gcode`);
     fs.writeFileSync(gcode, "; estimated printing time (normal mode) = 1h\nG28\n");
     const added = await addUploadedFiles(owner.id, model.print.id, [
-      { path: gcode, originalname: "print.gcode", mimetype: "text/plain", size: 1, kind: "supporting" } as never,
+      { path: gcode, originalname: "print.gcode", mimetype: "text/plain", kind: "supporting" },
     ]);
     expect(added).toEqual({ plates: 0, files: 1 });
     const saved = await prisma.printFile.findFirstOrThrow({ where: { printId: model.print.id } });
