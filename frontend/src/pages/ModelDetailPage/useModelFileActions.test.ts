@@ -215,4 +215,60 @@ describe("the same addition sent twice at once", () => {
     a.settle();
     b.settle();
   });
+
+  it("keeps its key until each view that shared it has settled", async () => {
+    const sent: string[] = [];
+    const send = async (opId: string) => {
+      sent.push(opId);
+      return opId;
+    };
+    const both = (model: string) =>
+      Promise.all([0, 1].map(() => addUnderKey(model, [file("v.pdf")], undefined, send, newId)));
+
+    // One view showed the model, twice over; the other couldn't read it: the same files again go under that key.
+    const [a] = await both("m-views");
+    a.settle();
+    a.settle();
+    const retry = await addUnderKey("m-views", [file("v.pdf")], undefined, send, newId);
+    expect(retry.answer).toBe(sent[0]);
+
+    // Both showed it: the same files again are a new addition.
+    const [c, d] = await both("m-views-both");
+    c.settle();
+    d.settle();
+    const again = await addUnderKey("m-views-both", [file("v.pdf")], undefined, send, newId);
+    expect(again.answer).not.toBe(c.answer);
+  });
+
+  it("sends other files that only look the same after it, under a key of their own", async () => {
+    const steps: string[] = [];
+    let release = () => undefined as void;
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    let firstKey = "";
+    const sendX = async (opId: string) => {
+      firstKey = opId;
+      steps.push("x sent");
+      await held;
+      steps.push("x saved");
+      return "x";
+    };
+    // The server finds other bytes under the key x went under, and refuses it.
+    const sendY = async (opId: string) => {
+      steps.push(opId === firstKey ? "y sent under x's key" : "y sent");
+      if (opId === firstKey) throw new FilesRefusedError("That key saved other files", "operation_key_reused");
+      return "y";
+    };
+    const x = new File(["x"], "same.stl", { lastModified: 5 });
+    const y = new File(["y"], "same.stl", { lastModified: 5 });
+    const first = addUnderKey("m-lookalike", [x], undefined, sendX, newId);
+    const second = addUnderKey("m-lookalike", [y], undefined, sendY, newId);
+    release();
+    const [a, b] = await Promise.all([first, second]);
+    expect([a.answer, b.answer]).toEqual(["x", "y"]);
+    expect(steps).toEqual(["x sent", "x saved", "y sent under x's key", "y sent"]);
+    a.settle();
+    b.settle();
+  });
 });

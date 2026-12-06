@@ -90,8 +90,30 @@ function batchOf(files: readonly File[], as: string | undefined): string {
 const unsettledAdds = new Map<string, AddKey[]>();
 
 // Each addition on its way, by model and batch: the same files sent again meanwhile, from any view, wait for its answer
-// rather than go on their own, which could each start again under a new key and save the files twice.
-const sendingAdds = new Map<string, Promise<{ answer: unknown; key: AddKey }>>();
+// rather than go on their own, which could each start again under a new key and save the files twice. Its key stays
+// until every view that waited for it has shown the model it left.
+type Sending = { files: readonly File[]; views: number; run: Promise<{ answer: unknown; key: AddKey }> };
+const sendingAdds = new Map<string, Sending>();
+
+const PIECE = 1 << 20;
+
+/** Whether two lists of files that look the same (batchOf) hold the same bytes, read a piece at a time. */
+async function sameBytes(these: readonly File[], those: readonly File[]): Promise<boolean> {
+  for (const [i, file] of these.entries()) {
+    const other = those[i];
+    if (file === other) continue;
+    for (let at = 0; at < file.size; at += PIECE) {
+      const [a, b] = await Promise.all([
+        file.slice(at, at + PIECE).arrayBuffer(),
+        other.slice(at, at + PIECE).arrayBuffer(),
+      ]);
+      const x = new Uint8Array(a);
+      const y = new Uint8Array(b);
+      if (x.length !== y.length || x.some((byte, j) => byte !== y[j])) return false;
+    }
+  }
+  return true;
+}
 
 // Refusals that say a key can't serve these files any more: it saved other files, or what it saved is gone since.
 const STALE_KEY = new Set(["operation_key_reused", "operation_result_gone"]);
@@ -99,7 +121,8 @@ const STALE_KEY = new Set(["operation_key_reused", "operation_result_gone"]);
 /** Sends an addition under its key (addKeyFor), kept until `settle` is called once its answer is in. Files refused
  *  under a key that can't serve them any more (other files that only look like an unsettled try's, or the same ones
  *  after what it saved was removed) go again at once under one of their own. The same files sent again while one is
- *  on its way share its answer, and the first sender settles it. */
+ *  on its way share its answer, and its key goes once each sender has settled; other files that only look the same go
+ *  after it, as they would had it finished. */
 export async function addUnderKey<T>(
   printId: string,
   files: readonly File[],
@@ -118,29 +141,52 @@ export async function addUnderKey<T>(
     if (left.length) unsettledAdds.set(printId, left);
     else unsettledAdds.delete(printId);
   };
+  // A view that waited lets go of the key once it has settled, or once it turns out to be sending other files.
+  const letGo = (sending: Sending, key: AddKey) => {
+    sending.views -= 1;
+    if (!sending.views) forget(key);
+  };
+  const shared = async (sending: Sending) => {
+    const { answer, key } = await sending.run;
+    let settled = false;
+    const settle = () => {
+      if (!settled) letGo(sending, key);
+      settled = true;
+    };
+    return { answer: answer as T, settle };
+  };
   const id = JSON.stringify([printId, batchOf(files, as)]);
   const running = sendingAdds.get(id);
-  if (running) return { answer: (await running).answer as T, settle: () => undefined };
-  const run = (async () => {
-    let key = keep();
-    let answer: T;
-    try {
-      answer = await send(key.opId);
-    } catch (error) {
-      if (!(error instanceof FilesRefusedError) || !STALE_KEY.has(error.code ?? "")) throw error;
-      forget(key);
-      key = keep();
-      answer = await send(key.opId);
-    }
-    return { answer, key };
-  })();
-  sendingAdds.set(id, run);
-  try {
-    const { answer, key } = await run;
-    return { answer, settle: () => forget(key) };
-  } finally {
-    sendingAdds.delete(id);
+  if (running) {
+    running.views += 1;
+    if (await sameBytes(running.files, files)) return shared(running);
+    await running.run.then(
+      ({ key }) => letGo(running, key),
+      () => undefined,
+    );
+    return addUnderKey(printId, files, as, send, newId);
   }
+  const sending: Sending = {
+    files,
+    views: 1,
+    run: (async () => {
+      let key = keep();
+      let answer: T;
+      try {
+        answer = await send(key.opId);
+      } catch (error) {
+        if (!(error instanceof FilesRefusedError) || !STALE_KEY.has(error.code ?? "")) throw error;
+        forget(key);
+        key = keep();
+        answer = await send(key.opId);
+      }
+      return { answer, key };
+    })().finally(() => {
+      if (sendingAdds.get(id) === sending) sendingAdds.delete(id);
+    }),
+  };
+  sendingAdds.set(id, sending);
+  return shared(sending);
 }
 
 /** What a model's owner does to its files, on the model page and in Edit model: add them (each where its kind says,
