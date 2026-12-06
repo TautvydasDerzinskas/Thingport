@@ -458,8 +458,9 @@ describe("sending a model's file", () => {
         data: { printId, role: "PREPARED", filename, mime: "application/octet-stream", storagePath },
       });
       await prisma.print.update({ where: { id: printId }, data: { preparedFileId: record.id } });
+      return record.id;
     };
-    await prepared("first.gcode.3mf");
+    const firstId = await prepared("first.gcode.3mf");
     const target = await create(owner, { name: "Hook", how: { type: "request", url: `${base}/hook`, body: "json" } });
     expect((await send(owner, target.body.id, "prepared")).body).toEqual({ ok: true, status: 200 });
     const link = new URL(JSON.parse(last().body.toString("utf8")).file_url).pathname;
@@ -467,8 +468,17 @@ describe("sending a model's file", () => {
     expect(first.status).toBe(200);
     expect(Buffer.from(first.body as Buffer).toString("utf8") || first.text).toBe("first.gcode.3mf");
 
+    // By its own file's id, it's that file while it's still the print.
+    expect((await send(owner, target.body.id, firstId)).body).toEqual({ ok: true, status: 200 });
+    expect(JSON.parse(last().body.toString("utf8"))).toMatchObject({
+      filename: "first.gcode.3mf",
+      file_kind: "prepared",
+    });
+
     await prepared("second.gcode.3mf");
     expect((await request(app).get(link)).status).toBe(404);
+    // The one shown, once replaced, isn't sent, nor the print that replaced it in its place.
+    expect((await send(owner, target.body.id, firstId)).status).toBe(404);
   });
 
   it("fills a link in for the browser to open", async () => {

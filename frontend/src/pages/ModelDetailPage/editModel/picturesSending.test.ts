@@ -51,6 +51,9 @@ describe("which files are pictures", () => {
     expect(isPictureFile(new File(["x"], "part.stl", { type: "model/stl" }))).toBe(false);
     // A type, when the browser gives one, says what it is, whatever the name.
     expect(isPictureFile(new File(["x"], "photo.png", { type: "application/pdf" }))).toBe(false);
+    // One the browser doesn't know says nothing, so the name does.
+    expect(isPictureFile(new File(["x"], "photo.png", { type: "application/octet-stream" }))).toBe(true);
+    expect(isPictureFile(new File(["x"], "guide.pdf", { type: "application/octet-stream" }))).toBe(false);
   });
 });
 

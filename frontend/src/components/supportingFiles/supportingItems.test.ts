@@ -40,12 +40,12 @@ describe("the files a model's lists show beside its plates", () => {
 });
 
 describe("a row as Send to takes it", () => {
-  it("names the print as the send route does, and a supporting file by its id", () => {
+  it("names the print by its own file's id, as a supporting file is, so what's sent is the file shown", () => {
     const [print, file] = supportingItems({
       id: "m",
       supporting_files: [guide],
       prepared_print: { removable: true, id: "p1", filename: "Base.gcode", content_kind: "sliced" },
     });
-    expect([toModelFile(print).key, toModelFile(file).key]).toEqual(["prepared", "f1"]);
+    expect([toModelFile(print).key, toModelFile(file).key]).toEqual(["p1", "f1"]);
   });
 });

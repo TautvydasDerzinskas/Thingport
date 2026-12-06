@@ -1,9 +1,12 @@
 // The gallery's pictures by name, as the server tells them (photo in files/kinds.ts).
 const PICTURE_NAME = /\.(png|jpe?g|webp|bmp)$/i;
 
-/** Whether a file chosen or dropped is a picture: by its type, or its name where the browser gave it none. */
+// What a browser calls a file whose type it doesn't know, which says nothing about whether it's a picture.
+const UNKNOWN_TYPE = "application/octet-stream";
+
+/** Whether a file chosen or dropped is a picture: by its type, or its name where the browser gave none it knows. */
 export function isPictureFile(file: File): boolean {
-  return file.type ? file.type.startsWith("image/") : PICTURE_NAME.test(file.name);
+  return file.type && file.type !== UNKNOWN_TYPE ? file.type.startsWith("image/") : PICTURE_NAME.test(file.name);
 }
 
 /** A picture still on its way: its upload ID is kept, so sending it again saves it once. */

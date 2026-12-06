@@ -166,7 +166,7 @@ export const sendTargetsApi = {
     return (await res.json()).targets;
   },
 
-  /** `file` is the model page's own key: a plate's id, or "prepared". */
+  /** `file` is the model page's own key: a plate's or a file's own id, or "prepared" for whichever file is the print. */
   send: async (printId: string, targetId: string, file: string): Promise<SendResult> => {
     const res = await fetch(`${apiBase()}/print/${encodeURIComponent(printId)}/send/${encodeURIComponent(targetId)}`, {
       method: "POST",

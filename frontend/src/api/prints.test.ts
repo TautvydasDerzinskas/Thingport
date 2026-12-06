@@ -151,6 +151,28 @@ describe("plate uploads", () => {
     });
   });
 
+  it("leaves out a failure's code the server sent as null, as one it didn't send", async () => {
+    const failed = [
+      { name: "a.gltf", status: 400, error: "It names gone.bin, which wasn't sent", code: null },
+      { name: "b.gltf", status: 503, error: "Try again", code: "operation_in_progress" },
+    ];
+    respond(200, JSON.stringify({ print: uploadPrint, added_plate_ids: [], failed }));
+    await expect(printsApi.addPlates("print", [])).resolves.toStrictEqual({
+      print: uploadPrint,
+      added_plate_ids: [],
+      failed: [
+        { name: "a.gltf", status: 400, error: "It names gone.bin, which wasn't sent" },
+        { name: "b.gltf", status: 503, error: "Try again", code: "operation_in_progress" },
+      ],
+    });
+  });
+
+  it("takes a model with no plates, when only supporting files went in", async () => {
+    const print = { ...uploadPrint, supporting_file_count: 1, plates: [] };
+    respond(200, JSON.stringify({ print, added_plate_ids: [] }));
+    await expect(printsApi.addPlates("print", [])).resolves.toStrictEqual({ print, added_plate_ids: [] });
+  });
+
   it("keeps the upload outcome unknown when a successful response cannot be decoded", async () => {
     respond(200, "Invalid JSON");
     await expect(printsApi.addPlates("print", [])).rejects.toBeInstanceOf(PlateUploadOutcomeUnknownError);

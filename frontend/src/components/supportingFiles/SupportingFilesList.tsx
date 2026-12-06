@@ -32,11 +32,11 @@ export type SupportingItem = {
   print?: boolean;
 };
 
-/** As Send to takes a file: by the key it sends (the file's own id, or "prepared" for the print, as the send route names
- *  it) and the name each place's file types are read from. */
+/** As Send to takes a file: by the key it sends (the file's own id, the print's too, so what's sent is the file shown,
+ *  not one that replaced it) and the name each place's file types are read from. */
 export function toModelFile(item: SupportingItem): ModelFile {
   return {
-    key: item.print ? "prepared" : item.key,
+    key: item.key,
     url: item.url ?? "",
     filename: item.name,
     launchFilename: item.name,

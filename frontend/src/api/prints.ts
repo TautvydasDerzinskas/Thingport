@@ -378,8 +378,8 @@ function isUploadPrint(value: unknown, printId: string): value is Print {
       (image: unknown) =>
         isRecord(image) && isUploadId(image.id) && Number.isFinite(image.position) && typeof image.url === "string",
     ) &&
+    // None when only supporting files went in, to a model with no plates.
     Array.isArray(value.plates) &&
-    value.plates.length > 0 &&
     value.plates.every(
       (plate: unknown) =>
         isRecord(plate) &&
@@ -895,7 +895,8 @@ export const printsApi = {
         throw new Error("The server returned invalid plate upload IDs");
       }
       const failed = body.failed;
-      const isFailure = (one: unknown) =>
+      type Failure = { name: string; status: number; error: string; code?: string | null };
+      const isFailure = (one: unknown): one is Failure =>
         isRecord(one) &&
         typeof one.name === "string" &&
         typeof one.status === "number" &&
@@ -907,8 +908,16 @@ export const printsApi = {
       return {
         print: body.print,
         ...(ids === undefined ? {} : { added_plate_ids: ids }),
+        // A code the server sent as null is left out, as one it didn't send.
         ...(failed?.length
-          ? { failed: failed as { name: string; status: number; error: string; code?: string }[] }
+          ? {
+              failed: failed.map(({ name, status, error, code }) => ({
+                name,
+                status,
+                error,
+                ...(typeof code === "string" ? { code } : {}),
+              })),
+            }
           : {}),
       };
     } catch (error) {

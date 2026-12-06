@@ -124,7 +124,7 @@ router.post(
   }),
 );
 
-// `file` is the model page's own: a plate's id, or "prepared" for the prepared print.
+// `file` is the model page's own: a plate's or a file's own id, or "prepared" for whichever file is the print.
 const sendSchema = z.object({ file: z.string().min(1).max(100) });
 router.post(
   "/print/:id/send/:targetId",
