@@ -26,40 +26,40 @@ For a tool, the type is `ToolSdk`.
 
 ## At a glance
 
-| Member                                    | Widget | Tool | What it is                                                                                                                                                                                           |
-| ----------------------------------------- | :----: | :--: | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`root`](#root)                           |   ✓    |  ✓   | The element to draw into: the panel or the window, with the HTML already in it.                                                                                                                      |
-| [`selector`](#selector)                   |   ✓    |  ✓   | A CSS selector for `root`, unique on the page, to scope styles to it.                                                                                                                                |
-| [`size`](#size)                           |   ✓    |  ✓   | The size of `root` in pixels, kept current as it's resized.                                                                                                                                          |
-| [`onResize`](#onresizelistener)           |   ✓    |  ✓   | Hears when `root` is resized.                                                                                                                                                                        |
-| [`theme`](#theme)                         |   ✓    |  ✓   | Thingport's colours and font, light or dark.                                                                                                                                                         |
-| [`settings`](#settings)                   |   ✓    |      | The panel's settings, as the metadata's `settings` declares them, with their defaults filled in.                                                                                                     |
-| [`widget`](#widget)                       |   ✓    |      | The widget itself.                                                                                                                                                                                   |
-| [`widgetId`](#widgetid)                   |   ✓    |      | The widget's id, as `widget.id`.                                                                                                                                                                     |
-| [`instanceId`](#instanceid)               |   ✓    |      | This panel's id, for a widget that's on the dashboard more than once and keeps something per panel.                                                                                                  |
-| [`language`](#language)                   |   ✓    |  ✓   | The language Thingport is in, as a code like `"en"` or `"lt"`, already matched to one it has (`"pt-BR"` gets `"pt"` where that exists, else `"en"`).                                                 |
-| [`languages`](#languages)                 |   ✓    |  ✓   | Every language Thingport has, English first.                                                                                                                                                         |
-| [`t`](#tkey-vars)                         |   ✓    |  ✓   | The script's own words, from its `locales/<code>.json` labels, in the user's language.                                                                                                               |
-| [`labels`](#labelswhere)                  |   ✓    |  ✓   | Fills in the script's words in its markup: `data-t` sets an element's text, and `data-t-title`, `data-t-aria` and `data-t-placeholder` fill those attributes.                                        |
-| [`models`](#models)                       |   ✓    |  ✓   | The user's models, as the user.                                                                                                                                                                      |
-| [`collections`](#collections)             |   ✓    |  ✓   | The user's collections.                                                                                                                                                                              |
-| [`fetch`](#fetchurl-init)                 |   ✓    |  ✓   | A request to one of the hosts the metadata's `hosts` lists, made by the Thingport server, so CORS and the local network aren't in the way.                                                           |
-| [`api`](#apipath-init)                    |   ✓    |  ✓   | Thingport's own REST API, as the user, signed in as the page is.                                                                                                                                     |
-| [`download`](#downloadfile)               |   ✓    |  ✓   | Hands the user a file to keep, as a browser download.                                                                                                                                                |
-| [`ui`](#ui)                               |   ✓    |  ✓   | Thingport's own toast and confirmation.                                                                                                                                                              |
-| [`achievements`](#achievements)           |   ✓    |  ✓   | The user's achievements: badges for what they do in Thingport, while an admin has them on.                                                                                                           |
-| [`close`](#close)                         |        |  ✓   | Closes the tool's window.                                                                                                                                                                            |
-| [`library`](#libraryname)                 |   ✓    |  ✓   | A library Thingport carries, for a job a script can't fit inside itself.                                                                                                                             |
-| [`libraries`](#libraries)                 |   ✓    |  ✓   | The names `library()` takes.                                                                                                                                                                         |
-| [`tool`](#tool)                           |        |  ✓   | The tool itself.                                                                                                                                                                                     |
-| [`user`](#user)                           |        |  ✓   | Who's using the tool: the signed-in user, as the others see them, so a tool can say "you" with their own name and picture before they've shared anything.                                            |
-| [`context`](#context)                     |        |  ✓   | What the tool was opened on, empty when it's opened from the Tools page.                                                                                                                             |
-| [`preview`](#preview)                     |        |  ✓   | The static preview available to a model page's `modelImage` contribution when an overlay can be drawn.                                                                                               |
-| [`storage`](#storage)                     |        |  ✓   | JSON kept for this user and this tool, so the window opens where they left it.                                                                                                                       |
-| [`shared`](#shared)                       |        |  ✓   | JSON the tool's users share with each other, each entry its writer's own, and the part of a model's page that shows the ones about it.                                                               |
-| [`social`](#social)                       |        |  ✓   | Whether the instance's social features are on now (`enabled`), and chats with them (`chats`): what lets users see each other's models, so a tool can offer what depends on that only while it works. |
-| [`toolModels`](#toolmodels)               |        |  ✓   | The models a tool from the repository brings, by the keys its metadata gives them.                                                                                                                   |
-| [`fetchToolModels`](#fetchtoolmodelskeys) |        |  ✓   | Fetches the tool's models that aren't here yet and gives the user their copies.                                                                                                                      |
+| Member                                    | Widget | Tool | What it is                                                                                                                                                                                       |
+| ----------------------------------------- | :----: | :--: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`root`](#root)                           |   ✓    |  ✓   | The element to draw into: the panel or the window, with the HTML already in it.                                                                                                                  |
+| [`selector`](#selector)                   |   ✓    |  ✓   | A CSS selector for `root`, unique on the page, to scope styles to it.                                                                                                                            |
+| [`size`](#size)                           |   ✓    |  ✓   | The size of `root` in pixels, kept current as it's resized.                                                                                                                                      |
+| [`onResize`](#onresizelistener)           |   ✓    |  ✓   | Hears when `root` is resized.                                                                                                                                                                    |
+| [`theme`](#theme)                         |   ✓    |  ✓   | Thingport's colours and font, light or dark.                                                                                                                                                     |
+| [`settings`](#settings)                   |   ✓    |      | The panel's settings, as the metadata's `settings` declares them, with their defaults filled in.                                                                                                 |
+| [`widget`](#widget)                       |   ✓    |      | The widget itself.                                                                                                                                                                               |
+| [`widgetId`](#widgetid)                   |   ✓    |      | The widget's id, as `widget.id`.                                                                                                                                                                 |
+| [`instanceId`](#instanceid)               |   ✓    |      | This panel's id, for a widget that's on the dashboard more than once and keeps something per panel.                                                                                              |
+| [`language`](#language)                   |   ✓    |  ✓   | The language Thingport is in, as a code like `"en"` or `"lt"`, already matched to one it has (`"pt-BR"` gets `"pt"` where that exists, else `"en"`).                                             |
+| [`languages`](#languages)                 |   ✓    |  ✓   | Every language Thingport has, English first.                                                                                                                                                     |
+| [`t`](#tkey-vars)                         |   ✓    |  ✓   | The script's own words, from its `locales/<code>.json` labels, in the user's language.                                                                                                           |
+| [`labels`](#labelswhere)                  |   ✓    |  ✓   | Fills in the script's words in its markup: `data-t` sets an element's text, and `data-t-title`, `data-t-aria` and `data-t-placeholder` fill those attributes.                                    |
+| [`models`](#models)                       |   ✓    |  ✓   | The user's models, as the user.                                                                                                                                                                  |
+| [`collections`](#collections)             |   ✓    |  ✓   | The user's collections.                                                                                                                                                                          |
+| [`fetch`](#fetchurl-init)                 |   ✓    |  ✓   | A request to one of the hosts the metadata's `hosts` lists, made by the Thingport server, so CORS and the local network aren't in the way.                                                       |
+| [`api`](#apipath-init)                    |   ✓    |  ✓   | Thingport's own REST API, as the user, signed in as the page is.                                                                                                                                 |
+| [`download`](#downloadfile)               |   ✓    |  ✓   | Hands the user a file to keep, as a browser download.                                                                                                                                            |
+| [`ui`](#ui)                               |   ✓    |  ✓   | Thingport's own toast and confirmation.                                                                                                                                                          |
+| [`achievements`](#achievements)           |   ✓    |  ✓   | The user's achievements: badges for what they do in Thingport, while an admin has them on.                                                                                                       |
+| [`close`](#close)                         |        |  ✓   | Closes the tool's window.                                                                                                                                                                        |
+| [`library`](#libraryname)                 |   ✓    |  ✓   | A library Thingport carries, for a job a script can't fit inside itself.                                                                                                                         |
+| [`libraries`](#libraries)                 |   ✓    |  ✓   | The names `library()` takes.                                                                                                                                                                     |
+| [`tool`](#tool)                           |        |  ✓   | The tool itself.                                                                                                                                                                                 |
+| [`user`](#user)                           |        |  ✓   | Who's using the tool: the signed-in user, as the others see them, so a tool can say "you" with their own name and picture before they've shared anything.                                        |
+| [`context`](#context)                     |        |  ✓   | What the tool was opened on, empty when it's opened from the Tools page.                                                                                                                         |
+| [`preview`](#preview)                     |        |  ✓   | The static preview available to a model page's `modelImage` contribution when an overlay can be drawn.                                                                                           |
+| [`storage`](#storage)                     |        |  ✓   | JSON kept for this user and this tool, so the window opens where they left it.                                                                                                                   |
+| [`shared`](#shared)                       |        |  ✓   | JSON the tool's users share with each other, each entry its writer's own, and the part of a model's page that shows the ones about it.                                                           |
+| [`social`](#social)                       |        |  ✓   | Whether the instance's social features are on (`enabled`), and chats with them (`chats`): what lets users see each other's models, so a tool can offer what depends on that only while it works. |
+| [`toolModels`](#toolmodels)               |        |  ✓   | The models a tool from the repository brings, by the keys its metadata gives them.                                                                                                               |
+| [`fetchToolModels`](#fetchtoolmodelskeys) |        |  ✓   | Fetches the tool's models that aren't here yet and gives the user their copies.                                                                                                                  |
 
 ## Basics
 
@@ -251,10 +251,10 @@ The script's own words, from its `locales/<code>.json` labels, in the user's lan
 
 A number as `count` picks the plural form: the label has a key per form, `<key>.one`, `.two`, `.few`, `.many` and `.other`, and each language gives the ones its own rules use (English `one` and `other`, Russian `one`, `few`, `many` and `other`, the last for fractions such as 1.5), with `.other` standing in for a form it hasn't. Thingport before this returns the key itself: a script that must run on one picks the form there, as `Intl.PluralRules` names it, and asks for `<key>.<form>`, then `<key>.other`.
 
-| Parameter | What it is                                                                     |
-| --------- | ------------------------------------------------------------------------------ |
-| `key`     | The label's key.                                                               |
-| `vars`    | Values for the `{name}` placeholders in it, and `count` to pick a plural form. |
+| Parameter | What it is                                                                                                        |
+| --------- | ----------------------------------------------------------------------------------------------------------------- |
+| `key`     | The label's key.                                                                                                  |
+| `vars`    | Values for the `{name}` placeholders in it (text, numbers, `true` or `false`), and `count` to pick a plural form. |
 
 **Returns:** The sentence.
 
@@ -1423,18 +1423,18 @@ await thingport.shared.set(`job:${id}`, job, { model: modelId, lend: true });
 #### `shared.replace(previous, next, options?)`
 
 ```ts
-thingport.shared.replace(previous: { key: string; store: "storage" | "shared"; value: unknown }, next: { key: string; store: "storage" | "shared"; value: unknown; model?: string; lend?: boolean } | null, options?: { owner?: string; notify?: { key: string; values?: Record<string, string | number>; tone?: SdkSeverity }; }): Promise<boolean>
+thingport.shared.replace(previous: { key: string; store: "storage" | "shared"; value: unknown; lend?: boolean }, next: { key: string; store: "storage" | "shared"; value: unknown; model?: string; lend?: boolean } | null, options?: { owner?: string; notify?: { key: string; values?: Record<string, string | number>; tone?: SdkSeverity }; }): Promise<boolean>
 ```
 
 Replaces one of the user's existing entries if its value still matches. Changing its key or store moves it atomically, with the destination store's normal limits. An occupied destination is left alone. Available for saved tools.
 
-With `owner`, it changes someone else's shared entry instead, one the reader may change (`editable`): only its value and `lend`, under the same key, never removing it or giving it another model; it counts against the writer's space.
+With `owner`, it changes someone else's shared entry instead, one the reader may change (`editable`): only its value and `lend`, under the same key, never removing it or giving it another model. The entry stays its writer's, so it counts against the writer's space, not the helper's.
 
-| Parameter  | What it is                                                                                                                                                                                                                                         |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `previous` | The entry the user read, including its original JSON value.                                                                                                                                                                                        |
-| `next`     | Where to keep the new value, or `null` to delete the entry. A shared entry can name a model the user can open, and `lend` it as `set` does.                                                                                                        |
-| `options`  | `owner`: the writer's user id, for their entry. `notify`: with `owner`, a notification for the writer in your words, `key` one of your labels and `values` its placeholders; `{who}` is filled in with the helper's name. `tone` colours its icon. |
+| Parameter  | What it is                                                                                                                                                                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `previous` | The entry the user read, including its original JSON value, and for a shared entry its `lend`: a change to either since then refuses the replacement. Someone else's entry always compares `lend` (`false` when left out); the user's own compares it when it's given. |
+| `next`     | Where to keep the new value, or `null` to delete the entry. A shared entry can name a model the user can open, and `lend` it as `set` does.                                                                                                                            |
+| `options`  | `owner`: the writer's user id, for their entry. `notify`: with `owner`, a notification for the writer in your words, `key` one of your labels and `values` its placeholders; `{who}` is filled in with the helper's name. `tone` colours its icon.                     |
 
 **Returns:** Whether the change succeeded. If the source is gone, has changed, or the move's destination is occupied, returns `false`.
 
@@ -1442,8 +1442,8 @@ See [`SdkSeverity`](#sdkseverity).
 
 ```js
 await thingport.shared.replace(
-  { key: entry.key, store: "shared", value: entry.value },
-  { key: entry.key, store: "shared", value: { ...entry.value, status: "printed" } },
+  { key: entry.key, store: "shared", value: entry.value, lend: entry.lend },
+  { key: entry.key, store: "shared", value: { ...entry.value, status: "printed" }, lend: entry.lend },
   { owner: entry.user.id, notify: { key: "notify.printed", values: { name: entry.value.name }, tone: "success" } },
 );
 ```
@@ -1508,7 +1508,7 @@ _Tools only_
 thingport.social(): Promise<{ enabled: boolean; chats: boolean }>
 ```
 
-Whether the instance's social features are on now (`enabled`), and chats with them (`chats`): what lets users see each other's models, so a tool can offer what depends on that only while it works.
+Whether the instance's social features are on (`enabled`), and chats with them (`chats`): what lets users see each other's models, so a tool can offer what depends on that only while it works. It's the status as last known, at most about a minute old, so a change an admin makes elsewhere reaches the tool within that minute.
 
 ```js
 const { enabled } = await thingport.social();
@@ -1972,6 +1972,7 @@ One of the entries the tool's users share, as the reader sees it.
 | `mine`          | `boolean`           | Whether the reader wrote it.                                                                                                                                        |
 | `editable`      | `boolean`           | Whether the reader may change it: their own, or, in a tool that allows helpers, one whose writer lets the people theirs reach change them (`replace` with `owner`). |
 | `modelId`       | `string \| null`    | The model it's about, as its writer has it: another user's id may not be one the reader can open.                                                                   |
+| `lend`          | `boolean`           | Whether it lends that model to the people it reaches (`set` with `lend`). Pass it back in `replace`'s `previous`.                                                   |
 | `previewMatch?` | `boolean`           | Whether the entry refers to the requested preview, including on an equivalent model copy.                                                                           |
 | `updatedAt`     | `string`            |                                                                                                                                                                     |
 | `cursor`        | `string`            | Where it is in the order a read gives: `before` in the next read, for the entries after it.                                                                         |

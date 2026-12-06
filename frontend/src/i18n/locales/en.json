@@ -3994,7 +3994,7 @@
         "see": "See it",
         "help": "See and change it",
         "helpHint": "They can change what you share here, but not remove it.",
-        "helpHintModels": "They can change what you share here, but not remove it, and open the models it's about."
+        "helpHintModels": "They can change what you share here, but not remove it, and open the models lent to them."
       },
       "picker": {
         "title": "Choose a collection",

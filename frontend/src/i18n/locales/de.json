@@ -3997,7 +3997,7 @@
         "see": "Ansehen",
         "help": "Ansehen und ändern",
         "helpHint": "Sie können ändern, was du hier teilst, aber nichts entfernen.",
-        "helpHintModels": "Sie können ändern, was du hier teilst, aber nichts entfernen, und die zugehörigen Modelle öffnen."
+        "helpHintModels": "Sie können ändern, was du hier teilst, aber nichts entfernen, und die Modelle öffnen, die für sie freigegeben sind."
       },
       "picker": {
         "title": "Sammlung wählen",

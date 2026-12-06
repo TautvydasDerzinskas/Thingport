@@ -27,7 +27,7 @@ import { matchLanguage } from "../../constants/languages";
 import { useTools } from "../../hooks/useTools";
 import type { Notification, NotificationType } from "../../api/notifications";
 import { isNew } from "./useNotificationFeed";
-import { notificationTitle, toolNotificationTitle } from "./notificationTitle";
+import { notificationTitle, toolNotificationTitle, toolNotificationTone } from "./notificationTitle";
 
 type Palette = "primary" | "info" | "warning" | "secondary" | "success" | "error";
 
@@ -47,13 +47,10 @@ const TYPE_STYLE: Record<NotificationType, { Icon: typeof SyncIcon; color: Palet
   general: { Icon: NotificationsNoneIcon, color: null },
 };
 
-const TONES: Record<string, Palette> = { success: "success", error: "error", warning: "warning", info: "info" };
-
 /** Its icon's colour: a tool's notification says how its news went. */
 function colorOf(notification: Notification): Palette | null {
   const style = TYPE_STYLE[notification.type] ?? TYPE_STYLE.general;
-  const tone = notification.type === "tool" ? notification.message?.values?.tone : undefined;
-  return (typeof tone === "string" && TONES[tone]) || style.color;
+  return toolNotificationTone(notification) ?? style.color;
 }
 
 /** A tool's notification's title, from the tool's labels: the tools are read only where one is shown. */

@@ -56,7 +56,8 @@ const notifySchema = z.object({
 });
 
 export const replaceEntrySchema = z.object({
-  previous: entrySchema,
+  /** With `lend` as read: compared too where given, and always for someone else's entry (false when left out). */
+  previous: entrySchema.extend({ lend: z.boolean().optional() }),
   next: entrySchema.extend({ model: sharedSetSchema.shape.model, lend: sharedSetSchema.shape.lend }).nullable(),
   /** Whose shared entry it is, when not the caller's: one who lets the caller help. */
   owner: z.string().min(1).max(100).optional(),
@@ -148,6 +149,8 @@ export type SharedEntryOut = {
   editable: boolean;
   /** The model it's about, as its writer has it. */
   model_id: string | null;
+  /** Whether it lends that model to the people it reaches. */
+  lend: boolean;
   preview_match?: boolean;
   updated_at: string;
   /** Where it is in the order, for reading the entries after it. */
@@ -215,6 +218,7 @@ export async function listSharedData(
       // Read with the entries, so they reach the user: a writer who lets helpers lets the people theirs reach.
       editable: row.userId === user.id || helping.has(row.userId),
       model_id: row.printId,
+      lend: row.lends,
       updated_at: row.updatedAt.toISOString(),
       cursor: cursorOf(row),
     };
@@ -253,6 +257,8 @@ async function writeSharedData(
   value: unknown,
   model: StoredModel | null,
   lends = false,
+  /** Whether a helper writes it: the space is still the writer's, so the refusal says whose. */
+  byHelper = false,
 ) {
   const size = Buffer.byteLength(JSON.stringify(value));
   if (size > SHARED_VALUE_MAX_BYTES) throw new HttpError(413, "A shared value is at most 256 KB as JSON");
@@ -271,7 +277,12 @@ async function writeSharedData(
     select: { id: true },
   });
   if ((used._sum.size ?? 0) + size > SHARED_MAX_BYTES)
-    throw new HttpError(413, "This tool shares 5 MB at most for you; delete something first");
+    throw new HttpError(
+      413,
+      byHelper
+        ? "Their entries in this tool already fill the 5 MB it shares for them"
+        : "This tool shares 5 MB at most for you; delete something first",
+    );
   if (!current && count >= SHARED_MAX_KEYS)
     throw new HttpError(413, `This tool shares ${SHARED_MAX_KEYS} entries at most for you`);
   await tx.toolSharedData.upsert({
@@ -300,12 +311,15 @@ export async function replaceToolEntry(
     // Take the locks in the same order for moves in either direction.
     if (previous.store === "storage" || next?.store === "storage") await lockToolStorage(tx, where);
     if (previous.store === "shared" || next?.store === "shared") await lockSharedStorage(tx, where);
-    const read = (entry: typeof previous) => {
-      const query = { where: { toolId_userId_key: { ...where, key: entry.key } }, select: { value: true } } as const;
-      return entry.store === "storage" ? tx.toolData.findUnique(query) : tx.toolSharedData.findUnique(query);
+    const read = async (entry: { key: string; store: "storage" | "shared" }) => {
+      const at = { toolId_userId_key: { ...where, key: entry.key } };
+      if (entry.store === "storage") return tx.toolData.findUnique({ where: at, select: { value: true } });
+      return tx.toolSharedData.findUnique({ where: at, select: { value: true, lends: true } });
     };
     const current = await read(previous);
     if (!current || !isDeepStrictEqual(current.value, previous.value)) return false;
+    // Lending is compared where the tool says what it read, as a tool written before it doesn't.
+    if (previous.lend !== undefined && "lends" in current && current.lends !== previous.lend) return false;
     if (!next || previous.store !== next.store || previous.key !== next.key) {
       if (next && (await read(next))) return false;
       const source = { ...where, key: previous.key };
@@ -322,8 +336,8 @@ type UsableTool = Awaited<ReturnType<typeof usableTool>>;
 
 /**
  * A helper's change to someone else's shared entry: its value and whether it lends, compared with what they read; never
- * a removal, a move or another model, and counted against the writer's space. The writer is told when the tool asks,
- * in the same transaction, so a change that isn't kept tells nobody.
+ * a removal, a move or another model, and counted against the writer's space, not the helper's. The writer is told when
+ * the tool asks, in the same transaction, so a change that isn't kept tells nobody.
  */
 async function replaceAsHelper(
   user: ToolUser,
@@ -343,13 +357,15 @@ async function replaceAsHelper(
     const current = await tx.toolSharedData.findUnique({
       where: { toolId_userId_key: { ...where, key: previous.key } },
     });
-    if (!current || !isDeepStrictEqual(current.value, previous.value)) return false;
+    // Its lending is part of what the helper read: a writer who stopped it meanwhile isn't overruled.
+    if (!current || !isDeepStrictEqual(current.value, previous.value) || current.lends !== Boolean(previous.lend))
+      return false;
     if (next.model && next.model !== current.printId)
       throw new HttpError(400, "Someone else's entry stays about the model they gave it");
     const model = current.printId
       ? { id: current.printId, originKey: current.originKey, sourceKey: current.sourceKey }
       : null;
-    await writeSharedData(tx, where, previous.key, next.value, model, Boolean(next.lend) && rules.lendModels);
+    await writeSharedData(tx, where, previous.key, next.value, model, Boolean(next.lend) && rules.lendModels, true);
     if (notify) await notifyWriter(tx, tool, user, ownerId, notify, current.printId);
     return true;
   }, COUNTED_AFTER_LOCK);
@@ -366,16 +382,31 @@ async function notifyWriter(
   printId: string | null,
 ) {
   const who = (await userCards([helper.id], tx)).get(helper.id)?.display_name ?? "";
-  // Ours last, so a value the tool sent can't stand in for who did it.
+  // Ours last, so a value the tool sent can't stand in for who did it; and how it went is `tone` alone, as the app
+  // colours the icon from it.
   const values: Record<string, string | number> = {
-    ...notify.values,
+    ...Object.fromEntries(Object.entries(notify.values ?? {}).filter(([name]) => name !== "tone")),
     who,
     toolId: tool.id,
     toolKey: notify.key,
     ...(notify.tone ? { tone: notify.tone } : {}),
   };
-  const english = localesOf(tool).en?.[notify.key] ?? notify.key;
-  const title = english.replace(/\{(\w+)\}/g, (whole, name: string) => (name in values ? String(values[name]) : whole));
+  // The tool's own English label, never a name every object has, such as "constructor"; its plural form for a count,
+  // as the app picks it, so the title kept for when the tool is gone says the same.
+  const labels = localesOf(tool).en ?? {};
+  const own = (name: string) => {
+    const label: unknown = Object.hasOwn(labels, name) ? labels[name] : undefined;
+    return typeof label === "string" ? label : undefined;
+  };
+  const count = typeof values.count === "number" ? values.count : null;
+  const plural =
+    count === null
+      ? undefined
+      : (own(`${notify.key}.${new Intl.PluralRules("en").select(count)}`) ?? own(`${notify.key}.other`));
+  const english = plural ?? own(notify.key) ?? notify.key;
+  const title = english.replace(/\{(\w+)\}/g, (whole, name: string) =>
+    Object.hasOwn(values, name) ? String(values[name]) : whole,
+  );
   const query = new URLSearchParams({ open: tool.id, ...(printId ? { model: printId } : {}) });
   await createNotification(
     ownerId,
@@ -408,9 +439,16 @@ export async function getAudience(user: ToolUser, toolId: string): Promise<Audie
   const tool = await usableTool(user, toolId);
   const rules = sharedRulesOf(tool);
   const key = { toolId_userId: { toolId: tool.id, userId: user.id } };
-  const [row, helping, social] = await Promise.all([
-    prisma.toolAudience.findUnique({ where: key }),
-    rules.helpers ? prisma.toolHelpers.findUnique({ where: key, select: { userId: true } }) : null,
+  // Both settings from one snapshot, so a save between the two reads can't pair the old one with the new.
+  const [[row, helping], social] = await Promise.all([
+    prisma.$transaction(
+      (tx) =>
+        Promise.all([
+          tx.toolAudience.findUnique({ where: key }),
+          rules.helpers ? tx.toolHelpers.findUnique({ where: key, select: { userId: true } }) : null,
+        ]),
+      { isolationLevel: "RepeatableRead" },
+    ),
     rules.lendModels ? getSocialSettings() : null,
   ]);
   const helpers = rules.helpers ? Boolean(helping) : null;
@@ -427,24 +465,28 @@ export async function setAudience(
   input: z.infer<typeof audienceSchema>,
 ): Promise<AudienceOut> {
   const tool = await usableTool(user, toolId);
-  const where = { toolId_userId: { toolId: tool.id, userId: user.id } };
-  if (input.helpers !== undefined && sharedRulesOf(tool).helpers) {
-    if (input.helpers)
-      await prisma.toolHelpers.upsert({ where, create: { toolId: tool.id, userId: user.id }, update: {} });
-    else await prisma.toolHelpers.deleteMany({ where: { toolId: tool.id, userId: user.id } });
-  }
-  if (input.everyone) {
-    await prisma.toolAudience.deleteMany({ where: { toolId: tool.id, userId: user.id } });
-  } else {
+  const key = { toolId: tool.id, userId: user.id };
+  // The people picked are checked before anything is written, so a refused save changes nothing.
+  let userIds: string[] | null = null;
+  if (!input.everyone) {
     const users = new Set(await toolUsers());
-    const userIds = [...new Set(input.userIds)].filter((id) => id !== user.id);
+    userIds = [...new Set(input.userIds)].filter((id) => id !== user.id);
     if (userIds.some((id) => !users.has(id))) throw new HttpError(400, "Someone picked can't use tools");
-    await prisma.toolAudience.upsert({
-      where,
-      create: { toolId: tool.id, userId: user.id, userIds },
-      update: { userIds },
-    });
   }
+  const helpers = sharedRulesOf(tool).helpers ? input.helpers : undefined;
+  // Under the lock a helper's change takes, so it reads both settings from before the save or both from after.
+  await prisma.$transaction(async (tx) => {
+    await lockSharedStorage(tx, key);
+    if (helpers === true) await tx.toolHelpers.upsert({ where: { toolId_userId: key }, create: key, update: {} });
+    else if (helpers === false) await tx.toolHelpers.deleteMany({ where: key });
+    if (userIds) {
+      await tx.toolAudience.upsert({
+        where: { toolId_userId: key },
+        create: { ...key, userIds },
+        update: { userIds },
+      });
+    } else await tx.toolAudience.deleteMany({ where: key });
+  });
   return getAudience(user, toolId);
 }
 

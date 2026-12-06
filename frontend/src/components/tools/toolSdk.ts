@@ -152,6 +152,7 @@ export function buildToolSdk({
             mine: entry.mine,
             editable: entry.editable,
             modelId: entry.model_id,
+            lend: entry.lend,
             previewMatch: entry.preview_match,
             updatedAt: entry.updated_at,
             cursor: entry.cursor,

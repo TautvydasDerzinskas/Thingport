@@ -4278,7 +4278,7 @@
         "see": "Matyti",
         "help": "Matyti ir keisti",
         "helpHint": "Jie gali keisti, kuo čia dalijatės, bet ne pašalinti.",
-        "helpHintModels": "Jie gali keisti, kuo čia dalijatės, bet ne pašalinti, ir atidaryti modelius, apie kuriuos tai yra."
+        "helpHintModels": "Jie gali keisti, kuo čia dalijatės, bet ne pašalinti, ir atidaryti modelius, prie kurių jiems suteikta prieiga."
       },
       "picker": {
         "title": "Pasirinkite kolekciją",

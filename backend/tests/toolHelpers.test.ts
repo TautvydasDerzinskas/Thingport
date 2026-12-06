@@ -52,7 +52,11 @@ function writeRepo(shared: object | null = { helpers: true, lendModels: true }) 
   fs.writeFileSync(path.join(repo, "queue", "tool.js"), SCRIPT);
   fs.writeFileSync(
     path.join(repo, "queue", "locales", "en.json"),
-    JSON.stringify({ "notify.printed": "{who} printed {name}" }),
+    JSON.stringify({
+      "notify.printed": "{who} printed {name}",
+      "notify.copies.one": "{who} printed {count} copy",
+      "notify.copies.other": "{who} printed {count} copies",
+    }),
   );
   // Read afresh: the repository's files are cached between reads.
   setToolsRepoForTest({ dir: repo });
@@ -195,6 +199,113 @@ describe("helpers", () => {
     const mine = { key: "job:mine", store: "shared", value: job };
     expect((await replace(dad, { previous: mine, next: { ...mine, value: next.value }, notify })).status).toBe(204);
     expect(await prisma.notification.count({ where: { userId: dad.id, type: "tool" } })).toBe(0);
+  });
+
+  it("colours a notification by the tool's tone only, never by one of its values", async () => {
+    writeRepo();
+    toolId = await install();
+    const job = { status: "printing", name: "Clip" };
+    await share(mum, "job:2", { value: job });
+    await audience(mum, { everyone: true, userIds: [], helpers: true });
+    const previous = { key: "job:2", store: "shared", value: job };
+    const next = { ...previous, value: { ...job, status: "printed" } };
+    const notify = { key: "notify.printed", values: { name: "Clip", tone: "constructor" } };
+    expect((await replace(dad, { previous, next, owner: mum.id, notify })).status).toBe(204);
+    const told = await prisma.notification.findFirst({
+      where: { userId: mum.id, type: "tool" },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(told?.message).toEqual({
+      key: "tool",
+      values: { name: "Clip", who: "dad", toolId, toolKey: "notify.printed" },
+    });
+  });
+
+  it("titles a notification by its key where the tool has no such label, even a name every object has", async () => {
+    writeRepo();
+    toolId = await install();
+    const job = { status: "printing", name: "Peg" };
+    await share(mum, "job:3", { value: job });
+    await audience(mum, { everyone: true, userIds: [], helpers: true });
+    const previous = { key: "job:3", store: "shared", value: job };
+    const next = { ...previous, value: { ...job, status: "printed" } };
+    expect((await replace(dad, { previous, next, owner: mum.id, notify: { key: "constructor" } })).status).toBe(204);
+    const told = await prisma.notification.findFirst({
+      where: { userId: mum.id, type: "tool" },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(told?.title).toBe("constructor");
+  });
+
+  it("keeps a title from the tool's English plural form for a count", async () => {
+    writeRepo();
+    toolId = await install();
+    const job = { status: "printing", name: "Peg" };
+    await share(mum, "job:6", { value: job });
+    await audience(mum, { everyone: true, userIds: [], helpers: true });
+    const one = { ...job, status: "printed", count: 1 };
+    const two = { ...one, count: 2 };
+    const at = (value: object) => ({ key: "job:6", store: "shared", value });
+    const notify = (count: number) => ({ key: "notify.copies", values: { count } });
+    expect((await replace(dad, { previous: at(job), next: at(one), owner: mum.id, notify: notify(1) })).status).toBe(
+      204,
+    );
+    expect((await replace(dad, { previous: at(one), next: at(two), owner: mum.id, notify: notify(2) })).status).toBe(
+      204,
+    );
+    const told = await prisma.notification.findMany({
+      where: { userId: mum.id, type: "tool" },
+      orderBy: { createdAt: "desc" },
+      take: 2,
+    });
+    // Made a moment apart, so they may share a time: compared in any order.
+    expect(told.map((each) => each.title).toSorted()).toEqual(["dad printed 1 copy", "dad printed 2 copies"]);
+  });
+
+  it("counts a helper's change against the writer's space, and says whose space is full", async () => {
+    writeRepo();
+    toolId = await install();
+    const big = "x".repeat(262_000);
+    for (let i = 0; i < 20; i += 1) await share(mum, `big:${i}`, { value: big });
+    const job = { status: "waiting" };
+    await share(mum, "job:4", { value: job });
+    await audience(mum, { everyone: true, userIds: [], helpers: true });
+    const previous = { key: "job:4", store: "shared", value: job };
+    const next = { ...previous, value: { status: "printing", note: big } };
+    const refused = await replace(dad, { previous, next, owner: mum.id });
+    expect(refused.status).toBe(413);
+    expect(refused.body.detail).toBe("Their entries in this tool already fill the 5 MB it shares for them");
+  });
+
+  it("compares lending with what was read: a writer who stopped it meanwhile isn't overruled", async () => {
+    writeRepo();
+    toolId = await install();
+    const model = await upload(mum, "helpers-lend.stl");
+    const job = { status: "printing", name: "Hook" };
+    await share(mum, "job:5", { value: job, model, lend: true });
+    await audience(mum, { everyone: true, userIds: [], helpers: true });
+    expect((await list(dad)).find((entry) => entry.key === "job:5")).toMatchObject({ lend: true });
+    // Mum stops lending it, keeping its value.
+    await share(mum, "job:5", { value: job, model, lend: false });
+    const previous = { key: "job:5", store: "shared", value: job, lend: true };
+    const next = { ...previous, value: { ...job, status: "printed" } };
+    expect((await replace(dad, { previous, next, owner: mum.id })).status).toBe(409);
+    const kept = await prisma.toolSharedData.findFirst({ where: { toolId, userId: mum.id, key: "job:5" } });
+    expect(kept?.lends).toBe(false);
+    // Her own replace compares lending where it says what it read, and not where it doesn't, as before.
+    expect((await replace(mum, { previous, next: { ...next, model } })).status).toBe(409);
+    const unsaid = { key: "job:5", store: "shared", value: job };
+    expect((await replace(mum, { previous: unsaid, next: { ...unsaid, model } })).status).toBe(204);
+  });
+
+  it("saves the helpers choice and whom entries reach together: a refused save changes neither", async () => {
+    writeRepo();
+    toolId = await install();
+    await audience(mum, { everyone: true, userIds: [], helpers: false });
+    const refused = await audience(mum, { everyone: false, userIds: [dad.id, "nobody-here"], helpers: true });
+    expect(refused.status).toBe(400);
+    expect(await prisma.toolHelpers.count({ where: { toolId, userId: mum.id } })).toBe(0);
+    expect(await prisma.toolAudience.count({ where: { toolId, userId: mum.id } })).toBe(0);
   });
 
   it("is offered only by a repository tool whose metadata allows it", async () => {

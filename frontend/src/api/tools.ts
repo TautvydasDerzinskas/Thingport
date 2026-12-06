@@ -83,6 +83,8 @@ export type SharedEntry = {
   editable: boolean;
   /** The model it's about, as its writer has it. */
   model_id: string | null;
+  /** Whether it lends that model to the people it reaches. */
+  lend: boolean;
   preview_match?: boolean;
   updated_at: string;
   /** Where it is in the order: `before` in a read for the entries after it. */

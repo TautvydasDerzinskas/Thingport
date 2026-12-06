@@ -100,4 +100,17 @@ describe("social status", () => {
     expect(heard.at(-1)).toEqual(ON);
     expect(await fresh).toEqual(ON);
   });
+
+  it("answers a tool with the status now: asked again once the last answer is over a minute old", async () => {
+    vi.useFakeTimers();
+    const { readSocialStatus } = await freshModule();
+    status.mockResolvedValueOnce(ON).mockResolvedValueOnce(OFF);
+    expect(await readSocialStatus()).toEqual(ON);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await readSocialStatus()).toEqual(ON);
+    expect(status).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(await readSocialStatus()).toEqual(OFF);
+    expect(status).toHaveBeenCalledTimes(2);
+  });
 });
