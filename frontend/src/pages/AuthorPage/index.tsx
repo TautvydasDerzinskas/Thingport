@@ -202,8 +202,12 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
           setHasMore(printsResult.hasMore);
           return;
         }
-        const [authorResult, printsResult, linkedAuthors] = await Promise.all([
-          authorsApi.get(authorId),
+        // The author goes on screen as soon as it's read, even if the list or the links then fail.
+        const authorRead = authorsApi.get(authorId).then((authorResult) => {
+          if (!cancelled && read === authorReads.current) setAuthor(authorResult);
+        });
+        const [, printsResult, linkedAuthors] = await Promise.all([
+          authorRead,
           printsApi.list({
             author_id: authorId,
             generative: generative || undefined,
@@ -219,7 +223,6 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         ]);
         if (cancelled) return;
         setMyLinks(linkedAuthors);
-        if (read === authorReads.current) setAuthor(authorResult);
         setItems(printsResult.items);
         setOffset(printsResult.items.length);
         setHasMore(printsResult.hasMore);

@@ -19,7 +19,8 @@ export function authorPatch(initial: AuthorFields, draft: AuthorFields): { patch
   if (bio !== initial.bio.trim()) patch.bio = bio || null;
   // Both sides as the form keeps them, so a stored "example.com/shop" isn't taken for a change on a name-only edit.
   const links = draft.links.map(withScheme).filter(Boolean);
-  const linksChanged = links.join("\n") !== initial.links.map(withScheme).filter(Boolean).join("\n");
+  const stored = initial.links.map(withScheme).filter(Boolean);
+  const linksChanged = links.length !== stored.length || links.some((link, i) => link !== stored[i]);
   if (linksChanged) patch.links = links;
   const savable = Object.keys(patch).length > 0 && (!linksChanged || links.every(isWebAddress));
   return { patch, savable };
