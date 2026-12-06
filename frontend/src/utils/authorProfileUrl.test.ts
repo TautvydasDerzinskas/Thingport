@@ -26,6 +26,11 @@ describe("authorProfileUrl", () => {
     expect(authorProfileUrl(author("printables", links.slice(0, 2)))).toBeNull();
   });
 
+  it("passes over the site's pages no parser names, where it can tell a creator's page", () => {
+    const links = ["https://www.printables.com/@maker_4242/collections", "https://www.printables.com/@maker_4242"];
+    expect(authorProfileUrl(author("printables", links))).toBe("https://www.printables.com/@maker_4242");
+  });
+
   it("passes over a link the site's parsers can't read, rather than fail", () => {
     const links = ["https://www.printables.com/@%/collections/liked", "https://www.printables.com/@maker_4242"];
     expect(authorProfileUrl(author("printables", links))).toBe("https://www.printables.com/@maker_4242");

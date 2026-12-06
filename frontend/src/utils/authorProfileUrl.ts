@@ -3,8 +3,8 @@ import { isProviderId, URLS, type ProviderUrls } from "../providers/index.genera
 import { isWebAddress, withScheme } from "./webAddress";
 
 /** A creator's page on the site they were imported from: the one their provider builds from their id where it does,
- *  else the first of their links on that site. Links elsewhere (a shop, a portfolio) are never taken for it, nor are
- *  pages the site's links say are a model or a list (a collection, liked models). A link stored without its scheme is
+ *  else the first of their links that is a creator's page there. Links elsewhere (a shop, a portfolio) are never taken
+ *  for it, nor are pages the site's links say are a model or a list (a collection, liked models). A link stored without its scheme is
  *  read, and returned, as the https address it's shown as. */
 export function authorProfileUrl(author: Pick<Author, "provider" | "external_id" | "links">): string | null {
   if (!isProviderId(author.provider)) return null;
@@ -23,7 +23,9 @@ export function otherAuthorLinks(links: string[], profileUrl: string | null): st
 // A link the site's parsers can't read (an admin's "@%") is passed over, not let fail the page.
 function isProfilePage(link: string, urls: ProviderUrls): boolean {
   try {
-    return urls.isHost(new URL(link).hostname) && !urls.parseModel(link) && !urls.parseList(link);
+    if (!urls.isHost(new URL(link).hostname)) return false;
+    if (urls.isAuthorUrl) return urls.isAuthorUrl(link);
+    return !urls.parseModel(link) && !urls.parseList(link);
   } catch {
     return false;
   }
