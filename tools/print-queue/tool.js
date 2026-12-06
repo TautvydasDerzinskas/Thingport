@@ -242,13 +242,15 @@ const PAGE = 5000;
  *  see each other's models at all. Null when either couldn't be read: that's no choice, and changes no lending. A
  *  Thingport instance too old to say keeps them shut. */
 export async function lendingOn(thingport, audience) {
-  const social = await socialOn(thingport);
-  if (social !== true) return social;
+  let chosen;
   try {
-    return (await (audience ?? thingport.shared.audience()))?.helpers === true;
+    chosen = await (audience ?? thingport.shared.audience());
   } catch {
     return null;
   }
+  // Seeing only lends nothing, whatever social features say, even when they can't be read.
+  if (chosen?.helpers !== true) return false;
+  return socialOn(thingport);
 }
 
 /** Whether the instance's social features are on: off on a Thingport instance too old to say, null when it couldn't
@@ -840,25 +842,29 @@ export default function mount(thingport) {
 
   /** Saves the user's jobs again where their models aren't lent as `lending`, the user's choice, says: just chosen,
    *  chosen on another board, or saved before there was one. Nothing when the choice couldn't be read. Each goes over
-   *  the job as `jobs` has it and asks the choice again as it saves; one changed since is left to the read after. */
+   *  the job as `jobs` has it, with the choice as decided; one changed since is left to the read after. */
   async function lendAsChosen(jobs, lending) {
     const lend = await lending;
     if (closed || lend === null) return;
     const unmatched = relend(jobs, lend).filter((entry) => !removing.has(entry.key));
     if (!unmatched.length) return;
-    await change(() =>
-      Promise.all(
+    await change(async () => {
+      // Every save ends before the change does, so a refusal after a failure still reads the board again.
+      const results = await Promise.allSettled(
         unmatched.map((entry) =>
           inTurn(entry.key, async () => {
             const read = { value: entry.value, lend: entry.lend };
-            const kept = await saveOver(shared, entry.key, read, entry.value, lendingOn(thingport));
+            const kept = await saveOver(shared, entry.key, read, read.value, lend);
             if (!kept) return void (readAgain = true);
             entry.lend = kept.lend;
-            if (stored.has(entry.key)) stored.set(entry.key, { value: entry.value, lend: kept.lend });
+            // What was saved: the job as read, a change made on the board meanwhile still to be saved over it.
+            if (stored.has(entry.key)) stored.set(entry.key, { value: read.value, lend: kept.lend });
           }),
         ),
-      ),
-    );
+      );
+      const failed = results.find((result) => result.status === "rejected");
+      if (failed) throw failed.reason;
+    });
   }
   const refresh = safely(load);
 
@@ -1300,9 +1306,9 @@ export default function mount(thingport) {
   root.querySelector("#pq-share").addEventListener(
     "click",
     safely(async () => {
-      // The hint says whether models open to helpers, so it waits for the audience when it isn't read yet; unread,
-      // it says they do rather than leave it out.
-      const known = audience ?? (await shared.audience().catch(() => null));
+      // The hint says whether models open to helpers, as they do now: read again, since social features may have
+      // changed since the board opened; the last read when it can't be, and unread, it says they do.
+      const known = await shared.audience().catch(() => audience);
       const chosen = await shared.share({
         see: t("share.see"),
         help: t("share.help"),

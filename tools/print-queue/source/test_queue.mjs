@@ -518,9 +518,11 @@ test("models are lent only where the user lets people print theirs and social fe
   assert.equal(await lendingOn(thingport(async () => ({ enabled: false }), helping)), false);
   // The choice just made is the one followed.
   assert.equal(await lendingOn(thingport(on, seeing), { helpers: true }), true);
-  // A read that failed decides nothing.
+  // A read that failed decides nothing; seeing only lends nothing, social features read or not.
   assert.equal(await lendingOn(thingport(fail, helping)), null);
   assert.equal(await lendingOn(thingport(on, fail)), null);
+  assert.equal(await lendingOn(thingport(fail, seeing)), false);
+  assert.equal(await lendingOn(thingport(fail, fail), { helpers: false }), false);
   assert.equal(await socialOn(thingport(fail)), null);
   // A Thingport instance too old to say keeps them shut.
   assert.equal(await lendingOn(thingport(undefined, helping)), false);

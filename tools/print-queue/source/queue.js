@@ -238,13 +238,15 @@ const PAGE = 5000;
  *  see each other's models at all. Null when either couldn't be read: that's no choice, and changes no lending. A
  *  Thingport instance too old to say keeps them shut. */
 export async function lendingOn(thingport, audience) {
-  const social = await socialOn(thingport);
-  if (social !== true) return social;
+  let chosen;
   try {
-    return (await (audience ?? thingport.shared.audience()))?.helpers === true;
+    chosen = await (audience ?? thingport.shared.audience());
   } catch {
     return null;
   }
+  // Seeing only lends nothing, whatever social features say, even when they can't be read.
+  if (chosen?.helpers !== true) return false;
+  return socialOn(thingport);
 }
 
 /** Whether the instance's social features are on: off on a Thingport instance too old to say, null when it couldn't

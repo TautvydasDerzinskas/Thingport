@@ -30,7 +30,8 @@ to **Printing**, **Printed** or **Failed**, and keep the history, so nobody prin
   printing: with two of it queued, finishing one leaves it open for the other. **See my prints** closes them again:
   your board saves your prints to match the choice, and checks again as it reads them, so a choice made on another
   device is followed once your board is open. When such a save fails, it waits two minutes before checking again; when
-  it can't read your choice, it changes nothing.
+  it can't read your choice, it changes nothing. A change to a print saved at the very moment you choose, on another
+  device, can still open its model until your board next reads it.
 
 It keeps everything in Thingport, through `thingport.shared`: no outside service, nothing about the model's files.
 Thumbnails are read as whoever looks at the board, so a model they can't open shows its initial instead.
