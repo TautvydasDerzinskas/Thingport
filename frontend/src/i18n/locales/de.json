@@ -6964,6 +6964,8 @@
       "dropPictures": "Bilder ablegen, um sie hinzuzufügen",
       "pictureNotUploaded": "Nicht hochgeladen",
       "pictureRefused": "Konnte nicht als Bild gespeichert werden: Die Datei ist vielleicht beschädigt oder in einem Format, das der Server nicht lesen kann",
+      "notPictures": "Kein Bild, ausgelassen: {{names}}",
+      "picturesUploading": "Bilder werden noch hochgeladen",
       "retryPicture": "Erneut versuchen",
       "savesAsYouGo": "Speichert sofort",
       "detailsSection": "Details",

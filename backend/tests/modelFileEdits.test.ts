@@ -421,6 +421,29 @@ describe("adding files as plates", () => {
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
+  it("answers a scene that can't go in beside the files that did, and with its error when nothing else did", async () => {
+    const { print } = await model();
+    const gltf = Buffer.from(
+      JSON.stringify({ asset: { version: "2.0" }, buffers: [{ uri: "gone.bin", byteLength: 4 }] }),
+    );
+    const res = await request(app)
+      .post(`/api/print/${print.id}/plates`)
+      .set(auth())
+      .attach("files", Buffer.from("solid g\nendsolid g\n"), "good.stl")
+      .attach("files", gltf, "scene.gltf")
+      .expect(200);
+    expect(res.body.added_plate_ids).toHaveLength(1);
+    expect(res.body.failed).toEqual([expect.objectContaining({ name: "scene.gltf", error: expect.any(String) })]);
+    // A picture the gallery turns down beside it saves nothing either: the scene's error, not a 200.
+    const none = await request(app)
+      .post(`/api/print/${print.id}/plates`)
+      .set(auth())
+      .attach("files", gltf, "scene.gltf")
+      .attach("files", Buffer.from("not a picture"), "photo.png");
+    expect(none.status).toBeGreaterThanOrEqual(400);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
   it("reads each picture it's sent once the one before is stored, never all of them at once", async () => {
     const { print } = await model();
     const red = Buffer.from(

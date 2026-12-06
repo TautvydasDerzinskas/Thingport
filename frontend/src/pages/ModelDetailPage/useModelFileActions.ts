@@ -1,8 +1,9 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LastPlateError, UnauthorizedError } from "../../api/client";
 import {
   FilesRefusedError,
+  outcomeUnknown,
   printsApi,
   type AddedFileResult,
   type ContentKind,
@@ -65,6 +66,12 @@ export function canBePlate(file: { kind?: ContentKind | null; name: string }): b
   return (!!file.kind && PLATE_KINDS.has(file.kind)) || file.name.toLowerCase().endsWith(".f3d");
 }
 
+/** Whether a model file can move to the supporting files, as the server lets one: another plate stays, and it isn't
+ *  a print profile's. */
+export function canBeSupporting(plate: { profile_id?: string | null }, plateCount: number): boolean {
+  return plateCount > 1 && !plate.profile_id;
+}
+
 /** A batch of files to add and the key it goes under. */
 export type AddKey = { batch: string; files: readonly File[]; opId: string };
 
@@ -91,10 +98,16 @@ function batchOf(files: readonly File[], as: string | undefined): string {
 // however many went since, the same files sent again go under its key.
 const unsettledAdds = new Map<string, AddKey[]>();
 
+// The views each unsettled key is kept for: every one that has had an answer under it and not shown the model since,
+// whichever send it came from. One that couldn't read the model keeps it, open or closed, until it has.
+const keptFor = new Map<AddKey, Set<object>>();
+
+// Calls that don't say which view they come from count as one.
+const SOME_VIEW = {};
+
 // Each addition on its way, by model and batch: the same files sent again meanwhile, from any view, wait for its answer
-// rather than go on their own, which could each start again under a new key and save the files twice. Its key stays
-// until every view that waited for it has shown the model it left.
-type Sending = { files: readonly File[]; views: number; run: Promise<{ answer: unknown; key: AddKey }> };
+// rather than go on their own, which could each start again under a new key and save the files twice.
+type Sending = { files: readonly File[]; run: Promise<{ answer: unknown; key: AddKey }> };
 const sendingAdds = new Map<string, Sending>();
 
 const PIECE = 1 << 20;
@@ -125,17 +138,17 @@ async function sameBytes(these: readonly File[], those: readonly File[]): Promis
 // Refusals that say a key can't serve these files any more: it saved other files, or what it saved is gone since.
 const STALE_KEY = new Set(["operation_key_reused", "operation_result_gone"]);
 
-/** Sends an addition under its key (addKeyFor), kept until `settle` is called once its answer is in. Files refused
- *  under a key that can't serve them any more (other files that only look like an unsettled try's, or the same ones
- *  after what it saved was removed) go again at once under one of their own. The same files sent again while one is
- *  on its way share its answer, and its key goes once each sender has settled; other files that only look the same go
- *  after it, as they would had it finished. */
+/** Sends an addition under its key (addKeyFor), kept until every `view` that had an answer under it has called its
+ *  `settle`, once it has shown the model. Files refused under a key that can't serve them any more (other files that
+ *  only look like an unsettled try's, or the same ones after what it saved was removed) go again at once under one of
+ *  their own. The same files sent again while one is on its way share its answer; other files that only look the same
+ *  go after it, as they would had it finished. */
 export async function addUnderKey<T>(
   printId: string,
   files: readonly File[],
   as: string | undefined,
   send: (opId: string) => Promise<T>,
-  newId: () => string = newLocalId,
+  { view = SOME_VIEW, newId = newLocalId }: { view?: object; newId?: () => string } = {},
 ): Promise<{ answer: T; settle: () => void }> {
   const keep = async () => {
     const key = await addKeyFor(files, as, unsettledAdds.get(printId) ?? [], newId);
@@ -144,38 +157,36 @@ export async function addUnderKey<T>(
     return key;
   };
   const forget = (key: AddKey) => {
+    keptFor.delete(key);
     const left = (unsettledAdds.get(printId) ?? []).filter((one) => one !== key);
     if (left.length) unsettledAdds.set(printId, left);
     else unsettledAdds.delete(printId);
   };
-  // A view that waited lets go of the key once it has settled, or once it turns out to be sending other files.
-  const letGo = (sending: Sending, key: AddKey) => {
-    sending.views -= 1;
-    if (!sending.views) forget(key);
-  };
   const shared = async (sending: Sending) => {
     const { answer, key } = await sending.run;
+    // Held from the answer on, and put back should the other views have let go of it meanwhile.
+    keptFor.set(key, (keptFor.get(key) ?? new Set()).add(view));
+    const pending = unsettledAdds.get(printId) ?? [];
+    if (!pending.includes(key)) unsettledAdds.set(printId, [...pending, key]);
     let settled = false;
     const settle = () => {
-      if (!settled) letGo(sending, key);
+      if (settled) return;
       settled = true;
+      const holding = keptFor.get(key);
+      holding?.delete(view);
+      if (!holding?.size) forget(key);
     };
     return { answer: answer as T, settle };
   };
   const id = JSON.stringify([printId, batchOf(files, as)]);
   const running = sendingAdds.get(id);
   if (running) {
-    running.views += 1;
     if (await sameBytes(running.files, files)) return shared(running);
-    await running.run.then(
-      ({ key }) => letGo(running, key),
-      () => undefined,
-    );
-    return addUnderKey(printId, files, as, send, newId);
+    await running.run.catch(() => undefined);
+    return addUnderKey(printId, files, as, send, { view, newId });
   }
   const sending: Sending = {
     files,
-    views: 1,
     run: (async () => {
       let key = await keep();
       let answer: T;
@@ -196,6 +207,12 @@ export async function addUnderKey<T>(
   return shared(sending);
 }
 
+/** Whether an addition's answer says what became of each file: none failed in a way that may still have saved it,
+ *  which only the same key sent again can find out without saving it twice. */
+export function eachOutcomeKnown(results: readonly AddedFileResult[]): boolean {
+  return !results.some((one) => !one.ok && outcomeUnknown(one));
+}
+
 /** What a model's owner does to its files, on the model page and in Edit model: add them (each where its kind says,
  *  or as supporting files), rename one, make it the print, a model file or a supporting file, remove it, or put the
  *  plates in order. Each saves at once and hands the server's model to `onUpdated`. */
@@ -204,6 +221,7 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
   const showToast = useToast();
   const confirm = useConfirm();
   const [adding, setAdding] = useState(false);
+  const view = useRef({});
 
   const failed = useCallback(
     (error: unknown) => {
@@ -230,12 +248,16 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
       if (!files.length || adding) return;
       setAdding(true);
       try {
-        const { answer, settle } = await addUnderKey(print.id, files, as, (opId) =>
-          printsApi.addFiles(print.id, files, { opId, as }),
+        const { answer, settle } = await addUnderKey(
+          print.id,
+          files,
+          as,
+          (opId) => printsApi.addFiles(print.id, files, { opId, as }),
+          { view: view.current },
         );
         const { results } = answer;
         onUpdated(await modelAfter(print.id, answer));
-        settle();
+        if (eachOutcomeKnown(results)) settle();
         const toast = addedToastText(results, t);
         const undo = toast.undoPlate;
         showToast({

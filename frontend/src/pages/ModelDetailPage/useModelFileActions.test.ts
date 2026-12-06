@@ -2,7 +2,15 @@ import i18next from "i18next";
 import { describe, expect, it, vi } from "vitest";
 import { FilesRefusedError, printsApi, type AddedFileResult, type Print } from "../../api/prints";
 import en from "../../i18n/locales/en.json";
-import { addKeyFor, addUnderKey, addedToastText, canBePlate, modelAfter } from "./useModelFileActions";
+import {
+  addKeyFor,
+  addUnderKey,
+  addedToastText,
+  canBePlate,
+  canBeSupporting,
+  eachOutcomeKnown,
+  modelAfter,
+} from "./useModelFileActions";
 
 const i18n = i18next.createInstance();
 await i18n.init({ lng: "en", defaultNS: "models", resources: { en: { models: en.models } } });
@@ -88,6 +96,14 @@ describe("which supporting files can move to the model files", () => {
   });
 });
 
+describe("which model files can move to the supporting files", () => {
+  it("takes one while another plate stays, never a print profile's", () => {
+    expect(canBeSupporting({ profile_id: null }, 2)).toBe(true);
+    expect(canBeSupporting({}, 1)).toBe(false);
+    expect(canBeSupporting({ profile_id: "profile" }, 3)).toBe(false);
+  });
+});
+
 describe("the key an addition goes under", () => {
   const file = (name: string, size = 3) => new File(["x".repeat(size)], name, { lastModified: 1 });
   let made = 0;
@@ -134,14 +150,14 @@ describe("an addition sent under its key", () => {
       sent.push(opId);
       throw lost;
     };
-    await expect(addUnderKey("m-keys", [file("a.pdf")], undefined, losing, newId)).rejects.toBe(lost);
-    const other = await addUnderKey("m-keys", [file("b.pdf")], undefined, async (opId) => opId, newId);
+    await expect(addUnderKey("m-keys", [file("a.pdf")], undefined, losing, { newId })).rejects.toBe(lost);
+    const other = await addUnderKey("m-keys", [file("b.pdf")], undefined, async (opId) => opId, { newId });
     other.settle();
     // A's files again, after another addition settled: under A's key still.
-    const again = await addUnderKey("m-keys", [file("a.pdf")], undefined, async (opId) => opId, newId);
+    const again = await addUnderKey("m-keys", [file("a.pdf")], undefined, async (opId) => opId, { newId });
     expect(again.answer).toBe(sent[0]);
     again.settle();
-    const fresh = await addUnderKey("m-keys", [file("a.pdf")], undefined, async (opId) => opId, newId);
+    const fresh = await addUnderKey("m-keys", [file("a.pdf")], undefined, async (opId) => opId, { newId });
     expect(fresh.answer).not.toBe(sent[0]);
     fresh.settle();
   });
@@ -159,7 +175,7 @@ describe("an addition sent under its key", () => {
         async () => {
           throw lost;
         },
-        newId,
+        { newId },
       ),
     ).rejects.toBe(lost);
     const sent: string[] = [];
@@ -172,7 +188,7 @@ describe("an addition sent under its key", () => {
         if (sent.length === 1) throw new FilesRefusedError("That key can't serve these files", code);
         return "saved";
       },
-      newId,
+      { newId },
     );
     expect(answer).toBe("saved");
     expect(new Set(sent).size).toBe(2);
@@ -185,8 +201,12 @@ describe("an addition sent under its key", () => {
       sent.push(opId);
       throw new FilesRefusedError("Too large", null);
     };
-    await expect(addUnderKey("m-refused", [file("big.stl")], undefined, refusing, newId)).rejects.toThrow("Too large");
-    await expect(addUnderKey("m-refused", [file("big.stl")], undefined, refusing, newId)).rejects.toThrow("Too large");
+    await expect(addUnderKey("m-refused", [file("big.stl")], undefined, refusing, { newId })).rejects.toThrow(
+      "Too large",
+    );
+    await expect(addUnderKey("m-refused", [file("big.stl")], undefined, refusing, { newId })).rejects.toThrow(
+      "Too large",
+    );
     expect(sent[1]).toBe(sent[0]);
   });
 });
@@ -206,7 +226,7 @@ describe("the same addition sent twice at once", () => {
         async () => {
           throw lost;
         },
-        newId,
+        { newId },
       ),
     ).rejects.toBe(lost);
     // The first try's file was removed since: its key is refused, and the files go again under a new one.
@@ -221,8 +241,8 @@ describe("the same addition sent twice at once", () => {
       await held;
       return `saved under ${opId}`;
     };
-    const first = addUnderKey("m-twice", [file("a.pdf")], undefined, send, newId);
-    const second = addUnderKey("m-twice", [file("a.pdf")], undefined, send, newId);
+    const first = addUnderKey("m-twice", [file("a.pdf")], undefined, send, { newId });
+    const second = addUnderKey("m-twice", [file("a.pdf")], undefined, send, { newId });
     release();
     const [a, b] = await Promise.all([first, second]);
     expect(sent).toHaveLength(2);
@@ -238,20 +258,20 @@ describe("the same addition sent twice at once", () => {
       return opId;
     };
     const both = (model: string) =>
-      Promise.all([0, 1].map(() => addUnderKey(model, [file("v.pdf")], undefined, send, newId)));
+      Promise.all([{}, {}].map((view) => addUnderKey(model, [file("v.pdf")], undefined, send, { view, newId })));
 
     // One view showed the model, twice over; the other couldn't read it: the same files again go under that key.
     const [a] = await both("m-views");
     a.settle();
     a.settle();
-    const retry = await addUnderKey("m-views", [file("v.pdf")], undefined, send, newId);
+    const retry = await addUnderKey("m-views", [file("v.pdf")], undefined, send, { view: {}, newId });
     expect(retry.answer).toBe(sent[0]);
 
     // Both showed it: the same files again are a new addition.
     const [c, d] = await both("m-views-both");
     c.settle();
     d.settle();
-    const again = await addUnderKey("m-views-both", [file("v.pdf")], undefined, send, newId);
+    const again = await addUnderKey("m-views-both", [file("v.pdf")], undefined, send, { newId });
     expect(again.answer).not.toBe(c.answer);
   });
 
@@ -277,8 +297,9 @@ describe("the same addition sent twice at once", () => {
     };
     const x = new File(["x"], "same.stl", { lastModified: 5 });
     const y = new File(["y"], "same.stl", { lastModified: 5 });
-    const first = addUnderKey("m-lookalike", [x], undefined, sendX, newId);
-    const second = addUnderKey("m-lookalike", [y], undefined, sendY, newId);
+    const xView = {};
+    const first = addUnderKey("m-lookalike", [x], undefined, sendX, { view: xView, newId });
+    const second = addUnderKey("m-lookalike", [y], undefined, sendY, { view: {}, newId });
     release();
     const [a, b] = await Promise.all([first, second]);
     expect([a.answer, b.answer]).toEqual(["x", "y"]);
@@ -290,8 +311,40 @@ describe("the same addition sent twice at once", () => {
       [new File(["x"], "same.stl", { lastModified: 5 })],
       undefined,
       async (opId) => opId,
-      newId,
+      { view: xView, newId },
     );
     expect(retry.answer).toBe(firstKey);
+  });
+
+  it("keeps its key for a view still reading the model, whatever later sends of the same files settle", async () => {
+    const send = async (opId: string) => opId;
+    const [a, b] = [{}, {}];
+    const first = await addUnderKey("m-later", [file("l.pdf")], undefined, send, { view: a, newId });
+    // A's view is still reading the model when B's sends the same files: B's gets what A's saved.
+    const later = await addUnderKey("m-later", [file("l.pdf")], undefined, send, { view: b, newId });
+    expect(later.answer).toBe(first.answer);
+    later.settle();
+    // A's read failed: sent again from A's view, the files still go under that key.
+    const retry = await addUnderKey("m-later", [file("l.pdf")], undefined, send, { view: a, newId });
+    expect(retry.answer).toBe(first.answer);
+    retry.settle();
+    // Every view has shown the model: the same files again are a new addition.
+    const fresh = await addUnderKey("m-later", [file("l.pdf")], undefined, send, { view: b, newId });
+    expect(fresh.answer).not.toBe(first.answer);
+  });
+});
+
+describe("whether an addition's answer settles its key", () => {
+  it("does when each file was saved or refused, not while one may still have been saved", () => {
+    const failing = (status: number, code?: string): AddedFileResult => ({
+      name: "b.pdf",
+      ok: false,
+      status,
+      error: "x",
+      code,
+    });
+    expect(eachOutcomeKnown([ok("a.pdf", "supporting"), refused("b.pdf", "Too large")])).toBe(true);
+    expect(eachOutcomeKnown([ok("a.pdf", "supporting"), failing(503)])).toBe(false);
+    expect(eachOutcomeKnown([failing(409, "operation_in_progress")])).toBe(false);
   });
 });

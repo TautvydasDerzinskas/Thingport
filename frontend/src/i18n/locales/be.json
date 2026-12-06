@@ -7921,6 +7921,8 @@
       "dropPictures": "Перацягніце выявы, каб дадаць іх",
       "pictureNotUploaded": "Не загружана",
       "pictureRefused": "Не ўдалося захаваць як выяву: файл можа быць пашкоджаны або ў фармаце, які сервер не чытае",
+      "notPictures": "Не выява, прапушчана: {{names}}",
+      "picturesUploading": "Выявы яшчэ запампоўваюцца",
       "retryPicture": "Паўтарыць",
       "savesAsYouGo": "Захоўваецца адразу",
       "detailsSection": "Звесткі",

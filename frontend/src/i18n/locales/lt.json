@@ -7351,6 +7351,8 @@
       "dropPictures": "Numeskite paveikslėlius, kad juos pridėtumėte",
       "pictureNotUploaded": "Neįkelta",
       "pictureRefused": "Nepavyko išsaugoti kaip paveikslėlio: failas gali būti sugadintas arba tokio formato, kurio serveris neperskaito",
+      "notPictures": "Ne paveikslėlis, praleista: {{names}}",
+      "picturesUploading": "Paveikslėliai dar įkeliami",
       "retryPicture": "Bandyti dar kartą",
       "savesAsYouGo": "Išsaugoma iš karto",
       "detailsSection": "Informacija",

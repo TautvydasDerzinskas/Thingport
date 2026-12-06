@@ -23,7 +23,7 @@ import { useToast } from "../../../components/ToastProvider";
 import GeneratePicturesDialog from "../../../components/media/GeneratePicturesDialog";
 import { newLocalId } from "../../../utils/localId";
 import { canPicture } from "../../../utils/scenePictures/scenes";
-import { afterSending, landedAnswers, type Sending } from "./picturesSending";
+import { afterSending, isPictureFile, landedAnswers, uploadingNow, type Sending } from "./picturesSending";
 
 // The buttons over a picture: dark whatever the theme, so they read on any photo.
 const overImageButtonSx = {
@@ -75,16 +75,23 @@ export default function EditModelPictures({
   onUpdated,
   onUnauthorized,
   title,
+  onUploadingChange,
 }: {
   print: Print;
   onUpdated: (print: Print) => void;
   onUnauthorized?: () => void;
   /** The model's name, as the details being edited have it. */
   title: string;
+  /** Told whether any picture is being sent now, so the editor stays open until each has landed or failed. */
+  onUploadingChange?: (uploading: boolean) => void;
 }) {
   const { t } = useTranslation(["models", "common"]);
   const showToast = useToast();
   const [sending, setSending] = useState<Sending[]>([]);
+  const uploading = uploadingNow(sending);
+  useEffect(() => {
+    onUploadingChange?.(uploading);
+  }, [uploading, onUploadingChange]);
   const [busy, setBusy] = useState(false);
   const [generateOpen, setGenerateOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -154,7 +161,14 @@ export default function EditModelPictures({
   };
 
   const add = (files: File[]) => {
-    const pictures = files.filter((file) => file.type.startsWith("image/"));
+    const pictures = files.filter(isPictureFile);
+    const others = files.filter((file) => !isPictureFile(file));
+    if (others.length) {
+      showToast({
+        message: t("models:edit.notPictures", { names: others.map((file) => file.name).join(", ") }),
+        severity: "warning",
+      });
+    }
     if (!pictures.length) return;
     const batch = pictures.map((file): Sending => {
       const previewUrl = URL.createObjectURL(file);

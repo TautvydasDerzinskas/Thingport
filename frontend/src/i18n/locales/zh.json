@@ -6711,6 +6711,8 @@
       "dropPictures": "拖放图片以添加",
       "pictureNotUploaded": "未上传",
       "pictureRefused": "无法保存为图片：文件可能已损坏，或格式无法被服务器读取",
+      "notPictures": "不是图片，已跳过：{{names}}",
+      "picturesUploading": "图片仍在上传",
       "retryPicture": "重试",
       "savesAsYouGo": "即时保存",
       "detailsSection": "详情",

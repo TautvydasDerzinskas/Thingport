@@ -620,7 +620,8 @@ export interface SdkModels {
   /**
    * Adds files to a model, each where its kind says: a model, laser or sliced file becomes a plate, a picture (PNG, JPEG,
    * WebP) up to 8 MB goes to its gallery, and anything else is kept beside its plates as a related file. Junk such as
-   * `.DS_Store` is left out.
+   * `.DS_Store` is left out, and so is a file that can't go in while others do (a picture the gallery can't read, a
+   * glTF scene missing a file it names): the model returned shows what went in.
    *
    * @param id The model's id.
    * @param files The files to add.

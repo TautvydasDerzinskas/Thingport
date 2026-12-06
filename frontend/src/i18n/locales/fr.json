@@ -7222,6 +7222,8 @@
       "dropPictures": "Déposez des images pour les ajouter",
       "pictureNotUploaded": "Non envoyée",
       "pictureRefused": "Impossible de l’enregistrer comme image : elle est peut-être endommagée, ou dans un format que le serveur ne sait pas lire",
+      "notPictures": "Pas une image, ignoré : {{names}}",
+      "picturesUploading": "Images encore en cours d’envoi",
       "retryPicture": "Réessayer",
       "savesAsYouGo": "Enregistré au fur et à mesure",
       "detailsSection": "Détails",

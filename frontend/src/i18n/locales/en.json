@@ -6958,6 +6958,8 @@
       "dropPictures": "Drop pictures to add them",
       "pictureNotUploaded": "Didn't upload",
       "pictureRefused": "Couldn't be stored as a picture: it may be damaged, or in a format the server can't read",
+      "notPictures": "Not a picture, left out: {{names}}",
+      "picturesUploading": "Pictures still uploading",
       "retryPicture": "Try again",
       "savesAsYouGo": "Saves as you go",
       "detailsSection": "Details",

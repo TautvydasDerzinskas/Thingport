@@ -843,7 +843,15 @@ export const printsApi = {
     return res.json();
   },
 
-  addPlates: async (printId: string, files: File[]): Promise<{ print: Print; added_plate_ids?: string[] }> => {
+  addPlates: async (
+    printId: string,
+    files: File[],
+  ): Promise<{
+    print: Print;
+    added_plate_ids?: string[];
+    /** A scene's files that couldn't go in while others did. */
+    failed?: { name: string; status: number; error: string; code?: string }[];
+  }> => {
     const fd = new FormData();
     for (const file of files) {
       fd.append("files", file);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterSending, landedAnswers, type Sending } from "./picturesSending";
+import { afterSending, isPictureFile, landedAnswers, uploadingNow, type Sending } from "./picturesSending";
 
 const picture = (n: number): Sending => ({
   localId: `l${n}`,
@@ -39,5 +39,28 @@ describe("a batch's answers", () => {
     expect(landedAnswers([null, "i2"], 2)).toEqual([null, "i2"]);
     expect(landedAnswers(undefined, 2)).toEqual(["", ""]);
     expect(landedAnswers(["i1"], 2)).toEqual(["", ""]);
+  });
+});
+
+describe("which files are pictures", () => {
+  it("goes by the type, or by the name where the browser gave no type, as the server does", () => {
+    expect(isPictureFile(new File(["x"], "photo", { type: "image/png" }))).toBe(true);
+    expect(isPictureFile(new File(["x"], "Photo.JPEG"))).toBe(true);
+    expect(isPictureFile(new File(["x"], "scan.bmp"))).toBe(true);
+    expect(isPictureFile(new File(["x"], "guide.pdf"))).toBe(false);
+    expect(isPictureFile(new File(["x"], "part.stl", { type: "model/stl" }))).toBe(false);
+  });
+});
+
+describe("whether pictures are being sent", () => {
+  it("is while one has no error, not once each has landed or waits to be tried again", () => {
+    expect(uploadingNow([])).toBe(false);
+    expect(uploadingNow([{ ...picture(1), error: "Didn't upload" }])).toBe(false);
+    expect(
+      uploadingNow([
+        { ...picture(1), error: "Didn't upload" },
+        { ...picture(2), error: null },
+      ]),
+    ).toBe(true);
   });
 });

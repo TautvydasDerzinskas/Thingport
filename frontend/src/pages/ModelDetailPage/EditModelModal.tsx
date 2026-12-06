@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
@@ -93,6 +93,13 @@ export default function EditModelModal({ print, onClose, onUnauthorized, onUpdat
   const [license, setLicense] = useState(initialLicense);
   const [licenses, setLicenses] = useState<LicenseOption[] | null>(null);
   const [dirty, setDirty] = useState(false);
+  // Pictures on their way keep it open: closed, one that failed would be lost without a word.
+  const [uploading, setUploading] = useState(false);
+  const uploadingNow = useRef(false);
+  const onUploadingChange = useCallback((now: boolean) => {
+    uploadingNow.current = now;
+    setUploading(now);
+  }, []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -131,7 +138,7 @@ export default function EditModelModal({ print, onClose, onUnauthorized, onUpdat
   }, [licenses]);
 
   const requestClose = async () => {
-    if (saving) return;
+    if (saving || uploadingNow.current) return;
     if (dirty) {
       const confirmed = await confirmDialog({
         message: t("models:edit.confirmDiscard"),
@@ -162,7 +169,7 @@ export default function EditModelModal({ print, onClose, onUnauthorized, onUpdat
       if (latest) onUpdated(latest);
       if (failure) throw failure;
       showToast({ message: t("models:edit.updateSuccess") });
-      onClose();
+      if (!uploadingNow.current) onClose();
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         onUnauthorized?.();
@@ -205,12 +212,19 @@ export default function EditModelModal({ print, onClose, onUnauthorized, onUpdat
       paperRef={toastHost}
       footer={
         <>
-          {dirty && section !== "details" && (
+          {uploading ? (
             <Typography variant="caption" color="text.secondary" sx={{ mr: "auto" }}>
-              {t("models:edit.detailsWaiting")}
+              {t("models:edit.picturesUploading")}
             </Typography>
+          ) : (
+            dirty &&
+            section !== "details" && (
+              <Typography variant="caption" color="text.secondary" sx={{ mr: "auto" }}>
+                {t("models:edit.detailsWaiting")}
+              </Typography>
+            )
           )}
-          <Button onClick={requestClose} disabled={saving}>
+          <Button onClick={requestClose} disabled={saving || uploading}>
             {dirty ? t("common:cancel") : t("models:edit.done")}
           </Button>
           <Button
@@ -391,7 +405,13 @@ export default function EditModelModal({ print, onClose, onUnauthorized, onUpdat
       {section === "pictures" && <SavesAsYouGo />}
       {/* Kept while another section shows, so a picture on its way, or one to try again, stays with it. */}
       <Box sx={{ display: section === "pictures" ? "block" : "none" }}>
-        <EditModelPictures print={print} onUpdated={onUpdated} onUnauthorized={onUnauthorized} title={title} />
+        <EditModelPictures
+          print={print}
+          onUpdated={onUpdated}
+          onUnauthorized={onUnauthorized}
+          title={title}
+          onUploadingChange={onUploadingChange}
+        />
       </Box>
     </SectionedDialog>
   );

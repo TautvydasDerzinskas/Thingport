@@ -28,7 +28,7 @@ import TypeTile from "../../../components/supportingFiles/TypeTile";
 import { folderLabel } from "../../../utils/fileFolders";
 import { formatFileSize } from "../../../utils/fileSize";
 import { useDownloadPrint } from "../useDownloadPrint";
-import { canBePlate, useModelFileActions } from "../useModelFileActions";
+import { canBePlate, canBeSupporting, useModelFileActions } from "../useModelFileActions";
 
 const NAME_MAX = 255;
 
@@ -222,7 +222,7 @@ export default function EditModelFiles({
           <ListItemText>{t("models:supporting.rename")}</ListItemText>
         </MenuItem>
         <MenuItem
-          disabled={plates.length <= 1}
+          disabled={!opened || !canBeSupporting(opened, plates.length)}
           onClick={run(() => opened && void actions.makeSupporting({ id: opened.id, name: opened.filename }))}
         >
           <ListItemIcon>

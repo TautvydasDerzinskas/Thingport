@@ -147,9 +147,12 @@ router.post(
           )
         : [];
       const sceneAdded = sceneAnswers.flatMap((result) => (result.ok ? [result] : []));
-      const sceneFailed = sceneAnswers.find((result) => !result.ok);
-      if (!rest.length && !sceneAdded.length && sceneFailed && !sceneFailed.ok) {
-        throw new HttpError(sceneFailed.status, sceneFailed.error, sceneFailed.code);
+      const sceneFailed = sceneAnswers.flatMap((result) => (result.ok ? [] : [result]));
+      // Nothing saved at all, a picture turned down beside it or not: the scene's error.
+      const saved =
+        addedPlates.length || addedFiles.length || addedImageIds.some((id) => id !== null) || sceneAdded.length;
+      if (!saved && sceneFailed.length) {
+        throw new HttpError(sceneFailed[0].status, sceneFailed[0].error, sceneFailed[0].code);
       }
       res.json({
         print: await printOutById(req.userId!, print.id),
@@ -167,6 +170,8 @@ router.post(
           ]),
         ],
         added_image_ids: addedImageIds,
+        // A scene's files that couldn't go in while others did, each with why.
+        failed: sceneFailed.map(({ name, status, error, code }) => ({ name, status, error, code })),
       });
     } finally {
       for (const f of files) {

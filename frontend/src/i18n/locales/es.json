@@ -7209,6 +7209,8 @@
       "dropPictures": "Suelta imágenes para añadirlas",
       "pictureNotUploaded": "No se subió",
       "pictureRefused": "No se pudo guardar como imagen: puede estar dañada o en un formato que el servidor no puede leer",
+      "notPictures": "No es una imagen, se omitió: {{names}}",
+      "picturesUploading": "Las imágenes aún se están subiendo",
       "retryPicture": "Reintentar",
       "savesAsYouGo": "Se guarda al momento",
       "detailsSection": "Detalles",

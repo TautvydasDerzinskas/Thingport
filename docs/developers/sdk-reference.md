@@ -432,7 +432,7 @@ const model = await thingport.models.create({
 thingport.models.addFiles(id: string, files: SdkFileInput[]): Promise<SdkModel>
 ```
 
-Adds files to a model, each where its kind says: a model, laser or sliced file becomes a plate, a picture (PNG, JPEG, WebP) up to 8 MB goes to its gallery, and anything else is kept beside its plates as a related file. Junk such as `.DS_Store` is left out.
+Adds files to a model, each where its kind says: a model, laser or sliced file becomes a plate, a picture (PNG, JPEG, WebP) up to 8 MB goes to its gallery, and anything else is kept beside its plates as a related file. Junk such as `.DS_Store` is left out, and so is a file that can't go in while others do (a picture the gallery can't read, a glTF scene missing a file it names): the model returned shows what went in.
 
 | Parameter | What it is        |
 | --------- | ----------------- |

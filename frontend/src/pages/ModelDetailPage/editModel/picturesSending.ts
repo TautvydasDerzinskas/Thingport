@@ -1,5 +1,18 @@
+// The gallery's pictures by name, as the server tells them (photo in files/kinds.ts).
+const PICTURE_NAME = /\.(png|jpe?g|webp|bmp)$/i;
+
+/** Whether a file chosen or dropped is a picture: by its type, or its name where the browser gave it none. */
+export function isPictureFile(file: File): boolean {
+  return file.type.startsWith("image/") || PICTURE_NAME.test(file.name);
+}
+
 /** A picture still on its way: its upload ID is kept, so sending it again saves it once. */
 export type Sending = { localId: string; uploadId: string; file: File; previewUrl: string; error: string | null };
+
+/** Whether any picture is being sent now, rather than waiting with an error to be tried again. */
+export function uploadingNow(sending: readonly Sending[]): boolean {
+  return sending.some((one) => one.error === null);
+}
 
 /** What's left of a batch once it's sent, its pictures matched to the server's answers by place (`answered`, one per
  *  picture the server answered, null for one it refused). One stored goes. One refused stays with `refused` and a new
