@@ -183,6 +183,7 @@ export async function editAuthor(
   if (!author) throw new HttpError(404, "Author not found");
 
   const data: Prisma.AuthorUpdateInput = {};
+  let legacyProfileUrl: string | null = null;
   if (edit.name !== undefined) {
     data.name = edit.name || null;
     data.nameEdited = true;
@@ -198,12 +199,21 @@ export async function editAuthor(
     data.linksEdited = true;
     // The site's page, while it's still read from the links the import saved: once they're edited it no longer is.
     // The migration copied only addresses with a scheme, and an author it passed over would lose theirs here.
-    if (!author.linksEdited && !author.profileUrl) {
-      const profileUrl = authorProfileUrl(author);
-      if (profileUrl) data.profileUrl = profileUrl;
-    }
+    if (!author.linksEdited && !author.profileUrl) legacyProfileUrl = authorProfileUrl(author);
   }
-  const updated = await prisma.author.update({ where: { id: authorId }, data });
+  // The fill checks the column as it writes, so it keeps a page an import saved since the read above.
+  const update = prisma.author.update({ where: { id: authorId }, data });
+  const updated = legacyProfileUrl
+    ? (
+        await prisma.$transaction([
+          prisma.author.updateMany({
+            where: { id: authorId, profileUrl: null, linksEdited: false },
+            data: { profileUrl: legacyProfileUrl },
+          }),
+          update,
+        ])
+      )[1]
+    : await update;
 
   // LICENSE.txt names the author, as after an import that renames them. Whenever a name is saved, not only a changed
   // one: an import may have renamed them, and rewritten the files, since the read above.

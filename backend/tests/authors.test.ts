@@ -453,25 +453,35 @@ describe("editing an author", () => {
   it("rewrites LICENSE.txt for a saved name that matches the one it read: an import may have renamed them since", async () => {
     const info = authorInfo("makerworld", "edit-licence", `Licence name ${stamp}`);
     const author = (await upsertAuthorFromImport(info))!;
+    const upload = await request(app)
+      .post("/api/upload")
+      .set(auth(memberToken))
+      .attach("files", Buffer.from(STL), `licence-${stamp}.stl`);
+    const printId = upload.body.prints[0].id as string;
+    // LICENSE.txt names the author when the model has no creator of its own.
+    await prisma.print.update({ where: { id: printId }, data: { authorId: author.id, creator: null } });
+    await request(app).post(`/api/print/${printId}/meta`).set(auth(memberToken)).send({ license: "MIT" }).expect(200);
+    const [file] = await prisma.printFile.findMany({ where: { printId, role: "LICENSE" } });
+    const licensePath = path.join(STORAGE, file.storagePath);
+
     const read = prisma.author.findUnique.bind(prisma.author);
-    const findMany = vi.spyOn(prisma.print, "findMany");
     // The import renames them, and rewrites their files, between the save's read and its write.
     const findUnique = vi.spyOn(prisma.author, "findUnique").mockImplementationOnce(((
       args: Parameters<typeof read>[0],
     ) =>
       read(args).then(async (found) => {
         await upsertAuthorFromImport({ ...info, name: `Site rename ${stamp}` });
-        findMany.mockClear();
         return found;
       })) as never);
     try {
       await editAuthor(author.id, { name: `Licence name ${stamp}` });
-      // syncAuthorLicenseFiles starts by finding the author's models.
-      expect(findMany.mock.calls.some(([args]) => args?.where?.authorId === author.id)).toBe(true);
     } finally {
       findUnique.mockRestore();
-      findMany.mockRestore();
     }
+
+    const text = fs.readFileSync(licensePath, "utf8");
+    expect(text).toContain(`Licence name ${stamp}`);
+    expect(text).not.toContain(`Site rename ${stamp}`);
   });
 });
 
@@ -510,6 +520,37 @@ describe("an author's page on the provider", () => {
     expect(res.body.profile_url).toBe(`https://printables.com/@bare_${stamp}`);
     const stored = await prisma.author.findUniqueOrThrow({ where: { id: author.id } });
     expect(stored.profileUrl).toBe(`https://printables.com/@bare_${stamp}`);
+  });
+
+  it("keeps the page an import saved while an admin's first links edit was on its way", async () => {
+    // From before the column, as above: profileUrl empty, the page in the links without its scheme.
+    const info = printablesAuthor("page-race", `old_${stamp}`);
+    const author = (await upsertAuthorFromImport(info))!;
+    await prisma.author.update({
+      where: { id: author.id },
+      data: { profileUrl: null, links: [`printables.com/@old_${stamp}`] },
+    });
+
+    const read = prisma.author.findUnique.bind(prisma.author);
+    // The creator's next import, under a new handle, saves their page after the save has read the author.
+    const findUnique = vi.spyOn(prisma.author, "findUnique").mockImplementationOnce(((
+      args: Parameters<typeof read>[0],
+    ) =>
+      read(args).then(async (found) => {
+        await upsertAuthorFromImport(printablesAuthor("page-race", `new_${stamp}`));
+        return found;
+      })) as never);
+    try {
+      await editAuthor(author.id, { links: [] });
+    } finally {
+      findUnique.mockRestore();
+    }
+
+    expect(await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).toMatchObject({
+      profileUrl: printablesPage(`new_${stamp}`),
+      links: [],
+      linksEdited: true,
+    });
   });
 
   it("follows the site on the next import, while the links an admin edited stay", async () => {
