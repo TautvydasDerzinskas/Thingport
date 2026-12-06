@@ -299,6 +299,43 @@ describe("a move of a model's files", () => {
     fs.rmSync(temp);
   });
 
+  it("takes back only its own copy across disks though the original couldn't be closed once copied", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Far.stl"] });
+    const from = at(model.plates[0].storagePath);
+    const own = path.join(STORAGE, model.plates[0].storagePath.split(/[\\/]/)[0]);
+    faults.at("rename:journal.move", 1, "EXDEV");
+    // The original's handle, once its copy is written, fails to close; another file is put at the copy's name then.
+    const open = fsp.open;
+    let temp = "";
+    const closing = vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
+      const handle = (await Reflect.apply(open, fsp, args)) as Awaited<ReturnType<typeof fsp.open>>;
+      if (String(args[0]) !== from || temp) return handle;
+      const close = handle.close.bind(handle);
+      Object.assign(handle, {
+        close: async () => {
+          await close();
+          const part = (fs.readdirSync(own, { recursive: true }) as string[]).find((name) => name.endsWith(".part"));
+          if (!part || temp) return;
+          temp = path.join(own, part);
+          fs.writeFileSync(`${temp}.other`, "another file");
+          fs.renameSync(`${temp}.other`, temp);
+          throw Object.assign(new Error("EIO closing"), { code: "EIO" });
+        },
+      });
+      return handle;
+    }) as never);
+    try {
+      await expect(relocate(model)).rejects.toThrow("EIO closing");
+    } finally {
+      closing.mockRestore();
+    }
+    expect(temp).not.toBe("");
+    expect(fs.readFileSync(temp, "utf8")).toBe("another file");
+    expect(fs.readFileSync(from)).toEqual(model.plates[0].bytes);
+    fs.rmSync(temp);
+  });
+
   it("takes back a copy across disks cut off part-way, though another copy of the operation landed first", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { plates: ["One.stl", "Two.stl"] });

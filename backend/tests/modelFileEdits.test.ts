@@ -1533,9 +1533,13 @@ describe("changing what a file is", () => {
       clearing.mockRestore();
     }
     expect(fs.readFileSync(from, "utf8")).toBe("replaced");
-    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
-    // Undone again, it knows the file put back as its own: nothing is counted.
+    // The failed delete kept the undone operation's row.
+    expect(await prisma.modelOperation.count({ where: { printId: print.id, kind: "file-role" } })).toBe(1);
+    // The model's next turn undoes it again and clears it, knowing the file put back as its own: nothing is counted.
+    expect((await add(print.id, [["more.txt", "more"]])).status).toBe(200);
+    expect(await prisma.modelOperation.count({ where: { printId: print.id, kind: "file-role" } })).toBe(0);
     expect(mismatchedFiles()).toBe(before);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
   it("puts back a file written over before its rename when its new place can't be looked at", async () => {
@@ -1777,6 +1781,32 @@ describe("changing what a file is", () => {
     expect((await res).status).toBe(409);
     expect(fs.readFileSync(via, "utf8")).toBe("another file");
     expect(fs.readdirSync(path.dirname(from))).toContain("notes.txt");
+    fs.rmSync(via);
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
+  it("leaves a file put at a case-only rename's new spelling between its two steps, refusing the rename", async (ctx) => {
+    const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
+    const [notes] = made.files;
+    const from = path.join(STORAGE, notes.storagePath);
+    const bytes = fs.readFileSync(from, "utf8");
+    if (!fs.existsSync(path.join(path.dirname(from), "NOTES.TXT"))) ctx.skip();
+    const to = path.join(path.dirname(from), "Notes.txt");
+    // Its third look at the new spelling, once the first step freed it: another file put there just then.
+    const looking = pauseAt("fileState:journal.target", 3, { path: to });
+    const res = kit.start(() => patch(made.print.id, notes.id, { name: "Notes.txt" }));
+    await looking.reachedBy(res);
+    let via = "";
+    try {
+      via = await viaOf(made.print.id);
+      fs.writeFileSync(to, "another file");
+    } finally {
+      looking.release();
+    }
+    expect((await res).status).toBe(409);
+    // Not renamed over: it stays, and the file moved waits at the journalled name.
+    expect(fs.readFileSync(to, "utf8")).toBe("another file");
+    expect(fs.readFileSync(via, "utf8")).toBe(bytes);
     fs.rmSync(via);
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
@@ -2384,6 +2414,27 @@ describe("changing what a file is", () => {
     const made = await prisma.printFile.findUniqueOrThrow({ where: { id: done.body.file.id } });
     expect([made.role, made.contentSha256, made.metadata]).toEqual(["PREPARED", null, null]);
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("refuses to make a plate a supporting file when its file is gone at the last look before the commit", async () => {
+    const made = await kit.model(owner, { plates: ["first.stl", "second.stl"] });
+    const [, second] = made.plates;
+    const abs = path.join(STORAGE, second.storagePath);
+    const to = path.join(path.dirname(abs), "kept.stl");
+    // Renamed as it's made a file: its first look at the new place goes after the move.
+    const looking = pauseAt("fileState:rename.look", 1, { path: to });
+    const res = kit.start(() => patch(made.print.id, second.id, { name: "kept.stl", role: "supporting" }));
+    await looking.reachedBy(res);
+    try {
+      fs.renameSync(to, `${to}.gone`);
+    } finally {
+      looking.release();
+    }
+    const done = await res;
+    expect([done.status, done.body.code]).toEqual([409, "file_missing"]);
+    expect(await prisma.printFile.count({ where: { printId: made.print.id } })).toBe(0);
+    fs.renameSync(`${to}.gone`, abs);
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
   it("refuses to make a plate the print when its file is gone at the last look before the commit", async () => {

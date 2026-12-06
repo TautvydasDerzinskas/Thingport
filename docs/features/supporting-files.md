@@ -25,8 +25,9 @@ supporting files in a list of their own.
 Files added to a model you already have go where their kind says, unless you say otherwise: a 3D file becomes a plate
 and anything else a supporting file, and the first sliced file becomes the prepared print only when the model has none,
 so a print you set is never replaced by one you add. Added as a supporting file, a 3D or sliced file stays one. A name another of the model's files has in the same folder gets a number. Any file can be renamed, and
-what it is can change: a plate a supporting file (never the model's only plate, a tool's or a print profile's), a 3D, laser or sliced file a plate, a
-sliced file the prepared print, the one before kept beside it. An assistant can do all of this over
+what it is can change: a plate a supporting file, or the prepared print when it's sliced (neither for the model's only
+plate, a tool's or a print profile's, which stay plates), a 3D, laser or sliced file a plate, a sliced supporting file
+the prepared print, the one before kept beside it. An assistant can do all of this over
 [MCP](../guides/mcp.md) now; doing it from the model page is on the way.
 
 <picture>

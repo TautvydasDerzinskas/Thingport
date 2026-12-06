@@ -539,10 +539,14 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   // Taken before any is packed, so scenes sharing a .bin or a texture each get it.
   const loose = [...importable, ...alreadyIn].filter((item) => !isGltfName(item.rel));
   const packable = (item: Item) => ({ name: item.rel, path: item.path, item });
+  // A scene packs with the files that came as it did: a zip's from that zip, a found one's from the folder, as two zips
+  // can hold the same paths.
+  const sameOrigin = (a: Item, b: Item) => (a.own?.archive ?? null) === (b.own?.archive ?? null);
   const unpacked: Item[] = [];
   for (const gltf of importable.filter((item) => isGltfName(item.rel))) {
+    const near = loose.filter((item) => sameOrigin(item, gltf));
     try {
-      const candidates = [gltf, ...loose];
+      const candidates = [gltf, ...near];
       const { files: left, packed } = await packGltfFiles(
         candidates.map(packable),
         tempPathIn(await bootStaging()),
@@ -563,7 +567,7 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       packedFrom.set(glb, [...used]);
     } catch (err) {
       console.error("Consume folder: couldn't pack", gltf.rel, err);
-      const referenced = await gltfReferencedFiles(loose.map(packable), packable(gltf));
+      const referenced = await gltfReferencedFiles(near.map(packable), packable(gltf));
       const scene = new Set([gltf, ...referenced.map((file) => file.item)]);
       importable = importable.filter((item) => !scene.has(item));
       unpacked.push(...scene);

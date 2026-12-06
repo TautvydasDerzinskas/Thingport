@@ -301,6 +301,9 @@ async function placeAcross(
       throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
     }
     made = await copyOpened(source.handle, temp, source.size);
+    // Known at once, in memory, before the source is closed or the journal amended: either failing still leaves an
+    // undo in this process the copy's stamp.
+    copiesWritten.set(op.id, (copiesWritten.get(op.id) ?? new Map<string, Stamp>()).set(temp, made));
   } catch (err) {
     if ((err as { code?: string } | null)?.code === "ESHORT") {
       throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
@@ -309,9 +312,7 @@ async function placeAcross(
   } finally {
     await source.handle.close();
   }
-  // Its own copy, by its inode and stamp, so an undo takes away only that and not a file put in its place: known in
-  // memory first, so an amendment that fails still leaves an undo in this process its stamp.
-  copiesWritten.set(op.id, (copiesWritten.get(op.id) ?? new Map<string, Stamp>()).set(temp, made));
+  // Its own copy, by its inode and stamp, so an undo takes away only that and not a file put in its place.
   await amend(op, tempAt, { t: "temp", path: temp, copy: made });
   await syncEntry(temp);
   const state = await fileState(temp, "journal.place");
@@ -384,6 +385,8 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
         try {
           // Looked at again right before the second step, by its inode alone (one written to in place is still the
           // file moved): a file put at the journalled name meanwhile isn't taken to the new one.
+          // The new spelling first, freed by the first step: a file put there meanwhile isn't renamed over.
+          if ((await entryState(to, "journal.target")).state !== "missing") return "lost";
           const between = await fileState(via, "journal.source");
           if (between.state !== "file" || between.ino !== was.ino) return "lost";
           await renameEntry(via, to, "journal.move");

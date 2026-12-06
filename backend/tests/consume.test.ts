@@ -242,6 +242,23 @@ describe("consume folder", () => {
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
+  it("packs each zip's scene with that zip's files, though another zip holds the same paths", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "mesh.bin" }] });
+    for (const [zipName, sceneName] of [
+      ["One.zip", "kit/one.gltf"],
+      ["Two.zip", "kit/two.gltf"],
+    ]) {
+      const zip = new JSZip();
+      zip.file(sceneName, scene);
+      zip.file("kit/mesh.bin", Buffer.from([0, 0, 0, 0]));
+      put(zipName, await zip.generateAsync({ type: "nodebuffer" }));
+    }
+    expect(await consumeFolder(dir)).toMatchObject({ models: 2, failed: [] });
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("picks up files dropped into a watched folder once they stop changing", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });
