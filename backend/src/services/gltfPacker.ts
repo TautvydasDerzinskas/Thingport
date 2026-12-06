@@ -188,9 +188,11 @@ function findReferenced<T extends PackableFile>(
   }
   const rawFolder = path.posix.dirname(gltfName.replace(/\\/g, "/"));
   const rawPathOf = (file: T) => path.posix.normalize(file.name.replace(/\\/g, "/"));
-  // The file named exactly as the scene writes it, first: two names can differ only in how they're composed.
-  const exact = files.find((file) => rawPathOf(file) === path.posix.normalize(path.posix.join(rawFolder, decoded)));
-  if (exact) return exact;
+  // The file named exactly as the scene writes it, first: two names can differ only in how they're composed. Two
+  // sent under that name are neither, whichever came first.
+  const exact = files.filter((file) => rawPathOf(file) === path.posix.normalize(path.posix.join(rawFolder, decoded)));
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) return undefined;
   const folder = rawFolder.normalize("NFC");
   const wanted = path.posix.normalize(path.posix.join(folder, decoded.normalize("NFC")));
   const pathOf = (file: T) => rawPathOf(file).normalize("NFC");

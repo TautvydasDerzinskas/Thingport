@@ -308,7 +308,9 @@ async function placeAcross(
   } finally {
     await source.handle.close();
   }
-  // Its own copy, by its inode and stamp, so an undo takes away only that and not a file put in its place.
+  // Its own copy, by its inode and stamp, so an undo takes away only that and not a file put in its place: known in
+  // memory first, so an amendment that fails still leaves an undo in this process its stamp.
+  copiesWritten.set(op.id, (copiesWritten.get(op.id) ?? new Map<string, Stamp>()).set(temp, made));
   await amend(op, tempAt, { t: "temp", path: temp, copy: made });
   await syncEntry(temp);
   const state = await fileState(temp, "journal.place");
@@ -655,7 +657,8 @@ async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string |
     for (const candidate of [...candidates, ...temps]) {
       const there = await fileState(candidate, "journal.undo");
       if (entry.t === "temp") {
-        if (there.state === "file" && (!entry.copy || sameStamp(there, entry.copy))) {
+        const copy = entry.copy ?? copiesWritten.get(opId)?.get(candidate);
+        if (there.state === "file" && (!copy || sameStamp(there, copy))) {
           await removeFile(candidate, "journal.undo");
         }
       } else if (entry.t === "place" && sameIdentity(there, entry.staged)) {
@@ -674,6 +677,11 @@ async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string |
  *  undo take a file at its old place by its inode alone, written to since. It's kept in memory, as what couldn't be
  *  journalled, so after a restart such a file is left and counted, as any the undo can't recognize is. */
 const putBackAtOnce = new Map<string, Set<string>>();
+
+/** The copies placements across disks wrote, by operation: each one's journalled name and the file written there, kept
+ *  in memory as well, as their journal entry may not take it. After a restart a copy with no stamp journalled is one
+ *  cut short, taken away whatever is there. */
+const copiesWritten = new Map<string, Map<string, Stamp>>();
 
 function rememberPutBack(opId: string, from: string, ino: string): void {
   const files = putBackAtOnce.get(opId) ?? new Set<string>();
@@ -809,9 +817,11 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
 /** An operation whose files are all settled: an unkeyed one's row goes (Journal 9); a keyed one's stays, for replays,
  *  with its entries emptied, so it's known to be done and may expire. */
 async function cleanedUp(opId: string, clientKey: string | null): Promise<void> {
-  putBackAtOnce.delete(opId);
   if (clientKey) await prisma.modelOperation.updateMany({ where: { id: opId }, data: { entries: [] } });
   else await prisma.modelOperation.deleteMany({ where: { id: opId } });
+  // Only once the row says it's done: an undo tried again, its row kept by a failed write, still knows its files.
+  putBackAtOnce.delete(opId);
+  copiesWritten.delete(opId);
 }
 
 const MISMATCH: Record<"place" | "remove" | "move", string> = {

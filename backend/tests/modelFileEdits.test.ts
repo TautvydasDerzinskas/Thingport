@@ -1471,6 +1471,34 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
+  it("still knows a file it put back at once when its finished operation's row couldn't go the first time", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    const from = path.join(STORAGE, row.storagePath);
+    const renaming = pauseAt("rename:journal.move");
+    const res = kit.start(() => patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
+    await renaming.reachedBy(res);
+    faults.at("fileState:journal.landed", 1, "EIO");
+    // The undone operation's row, kept by a failed delete: the model's next turn undoes it again.
+    const clearing = vi.spyOn(prisma.modelOperation, "deleteMany").mockRejectedValueOnce(new Error("database gone"));
+    const before = mismatchedFiles();
+    try {
+      try {
+        fs.writeFileSync(from, "replaced");
+      } finally {
+        renaming.release();
+      }
+      expect((await res).status).toBe(500);
+    } finally {
+      clearing.mockRestore();
+    }
+    expect(fs.readFileSync(from, "utf8")).toBe("replaced");
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+    // Undone again, it knows the file put back as its own: nothing is counted.
+    expect(mismatchedFiles()).toBe(before);
+  });
+
   it("puts back a file written over before its rename when its new place can't be looked at", async () => {
     const { print } = await model();
     const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;

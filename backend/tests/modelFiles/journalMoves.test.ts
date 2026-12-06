@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app";
 import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
@@ -264,6 +264,38 @@ describe("a move of a model's files", () => {
     expect(fs.readdirSync(path.dirname(at(plate.storagePath))).some((name) => name.endsWith(".part"))).toBe(false);
     expect(await operations(model.print.id)).toEqual([]);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("takes back only its own copy across disks though the copy couldn't be journalled", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Far.stl"] });
+    const from = at(model.plates[0].storagePath);
+    faults.at("rename:journal.move", 1, "EXDEV");
+    const update = prisma.modelOperation.update.bind(prisma.modelOperation);
+    let temp = "";
+    const amending = vi.spyOn(prisma.modelOperation, "update").mockImplementation(((
+      args: Parameters<typeof update>[0],
+    ) => {
+      const entries = (args.data as { entries?: unknown }).entries;
+      const copy = Array.isArray(entries)
+        ? (entries as { t: string; path?: string; copy?: unknown }[]).find((entry) => entry.t === "temp" && entry.copy)
+        : undefined;
+      if (!copy) return update(args);
+      // Another file put at the copy's name as the write journalling the copy fails.
+      temp = copy.path!;
+      fs.writeFileSync(`${temp}.other`, "another file");
+      fs.renameSync(`${temp}.other`, temp);
+      return Promise.reject(new Error("database gone"));
+    }) as never);
+    try {
+      await expect(relocate(model)).rejects.toThrow("database gone");
+    } finally {
+      amending.mockRestore();
+    }
+    expect(temp).not.toBe("");
+    expect(fs.readFileSync(temp, "utf8")).toBe("another file");
+    expect(fs.readFileSync(from)).toEqual(model.plates[0].bytes);
+    fs.rmSync(temp);
   });
 
   it("leaves an original written to as it's copied across disks, refusing the move without counting it", async () => {

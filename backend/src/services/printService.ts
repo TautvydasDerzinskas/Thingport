@@ -416,6 +416,8 @@ class Relocation {
   /** Where the files that weren't there to move were, their rows left as they were; and where the moved ones were. */
   readonly missing: string[] = [];
   readonly movedFrom: string[] = [];
+  /** Where the files found staying were. */
+  readonly stayed: string[] = [];
   private op: Op | null = null;
   private readonly writes: ((tx: Prisma.TransactionClient) => Promise<unknown>)[] = [];
   constructor(
@@ -453,6 +455,7 @@ class Relocation {
   async stays(at: string): Promise<void> {
     // A folder there isn't the file either.
     if ((await fileState(at, "rename.look")).state !== "file") this.missing.push(path.resolve(at));
+    else this.stayed.push(path.resolve(at));
   }
 
   /** A row change with no file to move, written at the commit. */
@@ -482,7 +485,7 @@ async function relocating<T>(
   lane: Lane,
   printId: string,
   fn: (moves: Relocation) => Promise<T>,
-): Promise<{ value: T; moved: number; missing: string[]; movedFrom: string[] }> {
+): Promise<{ value: T; moved: number; missing: string[]; movedFrom: string[]; stayed: string[] }> {
   const moves = new Relocation(lane, printId);
   let value: T;
   try {
@@ -492,7 +495,7 @@ async function relocating<T>(
     throw err;
   }
   await moves.commit();
-  return { value, moved: moves.moved, missing: moves.missing, movedFrom: moves.movedFrom };
+  return { value, moved: moves.moved, missing: moves.missing, movedFrom: moves.movedFrom, stayed: moves.stayed };
 }
 
 const samePath = (relative: string, other: string) => path.resolve(STORAGE, relative) === path.resolve(STORAGE, other);
@@ -672,7 +675,7 @@ export async function relocateRenamedPlates(
       .filter((plate) => !plate.sourcePath && path.resolve(managedPlatePath(plate)) !== target(plate))
       .map((plate) => path.resolve(managedPlatePath(plate))),
   );
-  // The places of files a pass found missing, until a later pass moves them after all.
+  // The places of files a pass found missing, until a later pass moves them after all, or finds them staying.
   const unresolved = new Set<string>();
   const pass = async (these: Plate[], away?: ReadonlySet<string>, requested = true) => {
     const done = await relocating(lane, print.id, (moves) =>
@@ -683,7 +686,7 @@ export async function relocateRenamedPlates(
       if (requested) unresolved.add(from);
       else log.warn("a plate waiting aside is missing its file", { print: print.id, from });
     }
-    for (const from of done.movedFrom) unresolved.delete(from);
+    for (const from of [...done.movedFrom, ...done.stayed]) unresolved.delete(from);
     return done.moved;
   };
   let moved = await pass(plates, leaving);
