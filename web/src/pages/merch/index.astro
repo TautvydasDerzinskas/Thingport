@@ -146,8 +146,21 @@ import { PRINT_SLOTS, WALLPAPERS } from "../../lib/merch";
     font-size: 0.85rem;
   }
   .thumb-link {
+    position: relative;
     display: block;
     overflow: hidden;
+  }
+  /* The card clips an outside outline, and the zoomed picture covers an inset one: a ring drawn above it instead. */
+  .thumb-link:focus-visible {
+    outline: none;
+  }
+  .thumb-link:focus-visible::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 2px solid var(--link);
+    border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
+    pointer-events: none;
   }
   .thumb {
     display: block;
