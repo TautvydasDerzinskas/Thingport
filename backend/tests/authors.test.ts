@@ -8,7 +8,12 @@ import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { URLS } from "../src/providers/index.generated";
 import { authorProfileUrl } from "../src/services/authorProfileUrl";
-import { editAuthor, linkUnattributedPrints, upsertAuthorFromImport } from "../src/services/authorService";
+import {
+  authorIdByName,
+  editAuthor,
+  linkUnattributedPrints,
+  upsertAuthorFromImport,
+} from "../src/services/authorService";
 import { createPrint } from "../src/services/printCreation";
 import type { ImportedAuthorInfo } from "../src/services/importResolvers";
 import { getLicenseFiles, setLicenseFiles } from "../src/services/settingsService";
@@ -257,13 +262,18 @@ describe("editing an author", () => {
     expect((await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).linksEdited).toBe(false);
   });
 
-  it("refuses a link with a space, as the web app does, so none is stored that the page would hide", async () => {
+  it("refuses a link with a space, or without the slashes after https:, as the web app does", async () => {
     const author = (await upsertAuthorFromImport(authorInfo("makerworld", "edit-space", `Space ${stamp}`)))!;
     const res = await request(app)
       .patch(`/api/author/${author.id}`)
       .set(auth(adminToken))
       .send({ links: ["https://example.com/a b"] });
     expect(res.status).toBe(400);
+    const noSlashes = await request(app)
+      .patch(`/api/author/${author.id}`)
+      .set(auth(adminToken))
+      .send({ links: ["https:example.com/shop"] });
+    expect(noSlashes.status).toBe(400);
     expect((await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).linksEdited).toBe(false);
   });
 
@@ -373,6 +383,20 @@ describe("editing an author", () => {
     const text = fs.readFileSync(licensePath, "utf8");
     expect(text).toContain(`Renamed ${stamp}`);
     expect(text).not.toContain(`Licensed ${stamp}`);
+  });
+
+  it("still finds an author by the site's name once an admin renames them, for models that know only the name", async () => {
+    const info = authorInfo("makerworld", "renamed", `SiteName${stamp}`);
+    const author = (await upsertAuthorFromImport(info))!;
+    await editAuthor(author.id, { name: `Shown name ${stamp}` });
+    const print = await unattributedPrint("renamed", "makerworld", `SiteName${stamp}`);
+    // Their next import links it, as it would any model that knows them only by name.
+    await upsertAuthorFromImport(info);
+    expect(await authorOf(print.id)).toBe(author.id);
+    // A rename on the site is followed; the name shown stays the admin's.
+    await upsertAuthorFromImport({ ...info, name: `NewSiteName${stamp}` });
+    expect(await authorIdByName("makerworld", `NewSiteName${stamp}`)).toBe(author.id);
+    expect((await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).name).toBe(`Shown name ${stamp}`);
   });
 
   it("rewrites LICENSE.txt for a saved name that matches the one it read: an import may have renamed them since", async () => {

@@ -82,8 +82,6 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const isBackgroundReload = useBackgroundReload(finishedVersion);
   // A page on its way when the list reloads belongs to the old list, and is dropped.
   const listRun = useRef(0);
-  // Counts saves of the author, for a claim answered after one: the name, bio and links it read are older.
-  const authorSaves = useRef(0);
   // Counts reads of the author: only the latest one started goes on screen. Every save and claim starts one once it's
   // answered, so whatever order the answers come back in, the page ends on what the server holds.
   const authorReads = useRef(0);
@@ -281,13 +279,12 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     });
     if (!confirmed) return;
     setLinking(true);
-    const savesBefore = authorSaves.current;
     try {
       const result = await authorsApi.link(author.id);
+      // A claim changes who they are, not their name, bio or links: those shown may be newer than the ones it read,
+      // from a save or a read since, and the read after it brings anything else.
       setAuthor((current) => {
         if (current?.id !== result.author.id) return current;
-        if (authorSaves.current === savesBefore) return result.author;
-        // An edit saved while the claim was out is newer than the name, bio and links the claim read.
         const { name, bio, bio_translated, links } = current;
         return { ...result.author, name, bio, bio_translated, links };
       });
@@ -581,7 +578,6 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
             // Saved after the page moved on to another author: that one's editor and read stand.
             if (saved.id !== shownAuthorId.current) return;
             if (!keepOpen) setEditingAuthor((open) => (open === editingAuthor ? null : open));
-            authorSaves.current += 1;
             setAuthor(saved);
             // Another save, or an import, may have crossed this one: the server's copy, read after it, is what stays.
             refreshAuthor(saved.id);
