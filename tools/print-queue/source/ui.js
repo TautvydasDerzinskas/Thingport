@@ -110,24 +110,39 @@ function askNote({ ui, t }, model) {
   });
 }
 
+/** Whether to add `model` alongside the jobs on it waiting or printing, `others`' and the user's own: yes when there are
+ *  none, otherwise the user's answer. */
+async function addAnyway({ ui, t }, model, { others, mine }) {
+  if (!others.length && !mine.length) return true;
+  const printing = others.filter((entry) => entry.value.status === "printing");
+  const title = printing.length
+    ? t("dup.printing", { names: listNames(printing, t("and")) })
+    : others.length
+      ? t("dup.queued", { names: listNames(others, t("and")) })
+      : t("dup.mine");
+  const message = t(others.length ? "dup.message" : "dup.again", { name: model.name });
+  return Boolean(await ui.confirm({ title, message, confirmLabel: t("dup.add") }));
+}
+
 /** Adds a model to the user's queue. `asking`, as for one model: a duplicate is asked about, and so is a note. */
 async function addModel(thingport, modelId, asking) {
-  const { models, shared, ui, t } = thingport;
+  const { models, shared } = thingport;
   const model = await models.get(modelId);
-  const { others, mine } = clashes(await allJobs(shared, { model: model.id }));
-  if (others.length || mine.length) {
-    if (!asking) return null;
-    const printing = others.filter((entry) => entry.value.status === "printing");
-    const title = printing.length
-      ? t("dup.printing", { names: listNames(printing, t("and")) })
-      : others.length
-        ? t("dup.queued", { names: listNames(others, t("and")) })
-        : t("dup.mine");
-    const message = t(others.length ? "dup.message" : "dup.again", { name: model.name });
-    if (!(await ui.confirm({ title, message, confirmLabel: t("dup.add") }))) return null;
+  const before = clashes(await allJobs(shared, { model: model.id }));
+  if (before.others.length || before.mine.length) {
+    if (!asking || !(await addAnyway(thingport, model, before))) return null;
   }
   const note = asking ? await askNote(thingport, model) : "";
   if (note === null) return null;
+  if (asking) {
+    // One queued or started while the note was written is asked about too, keeping the note; those asked about once
+    // aren't again.
+    const known = new Set([...before.others, ...before.mine].map((entry) => `${entry.user?.id}/${entry.key}`));
+    const now = clashes(await allJobs(shared, { model: model.id }));
+    const isNew = (entry) => !known.has(`${entry.user?.id}/${entry.key}`);
+    const fresh = { others: now.others.filter(isNew), mine: now.mine.filter(isNew) };
+    if (!(await addAnyway(thingport, model, fresh))) return null;
+  }
   await saveJob(shared, `${JOB}${newId()}`, newJob(model, new Date(), note), await lendingOn(thingport));
   return model;
 }
@@ -840,6 +855,8 @@ export default function mount(thingport) {
   const remove = safely(async (key) => {
     const entry = findMine(key);
     if (!entry) return;
+    // As the card showed it when asked: a save of it going back meanwhile leaves something else, which stays.
+    const shown = entry.value;
     const sure = await ui.confirm({
       title: t("remove.title"),
       message: t("remove.message", { name: entry.value.name }),
@@ -854,7 +871,7 @@ export default function mount(thingport) {
     let gone = false;
     try {
       gone = await change(async () => {
-        const done = await inTurn(key, () => shared.replace({ key, store: "shared", value: entry.value }, null));
+        const done = await inTurn(key, () => shared.replace({ key, store: "shared", value: shown }, null));
         if (!done) readAgain = true;
         return done;
       });
@@ -1022,11 +1039,14 @@ export default function mount(thingport) {
         .catch(() => allJobs(shared))
         .catch(() => null);
       const now = lendingOn(thingport).then((choice) => (choice === null ? lendingOn(thingport, chosen) : choice));
-      await lendAsChosen(read ?? entries ?? [], now);
-      if (read === null && !closed) {
-        ui.toast(t("toast.unread"), "warning");
-        readAgain = true;
-        if (!saving) settled();
+      try {
+        await lendAsChosen(read ?? entries ?? [], now);
+      } finally {
+        if (read === null && !closed) {
+          ui.toast(t("toast.unread"), "warning");
+          readAgain = true;
+          if (!saving) settled();
+        }
       }
     }),
   );

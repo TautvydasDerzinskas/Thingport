@@ -5,7 +5,8 @@ to **Printing**, **Printed** or **Failed**, and keep the history, so nobody prin
 
 - **Add to print queue**, under Tools in the menu beside a model's Open button, asks for an optional note for whoever
   prints it (colour, size, filament, how many: a click on one starts it), then adds it without opening anything. When
-  someone already has the model waiting or printing, it asks first: printing it twice is fine, by accident isn't.
+  someone already has the model waiting or printing, it asks first: printing it twice is fine, by accident isn't. One
+  queued while you write the note is asked about before it's added, your note kept.
 - On the board, **Add model** at the end of **Queued** opens the model picker: pick one or several and they go to the
   bottom of your queue. One already waiting or printing asks first, as above; with several, those are skipped.
 - In a model grid, turn on edit mode, select one or more models and open the **Print queue** menu in the toolbar. **Add to print queue**

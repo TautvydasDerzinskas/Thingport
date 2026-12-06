@@ -425,7 +425,11 @@ test("a job lends its model while it waits or prints, and its writer hears when 
     values: { name: "Bracket" },
     tone: "success",
   });
-  assert.equal(notifyFor(queued, "failed").tone, "error");
+  assert.deepEqual(notifyFor(queued, "failed"), {
+    key: "notify.failed",
+    values: { name: "Bracket" },
+    tone: "error",
+  });
   assert.equal(notifyFor(queued, "printing"), undefined);
   // A long name is cut to what a notification takes, so it can't stop the change saving; the job keeps it whole.
   const long = { ...queued, name: `${"x".repeat(198)}😀tail` };
@@ -697,4 +701,57 @@ test("one model added asks for a note, which goes with the job; closing the ques
   delete thingport.social;
   await run("queue", thingport);
   assert.deepEqual(lent, [true, false, false, false, false]);
+});
+
+test("someone queuing the model while the note is written is asked about, keeping the note", async () => {
+  const listed = [];
+  const stored = [];
+  const confirms = [];
+  let agree = false;
+  const thingport = {
+    context: { modelId: "m1" },
+    models: { get: async (id) => ({ id, name: "Bracket" }) },
+    shared: {
+      list: async () => [...listed],
+      set: async (key, value) => void stored.push(value),
+      audience: async () => ({ everyone: true, people: [], helpers: false }),
+    },
+    ui: {
+      prompt: async () => {
+        // Dad queues it meanwhile.
+        if (!listed.length) listed.push(entry("job:d", dad, newJob(model, at(1))));
+        return "Red PETG";
+      },
+      confirm: async (options) => {
+        confirms.push(options.title);
+        return agree;
+      },
+      toast: () => undefined,
+    },
+    t: (key) => key,
+  };
+
+  await run("queue", thingport);
+  assert.deepEqual(confirms, ["dup.queued"]);
+  assert.equal(stored.length, 0);
+
+  // Asked about Dad's before the note, it isn't asked about again after it.
+  agree = true;
+  confirms.length = 0;
+  await run("queue", thingport);
+  assert.deepEqual(confirms, ["dup.queued"]);
+  assert.deepEqual(
+    stored.map((job) => job.note),
+    ["Red PETG"],
+  );
+
+  // A new one after the note, as it was when nothing clashed before: asked, then added with the note written.
+  listed.length = 0;
+  confirms.length = 0;
+  await run("queue", thingport);
+  assert.deepEqual(confirms, ["dup.queued"]);
+  assert.deepEqual(
+    stored.map((job) => job.note),
+    ["Red PETG", "Red PETG"],
+  );
 });
