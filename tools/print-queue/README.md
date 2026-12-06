@@ -68,7 +68,8 @@ one still lent is shut. An entry without `lend`, from an older Thingport instanc
 be read (`lendingOn` gives null), a save keeps the lending of a waiting or printing job, a new job is saved unlent,
 and a job moved to Printed or Failed stops lending, as always; reads match nothing. The user's saves give the model
 the job is stored with (the entry's `modelId`), never the one its value names: Thingport keeps that link whatever a
-helper writes in the value, so a helper can't point a job at another of the user's models to have it lent. The job keeps who moved it on as `printer`, of which the board shows only the id and name, never a picture link written
+helper writes in the value, so a helper can't point a job at another of the user's models to have it lent. Only an
+entry from an older Thingport instance, which gives no `modelId`, is saved with the value's model. The job keeps who moved it on as `printer`, of which the board shows only the id and name, never a picture link written
 into the value. Remove deletes a job only as the user saw it (`replace(previous, null)`), as removing a selection does. The chips are worked out from those as the page shows them: for each person, a printing
 job first, then a waiting one, then the latest finished. They're drawn again when a job changes on the page.
 

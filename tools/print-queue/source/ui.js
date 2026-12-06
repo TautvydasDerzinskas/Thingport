@@ -12,6 +12,7 @@ import {
   lendingOn,
   clashes,
   columns,
+  isJob,
   lends,
   listNames,
   moved,
@@ -127,22 +128,23 @@ async function addAnyway({ ui, t }, model, { others, mine }) {
 async function addModel(thingport, modelId, asking) {
   const { models, shared } = thingport;
   const model = await models.get(modelId);
-  const before = clashes(await allJobs(shared, { model: model.id }));
-  if (before.others.length || before.mine.length) {
-    if (!asking || !(await addAnyway(thingport, model, before))) return null;
-  }
+  const clashing = async () => clashes(await allJobs(shared, { model: model.id }));
+  // Asked about before the note is written.
+  const before = asking ? await clashing() : { others: [], mine: [] };
+  if (!(await addAnyway(thingport, model, before))) return null;
   const note = asking ? await askNote(thingport, model) : "";
   if (note === null) return null;
-  if (asking) {
-    // One queued or started while the note was written is asked about too, keeping the note; those asked about once
-    // aren't again.
-    const known = new Set([...before.others, ...before.mine].map((entry) => `${entry.user?.id}/${entry.key}`));
-    const now = clashes(await allJobs(shared, { model: model.id }));
-    const isNew = (entry) => !known.has(`${entry.user?.id}/${entry.key}`);
-    const fresh = { others: now.others.filter(isNew), mine: now.mine.filter(isNew) };
-    if (!(await addAnyway(thingport, model, fresh))) return null;
+  const lending = await lendingOn(thingport);
+  // Looked at again once nothing else is waited for before it's saved: one queued or started meanwhile is asked about,
+  // keeping the note, or skipped where nothing is asked; those asked about once aren't again.
+  const known = new Set([...before.others, ...before.mine].map((entry) => `${entry.user?.id}/${entry.key}`));
+  const now = await clashing();
+  const isNew = (entry) => !known.has(`${entry.user?.id}/${entry.key}`);
+  const fresh = { others: now.others.filter(isNew), mine: now.mine.filter(isNew) };
+  if (fresh.others.length || fresh.mine.length) {
+    if (!asking || !(await addAnyway(thingport, model, fresh))) return null;
   }
-  await saveJob(shared, `${JOB}${newId()}`, newJob(model, new Date(), note), await lendingOn(thingport));
+  await saveJob(shared, `${JOB}${newId()}`, newJob(model, new Date(), note), lending);
   return model;
 }
 
@@ -476,8 +478,9 @@ export default function mount(thingport) {
     }
     entries = all;
     socialNow = social === true;
-    // A note being written on a job gone since closes.
-    if (editing !== null && !all.some((entry) => entry.mine && entry.key === editing)) editing = null;
+    // A note being written on a job gone since closes, as it does where something else is under its key now.
+    if (editing !== null && !all.some((entry) => entry.mine && entry.key === editing && isJob(entry.value)))
+      editing = null;
     const relent = forgetLent(all);
     const retry = missed.size > 0 || relent;
     for (const modelId of missed) looks.delete(modelId);
@@ -497,17 +500,28 @@ export default function mount(thingport) {
     if (lending && Date.now() >= lendPausedUntil) void lendAfterRead(all);
   }
 
-  /** Forgets that the user couldn't open the models these jobs now lend, so their thumbnails and Open come back.
-   *  True when it forgot any. */
+  // The models others' jobs lent the user at the last read.
+  let lentBefore = new Set();
+  /** Forgets that the user couldn't open the models these jobs now lend, so their thumbnails and Open come back, and
+   *  that they could open those others' jobs no longer lend, which may now be shut to them. True when it forgot any. */
   function forgetLent(jobs) {
     let any = false;
+    const lentNow = new Set();
     for (const entry of jobs) {
       const modelId = entry.value?.modelId;
-      if (entry.lend === true && refused.has(modelId)) {
+      if (entry.lend !== true) continue;
+      if (!entry.mine) lentNow.add(modelId);
+      if (refused.has(modelId)) {
         forgetLook(modelId);
         any = true;
       }
     }
+    for (const modelId of lentBefore) {
+      if (lentNow.has(modelId) || !looks.has(modelId)) continue;
+      forgetLook(modelId);
+      any = true;
+    }
+    lentBefore = lentNow;
     return any;
   }
 
@@ -762,9 +776,9 @@ export default function mount(thingport) {
         }
       }
       if (saved) {
-        // Lent, as on its way back to the queue: the model the reader couldn't open may open now, even where a
-        // look-up of it was still going.
-        if (replacing.next.lend) {
+        // Lent, as on its way back to the queue, the model the reader couldn't open may open now, even where a
+        // look-up of it was still going; no longer lent, as once printed, it may be shut to them now.
+        if (replacing.next.lend !== Boolean(before.lend)) {
           forgetLook(after.modelId);
           render();
         }
@@ -914,8 +928,8 @@ export default function mount(thingport) {
    *  the board shows someone else's prints, it's kept for when it's next opened; while this one is, what's being
    *  written there stays. */
   function bringBack(key, note) {
-    // Not for a job gone since, which has no card to write it on.
-    if (editing === key || !findMine(key)) return;
+    // Not for a job gone since, which has no card to write it on, nor where something else is under its key now.
+    if (editing === key || !isJob(findMine(key)?.value)) return;
     const hidden = who !== null && who !== thingport.user?.id;
     if (editing !== null || hidden) return void unsaved.set(key, note);
     editing = key;
@@ -939,11 +953,14 @@ export default function mount(thingport) {
     const entry = entries?.find((other) => other.key === key && (other.user?.id ?? "") === who);
     if (!entry) return;
     const modelId = entry.value.modelId;
-    const drops = dropped.get(modelId) ?? 0;
-    let { readable } = await look(modelId);
-    // Dropped while it went, as when a save lent the model meanwhile: what it says now.
-    if ((dropped.get(modelId) ?? 0) !== drops) ({ readable } = await look(modelId));
-    if (closed || asked !== menus) return;
+    // Looked up again while it's dropped as it goes, as when a save lent the model meanwhile: what it says now.
+    let readable;
+    for (;;) {
+      const drops = dropped.get(modelId) ?? 0;
+      ({ readable } = await look(modelId));
+      if (closed || asked !== menus) return;
+      if ((dropped.get(modelId) ?? 0) === drops) break;
+    }
     // The card's button as it is now: a redraw while the model was looked up replaces it.
     const button = opener?.isConnected
       ? opener

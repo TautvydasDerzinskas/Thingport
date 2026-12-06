@@ -769,3 +769,41 @@ test("someone queuing the model while the note is written is asked about, keepin
     ["Red PETG", "Red PETG"],
   );
 });
+
+test("someone queuing the model while the choice to lend is read is asked about, or skipped from a grid", async () => {
+  const listed = [];
+  const stored = [];
+  const confirms = [];
+  const toasts = [];
+  const thingport = {
+    context: { modelId: "m1", modelIds: ["m1"] },
+    models: { get: async (id) => ({ id, name: "Bracket" }) },
+    shared: {
+      list: async () => [...listed],
+      set: async (key, value) => void stored.push(value),
+      audience: async () => {
+        // Dad queues it meanwhile.
+        if (!listed.length) listed.push(entry("job:d", dad, newJob(model, at(1))));
+        return { everyone: true, people: [], helpers: false };
+      },
+    },
+    ui: {
+      prompt: async () => "Red PETG",
+      confirm: async (options) => {
+        confirms.push(options.title);
+        return false;
+      },
+      toast: (message) => void toasts.push(message),
+    },
+    t: (key) => key,
+  };
+
+  await run("queue", thingport);
+  assert.deepEqual(confirms, ["dup.queued"]);
+  assert.equal(stored.length, 0);
+
+  listed.length = 0;
+  await run("queue-selection", thingport);
+  assert.equal(stored.length, 0);
+  assert.deepEqual(toasts, ["toast.bulkSkipped"]);
+});
