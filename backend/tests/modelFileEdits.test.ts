@@ -159,13 +159,12 @@ describe("adding files", () => {
     expect(res.body.print.plates).toHaveLength(2);
   });
 
-  it("keeps a model's only plate named LICENSE.txt apart from Thingport's own, as it's made", async () => {
+  it("refuses a LICENSE.txt on its own by its name, so no model is only a file in Thingport's own place", async () => {
+    const before = await prisma.print.count();
     const res = await request(app).post("/api/upload").set(auth()).attach("files", Buffer.from("MIT"), "LICENSE.txt");
-    expect(res.status).toBe(200);
-    expect(res.body.prints[0].plates.map((plate: { filename: string }) => plate.filename)).toEqual([
-      "LICENSE (original).txt",
-    ]);
-    await request(app).delete(`/api/print/${res.body.prints[0].id}`).set(auth()).expect(200);
+    expect([res.status, res.body.code]).toEqual([400, "nothing_stands_alone"]);
+    expect(res.body.detail).toContain("LICENSE.txt");
+    expect(await prisma.print.count()).toBe(before);
   });
 
   it("makes a sliced 3MF the print by what it holds, whatever its name, while the model has none", async () => {
