@@ -16,7 +16,7 @@ import { Condition, optionValue, slicerFloats } from "../../scripts/printers/lib
 import { alternatives, nameKey, splitConfig, stripBrand } from "../../scripts/printers/lib/identity.mjs";
 import { readOrcaProfiles } from "../../scripts/printers/lib/orca.mjs";
 import { readPrusaProfiles } from "../../scripts/printers/lib/prusa.mjs";
-import { enumListValues, optionTypes, printerDefaults } from "../../scripts/printers/option-types.mjs";
+import { enumListValues, optionTypes, printerDefaults, variantKeys } from "../../scripts/printers/option-types.mjs";
 
 const DIR = path.resolve(__dirname, "../assets/printers");
 
@@ -242,6 +242,9 @@ describe("the catalogue generator", () => {
     expect(test("nozzle_diameter[+1] == 0.6")).toBe(true);
     expect(() => test("nozzle_diameter[+1.0] == 0.6")).toThrow(/whole number/);
     expect(() => test("nozzle_diameter[1 + 0.0] == 0.6")).toThrow(/whole number/);
+    // A number with an exponent is a fraction, with a point or without.
+    expect(test("nozzle_diameter[0] == 4e-1 and 1e5 == 100000 and 2.5E-1 == 0.25")).toBe(true);
+    expect(() => test("nozzle_diameter[1e0] == 0.6")).toThrow(/whole number/);
     expect(new Condition("nozzle_diameter[num_extruders + 1] == 0.8").test(env)).toBe(true);
     // Arithmetic as the parser works it: two whole numbers make a whole one, a fraction makes a fraction, a plus beside
     // text joins them as text, and dividing by zero is refused.
@@ -307,8 +310,26 @@ describe("the catalogue generator", () => {
     expect([read("coStrings", ""), read("coStrings", "a;"), read("coStrings", "a; ")]).toEqual([[], ["a", ""], ["a"]]);
     expect(read("coStrings", '"a" b')).toBeUndefined();
     expect(read("coEnum", "corexy")).toBe("corexy");
-    // Points and PrusaSlicer's lists of enums: nothing a condition reads.
-    expect([read("coPoints", "0x0,200x0"), read("coEnums", "direct_drive")]).toEqual([undefined, undefined]);
+    // Points as the slicers give a condition them: a list's item as "[x, y]", each coordinate as far as it's a number;
+    // a single point as "x,y", from either way of writing it, unread where %lf would read a coordinate otherwise.
+    expect(read("coPoints", "0x0,200.5x0, abc ,5,")).toEqual(["[0, 0]", "[200.5, 0]", "[0, 0]", "[5, 0]"]);
+    expect([read("coPoints", ""), read("coPoints", "0x0;1x1"), read("coPoints", "0x0;1x1", "orca")]).toEqual([
+      [],
+      ["[0, 0]"],
+      undefined,
+    ]);
+    expect([read("coPoint", "0.5,0.5"), read("coPoint", " 1 x 2 "), read("coPoint", "1e5,-2")]).toEqual([
+      "0.5,0.5",
+      "1,2",
+      "100000,-2",
+    ]);
+    expect([read("coPoint", "0x0"), read("coPoint", "1x2x3"), read("coPoint", "1,abc")]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    // PrusaSlicer's lists of enums: nothing a condition reads.
+    expect(read("coEnums", "direct_drive")).toBeUndefined();
     // OrcaSlicer's, each item as the number its name stands for; a name the enum doesn't have is refused.
     const extruder = { "Direct Drive": 0, Bowden: 1 };
     expect(optionValue("coEnums", "extruder_type", "Bowden, Direct Drive,nil", "orca", extruder)).toEqual([1, 0, null]);
@@ -373,6 +394,8 @@ describe("the catalogue generator", () => {
       void PrintConfigDef::init_fff_params() {
         def = this->add("gcode_flavor", coEnum);
         def->set_default_value(new ConfigOptionEnum<GCodeFlavor>(gcfMarlinLegacy));
+        def = this->add("best_object_pos", coPoint);
+        def->set_default_value(new ConfigOptionPoint(Vec2d(0.5, 0.5)));
         def = this->add("bed_shape", coPoints);
         def->set_default_value(new ConfigOptionPoints{ Vec2d(0, 0), Vec2d(200., 0) });
         def = this->add("start_gcode", coString);
@@ -409,11 +432,14 @@ describe("the catalogue generator", () => {
       static std::vector<std::string> s_Preset_printer_options { ${options} };`;
     const { defaults, extruderKeys } = printerDefaults(
       config,
-      preset('"gcode_flavor", "bed_shape", "start_gcode", "z_offset", "z_hop_types", "gcode_remap_x", "gcode_remap_y"'),
+      preset(
+        '"gcode_flavor", "best_object_pos", "bed_shape", "start_gcode", "z_offset", "z_hop_types", "gcode_remap_x", "gcode_remap_y"',
+      ),
     );
     // An enum's value is the name that sorts last of those it has.
     expect(Object.fromEntries(defaults)).toEqual({
       gcode_flavor: "marlinlegacy",
+      best_object_pos: "0.5,0.5",
       bed_shape: "0x0,200x0",
       start_gcode: String.raw`G28 ; home\nM117 \"Hi\"`,
       z_offset: "15%",
@@ -430,6 +456,22 @@ describe("the catalogue generator", () => {
     // A printer option it can't find or read stops it.
     expect(() => printerDefaults(config, preset('"gcode_flavor", "unknown"'))).toThrow(/doesn't declare: unknown/);
     expect(() => printerDefaults(config, preset('"print_settings_id"'))).toThrow(/print_settings_id: .*not a string/);
+  });
+
+  it("reads which printer options OrcaSlicer sizes to the extruder variants", () => {
+    const config = (printOnes: string) => `
+      std::set<std::string> printer_options_with_variant_1 = { "retraction_length", "z_hop", "retraction_length" };
+      std::set<std::string> printer_options_with_variant_2 = { "machine_max_speed_x" };
+      std::set<std::string> filament_options_with_variant = { "filament_flow_ratio" };
+      std::set<std::string> print_options_with_variant = { ${printOnes} };`;
+    const printerKeys = ["retraction_length", "z_hop", "machine_max_speed_x"];
+    // Each once, as a set holds it.
+    expect(variantKeys(config('"outer_wall_speed"'), printerKeys)).toEqual({
+      variant: ["retraction_length", "z_hop"],
+      pair: ["machine_max_speed_x"],
+    });
+    // A printer option sized to a print's variants, which a printer preset hasn't got, stops it.
+    expect(() => variantKeys(config('"z_hop"'), printerKeys)).toThrow(/print's or a filament's variants: z_hop/);
   });
 
   it("reads the number each name of a list of enums stands for from the slicer's own enums", () => {
@@ -605,12 +647,84 @@ describe("the catalogue generator", () => {
         ],
       });
       // As many extruders as the conditions count, the nozzle named from the first size they read.
+      // A size of 0, as an unreadable one reads, names no nozzle.
       expect(variants.map((v: any) => [v.extruders, v.nozzle])).toEqual([
         [1, "0.4"],
-        [2, "0"],
-        [1, "0"],
+        [2, null],
+        [1, null],
         [3, "0.4"],
       ]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("sizes an Orca machine's per-extruder lists as the slicer does when it loads it", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-lists-"));
+    const write = (file: string, json: object) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), JSON.stringify(json));
+    };
+    try {
+      write("Acme.json", {
+        name: "Acme",
+        machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
+      });
+      write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
+      for (const [name, own] of [
+        // One extruder variant, the default's: a variant's list cut to one item, a machine limit to two, a list of nils
+        // its default's.
+        [
+          "Acme One single",
+          { retraction_length: ["0.8", "1.2"], machine_max_speed_x: ["500", "300", "200"], nozzle_type: ["nil"] },
+        ],
+        // Two variants keep two items.
+        [
+          "Acme One variants",
+          {
+            printer_extruder_variant: ["Direct Drive Standard", "Direct Drive High Flow"],
+            retraction_length: ["0.8", "1.2"],
+          },
+        ],
+        // Without single-extruder multi-material: a variant list per nozzle, each of two variants, so four, and the other
+        // lists one per nozzle.
+        [
+          "Acme One nozzles",
+          {
+            single_extruder_multi_material: "0",
+            nozzle_diameter: ["0.4", "0.6"],
+            extruder_variant_list: ["Direct Drive Standard,Direct Drive High Flow"],
+            min_layer_height: ["0.08", "0.1", "0.12"],
+          },
+        ],
+      ] as const)
+        write(`Acme/machine/${name}.json`, {
+          type: "machine",
+          name,
+          instantiation: "true",
+          printer_model: "Acme One",
+          ...own,
+        });
+      for (const [name, condition] of [
+        ["Second retraction", "retraction_length[1] == 1.2"],
+        ["Machine limit", "machine_max_speed_x[2] == 500"],
+        ["Nil", "nozzle_type[0] == 0"],
+        ["Variants", 'printer_extruder_id[2] == 2 and printer_extruder_variant[1] == "Direct Drive High Flow"'],
+        ["Layers", "min_layer_height[2] == 0.08"],
+      ])
+        write(`Acme/process/${name}.json`, {
+          type: "process",
+          name,
+          instantiation: "true",
+          compatible_printers_condition: condition,
+        });
+      const { variants } = readOrcaProfiles(dir, {}).vendors[0].models[0];
+      const fits = variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name).toSorted()]);
+      expect(Object.fromEntries(fits)).toEqual({
+        "Acme One nozzles": ["Layers", "Machine limit", "Nil", "Variants"],
+        "Acme One single": ["Machine limit", "Nil"],
+        "Acme One variants": ["Machine limit", "Nil", "Second retraction"],
+      });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -640,6 +754,7 @@ retract_length = 0.8,0.8,0.8,0.8,
 default_print_profile = 0.20
 retract_before_wipe = 70%
 retract_lift = 0.2,0.4
+printer_notes = MK4\\nHF
 
 [printer:Acme One default]
 printer_model = ONE
@@ -668,7 +783,16 @@ compatible_printers_condition = retract_before_wipe[0] < 100
 compatible_printers_condition = printer_preset == "Acme One default"
 
 [print:Grown]
-compatible_printers_condition = retract_lift[3] == 0.4
+compatible_printers_condition = retract_lift[3] == 0.2
+
+[print:Notes]
+compatible_printers_condition = printer_notes == "MK4\\n" + "HF"
+
+[print:Bed]
+compatible_printers_condition = bed_shape[1] == "[200, 0]"
+
+[print:Exponent]
+compatible_printers_condition = nozzle_diameter[0] == 4e-1
 
 [print:Cut]
 compatible_printers_condition = retract_speed[1] == 30
@@ -679,11 +803,12 @@ compatible_printers_condition = retract_lift_above[0] == 0
       );
       const { variants } = readPrusaProfiles(dir).vendors[0].models[0];
       // A setting the printer doesn't give is the slicer's default (no retraction before a wipe), and each list is one
-      // item per nozzle, as the slicer makes it: grown with its last item, cut, or its default's where it's empty.
+      // item per nozzle, as the slicer makes it: grown with its first item, cut, or its default's where it's empty.
+      // Text is unescaped, and a point given as "[x, y]".
       const fits = variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name).toSorted()]);
       expect(Object.fromEntries(fits)).toEqual({
-        "Acme One own": ["Emptied", "Grown", "Own", "Own settings", "Percent", "Text"],
-        "Acme One default": ["Cut", "Default", "Default settings", "Emptied", "Named", "Percent"],
+        "Acme One own": ["Bed", "Emptied", "Exponent", "Grown", "Notes", "Own", "Own settings", "Percent", "Text"],
+        "Acme One default": ["Bed", "Cut", "Default", "Default settings", "Emptied", "Exponent", "Named", "Percent"],
       });
       // As many extruders as the conditions count, the nozzle named from the size they read.
       expect(variants.map((v: any) => [v.extruders, v.nozzle])).toEqual([

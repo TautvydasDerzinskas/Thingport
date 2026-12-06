@@ -43,9 +43,9 @@ export function bedGeometry(points) {
   return bed;
 }
 
-/** "0.4" for 0.4, "0.25" for 0.25: how slicers name a nozzle. */
+/** "0.4" for 0.4, "0.25" for 0.25: how slicers name a nozzle; none for a size of 0, as an unreadable one reads. */
 export function nozzleName(value) {
   const m = /(\d+(?:\.\d+)?)/.exec(String(value ?? ""));
-  if (!m) return null;
-  return String(Math.round(Number(m[1]) * 100) / 100);
+  const size = m ? Math.round(Number(m[1]) * 100) / 100 : 0;
+  return size > 0 ? String(size) : null;
 }

@@ -12,14 +12,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-// `sizesLists`: the slicer sizes a printer's per-extruder lists to its nozzles when it loads one (Preset::normalize).
-// OrcaSlicer does so only for a printer without single-extruder multi-material, by its extruder variants, which the
-// readers don't follow, so its lists stay as the preset gives them.
+// `lists`: how the slicer sizes a printer's per-extruder lists when it loads one: PrusaSlicer to its nozzles
+// (Preset::normalize); OrcaSlicer to its extruder variants (extend_default_config_length), and to its nozzles too
+// without single-extruder multi-material (Preset::normalize).
 // `enumLists`: its placeholder parser gives a condition an item of a list of enums, as the number its name stands for
 // (PrusaSlicer's reads none).
 const SLICERS = [
-  { id: "prusaslicer", prefix: "PRUSA", sizesLists: true, enumLists: false },
-  { id: "orcaslicer", prefix: "ORCA", sizesLists: false, enumLists: true },
+  { id: "prusaslicer", prefix: "PRUSA", lists: "nozzles", enumLists: false },
+  { id: "orcaslicer", prefix: "ORCA", lists: "variants", enumLists: true },
 ];
 
 /** The text with its comments blanked out, so a declaration that's commented out isn't read. */
@@ -285,11 +285,12 @@ const escapeStrings = (list) =>
     )
     .join(";");
 
-/** A `Vec2d(x, y)` as a preset file writes a point. */
-function pointText(value) {
+/** A `Vec2d(x, y)` as a preset file writes a point: `x,y` alone (ConfigOptionPoint::serialize), `XxY` in a list
+ *  (ConfigOptionPoints::serialize). */
+function pointText(value, separator = "x") {
   const m = /^Vec2d\s*\(([^,()]+),([^,()]+)\)$/.exec(value);
   if (!m) throw new Error(`${value}: not a point`);
-  return `${numberText(m[1].trim())}x${numberText(m[2].trim())}`;
+  return `${numberText(m[1].trim())}${separator}${numberText(m[2].trim())}`;
 }
 
 /** An option's default, `new ConfigOption…(…)`, as a preset file writes its value. */
@@ -321,13 +322,13 @@ function defaultText(expr, type, enums, code) {
     case "String":
       return args.length ? escapeString(stringValue(args[0])) : "";
     case "Point":
-      return args.length ? pointText(args[0]) : "0x0";
+      return args.length ? pointText(args[0], ",") : "0,0";
     case "Enum":
       return enumValue(args[0]);
     case "Strings":
       return escapeStrings(args.map(stringValue));
     case "Points":
-      return args.map(pointText).join(",");
+      return args.map((arg) => pointText(arg)).join(",");
     case "PointsGroups":
       if (args.length) throw new Error(`${expr}: point groups`);
       return "";
@@ -387,6 +388,25 @@ export function printerDefaults(source, presetSource) {
   return { defaults, extruderKeys };
 }
 
+/** OrcaSlicer's printer options it sizes to the extruder variants (printer_options_with_variant_1) and to twice as many
+ *  (printer_options_with_variant_2, the machine limits). A printer option it sizes to a print's or a filament's variants
+ *  instead, which a printer preset doesn't have, stops it. */
+export function variantKeys(source, printerKeys) {
+  const text = withoutComments(source);
+  const others = new Set([
+    ...keyList(text, "print_options_with_variant"),
+    ...keyList(text, "filament_options_with_variant"),
+  ]);
+  const sized = printerKeys.filter((key) => others.has(key));
+  if (sized.length) throw new Error(`printer options sized to a print's or a filament's variants: ${sized.join(", ")}`);
+  // Sets, which hold a key once however often it's written.
+  const set = (name) => [...new Set(keyList(text, name))];
+  return {
+    variant: set("printer_options_with_variant_1"),
+    pair: set("printer_options_with_variant_2"),
+  };
+}
+
 /** Words wrapped into lines of at most `width`, each indented. */
 function wrap(words, width = 118, indent = "  ") {
   const lines = [];
@@ -421,7 +441,7 @@ async function main() {
   const { sources } = JSON.parse(readFileSync(path.join(HERE, "sources.json"), "utf8"));
   const given = Object.fromEntries(process.argv.slice(2).map((arg) => arg.split(/=(.*)/s).slice(0, 2)));
   const blocks = [];
-  for (const { id, prefix, sizesLists, enumLists } of SLICERS) {
+  for (const { id, prefix, lists: sizing, enumLists } of SLICERS) {
     const source = sources.find((s) => s.id === id);
     const config = await read(given[id], source, "PrintConfig.cpp");
     const preset = await read(given[id], source, "Preset.cpp");
@@ -456,16 +476,23 @@ async function main() {
           .join("\n")}\n};`,
       );
     }
-    if (sizesLists)
+    const keyWords = (name, doc, keys) =>
+      `/** ${doc} */\nexport const ${prefix}_${name} = words(\`\n${wrap(keys.toSorted(), 118, "  ")}\n\`);`;
+    blocks.push(keyWords("EXTRUDER_KEYS", `The options ${label} sizes to a printer's nozzles.`, extruderKeys));
+    if (sizing === "variants") {
+      const { variant, pair } = variantKeys(config, [...defaults.keys()]);
       blocks.push(
-        `/** The options ${label} sizes to a printer's nozzles. */\nexport const ${prefix}_EXTRUDER_KEYS = words(\`\n${wrap(extruderKeys.toSorted(), 118, "  ")}\n\`);`,
+        keyWords("VARIANT_KEYS", `The options ${label} sizes to a printer's extruder variants.`, variant),
+        keyWords("VARIANT_PAIR_KEYS", `The options ${label} sizes to twice a printer's extruder variants.`, pair),
       );
+    }
     console.log(`${label}: ${types.size} options, ${defaults.size} printer defaults`);
   }
   const out = `// Generated by scripts/printers/option-types.mjs from each slicer's PrintConfig.cpp, Preset.cpp and PrintConfig.hpp at
 // the release sources.json pins: don't edit it, run that again after bumping one. Each option the slicer knows, by key:
-// the type it reads it as; the default of each option a printer preset holds, as a preset file writes it; and the
-// number each name of a list of enums stands for, where a condition reads one.
+// the type it reads it as; the default of each option a printer preset holds, as a preset file writes it; the options
+// it sizes to a printer's nozzles or extruder variants; and the number each name of a list of enums stands for, where a
+// condition reads one.
 
 const words = (text) => text.trim().split(/\\s+/);
 const table = (groups) =>

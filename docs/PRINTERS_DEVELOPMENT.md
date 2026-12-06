@@ -36,9 +36,11 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
   parsed rather than evaluated, by the grammar and value types of the slicers' placeholder parser (what it can't read,
   its functions among them, makes a condition unreadable). A printer's settings reach a condition as the slicer gives
   them: each read as its option's type, each option a printer preset holds and it doesn't set at the slicer's default,
-  PrusaSlicer's per-extruder lists one item per nozzle, and an item of OrcaSlicer's lists of enums as the number its
-  name stands for. `lib/optionTypes.mjs` holds those types, defaults, lists and numbers for PrusaSlicer and OrcaSlicer;
-  `scripts/printers/option-types.mjs` generates it from their `PrintConfig.cpp`, `Preset.cpp` and `PrintConfig.hpp`.
+  per-extruder lists sized as the slicer sizes them when it loads the preset (PrusaSlicer's one item per nozzle,
+  OrcaSlicer's one per extruder variant, and per nozzle too without single-extruder multi-material), and an item of
+  OrcaSlicer's lists of enums as the number its name stands for. `lib/optionTypes.mjs` holds those types, defaults,
+  lists and numbers for PrusaSlicer and OrcaSlicer; `scripts/printers/option-types.mjs` generates it from their
+  `PrintConfig.cpp`, `Preset.cpp` and `PrintConfig.hpp`.
 
 A copy for a printer (`backend/src/adapter/printer.ts`) names these presets. What it needs for one printer in one slicer
 is its recipe, which `backend/src/adapter/recipe.ts` makes of a catalogue printer: `backend/src/printers/targets.ts`

@@ -4,7 +4,7 @@
 // compatible.
 
 const TOKEN =
-  /\s*(?:((?:\d+\.\d*|\d*\.\d+)(?:[eE][+-]?\d+)?|\d+)|("(?:[^"\\]|\\.)*")|([A-Za-z_][A-Za-z0-9_]*)|(==|!=|<>|<=|>=|=~|!~|&&|\|\||[<>!()[\]+\-*/%?:]))/y;
+  /\s*(?:((?:\d+\.\d*|\d*\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+|\d+)|("(?:[^"\\]|\\.)*")|([A-Za-z_][A-Za-z0-9_]*)|(==|!=|<>|<=|>=|=~|!~|&&|\|\||[<>!()[\]+\-*/%?:]))/y;
 const WORDS = new Set(["and", "or", "not"]);
 // The parsers' other keywords: their functions (min(), one_of() and the like) and statements, which aren't read here.
 const KEYWORDS = new Set(
@@ -42,8 +42,8 @@ function tokenize(src) {
     const m = TOKEN.exec(src);
     if (!m || TOKEN.lastIndex === i) throw new Error(`bad token at ${JSON.stringify(src.slice(i, i + 20))}`);
     const [, num, string, ident, op] = m;
-    // A number without a point is a whole one (int_), with one a fraction (strict_double).
-    if (num !== undefined) out.push({ kind: "num", value: Number(num), integer: !num.includes(".") });
+    // A number with neither a point nor an exponent is a whole one (int_), any other a fraction (strict_double).
+    if (num !== undefined) out.push({ kind: "num", value: Number(num), integer: /^\d+$/.test(num) });
     else if (string !== undefined) out.push({ kind: "str", value: literalText(string) });
     else if (ident !== undefined) {
       // Keywords are lower case, as the parsers spell them.
@@ -56,7 +56,8 @@ function tokenize(src) {
   return out;
 }
 
-const LEADING_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i;
+const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`;
+const LEADING_NUMBER = new RegExp(`^${NUMBER}`);
 const LEADING_INTEGER = /^[+-]?\d+/;
 
 /** A list setting's items as the slicers split one (std::getline at commas): no item after a trailing comma. */
@@ -127,9 +128,9 @@ function slicerStrings(text) {
  * A setting's value as a condition reads it, from its text: read as the slicer reads its option's type (`type`, from
  * optionTypes.mjs; each type's deserialize in Config.hpp), then given to the condition as its placeholder parser gives
  * that type. `slicer` is "prusa" or "orca", where they differ; `enums`, the number each name of a list of enums stands
- * for (optionTypes.mjs). Undefined where a condition gets no value it can read: text the type refuses, points,
- * PrusaSlicer's lists of enums, and a float-or-percent given as a percent or naming a line width, which the slicer works
- * out from other settings.
+ * for (optionTypes.mjs). Undefined where a condition gets no value it can read: text the type refuses, PrusaSlicer's
+ * lists of enums, and a float-or-percent given as a percent or naming a line width, which the slicer works out from
+ * other settings.
  */
 export function optionValue(type, key, text, slicer, enums) {
   const orca = slicer === "orca";
@@ -179,6 +180,23 @@ export function optionValue(type, key, text, slicer, enums) {
       return slicerStrings(text);
     case "coEnum":
       return text;
+    case "coPoint": {
+      // Read as "x,y" or "XxY" (deserialize's sscanf), given as "x,y" (serialize). A coordinate %lf would read another
+      // way (hexadecimal, infinity, nan) is left unread.
+      if (/(?:^|[,x])\s*[+-]?(?:0x\.?[\da-f]|inf|nan)/i.test(text)) return undefined;
+      const m = new RegExp(String.raw`^\s*(${NUMBER})\s*[,x]\s*(${NUMBER})\s*$`).exec(text);
+      return m ? `${numberText(Number(m[1]))},${numberText(Number(m[2]))}` : undefined;
+    }
+    case "coPoints": {
+      // Points at commas, each "XxY", a coordinate read as far as it's a number and 0 where it isn't one
+      // (deserialize); an item given as "[x, y]" (to_string). OrcaSlicer refuses one holding |, ; or .., a bed exclusion's.
+      if (orca && /[|;]|\.\./.test(text)) return undefined;
+      const coordinate = (part = "") => Number(LEADING_NUMBER.exec(part.trimStart())?.[0] ?? 0);
+      return listItems(text).map((item) => {
+        const [x, y] = item.split("x");
+        return `[${numberText(coordinate(x))}, ${numberText(coordinate(y))}]`;
+      });
+    }
     case "coEnums": {
       // Only OrcaSlicer's placeholder parser reads one, an item as the number its name stands for; a name the enum
       // doesn't have is text the slicer refuses.

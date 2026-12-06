@@ -138,7 +138,6 @@ export function readPrusaProfiles(sourceDir) {
       if (get("printer_technology") !== "FFF") continue;
       const model = models.get(keys.printer_model);
       if (!model) continue;
-      const notes = unquote(keys.printer_notes ?? "");
       // Every setting the printer gives, and the slicer's default for each other one a printer preset holds, as a
       // condition reads them, so a condition reading one isn't refused.
       const settings = Object.fromEntries(
@@ -148,21 +147,19 @@ export function readPrusaProfiles(sourceDir) {
       );
       const sizes = settings.nozzle_diameter;
       // Each per-extruder list one item per nozzle, as the slicer makes it when it loads the preset (Preset::normalize):
-      // cut, or grown with its last item, or its default's first where it has none.
+      // cut, or grown with its first item (ConfigOptionVector::resize), or its default's first where it has none.
       for (const key of PRUSA_EXTRUDER_KEYS) {
         const list = settings[key];
         if (key === "default_filament_profile" || !Array.isArray(list)) continue;
-        const fill = list.length ? list.at(-1) : settingValue(key, PRUSA_PRINTER_DEFAULTS[key])?.[0];
+        const fill = list.length ? list[0] : settingValue(key, PRUSA_PRINTER_DEFAULTS[key])?.[0];
         settings[key] = Array.from({ length: sizes.length }, (_, i) => (i < list.length ? list[i] : fill));
       }
       // One per nozzle size, as the slicer counts them (Preset.cpp); never fewer than one.
       const extruders = Math.max(1, sizes.length);
+      // Its notes, model and variant among the settings, unescaped as the slicer reads them.
       const env = {
         ...settings,
-        printer_notes: notes,
-        printer_model: keys.printer_model ?? "",
         num_extruders: extruders,
-        printer_variant: keys.printer_variant ?? "",
         printer_technology: "FFF",
         // The preset's own name, which the slicer gives a condition too (Preset.cpp).
         printer_preset: name,
