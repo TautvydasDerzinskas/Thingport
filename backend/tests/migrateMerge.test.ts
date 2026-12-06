@@ -522,6 +522,8 @@ describe("merging a working copy", () => {
     await prisma.toolAudience.create({
       data: { toolId: hereTool.id, userId: lee.hereId!, userIds: [both.id, hereOnly.id] },
     });
+    // Here they let those people change their entries; there they didn't, so after the merge nobody may.
+    await prisma.toolHelpers.create({ data: { toolId: hereTool.id, userId: lee.hereId! } });
 
     expect((await merge([lee.sourceId, `srcboth${tag}`], noFiles().files, { tools: true })).failures).toEqual([]);
     const kept = await prisma.toolSharedData.findMany({
@@ -536,5 +538,6 @@ describe("merging a working copy", () => {
       where: { toolId_userId: { toolId: hereTool.id, userId: lee.hereId! } },
     });
     expect(audience.userIds).toEqual([both.id]);
+    expect(await prisma.toolHelpers.count({ where: { toolId: hereTool.id } })).toBe(0);
   });
 });

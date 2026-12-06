@@ -7,6 +7,7 @@ import { getAchievementSettings, getPublicUrl, getSocialSettings } from "./setti
 import { isFederationLive } from "../federation/settings";
 import { profileOut, type PublicProfileOut } from "./publicProfileService";
 import { avatarUrlOf } from "./avatarService";
+import { lentPrintIds } from "./toolLending";
 import { achievementsOf, type AchievementOut } from "./achievementService";
 import {
   listPrints,
@@ -212,11 +213,13 @@ export async function socialStatus(): Promise<SocialStatusOut> {
 }
 
 /** The models `userId` may open, download and copy: their own, and while social features are on, every model in a
- *  public collection, one shared with them or a public profile, and with chats on, every model sent in a chat they can
- *  read. Only for reading: whatever changes a model stays `{ userId }`. */
+ *  public collection, one shared with them or a public profile, one a tool's entry lends them (a print request), and
+ *  with chats on, every model sent in a chat they can read. Only for reading: whatever changes a model stays
+ *  `{ userId }`. */
 export async function readablePrintWhere(userId: string): Promise<Prisma.PrintWhereInput> {
   const { enabled, chats } = await getSocialSettings();
   if (!enabled) return { userId };
+  const lent = await lentPrintIds(userId);
   return {
     OR: [
       { userId },
@@ -224,6 +227,7 @@ export async function readablePrintWhere(userId: string): Promise<Prisma.PrintWh
       { collectionItems: { some: { collection: sharedWithWhere(userId) } } },
       ...(await publicDesigns()),
       ...(chats ? [sentInChatsOf(userId)] : []),
+      ...(lent.length ? [{ id: { in: lent } }] : []),
     ],
   };
 }

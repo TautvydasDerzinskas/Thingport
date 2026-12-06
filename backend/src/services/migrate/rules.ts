@@ -49,6 +49,7 @@ export const MERGE_RULES = {
   ToolData: { part: "tools" },
   ToolSharedData: { part: "tools" },
   ToolAudience: { part: "tools" },
+  ToolHelpers: { part: "tools" },
   StudioDesign: { part: "studio" },
   StudioRevision: { part: "studio" },
   StudioMessage: { part: "studio" },

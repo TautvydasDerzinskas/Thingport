@@ -9,6 +9,9 @@ import DialogTitle from "@mui/material/DialogTitle";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { toolsApi, type ToolPerson } from "../../api/tools";
+import type { SdkShareLabels } from "../../sdk/types";
+import HelpTip from "../HelpTip";
+import { toSdkAudience } from "./toolSdk";
 import { UnauthorizedError } from "../../api/client";
 import type { SdkAudience } from "../../sdk/types";
 import Segmented from "../controls/Segmented";
@@ -20,17 +23,23 @@ type Props = {
   open: boolean;
   /** The tool whose shared entries it's about; kept while it closes. */
   tool: { id: string; name: string } | null;
+  /** The tool's own words for what helpers may do, in place of the general ones. */
+  labels?: SdkShareLabels;
   /** What was chosen and saved, or null when closed without saving. */
   onClose: (audience: SdkAudience | null) => void;
   onUnauthorized?: () => void;
 };
 
-/** Whom the user's shared entries in a tool reach: everyone who can use tools, or the people they pick. */
-export default function ToolShareDialog({ open, tool, onClose, onUnauthorized }: Props) {
+/** Whom the user's shared entries in a tool reach: everyone who can use tools, or the people they pick; and where the
+ *  tool allows helpers, whether those people may change them too. */
+export default function ToolShareDialog({ open, tool, labels, onClose, onUnauthorized }: Props) {
   const { t } = useTranslation("app");
   const toast = useToast();
   const [everyone, setEveryone] = useState(true);
   const [people, setPeople] = useState<ToolPerson[] | null>(null);
+  // Null where the tool doesn't allow helpers, and the row isn't shown.
+  const [helpers, setHelpers] = useState<boolean | null>(null);
+  const [lendsModels, setLendsModels] = useState(false);
   const [saving, setSaving] = useState(false);
   // An audience that couldn't be read isn't an empty one: saving over it would undo whom it was limited to.
   const [loadFailed, setLoadFailed] = useState(false);
@@ -52,6 +61,8 @@ export default function ToolShareDialog({ open, tool, onClose, onUnauthorized }:
         (audience) => {
           if (asked !== reads.current) return;
           setEveryone(audience.everyone);
+          setHelpers(audience.helpers);
+          setLendsModels(audience.lends_models);
           setPeople(audience.people);
         },
         (err) => {
@@ -79,11 +90,9 @@ export default function ToolShareDialog({ open, tool, onClose, onUnauthorized }:
       const audience = await toolsApi.setAudience(toolId, {
         everyone,
         userIds: everyone ? [] : people.map((person) => person.id),
+        ...(helpers === null ? {} : { helpers }),
       });
-      onClose({
-        everyone: audience.everyone,
-        people: audience.people.map((p) => ({ id: p.id, name: p.display_name, avatarUrl: p.avatar_url })),
-      });
+      onClose(toSdkAudience(audience));
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
       else toast({ message: err instanceof Error ? err.message : String(err), severity: "error" });
@@ -148,6 +157,32 @@ export default function ToolShareDialog({ open, tool, onClose, onUnauthorized }:
               <Typography variant="body2" color="text.secondary">
                 {t("tools.share.everyoneHint")}
               </Typography>
+            )}
+            {helpers !== null && people !== null && (
+              <Stack spacing={1}>
+                <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+                  <Typography variant="caption" color="text.secondary">
+                    {t("tools.share.can")}
+                  </Typography>
+                  <HelpTip text={t("tools.share.canHelp")} />
+                </Stack>
+                <Segmented
+                  label={t("tools.share.can")}
+                  value={helpers ? "help" : "see"}
+                  onChange={(value) => setHelpers(value === "help")}
+                  options={[
+                    { value: "see", label: labels?.see || t("tools.share.see") },
+                    { value: "help", label: labels?.help || t("tools.share.help") },
+                  ]}
+                  fullWidth
+                  disabled={saving}
+                />
+                {helpers && (
+                  <Typography variant="caption" color="text.secondary">
+                    {labels?.hint || t(lendsModels ? "tools.share.helpHintModels" : "tools.share.helpHint")}
+                  </Typography>
+                )}
+              </Stack>
             )}
           </Stack>
         )}

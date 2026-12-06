@@ -54,6 +54,13 @@ function load(): Promise<SocialStatus> {
   return request;
 }
 
+/** The status now, for code outside React, such as a tool's `thingport.social()`: as last known while that's recent,
+ *  asked for again once it's older than a minute, as an admin may have switched it elsewhere. */
+export function readSocialStatus(): Promise<SocialStatus> {
+  if (cached && Date.now() - cached.at > STALE_MS) return refreshSocialStatus();
+  return load();
+}
+
 /** Asks again, as after an admin changed the setting: whatever was asked before doesn't count. Answers with the fresh
  *  status, for a caller that needs it as well as everything showing it. */
 export function refreshSocialStatus(): Promise<SocialStatus> {

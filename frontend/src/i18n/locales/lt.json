@@ -4278,7 +4278,13 @@
         "picked_many": "Bendrinama su {{count}} žmonių",
         "picked_other": "Bendrinama su {{count}} žmonių",
         "onlyYou": "Dar nieko nepasirinkote, todėl matote tik jūs.",
-        "loadFailed": "Nepavyko perskaityti, kas tai mato, todėl kol kas negalima to pakeisti."
+        "loadFailed": "Nepavyko perskaityti, kas tai mato, todėl kol kas negalima to pakeisti.",
+        "can": "Jie gali",
+        "canHelp": "Ar žmonės, kurie mato, kuo čia dalijatės, gali tai ir keisti, pavyzdžiui, kai kas nors spausdina jūsų prašymus. Pašalinti jie niekada negali.",
+        "see": "Matyti",
+        "help": "Matyti ir keisti",
+        "helpHint": "Jie gali keisti, kuo čia dalijatės, bet ne pašalinti.",
+        "helpHintModels": "Jie gali keisti, kuo čia dalijatės, bet ne pašalinti, ir atidaryti modelius, prie kurių jiems suteikta prieiga."
       },
       "picker": {
         "title": "Pasirinkite kolekciją",
