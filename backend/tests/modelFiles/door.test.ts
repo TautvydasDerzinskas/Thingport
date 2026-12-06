@@ -43,7 +43,7 @@ describe("the file door", () => {
     "src/services/importService.ts": [5, "temp files: PR 16"],
     "src/services/toolsService.ts": [2, "a tool's model picture (PR 14), and the tools checkout, which isn't storage"],
     "src/services/customWidgetsService.ts": [1, "the widgets checkout, which isn't storage"],
-    "src/services/consumeService.ts": [2, "a free name or place in the consume folder, which isn't storage"],
+    "src/services/consumeService.ts": [1, "a free name in the consume folder, which isn't storage"],
     "src/printers/catalogue.ts": [1, "bundled printer data, which isn't storage"],
   };
 

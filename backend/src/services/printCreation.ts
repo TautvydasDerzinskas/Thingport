@@ -85,6 +85,7 @@ import type { CategorySource, Plate, Print, PrintFile } from "@prisma/client";
 import { enqueueAiCategorization } from "./aiCategorizationService";
 import { enqueueAiDescription } from "./aiDescriptionService";
 import {
+  assertPreparedStillThere,
   makePreparedPrint,
   managedPrintFilePath,
   saveFileFromTempIn,
@@ -1451,6 +1452,8 @@ export async function plateToFileIn(
   }
   const onlyPlate = () => new HttpError(409, "A model's only plate stays a plate", "last_plate");
   if ((await prisma.plate.count({ where: { printId: print.id } })) <= 1) throw onlyPlate();
+  // A prepared print it replaces becomes a supporting file, so it's looked at before anything moves.
+  if (role === "PREPARED") await assertPreparedStillThere(print.id);
   if (name !== undefined && !preservesFileExtension(row.filename, name)) {
     throw new HttpError(400, "Keep the file's original extension");
   }

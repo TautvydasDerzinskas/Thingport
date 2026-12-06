@@ -300,6 +300,114 @@ describe("consume folder", () => {
     expect(kept.toSorted(Buffer.compare)).toEqual(bins);
   });
 
+  /** A zip holding kit/part.gltf, which names kit/mesh.bin and a buffer it lacks, so it isn't packed. */
+  const unpackableScene = async (zipName: string, bin: Buffer) => {
+    const scene = JSON.stringify({
+      asset: { version: "2.0" },
+      buffers: [
+        { byteLength: 4, uri: "mesh.bin" },
+        { byteLength: 4, uri: "missing.bin" },
+      ],
+    });
+    const zip = new JSZip();
+    zip.file("kit/part.gltf", scene);
+    zip.file("kit/mesh.bin", bin);
+    put(zipName, await zip.generateAsync({ type: "nodebuffer" }));
+  };
+
+  it("sets a scene aside in a folder of its own when a file stands where its folder goes", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    const aside = path.join(dir, NOT_IMPORTED_DIR);
+    fs.mkdirSync(aside);
+    fs.writeFileSync(path.join(aside, "kit"), "a file where the folder goes");
+    await unpackableScene("Blocked.zip", Buffer.from([4, 4, 4, 4]));
+    expect((await consumeFolder(dir)).failed).toHaveLength(2);
+    expect(fs.readFileSync(path.join(aside, "kit"), "utf8")).toBe("a file where the folder goes");
+    expect(fs.readdirSync(path.join(aside, "part", "kit")).toSorted()).toEqual(["mesh.bin", "part.gltf"]);
+    expect(fs.existsSync(path.join(dir, "Blocked.zip"))).toBe(false);
+  });
+
+  it("keeps a zip whose scene can't be set aside anywhere, for the next run", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    fs.writeFileSync(path.join(dir, NOT_IMPORTED_DIR), "a file where the folder goes");
+    await unpackableScene("Kept.zip", Buffer.from([5, 5, 5, 5]));
+    const result = await consumeFolder(dir);
+    // Nothing of the scene counted as set aside (the file in the way is itself an item the run can't place).
+    expect(result.failed.filter((rel) => rel.startsWith("kit/"))).toEqual([]);
+    expect(result.kept).toBeGreaterThan(0);
+    expect(fs.existsSync(path.join(dir, "Kept.zip"))).toBe(true);
+    expect(fs.readFileSync(path.join(dir, NOT_IMPORTED_DIR), "utf8")).toBe("a file where the folder goes");
+  });
+
+  it("never sets a scene's file aside over one put in its place as the scene goes aside", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    await unpackableScene("Raced.zip", Buffer.from([6, 6, 6, 6]));
+    const aside = path.join(dir, NOT_IMPORTED_DIR);
+    // Once the scene is copied aside, a buffer is put back by hand where its own is about to go.
+    const copyFile = fsp.copyFile;
+    const racing = vi.spyOn(fsp, "copyFile").mockImplementation((async (...args: unknown[]) => {
+      await Reflect.apply(copyFile, fsp, args);
+      if (String(args[1]) === path.join(aside, "kit", "part.gltf")) {
+        fs.writeFileSync(path.join(aside, "kit", "mesh.bin"), "put back by hand");
+      }
+    }) as never);
+    try {
+      expect((await consumeFolder(dir)).failed).toHaveLength(2);
+    } finally {
+      racing.mockRestore();
+    }
+    // Left as it was, and the scene, taken back from beside it, in a folder of its own with its own buffer.
+    expect(fs.readdirSync(path.join(aside, "kit"))).toEqual(["mesh.bin"]);
+    expect(fs.readFileSync(path.join(aside, "kit", "mesh.bin"), "utf8")).toBe("put back by hand");
+    expect(fs.readFileSync(path.join(aside, "part", "kit", "mesh.bin"))).toEqual(Buffer.from([6, 6, 6, 6]));
+  });
+
+  it("sets a packed scene that isn't saved aside beside its buffer, though a scene that wasn't packed took it elsewhere", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    const zip = new JSZip();
+    zip.file(
+      "kit/bad.gltf",
+      JSON.stringify({
+        asset: { version: "2.0" },
+        buffers: [
+          { byteLength: 4, uri: "mesh.bin" },
+          { byteLength: 4, uri: "missing.bin" },
+        ],
+      }),
+    );
+    zip.file(
+      "kit/good.gltf",
+      JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "mesh.bin" }] }),
+    );
+    zip.file("kit/mesh.bin", Buffer.from([7, 7, 7, 7]));
+    put("Shared.zip", await zip.generateAsync({ type: "nodebuffer" }));
+    // The scene that isn't packed can't go where it was, so it and its copy of the buffer go in a folder of their own.
+    const aside = path.join(dir, NOT_IMPORTED_DIR);
+    fs.mkdirSync(path.join(aside, "kit"), { recursive: true });
+    fs.writeFileSync(path.join(aside, "kit", "bad.gltf"), "an earlier one");
+    // The packed scene's save fails on a full disk.
+    const callerOf = () =>
+      (new Error().stack ?? "").split("\n").find((line) => line.replace(/\\/g, "/").includes(SRC)) ?? "";
+    const copyFile = fsp.copyFile;
+    const full = vi.spyOn(fsp, "copyFile").mockImplementation(((...args: unknown[]) => {
+      if (!callerOf().includes("checkedCopy")) return Reflect.apply(copyFile, fsp, args);
+      return Promise.reject(Object.assign(new Error("ENOSPC"), { code: "ENOSPC" }));
+    }) as never);
+    try {
+      await consumeFolder(dir);
+    } finally {
+      full.mockRestore();
+    }
+    expect(fs.readdirSync(path.join(aside, "bad", "kit")).toSorted()).toEqual(["bad.gltf", "mesh.bin"]);
+    expect(fs.readdirSync(path.join(aside, "kit")).toSorted()).toEqual(["bad.gltf", "good.gltf", "mesh.bin"]);
+    expect(fs.readFileSync(path.join(aside, "kit", "bad.gltf"), "utf8")).toBe("an earlier one");
+    expect(fs.readFileSync(path.join(aside, "kit", "mesh.bin"))).toEqual(Buffer.from([7, 7, 7, 7]));
+  });
+
   it("packs a scene in a folder with a file beside it that it names in a folder of its own", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });

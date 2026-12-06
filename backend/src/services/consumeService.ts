@@ -354,6 +354,26 @@ async function moveFile(from: string, to: string) {
   }
 }
 
+/** A new folder at `target`, numbered while that's taken: made here, so nothing else has it. */
+async function freshFolder(target: string): Promise<string> {
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  for (let n = 1; n < 1000; n++) {
+    const candidate = n === 1 ? target : `${target} (${n})`;
+    try {
+      await fs.mkdir(candidate);
+      return candidate;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException | null)?.code !== "EEXIST") throw err;
+    }
+  }
+  throw new Error(`No free folder for ${target}`);
+}
+
+/** A place a copy can't go: a file there, or one where a folder on its way goes. */
+function isPlaceTaken(err: unknown): boolean {
+  return ["EEXIST", "ENOTDIR", "EISDIR"].includes((err as NodeJS.ErrnoException | null)?.code ?? "");
+}
+
 async function freePath(target: string) {
   const { dir, name, ext } = path.parse(target);
   let candidate = target;
@@ -415,9 +435,6 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   // Each .glb packed here from a .gltf, and the files it was packed from: those stay where they are until it's in.
   const packedFrom = new Map<Item, Item[]>();
 
-  // Files a failed scene shares with another, copied aside for it while the original stays for the other.
-  const copiedAside = new Set<Item>();
-
   /** Removes a source that went in; one it keeps for a later run is counted, so the watcher comes back for it. */
   const gone = async (item: Item) => {
     if (!(await removeSource(dir, item))) summary.kept += 1;
@@ -443,19 +460,15 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     if (sources) {
       packedFrom.delete(item);
       await fs.rm(item.path, { force: true });
-      // A file another scene still needs stays for it, and a copy goes aside with this one, so the .gltf set aside
-      // has its files even when the other scene goes in and its sources are cleared. Set aside once, however many fail.
+      // Its files go aside with it (placeSceneAside), so the .gltf set aside has them beside it, even where another
+      // scene's copy of one went elsewhere. One another scene still needs stays for it; the rest go. A scene that can't
+      // be set aside keeps its files, and their zip, for the next run.
       const stillUsed = new Set([...[...packedFrom.values()].flat(), ...heldSources]);
-      for (const source of sources) {
-        if (copiedAside.has(source)) {
-          if (!stillUsed.has(source)) await gone(source);
-        } else if (stillUsed.has(source)) {
-          copiedAside.add(source);
-          await setAside(source, true);
-        } else {
-          await notImported(source);
-        }
+      if (!(await placeSceneAside(sources))) {
+        hold(sources);
+        return;
       }
+      for (const source of sources) if (!stillUsed.has(source)) await gone(source);
       return;
     }
     await setAside(item, false);
@@ -474,6 +487,44 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     } catch (err) {
       console.error("Consume folder: couldn't set aside", item.rel, err);
     }
+  };
+
+  // Where each file set aside with a scene went: one is copied to each place a scene needs it.
+  const asideAt = new Map<Item, Set<string>>();
+  const asideRoot = path.join(dir, NOT_IMPORTED_DIR);
+  /** Copies a scene's files aside together, each at its path beside the others, so it can be fixed and dropped in
+   *  again whole: under Not imported, or, when one of those places is taken or in the way (another zip's scene with the
+   *  same paths, a file where a folder goes), in a new folder of its own. Never over a file: one there, or put there
+   *  meanwhile, stays, what was copied of the scene is taken back, and it tries the next folder. A file already aside
+   *  where this scene needs it isn't copied again. The originals stay for the caller. False, nothing of it aside, when
+   *  it can't be placed. */
+  const placeSceneAside = async (scene: Item[]): Promise<boolean> => {
+    const named = scene.find((item) => isGltfName(item.rel)) ?? scene[0];
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const made: { item: Item; at: string }[] = [];
+      try {
+        const base = attempt === 0 ? asideRoot : await freshFolder(path.join(asideRoot, path.parse(named.rel).name));
+        for (const item of scene) {
+          const to = path.join(base, item.rel);
+          if (asideAt.get(item)?.has(to)) continue;
+          await fs.mkdir(path.dirname(to), { recursive: true });
+          await fs.copyFile(item.path, to, fsSync.constants.COPYFILE_EXCL);
+          made.push({ item, at: to });
+        }
+      } catch (err) {
+        for (const { at } of made) await fs.rm(at, { force: true }).catch(() => undefined);
+        if (isPlaceTaken(err)) continue;
+        console.error("Consume folder: couldn't set aside", named.rel, err);
+        return false;
+      }
+      for (const { item, at } of made) {
+        if (!asideAt.has(item)) summary.failed.push(item.rel);
+        asideAt.set(item, (asideAt.get(item) ?? new Set<string>()).add(at));
+      }
+      return true;
+    }
+    console.error("Consume folder: no place to set aside", named.rel);
+    return false;
   };
 
   const items: Item[] = [];
@@ -573,44 +624,16 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       unpacked.push([...scene]);
     }
   }
-  // A .gltf that couldn't be packed goes aside with the files it points at, so it can be fixed and dropped in again
-  // whole, rather than its textures becoming models. A file a scene that did pack uses too stays for it, as a copy.
-  // Each keeps its files where they were beside it: when one of those places is taken (another zip's scene with the
-  // same paths), the scene and its files go in a folder of their own, never one numbered apart from the name it's
-  // given in the scene.
+  // A .gltf that couldn't be packed goes aside with the files it points at (placeSceneAside), rather than its textures
+  // becoming models. Once every such scene is aside, its files go, save one a scene that did pack uses, which stays for
+  // it. One whose scene couldn't be set aside stays for the next run, with its zip.
   const packedSources = new Set([...packedFrom.values()].flat());
-  const asideAt = new Map<Item, string>();
-  const asideRoot = path.join(dir, NOT_IMPORTED_DIR);
-  for (const scene of unpacked) {
-    const placeTaken = scene.some((item) => {
-      const to = path.join(asideRoot, item.rel);
-      return asideAt.get(item) !== to && fsSync.existsSync(to);
-    });
-    const base = placeTaken ? await freePath(path.join(asideRoot, path.parse(scene[0].rel).name)) : asideRoot;
-    for (const item of scene) {
-      const to = path.join(base, item.rel);
-      const was = asideAt.get(item);
-      if (was === to) continue;
-      if (!was) summary.failed.push(item.rel);
-      try {
-        await fs.mkdir(path.dirname(to), { recursive: true });
-        // Already aside with another scene, or used by one that packed: a copy goes with this one.
-        if (was) {
-          await fs.copyFile(was, to);
-        } else if (packedSources.has(item)) {
-          copiedAside.add(item);
-          await fs.copyFile(item.path, to);
-        } else {
-          await moveFile(item.path, to);
-        }
-        if (!was) asideAt.set(item, to);
-      } catch (err) {
-        console.error("Consume folder: couldn't set aside", item.rel, err);
-      }
-    }
+  for (const scene of unpacked) if (!(await placeSceneAside(scene))) hold(scene);
+  const unpackedItems = new Set(unpacked.flat());
+  for (const item of unpackedItems) {
+    if (!heldSources.has(item) && !packedSources.has(item)) await gone(item);
   }
   // The saved files no scene used go now; one a scene used goes with that scene's sources once it's in.
-  const unpackedItems = new Set(unpacked.flat());
   for (const item of alreadyIn) {
     if (!packedSources.has(item) && !unpackedItems.has(item)) await gone(item);
   }

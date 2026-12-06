@@ -87,7 +87,22 @@ function holdLane(printId: string) {
   const gate = new Promise<void>((resolve) => (free = resolve));
   const held = withModel(printId, "busy", () => gate);
   return {
-    reachedBy: (res: Promise<unknown>) => queued.reachedBy(res),
+    // A request that never queues where it's expected waits on the held turn: let go after a while, so it ends and the
+    // harness names the pause it missed, rather than the test hanging.
+    reachedBy: async (res: Promise<unknown>) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const missed = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("The request never queued behind the held turn")), 10_000);
+      });
+      try {
+        await Promise.race([queued.reachedBy(res), missed]);
+      } catch (err) {
+        free();
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     release: () => {
       queued.release();
       free();
@@ -2737,6 +2752,30 @@ describe("changing what a file is", () => {
         expect([done.status, done.body.code]).toEqual([409, "file_missing"]);
         expect((await prisma.printFile.findUniqueOrThrow({ where: { id: job.id } })).role).toBe("PREPARED");
         expect((await prisma.print.findUniqueOrThrow({ where: { id: print.id } })).preparedFileId).toBe(job.id);
+      } finally {
+        fs.rmSync(abs, { force: true });
+        fs.renameSync(`${abs}.real`, abs);
+      }
+      await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "keeps the model's prepared print when a link is at its place as another takes it",
+    async () => {
+      const { print } = await model();
+      const [own] = (await add(print.id, [["own.gcode", "; own\nG28\n"]])).body.results;
+      const [other] = (await add(print.id, [["other.gcode", "; other\nG28\n"]], { as: "supporting" })).body.results;
+      expect([own.kind, other.kind]).toEqual(["prepared", "supporting"]);
+      const row = await prisma.printFile.findUniqueOrThrow({ where: { id: own.id } });
+      const abs = path.join(STORAGE, row.storagePath);
+      fs.renameSync(abs, `${abs}.real`);
+      fs.symlinkSync(`${abs}.real`, abs);
+      try {
+        const done = await patch(print.id, other.id, { role: "prepared" });
+        expect([done.status, done.body.code]).toEqual([409, "file_missing"]);
+        expect((await prisma.print.findUniqueOrThrow({ where: { id: print.id } })).preparedFileId).toBe(own.id);
+        expect((await prisma.printFile.findUniqueOrThrow({ where: { id: other.id } })).role).toBe("SUPPORTING");
       } finally {
         fs.rmSync(abs, { force: true });
         fs.renameSync(`${abs}.real`, abs);

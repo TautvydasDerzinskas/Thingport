@@ -286,6 +286,8 @@ async function saveStagedFileIn(
   let placed: string;
   let safeName: string;
   try {
+    // A prepared print it replaces becomes a supporting file, so it's looked at first.
+    if (role === "PREPARED") await assertPreparedStillThere(printId);
     safeName = await availableFilename(printId, staged.safeName, folder);
     const storagePath = await renderPrintFileStoragePath(print, safeName, folder);
     placed = await place(op, staged.file, [path.join(STORAGE, storagePath)]);
@@ -449,6 +451,8 @@ export async function setFileRoleIn(
       return tx.printFile.update({ where: { id: record.id }, data: { role: "SUPPORTING" } });
     });
   }
+  // The one it replaces is looked at too: it becomes a supporting file.
+  await assertPreparedStillThere(printId, record.id);
   // The same look decides both: a print that isn't there can't take the slot from one that is, and its facts are kept
   // only while it's the file they were read from (inode, size and modified time).
   const same = facts && now.ino === facts.ino && now.size === facts.size && now.mtimeNs === facts.mtimeNs;
@@ -471,6 +475,19 @@ export async function setFileRoleIn(
     await makePreparedPrint(tx, printId, record.id);
     return tx.printFile.findUniqueOrThrow({ where: { id: record.id } });
   });
+}
+
+/** The model's prepared print, unless it's `incoming`, looked at before another takes its place: one that isn't there,
+ *  a link included, keeps it, as its own role change would (Fs 1). Called in the model's turn, before anything is
+ *  placed. */
+export async function assertPreparedStillThere(printId: string, incoming?: string): Promise<void> {
+  const print = await prisma.print.findUnique({ where: { id: printId }, select: { preparedFileId: true } });
+  if (!print?.preparedFileId || print.preparedFileId === incoming) return;
+  const current = await prisma.printFile.findUnique({ where: { id: print.preparedFileId } });
+  if (!current) return;
+  if ((await entryState(managedPrintFilePath(current), "rename.look")).state !== "file") {
+    throw new HttpError(409, "The model's prepared print is missing from storage", "file_missing");
+  }
 }
 
 /** Makes the file the model's prepared print, keeping the one before as a supporting file. */

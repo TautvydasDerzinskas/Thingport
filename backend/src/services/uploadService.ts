@@ -114,7 +114,9 @@ export type FileKind = "plate" | "supporting";
 /** Adds files to one of the user's models in one turn of its lane, as Studio's save to the library does, and on a
  *  failure takes back the ones saved before it as far as it can (one whose undo fails stays): 3D files become
  *  plates and the rest supporting files unless `kind` says otherwise, and a sliced print takes the prepared slot only
- *  while it's empty (D4-J) and never when `kind` says supporting. One request at a time, each file answered on its own, is modelFileEdits.addModelFiles. */
+ *  while it's empty (D4-J) and never when `kind` says supporting. Without a `kind` it goes by the name alone: a 3MF
+ *  isn't opened to see whether it's sliced, as addModelFiles does, so a caller with one gives its kind (Studio gives
+ *  every file's). One request at a time, each file answered on its own, is modelFileEdits.addModelFiles. */
 export async function addUploadedFiles(
   userId: string,
   printId: string,

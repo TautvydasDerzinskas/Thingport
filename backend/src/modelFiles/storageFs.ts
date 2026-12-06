@@ -80,7 +80,7 @@ export function lockQueued(site: LockSite, key: string): void {
 }
 
 export type FileState =
-  | { state: "file"; size: number; mtimeNs: string; ino: string }
+  | { state: "file"; size: number; mtimeNs: string; ino: string; ctimeNs: string }
   | { state: "missing" }
   // `blocked`: a folder on the way is a file (ENOTDIR), so nothing can be put there under any name.
   | { state: "not-a-file"; blocked?: true };
@@ -96,7 +96,13 @@ export function isMissingError(err: unknown): boolean {
 
 function stateOf(stat: fsSync.BigIntStats): FileState {
   return stat.isFile()
-    ? { state: "file", size: Number(stat.size), mtimeNs: String(stat.mtimeNs), ino: String(stat.ino) }
+    ? {
+        state: "file",
+        size: Number(stat.size),
+        mtimeNs: String(stat.mtimeNs),
+        ino: String(stat.ino),
+        ctimeNs: String(stat.ctimeNs),
+      }
     : { state: "not-a-file" };
 }
 
@@ -126,14 +132,21 @@ export function fileStateSync(abs: string, site: StorageSite): FileState {
 /** `abs` opened for reading, or null when no regular file is there; other errors throw. Reaches `open:<site>` before
  *  opening and `opened:<site>` once open, so a test can change the disk or the row in between. The caller checks that
  *  its row, read again, still names this path before reading (Fs 2), and closes the handle; on an error once it's
- *  open, it's closed here. NONBLOCK, so a FIFO put in a file's place answers at once rather than holding a thread. */
-export async function openStored(abs: string, site: StorageSite): Promise<OpenedFile | null> {
+ *  open, it's closed here. NONBLOCK, so a FIFO put in a file's place answers at once rather than holding a thread.
+ *  `follow: false` (a move's source) opens no link: one there is no file of the model's (Fs 1), answered as null. */
+export async function openStored(
+  abs: string,
+  site: StorageSite,
+  { follow = true }: { follow?: boolean } = {},
+): Promise<OpenedFile | null> {
   let handle: FileHandle;
   try {
     await checkpoint(`open:${site}`, { path: abs });
-    handle = await fs.open(abs, fsSync.constants.O_RDONLY | fsSync.constants.O_NONBLOCK);
+    const noFollow = follow ? 0 : (fsSync.constants.O_NOFOLLOW ?? 0);
+    handle = await fs.open(abs, fsSync.constants.O_RDONLY | fsSync.constants.O_NONBLOCK | noFollow);
   } catch (err) {
     if (isMissingError(err)) return null;
+    if (!follow && (err as NodeJS.ErrnoException | null)?.code === "ELOOP") return null;
     throw err;
   }
   try {

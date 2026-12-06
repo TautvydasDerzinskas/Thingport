@@ -33,7 +33,9 @@ import { STORAGE } from "../config";
 const log = createLogger("journal");
 
 /** A file as it was staged or found: a rename keeps both, a remount changes neither (Journal 8). */
-export type Identity = { size: number; mtimeNs: string };
+/** `ctimeNs`, where it's given, is the file's change time too, which a write that puts the bytes and modified time back
+ *  still moves. */
+export type Identity = { size: number; mtimeNs: string; ctimeNs?: string };
 
 /** A staged file's identity and inode, which its rename keeps: what finds a placement whose place went unrecorded. */
 type Staged = Identity & { ino?: string };
@@ -282,7 +284,7 @@ async function placeAcross(
   staged: string,
   to: string,
   was?: Stamp,
-): Promise<{ copied: Identity; ino: string }> {
+): Promise<{ copied: Identity; ino: string; sourceCtimeNs: string }> {
   log.info("placing a file across disks, by a copy", { op: op.id, to });
   // Named by the operation and the step alone (a long name with its id added could pass the disk's limit on one
   // name): each copy an operation makes has its own, so one's undo never mistakes another's for it.
@@ -293,7 +295,8 @@ async function placeAcross(
   copiesOpened.set(op.id, (copiesOpened.get(op.id) ?? new Map<string, string | null>()).set(temp, null));
   // Journalled before the copy starts, so a crash mid-copy leaves nothing the journal can't find.
   await intend(op, [{ t: "temp", path: temp }]);
-  const source = await openStored(staged, was ? "journal.move" : "journal.place");
+  // A model's file is opened as a move looks at it, a link not followed (Fs 1): one put in its place is refused.
+  const source = await openStored(staged, was ? "journal.move" : "journal.place", { follow: !was });
   let made: Stamp;
   if (!source) {
     if (was) throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
@@ -346,7 +349,7 @@ async function placeAcross(
     }
     await renameEntry(temp, to, "journal.place");
   }, op.printId);
-  return { copied, ino: state.ino };
+  return { copied, ino: state.ino, sourceCtimeNs: source.ctimeNs };
 }
 
 /** Moves a model's file from `from` to `to` by a rename under the claim, journalled first (only the file `expected`, when
@@ -470,14 +473,17 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
     let now: Stamp = landedAs ?? was;
     if (outcome === "other disk") {
       await keptInPlace();
-      const { copied, ino } = await placeAcross(op, from, to, was);
+      const { copied, ino, sourceCtimeNs } = await placeAcross(op, from, to, was);
+      // The original as the copy read it, its change time too: a write that puts its bytes and modified time back
+      // refuses the move until it commits, and keeps the original from its removal after.
+      const original: Stamp = { ...was, ctimeNs: sourceCtimeNs };
       await intend(op, [
         { t: "placed", path: to, staged: { ...copied, ino } },
-        { t: "remove", path: from, identity: was, copy: { path: to, ...copied, ino } },
+        { t: "remove", path: from, identity: original, copy: { path: to, ...copied, ino } },
       ]);
       // The copy is of the file found only while the original is still that file after it: a row keeps nothing read
       // of other bytes.
-      if (!sameStamp(await entryState(from, "journal.move"), was)) {
+      if (!sameStamp(await entryState(from, "journal.move"), original)) {
         throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
       }
       // And the copy still where it landed, as a rename's file is looked at.
@@ -496,15 +502,25 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
 function journalledFile(state: FileState, identity: Staged): boolean {
   return (
     sameIdentity(state, identity) &&
-    (identity.ino === undefined || (state.state === "file" && state.ino === identity.ino))
+    (identity.ino === undefined || (state.state === "file" && state.ino === identity.ino)) &&
+    sameChange(state, identity)
   );
 }
 
-/** Whether `state` is the file `stamp` was taken of: its inode, size and modified time. */
+/** Whether `state` is the file `stamp` was taken of: its inode, size and modified time, and its change time where the
+ *  stamp has one. */
 function sameStamp(state: FileState, stamp: Stamp): boolean {
   return (
-    state.state === "file" && state.ino === stamp.ino && state.size === stamp.size && state.mtimeNs === stamp.mtimeNs
+    state.state === "file" &&
+    state.ino === stamp.ino &&
+    state.size === stamp.size &&
+    state.mtimeNs === stamp.mtimeNs &&
+    sameChange(state, stamp)
   );
+}
+
+function sameChange(state: FileState, identity: Identity): boolean {
+  return identity.ctimeNs === undefined || (state.state === "file" && state.ctimeNs === identity.ctimeNs);
 }
 
 /** A file a move would leave where it is, looked at as move looks: the file there (its stamp, for a later look to tell

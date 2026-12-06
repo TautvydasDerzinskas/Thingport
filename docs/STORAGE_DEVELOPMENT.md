@@ -42,7 +42,8 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   Only ENOENT and ENOTDIR mean missing, and a folder isn't a file; nor, to a move, a rename or a role change, is a link, looked at
   without following it at each of its looks, so one in a model's folder is never moved away from where its target is
   found (its row stays, the file answered missing; `tests/modelFiles/journalMoves.test.ts`, `tests/modelFileEdits.test.ts`). A removal
-  follows one, as removing a link takes away the link alone, so a model's link goes with it and what it points at stays
+  follows one, as removing a link takes away the link alone: a model's link goes with it while its target is still the
+  file the removal journalled, and what it points at stays; a link whose target is gone by then is left
   (`tests/modelFiles/journalMoves.test.ts`). Any other error (EIO, EACCES, ELOOP) stops the
   operation before it removes or records anything, save in the repair's sweep, which runs once the plates are in: there
   the row whose look failed stays, and the rest go on. It holds for downloads and the zip, copies, Send to, MCP's

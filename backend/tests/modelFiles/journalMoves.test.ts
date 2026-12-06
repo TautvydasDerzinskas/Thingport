@@ -268,6 +268,35 @@ describe("a move of a model's files", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
+  it("keeps a copy across disks written to in place as the write journalling it fails", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Grown.stl"] });
+    faults.at("rename:journal.move", 1, "EXDEV");
+    const update = prisma.modelOperation.update.bind(prisma.modelOperation);
+    let temp = "";
+    const amending = vi.spyOn(prisma.modelOperation, "update").mockImplementation(((
+      args: Parameters<typeof update>[0],
+    ) => {
+      const entries = (args.data as { entries?: unknown }).entries;
+      const copy = Array.isArray(entries)
+        ? (entries as { t: string; path?: string; copy?: unknown }[]).find((entry) => entry.t === "temp" && entry.copy)
+        : undefined;
+      if (!copy) return update(args);
+      // The copy itself written to, its inode kept, as the write journalling it fails: it's no longer the copy made.
+      temp = copy.path!;
+      fs.appendFileSync(temp, "more");
+      return Promise.reject(new Error("database gone"));
+    }) as never);
+    try {
+      await expect(relocate(model)).rejects.toThrow("database gone");
+    } finally {
+      amending.mockRestore();
+    }
+    expect(temp).not.toBe("");
+    expect(fs.readFileSync(temp)).toEqual(Buffer.concat([model.plates[0].bytes, Buffer.from("more")]));
+    fs.rmSync(temp);
+  });
+
   it("takes back only its own copy across disks though the copy couldn't be journalled", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { plates: ["Far.stl"] });
@@ -611,6 +640,108 @@ describe("a move of a model's files", () => {
     expect(reads).toBe(2);
     expect(fs.readFileSync(from).equals(bytes)).toBe(true);
     expect((await rows(model.print.id)).plates[0].storagePath).toBe(model.plates[0].storagePath);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "never opens a link put in place of a model's file it copies across disks",
+    async () => {
+      const owner = await kit.user();
+      const model = await kit.model(owner, { plates: ["Linked.stl"] });
+      const from = at(model.plates[0].storagePath);
+      faults.at("rename:journal.move", 1, "EXDEV");
+      // Right before the copy opens it: the file put aside, a link to it at its place.
+      const opening = pauseAt("open:journal.move", 1, { path: from });
+      const open = fsp.open;
+      const copies: string[] = [];
+      const watching = vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
+        if (String(args[0]).endsWith(".part")) copies.push(String(args[0]));
+        return Reflect.apply(open, fsp, args);
+      }) as never);
+      const moving = kit.start(() => relocate(model));
+      try {
+        await opening.reachedBy(moving);
+        fs.renameSync(from, `${from}.real`);
+        fs.symlinkSync(`${from}.real`, from);
+      } finally {
+        opening.release();
+      }
+      try {
+        await expect(moving).rejects.toMatchObject({ status: 409, code: "file_changed" });
+        // Nothing read through it: no copy was begun.
+        expect(copies).toEqual([]);
+        expect(fs.lstatSync(from).isSymbolicLink()).toBe(true);
+        expect((await rows(model.print.id)).plates[0].storagePath).toBe(model.plates[0].storagePath);
+      } finally {
+        watching.mockRestore();
+        fs.rmSync(from, { force: true });
+        fs.renameSync(`${from}.real`, from);
+      }
+    },
+  );
+
+  it("refuses a copy across disks of an original written to in place once it's copied, its modified time put back", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Rewritten.stl"] });
+    const from = at(model.plates[0].storagePath);
+    const bytes = model.plates[0].bytes;
+    // A modified time it can be put back to exactly.
+    fs.utimesSync(from, 1_700_000_000, 1_700_000_000);
+    faults.at("rename:journal.move", 1, "EXDEV");
+    const writeLast = (byte: number) => {
+      const fd = fs.openSync(from, "r+");
+      try {
+        fs.writeSync(fd, Buffer.from([byte]), 0, 1, bytes.length - 1);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.utimesSync(from, 1_700_000_000, 1_700_000_000);
+    };
+    // The move's look at the original once it's copied: its last byte changed just before, same size and time.
+    const looking = pauseAt("fileState:journal.move", 2, { path: from });
+    const moving = kit.start(() => relocate(model));
+    await looking.reachedBy(moving);
+    try {
+      writeLast(bytes[bytes.length - 1] ^ 0xff);
+    } finally {
+      looking.release();
+    }
+    try {
+      await expect(moving).rejects.toMatchObject({ status: 409, code: "file_changed" });
+      expect(fs.readFileSync(from)[bytes.length - 1]).toBe(bytes[bytes.length - 1] ^ 0xff);
+      expect((await rows(model.print.id)).plates[0].storagePath).toBe(model.plates[0].storagePath);
+    } finally {
+      writeLast(bytes[bytes.length - 1]);
+    }
+  });
+
+  it("keeps an original written to in place after its move across disks commits, its modified time put back", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Kept.stl"] });
+    const from = at(model.plates[0].storagePath);
+    const bytes = model.plates[0].bytes;
+    fs.utimesSync(from, 1_700_000_000, 1_700_000_000);
+    faults.at("rename:journal.move", 1, "EXDEV");
+    const before = mismatchedFiles();
+    // The removal's look at the original, once the move commits: written to just before, same size and time.
+    const removing = pauseAt("fileState:journal.remove", 1, { path: from });
+    const moving = kit.start(() => relocate(model));
+    await removing.reachedBy(moving);
+    try {
+      const fd = fs.openSync(from, "r+");
+      try {
+        fs.writeSync(fd, Buffer.from([bytes[0] ^ 0xff]), 0, 1, 0);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.utimesSync(from, 1_700_000_000, 1_700_000_000);
+    } finally {
+      removing.release();
+    }
+    await moving;
+    // The newer bytes stay where they were, reported, for no copy holds them.
+    expect(fs.readFileSync(from)[0]).toBe(bytes[0] ^ 0xff);
+    expect(mismatchedFiles()).toBe(before + 1);
+    fs.rmSync(from);
   });
 
   it("takes back only its own copy across disks though the original couldn't be closed once copied", async () => {
