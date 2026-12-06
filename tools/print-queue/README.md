@@ -48,7 +48,8 @@ working together, with the metadata's `"shared": { "helpers": true, "lendModels"
 
 Each job is a shared entry `job:<id>`, saved with the model it's about, so `shared.list({ model })` finds it from that
 model and every copy of it. It lends that model (`lend`) while it waits or prints, once the user lets people print
-theirs (the audience's `helpers`) and `thingport.social()` says social features are on; the model stays open while any
+theirs (the audience's `helpers`) and the audience's `lendsModels` says models can open (social features on;
+`thingport.social()` where an older Thingport instance doesn't say); the model stays open while any
 of the user's jobs lends it. Someone else's job the reader may print comes back `editable`, and is changed with
 `shared.replace(previous, next, { owner, notify })`, with the value and `lend` it was read with as `previous`. It keeps
 their model lent while the job waits or prints, and lends it again when the job goes back there, since letting the

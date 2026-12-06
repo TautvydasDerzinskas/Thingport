@@ -246,6 +246,9 @@ export async function lendingOn(thingport, audience) {
   }
   // Seeing only lends nothing, whatever social features say, even when they can't be read.
   if (chosen?.helpers !== true) return false;
+  // The audience says itself whether its entries can open their models now, social features included, which
+  // `social()` can't tell apart from off when its own read fails.
+  if (typeof chosen.lendsModels === "boolean") return chosen.lendsModels;
   return socialOn(thingport);
 }
 

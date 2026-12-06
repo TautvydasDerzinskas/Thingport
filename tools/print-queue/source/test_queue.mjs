@@ -555,6 +555,18 @@ test("models are lent only where the user lets people print theirs and social fe
   assert.equal(await lendingOn(thingport(fail, seeing)), false);
   assert.equal(await lendingOn(thingport(fail, fail), { helpers: false }), false);
   assert.equal(await socialOn(thingport(fail)), null);
+  // The audience's own word on whether models open wins, as social() reads as off when its request fails.
+  assert.equal(
+    await lendingOn(
+      thingport(
+        async () => ({ enabled: false }),
+        async () => ({ helpers: true, lendsModels: true }),
+      ),
+    ),
+    true,
+  );
+  assert.equal(await lendingOn(thingport(on, async () => ({ helpers: true, lendsModels: false }))), false);
+  assert.equal(await lendingOn(thingport(fail, fail), { helpers: true, lendsModels: true }), true);
   // A Thingport instance too old to say keeps them shut.
   assert.equal(await lendingOn(thingport(undefined, helping)), false);
   assert.equal(await socialOn({}), false);

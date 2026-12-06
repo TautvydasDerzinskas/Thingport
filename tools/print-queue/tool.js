@@ -250,6 +250,9 @@ export async function lendingOn(thingport, audience) {
   }
   // Seeing only lends nothing, whatever social features say, even when they can't be read.
   if (chosen?.helpers !== true) return false;
+  // The audience says itself whether its entries can open their models now, social features included, which
+  // `social()` can't tell apart from off when its own read fails.
+  if (typeof chosen.lendsModels === "boolean") return chosen.lendsModels;
   return socialOn(thingport);
 }
 
@@ -1341,8 +1344,12 @@ export default function mount(thingport) {
       if (!chosen) return;
       showAudience(chosen);
       // Letting them print the user's jobs, as the hint says, opens the models of those waiting or printing, and
-      // seeing only shuts them: all the user's jobs as stored now, those added on another device since too.
-      await lendAsChosen(await allJobs(shared), lendingOn(thingport, chosen));
+      // seeing only shuts them: all the user's jobs as stored now, those added on another device since too, or those
+      // the board read when that fails, the next read doing the rest. The choice is read again once they're in, as
+      // another board may have made a newer one; the one made here when that can't be read.
+      const jobs = await allJobs(shared).catch(() => entries ?? []);
+      const now = lendingOn(thingport).then((read) => (read === null ? lendingOn(thingport, chosen) : read));
+      await lendAsChosen(jobs, now);
     }),
   );
 
