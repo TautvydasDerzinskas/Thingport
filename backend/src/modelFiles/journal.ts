@@ -288,6 +288,9 @@ async function placeAcross(
   // name): each copy an operation makes has its own, so one's undo never mistakes another's for it.
   const tempAt = live.get(op.id)?.length ?? 0;
   const temp = path.join(path.dirname(to), `.thingport-${op.id}-${tempAt}.part`);
+  // Started in this process before it's journalled: an undo here, whichever step fails, takes a file at its name only
+  // by what it learns of the copy, never unseen.
+  copiesOpened.set(op.id, (copiesOpened.get(op.id) ?? new Map<string, string | null>()).set(temp, null));
   // Journalled before the copy starts, so a crash mid-copy leaves nothing the journal can't find.
   await intend(op, [{ t: "temp", path: temp }]);
   const source = await openStored(staged, was ? "journal.move" : "journal.place");
@@ -302,8 +305,6 @@ async function placeAcross(
     }
     // Known at once, in memory, before either handle is closed or the journal amended: any of them failing still
     // leaves an undo in this process the copy's stamp.
-    // Started in this process: its undo here takes a copy only by what it learns of it, never unseen.
-    copiesOpened.set(op.id, (copiesOpened.get(op.id) ?? new Map<string, string | null>()).set(temp, null));
     made = await copyOpened(source.handle, temp, source.size, {
       opened: (ino) =>
         copiesOpened.set(op.id, (copiesOpened.get(op.id) ?? new Map<string, string | null>()).set(temp, ino)),

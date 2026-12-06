@@ -219,9 +219,10 @@ async function answersNameTheirRows(
     } catch {
       continue;
     }
-    const named = new Set(uris.map((uri) => path.posix.basename(decodeURIComponent(uri))));
+    // As kept, both sides: "mesh.bin " sent for a scene's "mesh.bin" is its file.
+    const named = new Set(uris.map((uri) => normalizeFileName(path.posix.basename(decodeURIComponent(uri)))));
     for (const [other, part] of sent.entries()) {
-      if (other === at || answered.has(other) || !named.has(part.name)) continue;
+      if (other === at || answered.has(other) || !named.has(normalizeFileName(part.name))) continue;
       answered.add(other);
       const got = results[other];
       const same = got?.ok && got.id === scene.id && got.filename === scene.filename && got.kind === scene.kind;

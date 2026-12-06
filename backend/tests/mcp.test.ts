@@ -1041,18 +1041,26 @@ describe("the tools that write", () => {
     const first = await callTool(writer.token, "add_model_files", args);
     expect(first.data.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, true]);
     const real = fs.promises.writeFile.bind(fs.promises);
+    let failed = 0;
     const writing = vi.spyOn(fs.promises, "writeFile").mockImplementation((async (
       file: Parameters<typeof real>[0],
       ...rest: [Parameters<typeof real>[1], Parameters<typeof real>[2]]
     ) => {
-      if (String(file).endsWith(".glb")) throw Object.assign(new Error("disk failing"), { code: "EIO" });
+      if (String(file).endsWith(".glb")) {
+        failed++;
+        throw Object.assign(new Error("disk failing"), { code: "EIO" });
+      }
       return real(file, ...rest);
     }) as typeof real);
+    let second: Awaited<ReturnType<typeof callTool>>;
     try {
-      await callTool(writer.token, "add_model_files", args);
+      second = await callTool(writer.token, "add_model_files", args);
     } finally {
       writing.mockRestore();
     }
+    // The repeat reached the packing, which failed, and was refused for it.
+    expect(failed).toBe(1);
+    expect(second).toMatchObject({ isError: true, text: "The file couldn't be saved" });
     // In the scene saved the first time, not saved again beside it.
     expect(await prisma.printFile.count({ where: { printId: id, filename: "mesh.bin" } })).toBe(0);
   });

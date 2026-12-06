@@ -49,4 +49,19 @@ describe("a plate's save after its commit", () => {
     expect(await prisma.printFile.count({ where: { printId: model.print.id } })).toBe(1);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
+
+  it("keeps a sliced file sent as a supporting file as one, the prepared slot left empty", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Plate.stl"] });
+    const gcode = path.join(kit.tempStorage(), `print-${kit.nonce()}.gcode`);
+    fs.writeFileSync(gcode, "; estimated printing time (normal mode) = 1h\nG28\n");
+    const added = await addUploadedFiles(owner.id, model.print.id, [
+      { path: gcode, originalname: "print.gcode", mimetype: "text/plain", size: 1, kind: "supporting" } as never,
+    ]);
+    expect(added).toEqual({ plates: 0, files: 1 });
+    const saved = await prisma.printFile.findFirstOrThrow({ where: { printId: model.print.id } });
+    expect(saved.role).toBe("SUPPORTING");
+    expect((await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } })).preparedFileId).toBeNull();
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
 });

@@ -401,6 +401,35 @@ describe("a move of a model's files", () => {
     fs.rmSync(temp);
   });
 
+  it("leaves a file put at a copy's name when the copy is refused before it's opened", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Refused.stl"] });
+    const from = at(model.plates[0].storagePath);
+    faults.at("rename:journal.move", 1, "EXDEV");
+    // Once the copy's name is journalled: the original replaced by another file with its bytes, and a file put at
+    // the copy's name before the copy could make it.
+    const opening = pauseAt("open:journal.move", 1, { path: from });
+    const moving = kit.start(() => relocate(model));
+    await opening.reachedBy(moving);
+    let temp = "";
+    try {
+      const [op] = await operations(model.print.id);
+      const entries = op.entries as { t: string; path?: string }[];
+      temp = entries.find((entry) => entry.t === "temp")?.path ?? "";
+      expect(temp).not.toBe("");
+      fs.mkdirSync(path.dirname(temp), { recursive: true });
+      fs.writeFileSync(temp, "another file");
+      fs.writeFileSync(`${from}.new`, model.plates[0].bytes);
+      fs.renameSync(`${from}.new`, from);
+    } finally {
+      opening.release();
+    }
+    await expect(moving).rejects.toMatchObject({ status: 409, code: "file_changed" });
+    expect(fs.readFileSync(temp, "utf8")).toBe("another file");
+    expect(fs.readFileSync(from)).toEqual(model.plates[0].bytes);
+    fs.rmSync(temp);
+  });
+
   it("leaves a file put at a copy's name when its own inode couldn't be read once made", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { plates: ["Unread.stl"] });
