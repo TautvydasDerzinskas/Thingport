@@ -1713,6 +1713,62 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 
+  // The journalled name a running case-only rename of the model's goes through.
+  const viaOf = async (printId: string) => {
+    const op = await prisma.modelOperation.findFirstOrThrow({ where: { printId, status: "RUNNING" } });
+    return (op.entries as { t: string; via?: string }[]).find((entry) => entry.t === "move" && entry.via)!.via!;
+  };
+
+  it("leaves a file at a case-only rename's journalled name before its first step, refusing the rename", async (ctx) => {
+    const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
+    const [notes] = made.files;
+    const from = path.join(STORAGE, notes.storagePath);
+    if (!fs.existsSync(path.join(path.dirname(from), "NOTES.TXT"))) ctx.skip();
+    // The look at the file right before its first step: another file at the journalled name just then.
+    const looking = pauseAt("fileState:journal.source", 1, { path: from });
+    const res = kit.start(() => patch(made.print.id, notes.id, { name: "Notes.txt" }));
+    await looking.reachedBy(res);
+    let via = "";
+    try {
+      via = await viaOf(made.print.id);
+      fs.writeFileSync(via, "another file");
+    } finally {
+      looking.release();
+    }
+    expect((await res).status).toBe(409);
+    expect(fs.readFileSync(via, "utf8")).toBe("another file");
+    expect(fs.readdirSync(path.dirname(from))).toContain("notes.txt");
+    fs.rmSync(via);
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
+  it("leaves a file at a case-only rename's journalled name when its file is put back at once", async (ctx) => {
+    const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
+    const [notes] = made.files;
+    const from = path.join(STORAGE, notes.storagePath);
+    const bytes = fs.readFileSync(from, "utf8");
+    if (!fs.existsSync(path.join(path.dirname(from), "NOTES.TXT"))) ctx.skip();
+    // The landed file can't be looked at, so it's put back at once: another file at the journalled name, free since
+    // the rename's second step, as the put-back starts.
+    faults.at("fileState:journal.landed", 1, "EIO");
+    const looking = pauseAt("fileState:journal.undo", 1, { path: from });
+    const res = kit.start(() => patch(made.print.id, notes.id, { name: "Notes.txt" }));
+    await looking.reachedBy(res);
+    let via = "";
+    try {
+      via = await viaOf(made.print.id);
+      fs.writeFileSync(via, "another file");
+    } finally {
+      looking.release();
+    }
+    expect((await res).status).toBe(500);
+    // Never renamed over: the put-back, and the undo after it, leave it.
+    expect(fs.readFileSync(via, "utf8")).toBe("another file");
+    expect(fs.readFileSync(from, "utf8")).toBe(bytes);
+    fs.rmSync(via);
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
   it("leaves a file put at a case-only rename's journalled name while its put-back looked at the old spelling", async (ctx) => {
     const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
     const [notes] = made.files;
@@ -2082,21 +2138,24 @@ describe("changing what a file is", () => {
     expect(await prisma.plate.findUnique({ where: { id: plate.id } })).not.toBeNull();
   });
 
-  it("takes a link that leads nowhere for a taken place, and renames to a free one", async () => {
-    const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
-    const [notes] = made.files;
-    const link = path.join(STORAGE, path.dirname(notes.storagePath), "manual.txt");
-    fs.symlinkSync(path.join(dir, "nowhere.txt"), link);
-    try {
-      const res = await patch(made.print.id, notes.id, { name: "manual.txt" });
-      expect(res.status).toBe(200);
-      const after = await prisma.printFile.findUniqueOrThrow({ where: { id: notes.id } });
-      expect(path.join(STORAGE, after.storagePath)).not.toBe(link);
-      expect(fs.existsSync(path.join(STORAGE, after.storagePath))).toBe(true);
-    } finally {
-      fs.unlinkSync(link);
-    }
-  });
+  it.skipIf(process.platform === "win32")(
+    "takes a link that leads nowhere for a taken place, and renames to a free one",
+    async () => {
+      const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
+      const [notes] = made.files;
+      const link = path.join(STORAGE, path.dirname(notes.storagePath), "manual.txt");
+      fs.symlinkSync(path.join(dir, "nowhere.txt"), link);
+      try {
+        const res = await patch(made.print.id, notes.id, { name: "manual.txt" });
+        expect(res.status).toBe(200);
+        const after = await prisma.printFile.findUniqueOrThrow({ where: { id: notes.id } });
+        expect(path.join(STORAGE, after.storagePath)).not.toBe(link);
+        expect(fs.existsSync(path.join(STORAGE, after.storagePath))).toBe(true);
+      } finally {
+        fs.unlinkSync(link);
+      }
+    },
+  );
 
   it("puts a renamed file back, or never moves it, when the disk fails a move's looks", async () => {
     const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
@@ -2321,7 +2380,7 @@ describe("changing what a file is", () => {
     const [first, second] = made.plates;
     await prisma.print.update({ where: { id: made.print.id }, data: { preparedMetadata: { print_time: 60 } } });
     // The read of the new first plate's file, after the turn.
-    faults.at("fileState:plate.file", 1, "EIO", { path: path.join(STORAGE, second.storagePath) });
+    faults.at("fileState:scan.plate", 1, "EIO", { path: path.join(STORAGE, second.storagePath) });
     const res = await patch(made.print.id, first.id, { role: "supporting" });
     expect(res.status).toBe(200);
     expect((await prisma.print.findUniqueOrThrow({ where: { id: made.print.id } })).preparedMetadata).toBeNull();

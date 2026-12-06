@@ -284,10 +284,11 @@ async function placeAcross(
   was?: Stamp,
 ): Promise<{ copied: Identity; ino: string }> {
   log.info("placing a file across disks, by a copy", { op: op.id, to });
-  // Named by the operation alone: a long name with its id added could pass the disk's limit on one name.
-  const temp = path.join(path.dirname(to), `.thingport-${op.id}.part`);
-  // Journalled before the copy starts, so a crash mid-copy leaves nothing the journal can't find.
+  // Named by the operation and the step alone (a long name with its id added could pass the disk's limit on one
+  // name): each copy an operation makes has its own, so one's undo never mistakes another's for it.
   const tempAt = live.get(op.id)?.length ?? 0;
+  const temp = path.join(path.dirname(to), `.thingport-${op.id}-${tempAt}.part`);
+  // Journalled before the copy starts, so a crash mid-copy leaves nothing the journal can't find.
   await intend(op, [{ t: "temp", path: temp }]);
   const source = await openStored(staged, was ? "journal.move" : "journal.place");
   let made: Stamp;
@@ -376,6 +377,8 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
       if ((await entryState(to, "journal.target")).state !== "missing") {
         if (!via || !(await sameEntry(from, to, "journal.target"))) return "taken";
         if (await sourceChanged()) return "changed";
+        // A rename replaces what's at its destination: a file at the journalled name isn't this move's to replace.
+        if ((await entryState(via, "journal.target")).state !== "missing") return "taken";
         await renameEntry(from, via, "journal.move");
         try {
           // Looked at again right before the second step, by its inode alone (one written to in place is still the
@@ -708,6 +711,8 @@ async function putBack(op: Op, from: string, to: string, ino: string, via?: stri
       const there = await fileState(to, "journal.undo");
       if (there.state !== "file" || there.ino !== ino) return false;
       if (through) {
+        // A file at the journalled name stays: a rename would replace it.
+        if ((await entryState(through, "journal.undo")).state !== "missing") return false;
         await renameEntry(to, through, "journal.undo");
         // Looked at again before the second step, the old spelling first and the file at the journalled name last,
         // right before the rename: one put at either meanwhile stays where it is, for the undo to find.
@@ -760,6 +765,8 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
     // stays, and is reported.
     const undone = await claim(async () => {
       if (!journalledFile(await fileState(entry.to, "journal.undo"), entry.identity)) return entry.to;
+      // A file at the journalled name stays: a rename would replace it.
+      if ((await entryState(via, "journal.undo")).state !== "missing") return entry.to;
       await renameEntry(entry.to, via, "journal.undo");
       if ((await entryState(entry.from, "journal.undo")).state !== "missing") return via;
       if (!journalledFile(await fileState(via, "journal.undo"), entry.identity)) return via;

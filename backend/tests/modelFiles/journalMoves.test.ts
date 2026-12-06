@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app";
@@ -296,6 +297,40 @@ describe("a move of a model's files", () => {
     expect(fs.readFileSync(temp, "utf8")).toBe("another file");
     expect(fs.readFileSync(from)).toEqual(model.plates[0].bytes);
     fs.rmSync(temp);
+  });
+
+  it("takes back a copy across disks cut off part-way, though another copy of the operation landed first", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["One.stl", "Two.stl"] });
+    faults.at("rename:journal.move", 1, "EXDEV");
+    faults.at("rename:journal.move", 2, "EXDEV");
+    // The second copy's disk fills part-way through its write.
+    const open = fsp.open;
+    let copies = 0;
+    const filling = vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
+      const handle = (await Reflect.apply(open, fsp, args)) as Awaited<ReturnType<typeof fsp.open>>;
+      // The copy's own open, made exclusive, not the sync's after it.
+      if (!String(args[0]).endsWith(".part") || args[1] !== "wx" || ++copies !== 2) return handle;
+      const write = handle.write.bind(handle) as (...a: unknown[]) => Promise<unknown>;
+      Object.assign(handle, {
+        write: async (data: Buffer, offset: number, length: number) => {
+          await write(data, offset, Math.max(1, length >> 1));
+          throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+        },
+      });
+      return handle;
+    }) as never);
+    try {
+      await expect(relocate(model)).rejects.toThrow("ENOSPC");
+    } finally {
+      filling.mockRestore();
+    }
+    expect(copies).toBe(2);
+    // Under the owner's folder, wherever the moves were going.
+    const own = path.join(STORAGE, model.plates[0].storagePath.split(/[\\/]/)[0]);
+    const parts = (fs.readdirSync(own, { recursive: true }) as string[]).filter((name) => name.endsWith(".part"));
+    expect(parts).toEqual([]);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
   it("leaves an original written to as it's copied across disks, refusing the move without counting it", async () => {
