@@ -346,7 +346,7 @@ function fits(src, env, unreadable) {
   try {
     // The one placeholder PresetBundle gives a type of its own: a whole number, which halves to one. A ternary's two
     // choices both read, as PrusaSlicer 2.5 reads them.
-    return condition.test(env, { types: PLACEHOLDER_TYPES, bothChoices: true });
+    return condition.test(env, { types: PLACEHOLDER_TYPES, prusa25: true });
   } catch {
     // Anything else it can't evaluate.
     unreadable.add(text);

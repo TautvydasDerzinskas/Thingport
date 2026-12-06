@@ -644,6 +644,22 @@ describe("eufyMake Studio presets", () => {
     expect(bundle.unreadable).toEqual(["true ? true : (1 / 0 == 0)"]);
   });
 
+  it("refuses an index on the number of nozzles, a single value, as PrusaSlicer 2.5 does", () => {
+    const bundle = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = num_extruders[0] == 1",
+      "[print:Other]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = num_extruders == 1",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["Other"]);
+    expect(bundle.unreadable).toEqual(["num_extruders[0] == 1"]);
+  });
+
   it("reads a list of one empty name as naming no printer, and true-or-false settings as true or false", () => {
     const bundle = built([
       ...PRINTER,

@@ -38,13 +38,16 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
   slicers read the setting, then parsed. A printer's settings reach a condition as the slicer gives
   them: each read as that slicer's own option type (each Orca fork's, which differ, and a key it doesn't declare passed
   over, as it passes one over), each option a printer preset holds and it doesn't set at that slicer's own default
-  (Bambu Studio's and QIDI Studio's single-extruder multi-material is off, the other Orca forks' on),
+  (Bambu Studio's and QIDI Studio's single-extruder multi-material is off, the other Orca forks' on) and no other
+  setting (PrusaSlicer removes any other from a printer preset),
   per-extruder lists sized as the slicer sizes them when it loads the preset (PrusaSlicer's one item per nozzle,
   OrcaSlicer's one per extruder variant, and per nozzle too without single-extruder multi-material; OrcaSlicer, Elegoo
   Slicer and Orca-Flashforge pad each base preset that way before another inherits it, the other forks keep a base as
   written), and an item of an Orca-format slicer's lists of enums as the number its own name stands for. A JSON setting
   that isn't text or a list (null, a number, true) is passed over, as the Orca forks pass it over, leaving the inherited
-  one; a JSON list is read from the text the slicers make of it, a list within it set apart by `#`. `lib/optionTypes.mjs`
+  one; a JSON list is read from the text the slicers make of it, a list within it set apart by `#`. OrcaSlicer's
+  `includes` (presets layered over a preset's parent) isn't applied: a preset using it is reported as a problem, so a
+  release that starts using it shows in the update's report. `lib/optionTypes.mjs`
   holds those types, defaults and numbers for PrusaSlicer and each Orca-format source, and the lists PrusaSlicer and
   OrcaSlicer size (the forks are sized as OrcaSlicer sizes them); `scripts/printers/option-types.mjs` generates it from
   their `PrintConfig.cpp`, `Preset.cpp` and `PrintConfig.hpp`.

@@ -463,19 +463,22 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
   }
 
   let itemIndex = -1;
-  // Its elements read past CDATA sections and instructions too, as the layout reads them; those written as they are.
+  // Its elements read past CDATA sections and instructions too, as the layout reads them; those written as they are,
+  // one after an element taken away too, which the blank space the element's match ends in may hold.
   const view = elementsOnly(rootXml);
+  const removed = (match: RegExpExecArray, whole: string) => whole.slice(match[0].trimEnd().length).trimStart();
   const buildStart = view.lastIndexOf("<build");
-  const head = replaceElements(rootXml.slice(0, buildStart), view.slice(0, buildStart), ROOT_OBJECT_RE, ([, attrs]) => {
-    const id = attrValue(attrs, "id") ?? "";
+  const head = replaceElements(rootXml.slice(0, buildStart), view.slice(0, buildStart), ROOT_OBJECT_RE, (m, whole) => {
+    const id = attrValue(m[1], "id") ?? "";
     // A rewritten object goes after every resource, as its components may be objects declared after it.
-    return gone.has(id) || newObjects.has(id) ? "" : null;
+    return gone.has(id) || newObjects.has(id) ? removed(m, whole) : null;
   });
   const added = [...newObjects.values()].join("");
-  const build = replaceElements(rootXml.slice(buildStart), view.slice(buildStart), ITEM_TAG_RE, ([, attrs], whole) => {
+  const build = replaceElements(rootXml.slice(buildStart), view.slice(buildStart), ITEM_TAG_RE, (m, whole) => {
+    const attrs = m[1];
     if (!attrValue(attrs, "objectid")) return null;
     itemIndex++;
-    if (dropItems.has(itemIndex)) return "";
+    if (dropItems.has(itemIndex)) return removed(m, whole);
     const renamed = renameItem.get(itemIndex);
     if (!renamed) return null;
     // Its opening tag's own attribute: a paired item's children keep theirs.

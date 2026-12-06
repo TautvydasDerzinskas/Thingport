@@ -146,9 +146,11 @@ export function readPrusaProfiles(sourceDir) {
       const model = models.get(keys.printer_model);
       if (!model) continue;
       // Every setting the printer gives, and the slicer's default for each other one a printer preset holds, as a
-      // condition reads them, so a condition reading one isn't refused.
+      // condition reads them, so a condition reading one isn't refused; but only those a printer preset holds, as the
+      // slicer removes the others from one (remove_invalid_keys).
       const settings = Object.fromEntries(
         Object.entries({ ...PRUSA_PRINTER_DEFAULTS, ...keys })
+          .filter(([k]) => Object.hasOwn(PRUSA_PRINTER_DEFAULTS, k))
           .map(([k, v]) => [k, settingValue(k, v)])
           .filter(([, v]) => v !== undefined),
       );
@@ -195,7 +197,8 @@ export function readPrusaProfiles(sourceDir) {
       }
       model.variants.push({
         preset: name,
-        nozzle: keys.printer_variant || nozzleName(sizes[0]),
+        // Its variant as it names it where that says a size ("0.6", "HF0.4"), else its first nozzle's ("HS").
+        nozzle: (nozzleName(keys.printer_variant) && keys.printer_variant) || nozzleName(sizes[0]),
         extruders,
         bed: bedGeometry(parsePoints(get("bed_shape"))),
         exclude: null,

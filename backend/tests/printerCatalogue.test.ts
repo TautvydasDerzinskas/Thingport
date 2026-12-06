@@ -551,6 +551,12 @@ describe("the catalogue generator", () => {
     });
     // A printer option sized to a print's variants, which a printer preset hasn't got, stops it.
     expect(() => variantKeys(config('"z_hop"'), printerKeys)).toThrow(/print's or a filament's variants: z_hop/);
+    // So does one in both printer sets, which would be sized twice over.
+    const twice = config('"outer_wall_speed"').replace(
+      '{ "machine_max_speed_x" }',
+      '{ "machine_max_speed_x", "z_hop" }',
+    );
+    expect(() => variantKeys(twice, printerKeys)).toThrow(/extruder variants and to twice them: z_hop/);
   });
 
   it("reads the number each name of a list of enums stands for from the slicer's own enums", () => {
@@ -765,6 +771,17 @@ describe("the catalogue generator", () => {
       const { names } = JSON.parse(fs.readFileSync(path.join(out, "names.json"), "utf8"));
       expect(names["acme one blank 1st"]).toEqual([printers[0].id]);
       expect(names["acme one hs"]).toEqual([printers[0].id, "0.6"]);
+      // A name listed under no size first and under a size later, for the same printer, takes that size.
+      const later = structuredClone(printers);
+      const { "?": unsized, ...sized } = later[0].slicers.orcaslicer[0].presets;
+      later[0].slicers.orcaslicer[0].presets = {
+        "?": unsized,
+        ...sized,
+        "0.6": [...sized["0.6"], { ...sized["0.6"][0], name: "Acme One blank 1st" }],
+      };
+      writeCatalogue(out, { printers: later, sources: [], covers: new Set() });
+      const relisted = JSON.parse(fs.readFileSync(path.join(out, "names.json"), "utf8")).names;
+      expect(relisted["acme one blank 1st"]).toEqual([printers[0].id, "0.6"]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -1058,6 +1075,74 @@ describe("the catalogue generator", () => {
     }
   });
 
+  it("reads a condition given as a JSON list as the one text the slicer makes of it, and an included preset as unread", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-list-conditions-"));
+    const write = (file: string, json: object) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), JSON.stringify(json));
+    };
+    try {
+      write("Acme.json", {
+        name: "Acme",
+        machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
+      });
+      write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
+      write("Acme/machine/Acme One 0.4.json", {
+        type: "machine",
+        name: "Acme One 0.4",
+        instantiation: "true",
+        printer_model: "Acme One",
+        printer_notes: "MK4",
+      });
+      // Its items joined with commas: 'printer_notes == "MK4",false', which no slicer reads, not its first alone.
+      const listed = ['printer_notes == "MK4"', "false"];
+      const plain = 'printer_notes == "MK4"';
+      for (const [kind, extra] of [
+        ["process", {}],
+        ["filament", { filament_type: ["PLA"] }],
+      ] as const)
+        for (const [name, condition] of [
+          [`Listed ${kind}`, listed],
+          [`Plain ${kind}`, plain],
+        ])
+          write(`Acme/${kind}/${name}.json`, {
+            type: kind,
+            name,
+            instantiation: "true",
+            compatible_printers_condition: condition,
+            ...extra,
+          });
+      write("Acme/process/Included.json", {
+        type: "process",
+        name: "Included",
+        instantiation: "true",
+        includes: ["Plain process"],
+      });
+      write("Acme/filament/Included.json", {
+        type: "filament",
+        name: "Included filament",
+        instantiation: "true",
+        filament_type: ["PLA"],
+        includes: ["Plain filament"],
+      });
+      const read = (id: string) => readOrcaProfiles(dir, { id });
+      const orca = read("orcaslicer");
+      const variant = orca.vendors[0].models[0].variants[0];
+      expect(variant.processes.map((p: any) => p.name)).toEqual(["Plain process"]);
+      expect(Object.values(variant.filaments.products)).toEqual(["Plain filament"]);
+      expect(orca.problems.filter((p: string) => p.includes("Listed")).length).toBe(2);
+      // OrcaSlicer layers an included preset over its parent, which the reader doesn't: it says so. The forks pass
+      // the key over, as it does.
+      expect(orca.problems.filter((p: string) => p.includes("includes")).toSorted()).toEqual([
+        `${path.join("Acme", "filament", "Included.json")}: includes ["Plain filament"], which the reader doesn't apply`,
+        `${path.join("Acme", "process", "Included.json")}: includes ["Plain process"], which the reader doesn't apply`,
+      ]);
+      expect(read("bambustudio").problems.filter((p: string) => p.includes("includes"))).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("reads a PrusaSlicer printer's settings in a print's condition as the slicer reads them", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prusa-profiles-"));
     try {
@@ -1180,6 +1265,48 @@ compatible_printers_condition = retract_lift_above[0] == 0
       ]);
       // One ending in a lone backslash, which the slicer won't load, is reported.
       expect(read.problems).toEqual([expect.stringMatching(/condition of Lone backslash not read/)]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("files a PrusaSlicer printer under the size its variant names, else its nozzle's, and reads only printer settings", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prusa-variants-"));
+    try {
+      fs.mkdirSync(path.join(dir, "resources", "profiles"), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, "resources", "profiles", "Acme.ini"),
+        `[vendor]
+name = Acme
+
+[printer_model:ONE]
+name = Acme One
+technology = FFF
+
+[printer:Acme One HS]
+printer_model = ONE
+printer_variant = HS
+nozzle_diameter = 0.6
+layer_height = 0.2
+
+[printer:Acme One HF]
+printer_model = ONE
+printer_variant = HF0.4
+nozzle_diameter = 0.4
+
+[print:Layer]
+compatible_printers_condition = layer_height == 0.2
+
+[print:Any]
+compatible_printers_condition = true
+`,
+      );
+      const { variants } = readPrusaProfiles(dir).vendors[0].models[0];
+      // A print setting in a printer's section is one the slicer removes from it, so a condition can't read it.
+      expect(variants.map((v: any) => [v.preset, v.nozzle, v.processes.map((p: any) => p.name)])).toEqual([
+        ["Acme One HS", "0.6", ["Any"]],
+        ["Acme One HF", "HF0.4", ["Any"]],
+      ]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

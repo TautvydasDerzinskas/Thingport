@@ -363,12 +363,12 @@ export class Condition {
    * Whether the printer whose settings are `env` matches, by its slicer's rules: `types`, the slicer's option types by
    * key, says which settings are whole numbers and which lists it reads without an index; `prusa`, that it indexes as
    * PrusaSlicer does. Without them, as leniently as any slicer reads a setting (eufyMake's bundles don't say which
-   * settings are lists). `bothChoices`: a ternary's two choices are read whichever is taken, as PrusaSlicer 2.5's
-   * parser reads them (eufyMake Studio's). A condition that doesn't come to true or false throws, as the slicers refuse
-   * it.
+   * settings are lists). `prusa25`: as PrusaSlicer 2.5's parser reads it (eufyMake Studio's): a ternary's two choices
+   * both read, whichever is taken, and an index on a setting `types` says is a single value refused. A condition that
+   * doesn't come to true or false throws, as the slicers refuse it.
    */
-  test(env, { types = new Map(), prusa = false, bothChoices = false } = {}) {
-    const value = this.evaluate({ env, types, prusa, bothChoices }, this.ast);
+  test(env, { types = new Map(), prusa = false, prusa25 = false } = {}) {
+    const value = this.evaluate({ env, types, prusa, prusa25 }, this.ast);
     if (value.t !== "bool") throw new Error("a condition that isn't true or false");
     return value.v;
   }
@@ -402,7 +402,7 @@ export class Condition {
         // Only the branch taken is read, as the parser skips the other; both where it reads both as it parses them
         // (PrusaSlicer 2.5's ternary_op), one it can't read refused even where it isn't taken.
         const test = this.evaluate(ctx, node[1]);
-        if (ctx.bothChoices) {
+        if (ctx.prusa25) {
           const [yes, no] = [this.evaluate(ctx, node[2]), this.evaluate(ctx, node[3])];
           if (test.t !== "bool") throw new Error("a choice on a value that isn't true or false");
           return test.v ? yes : no;
@@ -447,8 +447,11 @@ export class Condition {
       index = i.v;
     }
     if (!Array.isArray(value)) {
-      // PrusaSlicer refuses an index on a single value (store_variable_index); OrcaSlicer reads past it.
-      if (indexNode && ctx.prusa) throw new Error(`${name} is a single value, not a list to index`);
+      // PrusaSlicer refuses an index on a single value (store_variable_index), and PrusaSlicer 2.5 on an option it
+      // declares one ("Trying to index a scalar variable"), which a list type's name ends in "s" for; OrcaSlicer reads
+      // past it.
+      const single = ctx.prusa25 && ctx.types.has(name) && !ctx.types.get(name).endsWith("s");
+      if (indexNode && (ctx.prusa || single)) throw new Error(`${name} is a single value, not a list to index`);
       return this.typed(ctx, name, value);
     }
     // A list without an index: PrusaSlicer refuses it; OrcaSlicer reads a list of numbers at the first extruder, and

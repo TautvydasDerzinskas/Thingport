@@ -5,10 +5,11 @@
 import type { PlainModelScan } from "./format";
 
 // A colour's, a base material's or a triangle's tag, its quoted values (in either quote) read whole and none holding a
-// "<", as XML allows none, so an attribute's text isn't taken for an attribute. Without its ">", the start of one.
-const TAG = String.raw`<(?:[\w-]+:)?(color|base|triangle)(?=[\s/>])((?:[^<>"']|"[^"<]*"|'[^'<]*')*)`;
-const TAG_RE = new RegExp(`${TAG}>`, "gi");
-const TAG_START_RE = new RegExp(`^${TAG}`, "i");
+// "<", as XML allows none, so an attribute's text isn't taken for an attribute. Without its ">", the start of one, up
+// to the end of a last value it holds unfinished.
+const TAG = String.raw`<(?:[\w-]+:)?(color|base|triangle)(?=[\s/>])((?:[^<>"']|"[^"<]*"|'[^'<]*')*`;
+const TAG_RE = new RegExp(`${TAG})>`, "gi");
+const TAG_START_RE = new RegExp(String.raw`^${TAG}(?:"[^"<]*|'[^'<]*)?)`, "i");
 // An attribute named one of `names` with its value starting as `value` says, past the attributes before it, each read
 // whole, so a name in another's value isn't taken for one.
 const attribute = (names: string, value: string) =>

@@ -29,7 +29,8 @@ function summaryOf(p, hasCover) {
   };
 }
 
-/** Lowercased names to [printer id, nozzle]; the first source in priority order keeps a name two printers share. */
+/** Lowercased names to [printer id, nozzle]; the first source in priority order keeps a name two printers share, and a
+ *  later one gives the same printer's name the nozzle an earlier one couldn't. */
 function namesOf(printers) {
   const names = new Map();
   let shared = 0;
@@ -40,7 +41,7 @@ function namesOf(printers) {
     if (!key) return;
     const had = names.get(key);
     if (had && had[0] !== id) shared++;
-    if (!had) names.set(key, nozzle ? [id, nozzle] : [id]);
+    if (!had || (had[0] === id && had.length === 1 && nozzle)) names.set(key, nozzle ? [id, nozzle] : [id]);
   };
   for (const p of printers) {
     for (const items of Object.values(p.slicers)) {

@@ -1590,8 +1590,11 @@ describe("3MF check for publishing", () => {
       return fixed(await zip.generateAsync({ type: "uint8array" }));
     };
     // An object's tag in a CDATA section before the resources, an item in one in the build, and a build in an
-    // instruction after it: text, not elements, which the copy keeps as it is.
+    // instruction after it: text, not elements, which the copy keeps as it is. An instruction after each object and
+    // item too, kept where the merge takes one away.
     const odd = root
+      .replace(/(<item\b[^>]*\/>)/g, "$1<?keep item?>")
+      .replaceAll("</object>", "</object><?keep object?>")
       .replace(" <resources>", ' <metadata name="Note"><![CDATA[<!-- <object id="99"> -->]]></metadata>\n <resources>')
       .replace(" <build>", ' <build><![CDATA[<item objectid="99"/>]]>')
       .replace(" </build>", ' </build>\n <?note <!-- <build><item objectid="2"/> --> ?>');
@@ -1608,6 +1611,12 @@ describe("3MF check for publishing", () => {
     const copied = await (await JSZip.loadAsync(read.copy!)).file("3D/3dmodel.model")!.async("string");
     expect(copied).toContain('<![CDATA[<item objectid="99"/>]]>');
     expect(copied).toContain('<?note <!-- <build><item objectid="2"/> --> ?>');
+    const count = (text: string, what: string) => text.split(what).length - 1;
+    expect([count(copied, "<?keep item?>"), count(copied, "<?keep object?>")]).toEqual([
+      count(odd, "<?keep item?>"),
+      count(odd, "<?keep object?>"),
+    ]);
+    expect(count(odd, "<?keep item?>")).toBe(3);
   });
 
   it("blanks comments alone, a CDATA section or instruction holding a comment's opening left as it is", () => {

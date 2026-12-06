@@ -456,10 +456,12 @@ export function variantKeys(source, printerKeys) {
   if (sized.length) throw new Error(`printer options sized to a print's or a filament's variants: ${sized.join(", ")}`);
   // Sets, which hold a key once however often it's written.
   const set = (name) => [...new Set(keyList(text, name))];
-  return {
-    variant: set("printer_options_with_variant_1"),
-    pair: set("printer_options_with_variant_2"),
-  };
+  const [variant, pair] = [set("printer_options_with_variant_1"), set("printer_options_with_variant_2")];
+  // One in both would be sized twice over.
+  const both = variant.filter((key) => pair.includes(key));
+  if (both.length)
+    throw new Error(`printer options sized to the extruder variants and to twice them: ${both.join(", ")}`);
+  return { variant, pair };
 }
 
 /** Words wrapped into lines of at most `width`, each indented. */

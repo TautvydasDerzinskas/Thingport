@@ -67,4 +67,26 @@ describe("reading a plain 3MF's models in pieces", () => {
     // The long one isn't painted, so not every triangle is.
     expect(scan.result()).toEqual({ colours: 0, painted: false });
   });
+
+  it("reads a triangle painted with a value too long to keep as painted, in pieces as whole", () => {
+    // A painted triangle's value longer than what's kept, past the pieces it arrives in, and a note naming painting in
+    // one as long.
+    const long = (attr: string) => `<triangle v1="0" v2="1" v3="2" ${attr}="4${"C".repeat(2 * MAX_CARRY)}"/>`;
+    const read = (text: string, size: number) => {
+      const scan = plainModelScanner();
+      for (let at = 0; at < text.length; at += size) scan.add(text.slice(at, at + size));
+      scan.endFile();
+      return scan.result();
+    };
+    const painted = `<triangle v1="0" v2="1" v3="2" paint_color="8"/>${long("paint_color")}`;
+    expect([read(painted, painted.length), read(painted, 16 * 1024)]).toEqual([
+      { colours: 0, painted: true },
+      { colours: 0, painted: true },
+    ]);
+    const noted = `<triangle v1="0" v2="1" v3="2" paint_color="8"/><triangle v1="0" v2="1" v3="2" note="paint_color='4${"C".repeat(2 * MAX_CARRY)}'"/>`;
+    expect([read(noted, noted.length), read(noted, 16 * 1024)]).toEqual([
+      { colours: 0, painted: false },
+      { colours: 0, painted: false },
+    ]);
+  });
 });

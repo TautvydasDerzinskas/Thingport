@@ -77,9 +77,11 @@ function slicerOf(id) {
 }
 
 /** A condition's text as the slicer reads the setting before it parses it: text with its escapes
- *  (unescape_string_cstyle). One ending in a lone backslash, which it won't load, throws. */
+ *  (unescape_string_cstyle), a JSON list's whole text (jsonListText). One ending in a lone backslash, which it won't
+ *  load, throws. */
 function conditionText(src) {
-  const text = optionValue("coString", "compatible_printers_condition", String(src), "orca");
+  const raw = Array.isArray(src) ? jsonListText(src, ",", false) : String(src);
+  const text = optionValue("coString", "compatible_printers_condition", raw, "orca");
   if (text === undefined) throw new Error("it ends in a lone backslash");
   return text;
 }
@@ -231,11 +233,17 @@ function setOver(settings, raw, slicer) {
 // (resolve_vendor_preset, parse_subfile): the others keep a base preset as written, and size the printer's alone.
 const PADS_EACH_PRESET = new Set(["orcaslicer", "elegooslicer", "orca-flashforge"]);
 
+// The slicers that layer the presets a preset `includes` over its parent (resolve_vendor_preset): OrcaSlicer alone,
+// the others passing the key over. The reader doesn't, and says so where one does, rather than read it otherwise.
+const READS_INCLUDES = new Set(["orcaslicer"]);
+const includesProblem = (file, json) =>
+  `${file}: includes ${JSON.stringify(json.includes)}, which the reader doesn't apply`;
+
 /**
  * Every vendor's instantiated filament presets: name, type and the printer presets it goes with (a list or a
  * condition; neither means every printer, as the library's do).
  */
-function readFilaments(profiles, bundles, problems) {
+function readFilaments(profiles, bundles, problems, readsIncludes) {
   const byVendor = new Map();
   for (const bundle of bundles) {
     const dir = bundle.slice(0, -5);
@@ -243,7 +251,9 @@ function readFilaments(profiles, bundles, problems) {
     for (const file of jsonFiles(path.join(profiles, dir, "filament"))) {
       try {
         const json = readJson(file);
-        if (json && typeof json === "object" && json.name) presets.set(json.name, json);
+        if (!json || typeof json !== "object" || !json.name) continue;
+        if (readsIncludes && json.includes != null) problems.push(includesProblem(path.relative(profiles, file), json));
+        presets.set(json.name, json);
       } catch (err) {
         problems.push(`${path.relative(profiles, file)}: ${err.message}`);
       }
@@ -273,7 +283,7 @@ function readFilaments(profiles, bundles, problems) {
       let condition = null;
       if (!printers.length && r.compatible_printers_condition) {
         try {
-          condition = new Condition(conditionText(first(r.compatible_printers_condition)));
+          condition = new Condition(conditionText(r.compatible_printers_condition));
         } catch (err) {
           problems.push(`${dir}: condition of filament ${name} not read: ${err.message}`);
           continue;
@@ -336,7 +346,7 @@ export function readOrcaProfiles(sourceDir, source) {
   const bundles = readdirSync(profiles)
     .filter((f) => f.endsWith(".json"))
     .sort();
-  const filaments = readFilaments(profiles, bundles, result.problems);
+  const filaments = readFilaments(profiles, bundles, result.problems, READS_INCLUDES.has(source.id));
   const universal = filaments.filter((f) => f.universal);
   const listed = filaments.filter((f) => !f.universal);
   result.filaments = filamentChoices(universal);
@@ -369,6 +379,8 @@ export function readOrcaProfiles(sourceDir, source) {
           continue;
         }
         if (!json || typeof json !== "object" || !json.name || json.type === "machine_model") continue;
+        if (READS_INCLUDES.has(source.id) && json.includes != null)
+          result.problems.push(includesProblem(path.relative(profiles, file), json));
         presets[kind].set(json.name, json);
       }
     }
