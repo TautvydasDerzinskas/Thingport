@@ -175,7 +175,7 @@ async function backToCanonical(lane: Lane, file: PrintFile): Promise<PrintFile> 
     throw err;
   }
   // Written to as it moved: what was known of its old bytes isn't kept.
-  const bytes = moved.rewritten ? bytesAfter(moved, file) : {};
+  const bytes = moved.rewritten ? { ...bytesAfter(moved, file), reuseIno: null, reuseCtimeNs: null } : {};
   return commit(op, (tx) => tx.printFile.update({ where: { id: file.id }, data: { storagePath: wanted, ...bytes } }), {
     reread: () => prisma.printFile.findUniqueOrThrow({ where: { id: file.id } }),
   });

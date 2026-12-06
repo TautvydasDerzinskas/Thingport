@@ -16,6 +16,7 @@ import { BOOT_ID } from "./staging";
 import {
   copyOpened,
   entryState,
+  fileState,
   listFolder,
   makeFolder,
   openStored,
@@ -301,8 +302,11 @@ async function placeAcross(
     }
     // Known at once, in memory, before either handle is closed or the journal amended: any of them failing still
     // leaves an undo in this process the copy's stamp.
-    made = await copyOpened(source.handle, temp, source.size, (stamp) => {
-      copiesWritten.set(op.id, (copiesWritten.get(op.id) ?? new Map<string, Stamp>()).set(temp, stamp));
+    made = await copyOpened(source.handle, temp, source.size, {
+      opened: (ino) => copiesOpened.set(op.id, (copiesOpened.get(op.id) ?? new Map<string, string>()).set(temp, ino)),
+      written: (stamp) => {
+        copiesWritten.set(op.id, (copiesWritten.get(op.id) ?? new Map<string, Stamp>()).set(temp, stamp));
+      },
     });
     // Its change time too, which a writer that puts the bytes and modified time back still moves: the copy is of one
     // version of the original only while that stayed.
@@ -518,7 +522,9 @@ async function syncChain(dir: string): Promise<void> {
 
 /** The files the operation removes once it commits, as they are now. */
 export async function removalOf(abs: string): Promise<Entry> {
-  const state = await entryState(abs, "journal.remove");
+  // Followed, unlike a move's looks: removing a link takes away the link alone, never what it points at, so a model's
+  // link goes with the model.
+  const state = await fileState(abs, "journal.remove");
   const identity = state.state === "file" ? { size: state.size, mtimeNs: state.mtimeNs, ino: state.ino } : null;
   return { t: "remove", path: abs, identity };
 }
@@ -675,7 +681,12 @@ async function undo(opId: string, entries: Prisma.JsonValue, clientKey: string |
       const there = await entryState(candidate, "journal.undo");
       if (entry.t === "temp") {
         const copy = entry.copy ?? copiesWritten.get(opId)?.get(candidate);
-        if (there.state === "file" && (!copy || sameStamp(there, copy))) {
+        // One that failed before it was written whole: in this process, the inode its exclusive open made.
+        const openedAs = copiesOpened.get(opId)?.get(candidate);
+        const own = copy
+          ? sameStamp(there, copy)
+          : openedAs === undefined || (there.state === "file" && there.ino === openedAs);
+        if (there.state === "file" && own) {
           await removeFile(candidate, "journal.undo");
         }
       } else if (entry.t === "place" && sameIdentity(there, entry.staged)) {
@@ -699,6 +710,10 @@ const putBackAtOnce = new Map<string, Set<string>>();
  *  in memory as well, as their journal entry may not take it. After a restart a copy with no stamp journalled is one
  *  cut short, taken away whatever is there. */
 const copiesWritten = new Map<string, Map<string, Stamp>>();
+
+/** The inode each of those copies' exclusive open made, by operation and journalled name, told before a byte is
+ *  written: an undo in this process takes away a copy that failed part-way only while it's that file. */
+const copiesOpened = new Map<string, Map<string, string>>();
 
 function rememberPutBack(opId: string, from: string, ino: string): void {
   const files = putBackAtOnce.get(opId) ?? new Set<string>();
@@ -843,6 +858,7 @@ async function cleanedUp(opId: string, clientKey: string | null): Promise<void> 
   // Only once the row says it's done: an undo tried again, its row kept by a failed write, still knows its files.
   putBackAtOnce.delete(opId);
   copiesWritten.delete(opId);
+  copiesOpened.delete(opId);
 }
 
 const MISMATCH: Record<"place" | "remove" | "move", string> = {
@@ -875,11 +891,12 @@ async function finishCommitted(opId: string): Promise<void> {
       } catch (err) {
         // A copy that can't be looked at decides nothing once the original is gone: that removal is done. While the
         // original is there, it stays for the next try.
-        if ((await entryState(entry.path, "journal.remove")).state !== "missing") throw err;
+        if ((await fileState(entry.path, "journal.remove")).state !== "missing") throw err;
         await pruneEmptyFolders(path.dirname(entry.path), STORAGE);
         continue;
       }
-      const there = await entryState(entry.path, "journal.remove");
+      // Looked at as it was journalled (removalOf), a link followed.
+      const there = await fileState(entry.path, "journal.remove");
       if (there.state !== "missing") {
         if (copied && journalledFile(there, entry.identity)) await removeFile(entry.path, "journal.remove");
         else reportMismatch(opId, entry.path, "remove");

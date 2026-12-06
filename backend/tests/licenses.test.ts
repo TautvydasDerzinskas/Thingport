@@ -785,7 +785,10 @@ describe("LICENSE.txt", () => {
 
     const asideAt = path.join(STORAGE, aside.storagePath);
     // What was read of it, which the move back mustn't keep once it's written to.
-    await prisma.printFile.update({ where: { id: aside.id }, data: { contentSha256: "f".repeat(64) } });
+    await prisma.printFile.update({
+      where: { id: aside.id },
+      data: { contentSha256: "f".repeat(64), reuseIno: 1n, reuseCtimeNs: 1n },
+    });
     // Its own rewrite after fails, so the row shows what the move back left.
     const rename = fs.promises.rename;
     const failing = vi.spyOn(fs.promises, "rename").mockImplementation(async (...args) => {
@@ -808,7 +811,12 @@ describe("LICENSE.txt", () => {
     }
     const [back] = await licenseFiles(printId);
     expect(back.storagePath).toBe(canonical);
-    expect([back.size, back.contentSha256]).toEqual([fs.statSync(path.join(STORAGE, canonical)).size, null]);
+    expect([back.size, back.contentSha256, back.reuseIno, back.reuseCtimeNs]).toEqual([
+      fs.statSync(path.join(STORAGE, canonical)).size,
+      null,
+      null,
+      null,
+    ]);
   });
 
   it("follows its author's new name, on everyone's models", async () => {

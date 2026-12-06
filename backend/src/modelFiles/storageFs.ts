@@ -271,17 +271,23 @@ export async function removeTree(abs: string): Promise<void> {
 /** Copies the first `size` bytes `source` holds (its size when opened) to a new file at `to` (EEXIST when one is
  *  there), with the source's permissions: the bytes of the file opened, whatever its path holds by now,
  *  and no more of them however long a writer keeps adding. ESHORT when the source or the copy ends up another size.
- *  Returns the copy as written, from its own handle, and tells `onWritten` it first. The source handle stays open, for
+ *  Returns the copy as written, from its own handle, and tells `tell.written` it first (`tell.opened` its inode
+ *  once it's made). The source handle stays open, for
  *  its caller to close. */
 export async function copyOpened(
   source: FileHandle,
   to: string,
   size: number,
-  onWritten?: (made: { size: number; mtimeNs: string; ino: string }) => void,
+  tell: {
+    opened?: (ino: string) => void;
+    written?: (made: { size: number; mtimeNs: string; ino: string }) => void;
+  } = {},
 ): Promise<{ size: number; mtimeNs: string; ino: string }> {
   const mode = (await source.stat()).mode & 0o777;
   const target = await fs.open(to, "wx", mode);
   try {
+    // Its inode, before a byte is written: a write that fails part-way still leaves the caller the file it made.
+    tell.opened?.(String((await target.stat({ bigint: true })).ino));
     // Set again, as the process's umask narrows the mode a file is made with. Where the disk lets it: a share that
     // sets modes itself refuses, and keeps its own.
     await target.chmod(mode).catch(() => undefined);
@@ -299,7 +305,7 @@ export async function copyOpened(
     const made = { size: Number(stat.size), mtimeNs: String(stat.mtimeNs), ino: String(stat.ino) };
     // Told before it's refused and before the handle closes, so the caller has the copy's stamp whatever fails after:
     // its undo takes away only that file, not one put at its name since.
-    onWritten?.(made);
+    tell.written?.(made);
     // Cut short (made shorter as it was copied): not a copy of the file opened, whatever it's made into after.
     if (at < size) throw Object.assign(new Error(`The file copied to ${to} was cut short`), { code: "ESHORT" });
     // Not the bytes copied (another writer cut or added to it since): no copy of the file opened either.

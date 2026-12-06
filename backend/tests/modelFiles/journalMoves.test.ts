@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app";
 import { STORAGE } from "../../src/config";
@@ -363,6 +364,60 @@ describe("a move of a model's files", () => {
     expect(fs.readFileSync(temp, "utf8")).toBe("another file");
     expect(fs.readFileSync(from)).toEqual(model.plates[0].bytes);
     fs.rmSync(temp);
+  });
+
+  it("takes back only its own copy across disks that failed part-way, not a file put at its name", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Full.stl"] });
+    const from = at(model.plates[0].storagePath);
+    faults.at("rename:journal.move", 1, "EXDEV");
+    // The disk full at the copy's first write, and another file put at its name once its handle closes.
+    const open = fsp.open;
+    let temp = "";
+    const failing = vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
+      const handle = (await Reflect.apply(open, fsp, args)) as Awaited<ReturnType<typeof fsp.open>>;
+      if (!String(args[0]).endsWith(".part") || args[1] !== "wx" || temp) return handle;
+      temp = String(args[0]);
+      const close = handle.close.bind(handle);
+      Object.assign(handle, {
+        write: async () => {
+          throw Object.assign(new Error("ENOSPC copying"), { code: "ENOSPC" });
+        },
+        close: async () => {
+          await close();
+          fs.writeFileSync(`${temp}.other`, "another file");
+          fs.renameSync(`${temp}.other`, temp);
+        },
+      });
+      return handle;
+    }) as never);
+    try {
+      await expect(relocate(model)).rejects.toThrow("ENOSPC copying");
+    } finally {
+      failing.mockRestore();
+    }
+    expect(fs.readFileSync(temp, "utf8")).toBe("another file");
+    expect(fs.readFileSync(from)).toEqual(model.plates[0].bytes);
+    fs.rmSync(temp);
+  });
+
+  it.skipIf(process.platform === "win32")("takes a model's link away with it, leaving what it points at", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["first.stl", "Linked.stl"] });
+    const abs = at(model.plates[1].storagePath);
+    const real = path.join(path.dirname(path.dirname(abs)), `linked-${kit.nonce()}.stl`);
+    fs.renameSync(abs, real);
+    fs.symlinkSync(real, abs);
+    try {
+      await request(app)
+        .delete(`/api/print/${model.print.id}`)
+        .set({ Authorization: `Bearer ${owner.token}` })
+        .expect(200);
+      expect(() => fs.lstatSync(abs)).toThrow("ENOENT");
+      expect(fs.readFileSync(real)).toEqual(model.plates[1].bytes);
+    } finally {
+      fs.rmSync(real, { force: true });
+    }
   });
 
   it("takes back only its own copy across disks though the copy couldn't be closed once written", async () => {
