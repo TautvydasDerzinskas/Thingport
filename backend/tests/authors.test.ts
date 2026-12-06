@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
-import { linkUnattributedPrints, upsertAuthorFromImport } from "../src/services/authorService";
+import { editAuthor, linkUnattributedPrints, upsertAuthorFromImport } from "../src/services/authorService";
 import { createPrint } from "../src/services/printCreation";
 import type { ImportedAuthorInfo } from "../src/services/importResolvers";
 
@@ -25,7 +25,13 @@ beforeAll(async () => {
       password: "password123",
     });
   userId = res.body.user.id;
-  memberToken = res.body.token;
+  // The first account on an empty database is made an admin: this one is a member whichever file runs first.
+  await prisma.user.update({ where: { id: userId }, data: { role: "MEMBER" } });
+  memberToken = (
+    await request(app)
+      .post("/api/login")
+      .send({ email: `author-linking-${stamp}@example.com`, password: "password123" })
+  ).body.token;
 });
 
 async function unattributedPrint(label: string, provider: string, creator: string | null) {
@@ -251,5 +257,31 @@ describe("editing an author", () => {
     const after = await prisma.author.findUniqueOrThrow({ where: { id: author.id } });
     expect(after.name).toBe(`Fixed ${stamp}`);
     expect(after.bio).toBe("New site bio");
+  });
+
+  it("keeps an edit saved while an import was on its way", async () => {
+    const info = { ...authorInfo("makerworld", "edit-race", `Site name ${stamp}`), bio: "Site bio" };
+    const author = (await upsertAuthorFromImport(info))!;
+    const read = prisma.author.findUnique.bind(prisma.author);
+    // The admin's save lands after the import has read the author, before it writes.
+    const findUnique = vi.spyOn(prisma.author, "findUnique").mockImplementationOnce(((
+      args: Parameters<typeof read>[0],
+    ) =>
+      read(args).then(async (found) => {
+        await editAuthor(author.id, { name: `Fixed ${stamp}`, bio: "Admin bio" });
+        return found;
+      })) as never);
+    try {
+      await upsertAuthorFromImport({ ...info, name: `New site name ${stamp}`, bio: "New site bio" });
+    } finally {
+      findUnique.mockRestore();
+    }
+
+    expect(await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).toMatchObject({
+      name: `Fixed ${stamp}`,
+      bio: "Admin bio",
+      nameEdited: true,
+      bioEdited: true,
+    });
   });
 });
