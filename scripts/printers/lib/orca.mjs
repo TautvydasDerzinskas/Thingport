@@ -63,34 +63,40 @@ const NIL_LISTS = new Set(["coFloats", "coPercents", "coFloatsOrPercents", "coIn
 const VARIANT_KEYS = new Set(ORCA_VARIANT_KEYS);
 
 /** A list cut or grown to `n` items as the slicer resizes one (ConfigOptionVector::resize): grown with its first item,
- *  or with its default's first where it has none. */
-const resized = (key, list, n) =>
-  n <= list.length
-    ? list.slice(0, n)
-    : [
-        ...list,
-        ...Array(n - list.length).fill(list.length ? list[0] : settingValue(key, ORCA_PRINTER_DEFAULTS[key])?.[0]),
-      ];
+ *  or with `fill` where it has none, its default's first unless said. */
+const resized = (key, list, n, fill = settingValue(key, ORCA_PRINTER_DEFAULTS[key])?.[0]) =>
+  n <= list.length ? list.slice(0, n) : [...list, ...Array(n - list.length).fill(list.length ? list[0] : fill)];
+
+const variantCount = (settings) => settings.printer_extruder_variant?.length ?? settings.nozzle_diameter.length;
+
+/** A machine's settings padded as the slicer pads each preset it loads (extend_default_config_length): one item per
+ *  extruder variant (printer_extruder_variant), two for a machine limit, a list holding nothing but nil taking the first
+ *  of `defaults`' (its parent's, or the slicer's defaults); a list of text or points it can't grow from nothing stays
+ *  empty. */
+function padLists(settings, defaults) {
+  padKeys(settings, ORCA_VARIANT_KEYS, variantCount(settings), defaults);
+  padKeys(settings, ORCA_VARIANT_PAIR_KEYS, variantCount(settings) * 2, defaults);
+}
+
+function padKeys(settings, keys, n, defaults) {
+  for (const key of keys) {
+    const list = settings[key];
+    if (!Array.isArray(list)) continue;
+    const nil = NIL_LISTS.has(ORCA_OPTIONS.get(key)) && list.every((v) => v === null);
+    if (nil) settings[key] = resized(key, [], n, defaults[key]?.[0]);
+    else if (list.length) settings[key] = resized(key, list, n);
+  }
+}
 
 /**
- * A machine's per-extruder lists sized as the slicer sizes them when it loads the machine. First one item per extruder
- * variant (printer_extruder_variant), two for a machine limit, a list holding nothing but nil taking its default's first
- * (extend_default_config_length); a list of text or points it can't grow from nothing stays empty. Then, without
- * single-extruder multi-material, one extruder variant list per nozzle, the variants rebuilt from it, and the other
- * per-extruder lists one item per nozzle (Preset::normalize, set_num_extruders).
+ * A machine's per-extruder lists sized as the slicer sizes them when it loads the machine: padded (padLists), then,
+ * without single-extruder multi-material, one extruder variant list per nozzle, the variants rebuilt from it, and the
+ * other per-extruder lists one item per nozzle (Preset::normalize, set_num_extruders). `padded`: padLists has been.
  */
-function sizeLists(settings) {
-  const pad = (keys, n) => {
-    for (const key of keys) {
-      const list = settings[key];
-      if (!Array.isArray(list)) continue;
-      const nil = NIL_LISTS.has(ORCA_OPTIONS.get(key)) && list.every((v) => v === null);
-      if (nil || list.length) settings[key] = resized(key, nil ? [] : list, n);
-    }
-  };
-  const variants = () => settings.printer_extruder_variant?.length ?? settings.nozzle_diameter.length;
-  pad(ORCA_VARIANT_KEYS, variants());
-  pad(ORCA_VARIANT_PAIR_KEYS, variants() * 2);
+function sizeLists(settings, padded = false) {
+  const defaults = defaultSettings();
+  if (!padded) padLists(settings, defaults);
+  const variants = () => variantCount(settings);
   if (settings.single_extruder_multi_material !== false) return;
   const nozzles = settings.nozzle_diameter.length;
   const list = settings.extruder_variant_list;
@@ -102,7 +108,7 @@ function sizeLists(settings) {
     const split = settings.extruder_variant_list.map((v) => String(v).split(/,+/));
     settings.printer_extruder_variant = split.flat();
     settings.printer_extruder_id = split.flatMap((each, i) => each.map(() => i + 1));
-    pad(ORCA_VARIANT_PAIR_KEYS, variants() * 2);
+    padKeys(settings, ORCA_VARIANT_PAIR_KEYS, variants() * 2, defaults);
   }
   for (const key of ORCA_EXTRUDER_KEYS) {
     if (key === "default_filament_profile" || !Array.isArray(settings[key])) continue;
@@ -159,9 +165,44 @@ export function readDevices(dir) {
 // filaments may inherit from.
 const LIBRARY = "OrcaFilamentLibrary";
 
-/** A preset's settings without those set to null, which the slicer passes over as no value (an invalid JSON type),
- *  so the inherited one, or its default, stays. */
-const given = (own) => Object.fromEntries(Object.entries(own).filter(([, v]) => v !== null));
+// What the slicer reads of a preset file as facts about it rather than its settings (load_from_json).
+const FACTS = new Set([
+  "version",
+  "is_custom_defined",
+  "name",
+  "url",
+  "type",
+  "setting_id",
+  "filament_id",
+  "from",
+  "description",
+  "instantiation",
+  "inherits",
+  "includes",
+  "renamed_from",
+]);
+
+/** A preset's settings as the slicer loads them: from text or a list alone, anything else (null, a number, true) passed
+ *  over as an invalid JSON type, so the inherited one, or its default, stays. Its facts as given. */
+const given = (own) =>
+  Object.fromEntries(
+    Object.entries(own).filter(([k, v]) => FACTS.has(k.toLowerCase()) || typeof v === "string" || Array.isArray(v)),
+  );
+
+/** Settings as a condition reads them (settingValue), each it can't read left out. */
+const typedSettings = (raw) =>
+  Object.fromEntries(
+    Object.entries(raw)
+      .map(([key, v]) => [key, settingValue(key, v)])
+      .filter(([, v]) => v !== undefined),
+  );
+let typedDefaults;
+/** The slicer's defaults for a printer preset, as typedSettings reads them; never changed. */
+const defaultSettings = () => (typedDefaults ??= typedSettings(ORCA_PRINTER_DEFAULTS));
+
+// The slicers that pad each machine preset as they load it, before one inheriting it takes its settings
+// (resolve_vendor_preset, parse_subfile): the others keep a base preset as written, and size the printer's alone.
+const PADS_EACH_PRESET = new Set(["orcaslicer", "elegooslicer", "orca-flashforge"]);
 
 /**
  * Every vendor's instantiated filament presets: name, type and the printer presets it goes with (a list or a
@@ -326,6 +367,30 @@ export function readOrcaProfiles(sourceDir, source) {
       return merged;
     };
 
+    // Each machine preset's settings as a condition reads them, where the slicer pads each preset it loads: its
+    // parent's as the slicer left them, its own over them, then padded, and sized whole where it's instantiated, as
+    // the slicer normalizes one (resolve_vendor_preset).
+    const padded = new Map();
+    const paddedSettings = (name, seen = new Set()) => {
+      if (padded.has(name)) return padded.get(name);
+      const own = presets.machine.get(name);
+      const parent =
+        own.inherits && !seen.has(own.inherits) && presets.machine.has(own.inherits)
+          ? paddedSettings(own.inherits, new Set(seen).add(name))
+          : defaultSettings();
+      const settings = { ...parent };
+      for (const [key, v] of Object.entries(given(own))) {
+        if (key === "inherits" || key === "instantiation") continue;
+        const value = settingValue(key, v);
+        if (value === undefined) delete settings[key];
+        else settings[key] = value;
+      }
+      padLists(settings, parent);
+      if (String(own.instantiation ?? "") !== "false") sizeLists(settings, true);
+      padded.set(name, settings);
+      return settings;
+    };
+
     const models = new Map();
     for (const entry of vendor.machine_model_list) {
       const file = path.join(vendorPath, entry.sub_path ?? "");
@@ -379,12 +444,12 @@ export function readOrcaProfiles(sourceDir, source) {
       if (exclude.every(([x, y]) => x === 0 && y === 0)) exclude = [];
       // Every setting the machine gives, and the slicer's default for each other one a printer preset holds, as a
       // condition reads them, so a condition reading one isn't refused; its lists sized as the slicer sizes them.
-      const settings = Object.fromEntries(
-        Object.entries({ ...ORCA_PRINTER_DEFAULTS, ...r })
-          .map(([key, v]) => [key, settingValue(key, v)])
-          .filter(([, v]) => v !== undefined),
-      );
-      sizeLists(settings);
+      let settings;
+      if (PADS_EACH_PRESET.has(source.id)) settings = { ...paddedSettings(name) };
+      else {
+        settings = typedSettings({ ...ORCA_PRINTER_DEFAULTS, ...r });
+        sizeLists(settings);
+      }
       // One per nozzle size, as the slicer counts them; never fewer than one, as an empty list reads as one 0.
       const extruders = settings.nozzle_diameter.length;
       // Its notes, model and variant among the settings, unescaped as the slicer reads them.

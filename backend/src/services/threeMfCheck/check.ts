@@ -3,8 +3,9 @@
 
 import JSZip from "jszip";
 import { adapt3mf, classify3mf, planAdaptation, slicerProfile, type ThreeMfFormat } from "../../adapter";
-import { parseModelSettings, parsePlates, readBambuPackage } from "../../adapter/readers/bambuProject";
+import { readBambuPackage } from "../../adapter/readers/bambuProject";
 import { asArray, extractBambuSettings, firstValue, prusaList, type Settings } from "../../adapter/settings";
+import { NotXmlError } from "../../adapter/xml";
 import { printerForName, printerSummary } from "../../printers/catalogue";
 import { eufyPrinterOf, isEufyPrinterPreset, prusaTextValue } from "../../printers/eufyStudioPresets";
 import { printerTarget } from "../../printers/targets";
@@ -211,6 +212,21 @@ export async function runThreeMfCheck(
   rules: ThreeMfRules,
   options: ThreeMfCheckOptions = {},
 ): Promise<ThreeMfCheckRun> {
+  try {
+    return await checkFile(input, rules, options);
+  } catch (error) {
+    // A file the slicer's XML reader refuses (a comment left open, say) is one it can't open.
+    if (!(error instanceof NotXmlError)) throw error;
+    const issue: ThreeMfIssue = { check: "project", problem: "unreadable", plate: null, fix: null };
+    return { result: { printer: null, needsPrinter: false, issues: [issue] }, zip: null };
+  }
+}
+
+async function checkFile(
+  input: Uint8Array,
+  rules: ThreeMfRules,
+  options: ThreeMfCheckOptions,
+): Promise<ThreeMfCheckRun> {
   // What's read and written is Bambu Studio's layout, which only the slicers reading it can be checked for: a site
   // whose slicer reads PrusaSlicer's is checked as `checkAs`'s, and its copy written from that.
   const prusaSite = slicerProfile(rules.slicer)?.reads === "prusa";
@@ -331,13 +347,8 @@ export async function runThreeMfCheck(
     });
   }
   const zip = plan ? (await adapt3mf(source, plan, { printer: target.recipe })).zip : source;
+  // Its model settings read as the slicer reads them, comments left out (parseModelSettings, parsePlates).
   const pkg = await readBambuPackage(zip);
-  // What the slicer reads of model_settings.config, comments left out as its XML reader leaves them.
-  if (pkg.modelSettingsXml?.includes("<!--")) {
-    const xml = withoutComments(pkg.modelSettingsXml);
-    pkg.modelSettings = parseModelSettings(xml);
-    pkg.plates = parsePlates(xml);
-  }
   if (!pkg.config) {
     issues.length = 0;
     issues.push({ check: "project", problem: "not-a-project", plate: null, fix: null });

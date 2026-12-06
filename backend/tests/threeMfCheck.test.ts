@@ -22,6 +22,7 @@ import {
   attrValue,
   readLayout,
   withAttr,
+  withoutComments,
   type Box2,
   type Box3,
   type LayoutItem,
@@ -1552,6 +1553,33 @@ describe("3MF check for publishing", () => {
     expect((await fixed(await shells("close_holes"))).issues.map((issue) => issue.fix)).toEqual([null]);
   });
 
+  it("reads a CDATA section holding a comment's opening as text, and calls a comment left open unreadable", async () => {
+    const zip = await JSZip.loadAsync(
+      await bambuProject({ objects: [coin()], items: [{ object: 0, at: [120, 120] }] }),
+    );
+    const config = await zip.file("Metadata/model_settings.config")!.async("string");
+    const settingsWith = async (text: string) => {
+      zip.file("Metadata/model_settings.config", config.replace("</config>", `${text}\n</config>`));
+      return fixed(await zip.generateAsync({ type: "uint8array" }));
+    };
+    // Valid XML, which the slicer opens: the "<!--" is the CDATA section's text.
+    expect(await settingsWith("<note><![CDATA[<!--]]></note><!-- note -->")).toEqual(await settingsWith(""));
+    // A comment never closed, for which the slicer's XML reader refuses the file.
+    expect(await settingsWith("<!-- never closed")).toEqual({
+      printer: null,
+      needsPrinter: false,
+      issues: [{ check: "project", problem: "unreadable", plate: null, fix: null }],
+      copy: null,
+    });
+  });
+
+  it("blanks comments alone, a CDATA section or instruction holding a comment's opening left as it is", () => {
+    const xml = "<a><![CDATA[<!--]]><?pi <!-- ?><!-- x --><b/></a>";
+    expect(withoutComments(xml)).toBe(`<a><![CDATA[<!--]]><?pi <!-- ?>${" ".repeat(10)}<b/></a>`);
+    // One never closed is left: the text past it is in it.
+    expect(withoutComments("<a><!-- x --><!-- open")).toBe(`<a>${" ".repeat(10)}<!-- open`);
+  });
+
   it("keeps a tower corner that can be written on a bed narrower than a step", () => {
     const flat = towerSettings({
       layer_height: "0.2",
@@ -3023,6 +3051,21 @@ describe("3MF check for publishing", () => {
       expect(token.maxX).toBeLessThanOrEqual(220);
       expect(two.objects).toContain('key="name" value="Token"');
       expect(two.objects).not.toMatch(/Ghost|perimeters/);
+    });
+
+    it("copies a project whose model settings hold a comment's opening in a CDATA section", async () => {
+      const bytes = await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] });
+      const zip = await JSZip.loadAsync(bytes);
+      const xml = await zip.file("Metadata/model_settings.config")!.async("string");
+      // Valid XML, which the slicer opens: the "<!--" is the CDATA section's text.
+      zip.file(
+        "Metadata/model_settings.config",
+        xml.replace("</config>", "<note><![CDATA[<!--]]></note><!-- note -->\n</config>"),
+      );
+      const withText = await copyFor(await zip.generateAsync({ type: "uint8array" }), { printer: M5C });
+      const plain = await copyFor(bytes, { printer: M5C });
+      expect(withText.issues).toEqual(plain.issues);
+      expect(withText.copy).not.toBeNull();
     });
 
     it("sends eufyMake Studio's own project as it is only where its nozzle is the printer's too", async () => {

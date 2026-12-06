@@ -20,6 +20,11 @@ const CDATA = 1;
 // A tag after its `<`: up to its `>`, past quoted values, with no `<` in it.
 const TAG_BODY = /[^<>"']*(?:(?:"[^"<]*"|'[^'<]*')[^<>"']*)*>/y;
 
+/** A text an XML reader refuses, as xmlSpans reads it: a file holding one is one the slicer can't open. */
+export class NotXmlError extends Error {
+  name = "NotXmlError";
+}
+
 /**
  * The text's comments, CDATA sections and processing instructions as [start, end, kind], found in one pass forward
  * that reads each tag between them whole, so a text costs one read however many it leaves open. One left open, a tag
@@ -33,12 +38,12 @@ function xmlSpans(xml: string): [number, number, number][] {
     if (kind >= 0) {
       const { open, close } = SPANS[kind];
       const end = xml.indexOf(close, at + open.length);
-      if (end < 0) throw new Error(`Not XML: the ${open} at ${at} is never closed`);
+      if (end < 0) throw new NotXmlError(`Not XML: the ${open} at ${at} is never closed`);
       spans.push([at, end + close.length, kind]);
       at = xml.indexOf("<", end + close.length);
     } else {
       TAG_BODY.lastIndex = at + 1;
-      if (!TAG_BODY.test(xml)) throw new Error(`Not XML: the tag at ${at} isn't closed before the next <`);
+      if (!TAG_BODY.test(xml)) throw new NotXmlError(`Not XML: the tag at ${at} isn't closed before the next <`);
       at = xml.indexOf("<", TAG_BODY.lastIndex);
     }
   }

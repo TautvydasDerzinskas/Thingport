@@ -234,9 +234,34 @@ function transformValid(value: string | null): boolean {
 /** A number as atof reads all of it: JavaScript's Number reads "0b1111000" as 120, which atof reads as 0. */
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
-/** The text with its comments blanked to spaces, so what an XML reader skips is skipped and every offset still holds. */
+// What an XML reader passes over as no element, each read whole: a "<!--" in a CDATA section or instruction is no comment.
+const SPANS = [
+  { open: "<!--", close: "-->" },
+  { open: "<![CDATA[", close: "]]>" },
+  { open: "<?", close: "?>" },
+];
+
+/** The text with its comments blanked to spaces, so what an XML reader skips is skipped and every offset still holds;
+ *  its CDATA sections and processing instructions as they are. Read forward once, up to a span left open. */
 export function withoutComments(xml: string): string {
-  return xml.replace(/<!--[\s\S]*?-->/g, (comment) => " ".repeat(comment.length));
+  const chunks: string[] = [];
+  let last = 0;
+  for (let at = xml.indexOf("<"); at >= 0;) {
+    const span = SPANS.find(({ open }) => xml.startsWith(open, at));
+    if (!span) {
+      at = xml.indexOf("<", at + 1);
+      continue;
+    }
+    const end = xml.indexOf(span.close, at + span.open.length);
+    if (end < 0) break;
+    const after = end + span.close.length;
+    if (span === SPANS[0]) {
+      chunks.push(xml.slice(last, at), " ".repeat(after - at));
+      last = after;
+    }
+    at = xml.indexOf("<", after);
+  }
+  return last ? chunks.join("") + xml.slice(last) : xml;
 }
 
 export function buildItems(rootXml: string) {

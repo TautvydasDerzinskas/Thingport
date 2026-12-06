@@ -342,9 +342,9 @@ const ROOT = `<?xml version="1.0" encoding="UTF-8"?>
 </model>
 `;
 
-async function project(): Promise<Uint8Array> {
+async function project(root = ROOT): Promise<Uint8Array> {
   const zip = new JSZip();
-  zip.file("3D/3dmodel.model", ROOT);
+  zip.file("3D/3dmodel.model", root);
   zip.file("3D/Objects/object_1.model", '<model><resources><object id="1"><mesh/></object></resources></model>');
   zip.file("Metadata/project_settings.config", JSON.stringify(DESIGNER));
   zip.file(
@@ -387,6 +387,25 @@ describe("the copy for a printer", () => {
       printer: "Bambu Lab A1 mini 0.4 nozzle",
       process: "0.20mm Standard @BBL A1M",
     });
+  });
+
+  it("moves the build's items past a <build in a comment, and keeps the comment", async () => {
+    const target = printerTarget("bambustudio", "bambulab-a1mini", "0.4");
+    if (!target) throw new Error("the catalogue has no A1 mini in Bambu Studio");
+    const plan = planAdaptation(FORMAT, slicerProfile("bambustudio"), target.choice) as AdaptPlan;
+    // In the build, with a "<" in a quoted value, as a comment may hold; after it, where it's the last "<build".
+    for (const comment of ['<!-- an old <build note="<"> -->', "<!-- <build> -->"]) {
+      const root = ROOT.replace(
+        " </build>",
+        comment.includes("old") ? ` ${comment}\n </build>` : ` </build>\n ${comment}`,
+      );
+      const written = await adapt3mf(await project(root), plan, { printer: target.recipe });
+      const zip = await JSZip.loadAsync(await written.zip.generateAsync({ type: "uint8array" }));
+      const out = await zip.file("3D/3dmodel.model")!.async("string");
+      expect(out).toContain('<item objectid="2" transform="1 0 0 0 1 0 0 0 1 90 90 2" printable="1"/>');
+      expect(out).toContain('<item objectid="4" transform="1 0 0 0 1 0 0 0 1 306 90 2" printable="1"/>');
+      expect(out).toContain(comment);
+    }
   });
 
   it("is the plain copy without the catalogue's recipe, or without project settings to name presets in", async () => {

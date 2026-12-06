@@ -791,6 +791,86 @@ describe("the catalogue generator", () => {
     }
   });
 
+  it("pads an Orca base preset before one inherits it where the slicer does, and passes over a setting not in text", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-bases-"));
+    const write = (file: string, json: object) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), JSON.stringify(json));
+    };
+    try {
+      write("Acme.json", {
+        name: "Acme",
+        machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
+      });
+      write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
+      const twoVariants = ["Direct Drive Standard", "Direct Drive High Flow"];
+      for (const [name, own] of [
+        // A base of the default's one extruder variant, which the slicer pads to that one before a preset inherits it.
+        [
+          "Acme base",
+          {
+            instantiation: "false",
+            retraction_length: ["0.8", "1.2"],
+            nozzle_type: ["brass"],
+            max_layer_height: ["0.28"],
+          },
+        ],
+        // Two variants inheriting it: its one retraction length twice, a list of nils the base's first, and a number,
+        // which the slicer passes over as no setting, leaving the base's.
+        [
+          "Acme One inherited",
+          {
+            inherits: "Acme base",
+            printer_extruder_variant: twoVariants,
+            nozzle_type: ["nil"],
+            max_layer_height: 0.1,
+          },
+        ],
+        // Its own two lengths are its own.
+        [
+          "Acme One own",
+          { inherits: "Acme base", printer_extruder_variant: twoVariants, retraction_length: ["0.8", "1.2"] },
+        ],
+      ] as const)
+        write(`Acme/machine/${name}.json`, {
+          type: "machine",
+          name,
+          instantiation: "true",
+          printer_model: "Acme One",
+          ...own,
+        });
+      for (const [name, condition] of [
+        ["Second retraction", "retraction_length[1] == 1.2"],
+        ["Brass", "nozzle_type[0] == 4"],
+        ["Tall layers", "max_layer_height[0] > 0.2"],
+      ])
+        write(`Acme/process/${name}.json`, {
+          type: "process",
+          name,
+          instantiation: "true",
+          compatible_printers_condition: condition,
+        });
+      const fits = (source: object) =>
+        Object.fromEntries(
+          readOrcaProfiles(dir, source).vendors[0].models[0].variants.map((v: any) => [
+            v.preset,
+            v.processes.map((p: any) => p.name).toSorted(),
+          ]),
+        );
+      expect(fits({ id: "orcaslicer" })).toEqual({
+        "Acme One inherited": ["Brass", "Tall layers"],
+        "Acme One own": ["Brass", "Second retraction", "Tall layers"],
+      });
+      // A slicer keeping a base as written (Bambu Studio's) sizes the printer's lists alone, the nils from its defaults.
+      expect(fits({ id: "bambustudio" })).toEqual({
+        "Acme One inherited": ["Second retraction", "Tall layers"],
+        "Acme One own": ["Brass", "Second retraction", "Tall layers"],
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("reads a PrusaSlicer printer's settings in a print's condition as the slicer reads them", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prusa-profiles-"));
     try {
@@ -913,6 +993,39 @@ compatible_printers_condition = retract_lift_above[0] == 0
       ]);
       // One ending in a lone backslash, which the slicer won't load, is reported.
       expect(read.problems).toEqual([expect.stringMatching(/condition of Lone backslash not read/)]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("gives a PrusaSlicer condition no extruders for a printer without nozzle sizes, which has one all the same", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prusa-nozzles-"));
+    try {
+      fs.mkdirSync(path.join(dir, "resources", "profiles"), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, "resources", "profiles", "Acme.ini"),
+        `[vendor]
+name = Acme
+
+[printer_model:ONE]
+name = Acme One
+technology = FFF
+
+[printer:Acme One sizeless]
+printer_model = ONE
+nozzle_diameter =
+
+[print:None]
+compatible_printers_condition = num_extruders == 0
+
+[print:One]
+compatible_printers_condition = num_extruders == 1
+`,
+      );
+      const { variants } = readPrusaProfiles(dir).vendors[0].models[0];
+      expect(variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name), v.extruders])).toEqual([
+        ["Acme One sizeless", ["None"], 1],
+      ]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

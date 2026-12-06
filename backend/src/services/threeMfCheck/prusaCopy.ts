@@ -195,14 +195,9 @@ export async function writePrusaCopy(
 ): Promise<PrusaCopy> {
   const target = eufyPrinter(printer.id, printer.nozzle);
   if (!target) throw new Error(`eufyMake Studio has no preset for ${printer.id} with a ${printer.nozzle} mm nozzle`);
-  // Its model settings as the check read them, comments left out as the slicer's XML reader leaves them: a
-  // commented-out plate or object isn't counted, nor read over the one it repeats.
-  let before = await readBambuPackage(zip);
-  if (before.modelSettingsXml?.includes("<!--")) {
-    const entry = before.filesByKey["metadata/model_settings.config"];
-    zip.file(entry.relativePath, withoutComments(before.modelSettingsXml));
-    before = await readBambuPackage(zip);
-  }
+  // Its model settings as the check read them, comments left out as the slicer's XML reader leaves them
+  // (parseModelSettings, parsePlates): a commented-out plate or object isn't counted, nor read over the one it repeats.
+  const before = await readBambuPackage(zip);
   // Its parts' model files too, as the check read them: a commented-out object isn't taken over the live one it
   // repeats. The root's are blanked as its build is written.
   for (const [key, rec] of Object.entries(before.filesByKey)) {

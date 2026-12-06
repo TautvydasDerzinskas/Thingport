@@ -161,12 +161,13 @@ export function readPrusaProfiles(sourceDir) {
         const fill = list.length ? list[0] : settingValue(key, PRUSA_PRINTER_DEFAULTS[key])?.[0];
         settings[key] = Array.from({ length: sizes.length }, (_, i) => (i < list.length ? list[i] : fill));
       }
-      // One per nozzle size, as the slicer counts them (Preset.cpp); never fewer than one.
+      // One per nozzle size, as the slicer counts them; never fewer than one.
       const extruders = Math.max(1, sizes.length);
       // Its notes, model and variant among the settings, unescaped as the slicer reads them.
       const env = {
         ...settings,
-        num_extruders: extruders,
+        // As many as it has sizes, as the slicer gives a condition (Preset.cpp): none for an empty list.
+        num_extruders: sizes.length,
         printer_technology: "FFF",
         // The preset's own name, which the slicer gives a condition too (Preset.cpp).
         printer_preset: name,

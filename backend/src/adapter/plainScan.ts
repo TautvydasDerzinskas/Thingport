@@ -4,10 +4,19 @@
 
 import type { PlainModelScan } from "./format";
 
-// Either quote, as XML quotes an attribute either way.
-const COLOUR_RE = /<(?:[\w-]+:)?(?:color\b[^>]*?\bcolor|base\b[^>]*?\bdisplaycolor)\s*=\s*["']#?([0-9a-f]{6})/gi;
-const TRIANGLE_RE = /<(?:[\w-]+:)?triangle\b[^>]*>/gi;
-const PAINT_RE = /\b(?:slic3rpe:mmu_segmentation|paint_color)\s*=\s*["'][0-9a-f]/i;
+// A colour's, a base material's or a triangle's tag, its quoted values (in either quote) read whole and none holding a
+// "<", as XML allows none, so an attribute's text isn't taken for an attribute. Without its ">", the start of one.
+const TAG = String.raw`<(?:[\w-]+:)?(color|base|triangle)(?=[\s/>])((?:[^<>"']|"[^"<]*"|'[^'<]*')*)`;
+const TAG_RE = new RegExp(`${TAG}>`, "gi");
+const TAG_START_RE = new RegExp(`^${TAG}`, "i");
+// An attribute named one of `names` with its value starting as `value` says, past the attributes before it, each read
+// whole, so a name in another's value isn't taken for one.
+const attribute = (names: string, value: string) =>
+  new RegExp(String.raw`^(?:\s*[^\s=/<>"']+\s*=\s*(?:"[^"]*"|'[^']*'))*?\s*(?:${names})\s*=\s*["']${value}`, "i");
+const COLOUR = { color: attribute("color", "#?([0-9a-f]{6})"), base: attribute("displaycolor", "#?([0-9a-f]{6})") };
+const PAINTED = attribute("slic3rpe:mmu_segmentation|paint_color", "[0-9a-f]");
+// Only a triangle naming painting is read for it, as most aren't painted.
+const NAMES_PAINT = /mmu_segmentation|paint_color/i;
 
 export type PlainModelScanner = {
   /** The next piece of a model file's text; a tag split between two pieces is read with the second. */
@@ -16,8 +25,6 @@ export type PlainModelScanner = {
   endFile(): void;
   result(): PlainModelScan;
 };
-
-const OPEN_TRIANGLE_RE = /^<(?:[\w-]+:)?triangle\b/i;
 
 /** The most of a tag kept from one piece for the next. A longer one (a comment that never ends, say) is read from its
  *  start alone, so that it isn't searched again with every piece and kept whole. */
@@ -30,12 +37,18 @@ export function plainModelScanner(): PlainModelScanner {
   let carry = "";
   // Inside a tag too long to keep: the rest of it, up to its `>`, is passed over.
   let skipping = false;
-  const read = (whole: string) => {
-    for (const m of whole.matchAll(COLOUR_RE)) colours.add(m[1].toUpperCase());
-    for (const m of whole.matchAll(TRIANGLE_RE)) {
+  const readTag = (name: string, attrStr: string) => {
+    const kind = name.toLowerCase();
+    if (kind === "triangle") {
       triangles++;
-      if (PAINT_RE.test(m[0])) painted++;
+      if (NAMES_PAINT.test(attrStr) && PAINTED.test(attrStr)) painted++;
+      return;
     }
+    const colour = COLOUR[kind as "color" | "base"].exec(attrStr)?.[1];
+    if (colour) colours.add(colour.toUpperCase());
+  };
+  const read = (whole: string) => {
+    for (const m of whole.matchAll(TAG_RE)) readTag(m[1], m[2]);
   };
   return {
     add(text) {
@@ -53,12 +66,8 @@ export function plainModelScanner(): PlainModelScanner {
       const open = carry.indexOf("<");
       if (open >= 0) {
         // What its start says: a triangle, painted or not, or a colour.
-        const tag = carry.slice(open);
-        for (const m of tag.matchAll(COLOUR_RE)) colours.add(m[1].toUpperCase());
-        if (OPEN_TRIANGLE_RE.test(tag)) {
-          triangles++;
-          if (PAINT_RE.test(tag)) painted++;
-        }
+        const start = TAG_START_RE.exec(carry.slice(open));
+        if (start) readTag(start[1], start[2]);
         skipping = true;
       }
       carry = "";
