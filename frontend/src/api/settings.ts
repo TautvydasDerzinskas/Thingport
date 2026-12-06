@@ -790,8 +790,8 @@ export const settingsApi = {
   },
 
   // Null means never set.
-  getTheme: async (): Promise<ThemePreferences> => {
-    const res = await fetch(`${apiBase()}/settings/theme`, { headers: authHeaders() });
+  getTheme: async (signal?: AbortSignal): Promise<ThemePreferences> => {
+    const res = await fetch(`${apiBase()}/settings/theme`, { headers: authHeaders(), signal });
     assertOk(res, "Failed to load theme setting");
     return res.json();
   },

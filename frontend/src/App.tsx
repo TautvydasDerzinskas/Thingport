@@ -83,6 +83,7 @@ import {
   tokenLifetime,
 } from "./utils/auth";
 import { useResolvedTheme } from "./hooks/useResolvedTheme";
+import { confirmSavedTheme, paintPageRoot, readCachedTheme } from "./utils/themeCache";
 import { setCachedAccentColor, setCachedRenderColor, useAccentColor } from "./hooks/useAccentColor";
 import { resetCardPreview } from "./hooks/useCardPreview";
 import { resetPrintProfilesView } from "./hooks/usePrintProfilesView";
@@ -517,11 +518,19 @@ export default function App() {
   const sessionExpiredRef = React.useRef(false);
   const [previewMode, setPreviewMode] = React.useState<PreviewMode>("automatic");
   // Server-persisted so it follows the account across devices.
-  const [themeSelection, setThemeSelection] = React.useState<ThemeSelection>("light");
-  const confirmedTheme = React.useRef<ThemeSelection>("light");
+  // Starts from this browser's copy so the first paint is in the theme the server is about to confirm.
+  const [themeSelection, setThemeSelection] = React.useState<ThemeSelection>(() => readCachedTheme() ?? "light");
+  const confirmedTheme = React.useRef<ThemeSelection>(themeSelection);
+  // Theme picks are numbered: the latest, the latest whose save has finished either way, and the latest saved.
+  const latestThemeSave = React.useRef(0);
+  const settledThemeSave = React.useRef(0);
+  const succeededThemeSave = React.useRef(0);
+  // Whose the latest pick is: another account's, still being saved, doesn't keep this one's theme off screen.
+  const latestThemeSaveAccount = React.useRef<string | undefined>(undefined);
   const resolvedTheme = useResolvedTheme(themeSelection);
   const accent = useAccentColor();
   const muiTheme = React.useMemo(() => buildTheme(resolvedTheme, accent), [resolvedTheme, accent]);
+  React.useLayoutEffect(() => paintPageRoot(muiTheme.thingport.pageBackground), [muiTheme.thingport.pageBackground]);
   // index.html's theme-color tags follow the OS; this makes the title bar follow the theme
   // actually shown, which can be a manual light/dark choice.
   React.useEffect(() => {
@@ -583,15 +592,22 @@ export default function App() {
       return;
     }
     let active = true;
+    // Aborted when the session changes: its answer would be dropped anyway.
+    const read = new AbortController();
+    const savedBefore = succeededThemeSave.current;
     (async () => {
       try {
-        const saved = await settingsApi.getTheme();
+        const saved = await settingsApi.getTheme(read.signal);
         // An answer for a token that's since changed belongs to someone else's session.
         if (!active) return;
-        // Null means never set: the theme stays as it is, the accent is the default.
-        if (saved.theme) {
-          confirmedTheme.current = saved.theme;
-          setThemeSelection(saved.theme);
+        // Null means never set: the theme and the accent are the defaults. A save that went through meanwhile is newer
+        // than this answer; otherwise it's what a failed pick goes back to, shown unless this account's pick is still
+        // being saved.
+        if (succeededThemeSave.current === savedBefore) {
+          confirmedTheme.current = confirmSavedTheme(saved.theme);
+          const picking =
+            settledThemeSave.current !== latestThemeSave.current && latestThemeSaveAccount.current === readUser()?.id;
+          if (!picking) setThemeSelection(confirmedTheme.current);
         }
         setCachedAccentColor(saved.accent ?? DEFAULT_ACCENT);
         setCachedRenderColor(saved.renderColor);
@@ -599,6 +615,7 @@ export default function App() {
     })();
     return () => {
       active = false;
+      read.abort();
     };
   }, [token]);
   const apiUp = health?.ok ?? null;
@@ -708,22 +725,36 @@ export default function App() {
 
   // Saves run one at a time so a failure rolls back to the last saved theme, never a pending pick.
   const themeSaves = React.useRef<Promise<unknown>>(Promise.resolve());
-  const latestThemeSave = React.useRef(0);
   /** Resolves false when the save failed and the theme went back. */
   const handleThemeChange = React.useCallback(
     (selected: ThemeSelection): Promise<boolean> => {
       const save = ++latestThemeSave.current;
+      // A pick belongs to the account that made it: once that account has signed out, or another has signed in, it's
+      // neither sent nor confirmed, and a refusal of it signs no one out.
+      const account = readUser()?.id;
+      latestThemeSaveAccount.current = account;
+      const stillSignedIn = () => Boolean(readToken()) && readUser()?.id === account;
       setThemeSelection(selected);
+      const goBack = () => {
+        settledThemeSave.current = save;
+        if (save === latestThemeSave.current) setThemeSelection(confirmedTheme.current);
+        return false;
+      };
       const result = themeSaves.current.then(async () => {
+        if (!stillSignedIn()) return goBack();
         try {
           await settingsApi.updateTheme({ theme: selected });
-          confirmedTheme.current = selected;
-          return true;
         } catch (err) {
-          if (save === latestThemeSave.current) setThemeSelection(confirmedTheme.current);
-          if (err instanceof UnauthorizedError) handleUnauthorized();
+          goBack();
+          if (err instanceof UnauthorizedError && stillSignedIn()) handleUnauthorized();
           return false;
         }
+        if (!stillSignedIn()) return goBack();
+        settledThemeSave.current = succeededThemeSave.current = save;
+        confirmedTheme.current = confirmSavedTheme(selected);
+        // Back on screen if something replaced it meanwhile, such as another account's theme between two sign-ins.
+        if (save === latestThemeSave.current) setThemeSelection(selected);
+        return true;
       });
       themeSaves.current = result;
       return result;
