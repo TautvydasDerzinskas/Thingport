@@ -13,6 +13,7 @@ const TOOLS = [
   "add_model_files",
   "remove_model_file",
   "rename_model_file",
+  "set_model_file_role",
 ];
 
 it("describes the model file tools as the snapshot pins", async () => {

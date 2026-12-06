@@ -33,6 +33,8 @@ export const STORAGE_SITES = [
   "journal.remove",
   "journal.move",
   "journal.target",
+  "journal.landed",
+  "journal.source",
 ] as const;
 export type StorageSite = (typeof STORAGE_SITES)[number];
 
@@ -78,10 +80,13 @@ export function lockQueued(site: LockSite, key: string): void {
 }
 
 export type FileState =
-  { state: "file"; size: number; mtimeNs: string; ino: string } | { state: "missing" } | { state: "not-a-file" };
+  | { state: "file"; size: number; mtimeNs: string; ino: string; ctimeNs: string }
+  | { state: "missing" }
+  // `blocked`: a folder on the way is a file (ENOTDIR), so nothing can be put there under any name.
+  | { state: "not-a-file"; blocked?: true };
 
 /** A stored file opened to be read, and what it was when it was opened. */
-export type OpenedFile = { handle: FileHandle; size: number; mtimeNs: string };
+export type OpenedFile = { handle: FileHandle; size: number; mtimeNs: string; ino: string; ctimeNs: string };
 
 /** The codes that mean nothing is there. */
 export function isMissingError(err: unknown): boolean {
@@ -91,7 +96,13 @@ export function isMissingError(err: unknown): boolean {
 
 function stateOf(stat: fsSync.BigIntStats): FileState {
   return stat.isFile()
-    ? { state: "file", size: Number(stat.size), mtimeNs: String(stat.mtimeNs), ino: String(stat.ino) }
+    ? {
+        state: "file",
+        size: Number(stat.size),
+        mtimeNs: String(stat.mtimeNs),
+        ino: String(stat.ino),
+        ctimeNs: String(stat.ctimeNs),
+      }
     : { state: "not-a-file" };
 }
 
@@ -121,20 +132,42 @@ export function fileStateSync(abs: string, site: StorageSite): FileState {
 /** `abs` opened for reading, or null when no regular file is there; other errors throw. Reaches `open:<site>` before
  *  opening and `opened:<site>` once open, so a test can change the disk or the row in between. The caller checks that
  *  its row, read again, still names this path before reading (Fs 2), and closes the handle; on an error once it's
- *  open, it's closed here. NONBLOCK, so a FIFO put in a file's place answers at once rather than holding a thread. */
-export async function openStored(abs: string, site: StorageSite): Promise<OpenedFile | null> {
+ *  open, it's closed here. NONBLOCK, so a FIFO put in a file's place answers at once rather than holding a thread.
+ *  `follow: false` (a move's source) opens no link: one there is no file of the model's (Fs 1), answered as null. */
+export async function openStored(
+  abs: string,
+  site: StorageSite,
+  { follow = true }: { follow?: boolean } = {},
+): Promise<OpenedFile | null> {
   let handle: FileHandle;
+  // Where the open can't refuse a link itself (Windows has no O_NOFOLLOW), one is looked for first. One put there
+  // after that look is followed to a file moved to make room for it, which its caller's look at the file opened
+  // refuses (its change time moved) before a byte is read.
+  const noFollow = fsSync.constants.O_NOFOLLOW;
   try {
     await checkpoint(`open:${site}`, { path: abs });
-    handle = await fs.open(abs, fsSync.constants.O_RDONLY | fsSync.constants.O_NONBLOCK);
+    if (!follow && noFollow === undefined && (await fs.lstat(abs)).isSymbolicLink()) return null;
+    handle = await fs.open(
+      abs,
+      fsSync.constants.O_RDONLY | fsSync.constants.O_NONBLOCK | (follow ? 0 : (noFollow ?? 0)),
+    );
   } catch (err) {
     if (isMissingError(err)) return null;
+    if (!follow && (err as NodeJS.ErrnoException | null)?.code === "ELOOP") return null;
     throw err;
   }
   try {
     await checkpoint(`opened:${site}`, { path: abs });
     const stat = await handle.stat({ bigint: true });
-    if (stat.isFile()) return { handle, size: Number(stat.size), mtimeNs: String(stat.mtimeNs) };
+    if (stat.isFile()) {
+      return {
+        handle,
+        size: Number(stat.size),
+        mtimeNs: String(stat.mtimeNs),
+        ino: String(stat.ino),
+        ctimeNs: String(stat.ctimeNs),
+      };
+    }
   } catch (err) {
     await handle.close().catch(() => undefined);
     throw err;
@@ -161,7 +194,7 @@ export async function entryState(abs: string, site: StorageSite): Promise<FileSt
     return stateOf(await fs.lstat(abs, { bigint: true }));
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return { state: "missing" };
-    if ((err as NodeJS.ErrnoException)?.code === "ENOTDIR") return { state: "not-a-file" };
+    if ((err as NodeJS.ErrnoException)?.code === "ENOTDIR") return { state: "not-a-file", blocked: true };
     throw err;
   }
 }
@@ -255,8 +288,61 @@ export async function removeTree(abs: string): Promise<void> {
 }
 
 /** A copy of `from` at `to`, never over a file there: a placement across disks (EXDEV). */
-export async function copyExclusive(from: string, to: string): Promise<void> {
-  await fs.copyFile(from, to, fsSync.constants.COPYFILE_EXCL);
+/** Copies the first `size` bytes `source` holds (its size when opened) to a new file at `to` (EEXIST when one is
+ *  there), with the source's permissions: the bytes of the file opened, whatever its path holds by now,
+ *  and no more of them however long a writer keeps adding. ESHORT when the source or the copy ends up another size.
+ *  Returns the copy as written, from its own handle, and tells `tell.written` it first (`tell.opened` its inode
+ *  once it's made). The source handle stays open, for
+ *  its caller to close. */
+export async function copyOpened(
+  source: FileHandle,
+  to: string,
+  size: number,
+  tell: {
+    opened?: (ino: string) => void;
+    written?: (made: { size: number; mtimeNs: string; ino: string; ctimeNs: string }) => void;
+  } = {},
+): Promise<{ size: number; mtimeNs: string; ino: string; ctimeNs: string }> {
+  const mode = (await source.stat()).mode & 0o777;
+  const target = await fs.open(to, "wx", mode);
+  try {
+    // Its inode, before a byte is written: a write that fails part-way still leaves the caller the file it made.
+    tell.opened?.(String((await target.stat({ bigint: true })).ino));
+    // Set again, as the process's umask narrows the mode a file is made with. Where the disk lets it: a share that
+    // sets modes itself refuses, and keeps its own.
+    await target.chmod(mode).catch(() => undefined);
+    // Read and written by position, so neither handle is closed by a stream's end.
+    const chunk = Buffer.allocUnsafe(1 << 20);
+    let at = 0;
+    while (at < size) {
+      const { bytesRead } = await source.read(chunk, 0, Math.min(chunk.length, size - at), at);
+      if (!bytesRead) break;
+      let written = 0;
+      while (written < bytesRead) written += (await target.write(chunk, written, bytesRead - written)).bytesWritten;
+      at += bytesRead;
+    }
+    // Flushed through its own handle, which may write: reopened to flush, a read-only copy would be made writable on
+    // Windows first, which moves the change time it's known by.
+    await target.sync();
+    const stat = await target.stat({ bigint: true });
+    // Its change time too, which a write that puts the bytes and modified time back still moves.
+    const made = {
+      size: Number(stat.size),
+      mtimeNs: String(stat.mtimeNs),
+      ino: String(stat.ino),
+      ctimeNs: String(stat.ctimeNs),
+    };
+    // Told before it's refused and before the handle closes, so the caller has the copy's stamp whatever fails after:
+    // its undo takes away only that file, not one put at its name since.
+    tell.written?.(made);
+    // Cut short (made shorter as it was copied): not a copy of the file opened, whatever it's made into after.
+    if (at < size) throw Object.assign(new Error(`The file copied to ${to} was cut short`), { code: "ESHORT" });
+    // Not the bytes copied (another writer cut or added to it since): no copy of the file opened either.
+    if (made.size !== size) throw Object.assign(new Error(`The copy at ${to} was changed`), { code: "ESHORT" });
+    return made;
+  } finally {
+    await target.close();
+  }
 }
 
 /** Removes `from` and the folders above it while they're empty, up to (never) `root`: rmdir only, so a folder with

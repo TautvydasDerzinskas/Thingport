@@ -26,7 +26,7 @@ import { syncLicenseFile } from "../src/services/licenseFile";
 import { reconcileAtBoot } from "../src/modelFiles/journal";
 import { BOOT_ID } from "../src/modelFiles/staging";
 import { disputeTransactions } from "./helpers/transactions";
-import { faults } from "./harness";
+import { faults, pauseAt, track } from "./harness";
 import { upsertAuthorFromImport } from "../src/services/authorService";
 import { buildZipEntries } from "../src/services/downloadZip";
 import { setProviderEnabled } from "../src/services/providerSettingsService";
@@ -760,6 +760,63 @@ describe("LICENSE.txt", () => {
     expect(back.storagePath).toBe(canonical);
     expect(read(canonical)).toContain("MIT License");
     expect(fs.existsSync(path.join(STORAGE, aside.storagePath))).toBe(false);
+  });
+
+  it("keeps no size or hash of a licence numbered aside that's written to as it's moved back", async () => {
+    const printId = await upload(`Aside rewritten ${stamp}`);
+    const plate = await prisma.plate.findFirstOrThrow({ where: { printId } });
+    const canonical = path.join(path.dirname(plate.storagePath), "LICENSE.txt");
+    fs.mkdirSync(path.dirname(path.join(STORAGE, canonical)), { recursive: true });
+    fs.writeFileSync(path.join(STORAGE, canonical), "their own");
+    const theirs = await prisma.printFile.create({
+      data: {
+        printId,
+        role: "SUPPORTING",
+        filename: "LICENSE.txt",
+        mime: "text/plain",
+        size: 9,
+        storagePath: canonical,
+      },
+    });
+    await request(app).post(`/api/print/${printId}/meta`).set(auth()).send({ license: "MIT" });
+    const [aside] = await licenseFiles(printId);
+    await prisma.printFile.delete({ where: { id: theirs.id } });
+    fs.rmSync(path.join(STORAGE, canonical));
+
+    const asideAt = path.join(STORAGE, aside.storagePath);
+    // What was read of it, which the move back mustn't keep once it's written to.
+    await prisma.printFile.update({
+      where: { id: aside.id },
+      data: { contentSha256: "f".repeat(64), reuseIno: 1n, reuseCtimeNs: 1n },
+    });
+    // Its own rewrite after fails, so the row shows what the move back left.
+    const rename = fs.promises.rename;
+    const failing = vi.spyOn(fs.promises, "rename").mockImplementation(async (...args) => {
+      if (String(args[0]).endsWith(".tmp")) throw Object.assign(new Error("EIO writing the licence"), { code: "EIO" });
+      return Reflect.apply(rename, fs.promises, args);
+    });
+    try {
+      const renaming = pauseAt("rename:journal.move");
+      // Tracked, so the harness waits for it however the test goes.
+      const syncing = track(syncLicenseFile(printId));
+      await renaming.reachedBy(syncing);
+      try {
+        fs.appendFileSync(asideAt, "\nmore");
+      } finally {
+        renaming.release();
+      }
+      await expect(syncing).rejects.toThrow("EIO writing the licence");
+    } finally {
+      failing.mockRestore();
+    }
+    const [back] = await licenseFiles(printId);
+    expect(back.storagePath).toBe(canonical);
+    expect([back.size, back.contentSha256, back.reuseIno, back.reuseCtimeNs]).toEqual([
+      fs.statSync(path.join(STORAGE, canonical)).size,
+      null,
+      null,
+      null,
+    ]);
   });
 
   it("follows its author's new name, on everyone's models", async () => {

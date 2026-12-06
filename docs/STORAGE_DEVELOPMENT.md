@@ -39,7 +39,12 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   and Z14), `tests/upgradeCompat.test.ts`'s older Grab and `tests/generativeFilter.test.ts`.
 - **Fs 1: only a missing file counts as missing.** Whether a plate's or a `PrintFile`'s file is there is asked through
   the file door (`modelFiles/storageFs.ts`): `fileState` answers file, missing or not-a-file, `openStored` opens one.
-  Only ENOENT and ENOTDIR mean missing, and a folder isn't a file. Any other error (EIO, EACCES, ELOOP) stops the
+  Only ENOENT and ENOTDIR mean missing, and a folder isn't a file; nor, to a move, a rename or a role change, is a link, looked at
+  without following it at each of its looks, so one in a model's folder is never moved away from where its target is
+  found (its row stays, the file answered missing; `tests/modelFiles/journalMoves.test.ts`, `tests/modelFileEdits.test.ts`). A removal
+  follows one, as removing a link takes away the link alone: a model's link goes with it while its target is still the
+  file the removal journalled, and what it points at stays; a link whose target is gone by then is left
+  (`tests/modelFiles/journalMoves.test.ts`). Any other error (EIO, EACCES, ELOOP) stops the
   operation before it removes or records anything, save in the repair's sweep, which runs once the plates are in: there
   the row whose look failed stays, and the rest go on. It holds for downloads and the zip, copies, Send to, MCP's
   `get_model_file`, partners' downloads, Migrate's export, publishing to a site, free paths, moves, a rename's look at the files it will move, the
@@ -60,6 +65,38 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   its rows down in one transaction under that lock, so a failure leaves the model whole; then removes every file and
   picture they named, in its folder and the old shared ones. A file it can't remove is logged and left; a picture is
   still removed quietly, as pictures aren't under these rules yet. Pinned by `tests/modelFiles/removeModel.test.ts`.
+- **A model's files change by one request each.** `services/modelFileEdits.ts` is how the REST API
+  (`POST /print/:id/files` and `PATCH /print/:id/files/:fileId`) and the MCP tools add files, rename them and change what
+  they are to the model. Each file of an addition takes its own turn of the model's lane, so two additions to one model
+  can interleave file by file (each name is still numbered apart from those saved before it). An added
+  file goes by its kind unless the caller says what it is (`as`: a sliced or 3D file sent as `supporting` stays one,
+  the slot empty or not); a sliced one takes the prepared slot only while it's empty, and only a role given (a copy's,
+  or `setModelFileRole`) replaces the print, the one before kept as a supporting file (D4-J). An addition answers each
+  file on its own, except when none of them is saved: the request then answers with one error, the first whose
+  outcome is unknown, else the first refusal (REST and MCP alike); with an `op_id` each file has a key (a plate's upload ID, a file's operation key), so the request
+  again answers with what the first one saved (its name and role as they were then) while that row stands, and with a
+  409 once it was removed or moved between plate and file (a new row, `operation_result_gone` for a file), never saving
+  it twice, for as long as its receipt is kept (a file's operation key 7 days after it settles, a plate's upload receipt
+  with its model); a file it couldn't store is tried again, and other bytes under a key are refused (409), a try that failed once its
+  writer recorded the key keeping what it was sent for that (one refused before, such as a document sent as a plate,
+  records nothing, so a try again under that key is a new file). Two exceptions, both a .gltf scene's: one that
+  couldn't be packed has no receipt, so a try again with other scene bytes is a new scene; and a saved scene is packed
+  again before its receipt answers, so a try again that can't pack it answers with that error, never undoing what it
+  saved, its files held with it as far as it can be read again to name them (one whose bytes can't be read names
+  none, and they're saved as files of their own). A file a .gltf scene took
+  has no receipt of its own: it answers with its scene's, so one two scenes share can answer with the other scene on a
+  retry that saves the first; a file saved on its own keeps its own receipt. A key saved in one store (a plate's upload ID, a file's operation key) is refused by the other in the lane, so two overlapping requests never save it as both. A name is numbered apart from the model's plates and files in its folder (`availableFilename`) on an addition, a rename and a change between plate and file (one between supporting and prepared keeps its name and place, as it stays a file beside the plates), and a
+  destination whose folder a file stands in the way of is refused at once (409), with no numbered name tried, even when a row also reserves the first name (`placeAt` in `freePrintFilePath`; a name a row reserves in a folder that isn't blocked is numbered, as any taken name is); and a `LICENSE.txt` of the model's own at its top level is
+  kept as `LICENSE (original).txt`, numbered when that's taken (`keptFileName`, D4-O); one in a folder keeps its name. A supporting file's rename, and a change between plate and file,
+  moves the file and switches its row in one journal operation; a plate's rename keeps its own order, the names
+  committed first and the files moved after, which the same rename again finishes (`rename_unfinished`). The model's
+  only plate, a tool's and a print profile's stay plates, and a rename with a role change the change would refuse
+  renames nothing; a plate renamed as it leaves the plates goes to its new name in the role change's own operation. A
+  supporting file's rename with a role change is two operations, the rename first: a role change that fails after it
+  puts the old name back, and only a second failure doing so, or a stop between the two, leaves the new name, its row
+  and file agreeing, for the same request again to finish.
+  Pinned by
+  `tests/modelFileEdits.test.ts`, `tests/mcp.test.ts` and `tests/apiToken.test.ts` (the `set_model_file_role` grant).
 - **A tool's plate owns no file.** A plate with a `sourcePath` reads the tool's file there and only there; nothing places,
   moves or removes a file at its `storagePath`. Pinned by the tool cases in `tests/modelFiles/door.services.test.ts` and
   `removeModel.test.ts`.
@@ -110,8 +147,15 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   `DescriptionImage` rows is in `tests/modelFiles/laneArchitecture.test.ts` with its reason; the list only shrinks.
 - **What's read from a file is kept only for that file (Fs 3).** A 3MF's format is read before any turn and kept only
   while the file is still the one read (size and modified time); a page asking for it doesn't wait on the model, as its
-  keep is queued while the model is busy. A profile match's hashes are recorded the same way. Pinned by `lanePictures.test.ts` and the profile
-  cases in `tests/imports.test.ts`.
+  keep is queued while the model is busy. A profile match's hashes are recorded the same way. A sliced file's facts,
+  read before a role change, are kept while the file is still the one read (inode, size and modified time), through a
+  move by what `move` answers it moved, and never for one written to as it moved; a file made the print without them
+  gets none of what its row held, and one written over since they were read loses its hash too (its size stays). A
+  model's print facts, read of its first plate when it has no prepared print, go when a move finds that plate written
+  to. A move across
+  disks refuses (409 `file_changed`) a copy whose original changed while it was copied, so no row keeps a size, hash or
+  facts of other bytes. Pinned by `lanePictures.test.ts`, the profile cases in
+  `tests/imports.test.ts` and `tests/modelFileEdits.test.ts`.
 - **An edit that saved answers success.** The files' move after an edit is logged when it fails; saving the edit again
   moves them. Pinned by `lanePictures.test.ts`.
 - **A database switch waits for no turn.** `testAndSwitchDatabase` is refused while a turn is open. Pinned by
@@ -144,11 +188,15 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   start of the model's next turn, before its writer reads a row (Lane 8; a settlement that can't finish answers 503).
 - **Journal 5 and 8: removals after the commit, by identity.** What an operation removes (a removed plate, supporting
   file, prepared print or licence file, a deleted model's files, a replaced prepared print, the original of a move
-  across disks) goes after the commit, only while it's still the file journalled (size and nanosecond mtime); one that
-  isn't is left, logged and counted in System health (`mismatched_files`); one where nothing was when it was journalled
+  across disks) goes after the commit, only while it's still the file journalled (size, nanosecond mtime and inode; one
+  journalled before inodes were recorded, by the first two), and a move's original only while its copy is still as it
+  landed at its new place (inode, size and modified time), looked at first so the original's look is the last before
+  it goes (a copy that can't be looked at leaves the original for the next try, unless the original is gone already,
+  which ends that removal); one that isn't is left, logged and counted in System health (`mismatched_files`,
+  `tests/modelFiles/journal.test.ts`); one where nothing was when it was journalled
   (a repair's missing plates, whose places the new ones take) removes nothing and counts nothing. A placement taken back removes only its own
-  file: at the place its "placed" entry records, or, where a crash left none, at a candidate holding the file staged
-  with its inode (one journalled before inodes were recorded leaves such a file, and counts it). A move is put back only while the file is the one moved and its old place is free, the same way.
+  file: at the place its "placed" entry records (by its inode too, a copy across disks' included), or, where a crash left none, at a candidate holding the file staged
+  with its inode (one journalled before inodes were recorded leaves such a file, and counts it). A move is put back only while the file is the one moved (by its inode too) and its old place is free, the same way; a move looks at its file again right before the rename, after the look at its new place, and refuses (409 `file_changed`) one that changed or was replaced (`tests/modelFileEdits.test.ts`, "moves nothing when another file took the original's place while its new place was looked at"), and after it refuses a new place with no file or another inode; one written to in between keeps its inode and is journalled as it is, so its undo puts it back, or is put back at once when that, or the look at its new place, fails (a case-only move back to its old spelling). Its undo takes a file at the old place by its inode alone, written to since, only on the move's word that it put that file back (kept in memory, as the journal couldn't be written); after a restart, or with no such word, the file is left and counted (`tests/modelFileEdits.test.ts`, "counts a file at a move's old place"); its row takes the size it landed with and drops its hash and what was read of it for the backfill (`bytesAfter`, `tests/modelFileEdits.test.ts`). A move refused before it renamed anything, or one across disks, is journalled as having stayed, so its undo counts no file it couldn't put back. Left open: no look and removal is one step, so a copy another program removes between its look and its original's removal leaves the row at a missing file, as any file removed behind Thingport's back does. And a rename can't be made conditional on the file it takes, so another program that replaces a file between that last look and the rename has its file moved, the move refused, and the file left at the new place while the row keeps the old one; Repair finds that model. A copy across disks is told by its size and stamp, not byte for byte, and its journalled name is the operation's own: another program that writes into it between the copy's last write and the look at it, or puts a file at it before a crash lets its stamp be recorded, has that file taken for the copy.
 - **Moves through the journal.** A move of a model's files after a change (`relocatePrint`), each pass of a plate
   rename and the licence file's return to its name are one operation each: every file is renamed under the claim as
   it's planned, so the next plan finds its place taken, every row's new place is written in the commit, and a failure
@@ -156,7 +204,9 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   plate whose place another file of the same move was leaving goes to the fallback beside it, and a second operation,
   after the commit, takes it there. A case-only rename in a folder that folds case goes through a journalled name (a
   second hard link at the new spelling, on a disk that tells case apart, is a file of its own, so the place is taken);
-  across disks (EXDEV) the file is copied beside its place and the original removed after the commit.
+  across disks (EXDEV) the file is copied beside its place and the original removed after the commit, refused (409
+  `file_changed`) when the original's change time moved as it was read, as a writer that puts its bytes and modified
+  time back still moves it (`tests/modelFiles/journalMoves.test.ts`).
 - **Journal 6: a repeated key replays.** An operation's `clientKey` answers a repeat with what the first did once it
   committed, 409 while it's still under way here, and runs again after an abort.
 - **Journal 7 and 9.** The staged file, the destination folder and a move's source folder are synced before the commit; a settled operation
@@ -185,7 +235,9 @@ Lane 4 (no network and no long file work in a turn) holds for pictures: they're 
 which only writes, renames and records. The one exception is cover recovery (`resumeCoverWork`), which encodes the
 picture it picks inside its turn. It holds for plates and supporting files added on their own: `addPlatesToPrint` and
 `saveFileFromTemp` stage before the turn (an upload ID's file hashed there too), and a plate's thumbnail, format and
-check of a shared copy are made after it. Those added inside
+check of a shared copy are made after it. A role change reads a sliced file's facts before its turn and makes a new
+plate's thumbnail after it; the model's print facts, read from its first plate when that changes, are read in it, as a
+plate's removal reads them. Those added inside
 another writer's turn (an upload into a model, an import's profile plates, a repair) are staged in it. A new model's
 files are staged, shared and read before its turn too. Known exceptions elsewhere: a copy's source turn sets its files
 aside by clone, or by copy where the disk can't clone; a repair's turn places the downloaded files. `assertNoLane` already stops downloads (`import/download.ts`),
@@ -239,8 +291,10 @@ regression or a bug in what it does, is a finding as usual.
   turn, so a disk error stops it with nothing removed. After the swap it drops only the rows whose files
   are gone, in a second turn where a row whose look fails stays and is logged. The prepared print stays when its file is
   there, and `LICENSE.txt` is written again.
-- **Prepared print.** Saving a `PREPARED` file replaces the model's prepared print, so of two sliced files saved
-  together only the last is kept.
+- **Prepared print.** A sliced file saved without a role takes the model's prepared slot only while it's empty, so of
+  several the first is the print and the rest supporting files. One saved with the `PREPARED` role given (a copy of a
+  print) takes the slot, and the print before it stays as a supporting file: nothing is deleted either way. In a
+  model's create, the first file given the role takes the slot over a sliced file without one before it.
 - **A tool's plates.** A plate with a `sourcePath` reads a tool's file, under `storage/tools/<tool>/<version>/`
   (`toolsService.ts`): one file for every user's copy of the tool's model.
 - **Stops and crashes.** A stop lets turns under way finish within `SHUTDOWN_GRACE_MS` (`lifecycle.ts`). What a crash,
@@ -257,8 +311,10 @@ regression or a bug in what it does, is a finding as usual.
   put back, never over a newer file, and what a stop leaves aside is put back at the next start. A create that answers with an error is
   looked up by its key: saved, its files go as if it had answered; not settled yet, they stay for the next run, with
   the zip or the packed scene's files they came from (even ones a scene that went in shares), and the run's own staged
-  copies of them go at its end; only one never saved sets them aside in Not imported. The watcher looks at files a run
-  kept again after a minute, twice as long each time they're still kept, up to 15 minutes.
+  copies of them go at its end; only one never saved sets them aside in Not imported. A scene set aside goes with its
+  files, hard-linked where the disk allows (so a write to an original before it goes is kept) and copied where it
+  doesn't, never over a file; a zip's scenes go together or not at all, so the next run sets each aside once. The
+  watcher looks at files a run kept again after a minute, twice as long each time they're still kept, up to 15 minutes.
 
 ## How to write a storage test
 

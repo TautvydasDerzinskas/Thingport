@@ -805,6 +805,9 @@ model PlateUploadAttempt {
   plateId        String?
   /// SHA-256 of the bytes this upload ID was first sent with: a replay is the same upload only with the same bytes.
   contentSha256  String
+  /// The name its plate was first saved as: a replay answers with it, though the plate has been renamed since. A
+  /// receipt from before this was kept has none, and its replay answers with the plate's name now.
+  filename       String?
   claimToken     String?
   leaseExpiresAt DateTime?
 

@@ -291,7 +291,7 @@
             },
             "add_model_files": {
               "title": "向模型添加文件",
-              "description": "向你的某个模型添加盘或附加文件。"
+              "description": "向你的某个模型添加盘、附加文件或切片文件。"
             },
             "remove_model_file": {
               "title": "移除模型文件",
@@ -299,7 +299,11 @@
             },
             "rename_model_file": {
               "title": "重命名模型文件",
-              "description": "重命名模型的某个盘。"
+              "description": "重命名模型的任意文件。"
+            },
+            "set_model_file_role": {
+              "title": "更改文件在模型中的角色",
+              "description": "将文件设为盘、附加文件或模型的切片文件。"
             },
             "delete_model": {
               "title": "删除模型",

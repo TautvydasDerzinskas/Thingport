@@ -54,7 +54,8 @@ sync tool you use. Within a few seconds of the copy finishing, Thingport picks t
 - Folders become folders in Thingport, however deep.
 - A ZIP is unpacked as if it were a folder named after it. If everything in it already sits inside one top folder
   (`Benchy.zip` holding `Benchy/...`), that folder is used rather than nesting it twice. ZIPs can sit anywhere in the
-  tree, and unpack where they are.
+  tree, and unpack where they are. A `.gltf` scene in a ZIP packs only with files from that ZIP: a texture it names that the ZIP lacks is left out of
+  the model, though a file at that path sits beside the ZIP.
 - Hidden files and system clutter (`.DS_Store`, `Thumbs.db`, `desktop.ini`, `__MACOSX` inside ZIPs) are ignored.
 - Imported files are moved into Thingport's storage, and folders left empty are removed, so the consume folder empties
   itself.
@@ -79,9 +80,13 @@ and the notification says how many files ended up there. That covers:
   inside a model's folder are attached instead)
 - ZIPs that are damaged or not really ZIPs
 - files over the size limit, 512 MB per file by default (`IMPORT_MAX_MB`)
+- glTF scenes that can't be packed because a file they name is missing. The scene goes in with the files it names,
+  under the same paths, or in a folder of its own named after it when those places are taken
 
 Thingport never looks inside **Not imported** again, so nothing is retried forever. If a file with the same name is
-already there, the new one gets " (2)". To try again, fix the file and move it back into the consume folder.
+already there, the new one gets " (2)". To try again, fix the file and move it back into the consume folder; for a glTF
+scene, move the whole group back together, so it finds its files. A scene already there with the same files isn't
+set aside twice, and a ZIP whose scenes can't be set aside stays in the consume folder for the next run.
 
 ## Tips for large libraries
 

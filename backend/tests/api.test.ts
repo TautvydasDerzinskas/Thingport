@@ -14,7 +14,7 @@ import { listZipEntries } from "../src/utils/zipReader";
 import { resolvePlateFilePath } from "../src/services/printCreation";
 import { relocatePrint } from "../src/services/printService";
 import { checkLibraryInvariants } from "./harness";
-import { faults, pauseAt, track } from "./harness/lifecycle";
+import { faults, hits, pauseAt, track } from "./harness/lifecycle";
 import { disputeTransactions } from "./helpers/transactions";
 
 const app = createApp();
@@ -732,6 +732,207 @@ describe("plate add/remove/reorder/rename", () => {
     expect(await checkLibraryInvariants({ userIds: [userId] })).toEqual([]);
   });
 
+  it("moves a whole model without looking at a plate that keeps waiting aside", async () => {
+    const uploaded = await auth(request(app).post("/api/upload"))
+      .field("mode", "multiplate")
+      .attach("files", Buffer.from("solid wait a endsolid"), "wait-a.stl")
+      .attach("files", Buffer.from("solid wait b endsolid"), "wait-b.stl");
+    const modelId: string = uploaded.body.prints[0].id;
+    await trackPrint(modelId);
+    const [a] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
+    // Waiting aside, as a swap a failed request leaves it, for its own place, which an unrelated file now holds.
+    const aside = path.join(path.dirname(a.storagePath), modelId, a.id, "wait-a.stl");
+    fs.mkdirSync(path.join(STORAGE, path.dirname(aside)), { recursive: true });
+    fs.renameSync(path.join(STORAGE, a.storagePath), path.join(STORAGE, aside));
+    await prisma.plate.update({ where: { id: a.id }, data: { storagePath: aside } });
+    const holder = path.join(STORAGE, a.storagePath);
+    fs.writeFileSync(holder, "unrelated");
+    try {
+      const before = hits("fileState:rename.look");
+      await relocatePrint({ id: modelId });
+      // Kept waiting, and not looked at: only a rename that names it answers for its file.
+      expect((await prisma.plate.findUniqueOrThrow({ where: { id: a.id } })).storagePath).toBe(aside);
+      expect(hits("fileState:rename.look") - before).toBe(0);
+    } finally {
+      fs.rmSync(holder, { force: true });
+    }
+    await auth(request(app).delete(`/api/print/${modelId}`)).expect(200);
+  });
+
+  it("finishes a rename though another plate waiting aside has lost its file", async () => {
+    const uploaded = await auth(request(app).post("/api/upload"))
+      .field("mode", "multiplate")
+      .attach("files", Buffer.from("solid lone a endsolid"), "lone-a.stl")
+      .attach("files", Buffer.from("solid lone b endsolid"), "lone-b.stl")
+      .attach("files", Buffer.from("solid lone c endsolid"), "lone-c.stl");
+    const modelId: string = uploaded.body.prints[0].id;
+    await trackPrint(modelId);
+    const [a, , c] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
+    // Another plate left aside by a failed swap, its file gone since.
+    const aside = path.join(path.dirname(c.storagePath), modelId, c.id, "lone-c.stl");
+    fs.rmSync(path.join(STORAGE, c.storagePath));
+    await prisma.plate.update({ where: { id: c.id }, data: { storagePath: aside } });
+    const res = await auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
+      renames: [{ plate_id: a.id, filename: "arm.stl" }],
+    });
+    expect(res.status).toBe(200);
+    const renamed = await prisma.plate.findUniqueOrThrow({ where: { id: a.id } });
+    expect(path.basename(renamed.storagePath)).toBe("arm.stl");
+    expect(fs.readFileSync(path.join(STORAGE, renamed.storagePath), "utf8")).toBe("solid lone a endsolid");
+    // Gone, so its lost file isn't left for the checks after.
+    await auth(request(app).delete(`/api/print/${modelId}`)).expect(200);
+  });
+
+  it("finishes a rename though another plate waits aside for a place in a folder a file stands in the way of", async () => {
+    const uploaded = await auth(request(app).post("/api/upload"))
+      .field("mode", "multiplate")
+      .attach("files", Buffer.from("solid side a endsolid"), "side-a.stl")
+      .attach("files", Buffer.from("solid side b endsolid"), "side-b.stl")
+      .attach("files", Buffer.from("solid side c endsolid"), "side-c.stl");
+    const modelId: string = uploaded.body.prints[0].id;
+    await trackPrint(modelId);
+    const [a, , c] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
+    const dir = path.dirname(c.storagePath);
+    const aside = path.join(dir, modelId, c.id, "side-c.stl");
+    fs.mkdirSync(path.join(STORAGE, path.dirname(aside)), { recursive: true });
+    fs.renameSync(path.join(STORAGE, c.storagePath), path.join(STORAGE, aside));
+    await prisma.plate.update({ where: { id: c.id }, data: { storagePath: aside, folder: "parts" } });
+    const blocker = path.join(STORAGE, dir, "parts");
+    fs.writeFileSync(blocker, "in the way");
+    try {
+      const res = await auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
+        renames: [{ plate_id: a.id, filename: "arm.stl" }],
+      });
+      expect(res.status).toBe(200);
+      const renamed = await prisma.plate.findUniqueOrThrow({ where: { id: a.id } });
+      expect(path.basename(renamed.storagePath)).toBe("arm.stl");
+      expect(fs.readFileSync(path.join(STORAGE, renamed.storagePath), "utf8")).toBe("solid side a endsolid");
+      // The other plate keeps waiting where it is.
+      expect((await prisma.plate.findUniqueOrThrow({ where: { id: c.id } })).storagePath).toBe(aside);
+    } finally {
+      fs.rmSync(blocker);
+    }
+    await auth(request(app).delete(`/api/print/${modelId}`)).expect(200);
+  });
+
+  it("refuses a rename whose plate waits aside for a place in a folder a file stands in the way of", async () => {
+    const uploaded = await auth(request(app).post("/api/upload"))
+      .field("mode", "multiplate")
+      .attach("files", Buffer.from("solid wait a endsolid"), "wait-a.stl")
+      .attach("files", Buffer.from("solid wait b endsolid"), "wait-b.stl");
+    const modelId: string = uploaded.body.prints[0].id;
+    await trackPrint(modelId);
+    const [a] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
+    const dir = path.dirname(a.storagePath);
+    // Waiting aside, as a swap a failed request leaves it, for a place now in a folder a file stands in the way of.
+    const aside = path.join(dir, modelId, a.id, "wait-a.stl");
+    fs.mkdirSync(path.join(STORAGE, path.dirname(aside)), { recursive: true });
+    fs.renameSync(path.join(STORAGE, a.storagePath), path.join(STORAGE, aside));
+    await prisma.plate.update({ where: { id: a.id }, data: { storagePath: aside, folder: "parts" } });
+    const blocker = path.join(STORAGE, dir, "parts");
+    fs.writeFileSync(blocker, "in the way");
+    try {
+      const res = await auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
+        renames: [{ plate_id: a.id, filename: "arm.stl" }],
+      });
+      // Refused after the name was saved, as the move after it couldn't finish.
+      expect([res.status, res.body.code]).toEqual([409, "rename_unfinished"]);
+      const after = await prisma.plate.findUniqueOrThrow({ where: { id: a.id } });
+      expect([after.filename, after.storagePath]).toEqual(["arm.stl", aside]);
+      expect(fs.existsSync(path.join(STORAGE, aside))).toBe(true);
+    } finally {
+      fs.rmSync(blocker);
+    }
+  });
+
+  it.each([
+    ["goes", "gone"],
+    ["is a folder", "folder"],
+    ["is a link", "link"],
+  ])(
+    "leaves a rename unfinished when its plate keeps waiting aside and its file %s after the rename looked",
+    async (_, becomes) => {
+      if (becomes === "link" && process.platform === "win32") return;
+      const uploaded = await auth(request(app).post("/api/upload"))
+        .field("mode", "multiplate")
+        .attach("files", Buffer.from("solid hold a endsolid"), "hold-a.stl")
+        .attach("files", Buffer.from("solid hold b endsolid"), "hold-b.stl");
+      const modelId: string = uploaded.body.prints[0].id;
+      await trackPrint(modelId);
+      const [a] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
+      const dir = path.dirname(a.storagePath);
+      // Waiting aside, as a swap a failed request leaves it, for a place an unrelated file holds.
+      const aside = path.join(dir, modelId, a.id, "hold-a.stl");
+      fs.mkdirSync(path.join(STORAGE, path.dirname(aside)), { recursive: true });
+      fs.renameSync(path.join(STORAGE, a.storagePath), path.join(STORAGE, aside));
+      await prisma.plate.update({ where: { id: a.id }, data: { storagePath: aside } });
+      const holder = path.join(STORAGE, dir, "arm.stl");
+      fs.writeFileSync(holder, "unrelated");
+      try {
+        // Its second look, after the rename looked at it and saved the name: the file goes between the two.
+        const looking = pauseAt("fileState:rename.look", 2, { path: path.join(STORAGE, aside) });
+        const res = track(
+          Promise.resolve(
+            auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
+              renames: [{ plate_id: a.id, filename: "arm.stl" }],
+            }),
+          ),
+        );
+        await looking.reachedBy(res);
+        try {
+          // Nor is a folder or a link, to a rename.
+          if (becomes === "link") fs.renameSync(path.join(STORAGE, aside), path.join(STORAGE, `${aside}.real`));
+          fs.rmSync(path.join(STORAGE, aside), { force: true });
+          if (becomes === "folder") fs.mkdirSync(path.join(STORAGE, aside));
+          if (becomes === "link") fs.symlinkSync(path.join(STORAGE, `${aside}.real`), path.join(STORAGE, aside));
+        } finally {
+          looking.release();
+        }
+        const done = await res;
+        expect([done.status, done.body.code]).toEqual([409, "rename_unfinished"]);
+        // Its name is saved, for the same rename again to finish once its file is back.
+        expect((await prisma.plate.findUniqueOrThrow({ where: { id: a.id } })).filename).toBe("arm.stl");
+      } finally {
+        fs.rmSync(holder);
+        fs.rmSync(path.join(STORAGE, aside), { recursive: true, force: true });
+        fs.rmSync(path.join(STORAGE, `${aside}.real`), { force: true });
+      }
+      await auth(request(app).delete(`/api/print/${modelId}`)).expect(200);
+    },
+  );
+
+  it("finishes a rename whose plate keeps waiting aside once a later pass finds the file the first didn't", async () => {
+    const uploaded = await auth(request(app).post("/api/upload"))
+      .field("mode", "multiplate")
+      .attach("files", Buffer.from("solid back a endsolid"), "back-a.stl")
+      .attach("files", Buffer.from("solid back b endsolid"), "back-b.stl");
+    const modelId: string = uploaded.body.prints[0].id;
+    await trackPrint(modelId);
+    const [a] = await prisma.plate.findMany({ where: { printId: modelId }, orderBy: { position: "asc" } });
+    const dir = path.dirname(a.storagePath);
+    // Waiting aside, as a swap a failed request leaves it, for a place an unrelated file holds.
+    const aside = path.join(dir, modelId, a.id, "back-a.stl");
+    fs.mkdirSync(path.join(STORAGE, path.dirname(aside)), { recursive: true });
+    fs.renameSync(path.join(STORAGE, a.storagePath), path.join(STORAGE, aside));
+    await prisma.plate.update({ where: { id: a.id }, data: { storagePath: aside } });
+    const holder = path.join(STORAGE, dir, "arm.stl");
+    fs.writeFileSync(holder, "unrelated");
+    try {
+      // The first pass's look finds no file; the second's finds it back.
+      faults.at("fileState:rename.look", 2, "ENOENT", { path: path.join(STORAGE, aside) });
+      const res = await auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
+        renames: [{ plate_id: a.id, filename: "arm.stl" }],
+      });
+      expect(res.status).toBe(200);
+      const after = await prisma.plate.findUniqueOrThrow({ where: { id: a.id } });
+      expect([after.filename, after.storagePath]).toEqual(["arm.stl", aside]);
+      expect(fs.readFileSync(path.join(STORAGE, aside), "utf8")).toBe("solid back a endsolid");
+    } finally {
+      fs.rmSync(holder);
+    }
+    await auth(request(app).delete(`/api/print/${modelId}`)).expect(200);
+  });
+
   it("swaps two files when the place a taken name falls back to is held too", async () => {
     const uploaded = await auth(request(app).post("/api/upload"))
       .field("mode", "multiplate")
@@ -1140,6 +1341,8 @@ describe("plate add/remove/reorder/rename", () => {
     );
     expect(res.status).toBe(409);
     expect(res.body.detail).toBe("The matching plate upload is still processing");
+    // An unknown outcome, as that upload can still finish: not a refusal.
+    expect(res.body.code).toBe("operation_in_progress");
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(await prisma.plate.count({ where: { printId, filename: { contains: clientUploadId } } })).toBe(0);
   });
