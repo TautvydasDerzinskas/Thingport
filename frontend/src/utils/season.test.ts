@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { easterSunday, equinox, SEASONS, seasonFor } from "./season";
+import { describe, expect, it, vi } from "vitest";
+import { easterSunday, equinox, formatSeasonDays, SEASONS, seasonDaysFor, seasonFor } from "./season";
 
 const on = (year: number, month: number, day: number) => seasonFor(new Date(year, month - 1, day, 12));
 const minutesOff = (date: Date, iso: string) => Math.abs(date.getTime() - Date.parse(iso)) / 60_000;
@@ -111,6 +111,61 @@ describe("seasonFor", () => {
 
   it("is an ordinary day otherwise", () => {
     expect(on(2026, 10, 14)).toBeNull();
+  });
+});
+
+describe("seasonDaysFor", () => {
+  const days = (year: number, month: number, day: number) => {
+    const found = seasonDaysFor(new Date(year, month - 1, day, 12));
+    return found && [found.season, found.first.toDateString(), found.last.toDateString()];
+  };
+  const d = (year: number, month: number, day: number) => new Date(year, month - 1, day).toDateString();
+
+  it("gives the first and last day of the season that won", () => {
+    expect(days(2026, 12, 6)).toEqual(["hanukkah", d(2026, 12, 4), d(2026, 12, 11)]);
+    expect(days(2027, 6, 10)).toEqual(["saltibarsciai", d(2027, 6, 10), d(2027, 6, 10)]);
+    expect(days(2027, 3, 28)).toEqual(["easter", d(2027, 3, 26), d(2027, 3, 29)]);
+  });
+
+  it("gives Christmas its three days from the Eve, and its fortnight either side of them", () => {
+    expect(days(2026, 12, 25)).toEqual(["christmas", d(2026, 12, 24), d(2026, 12, 26)]);
+    expect(days(2026, 12, 19)).toEqual(["christmas", d(2026, 12, 18), d(2026, 12, 31)]);
+  });
+
+  it("keeps Ramadan's first day apart from Eid's two", () => {
+    expect(days(2027, 2, 8)).toEqual(["ramadan", d(2027, 2, 8), d(2027, 2, 8)]);
+    expect(days(2027, 3, 10)).toEqual(["ramadan", d(2027, 3, 9), d(2027, 3, 10)]);
+  });
+
+  it("is null on an ordinary day", () => {
+    expect(seasonDaysFor(new Date(2026, 9, 14, 12))).toBeNull();
+  });
+
+  it("keeps a looked-up season's own days after a move west since the page loaded", async () => {
+    try {
+      vi.stubEnv("TZ", "Europe/Vilnius");
+      vi.resetModules();
+      const fresh = await import("./season");
+      vi.stubEnv("TZ", "America/New_York");
+      const found = fresh.seasonDaysFor(new Date(2026, 11, 6, 12));
+      expect([found?.season, found?.first.getDate(), found?.last.getDate()]).toEqual(["hanukkah", 4, 11]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe("formatSeasonDays", () => {
+  const hanukkah = { season: "hanukkah", first: new Date(2026, 11, 4), last: new Date(2026, 11, 11) } as const;
+
+  it("writes a span of days as the reader's language does", () => {
+    expect(formatSeasonDays(hanukkah, "en-GB")).toMatch(/^4\s?–\s?11 December$/);
+    expect(formatSeasonDays(hanukkah, "en-US")).toMatch(/^December 4\s?–\s?11$/);
+  });
+
+  it("writes one day once", () => {
+    const day = new Date(2027, 5, 10);
+    expect(formatSeasonDays({ season: "saltibarsciai", first: day, last: day }, "en-GB")).toBe("10 June");
   });
 });
 

@@ -49,11 +49,13 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import Wordmark from "../../Wordmark";
+import SeasonTooltip from "../../SeasonTooltip";
 import BrandMark from "../../BrandMark";
 import { type BookmarkEntry, bookmarksApi } from "../../../api/bookmarks";
 import type { Tool } from "../../../api/tools";
 import { reloadBookmarks, showBookmarks, useBookmarks } from "../../../hooks/useBookmarks";
 import { useTools } from "../../../hooks/useTools";
+import { useTodaysSeason } from "../../../hooks/useTodaysSeason";
 import ToolIcon from "../../tools/ToolIcon";
 import { toolOpenPath } from "../../tools/toolCommands";
 import { useStudioEnabled } from "../../../hooks/useStudioEnabled";
@@ -188,6 +190,7 @@ export default function Sidebar({ mobile = false, isAdmin, onSelectCategory, boo
   const location = useLocation();
   const navigate = useNavigate();
   const muiTheme = useTheme();
+  const season = useTodaysSeason();
   const [collapsedByUser, setCollapsedByUser] = useState(() => {
     if (typeof window === "undefined") return false;
     return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "true";
@@ -306,14 +309,16 @@ export default function Sidebar({ mobile = false, isAdmin, onSelectCategory, boo
         sx={{ px: collapsed ? 1 : 2, pt: "20px", pb: "20px" }}
       >
         {!collapsed && (
-          <Link
-            component={RouterLink}
-            to="/"
-            aria-label={t("sidebar.dashboard")}
-            sx={{ display: "flex", alignItems: "center", lineHeight: 0 }}
-          >
-            <Wordmark size="lg" seasonal />
-          </Link>
+          <SeasonTooltip today={season}>
+            <Link
+              component={RouterLink}
+              to="/"
+              aria-label={t("sidebar.dashboard")}
+              sx={{ display: "flex", alignItems: "center", lineHeight: 0 }}
+            >
+              <Wordmark size="lg" season={season?.season} />
+            </Link>
+          </SeasonTooltip>
         )}
         {!mobile &&
           (folded ? (

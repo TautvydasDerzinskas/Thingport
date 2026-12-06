@@ -5937,6 +5937,100 @@
           "tool": "MakerWorld 3MF normalizatorius"
         }
       }
+    },
+    "season": {
+      "newYear": {
+        "name": "Naujieji metai",
+        "about": "Nauji metai, nauji spaudiniai. Laimingų Naujųjų!"
+      },
+      "lunarNewYear": {
+        "name": "Mėnulio Naujieji metai",
+        "about": "Mėnulio kalendoriaus Naujieji metai, sutinkami su raudonais žibintais."
+      },
+      "valentines": {
+        "name": "Valentino diena",
+        "about": "Tiems, kuriuos mylite, ir tam, ką jiems atspausdinate."
+      },
+      "holi": {
+        "name": "Holi",
+        "about": "Induistų spalvų šventė, pasitinkanti pavasarį."
+      },
+      "womensDay": {
+        "name": "Tarptautinė moters diena",
+        "about": "Švenčiame visas pasaulio moteris, kūrėjas taip pat."
+      },
+      "stPatricks": {
+        "name": "Šv. Patriko diena",
+        "about": "Airijos šventė: dobilai ir viskas žalia."
+      },
+      "spring": {
+        "name": "Kovo lygiadienis",
+        "about": "Diena ir naktis visame pasaulyje beveik vienodo ilgio: šiaurėje prasideda pavasaris, pietuose – ruduo."
+      },
+      "ramadan": {
+        "name": "Ramadanas ir Eid al Fitr",
+        "about": "Pasninko mėnuo ir Eid – jį užbaigianti šventė."
+      },
+      "aprilFools": {
+        "name": "Melagių diena",
+        "about": "Šiandien kažkas ne visai taip…"
+      },
+      "easter": {
+        "name": "Velykos",
+        "about": "Nuo Didžiojo penktadienio iki Antrosios Velykų dienos: margučiai, kiškiai ir pavasaris."
+      },
+      "saltibarsciai": {
+        "name": "Šaltibarščių diena",
+        "about": "Vilniaus šventė šaltibarščiams – šaltai rožinei burokėlių sriubai."
+      },
+      "summer": {
+        "name": "Birželio saulėgrįža",
+        "about": "Ilgiausia diena šiauriniame pusrutulyje, trumpiausia – pietiniame."
+      },
+      "jonines": {
+        "name": "Joninės",
+        "about": "Vidurvasaris: laužai ir paparčio žiedo paieškos."
+      },
+      "birthday": {
+        "name": "Thingport gimtadienis",
+        "about": "Pirmasis Thingport kodo įrašas atsirado 2026 m. rugsėjo 7 d."
+      },
+      "programmersDay": {
+        "name": "Tarptautinė programuotojų diena",
+        "about": "256-oji metų diena, 2⁸, tiems, kurie rašo kodą."
+      },
+      "autumn": {
+        "name": "Rugsėjo lygiadienis",
+        "about": "Diena ir naktis visame pasaulyje beveik vienodo ilgio: šiaurėje prasideda ruduo, pietuose – pavasaris."
+      },
+      "coffee": {
+        "name": "Tarptautinė kavos diena",
+        "about": "Kuras ilgiems spaudiniams ir vėlyvam pjaustymui."
+      },
+      "diwali": {
+        "name": "Divali",
+        "about": "Šviesų šventė: žibintai uždegami šviesos pergalei prieš tamsą."
+      },
+      "halloween": {
+        "name": "Helovinas",
+        "about": "Moliūgai, kostiumai ir baugūs spaudiniai."
+      },
+      "muertos": {
+        "name": "Día de los Muertos",
+        "about": "Meksikos Mirusiųjų diena, kai artimieji prisimenami su serenčiais."
+      },
+      "hanukkah": {
+        "name": "Chanuka",
+        "about": "Žydų šviesų šventė: kiekvieną iš aštuonių vakarų uždegama dar viena žvakė."
+      },
+      "winter": {
+        "name": "Gruodžio saulėgrįža",
+        "about": "Ilgiausia naktis šiauriniame pusrutulyje, trumpiausia – pietiniame."
+      },
+      "christmas": {
+        "name": "Kalėdos",
+        "about": "Linksmų Kalėdų ir gražių švenčių!"
+      }
     }
   },
   "common": {

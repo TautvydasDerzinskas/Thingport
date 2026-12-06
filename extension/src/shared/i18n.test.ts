@@ -235,6 +235,14 @@ describe("runtime localization", () => {
       ["adaptPopup.sites", ["fr"]],
       ["tabOfflineFeatures", ["de"]],
       ["adaptPopup.slicer", ["de"]],
+      // Days known by their own name: Šaltibarščių diena and Joninės are Lithuanian's, Día de los Muertos Mexico's.
+      ["seasonName.saltibarsciai", TRANSLATED_LOCALES],
+      ["seasonName.jonines", ["de", "es", "fr", "lt", "zh"]],
+      ["seasonName.muertos", ["de", "fr", "lt"]],
+      ["seasonName.holi", ["de", "es", "fr", "lt"]],
+      ["seasonName.diwali", ["de", "es", "fr"]],
+      ["seasonName.halloween", ["de", "es", "fr"]],
+      ["seasonName.stPatricks", ["de"]],
     ]);
     for (const locale of TRANSLATED_LOCALES) {
       for (const [key, english] of Object.entries(catalogs.en)) {

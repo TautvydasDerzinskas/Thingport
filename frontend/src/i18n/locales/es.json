@@ -5799,6 +5799,100 @@
           "tool": "Normalizador 3MF de MakerWorld"
         }
       }
+    },
+    "season": {
+      "newYear": {
+        "name": "Año Nuevo",
+        "about": "Un año nuevo lleno de impresiones. ¡Feliz Año Nuevo!"
+      },
+      "lunarNewYear": {
+        "name": "Año Nuevo lunar",
+        "about": "El año nuevo del calendario lunar, recibido con farolillos rojos."
+      },
+      "valentines": {
+        "name": "San Valentín",
+        "about": "Para quienes quieres, y lo que imprimes para ellos."
+      },
+      "holi": {
+        "name": "Holi",
+        "about": "La fiesta hindú de los colores, que da la bienvenida a la primavera."
+      },
+      "womensDay": {
+        "name": "Día Internacional de la Mujer",
+        "about": "Celebramos a las mujeres de todo el mundo, makers incluidas."
+      },
+      "stPatricks": {
+        "name": "Día de San Patricio",
+        "about": "La fiesta de Irlanda: tréboles y todo de verde."
+      },
+      "spring": {
+        "name": "Equinoccio de marzo",
+        "about": "El día y la noche duran casi lo mismo en todo el mundo: primavera en el norte, otoño en el sur."
+      },
+      "ramadan": {
+        "name": "Ramadán y Eid al-Fitr",
+        "about": "El mes de ayuno y el Eid, la fiesta que lo cierra."
+      },
+      "aprilFools": {
+        "name": "Día de las bromas de abril",
+        "about": "Hoy algo no termina de cuadrar…"
+      },
+      "easter": {
+        "name": "Pascua",
+        "about": "Del Viernes Santo al Lunes de Pascua: huevos, conejos y primavera."
+      },
+      "saltibarsciai": {
+        "name": "Šaltibarščių diena",
+        "about": "El día de Vilna del šaltibarščiai, la sopa fría y rosa de remolacha."
+      },
+      "summer": {
+        "name": "Solsticio de junio",
+        "about": "El día más largo en el norte y el más corto en el sur."
+      },
+      "jonines": {
+        "name": "Joninės",
+        "about": "La noche de San Juan lituana: hogueras y la búsqueda de la flor del helecho."
+      },
+      "birthday": {
+        "name": "Cumpleaños de Thingport",
+        "about": "El primer commit de Thingport llegó el 7 de septiembre de 2026."
+      },
+      "programmersDay": {
+        "name": "Día Internacional del Programador",
+        "about": "El día 256 del año, 2⁸, para quienes escriben código."
+      },
+      "autumn": {
+        "name": "Equinoccio de septiembre",
+        "about": "El día y la noche duran casi lo mismo en todo el mundo: otoño en el norte, primavera en el sur."
+      },
+      "coffee": {
+        "name": "Día Internacional del Café",
+        "about": "Combustible para impresiones largas y laminados de madrugada."
+      },
+      "diwali": {
+        "name": "Diwali",
+        "about": "La fiesta de las luces: lámparas encendidas por la luz frente a la oscuridad."
+      },
+      "halloween": {
+        "name": "Halloween",
+        "about": "Calabazas, disfraces e impresiones terroríficas."
+      },
+      "muertos": {
+        "name": "Día de Muertos",
+        "about": "El día en que México recuerda a sus seres queridos con cempasúchil."
+      },
+      "hanukkah": {
+        "name": "Janucá",
+        "about": "La fiesta judía de las luces: una vela más en cada una de sus ocho noches."
+      },
+      "winter": {
+        "name": "Solsticio de diciembre",
+        "about": "La noche más larga en el norte y la más corta en el sur."
+      },
+      "christmas": {
+        "name": "Navidad",
+        "about": "¡Feliz Navidad y felices fiestas!"
+      }
     }
   },
   "common": {

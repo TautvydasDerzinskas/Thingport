@@ -5342,6 +5342,100 @@
           "tool": "MakerWorld 3MF 规范化工具"
         }
       }
+    },
+    "season": {
+      "newYear": {
+        "name": "新年",
+        "about": "新的一年，新的打印。新年快乐！"
+      },
+      "lunarNewYear": {
+        "name": "农历新年",
+        "about": "农历的新年，以红灯笼迎接。"
+      },
+      "valentines": {
+        "name": "情人节",
+        "about": "献给你爱的人，和你为他们打印的一切。"
+      },
+      "holi": {
+        "name": "洒红节",
+        "about": "印度教的色彩节，迎接春天的到来。"
+      },
+      "womensDay": {
+        "name": "国际妇女节",
+        "about": "致敬世界各地的女性，也包括女创客。"
+      },
+      "stPatricks": {
+        "name": "圣帕特里克节",
+        "about": "爱尔兰的节日：三叶草和满眼的绿色。"
+      },
+      "spring": {
+        "name": "三月春分",
+        "about": "全球昼夜几乎等长：北半球进入春天，南半球进入秋天。"
+      },
+      "ramadan": {
+        "name": "斋月与开斋节",
+        "about": "斋戒之月，以及结束斋月的开斋节。"
+      },
+      "aprilFools": {
+        "name": "愚人节",
+        "about": "今天好像有点不对劲……"
+      },
+      "easter": {
+        "name": "复活节",
+        "about": "从耶稣受难日到复活节星期一：彩蛋、兔子和春天。"
+      },
+      "saltibarsciai": {
+        "name": "Šaltibarščių diena",
+        "about": "维尔纽斯的冷甜菜汤节，庆祝这道粉红色的冷汤。"
+      },
+      "summer": {
+        "name": "六月夏至",
+        "about": "北半球白昼最长、南半球白昼最短的一天。"
+      },
+      "jonines": {
+        "name": "Joninės",
+        "about": "立陶宛的仲夏节：篝火，还有寻找蕨花。"
+      },
+      "birthday": {
+        "name": "Thingport 生日",
+        "about": "Thingport 的第一次提交是在 2026 年 9 月 7 日。"
+      },
+      "programmersDay": {
+        "name": "国际程序员节",
+        "about": "一年中的第 256 天，即 2⁸，献给写代码的人。"
+      },
+      "autumn": {
+        "name": "九月秋分",
+        "about": "全球昼夜几乎等长：北半球进入秋天，南半球进入春天。"
+      },
+      "coffee": {
+        "name": "国际咖啡日",
+        "about": "为长时间的打印和深夜切片加油。"
+      },
+      "diwali": {
+        "name": "排灯节",
+        "about": "印度的灯火节：点亮灯盏，庆祝光明战胜黑暗。"
+      },
+      "halloween": {
+        "name": "万圣节",
+        "about": "南瓜、装扮，还有吓人的打印件。"
+      },
+      "muertos": {
+        "name": "亡灵节",
+        "about": "墨西哥的亡灵节，用万寿菊缅怀逝去的亲人。"
+      },
+      "hanukkah": {
+        "name": "光明节",
+        "about": "犹太教的灯节：八个夜晚，每晚多点一支蜡烛。"
+      },
+      "winter": {
+        "name": "十二月冬至",
+        "about": "北半球黑夜最长、南半球黑夜最短的一天。"
+      },
+      "christmas": {
+        "name": "圣诞节",
+        "about": "圣诞快乐，节日快乐！"
+      }
     }
   },
   "common": {

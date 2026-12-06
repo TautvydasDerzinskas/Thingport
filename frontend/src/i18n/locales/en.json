@@ -5568,6 +5568,100 @@
           "tool": "MakerWorld 3MF normalizer"
         }
       }
+    },
+    "season": {
+      "newYear": {
+        "name": "New Year",
+        "about": "A fresh year of prints. Happy New Year!"
+      },
+      "lunarNewYear": {
+        "name": "Lunar New Year",
+        "about": "The new year of the lunar calendar, welcomed with red lanterns."
+      },
+      "valentines": {
+        "name": "Valentine's Day",
+        "about": "For the ones you love, and the things you print for them."
+      },
+      "holi": {
+        "name": "Holi",
+        "about": "The Hindu festival of colours, welcoming spring."
+      },
+      "womensDay": {
+        "name": "International Women's Day",
+        "about": "Celebrating women everywhere, makers included."
+      },
+      "stPatricks": {
+        "name": "St. Patrick's Day",
+        "about": "Ireland's day: shamrocks and everything green."
+      },
+      "spring": {
+        "name": "March equinox",
+        "about": "Day and night nearly the same length the world over: spring begins in the north, autumn in the south."
+      },
+      "ramadan": {
+        "name": "Ramadan and Eid al-Fitr",
+        "about": "The month of fasting, and Eid, the feast that ends it."
+      },
+      "aprilFools": {
+        "name": "April Fools' Day",
+        "about": "Something's not quite right today…"
+      },
+      "easter": {
+        "name": "Easter",
+        "about": "Good Friday to Easter Monday: eggs, bunnies and spring."
+      },
+      "saltibarsciai": {
+        "name": "Šaltibarščių diena",
+        "about": "Vilnius's day of šaltibarščiai, the cold pink beetroot soup."
+      },
+      "summer": {
+        "name": "June solstice",
+        "about": "The longest day north of the equator, and the shortest south of it."
+      },
+      "jonines": {
+        "name": "Joninės",
+        "about": "Lithuanian midsummer: bonfires and the hunt for the fern flower."
+      },
+      "birthday": {
+        "name": "Thingport's birthday",
+        "about": "Thingport's first commit landed on 7 September 2026."
+      },
+      "programmersDay": {
+        "name": "International Programmers' Day",
+        "about": "The 256th day of the year, 2⁸, for the people who write code."
+      },
+      "autumn": {
+        "name": "September equinox",
+        "about": "Day and night nearly the same length the world over: autumn begins in the north, spring in the south."
+      },
+      "coffee": {
+        "name": "International Coffee Day",
+        "about": "Fuel for long prints and late-night slicing."
+      },
+      "diwali": {
+        "name": "Diwali",
+        "about": "The festival of lights: lamps lit for light over darkness."
+      },
+      "halloween": {
+        "name": "Halloween",
+        "about": "Pumpkins, costumes and spooky prints."
+      },
+      "muertos": {
+        "name": "Día de los Muertos",
+        "about": "Mexico's Day of the Dead, remembering loved ones with marigolds."
+      },
+      "hanukkah": {
+        "name": "Hanukkah",
+        "about": "The Jewish festival of lights: one more candle on each of eight nights."
+      },
+      "winter": {
+        "name": "December solstice",
+        "about": "The longest night north of the equator, and the shortest south of it."
+      },
+      "christmas": {
+        "name": "Christmas",
+        "about": "Merry Christmas and happy holidays!"
+      }
     }
   },
   "common": {
