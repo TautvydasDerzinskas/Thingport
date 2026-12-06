@@ -20,30 +20,28 @@ const PAINTED = attribute("slic3rpe:mmu_segmentation|paint_color", "[0-9a-f]");
 const NAMES_PAINT = /mmu_segmentation|paint_color/i;
 // A tag from its "<" to its ">", past a ">" in a quoted value: one that doesn't reach it goes on in the next piece.
 const WHOLE_TAG = /<(?:[^<>"']|"[^"<]*"|'[^'<]*')*>/y;
-// What isn't a tag, from its start to its own end, whatever quotes it holds: a comment, a CDATA section, an instruction.
-const NOT_TAGS: [string, string][] = [
-  ["<!--", "-->"],
-  ["<![CDATA[", "]]>"],
-  ["<?", "?>"],
-];
+// What isn't a tag, from its opener to its own end, whatever quotes or openers it holds: a comment, a CDATA section, an
+// instruction.
+const NOT_TAG_RE = /<!--|<!\[CDATA\[|<\?/g;
+const NOT_TAG_END: Record<string, string> = { "<!--": "-->", "<![CDATA[": "]]>", "<?": "?>" };
 
-/** Where the text's unfinished end starts, its length where nothing is left unfinished: a comment, CDATA section or
- *  instruction from its opener to its own end, whatever quotes or "<" it holds, else the last tag from its "<" to its
- *  ">", past a ">" in a quoted value. */
+/** Where the text's unfinished end starts, its length where nothing is left unfinished: in document order, each
+ *  comment, CDATA section or instruction from its opener to its own end (an opener inside one is its text), one not
+ *  ended unfinished from its opener; after the last, the last tag from its "<" to its ">", past a ">" in a quoted
+ *  value. */
 function unfinishedAt(text: string): number {
-  const last = text.lastIndexOf("<");
-  if (last < 0) return text.length;
-  // The outermost one holding the last "<", or opened before it and not ended: all of it ends where that one does.
-  let from = -1;
-  let ended = false;
-  for (const [start, end] of NOT_TAGS) {
-    const at = text.lastIndexOf(start, last);
-    if (at < 0) continue;
-    const close = text.indexOf(end, at + start.length);
-    if (close >= 0 && close + end.length <= last) continue;
-    if (from < 0 || at < from) [from, ended] = [at, close >= 0];
+  let from = 0;
+  for (;;) {
+    NOT_TAG_RE.lastIndex = from;
+    const open = NOT_TAG_RE.exec(text);
+    if (!open) break;
+    const close = NOT_TAG_END[open[0]];
+    const at = text.indexOf(close, open.index + open[0].length);
+    if (at < 0) return open.index;
+    from = at + close.length;
   }
-  if (from >= 0) return ended ? text.length : from;
+  const last = text.lastIndexOf("<");
+  if (last < from) return text.length;
   WHOLE_TAG.lastIndex = last;
   return WHOLE_TAG.test(text) ? text.length : last;
 }

@@ -313,11 +313,13 @@ function savedCondition(src, unreadable) {
 }
 
 /** The type PrusaSlicer 2.5 gives a setting a condition reads, where it's known here: PresetBundle's number of nozzles a
- *  whole number, which halves to one; the nozzles' sizes fractions, which don't index; and a single text, which it
- *  won't index ("Trying to index a scalar variable"). Other settings, which eufyMake's bundles don't type, go untyped. */
+ *  whole number, which halves to one; the nozzles' sizes fractions, which don't index and are read by one; the
+ *  printer's height and a single text, which it won't index ("Trying to index a scalar variable"). Other settings,
+ *  which eufyMake's bundles don't type, go untyped. */
 function placeholderType(key) {
   if (key === "num_extruders") return "coInt";
   if (key === "nozzle_diameter") return "coFloats";
+  if (key === "max_print_height") return "coFloat";
   if (key === "printer_technology") return "coEnum";
   if (key === "printer_preset" || (singleText(key) && !READ_AS_LISTS.has(key))) return "coString";
   return undefined;

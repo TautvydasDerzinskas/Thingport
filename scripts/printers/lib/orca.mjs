@@ -5,7 +5,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { Condition, optionValue } from "./condition.mjs";
+import { Condition, holdsNil, optionValue } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
 import { ORCA_EXTRUDER_KEYS, ORCA_VARIANT_KEYS, ORCA_VARIANT_PAIR_KEYS, SLICER_TABLES } from "./optionTypes.mjs";
 
@@ -73,6 +73,8 @@ function slicerOf(id) {
     enums: tables.enumValues,
     rules: { types: new Map([...tables.options, ["num_extruders", "coInt"]]), bambu: BAMBU_PARSER.has(id) },
     printerKeys: new Set(Object.keys(tables.printerDefaults)),
+    nullable: new Set(tables.nullableKeys),
+    readsIncludes: READS_INCLUDES.has(id),
   };
   slicer.defaults = Object.fromEntries(
     Object.entries(tables.printerDefaults)
@@ -91,6 +93,13 @@ function conditionText(src) {
   const text = optionValue("coString", "compatible_printers_condition", raw, "orca");
   if (text === undefined) throw new Error("it ends in a lone backslash");
   return text;
+}
+
+/** A preset's condition as the slicer reads it, null where its text is empty (an empty JSON list's), which restricts
+ *  nothing (is_compatible_with_printer); one it can't read throws. */
+function conditionOf(src) {
+  const text = conditionText(src);
+  return text === "" ? null : new Condition(text);
 }
 
 // The list types with a value that may be nil, which one holding no other reads as (is_nil).
@@ -248,10 +257,18 @@ const instantiated = (own) => {
   return value ? value !== "false" : !String(own.name ?? "").includes("gcode");
 };
 
+/** Whether a preset's JSON value holds a nil the slicer refuses, its option not one that may be nil. */
+const refusedNil = (slicer, key, v) =>
+  !slicer.nullable.has(key) &&
+  (typeof v === "string" || Array.isArray(v)) &&
+  holdsNil(slicer.types.get(key), Array.isArray(v) ? v.flat(Infinity).join(",") : v);
+
 /** `settings` with each of `raw`'s set over it as the slicer's condition reads it (settingValue), one it can't read
  *  taking away the one under it. */
 function setOver(settings, raw, slicer) {
   for (const [key, v] of Object.entries(raw)) {
+    // A nil the slicer refuses, which fails the file (presetProblems): passed over, the inherited one left.
+    if (refusedNil(slicer, key, v)) continue;
     const value = settingValue(slicer, key, v);
     if (value === undefined) delete settings[key];
     else settings[key] = value;
@@ -269,10 +286,11 @@ const READS_INCLUDES = new Set(["orcaslicer"]);
 
 /** What a preset file holds that the reader doesn't read as the slicer does, said rather than read otherwise: presets
  *  it includes, where the slicer layers them; a setting given as a JSON list the slicer refuses, which it stops reading
- *  the file at (the reader passes over that setting alone). */
-function presetProblems(file, json, readsIncludes) {
+ *  the file at, and a nil in a list of an option that may not be nil, which fails the whole file (the reader passes
+ *  over that setting alone). */
+function presetProblems(file, json, slicer) {
   const problems = [];
-  if (readsIncludes && json.includes != null)
+  if (slicer.readsIncludes && json.includes != null)
     problems.push(`${file}: includes ${JSON.stringify(json.includes)}, which the reader doesn't apply`);
   const refused = Object.entries(json).filter(
     ([k, v]) => !FACTS.has(k.toLowerCase()) && Array.isArray(v) && !readableList(v),
@@ -281,6 +299,9 @@ function presetProblems(file, json, readsIncludes) {
     problems.push(
       `${file}: ${refused.map(([k]) => k).join(", ")} given as a list the slicer refuses, and reads no further`,
     );
+  const nils = Object.entries(json).filter(([k, v]) => refusedNil(slicer, k, v));
+  if (nils.length)
+    problems.push(`${file}: ${nils.map(([k]) => k).join(", ")} given nil, which the slicer refuses, failing the file`);
   return problems;
 }
 
@@ -288,7 +309,7 @@ function presetProblems(file, json, readsIncludes) {
  * Every vendor's instantiated filament presets: name, type and the printer presets it goes with (a list or a
  * condition; neither means every printer, as the library's do).
  */
-function readFilaments(profiles, bundles, problems, readsIncludes) {
+function readFilaments(profiles, bundles, problems, slicer) {
   const byVendor = new Map();
   for (const bundle of bundles) {
     const dir = bundle.slice(0, -5);
@@ -297,7 +318,7 @@ function readFilaments(profiles, bundles, problems, readsIncludes) {
       try {
         const json = readJson(file);
         if (!json || typeof json !== "object" || !json.name) continue;
-        problems.push(...presetProblems(path.relative(profiles, file), json, readsIncludes));
+        problems.push(...presetProblems(path.relative(profiles, file), json, slicer));
         presets.set(json.name, json);
       } catch (err) {
         problems.push(`${path.relative(profiles, file)}: ${err.message}`);
@@ -334,7 +355,7 @@ function readFilaments(profiles, bundles, problems, readsIncludes) {
       let condition = null;
       if (!printers.length && r.compatible_printers_condition) {
         try {
-          condition = new Condition(conditionText(r.compatible_printers_condition));
+          condition = conditionOf(r.compatible_printers_condition);
         } catch (err) {
           problems.push(`${dir}: condition of filament ${name} not read: ${err.message}`);
           continue;
@@ -397,7 +418,7 @@ export function readOrcaProfiles(sourceDir, source) {
   const bundles = readdirSync(profiles)
     .filter((f) => f.endsWith(".json"))
     .sort();
-  const filaments = readFilaments(profiles, bundles, result.problems, READS_INCLUDES.has(source.id));
+  const filaments = readFilaments(profiles, bundles, result.problems, slicer);
   const universal = filaments.filter((f) => f.universal);
   const listed = filaments.filter((f) => !f.universal);
   result.filaments = filamentChoices(universal);
@@ -430,7 +451,7 @@ export function readOrcaProfiles(sourceDir, source) {
           continue;
         }
         if (!json || typeof json !== "object" || !json.name || json.type === "machine_model") continue;
-        result.problems.push(...presetProblems(path.relative(profiles, file), json, READS_INCLUDES.has(source.id)));
+        result.problems.push(...presetProblems(path.relative(profiles, file), json, slicer));
         presets[kind].set(json.name, json);
       }
     }
@@ -470,7 +491,7 @@ export function readOrcaProfiles(sourceDir, source) {
           : slicer.defaults;
       const settings = { ...parent };
       for (const [key, v] of Object.entries(given(own))) {
-        if (key === "inherits" || key === "instantiation") continue;
+        if (key === "inherits" || key === "instantiation" || refusedNil(slicer, key, v)) continue;
         const value = settingValue(slicer, key, v);
         if (value === undefined) delete settings[key];
         else settings[key] = value;
@@ -507,7 +528,7 @@ export function readOrcaProfiles(sourceDir, source) {
       const src = r.compatible_printers_condition;
       if (src && !asList(r.compatible_printers).length) {
         try {
-          condition = new Condition(conditionText(src));
+          condition = conditionOf(src);
         } catch (err) {
           result.problems.push(`${vendorDir}: condition of ${name} not read: ${err.message}`);
         }

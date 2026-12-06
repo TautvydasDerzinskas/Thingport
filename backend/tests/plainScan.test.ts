@@ -69,7 +69,16 @@ describe("reading a plain 3MF's models in pieces", () => {
   });
 
   it("reads past a finished comment, CDATA section or instruction whatever quotes it holds", () => {
-    for (const between of ["<!-- it's -->", "<![CDATA[it's]]>", "<?note it's ?>", "<!-- a < 'b -->"]) {
+    // Or an opener of another: its text.
+    for (const between of [
+      "<!-- it's -->",
+      "<![CDATA[it's]]>",
+      "<?note it's ?>",
+      "<!-- a < 'b -->",
+      "<!-- <? -->",
+      "<![CDATA[<!--]]>",
+      "<?note <![CDATA[ ?>",
+    ]) {
       const scan = plainModelScanner();
       // Then more than what's kept of blank space, in pieces: the next colour isn't taken for the rest of a tag.
       scan.add(`<base displaycolor="#FF0000"/>${between}`);
@@ -77,6 +86,10 @@ describe("reading a plain 3MF's models in pieces", () => {
       scan.add('<base displaycolor="#0000FF"/>');
       scan.endFile();
       expect([between, scan.result()]).toEqual([between, { colours: 2, painted: false }]);
+      const whole = plainModelScanner();
+      whole.add(`<base displaycolor="#FF0000"/>${between}<base displaycolor="#0000FF"/>`);
+      whole.endFile();
+      expect([between, whole.result()]).toEqual([between, { colours: 2, painted: false }]);
     }
   });
 

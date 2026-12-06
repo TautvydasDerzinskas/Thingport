@@ -53,10 +53,13 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
   `includes` (presets layered over a preset's parent) isn't applied, and a list the slicer refuses stops it reading the
   rest of the file, which the reader doesn't do: a preset with either is reported as a problem, so a release that
   starts using one shows in the update's report. A filament whose printers are given only in such a list, its own or
-  one it inherits, is left out with a problem rather than read as fitting every printer. `lib/optionTypes.mjs`
-  holds those types, defaults and numbers for PrusaSlicer and each Orca-format source, and the lists PrusaSlicer and
-  OrcaSlicer size (the forks are sized as OrcaSlicer sizes them); `scripts/printers/option-types.mjs` generates it from
-  their `PrintConfig.cpp`, `Preset.cpp` and `PrintConfig.hpp`.
+  one it inherits, is left out with a problem rather than read as fitting every printer; a condition whose text is
+  empty (an empty JSON list's) restricts nothing, as one not given doesn't. A `nil` in a list of an option the slicer
+  doesn't let be nil fails the file (PrusaSlicer's bundle) when the slicer loads it: the reader passes that setting
+  over, leaving the inherited one, and reports it. `lib/optionTypes.mjs`
+  holds those types, defaults, numbers and the options that may be nil for PrusaSlicer and each Orca-format source, and
+  the lists PrusaSlicer and OrcaSlicer size (the forks are sized as OrcaSlicer sizes them);
+  `scripts/printers/option-types.mjs` generates it from their `PrintConfig.cpp`, `Preset.cpp` and `PrintConfig.hpp`.
 
 A copy for a printer (`backend/src/adapter/printer.ts`) names these presets. What it needs for one printer in one slicer
 is its recipe, which `backend/src/adapter/recipe.ts` makes of a catalogue printer: `backend/src/printers/targets.ts`

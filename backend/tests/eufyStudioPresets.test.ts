@@ -644,15 +644,20 @@ describe("eufyMake Studio presets", () => {
     expect(bundle.unreadable).toEqual(["true ? true : (1 / 0 == 0)"]);
   });
 
-  it("refuses an index on a single value, or by a fraction, as PrusaSlicer 2.5 does", () => {
-    // The number of nozzles and the printer's model are single values; the nozzles' sizes fractions, even times 0.
+  it("refuses an index on a single value, a list without one, or an index by a fraction, as PrusaSlicer 2.5 does", () => {
+    // The number of nozzles, the printer's model and its height are single values; the nozzles' sizes a list, of one
+    // here, of fractions, which don't index even times 0.
     const refused = [
       "num_extruders[0] == 1",
       'printer_model[1 + 0] == "M5C"',
+      "max_print_height[0 + 0] == 250",
       "nozzle_diameter[nozzle_diameter[0] * 0] == 0.4",
+      "+nozzle_diameter == 0.4",
+      "nozzle_diameter == 0.4",
     ];
     const bundle = built([
       ...PRINTER,
+      "max_print_height = 250",
       ...refused.flatMap((condition, i) => [
         `[print:N${i}]`,
         "layer_height = 0.2",
@@ -660,7 +665,7 @@ describe("eufyMake Studio presets", () => {
       ]),
       "[print:Other]",
       "layer_height = 0.2",
-      'compatible_printers_condition = num_extruders == 1 and printer_model == "M5C" and nozzle_diameter[num_extruders - 1] == 0.4',
+      'compatible_printers_condition = num_extruders == 1 and printer_model == "M5C" and nozzle_diameter[num_extruders - 1] == 0.4 and max_print_height == 250',
       "[filament:F]",
       "filament_type = PLA",
     ]);

@@ -5,12 +5,15 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { Condition, optionValue } from "./condition.mjs";
+import { Condition, holdsNil, optionValue } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
-import { PRUSA_EXTRUDER_KEYS, PRUSA_OPTIONS, PRUSA_PRINTER_DEFAULTS } from "./optionTypes.mjs";
+import { PRUSA_EXTRUDER_KEYS, PRUSA_NULLABLE_KEYS, PRUSA_OPTIONS, PRUSA_PRINTER_DEFAULTS } from "./optionTypes.mjs";
 
 // How PrusaSlicer reads a condition: its option types, the count of extruders it gives one as a whole number, and its
 // stricter indexing.
+const NULLABLE = new Set(PRUSA_NULLABLE_KEYS);
+/** Whether a setting holds a nil PrusaSlicer refuses, its option not one that may be nil: loading the bundle fails. */
+const refusedNil = (key, raw) => !NULLABLE.has(key) && holdsNil(PRUSA_OPTIONS.get(key), String(raw));
 const RULES = { types: new Map([...PRUSA_OPTIONS, ["num_extruders", "coInt"]]), prusa: true };
 
 function parseIni(text) {
@@ -106,6 +109,14 @@ export function readPrusaProfiles(sourceDir) {
     const sections = parseIni(readFileSync(path.join(profiles, bundle), "utf8"));
     const vendor = sections.find((s) => s.kind === "vendor")?.keys ?? {};
     const resolved = resolveAll(sections);
+    // A nil PrusaSlicer refuses fails the whole bundle there: said, and passed over (the default left) here.
+    for (const s of sections) {
+      const nils = Object.entries(s.keys).filter(([k, v]) => refusedNil(k, v));
+      if (nils.length)
+        result.problems.push(
+          `${bundle}: ${s.kind} ${s.name} gives ${nils.map(([k]) => k).join(", ")} nil, which fails the bundle`,
+        );
+    }
 
     const models = new Map();
     for (const s of sections) {
@@ -149,7 +160,10 @@ export function readPrusaProfiles(sourceDir) {
       // condition reads them, so a condition reading one isn't refused; but only those a printer preset holds, as the
       // slicer removes the others from one (remove_invalid_keys).
       const settings = Object.fromEntries(
-        Object.entries({ ...PRUSA_PRINTER_DEFAULTS, ...keys })
+        Object.entries({
+          ...PRUSA_PRINTER_DEFAULTS,
+          ...Object.fromEntries(Object.entries(keys).filter(([k, v]) => !refusedNil(k, v))),
+        })
           .filter(([k]) => Object.hasOwn(PRUSA_PRINTER_DEFAULTS, k))
           .map(([k, v]) => [k, settingValue(k, v)])
           .filter(([, v]) => v !== undefined),

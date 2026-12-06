@@ -132,6 +132,17 @@ function slicerStrings(text) {
   }
 }
 
+// The lists whose deserialize refuses a nil where the option isn't nullable ("Deserializing nil into a non-nullable
+// object", Config.hpp), which fails the whole file.
+const NIL_REFUSING = new Set(["coFloats", "coPercents", "coFloatsOrPercents", "coInts", "coBools"]);
+
+/** Whether a list of that type, as the text the slicer makes of it, holds a nil, which its deserialize reads at commas. */
+export const holdsNil = (type, text) =>
+  NIL_REFUSING.has(type) &&
+  String(text)
+    .split(",")
+    .some((item) => item.trim() === "nil");
+
 /**
  * A setting's value as a condition reads it, from its text: read as the slicer reads its option's type (`type`, from
  * optionTypes.mjs; each type's deserialize in Config.hpp), then given to the condition as its placeholder parser gives
@@ -447,18 +458,21 @@ export class Condition {
       if (!(i.t === "int" || (i.untyped && Number.isInteger(i.v)))) throw new Error("an index is a whole number");
       index = i.v;
     }
+    // PrusaSlicer 2.5 goes by the option's type, which a list type's name ends in "s" for, whether the value is given
+    // as one or not (eufyMake's single nozzle is a number): an index on a single value refused ("Trying to index a
+    // scalar variable"), and a list read without one ("Referencing a vector variable when scalar is expected").
+    const type = ctx.types.get(name);
+    const declared = ctx.prusa25 && type ? (type.endsWith("s") ? "list" : "single") : null;
+    if (!indexNode && declared === "list") throw new Error(`${name} is a list, read without an index`);
     if (!Array.isArray(value)) {
       // PrusaSlicer refuses an index on a single value (store_variable_index), as Bambu Studio does
-      // (vector_variable_reference), and PrusaSlicer 2.5 on an option it declares one ("Trying to index a scalar
-      // variable"), which a list type's name ends in "s" for; OrcaSlicer reads past it.
-      const single = ctx.prusa25 && ctx.types.has(name) && !ctx.types.get(name).endsWith("s");
-      if (indexNode && (ctx.prusa || ctx.bambu || single))
+      // (vector_variable_reference); OrcaSlicer reads past it.
+      if (indexNode && (ctx.prusa || ctx.bambu || declared === "single"))
         throw new Error(`${name} is a single value, not a list to index`);
       return this.typed(ctx, name, value);
     }
     // A list without an index: PrusaSlicer refuses it; OrcaSlicer reads a list of numbers at the first extruder, and
     // refuses any other.
-    const type = ctx.types.get(name);
     if (!indexNode && (ctx.prusa || (type && !UNINDEXED_LISTS.has(type))))
       throw new Error(`${name} is a list, read without an index`);
     // PrusaSlicer refuses an index before the start; OrcaSlicer reads its first value there.
