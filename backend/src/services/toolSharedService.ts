@@ -430,7 +430,8 @@ export type AudienceOut = {
   people: UserCardOut[];
   /** Whether they may change the user's entries too; null where the tool doesn't allow helpers. */
   helpers: boolean | null;
-  /** Whether the user's entries can open their models to them now: the tool lends models and social features are on. */
+  /** Whether the tool can open the user's models to them: it lends models and social features are on. Leaves `helpers`
+   *  out, which with helpers allowed must be true as well, so the sharing dialog can say what allowing them would do. */
   lends_models: boolean;
 };
 

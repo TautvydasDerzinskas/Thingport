@@ -92,7 +92,7 @@ export type SharedEntry = {
 };
 
 /** Whom the user's shared entries in a tool reach, and whether those people may change them too (null where the tool
- *  doesn't allow helpers); `lends_models`, whether the entries can open their models to them now. */
+ *  doesn't allow helpers); `lends_models`, whether the tool can open their models to them, leaving `helpers` out. */
 export type ToolAudience = {
   everyone: boolean;
   people: ToolPerson[];

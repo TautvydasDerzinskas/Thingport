@@ -930,8 +930,9 @@ export interface SdkAudience {
   people: SdkPerson[];
   /** Whether those people may change the user's entries too; `null` where the tool doesn't allow helpers. */
   helpers: boolean | null;
-  /** Whether the user's entries can open their models to those people now: the tool lends models, and the instance's
-   *  social features are on. In a tool that allows helpers, they open only while `helpers` is true too. */
+  /** Whether the tool can open the user's models to those people: it lends models, and the instance's social features
+   *  are on. It leaves `helpers` out, so a sharing dialog can say what allowing them would do: in a tool that allows
+   *  helpers, entries open models only while `helpers` is true as well. */
   lendsModels: boolean;
 }
 

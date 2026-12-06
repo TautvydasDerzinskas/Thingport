@@ -362,10 +362,12 @@ describe("lending", () => {
     writeRepo();
     toolId = await install();
     const model = await upload(mum, "helpers-not-theirs.stl");
-    // Dad's entry about Mum's model, as one he could once read: it lends him nothing to pass on.
+    // Dad's entry about Mum's model, as one he could once read: it lends him nothing to pass on, though he lets
+    // people help.
     await prisma.toolSharedData.create({
       data: { toolId, userId: dad.id, key: "job:1", value: {}, size: 2, printId: model, lends: true },
     });
+    await audience(dad, { everyone: true, helpers: true });
     expect(await lentPrintIds(son.id)).not.toContain(model);
 
     await prisma.toolSharedData.create({
