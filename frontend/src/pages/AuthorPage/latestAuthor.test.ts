@@ -34,6 +34,16 @@ describe("latestAuthor", () => {
     expect(latestAuthor(saved, other)).toBe(other);
     expect(latestAuthor(null, before)).toBe(before);
   });
+
+  it("takes whether they're claimed only from a copy that saw it later, whatever the author's own time", () => {
+    const claimed = { ...saved, is_linked: true };
+    const staleRead = author("a", "Renamed", saved.updated_at);
+    expect(latestAuthor(claimed, staleRead, false)).toEqual(claimed);
+    expect(latestAuthor(claimed, staleRead, true)).toBe(staleRead);
+    const newerProfile = author("a", "Renamed again", "2026-12-06T20:00:09.000Z");
+    expect(latestAuthor(claimed, newerProfile, false)).toEqual({ ...newerProfile, is_linked: true });
+    expect(latestAuthor(staleRead, claimed, true)).toBe(claimed);
+  });
 });
 
 describe("withNewerEmbedded", () => {

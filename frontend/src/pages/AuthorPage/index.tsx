@@ -90,6 +90,9 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   // Set as a save's or claim's answer goes on screen, to the reads started by then: a read started after it confirms
   // what's shown, or fails and offers a Retry, as someone else may have changed the author since. Null once confirmed.
   const unconfirmedSince = useRef<number | null>(null);
+  // Which copy's claim state is shown: a read's number, or for a save's or claim's answer, the reads started by then
+  // and a half, as it's later than all of them. A claim doesn't change the author's own time, so it's ordered by this.
+  const linkageSeen = useRef(0);
   // The author on screen, for a save that comes back after the page has moved on to another.
   const shownAuthorId = useRef(authorId);
   const { items, setItems, hasMore, setHasMore, loading, setLoading, returning, restored } = useRememberedList<
@@ -159,14 +162,17 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     });
 
   // A copy of the author, from a read, a save or a claim: shown if it's the page's author and no older than what is.
-  const showAuthor = (incoming: Author) => {
+  // Whether they're claimed is taken from it only if no copy that saw that later is shown: `order` says when it did.
+  const showAuthor = (incoming: Author, order = authorReads.current + 0.5) => {
     if (incoming.id !== shownAuthorId.current) return;
-    setAuthor((current) => latestAuthor(current, incoming));
+    const linkageNewer = order >= linkageSeen.current;
+    if (linkageNewer) linkageSeen.current = order;
+    setAuthor((current) => latestAuthor(current, incoming, linkageNewer));
   };
 
   const authorReadDone = (read: number, fresh: Author) => {
     if (fresh.id !== shownAuthorId.current) return;
-    showAuthor(fresh);
+    showAuthor(fresh, read);
     if (unconfirmedSince.current !== null && read > unconfirmedSince.current) unconfirmedSince.current = null;
   };
 
