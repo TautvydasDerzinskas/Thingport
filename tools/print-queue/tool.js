@@ -358,6 +358,9 @@ function avatar(user) {
 // Writes to one entry go one after another, so the last change made is the one stored.
 const inTurn = writesInTurn();
 
+// How long the board waits, after matching lending to the user's choice failed, before it tries on a read again.
+const LEND_RETRY_MS = 2 * 60 * 1000;
+
 /** Whether jobs may open their models to the people who see the queue: only once the user lets them print theirs, as
  *  `audience` says (read when not given), and while the instance's social features are on, which is what lets people
  *  see each other's models at all. A Thingport instance too old to say keeps them shut. */
@@ -718,6 +721,8 @@ export default function mount(thingport) {
   const looks = new Map();
   // Models whose look-up failed for a while, as when offline, asked again on the board's next read.
   const missed = new Set();
+  // Models the user couldn't open, as one not lent to them when looked up: asked again once a job lends it.
+  const refused = new Set();
   const look = (modelId) => {
     if (!looks.has(modelId))
       looks.set(
@@ -725,7 +730,8 @@ export default function mount(thingport) {
         models.get(modelId).then(
           (model) => ({ thumbnail: model.thumbnail, readable: true }),
           (error) => {
-            if (!/no such model/i.test(error?.message ?? "")) missed.add(modelId);
+            if (/no such model/i.test(error?.message ?? "")) refused.add(modelId);
+            else missed.add(modelId);
             return { thumbnail: null, readable: false };
           },
         ),
@@ -766,7 +772,8 @@ export default function mount(thingport) {
     socialNow = social;
     // A note being written on a job gone since closes.
     if (editing !== null && !all.some((entry) => entry.mine && entry.key === editing)) editing = null;
-    const retry = missed.size > 0;
+    const relent = forgetLent(all);
+    const retry = missed.size > 0 || relent;
     for (const modelId of missed) looks.delete(modelId);
     missed.clear();
     stored.clear();
@@ -777,8 +784,40 @@ export default function mount(thingport) {
     if (found !== lastRead || retry) render();
     lastRead = found;
     // Lending as the user chose, whichever board chose it, and after a save of that refused.
-    if (all.some((entry) => entry.mine && typeof entry.lend === "boolean" && (entry.lend || lends(entry.value))))
-      void safely(() => lendAsChosen(all, lendingOn(thingport)))();
+    const lending = all.some(
+      (entry) => entry.mine && typeof entry.lend === "boolean" && (entry.lend || lends(entry.value)),
+    );
+    if (lending && Date.now() >= lendPausedUntil) void lendAfterRead(all);
+  }
+
+  /** Forgets that the user couldn't open the models these jobs now lend, so their thumbnails and Open come back.
+   *  True when it forgot any. */
+  function forgetLent(jobs) {
+    let any = false;
+    for (const entry of jobs) {
+      const modelId = entry.value?.modelId;
+      if (entry.lend === true && refused.delete(modelId)) {
+        looks.delete(modelId);
+        any = true;
+      }
+    }
+    return any;
+  }
+
+  // Until when a read doesn't match lending to the user's choice: while one does, and for a while after one failed,
+  // so a save the server keeps refusing isn't sent again on every read.
+  let lendPausedUntil = 0;
+  async function lendAfterRead(jobs) {
+    lendPausedUntil = Number.POSITIVE_INFINITY;
+    let failed = false;
+    try {
+      await lendAsChosen(jobs, lendingOn(thingport));
+    } catch (error) {
+      failed = true;
+      if (!closed) ui.toast(t("toast.failed", { error: error?.message || String(error) }), "error");
+    } finally {
+      lendPausedUntil = failed ? Date.now() + LEND_RETRY_MS : 0;
+    }
   }
 
   /** Saves the user's jobs again where their models aren't lent as `lending`, the user's choice, says: just chosen,
@@ -823,8 +862,12 @@ export default function mount(thingport) {
     const editingThis = entry.mine && editing === entry.key;
     // Who's printing it, or printed it, when that's someone other than whoever asked for it.
     const printer = printedBy(job, entry.user?.id ?? null);
+    const byLabel = printer
+      ? t(`part.${job.status}By${printer.id === thingport.user?.id ? "You" : ""}`, { name: printer.name })
+      : "";
+    // Cut to fit on a narrow board: the whole of it on hover, and to a screen reader, which reads the text.
     const band = printer
-      ? `<span class="pq-band" data-status="${job.status}">${avatar(printer)}<span>${escapeHtml(t(`part.${job.status}By${printer.id === thingport.user?.id ? "You" : ""}`, { name: printer.name }))}</span></span>`
+      ? `<span class="pq-band" data-status="${job.status}" title="${escapeHtml(byLabel)}">${avatar(printer)}<span>${escapeHtml(byLabel)}</span></span>`
       : "";
     if (printer) li.classList.add("pq-banded");
     // Someone else's waiting request the user may print: one click starts it.
@@ -987,7 +1030,11 @@ export default function mount(thingport) {
           render();
         }
       }
-      if (saved) return true;
+      if (saved) {
+        // Lent again, as on its way back to the queue: the model the reader couldn't open may open now.
+        if (forgetLent([entry])) render();
+        return true;
+      }
       readAgain = true;
       ui.toast(t("toast.stale"), "info");
       return false;
