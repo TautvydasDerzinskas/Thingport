@@ -86,6 +86,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   // Counts reads of the author: only the latest one started goes on screen. Every save and claim starts one once it's
   // answered, so whatever order the answers come back in, the page ends on what the server holds.
   const authorReads = useRef(0);
+  // A save's or claim's answer is on screen and no read since has: one that fails meanwhile offers a Retry.
+  const unreconciled = useRef(false);
   // The author on screen, for a save that comes back after the page has moved on to another.
   const shownAuthorId = useRef(authorId);
   const { items, setItems, hasMore, setHasMore, loading, setLoading, returning, restored } = useRememberedList<
@@ -144,29 +146,37 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     return false;
   };
 
+  const offerRefreshRetry = (id: string) =>
+    showToast({
+      message: t("models:author.refreshFailed"),
+      severity: "error",
+      action: { label: t("common:retry"), onClick: () => refreshAuthor(id) },
+      autoHideMs: 10000,
+    });
+
   // Not for an author the page has left: that would drop the read of the one it's on. A failed read offers a Retry:
   // what's shown may be older than what the server holds.
   const refreshAuthor = (id: string) => {
     if (id !== shownAuthorId.current) return;
+    unreconciled.current = true;
     const read = ++authorReads.current;
     authorsApi
       .get(id)
       .then((fresh) => {
-        if (read === authorReads.current && fresh.id === shownAuthorId.current) setAuthor(fresh);
+        if (read === authorReads.current && fresh.id === shownAuthorId.current) {
+          unreconciled.current = false;
+          setAuthor(fresh);
+        }
       })
       .catch((err) => {
         if (handleError(err) || read !== authorReads.current || id !== shownAuthorId.current) return;
-        showToast({
-          message: t("models:author.refreshFailed"),
-          severity: "error",
-          action: { label: t("common:retry"), onClick: () => refreshAuthor(id) },
-          autoHideMs: 10000,
-        });
+        offerRefreshRetry(id);
       });
   };
 
   useEffect(() => {
     shownAuthorId.current = authorId;
+    unreconciled.current = false;
     // Its draft and Save are the author it was opened for.
     setEditingAuthor(null);
   }, [authorId]);
@@ -211,11 +221,23 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
           setHasMore(printsResult.hasMore);
           return;
         }
-        // The author goes on screen as soon as it's read, even if the list or the links then fail.
-        const authorRead = authorsApi.get(authorId).then((authorResult) => {
-          if (cancelled || read !== authorReads.current) return;
-          setAuthor(authorResult);
-        });
+        // The author goes on screen as soon as it's read, even if the list or the links then fail. A read a newer one
+        // replaced, from a save or a claim, is dropped whether it comes back or fails. One that replaced a save's read and
+        // fails in the background offers a Retry, as that read would have: what's shown may be older than the server's.
+        const authorRead = authorsApi.get(authorId).then(
+          (authorResult) => {
+            if (cancelled || read !== authorReads.current) return;
+            unreconciled.current = false;
+            setAuthor(authorResult);
+          },
+          (err: unknown) => {
+            if (read !== authorReads.current) return;
+            if (!cancelled && background && unreconciled.current && !(err instanceof UnauthorizedError)) {
+              offerRefreshRetry(authorId);
+            }
+            throw err;
+          },
+        );
         const [, printsResult, linkedAuthors] = await Promise.all([
           authorRead,
           printsApi.list({
