@@ -8,7 +8,7 @@
 import JSZip from "jszip";
 import { encodePaintState } from "../paint.generated";
 import { formatNumber, formatTransform, parseTransform } from "../transform.generated";
-import { escapeXml, normalizePath, parseAttrs, pathKey, replaceAttr, TAG_ATTRS } from "../xml.generated";
+import { escapeXml, normalizePath, parseAttrs, pathKey, plainXml, replaceAttr, TAG_ATTRS } from "../xml.generated";
 import {
   fileObjectKey,
   indexZipFiles,
@@ -43,8 +43,12 @@ const GROUP_RE = new RegExp(
 const COLOR_RE = new RegExp(String.raw`<(?:[\w-]+:)?color${TAG_ATTRS}\/?>`, "gi");
 const BASE_RE = new RegExp(String.raw`<(?:[\w-]+:)?base${TAG_ATTRS}\/?>`, "gi");
 const MODEL_RE = new RegExp(String.raw`<model${TAG_ATTRS}>`, "i");
-const PLACEMENT_RE = new RegExp(String.raw`<(component|item)${TAG_ATTRS}(\/?)>`, "gi");
-const OBJECT_RE = /<object\b([^>]*)>([\s\S]*?)<\/object>/gi;
+// The tags a unit scales, and the comments, CDATA sections and processing instructions passed over whole.
+const SCALED_RE = new RegExp(
+  String.raw`<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(model|vertex|component|item)${TAG_ATTRS}(\/?)>`,
+  "gi",
+);
+const OBJECT_RE = new RegExp(String.raw`<object${TAG_ATTRS}>([\s\S]*?)<\/object>`, "gi");
 const TRIANGLE_RE = /<triangle\b([^>]*?)\/?>/gi;
 const COLOUR_ATTRS = new Set(["pid", "p1", "p2", "p3"]);
 
@@ -126,27 +130,27 @@ function objectAttrs(xml: string): Map<string, Record<string, string>> {
 
 /** A model file in millimetres: its vertices and the moves in its transforms scaled, its unit said. */
 function inMillimetres(xml: string): string {
-  const unit = parseAttrs(MODEL_RE.exec(xml)?.[1]).unit?.toLowerCase() ?? "millimeter";
+  // The unit of the model element, not of a tag in a comment.
+  const unit = parseAttrs(MODEL_RE.exec(plainXml(xml))?.[1]).unit?.toLowerCase() ?? "millimeter";
   const scale = UNITS[unit] ?? 1;
   if (scale === 1) return xml;
   const scaled = (value: string) => formatNumber((Number.parseFloat(value) || 0) * scale);
-  return xml
-    .replace(MODEL_RE, (tag: string, attrs: string) => {
-      const replaced = replaceAttr(attrs, "unit", 'unit="millimeter"');
-      return replaced === null ? tag : `<model${replaced}>`;
-    })
-    .replace(/<vertex\b([^>]*?)\/?>/gi, (_tag: string, attrs: string) => {
-      const a = parseAttrs(attrs);
-      return `<vertex x="${scaled(a.x)}" y="${scaled(a.y)}" z="${scaled(a.z)}"/>`;
-    })
-    .replace(new RegExp(PLACEMENT_RE), (tag: string, name: string, attrs: string, close: string) => {
-      const value = parseAttrs(attrs).transform;
-      if (value === undefined) return tag;
-      const m = parseTransform(value);
-      for (const i of [9, 10, 11]) m[i] *= scale;
-      const replaced = replaceAttr(attrs, "transform", `transform="${formatTransform(m)}"`);
-      return `<${name}${replaced ?? attrs}${close}>`;
-    });
+  return xml.replace(SCALED_RE, (tag: string, name: string | undefined, attrs: string, close: string) => {
+    if (name === undefined) return tag;
+    const a = parseAttrs(attrs);
+    switch (name.toLowerCase()) {
+      case "model":
+        return `<model${replaceAttr(attrs, "unit", 'unit="millimeter"') ?? attrs}${close}>`;
+      case "vertex":
+        return `<vertex x="${scaled(a.x)}" y="${scaled(a.y)}" z="${scaled(a.z)}"/>`;
+      default: {
+        if (a.transform === undefined) return tag;
+        const m = parseTransform(a.transform);
+        for (const i of [9, 10, 11]) m[i] *= scale;
+        return `<${name}${replaceAttr(attrs, "transform", `transform="${formatTransform(m)}"`) ?? attrs}${close}>`;
+      }
+    }
+  });
 }
 
 export async function readPlainPackage(input: Uint8Array | JSZip): Promise<BambuPackage> {
@@ -157,12 +161,14 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
   for (const [key, rec] of Object.entries(source)) {
     if (!key.endsWith(".model")) continue;
     const xml = inMillimetres(await rec.entry.async("string"));
+    // Read without its comments, so a tag in one isn't taken for an element.
+    const plain = plainXml(xml);
     files.set(key, {
       relativePath: rec.relativePath,
       xml,
       parsed: parseModelXml(xml),
-      colours: readColours(xml),
-      attrs: objectAttrs(xml),
+      colours: readColours(plain),
+      attrs: objectAttrs(plain),
       triangleColours: new Map(),
     });
   }
@@ -254,14 +260,14 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
     const name = file.attrs.get(id)?.name ?? "";
     const parts: PartSettings[] = [];
     if (obj.hasMesh) visit(file, id, null, new Set());
+    // One per component, in order, which is how the copies find a part's row (flatten.ts: partInfo) without an id:
+    // components in two model files can name objects of one id.
     for (const c of obj.hasMesh ? [] : obj.components) {
       const child = fileOf(c.path, file);
-      if (!child) continue;
-      const colour = firstColour(child, c.objectid, new Set());
-      visit(child, c.objectid, colour, new Set());
+      const colour = child ? firstColour(child, c.objectid, new Set()) : null;
+      if (child) visit(child, c.objectid, colour, new Set());
       parts.push({
-        id: c.objectid,
-        name: child.attrs.get(c.objectid)?.name ?? "",
+        name: child?.attrs.get(c.objectid)?.name ?? "",
         extruder: extruderOf(colour) || 1,
         role: "normal_part",
         settings: {},

@@ -17,6 +17,7 @@ import { readPlainPackage } from "../src/adapter/readers/plainProject";
 
 const NS =
   'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02"';
+const PRODUCTION = 'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06"';
 
 const triangle = (
   id: string,
@@ -134,12 +135,14 @@ describe("a plain 3MF's colours", () => {
     expect(pkg.modelSettings["4"]).toMatchObject({
       name: "Keyring",
       extruder: 1,
+      // In their components' order, which the copies find them by.
       parts: [
-        { id: "1", name: "base", extruder: 1 },
-        { id: "2", name: "letter T", extruder: 2 },
-        { id: "3", name: "letter h", extruder: 2 },
+        { name: "base", extruder: 1 },
+        { name: "letter T", extruder: 2 },
+        { name: "letter h", extruder: 2 },
       ],
     });
+    expect(pkg.modelSettings["4"].parts.every((part) => part.id === undefined)).toBe(true);
     expect(pkg.modelSettings["5"]).toMatchObject({ name: "Tag", extruder: 3, parts: [] });
     const root = await pkg.root.entry.async("string");
     // The tag's first triangle is the fourth colour; its other is the tag's own, left to its extruder.
@@ -191,6 +194,33 @@ describe("a plain 3MF's colours", () => {
     expect(root).toContain('<vertex x="50" y="0" z="0"/>');
     expect(root).toContain('<component partnumber="a > b" objectid="2" transform="1 0 0 0 1 0 0 0 1 0 0 20"/>');
     expect(root).toContain('<item objectid="4" transform="1 0 0 0 1 0 0 0 1 100 200 0"/>');
+  });
+
+  it("are in millimetres by the model's own unit, not one in a comment", async () => {
+    const comment = `<!-- <model unit='inch'> <vertex x="1" y="0" z="0"/> -->`;
+    const kept = await (
+      await readPlainPackage(await plainZip(plainModel().replace("<model ", `${comment}\n<model `)))
+    ).root.entry.async("string");
+    expect(kept).toContain('<vertex x="5" y="0" z="0"/>');
+    const scaled = await (
+      await readPlainPackage(await plainZip(plainModel("centimeter").replace("<model ", `${comment}\n<model `)))
+    ).root.entry.async("string");
+    expect(scaled).toContain('<vertex x="50" y="0" z="0"/>');
+    expect(scaled).toContain(comment);
+  });
+
+  it("paint an object's triangles whose attributes hold a > before its id", async () => {
+    // The tag in the first colour group's second colour, one triangle in its first, by the object's own group.
+    const model = plainModel()
+      .replace(
+        '<object id="5" type="model" name="Tag" pid="12" pindex="0">',
+        '<object name="Tag > 1" id="5" type="model" pid="11" pindex="1">',
+      )
+      .replace('<triangle v1="0" v2="1" v3="2" pid="11" p1="1"/>', '<triangle v1="0" v2="1" v3="2" p1="0"/>');
+    const root = await (await readPlainPackage(await plainZip(model))).root.entry.async("string");
+    const tag = /<object name="Tag > 1"[\s\S]*?<\/object>/.exec(root)?.[0] ?? "";
+    expect(tag).not.toBe("");
+    expect(tag.match(/paint_color=/g) ?? []).toHaveLength(1);
   });
 
   it("are read from colours whose names hold a >", async () => {
@@ -252,7 +282,7 @@ describe("a plain 3MF's colours", () => {
     zip.file(
       "3D/3dmodel.model",
       `<?xml version="1.0" encoding="UTF-8"?>
-<model unit="millimeter" ${NS} xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+<model unit="millimeter" ${NS} ${PRODUCTION}>
  <resources/>
  <build>${build}</build>
 </model>`,
@@ -260,7 +290,7 @@ describe("a plain 3MF's colours", () => {
     for (const [name, objects] of Object.entries(files))
       zip.file(
         `3D/Objects/${name}`,
-        `<?xml version="1.0"?><model unit="millimeter" ${NS}><resources>${objects}</resources><build/></model>`,
+        `<?xml version="1.0"?><model unit="millimeter" ${NS} ${PRODUCTION}><resources>${objects}</resources><build/></model>`,
       );
     if (settings) zip.file("Metadata/model_settings.config", settings);
     zip.file("[Content_Types].xml", '<?xml version="1.0"?><Types/>');
@@ -273,6 +303,21 @@ describe("a plain 3MF's colours", () => {
     const { text } = await copyOf(bytes, { output: "cura", from: "plain" });
     return [...(await text("3D/3dmodel.model")).matchAll(/name="cura:extruder_nr">(\d+)</g)].map((m) => m[1]);
   };
+
+  it("keep apart the parts of an assembly in different model files whose objects share an id", async () => {
+    const bytes = await placedFrom(
+      {
+        "assembly.model": `<object id="9" type="model" name="pair"><components>
+<component p:path="/3D/Objects/red.model" objectid="1"/>
+<component p:path="/3D/Objects/blue.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 5 0 0"/>
+</components></object>`,
+        "red.model": `${colourGroup("10", "#FF0000")}${triangle("1", "red", 'pid="10" pindex="0"')}`,
+        "blue.model": `${colourGroup("10", "#0000FF")}${triangle("1", "blue", 'pid="10" pindex="0"')}`,
+      },
+      [["assembly.model", "9"]],
+    );
+    expect(await extruders(bytes)).toEqual(["0", "1"]);
+  });
 
   it("keep the filaments a file numbers objects of other model files with", async () => {
     // Green 7 on the second filament and blue 8 on the first, in a model file the root has neither in.

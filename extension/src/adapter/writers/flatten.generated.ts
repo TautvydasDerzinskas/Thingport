@@ -320,6 +320,8 @@ function resolveTarget(
   return { kind: "assembly", obj, filePath, objectId, transform };
 }
 
+/** A component's row among its object's parts: by its object's id, or by its place for rows without one (a plain
+ *  package's, whose components in two model files can name objects of one id). */
 function partInfo(wrapper: Partial<ObjectSettings>, componentObjectId: string, componentIndex: number): PartSettings {
   const parts = wrapper.parts || [];
   return (
