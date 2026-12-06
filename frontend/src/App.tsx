@@ -144,6 +144,8 @@ const REFRESH_RETRY_MS = 60 * 1000;
 const MAX_TIMER_MS = 24 * 60 * 60 * 1000;
 // A request refused right after a silent renewal isn't about the token: that one signs out.
 const RECOVERY_GRACE_MS = 60 * 1000;
+// Theme saves wait in line behind the saved theme's read, so a read that hangs is given up on after this.
+const THEME_READ_TIMEOUT_MS = 10 * 1000;
 
 /** When a token is due for renewal. Unreadable ones are renewed now. */
 function refreshDueAt(token: string): number {
@@ -591,11 +593,14 @@ export default function App() {
       return;
     }
     let active = true;
+    // Aborted when the session changes, so the next one's reads and saves don't wait on it.
+    const read = new AbortController();
     const picks = latestThemeSave.current;
     themeRequests.current = themeRequests.current.then(async () => {
+      const timeout = window.setTimeout(() => read.abort(), THEME_READ_TIMEOUT_MS);
       try {
         if (!active) return;
-        const saved = await settingsApi.getTheme();
+        const saved = await settingsApi.getTheme(read.signal);
         // An answer for a token that's since changed belongs to someone else's session.
         if (!active) return;
         // Null means never set: the theme and the accent are the defaults. That's what a failed pick goes back to; a
@@ -604,10 +609,14 @@ export default function App() {
         if (latestThemeSave.current === picks) setThemeSelection(confirmedTheme.current);
         setCachedAccentColor(saved.accent ?? DEFAULT_ACCENT);
         setCachedRenderColor(saved.renderColor);
-      } catch {}
+      } catch {
+      } finally {
+        window.clearTimeout(timeout);
+      }
     });
     return () => {
       active = false;
+      read.abort();
     };
   }, [token]);
   const apiUp = health?.ok ?? null;
