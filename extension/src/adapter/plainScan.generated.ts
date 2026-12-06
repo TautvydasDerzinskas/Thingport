@@ -22,6 +22,33 @@ const PAINTED = attribute("slic3rpe:mmu_segmentation|paint_color", "[0-9a-f]");
 const NAMES_PAINT = /mmu_segmentation|paint_color/i;
 // A tag from its "<" to its ">", past a ">" in a quoted value: one that doesn't reach it goes on in the next piece.
 const WHOLE_TAG = /<(?:[^<>"']|"[^"<]*"|'[^'<]*')*>/y;
+// What isn't a tag, from its start to its own end, whatever quotes it holds: a comment, a CDATA section, an instruction.
+const NOT_TAGS: [string, string][] = [
+  ["<!--", "-->"],
+  ["<![CDATA[", "]]>"],
+  ["<?", "?>"],
+];
+
+/** Where the text's unfinished end starts, its length where nothing is left unfinished: a comment, CDATA section or
+ *  instruction from its opener to its own end, whatever quotes or "<" it holds, else the last tag from its "<" to its
+ *  ">", past a ">" in a quoted value. */
+function unfinishedAt(text: string): number {
+  const last = text.lastIndexOf("<");
+  if (last < 0) return text.length;
+  // The outermost one holding the last "<", or opened before it and not ended: all of it ends where that one does.
+  let from = -1;
+  let ended = false;
+  for (const [start, end] of NOT_TAGS) {
+    const at = text.lastIndexOf(start, last);
+    if (at < 0) continue;
+    const close = text.indexOf(end, at + start.length);
+    if (close >= 0 && close + end.length <= last) continue;
+    if (from < 0 || at < from) [from, ended] = [at, close >= 0];
+  }
+  if (from >= 0) return ended ? text.length : from;
+  WHOLE_TAG.lastIndex = last;
+  return WHOLE_TAG.test(text) ? text.length : last;
+}
 
 export type PlainModelScanner = {
   /** The next piece of a model file's text; a tag split between two pieces is read with the second. */
@@ -64,9 +91,7 @@ export function plainModelScanner(): PlainModelScanner {
         skipping = false;
       }
       const all = carry + text;
-      const last = all.lastIndexOf("<");
-      WHOLE_TAG.lastIndex = last;
-      const end = last < 0 || WHOLE_TAG.test(all) ? all.length : last;
+      const end = unfinishedAt(all);
       read(all.slice(0, end));
       carry = all.slice(end);
       if (carry.length <= MAX_CARRY) return;

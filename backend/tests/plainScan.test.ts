@@ -68,6 +68,18 @@ describe("reading a plain 3MF's models in pieces", () => {
     expect(scan.result()).toEqual({ colours: 0, painted: false });
   });
 
+  it("reads past a finished comment, CDATA section or instruction whatever quotes it holds", () => {
+    for (const between of ["<!-- it's -->", "<![CDATA[it's]]>", "<?note it's ?>", "<!-- a < 'b -->"]) {
+      const scan = plainModelScanner();
+      // Then more than what's kept of blank space, in pieces: the next colour isn't taken for the rest of a tag.
+      scan.add(`<base displaycolor="#FF0000"/>${between}`);
+      for (let i = 0; i < 5; i++) scan.add(" ".repeat(16 * 1024));
+      scan.add('<base displaycolor="#0000FF"/>');
+      scan.endFile();
+      expect([between, scan.result()]).toEqual([between, { colours: 2, painted: false }]);
+    }
+  });
+
   it("reads a triangle painted with a value too long to keep as painted, in pieces as whole", () => {
     // A painted triangle's value longer than what's kept, past the pieces it arrives in, and a note naming painting in
     // one as long.

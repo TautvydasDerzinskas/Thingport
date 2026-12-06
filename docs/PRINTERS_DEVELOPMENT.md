@@ -34,7 +34,10 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
 - **`lib/cura.mjs`**: Cura's machine definitions, which inherit down to `fdmprinter`.
 - **`lib/condition.mjs`**: the `compatible_printers_condition` language presets use to say which printers they fit,
   parsed rather than evaluated, by the grammar and value types of the slicers' placeholder parser (what it can't read,
-  its functions among them, makes a condition unreadable). A condition is read as text with its escapes first, as the
+  its functions among them, makes a condition unreadable), and by each slicer's own parser where they differ: Bambu
+  Studio's, which Creality Print and QIDI Studio have, refuses an index on a single value and works out both choices
+  of a ternary (so one it can't work out is refused even where it isn't taken), where OrcaSlicer's, the other forks',
+  reads past such an index and skips the choice not taken. A condition is read as text with its escapes first, as the
   slicers read the setting, then parsed. A printer's settings reach a condition as the slicer gives
   them: each read as that slicer's own option type (each Orca fork's, which differ, and a key it doesn't declare passed
   over, as it passes one over), each option a printer preset holds and it doesn't set at that slicer's own default
@@ -49,7 +52,8 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
   by `#`. A preset is listed unless its `instantiation` is `false` exactly, as the slicers compare it. OrcaSlicer's
   `includes` (presets layered over a preset's parent) isn't applied, and a list the slicer refuses stops it reading the
   rest of the file, which the reader doesn't do: a preset with either is reported as a problem, so a release that
-  starts using one shows in the update's report. `lib/optionTypes.mjs`
+  starts using one shows in the update's report. A filament whose printers are given only in such a list, its own or
+  one it inherits, is left out with a problem rather than read as fitting every printer. `lib/optionTypes.mjs`
   holds those types, defaults and numbers for PrusaSlicer and each Orca-format source, and the lists PrusaSlicer and
   OrcaSlicer size (the forks are sized as OrcaSlicer sizes them); `scripts/printers/option-types.mjs` generates it from
   their `PrintConfig.cpp`, `Preset.cpp` and `PrintConfig.hpp`.

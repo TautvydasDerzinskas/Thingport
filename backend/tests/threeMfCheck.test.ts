@@ -533,6 +533,24 @@ describe("3MF check for publishing", () => {
     },
   );
 
+  it("takes the nozzle a project names over another size its printer preset's name gives", async () => {
+    // A name can be sized from another slicer's preset of it ("Creality Ender-3" is PrusaSlicer's 0.4 and the Orca
+    // slicers' model): what the project's own settings name is its nozzle.
+    const p1s = (nozzle: string | null) =>
+      bambuProject({
+        objects: [coin()],
+        items: [{ object: 0, at: [128, 128] }],
+        settings: {
+          ...P1S_SETTINGS,
+          nozzle_diameter: nozzle === null ? undefined : [nozzle],
+          printer_variant: nozzle ?? undefined,
+        },
+      });
+    expect((await fixed(await p1s("0.6"))).printer).toEqual({ id: "bambulab-p1s", nozzle: "0.6" });
+    // Naming none, it's the name's.
+    expect((await fixed(await p1s(null))).printer).toEqual({ id: "bambulab-p1s", nozzle: "0.4" });
+  });
+
   it("names Bambu Studio as the app of an OrcaSlicer project", async () => {
     const bytes = await bambuProject({
       objects: [coin()],
@@ -1600,6 +1618,15 @@ describe("3MF check for publishing", () => {
       .replace(" </build>", ' </build>\n <?note <!-- <build><item objectid="2"/> --> ?>');
     expect(odd).not.toBe(root);
     const plain = await withRoot(root);
+    // And a row in a CDATA section before and after the coin's own in model_settings.config, and a filament in one in
+    // its own row, which the slicer doesn't read: not the merged object's settings, nor where they're written.
+    const settings = await zip.file("Metadata/model_settings.config")!.async("string");
+    const [real, coinId] = settings.match(/<object id="(\d+)">[\s\S]*?<\/object>/)!;
+    const ghost = `<![CDATA[<object id="${coinId}"><metadata key="extruder" value="2"/><metadata key="wall_loops" value="9"/></object>]]>`;
+    const inner = '<![CDATA[<metadata key="extruder" value="2"/>]]>';
+    const realWithInner = real.replace("<part ", `${inner}<part `);
+    expect(realWithInner).not.toBe(real);
+    zip.file("Metadata/model_settings.config", settings.replace(real, ghost + realWithInner + ghost));
     const read = await withRoot(odd);
     expect(read.issues).toEqual(plain.issues);
     expect(read.printer).toEqual(plain.printer);
@@ -1611,6 +1638,11 @@ describe("3MF check for publishing", () => {
     const copied = await (await JSZip.loadAsync(read.copy!)).file("3D/3dmodel.model")!.async("string");
     expect(copied).toContain('<![CDATA[<item objectid="99"/>]]>');
     expect(copied).toContain('<?note <!-- <build><item objectid="2"/> --> ?>');
+    const configOf = async (copy: Uint8Array) =>
+      (await JSZip.loadAsync(copy)).file("Metadata/model_settings.config")!.async("string");
+    const readSettings = await configOf(read.copy!);
+    expect(readSettings.split(ghost).length - 1).toBe(2);
+    expect(readSettings.replaceAll(ghost, "").replace(inner, "")).toBe(await configOf(plain.copy!));
     const count = (text: string, what: string) => text.split(what).length - 1;
     expect([count(copied, "<?keep item?>"), count(copied, "<?keep object?>")]).toEqual([
       count(odd, "<?keep item?>"),

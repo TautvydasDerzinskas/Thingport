@@ -83,6 +83,9 @@ const nozzleOf = (value: unknown) => {
   return Number.isFinite(n) && n > 0 ? String(n) : null;
 };
 
+/** The size a catalogue nozzle stands for: 0.4 of "0.4", and of a high-flow "HF0.4". */
+const keySize = (key: string) => Number(/\d+(?:\.\d+)?/.exec(key)?.[0]);
+
 /** Whether the site takes print profiles for a printer: one of its brand's, and of those it names where it names some. */
 const takes = (rules: ThreeMfRules, printer: { id: string; brand: string }) =>
   printer.brand === rules.brand && (!rules.printers || rules.printers.includes(printer.id));
@@ -97,8 +100,13 @@ function filePrinter(settings: Settings, rules: ThreeMfRules): { printer: ThreeM
   // The nozzle its settings name, the variant where they name no diameter, and the common one where neither does.
   const nozzle = nozzleOf(settings.nozzle_diameter) ?? nozzleOf(settings.printer_variant);
   const preset = printerForName(String(firstValue(settings.printer_settings_id) ?? ""));
-  if (preset && takes(rules, preset.printer))
-    return { printer: { id: preset.printer.id, nozzle: preset.nozzle ?? nozzle ?? "0.4" }, system: true };
+  if (preset && takes(rules, preset.printer)) {
+    // The one its name gives, but not over another size the settings name: a name the catalogue sized from another
+    // slicer's preset of it doesn't say this project's nozzle. One for high flow ("HF0.4") of the size named is kept.
+    const named =
+      preset.nozzle && (nozzle === null || keySize(preset.nozzle) === Number(nozzle)) ? preset.nozzle : null;
+    return { printer: { id: preset.printer.id, nozzle: named ?? nozzle ?? "0.4" }, system: true };
+  }
   const model = printerForName(String(firstValue(settings.printer_model) ?? ""));
   if (model && takes(rules, model.printer))
     return { printer: { id: model.printer.id, nozzle: nozzle ?? "0.4" }, system: false };

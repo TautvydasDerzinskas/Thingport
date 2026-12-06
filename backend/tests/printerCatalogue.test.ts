@@ -1151,6 +1151,51 @@ describe("the catalogue generator", () => {
     }
   });
 
+  it("reads a condition by each slicer's own parser, Bambu Studio's refusing an index on a single value and both choices", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-parsers-"));
+    const write = (file: string, json: object) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), JSON.stringify(json));
+    };
+    try {
+      write("Acme.json", {
+        name: "Acme",
+        machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
+      });
+      write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
+      write("Acme/machine/Acme One 0.4.json", {
+        type: "machine",
+        name: "Acme One 0.4",
+        instantiation: "true",
+        printer_model: "Acme One",
+        printable_height: "250",
+      });
+      for (const [name, condition] of [
+        ["Indexed height", "printable_height[0] == 250"],
+        ["Height", "printable_height == 250"],
+        ["Choice", "true ? true : (1 / 0 == 0)"],
+        ["Plain choice", "true ? true : false"],
+      ])
+        write(`Acme/process/${name}.json`, {
+          type: "process",
+          name,
+          instantiation: "true",
+          compatible_printers_condition: condition,
+        });
+      const fits = (id: string) =>
+        readOrcaProfiles(dir, { id })
+          .vendors[0].models[0].variants[0].processes.map((p: any) => p.name)
+          .toSorted();
+      // OrcaSlicer's parser reads past an index on a single value and skips the choice not taken; Bambu Studio's, which
+      // Creality Print and QIDI Studio have too, refuses the one and works out the other, dividing by 0.
+      expect(fits("orcaslicer")).toEqual(["Choice", "Height", "Indexed height", "Plain choice"]);
+      for (const id of ["bambustudio", "crealityprintlink", "qidistudio"])
+        expect([id, fits(id)]).toEqual([id, ["Height", "Plain choice"]]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("reads a condition given as a JSON list as the one text the slicer makes of it, and an included preset as unread", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-list-conditions-"));
     const write = (file: string, json: object) => {
@@ -1201,11 +1246,23 @@ describe("the catalogue generator", () => {
         filament_type: ["PLA"],
         includes: ["Plain filament"],
       });
+      // Its printers in a list of mixed items, which the slicer refuses: not one for every printer.
+      write("Acme/filament/Refused.json", {
+        type: "filament",
+        name: "Refused filament",
+        instantiation: "true",
+        filament_type: ["PLA"],
+        compatible_printers_condition: ["false", true],
+      });
       const read = (id: string) => readOrcaProfiles(dir, { id });
       const orca = read("orcaslicer");
       const variant = orca.vendors[0].models[0].variants[0];
       expect(variant.processes.map((p: any) => p.name)).toEqual(["Plain process"]);
       expect(Object.values(variant.filaments.products)).toEqual(["Plain filament"]);
+      expect(Object.values(orca.filaments.products)).toEqual(["Included filament"]);
+      expect(orca.problems).toContain(
+        "Acme: printers of filament Refused filament not read: given in a list the slicer refuses",
+      );
       expect(orca.problems.filter((p: string) => p.includes("Listed")).length).toBe(2);
       // OrcaSlicer layers an included preset over its parent, which the reader doesn't: it says so. The forks pass
       // the key over, as it does.

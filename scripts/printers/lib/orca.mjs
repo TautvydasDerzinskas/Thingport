@@ -54,10 +54,15 @@ const settingValue = (slicer, key, v) => {
   return optionValue(type, key, text, "orca", slicer.enums[key]);
 };
 
+// The slicers whose placeholder parser is Bambu Studio's (PlaceholderParser.cpp): it refuses an index on a single value
+// (vector_variable_reference) and works out both choices of a ternary as it parses them. OrcaSlicer's, which the other
+// forks have, reads past such an index and skips the choice not taken.
+const BAMBU_PARSER = new Set(["bambustudio", "crealityprintlink", "qidistudio"]);
+
 const slicers = new Map();
 /** How a slicer of OrcaSlicer's format reads a preset, by its source id (OrcaSlicer's for one option-types.mjs hasn't
  *  read): the type it reads each option as, the number each name of its lists of enums stands for, its rules for a
- *  condition (those types, and the count of extruders as a whole number), and its own defaults for a printer preset as
+ *  condition (those types, the count of extruders as a whole number, and its parser's), and its own defaults for a printer preset as
  *  a condition reads them, each it can't read left out and an empty list (which a preset file can't write) empty.
  *  Never changed. */
 function slicerOf(id) {
@@ -66,7 +71,7 @@ function slicerOf(id) {
   const slicer = {
     types: tables.options,
     enums: tables.enumValues,
-    rules: { types: new Map([...tables.options, ["num_extruders", "coInt"]]) },
+    rules: { types: new Map([...tables.options, ["num_extruders", "coInt"]]), bambu: BAMBU_PARSER.has(id) },
     printerKeys: new Set(Object.keys(tables.printerDefaults)),
   };
   slicer.defaults = Object.fromEntries(
@@ -230,6 +235,11 @@ const given = (own) =>
     ),
   );
 
+// Whether a preset, or one it inherits, gives the printers it goes with in a list the slicer refuses (readableList).
+const REFUSED_FIT = Symbol("refused fit");
+const refusedFit = (own) =>
+  ["compatible_printers", "compatible_printers_condition"].some((k) => Array.isArray(own[k]) && !readableList(own[k]));
+
 /** Whether the slicer lists a preset rather than keeping it as a base to inherit from, as it compares its
  *  instantiation: anything but "false" ("False" too, with an error logged); none only where its name doesn't say G-code
  *  (an included template). */
@@ -304,7 +314,7 @@ function readFilaments(profiles, bundles, problems, readsIncludes) {
       const own = presets.get(name) ?? library.get(name);
       if (!own || seen.has(name)) return null;
       const base = own.inherits ? (resolve(own.inherits, new Set(seen).add(name)) ?? {}) : {};
-      const merged = { ...base, ...given(own) };
+      const merged = { ...base, ...given(own), [REFUSED_FIT]: base[REFUSED_FIT] || refusedFit(own) };
       resolved.set(name, merged);
       return merged;
     };
@@ -315,6 +325,12 @@ function readFilaments(profiles, bundles, problems, readsIncludes) {
       const type = String(first(r.filament_type) ?? "").trim();
       if (!type) continue;
       const printers = asList(r.compatible_printers);
+      // Which printers it goes with given in a list the slicer refuses, and none it inherits: not every printer, as
+      // passing that over would make it, but unread.
+      if (!printers.length && !r.compatible_printers_condition && r[REFUSED_FIT]) {
+        problems.push(`${dir}: printers of filament ${name} not read: given in a list the slicer refuses`);
+        continue;
+      }
       let condition = null;
       if (!printers.length && r.compatible_printers_condition) {
         try {
