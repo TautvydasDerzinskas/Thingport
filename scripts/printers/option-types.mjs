@@ -194,16 +194,25 @@ const stringConstants = (texts) =>
     ),
   );
 
+// One entry of a keys map: its name, a literal or a constant, and its value, an enumerator (`X::y` too) or one cast to a
+// number (`int(X::y)`), read as the enumerator's own name.
+const ENUM_ENTRY =
+  /^\{\s*(?:"((?:[^"\\]|\\.)*)"|([A-Za-z_]\w*))\s*,\s*(?:(?:\w+\s*::\s*)*(\w+)|int\s*\(\s*(?:\w+\s*::\s*)*(\w+)\s*\))\s*\}$/;
+
 /** Each enum's keys map (its s_keys_map_*), by the enum: the names, each with the value it stands for. A name is a
- *  literal or one of `constants`; a map naming one by anything else is null, unread. */
+ *  literal or one of `constants`, a value an enumerator, as ENUM_ENTRY reads them; a map holding anything else (a name
+ *  made by a call, a value worked out by a sum) is null, unread, rather than read without it. */
 function enumKeys(text, constants = new Map()) {
   const maps = new Map();
   for (const m of text.matchAll(/\bs_keys_map_(\w+)\s*=?\s*\{([\s\S]*?)\};/g)) {
-    const entries = [...m[2].matchAll(/\{\s*(?:"((?:[^"\\]|\\.)*)"|([A-Za-z_]\w*))\s*,\s*([^{}]+?)\s*\}/g)].map((e) => [
-      e[1] ?? constants.get(e[2]),
-      lastWord(e[3]),
-    ]);
-    maps.set(m[1], entries.some(([name]) => name === undefined) ? null : entries);
+    const items = m[2].match(/\{[^{}]*\}/g) ?? [];
+    const rest = m[2].replace(/\{[^{}]*\}/g, "");
+    const entries = items.map((item) => {
+      const e = ENUM_ENTRY.exec(item.trim());
+      return e ? [e[1] ?? constants.get(e[2]), e[3] ?? e[4]] : [undefined];
+    });
+    const read = /^[\s,]*$/.test(rest) && entries.every(([name]) => name !== undefined);
+    maps.set(m[1], read ? entries : null);
   }
   return maps;
 }
@@ -267,6 +276,7 @@ export function enumListValues(source, headers) {
       const names = keys.get(type);
       const values = constants.get(type);
       if (values === null) throw new Error(`${key}: its enum ${type} is defined twice`);
+      if (names === null) throw new Error(`${key}: can't read the names of ${type}`);
       if (!names || !values) throw new Error(`${key}: the values of its enum ${type} not found`);
       lists.set(
         key,

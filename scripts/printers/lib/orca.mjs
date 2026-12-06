@@ -43,10 +43,11 @@ function jsonListText(list, separator, quoted) {
 }
 /** A machine setting as a condition reads it, by the type the slicer reads its option as (optionValue), from the text
  *  the slicer makes of a JSON list; a flat list of strings is its strings. Undefined where a condition gets nothing it
- *  can read, a key the slicer doesn't declare among them, which it passes over (handle_legacy). */
+ *  can read: a key the slicer doesn't declare, which it passes over (handle_legacy), and one a printer preset doesn't
+ *  hold (a process's layer height), which it removes from one (remove_invalid_keys), among them. */
 const settingValue = (slicer, key, v) => {
   const type = slicer.types.get(key);
-  if (!type) return undefined;
+  if (!type || !slicer.printerKeys.has(key)) return undefined;
   const nested = Array.isArray(v) && v.some(Array.isArray);
   if (type === "coStrings" && Array.isArray(v) && !nested) return v.map(String);
   const text = Array.isArray(v) ? jsonListText(v, SEPARATORS[type] ?? ",", type === "coStrings") : String(v);
@@ -66,6 +67,7 @@ function slicerOf(id) {
     types: tables.options,
     enums: tables.enumValues,
     rules: { types: new Map([...tables.options, ["num_extruders", "coInt"]]) },
+    printerKeys: new Set(Object.keys(tables.printerDefaults)),
   };
   slicer.defaults = Object.fromEntries(
     Object.entries(tables.printerDefaults)
@@ -118,9 +120,11 @@ function padKeys(settings, keys, n, defaults, types) {
 
 /**
  * A machine's per-extruder lists sized as the slicer sizes them when it loads the machine: padded (padLists), then,
- * without single-extruder multi-material, one extruder variant list per nozzle, the variants rebuilt from it, and the
- * other per-extruder lists one item per nozzle (Preset::normalize, set_num_extruders), an empty one grown from the
- * slicer's defaults (slicerOf). `padded`: padLists has been.
+ * without single-extruder multi-material, one extruder variant list per nozzle, the variants rebuilt from it, the
+ * machine limits two per rebuilt variant, and the other per-extruder lists one item per nozzle or per variant
+ * (Preset::normalize, set_num_extruders), an empty one grown from the slicer's defaults (slicerOf). A list sized to the
+ * variants that isn't an extruder option (hotend_cooling_rate) keeps its padded length, as the slicer resizes neither.
+ * `padded`: padLists has been.
  */
 function sizeLists(settings, slicer, padded = false) {
   const { defaults, types } = slicer;
@@ -211,12 +215,28 @@ const FACTS = new Set([
   "renamed_from",
 ]);
 
-/** A preset's settings as the slicer loads them: from text or a list alone, anything else (null, a number, true) passed
- *  over as an invalid JSON type, so the inherited one, or its default, stays. Its facts as given. */
+/** Whether the slicer reads a JSON list (parse_str_arr): its items all of one JSON type, each text or such a list. */
+const readableList = (list) =>
+  new Set(list.map((v) => (Array.isArray(v) ? "array" : typeof v))).size <= 1 &&
+  list.every((v) => (Array.isArray(v) ? readableList(v) : typeof v === "string"));
+
+/** A preset's settings as the slicer loads them: from text or a list it reads alone, anything else (null, a number,
+ *  true, a list of mixed items) passed over as an invalid JSON type, so the inherited one, or its default, stays. Its
+ *  facts as given. */
 const given = (own) =>
   Object.fromEntries(
-    Object.entries(own).filter(([k, v]) => FACTS.has(k.toLowerCase()) || typeof v === "string" || Array.isArray(v)),
+    Object.entries(own).filter(
+      ([k, v]) => FACTS.has(k.toLowerCase()) || typeof v === "string" || (Array.isArray(v) && readableList(v)),
+    ),
   );
+
+/** Whether the slicer lists a preset rather than keeping it as a base to inherit from, as it compares its
+ *  instantiation: anything but "false" ("False" too, with an error logged); none only where its name doesn't say G-code
+ *  (an included template). */
+const instantiated = (own) => {
+  const value = String(own.instantiation ?? "");
+  return value ? value !== "false" : !String(own.name ?? "").includes("gcode");
+};
 
 /** `settings` with each of `raw`'s set over it as the slicer's condition reads it (settingValue), one it can't read
  *  taking away the one under it. */
@@ -236,8 +256,23 @@ const PADS_EACH_PRESET = new Set(["orcaslicer", "elegooslicer", "orca-flashforge
 // The slicers that layer the presets a preset `includes` over its parent (resolve_vendor_preset): OrcaSlicer alone,
 // the others passing the key over. The reader doesn't, and says so where one does, rather than read it otherwise.
 const READS_INCLUDES = new Set(["orcaslicer"]);
-const includesProblem = (file, json) =>
-  `${file}: includes ${JSON.stringify(json.includes)}, which the reader doesn't apply`;
+
+/** What a preset file holds that the reader doesn't read as the slicer does, said rather than read otherwise: presets
+ *  it includes, where the slicer layers them; a setting given as a JSON list the slicer refuses, which it stops reading
+ *  the file at (the reader passes over that setting alone). */
+function presetProblems(file, json, readsIncludes) {
+  const problems = [];
+  if (readsIncludes && json.includes != null)
+    problems.push(`${file}: includes ${JSON.stringify(json.includes)}, which the reader doesn't apply`);
+  const refused = Object.entries(json).filter(
+    ([k, v]) => !FACTS.has(k.toLowerCase()) && Array.isArray(v) && !readableList(v),
+  );
+  if (refused.length)
+    problems.push(
+      `${file}: ${refused.map(([k]) => k).join(", ")} given as a list the slicer refuses, and reads no further`,
+    );
+  return problems;
+}
 
 /**
  * Every vendor's instantiated filament presets: name, type and the printer presets it goes with (a list or a
@@ -252,7 +287,7 @@ function readFilaments(profiles, bundles, problems, readsIncludes) {
       try {
         const json = readJson(file);
         if (!json || typeof json !== "object" || !json.name) continue;
-        if (readsIncludes && json.includes != null) problems.push(includesProblem(path.relative(profiles, file), json));
+        problems.push(...presetProblems(path.relative(profiles, file), json, readsIncludes));
         presets.set(json.name, json);
       } catch (err) {
         problems.push(`${path.relative(profiles, file)}: ${err.message}`);
@@ -274,7 +309,7 @@ function readFilaments(profiles, bundles, problems, readsIncludes) {
       return merged;
     };
     for (const [name, own] of presets) {
-      if (String(own.instantiation ?? "true").toLowerCase() !== "true") continue;
+      if (!instantiated(own)) continue;
       const r = resolve(name, new Set());
       if (!r) continue;
       const type = String(first(r.filament_type) ?? "").trim();
@@ -379,8 +414,7 @@ export function readOrcaProfiles(sourceDir, source) {
           continue;
         }
         if (!json || typeof json !== "object" || !json.name || json.type === "machine_model") continue;
-        if (READS_INCLUDES.has(source.id) && json.includes != null)
-          result.problems.push(includesProblem(path.relative(profiles, file), json));
+        result.problems.push(...presetProblems(path.relative(profiles, file), json, READS_INCLUDES.has(source.id)));
         presets[kind].set(json.name, json);
       }
     }
@@ -426,7 +460,7 @@ export function readOrcaProfiles(sourceDir, source) {
         else settings[key] = value;
       }
       padLists(settings, parent, slicer.types);
-      if (String(own.instantiation ?? "") !== "false") sizeLists(settings, slicer, true);
+      if (instantiated(own)) sizeLists(settings, slicer, true);
       padded.set(name, settings);
       return settings;
     };
@@ -451,7 +485,7 @@ export function readOrcaProfiles(sourceDir, source) {
 
     const processes = [];
     for (const [name, own] of presets.process) {
-      if (String(own.instantiation ?? "true").toLowerCase() !== "true") continue;
+      if (!instantiated(own)) continue;
       const r = resolve("process", name);
       let condition = null;
       const src = r.compatible_printers_condition;
@@ -471,7 +505,7 @@ export function readOrcaProfiles(sourceDir, source) {
     }
 
     for (const [name, own] of presets.machine) {
-      if (own.type !== "machine" || String(own.instantiation ?? "").toLowerCase() !== "true") continue;
+      if (own.type !== "machine" || !instantiated(own)) continue;
       const r = resolve("machine", name);
       const model = models.get(r.printer_model);
       if (!model) {

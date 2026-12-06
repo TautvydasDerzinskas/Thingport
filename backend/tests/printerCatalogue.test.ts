@@ -610,6 +610,12 @@ describe("the catalogue generator", () => {
       'def = this->add("twice", coEnums); def->enum_keys_map = &ConfigOptionEnum<Twice>::get_enum_values();\nvoid PrintConfigDef::handle_legacy',
     );
     expect(() => enumListValues(twice, headers)).toThrow(/twice: its enum Twice is defined twice/);
+    // So does a keys map with an entry of another form, a name made by a call or a value worked out by a sum, rather
+    // than being read without it or by the sum's last word.
+    const made = config("").replace('{ "Bowden", etBowden }', '{ std::string("Bowden"), etBowden }');
+    expect(() => enumListValues(made, headers)).toThrow(/extruder_type: can't read the names of ExtruderType/);
+    const sum = config("").replace('{ "Hybrid", nvtHybrid }', '{ "Hybrid", nvtStandard + nvtHybrid }');
+    expect(() => enumListValues(sum, headers)).toThrow(/nozzle_volume_type: can't read the names of NozzleVolumeType/);
   });
 
   it("reads an Orca printer's settings in a process's condition as the slicer reads them", () => {
@@ -1038,8 +1044,7 @@ describe("the catalogue generator", () => {
         ["Third grab 4", "grab_length[2] == 4"],
         ["Third grab 3", "grab_length[2] == 3"],
         ["Mode a", 'imex_mode_names[0] == "a"'],
-        ["Half fan", "fan_max_speed[0] / 2 == 3"],
-        ["Fan unindexed", "fan_max_speed == 7"],
+        ["Fan", "fan_max_speed[0] == 7"],
       ])
         write(`Acme/process/${name}.json`, {
           type: "process",
@@ -1057,19 +1062,90 @@ describe("the catalogue generator", () => {
       // Snapmaker Orca's flow types are "standard" (its default) and "high_flow", its nozzle type one name, not a list;
       // it passes over the options it doesn't have, these lists among them.
       expect(fits("snapmaker-orca")).toEqual({
-        "Acme One fans": ["Fan unindexed", "Standard flow"],
+        "Acme One fans": ["Standard flow"],
         "Acme One high flow": ["High flow"],
         "Acme One standard": ["Brass", "Standard flow"],
       });
-      // OrcaSlicer has the lists, and makes text of them as it reads them; its fan speeds are fractions, a list of which
-      // it reads at the first without an index.
+      // OrcaSlicer has the lists, and makes text of them as it reads them.
       expect(fits("orcaslicer")).toEqual({
-        "Acme One fans": ["Fan unindexed"],
+        "Acme One fans": [],
         "Acme One high flow": [],
         "Acme One standard": ["Third grab 4"],
       });
-      // Bambu Studio's are whole numbers, halved to a whole one, a list of which it doesn't read without one.
-      expect(fits("bambustudio")["Acme One fans"]).toEqual(["Half fan"]);
+      // A fan speed is a filament's setting, which none of them keeps in a printer preset (remove_invalid_keys).
+      expect(fits("bambustudio")["Acme One fans"]).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads an Orca printer as the slicer loads it: no process setting, no list it refuses, listed unless false", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-loaded-"));
+    const write = (file: string, json: object) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), JSON.stringify(json));
+    };
+    try {
+      write("Acme.json", {
+        name: "Acme",
+        machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
+      });
+      write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
+      write("Acme/machine/Acme One base.json", {
+        type: "machine",
+        name: "Acme One base",
+        instantiation: "false",
+        printer_model: "Acme One",
+        retraction_length: ["0.5"],
+      });
+      for (const [name, own] of [
+        // A process's layer height, which a printer preset can't hold, and a list of text and a number, which the slicer
+        // refuses, so the inherited one stays.
+        ["Acme One 0.4", { instantiation: "true", layer_height: "0.2", retraction_length: ["0.8", 1.2] }],
+        // Listed as the slicer compares: "False" isn't "false", and one stating nothing is listed unless it's named as
+        // G-code, an included template.
+        ["Acme One capital", { instantiation: "False" }],
+        ["Acme One bare", {}],
+        ["Acme One gcode", {}],
+      ] as const)
+        write(`Acme/machine/${name}.json`, {
+          type: "machine",
+          name,
+          inherits: "Acme One base",
+          printer_model: "Acme One",
+          ...own,
+        });
+      for (const [name, condition] of [
+        ["Layer", "layer_height == 0.2"],
+        ["Inherited retraction", "retraction_length[0] == 0.5"],
+        ["Own retraction", "retraction_length[0] == 0.8"],
+      ])
+        write(`Acme/process/${name}.json`, {
+          type: "process",
+          name,
+          instantiation: "true",
+          compatible_printers_condition: condition,
+        });
+      // Both ways of reading a machine: padded as OrcaSlicer pads each preset, and as Bambu Studio keeps a base.
+      for (const id of ["orcaslicer", "bambustudio"]) {
+        const read = readOrcaProfiles(dir, { id });
+        const fits = read.vendors[0].models[0].variants.map((v: any) => [
+          v.preset,
+          v.processes.map((p: any) => p.name),
+        ]);
+        expect([id, Object.fromEntries(fits)]).toEqual([
+          id,
+          {
+            "Acme One 0.4": ["Inherited retraction"],
+            "Acme One bare": ["Inherited retraction"],
+            "Acme One capital": ["Inherited retraction"],
+          },
+        ]);
+        // It stops reading the file at that list, which the reader doesn't: said.
+        expect(read.problems).toEqual([
+          `${path.join("Acme", "machine", "Acme One 0.4.json")}: retraction_length given as a list the slicer refuses, and reads no further`,
+        ]);
+      }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

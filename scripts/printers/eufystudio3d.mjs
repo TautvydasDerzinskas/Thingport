@@ -312,7 +312,27 @@ function savedCondition(src, unreadable) {
   return text ?? "";
 }
 
-const PLACEHOLDER_TYPES = new Map([["num_extruders", "coInt"]]);
+/** The type PrusaSlicer 2.5 gives a setting a condition reads, where it's known here: PresetBundle's number of nozzles a
+ *  whole number, which halves to one; the nozzles' sizes fractions, which don't index; and a single text, which it
+ *  won't index ("Trying to index a scalar variable"). Other settings, which eufyMake's bundles don't type, go untyped. */
+function placeholderType(key) {
+  if (key === "num_extruders") return "coInt";
+  if (key === "nozzle_diameter") return "coFloats";
+  if (key === "printer_technology") return "coEnum";
+  if (key === "printer_preset" || (singleText(key) && !READ_AS_LISTS.has(key))) return "coString";
+  return undefined;
+}
+
+/** The types of the settings in `env` placeholderType knows, by key, once for each. */
+const typesOf = new WeakMap();
+function placeholderTypes(env) {
+  if (!typesOf.has(env))
+    typesOf.set(
+      env,
+      new Map(Object.keys(env).flatMap((key) => (placeholderType(key) ? [[key, placeholderType(key)]] : []))),
+    );
+  return typesOf.get(env);
+}
 
 function fits(src, env, unreadable) {
   const text = conditionText(src ?? "");
@@ -344,9 +364,8 @@ function fits(src, env, unreadable) {
     return false;
   }
   try {
-    // The one placeholder PresetBundle gives a type of its own: a whole number, which halves to one. A ternary's two
-    // choices both read, as PrusaSlicer 2.5 reads them.
-    return condition.test(env, { types: PLACEHOLDER_TYPES, prusa25: true });
+    // By the types known here (placeholderTypes); a ternary's two choices both read, as PrusaSlicer 2.5 reads them.
+    return condition.test(env, { types: placeholderTypes(env), prusa25: true });
   } catch {
     // Anything else it can't evaluate.
     unreadable.add(text);
