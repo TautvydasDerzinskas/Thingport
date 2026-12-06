@@ -19,24 +19,31 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
   try {
     const profileUrl = authorProfileUrl(info);
     before = await prisma.author.findUnique({ where: { id }, select: { name: true, handle: true } });
-    author = await prisma.author.upsert({
-      where: { id },
-      create: {
-        id,
-        provider: info.provider,
-        externalId: info.externalId,
-        name: info.name,
-        sourceName: info.name,
-        handle: info.handle,
-        bio: info.bio,
-        bioTranslated: info.bioTranslated,
-        links: info.links,
-        profileUrl,
-        avatarUrl: info.avatarUrl,
-        backgroundUrl: info.backgroundUrl,
-      },
-      // An existing author is refreshed below, in one transaction.
-      update: {},
+    const upsert = () =>
+      prisma.author.upsert({
+        where: { id },
+        create: {
+          id,
+          provider: info.provider,
+          externalId: info.externalId,
+          name: info.name,
+          sourceName: info.name,
+          handle: info.handle,
+          bio: info.bio,
+          bioTranslated: info.bioTranslated,
+          links: info.links,
+          profileUrl,
+          avatarUrl: info.avatarUrl,
+          backgroundUrl: info.backgroundUrl,
+        },
+        // An existing author is refreshed below, in one transaction.
+        update: {},
+      });
+    // With nothing to update, Prisma upserts by reading then creating: two first imports of an author can both miss
+    // the row, and the later create fails (P2002). Going again finds the row the other one made.
+    author = await upsert().catch((err) => {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return upsert();
+      throw err;
     });
     if (!info.unverified) author = await refreshFromImport(id, info, profileUrl, author);
   } catch {

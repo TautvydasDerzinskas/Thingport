@@ -174,6 +174,29 @@ describe("importing a model with only its author's name", () => {
   });
 });
 
+describe("two first imports of an author at once", () => {
+  it("keeps the later one's profile when both miss the row", async () => {
+    const info = { ...authorInfo("makerworld", "first-race", `Racer ${stamp}`), bio: "This import's bio" };
+    const upsert = prisma.author.upsert.bind(prisma.author);
+    // The other import creates the author between this one's read and its create, so the create fails for real.
+    const spied = vi
+      .spyOn(prisma.author, "upsert")
+      .mockImplementationOnce(((args: Parameters<typeof upsert>[0]) =>
+        prisma.author
+          .create({ data: { ...args.create, bio: "The other import's bio" } })
+          .then(() => prisma.author.create({ data: args.create }))) as never);
+    let author;
+    try {
+      author = await upsertAuthorFromImport(info);
+    } finally {
+      spied.mockRestore();
+    }
+
+    expect(author).not.toBeNull();
+    expect((await prisma.author.findUniqueOrThrow({ where: { id: author!.id } })).bio).toBe("This import's bio");
+  });
+});
+
 describe("what a deleted model leaves behind", () => {
   it("takes its author and the pictures of its tags, and keeps ones another model still needs", async () => {
     const author = (externalId: string, name: string) =>
