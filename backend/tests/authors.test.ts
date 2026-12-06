@@ -355,19 +355,16 @@ describe("editing an author", () => {
   it("keeps an edit saved while an import was on its way", async () => {
     const info = { ...authorInfo("makerworld", "edit-race", `Site name ${stamp}`), bio: "Site bio" };
     const author = (await upsertAuthorFromImport(info))!;
-    const read = prisma.author.findUnique.bind(prisma.author);
-    // The admin's save lands after the import has read the author, before it writes.
-    const findUnique = vi.spyOn(prisma.author, "findUnique").mockImplementationOnce(((
-      args: Parameters<typeof read>[0],
-    ) =>
-      read(args).then(async (found) => {
-        await editAuthor(author.id, { name: `Fixed ${stamp}`, bio: "Admin bio" });
-        return found;
-      })) as never);
+    const upsert = prisma.author.upsert.bind(prisma.author);
+    // The admin's save lands after the import has begun, before it reads the author.
+    const spied = vi
+      .spyOn(prisma.author, "upsert")
+      .mockImplementationOnce(((args: Parameters<typeof upsert>[0]) =>
+        editAuthor(author.id, { name: `Fixed ${stamp}`, bio: "Admin bio" }).then(() => upsert(args))) as never);
     try {
       await upsertAuthorFromImport({ ...info, name: `New site name ${stamp}`, bio: "New site bio" });
     } finally {
-      findUnique.mockRestore();
+      spied.mockRestore();
     }
 
     expect(await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).toMatchObject({
@@ -520,6 +517,42 @@ describe("editing an author", () => {
     expect(text).toContain(`Licence name ${stamp}`);
     expect(text).not.toContain(`Site rename ${stamp}`);
   });
+  it("rewrites LICENSE.txt when an import begun before the author existed renames the one another import made", async () => {
+    const info = authorInfo("makerworld", "first-crossing", `First import ${stamp}`);
+    let licensePath = "";
+    const upsert = prisma.author.upsert.bind(prisma.author);
+    // The other import makes the author, and their model's LICENSE.txt, before this one's upsert reads the row.
+    const spied = vi.spyOn(prisma.author, "upsert").mockImplementationOnce(((args: Parameters<typeof upsert>[0]) =>
+      (async () => {
+        const author = (await upsertAuthorFromImport(info))!;
+        const upload = await request(app)
+          .post("/api/upload")
+          .set(auth(memberToken))
+          .attach("files", Buffer.from(STL), `first-crossing-${stamp}.stl`);
+        const printId = upload.body.prints[0].id as string;
+        await prisma.print.update({ where: { id: printId }, data: { authorId: author.id, creator: null } });
+        await request(app).post(`/api/print/${printId}/meta`).set(auth(memberToken)).send({ license: "MIT" });
+        const [file] = await prisma.printFile.findMany({ where: { printId, role: "LICENSE" } });
+        licensePath = path.join(STORAGE, file.storagePath);
+        return upsert(args);
+      })()) as never);
+    try {
+      await upsertAuthorFromImport({ ...info, name: `Second import ${stamp}` });
+    } finally {
+      spied.mockRestore();
+    }
+
+    const text = fs.readFileSync(licensePath, "utf8");
+    expect(text).toContain(`Second import ${stamp}`);
+    expect(text).not.toContain(`First import ${stamp}`);
+  });
+
+  it("doesn't match a model on a name an admin gave someone else", async () => {
+    const alice = (await upsertAuthorFromImport(authorInfo("makerworld", "edited-alice", `Alice${stamp}`)))!;
+    await editAuthor(alice.id, { name: `Bob${stamp}` });
+    const bob = (await upsertAuthorFromImport(authorInfo("makerworld", "real-bob", `Bob${stamp}`)))!;
+    expect(await authorIdByName("makerworld", `Bob${stamp}`)).toBe(bob.id);
+  });
 });
 
 describe("an author's page on the provider", () => {
@@ -651,6 +684,14 @@ describe("an author's page on the provider", () => {
       ]),
     ).toBe("https://www.printables.com/de/@maker");
     expect(found(["https://www.printables.com/model/123456-benchy", "https://example.com/@maker"])).toBeNull();
+  });
+
+  it("is never the site's home page, for a site that can't tell a creator's page apart", () => {
+    const found = (links: string[]) => authorProfileUrl({ provider: "thingiverse", externalId: "1", links });
+    expect(found(["https://www.thingiverse.com/"])).toBeNull();
+    expect(found(["https://www.thingiverse.com/", "https://www.thingiverse.com/maker_4242"])).toBe(
+      "https://www.thingiverse.com/maker_4242",
+    );
   });
 
   it("passes over a link the site's parsers can't read, rather than fail", () => {

@@ -15,10 +15,9 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
   if (!info) return null;
   const id = buildAuthorId(info.provider, info.externalId);
   let author: Author;
-  let before: Pick<Author, "name" | "handle"> | null = null;
+  let renamed = false;
   try {
     const profileUrl = authorProfileUrl(info);
-    before = await prisma.author.findUnique({ where: { id }, select: { name: true, handle: true } });
     const upsert = () =>
       prisma.author.upsert({
         where: { id },
@@ -45,7 +44,7 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return upsert();
       throw err;
     });
-    if (!info.unverified) author = await refreshFromImport(id, info, profileUrl, author);
+    if (!info.unverified) ({ author, renamed } = await refreshFromImport(id, info, profileUrl, author));
   } catch {
     return null;
   }
@@ -55,7 +54,6 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
   });
   // LICENSE.txt names the author: their models' files follow a new name, and models just linked to them, before the
   // import goes on. A name rarely changes, so this is rarely more than a few small files.
-  const renamed = before && (before.name !== author.name || before.handle !== author.handle);
   if (renamed || linked > 0) {
     const { syncAuthorLicenseFiles } = await import("./licenseFile");
     await syncAuthorLicenseFiles(author.id).catch((err) =>
@@ -69,14 +67,16 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
  *  handle, which models known only by name are matched on) from different ones. Fields it lacks are kept, so a
  *  creator-summary-only import doesn't wipe a fuller profile. The name, bio and links are written only while they
  *  haven't been edited on the author's page: the flag is checked by the write itself, so an edit saved while the
- *  import ran isn't overwritten. */
+ *  import ran isn't overwritten. `renamed` says whether these writes changed the name or handle LICENSE.txt credits,
+ *  from the row as they found it: an import that started before the author existed may still rename the one another
+ *  made meanwhile, and its models' files follow. */
 async function refreshFromImport(
   id: string,
   info: ImportedAuthorInfo,
   profileUrl: string | null,
   author: Author,
-): Promise<Author> {
-  const writes: Prisma.PrismaPromise<Prisma.BatchPayload>[] = [];
+): Promise<{ author: Author; renamed: boolean }> {
+  const writes: ((tx: Prisma.TransactionClient) => Promise<Prisma.BatchPayload>)[] = [];
   const always = {
     // The site's name is kept for matching even where an edited name is shown.
     sourceName: info.name ?? undefined,
@@ -87,46 +87,50 @@ async function refreshFromImport(
     backgroundUrl: info.backgroundUrl ?? undefined,
   };
   if (Object.values(always).some((value) => value !== undefined)) {
-    writes.push(prisma.author.updateMany({ where: { id }, data: always }));
+    writes.push((tx) => tx.author.updateMany({ where: { id }, data: always }));
   }
   if (info.name != null) {
-    writes.push(prisma.author.updateMany({ where: { id, nameEdited: false }, data: { name: info.name } }));
+    writes.push((tx) => tx.author.updateMany({ where: { id, nameEdited: false }, data: { name: info.name } }));
   }
   if (info.bio != null) {
     // A different bio takes its own translation, or none: the stored one is of the bio it replaces. The same bio keeps
     // the stored translation unless the import brings one. Each write compares with the bio stored as it runs, so an
     // import crossing this one can't make the choice stale.
-    writes.push(
-      prisma.author.updateMany({
-        where: { id, bioEdited: false, OR: [{ bio: null }, { bio: { not: info.bio } }] },
-        data: { bio: info.bio, bioTranslated: info.bioTranslated ?? null },
+    const bio = info.bio;
+    writes.push((tx) =>
+      tx.author.updateMany({
+        where: { id, bioEdited: false, OR: [{ bio: null }, { bio: { not: bio } }] },
+        data: { bio, bioTranslated: info.bioTranslated ?? null },
       }),
     );
     if (info.bioTranslated != null) {
-      writes.push(
-        prisma.author.updateMany({
-          where: { id, bioEdited: false, bio: info.bio },
-          data: { bioTranslated: info.bioTranslated },
-        }),
-      );
+      const bioTranslated = info.bioTranslated;
+      writes.push((tx) => tx.author.updateMany({ where: { id, bioEdited: false, bio }, data: { bioTranslated } }));
     }
   } else if (info.bioTranslated != null) {
-    writes.push(
-      prisma.author.updateMany({ where: { id, bioEdited: false }, data: { bioTranslated: info.bioTranslated } }),
-    );
+    const bioTranslated = info.bioTranslated;
+    writes.push((tx) => tx.author.updateMany({ where: { id, bioEdited: false }, data: { bioTranslated } }));
   }
   if (info.links.length) {
-    writes.push(prisma.author.updateMany({ where: { id, linksEdited: false }, data: { links: info.links } }));
+    writes.push((tx) => tx.author.updateMany({ where: { id, linksEdited: false }, data: { links: info.links } }));
   }
-  if (!writes.length) return author;
-  await prisma.$transaction(writes);
-  return prisma.author.findUniqueOrThrow({ where: { id } });
+  if (!writes.length) return { author, renamed: false };
+  return prisma.$transaction(async (tx) => {
+    // Locked until the writes are done, so no other import's change lands between this read and them.
+    const [before] = await tx.$queryRaw<Pick<Author, "name" | "handle">[]>`
+      SELECT name, handle FROM "Author" WHERE id = ${id} FOR UPDATE
+    `;
+    for (const write of writes) await write(tx);
+    const after = await tx.author.findUniqueOrThrow({ where: { id } });
+    const renamed = Boolean(before) && (before.name !== after.name || before.handle !== after.handle);
+    return { author: after, renamed };
+  });
 }
 
-/** Whether author `a` goes by `creator`: by name, the site's name where it was edited, or handle, ignoring case and a
- *  leading "@". */
+/** Whether author `a` goes by `creator`: by the site's name, handle, or the name shown while it's still the site's (an
+ *  edited one is no name the site knows them by), ignoring case and a leading "@". */
 const goesBy = (creator: Prisma.Sql) => Prisma.sql`(
-  lower(ltrim(trim(a.name), '@')) = lower(ltrim(trim(${creator}), '@'))
+  (NOT a."nameEdited" AND lower(ltrim(trim(a.name), '@')) = lower(ltrim(trim(${creator}), '@')))
   OR lower(ltrim(trim(a."sourceName"), '@')) = lower(ltrim(trim(${creator}), '@'))
   OR lower(ltrim(trim(a.handle), '@')) = lower(ltrim(trim(${creator}), '@'))
 )`;

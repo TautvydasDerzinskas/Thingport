@@ -23,6 +23,8 @@ function isProfilePage(link: string, urls: ProviderUrls): boolean {
   try {
     if (!/^https?:\/\//i.test(link) || !urls.isHost(new URL(link).hostname)) return false;
     if (urls.isAuthorUrl) return urls.isAuthorUrl(link);
+    // The site's home page is nobody's.
+    if (new URL(link).pathname === "/") return false;
     return !urls.parseModel(link) && !urls.parseList(link);
   } catch {
     return false;
