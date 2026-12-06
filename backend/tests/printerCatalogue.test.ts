@@ -275,6 +275,17 @@ describe("the catalogue generator", () => {
     // Text takes only the escapes the parser knows; keywords are lower case; functions aren't read.
     expect(test(String.raw`printer_notes == "say \"hi\"" and "a\\b" + "\n" == "a\\b\n"`)).toBe(true);
     expect(() => test(String.raw`printer_notes == "a\tb"`)).toThrow(/invalid escape/);
+    // Only where it's read, not in a choice not taken. PrusaSlicer 2.5's parser and Bambu Studio's keep text as written,
+    // escapes and all, refusing none.
+    expect(test(String.raw`num_extruders == 1 ? true : "a\tb" == "x"`)).toBe(true);
+    for (const mode of [{ prusa25: true }, { bambu: true }]) {
+      const read = (src: string) => new Condition(src).test(env, mode);
+      expect([
+        mode,
+        read(String.raw`printer_notes == "say \"hi\""`),
+        read(String.raw`"a\tb" == "a" + "\t" + "b"`),
+      ]).toEqual([mode, false, true]);
+    }
     expect(() => test("num_extruders == 1 AND true")).toThrow(/trailing tokens/);
     expect(() => test("TRUE")).toThrow(/unknown variable/);
     expect(() => test("size(nozzle_diameter) == 3")).toThrow(/isn't read here/);
@@ -1264,7 +1275,7 @@ describe("the catalogue generator", () => {
     }
   });
 
-  it("keeps a Bambu Studio or QIDI Studio printer's lists as written, where OrcaSlicer sizes them to its nozzles", () => {
+  it("keeps a Bambu Studio or QIDI Studio printer's lists as written, where OrcaSlicer pads and sizes them", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-kept-lists-"));
     const write = (file: string, json: object) => {
       fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -1284,6 +1295,7 @@ describe("the catalogue generator", () => {
         nozzle_diameter: ["0.4"],
         single_extruder_multi_material: "0",
         min_layer_height: ["0.08", "0.12"],
+        retraction_length: ["0.8", "1.2"],
       });
       write("Acme/process/Second.json", {
         type: "process",
@@ -1291,11 +1303,18 @@ describe("the catalogue generator", () => {
         instantiation: "true",
         compatible_printers_condition: "min_layer_height[1] == 0.12",
       });
+      write("Acme/process/Variant.json", {
+        type: "process",
+        name: "Variant",
+        instantiation: "true",
+        compatible_printers_condition: "retraction_length[1] == 1.2",
+      });
       const fits = (id: string) =>
         readOrcaProfiles(dir, { id }).vendors[0].models[0].variants[0].processes.map((p: any) => p.name);
-      // One nozzle: OrcaSlicer cuts the list to one item, and reads its first past the end.
+      // One nozzle and one extruder variant: OrcaSlicer cuts each list to one item, its nozzles' and its variants', and
+      // reads its first past the end; Bambu Studio and QIDI Studio cut neither.
       expect(fits("orcaslicer")).toEqual([]);
-      for (const id of ["bambustudio", "qidistudio"]) expect([id, fits(id)]).toEqual([id, ["Second"]]);
+      for (const id of ["bambustudio", "qidistudio"]) expect([id, fits(id)]).toEqual([id, ["Second", "Variant"]]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

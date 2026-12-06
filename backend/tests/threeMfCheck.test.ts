@@ -1583,12 +1583,34 @@ describe("3MF check for publishing", () => {
     // Valid XML, which the slicer opens: the "<!--" is the CDATA section's text.
     expect(await settingsWith("<note><![CDATA[<!--]]></note><!-- note -->")).toEqual(await settingsWith(""));
     // A comment never closed, for which the slicer's XML reader refuses the file.
-    expect(await settingsWith("<!-- never closed")).toEqual({
+    const unreadable = {
       printer: null,
       needsPrinter: false,
       issues: [{ check: "project", problem: "unreadable", plate: null, fix: null }],
       copy: null,
-    });
+    };
+    expect(await settingsWith("<!-- never closed")).toEqual(unreadable);
+    // In the root model or a model file it places, which a file needing no copy has read by the check alone.
+    zip.file("Metadata/model_settings.config", config);
+    for (const name of ["3D/3dmodel.model", "3D/Objects/object_1.model"]) {
+      const model = await zip.file(name)!.async("string");
+      zip.file(name, model.replace("</model>", "<!-- never closed\n</model>"));
+      expect([name, await fixed(await zip.generateAsync({ type: "uint8array" }))]).toEqual([name, unreadable]);
+      zip.file(name, model);
+    }
+  });
+
+  it("reads a vertex and a triangle whose attributes hold a > before their corners", async () => {
+    const bytes = await bambuProject({ objects: [coin()], items: [{ object: 0, at: [120, 120] }] });
+    const zip = await JSZip.loadAsync(bytes);
+    for (const name of Object.keys(zip.files).filter((file) => file.endsWith(".model"))) {
+      const xml = await zip.file(name)!.async("string");
+      zip.file(
+        name,
+        xml.replaceAll("<vertex ", '<vertex note="a>b" ').replaceAll("<triangle ", '<triangle note="a>b" '),
+      );
+    }
+    expect(await fixed(await zip.generateAsync({ type: "uint8array" }))).toEqual(await fixed(bytes));
   });
 
   it("reads and merges objects and build items past CDATA sections and instructions, which hold no elements", async () => {

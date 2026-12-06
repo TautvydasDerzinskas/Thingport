@@ -7,7 +7,7 @@ import { bedBoxOf, plateColumns, plateOrigin, type BedBox } from "../../adapter/
 import type { BambuPackage } from "../../adapter/readers/bambuProject";
 import { asArray, firstValue, type Settings } from "../../adapter/settings";
 import { composeTransform, parseTransform } from "../../adapter/transform";
-import { decodeXml, escapeXml, normalizePath, pathKey } from "../../adapter/xml";
+import { checkXml, decodeXml, escapeXml, normalizePath, pathKey } from "../../adapter/xml";
 
 export type Vec3 = [number, number, number];
 export type Box3 = { min: Vec3; max: Vec3 };
@@ -83,8 +83,8 @@ type FileObject = { mesh: Mesh | null; components: Component[] };
 export const ATTRS = String.raw`(?:[^>"']|"[^"]*"|'[^']*')*?`;
 const OBJECT_RE = new RegExp(String.raw`<object\b(${ATTRS})>([\s\S]*?)<\/object>`, "g");
 const COMPONENT_RE = new RegExp(String.raw`<component\b(${ATTRS})\/?>`, "g");
-const VERTEX_RE = /<vertex\b([^>]*?)\/?>/g;
-const TRIANGLE_RE = /<triangle\b([^>]*?)\/?>/g;
+const VERTEX_RE = new RegExp(String.raw`<vertex\b(${ATTRS})\/?>`, "g");
+const TRIANGLE_RE = new RegExp(String.raw`<triangle\b(${ATTRS})\/?>`, "g");
 const ITEM_RE = new RegExp(String.raw`<item\b(${ATTRS})\/?>`, "g");
 const MAX_DEPTH = 8;
 
@@ -402,7 +402,10 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
     let objects = files.get(key);
     if (!objects) {
       const rec = pkg.filesByKey[key];
-      objects = rec ? readObjects(await rec.entry.async("string"), paints) : new Map();
+      const text = rec ? await rec.entry.async("string") : null;
+      // One the slicer's XML reader refuses (a comment left open) throws, so the file is reported unreadable.
+      if (text !== null) checkXml(text);
+      objects = text !== null ? readObjects(text, paints) : new Map();
       files.set(key, objects);
     }
     return objects;

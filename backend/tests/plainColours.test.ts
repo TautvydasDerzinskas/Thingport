@@ -224,6 +224,31 @@ describe("a plain 3MF's colours", () => {
     expect(tag.match(/paint_color=/g) ?? []).toHaveLength(1);
   });
 
+  it("read, paint and copy vertices and triangles whose attributes hold a > before their values", async () => {
+    // The tag's first triangle in a colour no object has, the first colour group's third.
+    const coloured = plainModel()
+      .replace('<m:color color="#C52C18"/>', '<m:color color="#C52C18"/><m:color color="#2E86C1"/>')
+      .replace('<triangle v1="0" v2="1" v3="2" pid="11" p1="1"/>', '<triangle v1="0" v2="1" v3="2" pid="11" p1="2"/>');
+    // A note holding a ">" before the values of that triangle, and of the base's second vertex and first triangle.
+    const noted = coloured
+      .replace(
+        '<triangle v1="0" v2="1" v3="2" pid="11" p1="2"/>',
+        '<triangle note="a>b" v1="0" v2="1" v3="2" pid="11" p1="2"/>',
+      )
+      .replace('<vertex x="1" y="0" z="0"/>', '<vertex note="a>b" x="1" y="0" z="0"/>')
+      .replace('<triangle v1="0" v2="1" v3="2"/>', '<triangle note="a>b" v1="0" v2="1" v3="2"/>');
+    const pkg = await readPlainPackage(await plainZip(noted));
+    expect(pkg.settings.filament_colour).toContain("#2E86C1");
+    const root = await pkg.root.entry.async("string");
+    const tag = root.slice(root.indexOf('name="Tag"'), root.indexOf("</resources>"));
+    expect(tag).toMatch(/<triangle note="a&gt;b" v1="0" v2="1" v3="2" paint_color="[0-9A-F]+"\/>/);
+    // PrusaSlicer's copy has the vertices and triangles it has without the notes.
+    const copy = async (model: string) =>
+      (await copyOf(await plainZip(model), { output: "prusa", from: "plain" })).text("3D/3dmodel.model");
+    const mesh = (xml: string) => [xml.match(/<vertex [^>]*>/g), xml.match(/<triangle [^>]*>/g)];
+    expect(mesh(await copy(noted))).toEqual(mesh(await copy(coloured)));
+  });
+
   it("paint an object's triangles after a commented-out object", async () => {
     const model = plainModel()
       .replace(

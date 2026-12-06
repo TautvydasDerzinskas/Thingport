@@ -50,7 +50,11 @@ const SCALED_RE = new RegExp(String.raw`${NOT_ELEMENTS}|<(model|vertex|component
 // An object's start, and the end of its body: its own closing tag, not one in a comment inside it.
 const OBJECT_RE = new RegExp(String.raw`${NOT_ELEMENTS}|<object${TAG_ATTRS}>`, "gi");
 const OBJECT_END_RE = new RegExp(String.raw`${NOT_ELEMENTS}|(<\/object>)`, "gi");
-const TRIANGLE_RE = /<triangle\b([^>]*?)\/?>/gi;
+const TRIANGLE_RE = new RegExp(String.raw`<triangle${TAG_ATTRS}\/?>`, "gi");
+// A triangle with one of these attributes, read past the attributes before it, a ">" in their values too.
+const triangleWith = (names: string) => new RegExp(String.raw`<triangle${TAG_ATTRS}\s(?:${names})\s*=`, "i");
+const TRIANGLE_COLOUR_RE = triangleWith("p1");
+const TRIANGLE_GROUP_RE = triangleWith("pid|p1");
 const PAINTED_RE = new RegExp(String.raw`${NOT_ELEMENTS}|${TRIANGLE_RE.source}`, "gi");
 const COLOUR_ATTRS = new Set(["pid", "p1", "p2", "p3"]);
 
@@ -107,7 +111,7 @@ function triangleColours(file: ModelFile, obj: ModelObject): string[] {
   const known = file.triangleColours.get(obj.id);
   if (known) return known;
   const out: string[] = [];
-  if (/<triangle\b[^>]*\bp1\s*=/i.test(obj.body)) {
+  if (TRIANGLE_COLOUR_RE.test(obj.body)) {
     const re = new RegExp(TRIANGLE_RE.source, TRIANGLE_RE.flags);
     let m;
     while ((m = re.exec(obj.body))) {
@@ -370,7 +374,7 @@ function paintedXml(
     if (!/<mesh[\s>]/i.test(body)) continue;
     const own = ownColour(file, id);
     const part = againstOf(id);
-    const needs = /<triangle\b[^>]*\b(?:pid|p1)\s*=/i.test(body) || (own !== null && own !== part);
+    const needs = TRIANGLE_GROUP_RE.test(body) || (own !== null && own !== part);
     if (!needs) continue;
     // A triangle in a comment stays as it is.
     const painted = body.replace(new RegExp(PAINTED_RE.source, PAINTED_RE.flags), (tag: string, attrs?: string) => {

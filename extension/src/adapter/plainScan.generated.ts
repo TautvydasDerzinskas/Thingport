@@ -10,7 +10,9 @@ import type { PlainModelScan } from "./format.generated";
 // "<", as XML allows none, so an attribute's text isn't taken for an attribute. Without its ">", the start of one, up
 // to the end of a last value it holds unfinished.
 const TAG = String.raw`<(?:[\w-]+:)?(color|base|triangle)(?=[\s/>])((?:[^<>"']|"[^"<]*"|'[^'<]*')*`;
-const TAG_RE = new RegExp(`${TAG})>`, "gi");
+// A whole tag, or a finished comment, CDATA section or instruction, which holds none (an XML reader reads its text as
+// text), passed over whole.
+const TAG_RE = new RegExp(String.raw`<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|${TAG})>`, "gi");
 const TAG_START_RE = new RegExp(String.raw`^${TAG}(?:"[^"<]*|'[^'<]*)?)`, "i");
 // An attribute named one of `names` with its value starting as `value` says, past the attributes before it, each read
 // whole, so a name in another's value isn't taken for one.
@@ -80,7 +82,7 @@ export function plainModelScanner(): PlainModelScanner {
     if (colour) colours.add(colour.toUpperCase());
   };
   const read = (whole: string) => {
-    for (const m of whole.matchAll(TAG_RE)) readTag(m[1], m[2]);
+    for (const m of whole.matchAll(TAG_RE)) if (m[1] !== undefined) readTag(m[1], m[2]);
   };
   return {
     add(text) {

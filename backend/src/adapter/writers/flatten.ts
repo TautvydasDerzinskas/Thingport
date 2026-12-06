@@ -29,7 +29,7 @@ import {
   parseTransform,
   transformPoint,
 } from "../transform";
-import { escapeXml, normalizePath, parseAttrs, pathKey } from "../xml";
+import { escapeXml, normalizePath, parseAttrs, pathKey, TAG_ATTRS } from "../xml";
 
 const CORE_NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
 const MODEL_REL = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel";
@@ -157,8 +157,9 @@ function buildBasematerialsXml(id: number, colors: unknown[], types: unknown[]):
   return `<basematerials id="${id}">\n${bases}\n </basematerials>`;
 }
 
-const VERTEX_RE = /<vertex[\s/>][^>]*>/gi;
-const TRIANGLE_RE = /<triangle[\s/>][^>]*>/gi;
+// A vertex's or triangle's tag, a ">" in a quoted value not its end.
+const VERTEX_RE = new RegExp(String.raw`<vertex${TAG_ATTRS}\/?>`, "gi");
+const TRIANGLE_RE = new RegExp(String.raw`<triangle${TAG_ATTRS}\/?>`, "gi");
 
 function countMatches(body: string, re: RegExp): number {
   const scan = new RegExp(re.source, re.flags);
@@ -193,7 +194,7 @@ function* vertexLines(body: string, transform: string): Generator<string> {
   const re = new RegExp(VERTEX_RE.source, VERTEX_RE.flags);
   let m;
   while ((m = re.exec(body))) {
-    const a = parseAttrs(m[0]);
+    const a = parseAttrs(m[1]);
     const x = Number.parseFloat(a.x) || 0;
     const y = Number.parseFloat(a.y) || 0;
     const z = Number.parseFloat(a.z) || 0;
@@ -228,7 +229,7 @@ function* triangleLines(body: string, offset: number, style: TriangleStyle): Gen
   const re = new RegExp(TRIANGLE_RE.source, TRIANGLE_RE.flags);
   let m;
   while ((m = re.exec(body))) {
-    const a = parseAttrs(m[0]);
+    const a = parseAttrs(m[1]);
     const color = a.paint_color || a["slic3rpe:mmu_segmentation"] || "";
     let idx = defaultIdx;
     const p1 = a.p1 != null && a.p1 !== "" ? Number.parseInt(a.p1, 10) : null;

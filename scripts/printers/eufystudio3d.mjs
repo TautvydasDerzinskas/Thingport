@@ -319,12 +319,15 @@ const PRUSA25_TYPES = { ensure_vertical_shell_thickness: "coBool", gcode_label_o
 /** The type PrusaSlicer 2.5 gives a setting a condition reads, where it's known here: PresetBundle's number of nozzles a
  *  whole number, which halves to one; the preset's name and a single text a text; and any other PrusaSlicer declares
  *  its type (PRUSA_OPTIONS, which 2.5 shares but for PRUSA25_TYPES), by which it refuses an index on a single value
- *  ("Trying to index a scalar variable") and a list read without one. The lists read here item by item and the lists of
- *  points (fits refuses a condition reading one) as they are, and settings eufyMake adds, untyped. */
+ *  ("Trying to index a scalar variable") and a list read without one. A list read here item by item takes its type
+ *  where PrusaSlicer declares it a list (extruder_colour), so it isn't read without an index either; `inherits`, which
+ *  it declares a single text, the lists of points (fits refuses a condition reading one) and settings eufyMake adds
+ *  stay untyped. */
 function placeholderType(key) {
   if (key === "num_extruders") return "coInt";
   if (key === "printer_preset") return "coString";
-  if (READ_AS_LISTS.has(key) || POINT_LISTS.has(key)) return undefined;
+  if (READ_AS_LISTS.has(key)) return PRUSA_OPTIONS.get(key)?.endsWith("s") ? PRUSA_OPTIONS.get(key) : undefined;
+  if (POINT_LISTS.has(key)) return undefined;
   if (singleText(key)) return "coString";
   return PRUSA25_TYPES[key] ?? PRUSA_OPTIONS.get(key);
 }

@@ -360,6 +360,22 @@ describe("a PrusaSlicer project's copy for the Bambu family", () => {
     ]);
   });
 
+  it("reads a vertex and a triangle whose attributes hold a > before their corners", async () => {
+    const zip = await JSZip.loadAsync(await prusaProject());
+    const model = await zip.file("3D/3dmodel.model")!.async("string");
+    zip.file(
+      "3D/3dmodel.model",
+      model
+        .replace('<vertex x="10" y="0" z="0"/>', '<vertex note="a>b" x="10" y="0" z="0"/>')
+        .replace('<triangle v1="0" v2="1" v3="2" slic3rpe:', '<triangle note="a>b" v1="0" v2="1" v3="2" slic3rpe:'),
+    );
+    const edited = await copyOf(await zip.generateAsync({ type: "uint8array" }), plan);
+    const plain = await copyOf(await prusaProject(), plan);
+    expect(await partMeshes(edited.zip, await edited.text("3D/3dmodel.model"))).toEqual(
+      await partMeshes(plain.zip, await plain.text("3D/3dmodel.model")),
+    );
+  });
+
   it("carries the design's choices onto each object, its own changes on top, and the parts' own", async () => {
     const { text } = await copyOf(await prusaProject(), plan);
     const objects = parseModelSettings(await text("Metadata/model_settings.config"));

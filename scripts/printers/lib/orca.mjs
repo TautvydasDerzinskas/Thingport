@@ -59,8 +59,8 @@ const settingValue = (slicer, key, v) => {
 // forks have, reads past such an index and skips the choice not taken.
 const BAMBU_PARSER = new Set(["bambustudio", "crealityprintlink", "qidistudio"]);
 
-// The slicers whose Preset::normalize doesn't size a printer preset's lists to its nozzles (no set_num_extruders), nor
-// does anything else as they load their vendors' presets: they keep them as written.
+// The slicers that neither pad a printer preset's lists (extend_default_config_length) nor size them to its nozzles
+// (set_num_extruders) as they load their vendors' presets, calling Preset::normalize alone: they keep them as written.
 const KEEPS_LISTS = new Set(["bambustudio", "qidistudio"]);
 
 const slicers = new Map();
@@ -143,14 +143,16 @@ function padKeys(settings, keys, n, defaults, types) {
  * machine limits two per rebuilt variant, and the other per-extruder lists one item per nozzle or per variant
  * (Preset::normalize, set_num_extruders), an empty one grown from the slicer's defaults (slicerOf). A list sized to the
  * variants that isn't an extruder option (hotend_cooling_rate) keeps its padded length, as the slicer resizes neither.
- * A slicer that keeps them as written (KEEPS_LISTS) only pads them.
+ * A slicer that keeps them as written (KEEPS_LISTS) neither pads nor sizes them, as its vendor loader calls neither
+ * (load_vendor_configs_from_json: Preset::normalize alone).
  * `padded`: padLists has been.
  */
 function sizeLists(settings, slicer, padded = false) {
+  if (slicer.keepsLists) return;
   const { defaults, types } = slicer;
   if (!padded) padLists(settings, defaults, types);
   const variants = () => variantCount(settings);
-  if (slicer.keepsLists || settings.single_extruder_multi_material !== false) return;
+  if (settings.single_extruder_multi_material !== false) return;
   const nozzles = settings.nozzle_diameter.length;
   const list = settings.extruder_variant_list;
   // An empty variant list has no first item to grow from (the slicer's resize reads one that isn't there): the variants

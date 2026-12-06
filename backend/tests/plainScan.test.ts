@@ -110,6 +110,25 @@ describe("reading a plain 3MF's models in pieces", () => {
     }
   });
 
+  it("reads no colour or triangle in a finished comment, CDATA section or instruction, in pieces as whole", () => {
+    for (const [open, close] of [
+      ["<!--", "-->"],
+      ["<![CDATA[", "]]>"],
+      ["<?note", "?>"],
+    ]) {
+      // A colour and an unpainted triangle inside it, beside a colour and a painted triangle outside.
+      const text =
+        `<base displaycolor="#FF0000"/><triangle v1="0" v2="1" v3="2" paint_color="4"/>` +
+        `${open} <base displaycolor="#00FF00"/><triangle v1="0" v2="1" v3="2"/> ${close}`;
+      for (const size of [text.length, 7]) {
+        const scan = plainModelScanner();
+        for (let at = 0; at < text.length; at += size) scan.add(text.slice(at, at + size));
+        scan.endFile();
+        expect([open, size, scan.result()]).toEqual([open, size, { colours: 1, painted: true }]);
+      }
+    }
+  });
+
   it("reads a triangle painted with a value too long to keep as painted, in pieces as whole", () => {
     // A painted triangle's value longer than what's kept, past the pieces it arrives in, and a note naming painting in
     // one as long.

@@ -13,7 +13,8 @@ const KEYWORDS = new Set(
   ),
 );
 
-/** A string literal's text, as the parsers unescape one: only \r, \n, \" and \\. */
+/** A string literal's text, as OrcaSlicer's and PrusaSlicer's parsers unescape one where they read it (string_, not in
+ *  a choice they skip): only \r, \n, \" and \\. PrusaSlicer 2.5's and Bambu Studio's keep it as written. */
 function literalText(quoted) {
   return quoted.slice(1, -1).replace(/\\(.)/g, (_, c) => {
     if (!'rn"\\'.includes(c)) throw new Error(`invalid escape sequence \\${c}`);
@@ -44,7 +45,7 @@ function tokenize(src) {
     const [, num, string, ident, op] = m;
     // A number with neither a point nor an exponent is a whole one (int_), any other a fraction (strict_double).
     if (num !== undefined) out.push({ kind: "num", value: Number(num), integer: /^\d+$/.test(num) });
-    else if (string !== undefined) out.push({ kind: "str", value: literalText(string) });
+    else if (string !== undefined) out.push({ kind: "str", value: string });
     else if (ident !== undefined) {
       // Keywords are lower case, as the parsers spell them.
       if (WORDS.has(ident)) out.push({ kind: "op", value: ident });
@@ -357,7 +358,7 @@ export class Condition {
       if (t.value === "!" || t.value === "not") return ["not", this.unary()];
     }
     if (t.kind === "num") return ["lit", { t: t.integer ? "int" : "double", v: t.value }];
-    if (t.kind === "str") return ["lit", { t: "string", v: t.value }];
+    if (t.kind === "str") return ["str", t.value];
     if (t.kind === "bool") return ["lit", { t: "bool", v: t.value }];
     if (t.kind === "id") {
       if (KEYWORDS.has(t.value)) throw new Error(`${t.value} isn't read here`);
@@ -424,6 +425,8 @@ export class Condition {
       }
       case "lit":
         return node[1];
+      case "str":
+        return { t: "string", v: ctx.prusa25 || ctx.bambu ? node[1].slice(1, -1) : literalText(node[1]) };
       case "neg": {
         const value = this.evaluate(ctx, node[1]);
         if (!isNumeric(value)) throw new Error("- of a value that isn't a number");

@@ -33,7 +33,7 @@ import {
   type SettingsDialect,
 } from "../settings";
 import { composeTransform, formatTransform, IDENTITY, parseTransform } from "../transform";
-import { escapeXml, parseAttrs } from "../xml";
+import { escapeXml, parseAttrs, TAG_ATTRS } from "../xml";
 import { contentTypesXml, relsXml } from "./flatten";
 import type { Written } from "./types";
 
@@ -149,7 +149,8 @@ function readMesh(body: string, transcodeColours: boolean): Mesh {
   const x: string[] = [];
   const y: string[] = [];
   const z: string[] = [];
-  const vertexRe = /<vertex\b([^>]*?)\/?>/gi;
+  // Each tag read past a ">" in a quoted value.
+  const vertexRe = new RegExp(String.raw`<vertex${TAG_ATTRS}\/?>`, "gi");
   let m;
   while ((m = vertexRe.exec(body))) {
     const a = parseAttrs(m[1]);
@@ -159,7 +160,7 @@ function readMesh(body: string, transcodeColours: boolean): Mesh {
   }
   const corners: number[] = [];
   const paint = new Map<number, string>();
-  const triangleRe = /<triangle\b([^>]*?)\/?>/gi;
+  const triangleRe = new RegExp(String.raw`<triangle${TAG_ATTRS}\/?>`, "gi");
   while ((m = triangleRe.exec(body))) {
     const a = parseAttrs(m[1]);
     const index = corners.length / 3;

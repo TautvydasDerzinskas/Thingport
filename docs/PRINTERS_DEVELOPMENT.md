@@ -35,17 +35,18 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
 - **`lib/condition.mjs`**: the `compatible_printers_condition` language presets use to say which printers they fit,
   parsed rather than evaluated, by the grammar and value types of the slicers' placeholder parser (what it can't read,
   its functions among them, makes a condition unreadable), and by each slicer's own parser where they differ: Bambu
-  Studio's, which Creality Print and QIDI Studio have, refuses an index on a single value and works out both choices
-  of a ternary (so one it can't work out is refused even where it isn't taken), where OrcaSlicer's, the other forks',
-  reads past such an index and skips the choice not taken. A condition is read as text with its escapes first, as the
+  Studio's, which Creality Print and QIDI Studio have, refuses an index on a single value, works out both choices
+  of a ternary (so one it can't work out is refused even where it isn't taken) and keeps a text in quotes as written,
+  where OrcaSlicer's, the other forks', reads past such an index, skips the choice not taken and unescapes a text it
+  reads. A condition is read as text with its escapes first, as the
   slicers read the setting, then parsed. A printer's settings reach a condition as the slicer gives
   them: each read as that slicer's own option type (each Orca fork's, which differ, and a key it doesn't declare passed
   over, as it passes one over), each option a printer preset holds and it doesn't set at that slicer's own default
   (Bambu Studio's and QIDI Studio's single-extruder multi-material is off, the other Orca forks' on) and no other
   setting (each slicer removes any other from a printer preset, a process's layer height say),
   per-extruder lists sized as the slicer sizes them when it loads the preset (PrusaSlicer's one item per nozzle,
-  OrcaSlicer's one per extruder variant, and per nozzle too without single-extruder multi-material, which Bambu Studio
-  and QIDI Studio don't do, keeping a printer's lists as written; OrcaSlicer, Elegoo
+  OrcaSlicer's one per extruder variant, and per nozzle too without single-extruder multi-material; Bambu Studio and
+  QIDI Studio do neither, keeping a printer's lists as written; OrcaSlicer, Elegoo
   Slicer and Orca-Flashforge pad each base preset that way before another inherits it, the other forks keep a base as
   written), and an item of an Orca-format slicer's lists of enums as the number its own name stands for. A JSON setting
   that isn't text or a list (null, a number, true), or a list of mixed items, is passed over, as the Orca forks pass it
@@ -56,7 +57,8 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
   rest of the file, which the reader doesn't do: a preset with either is reported as a problem, so a release that
   starts using one shows in the update's report. A filament whose printers are given only in such a list, its own or
   one it inherits, is left out with a problem rather than read as fitting every printer; a condition whose text is
-  empty (an empty JSON list's) restricts nothing, as one not given doesn't. A `nil` in a list of an option the slicer
+  empty (an empty JSON list's) restricts nothing, as one not given doesn't: a filament naming no printers then fits
+  every one, and a process, listed only for the printers it names or its condition fits, is listed for none. A `nil` in a list of an option the slicer
   doesn't let be nil fails the file (PrusaSlicer's bundle) when the slicer loads it: the reader passes that setting
   over, leaving the inherited one, and reports it. `lib/optionTypes.mjs`
   holds those types, defaults, numbers and the options that may be nil for PrusaSlicer and each Orca-format source, and
