@@ -1,13 +1,17 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app";
+import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
+import { URLS } from "../src/providers/index.generated";
+import { authorProfileUrl } from "../src/services/authorProfileUrl";
 import { linkUnattributedPrints, upsertAuthorFromImport } from "../src/services/authorService";
 import { createPrint } from "../src/services/printCreation";
 import type { ImportedAuthorInfo } from "../src/services/importResolvers";
+import { getLicenseFiles, setLicenseFiles } from "../src/services/settingsService";
 
 // Name-only models link to an author record, but only when the match is unambiguous.
 
@@ -15,6 +19,7 @@ const app = createApp();
 const stamp = Date.now();
 let userId: string;
 let memberToken: string;
+let adminToken: string;
 
 beforeAll(async () => {
   const res = await request(app)
@@ -26,6 +31,14 @@ beforeAll(async () => {
     });
   userId = res.body.user.id;
   memberToken = res.body.token;
+
+  const email = `author-admin-${stamp}@example.com`;
+  const admin = await request(app)
+    .post("/api/register")
+    .send({ displayName: "Author Admin", email, password: "password123" });
+  await prisma.user.update({ where: { id: admin.body.user.id }, data: { role: "ADMIN" } });
+  // Logged in again after the role changes, as admin.test.ts does.
+  adminToken = (await request(app).post("/api/login").send({ email, password: "password123" })).body.token;
 });
 
 async function unattributedPrint(label: string, provider: string, creator: string | null) {
@@ -61,6 +74,8 @@ function authorInfo(
   };
 }
 
+const STL =
+  "solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid t\n";
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 const authorOf = async (printId: string) => (await prisma.print.findUniqueOrThrow({ where: { id: printId } })).authorId;
 
@@ -119,8 +134,6 @@ describe("linking earlier imports to their author", () => {
 });
 
 describe("importing a model with only its author's name", () => {
-  const STL =
-    "solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid t\n";
   const importNamed = async (label: string, provider: string, creator: string) => {
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "authors-")), "part.stl");
     fs.writeFileSync(file, STL);
@@ -184,16 +197,16 @@ describe("what a deleted model leaves behind", () => {
 });
 
 describe("editing an author", () => {
-  let adminToken: string;
+  let previousLicenseFiles = true;
 
   beforeAll(async () => {
-    const email = `author-admin-${stamp}@example.com`;
-    const res = await request(app)
-      .post("/api/register")
-      .send({ displayName: "Author Admin", email, password: "password123" });
-    await prisma.user.update({ where: { id: res.body.user.id }, data: { role: "ADMIN" } });
-    // Logged in again after the role changes, as admin.test.ts does.
-    adminToken = (await request(app).post("/api/login").send({ email, password: "password123" })).body.token;
+    previousLicenseFiles = await getLicenseFiles();
+    await setLicenseFiles(true);
+  });
+
+  afterAll(async () => {
+    // Files share one database; leave the setting as this file found it.
+    await setLicenseFiles(previousLicenseFiles);
   });
 
   it("is refused to a member, and changes nothing", async () => {
@@ -251,5 +264,103 @@ describe("editing an author", () => {
     const after = await prisma.author.findUniqueOrThrow({ where: { id: author.id } });
     expect(after.name).toBe(`Fixed ${stamp}`);
     expect(after.bio).toBe("New site bio");
+  });
+
+  it("says when a LICENSE.txt kept the old name, and rewrites it when the same name is saved again", async () => {
+    const author = (await upsertAuthorFromImport(authorInfo("makerworld", "edit-license", `Licensed ${stamp}`)))!;
+    const upload = await request(app)
+      .post("/api/upload")
+      .set(auth(memberToken))
+      .attach("files", Buffer.from(STL), `licensed-${stamp}.stl`);
+    const printId = upload.body.prints[0].id as string;
+    // LICENSE.txt names the author when the model has no creator of its own.
+    await prisma.print.update({ where: { id: printId }, data: { authorId: author.id, creator: null } });
+    await request(app).post(`/api/print/${printId}/meta`).set(auth(memberToken)).send({ license: "MIT" }).expect(200);
+    const [file] = await prisma.printFile.findMany({ where: { printId, role: "LICENSE" } });
+    const licensePath = path.join(STORAGE, file.storagePath);
+    expect(fs.readFileSync(licensePath, "utf8")).toContain(`Licensed ${stamp}`);
+
+    // A folder where the rewrite writes its temporary file: the write fails, as on a full or read-only disk. The name
+    // is the one writeAtomically in src/services/licenseFile.ts gives it (`${destination}.${process.pid}.tmp`): if
+    // that changes, change this too, or the write succeeds and this test fails.
+    const blocker = `${licensePath}.${process.pid}.tmp`;
+    fs.mkdirSync(blocker);
+    try {
+      const res = await request(app)
+        .patch(`/api/author/${author.id}`)
+        .set(auth(adminToken))
+        .send({ name: `Renamed ${stamp}` });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ name: `Renamed ${stamp}`, license_sync_failed: true });
+      expect(fs.readFileSync(licensePath, "utf8")).toContain(`Licensed ${stamp}`);
+    } finally {
+      fs.rmSync(blocker, { recursive: true, force: true });
+    }
+
+    // The same name again, as the dialog's Retry sends it: nothing new to save, but the rewrite runs.
+    const retried = await request(app)
+      .patch(`/api/author/${author.id}`)
+      .set(auth(adminToken))
+      .send({ name: `Renamed ${stamp}` });
+    expect(retried.body.license_sync_failed).toBe(false);
+    const text = fs.readFileSync(licensePath, "utf8");
+    expect(text).toContain(`Renamed ${stamp}`);
+    expect(text).not.toContain(`Licensed ${stamp}`);
+  });
+});
+
+describe("an author's page on the provider", () => {
+  const printablesPage = (handle: string) => `https://www.printables.com/@${handle}`;
+  const printablesAuthor = (externalId: string, handle: string) => ({
+    ...authorInfo("printables", externalId, `Maker ${stamp}`, handle),
+    links: [printablesPage(handle)],
+  });
+
+  it("is kept from the import, and stays when an admin takes it out of the links", async () => {
+    const author = (await upsertAuthorFromImport(printablesAuthor("page-kept", `kept_${stamp}`)))!;
+    expect(author.profileUrl).toBe(printablesPage(`kept_${stamp}`));
+
+    const res = await request(app)
+      .patch(`/api/author/${author.id}`)
+      .set(auth(adminToken))
+      .send({ links: ["https://example.com/shop"] });
+    expect(res.status).toBe(200);
+    expect(res.body.links).toEqual(["https://example.com/shop"]);
+    expect(res.body.profile_url).toBe(printablesPage(`kept_${stamp}`));
+    const read = await request(app).get(`/api/author/${author.id}`).set(auth(memberToken));
+    expect(read.body.profile_url).toBe(printablesPage(`kept_${stamp}`));
+  });
+
+  it("follows the site on the next import, while the links an admin edited stay", async () => {
+    const author = (await upsertAuthorFromImport(printablesAuthor("page-moved", `before_${stamp}`)))!;
+    await request(app).patch(`/api/author/${author.id}`).set(auth(adminToken)).send({ links: [] }).expect(200);
+
+    // The creator changed their handle on Printables.
+    await upsertAuthorFromImport(printablesAuthor("page-moved", `after_${stamp}`));
+    const after = await prisma.author.findUniqueOrThrow({ where: { id: author.id } });
+    expect(after.profileUrl).toBe(printablesPage(`after_${stamp}`));
+    expect(after.links).toEqual([]);
+  });
+
+  it("is built from the id where the provider does, whatever the links say", async () => {
+    // MakerWorld's links are the creator's bio's.
+    const author = (await upsertAuthorFromImport({
+      ...authorInfo("makerworld", "page-id", `Maker ${stamp}`),
+      links: ["https://www.youtube.com/@maker"],
+    }))!;
+    const read = await request(app).get(`/api/author/${author.id}`).set(auth(memberToken));
+    expect(read.body.profile_url).toBe(URLS.makerworld.authorUrl!(author.externalId));
+  });
+
+  it("is never a Printables model or collection, or a page on another site", () => {
+    const found = (links: string[]) => authorProfileUrl({ provider: "printables", externalId: "1", links });
+    expect(
+      found([
+        "https://www.printables.com/model/123456-benchy",
+        "https://www.printables.com/@maker/collections/456",
+        "https://www.printables.com/de/@maker",
+      ]),
+    ).toBe("https://www.printables.com/de/@maker");
+    expect(found(["https://www.printables.com/model/123456-benchy", "https://example.com/@maker"])).toBeNull();
   });
 });

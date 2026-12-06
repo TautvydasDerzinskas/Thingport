@@ -23,6 +23,7 @@ import AddIcon from "@mui/icons-material/Add";
 import Alert from "@mui/material/Alert";
 import { keyframes } from "@emotion/react";
 import CircularProgress from "@mui/material/CircularProgress";
+import useMediaQuery from "@mui/material/useMediaQuery";
 import HelpTip from "../../components/HelpTip";
 
 const appear = keyframes`from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; }`;
@@ -31,20 +32,30 @@ const NAME_MAX_LENGTH = 200;
 type Props = {
   author: Author;
   onClose: () => void;
-  onSaved: (author: Author) => void;
+  /** After each save. `keepOpen`: a LICENSE.txt rewrite is still left to retry, so the dialog stays open with its
+   *  warning and Retry. */
+  onSaved: (author: Author, keepOpen: boolean) => void;
   onUnauthorized?: () => void;
 };
 
 /** An imported author's name, bio and links. Nothing is kept until Save. */
 export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthorized }: Props) {
   const { t } = useTranslation(["models", "common"]);
-  // What the author looked like when the dialog opened: drafts are compared to this, not to a later `author`.
-  const [initial] = useState(() => ({ name: author.name ?? "", bio: author.bio ?? "", links: author.links ?? [] }));
+  // What the author looked like when the dialog opened, or at its last save: drafts are compared to this, not to a later
+  // `author`.
+  const [initial, setInitial] = useState(() => ({
+    name: author.name ?? "",
+    bio: author.bio ?? "",
+    links: author.links ?? [],
+  }));
   const [name, setName] = useState(initial.name);
   const [bio, setBio] = useState(initial.bio);
   const [links, setLinks] = useState(() => initial.links.map((value) => ({ id: newLocalId(), value })));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The name saved while some LICENSE.txt couldn't be rewritten: sending it again retries them. Undefined when none failed.
+  const [licenseRetry, setLicenseRetry] = useState<string | null | undefined>(undefined);
+  const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)", { noSsr: true });
 
   const trimmedBio = bio.trim();
   const bioChanged = trimmedBio !== initial.bio.trim();
@@ -60,15 +71,23 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
   const completeLink = (id: string, value: string) => {
     if (withScheme(value) !== value.trim()) setLink(id, withScheme(value));
   };
-  const save = async () => {
+  const send = async (patch: AuthorPatch) => {
     setSaving(true);
     setError(null);
     try {
-      const patch: AuthorPatch = {};
-      if (nameChanged) patch.name = trimmedName || null;
-      if (bioChanged) patch.bio = trimmedBio || null;
-      if (linksChanged) patch.links = cleanLinks;
-      onSaved(await authorsApi.update(author.id, patch));
+      const { license_sync_failed: failed, ...saved } = await authorsApi.update(author.id, patch);
+      // A save without the name doesn't retry the rewrite, so one that failed before is still left to retry.
+      const retryLeft = failed || (licenseRetry !== undefined && patch.name === undefined);
+      if (retryLeft) {
+        // What was sent is saved, so the form counts from it: only the rewrite is left, for Retry.
+        setInitial((current) => ({
+          name: patch.name !== undefined ? (patch.name ?? "") : current.name,
+          bio: patch.bio !== undefined ? (patch.bio ?? "") : current.bio,
+          links: patch.links ?? current.links,
+        }));
+        if (failed) setLicenseRetry(patch.name);
+      }
+      onSaved(saved, retryLeft);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         onUnauthorized?.();
@@ -79,9 +98,23 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
       setSaving(false);
     }
   };
+  const save = () => {
+    const patch: AuthorPatch = {};
+    // Only a changed name is sent: sending it rewrites every LICENSE.txt of the author's, which Retry does on purpose.
+    if (nameChanged) patch.name = trimmedName || null;
+    if (bioChanged) patch.bio = trimmedBio || null;
+    if (linksChanged) patch.links = cleanLinks;
+    return send(patch);
+  };
 
   return (
-    <Dialog open onClose={() => !saving && onClose()} fullWidth maxWidth="sm">
+    <Dialog
+      open
+      onClose={() => !saving && onClose()}
+      fullWidth
+      maxWidth="sm"
+      transitionDuration={reduceMotion ? 0 : undefined}
+    >
       <DialogTitle>{t("models:author.editAuthor.edit")}</DialogTitle>
       <DialogContent>
         <Stack spacing={2.5} sx={{ mt: 0.5 }}>
@@ -194,17 +227,30 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
               </Button>
             )}
           </Box>
+          {licenseRetry !== undefined && (
+            <Alert
+              severity="warning"
+              action={
+                <Button color="inherit" size="small" disabled={saving} onClick={() => send({ name: licenseRetry })}>
+                  {t("common:retry")}
+                </Button>
+              }
+            >
+              {t("models:author.editAuthor.licenseSyncFailed")}
+            </Alert>
+          )}
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={saving}>
-          {t("common:cancel")}
+          {/* After a save that left a rewrite to retry, there's nothing left to cancel. */}
+          {t(licenseRetry !== undefined ? "common:close" : "common:cancel")}
         </Button>
         <Button
           variant="contained"
           onClick={save}
-          disabled={saving || !dirty || !linksValid}
+          disabled={saving || !dirty || (linksChanged && !linksValid)}
           startIcon={saving ? <CircularProgress size={14} /> : undefined}
         >
           {t("common:save")}

@@ -3,6 +3,7 @@ import { prisma } from "../db";
 import { HttpError } from "../utils/fileUtils";
 import type { ImportedAuthorInfo } from "./importResolvers";
 import type { Author, User } from "@prisma/client";
+import { authorProfileUrl } from "./authorProfileUrl";
 
 export function buildAuthorId(provider: string, externalId: string): string {
   return `${provider}:${externalId}`;
@@ -14,40 +15,48 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
   if (!info) return null;
   const id = buildAuthorId(info.provider, info.externalId);
   let author: Author;
-  let before: Pick<Author, "name" | "handle" | "nameEdited" | "bioEdited" | "linksEdited"> | null = null;
+  let before: Pick<Author, "name" | "handle" | "nameEdited" | "bioEdited" | "linksEdited"> | null;
   try {
-    before = await prisma.author.findUnique({
-      where: { id },
-      select: { name: true, handle: true, nameEdited: true, bioEdited: true, linksEdited: true },
-    });
-    author = await prisma.author.upsert({
-      where: { id },
-      create: {
-        id,
-        provider: info.provider,
-        externalId: info.externalId,
-        name: info.name,
-        handle: info.handle,
-        bio: info.bio,
-        bioTranslated: info.bioTranslated,
-        links: info.links,
-        avatarUrl: info.avatarUrl,
-        backgroundUrl: info.backgroundUrl,
-      },
-      // Fields this import lacks are kept, so a creator-summary-only import doesn't wipe a fuller profile, and so are
-      // ones edited on the author's page.
-      update: info.unverified
-        ? {}
-        : {
-            name: before?.nameEdited ? undefined : (info.name ?? undefined),
-            handle: info.handle ?? undefined,
-            bio: before?.bioEdited ? undefined : (info.bio ?? undefined),
-            bioTranslated: before?.bioEdited ? undefined : (info.bioTranslated ?? undefined),
-            links: before?.linksEdited || !info.links.length ? undefined : info.links,
-            avatarUrl: info.avatarUrl ?? undefined,
-            backgroundUrl: info.backgroundUrl ?? undefined,
-          },
-    });
+    const profileUrl = authorProfileUrl(info);
+    // The row stays locked from reading the edit flags to writing, so an admin's edit landing in between waits, and
+    // one that landed first is what's read here: an edit is never overwritten.
+    ({ author, before } = await prisma.$transaction(async (tx) => {
+      const [found = null] = await tx.$queryRaw<
+        Pick<Author, "name" | "handle" | "nameEdited" | "bioEdited" | "linksEdited">[]
+      >`SELECT name, handle, "nameEdited", "bioEdited", "linksEdited" FROM "Author" WHERE id = ${id} FOR UPDATE`;
+      const saved = await tx.author.upsert({
+        where: { id },
+        create: {
+          id,
+          provider: info.provider,
+          externalId: info.externalId,
+          name: info.name,
+          handle: info.handle,
+          bio: info.bio,
+          bioTranslated: info.bioTranslated,
+          links: info.links,
+          profileUrl,
+          avatarUrl: info.avatarUrl,
+          backgroundUrl: info.backgroundUrl,
+        },
+        // Fields this import lacks are kept, so a creator-summary-only import doesn't wipe a fuller profile, and so
+        // are ones edited on the author's page.
+        update: info.unverified
+          ? {}
+          : {
+              name: found?.nameEdited ? undefined : (info.name ?? undefined),
+              handle: info.handle ?? undefined,
+              bio: found?.bioEdited ? undefined : (info.bio ?? undefined),
+              bioTranslated: found?.bioEdited ? undefined : (info.bioTranslated ?? undefined),
+              links: found?.linksEdited || !info.links.length ? undefined : info.links,
+              // Not an edited field: links edited on the author's page don't change their page on the site.
+              profileUrl: profileUrl ?? undefined,
+              avatarUrl: info.avatarUrl ?? undefined,
+              backgroundUrl: info.backgroundUrl ?? undefined,
+            },
+      });
+      return { author: saved, before: found };
+    }));
   } catch {
     return null;
   }
@@ -132,7 +141,10 @@ export type AuthorEdit = { name?: string | null; bio?: string | null; links?: st
 
 /** Authors are shared by everyone on the instance, so only an admin edits one (the route checks). Each field sent is
  *  marked edited, and imports keep it from then on. */
-export async function editAuthor(authorId: string, edit: AuthorEdit): Promise<Author> {
+export async function editAuthor(
+  authorId: string,
+  edit: AuthorEdit,
+): Promise<{ author: Author; licenseSyncFailed: boolean }> {
   const author = await prisma.author.findUnique({ where: { id: authorId } });
   if (!author) throw new HttpError(404, "Author not found");
 
@@ -154,13 +166,15 @@ export async function editAuthor(authorId: string, edit: AuthorEdit): Promise<Au
   const updated = await prisma.author.update({ where: { id: authorId }, data });
 
   // LICENSE.txt names the author, as after an import that renames them.
-  if (updated.name !== author.name) {
+  let failed = 0;
+  if (edit.name !== undefined) {
     const { syncAuthorLicenseFiles } = await import("./licenseFile");
-    await syncAuthorLicenseFiles(updated.id).catch((err) =>
-      console.error("Couldn't rewrite the author's LICENSE.txt files", err),
-    );
+    failed = await syncAuthorLicenseFiles(updated.id).catch((err) => {
+      console.error("Couldn't rewrite the author's LICENSE.txt files", err);
+      return 1;
+    });
   }
-  return updated;
+  return { author: updated, licenseSyncFailed: failed > 0 };
 }
 
 /** Enforces AuthorLink's rules, then copies the author's bio, cover and picture onto the user where they have none of

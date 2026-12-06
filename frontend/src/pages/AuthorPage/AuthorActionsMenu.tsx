@@ -8,6 +8,7 @@ import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import useMediaQuery from "@mui/material/useMediaQuery";
 
 type Props = {
   onEdit: () => void;
@@ -19,6 +20,7 @@ export default function AuthorActionsMenu({ onEdit }: Props) {
   const menuId = useId();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const open = anchorEl !== null;
+  const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)", { noSsr: true });
   const closeMenu = () => setAnchorEl(null);
 
   return (
@@ -35,7 +37,13 @@ export default function AuthorActionsMenu({ onEdit }: Props) {
           <MoreVertIcon fontSize="small" />
         </IconButton>
       </Tooltip>
-      <Menu id={menuId} anchorEl={anchorEl} open={open} onClose={closeMenu}>
+      <Menu
+        id={menuId}
+        anchorEl={anchorEl}
+        open={open}
+        onClose={closeMenu}
+        transitionDuration={reduceMotion ? 0 : "auto"}
+      >
         <MenuItem
           onClick={() => {
             closeMenu();

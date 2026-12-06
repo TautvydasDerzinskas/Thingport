@@ -30,7 +30,6 @@ import { useRememberedList } from "../../hooks/useRememberedList";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { useToast } from "../../components/ToastProvider";
 import { importProviderInfo, printProviderInfo, providerChipSx } from "../../constants/importProviders";
-import { authorProfileUrl } from "../../utils/authorProfileUrl";
 import { SELF_AUTHOR_ID } from "../../constants/selfAuthor";
 import ModelCard from "../ModelsPage/ModelCard";
 import { CardSkeletons } from "../../components/media/CardSkeleton";
@@ -84,6 +83,11 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const listRun = useRef(0);
   // Counts saves of the author: a read started before one would put back what the save replaced.
   const authorSaves = useRef(0);
+  // The author on screen now: a save that finishes after the page moved to another author is ignored.
+  const activeAuthorId = useRef(authorId);
+  useEffect(() => {
+    activeAuthorId.current = authorId;
+  }, [authorId]);
   const { items, setItems, hasMore, setHasMore, loading, setLoading, returning, restored } = useRememberedList<
     Print,
     AuthorAlongside
@@ -306,8 +310,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   }
 
   const providerInfo = isSelf ? null : importProviderInfo(author?.provider);
-  const profileUrl = isSelf || !author ? null : authorProfileUrl(author);
-  const cleanedLinks = author?.links.filter((link) => link !== profileUrl);
+  const profileUrl = isSelf || !author ? null : author.profile_url;
   const bioText = isSelf ? viewer?.bio || null : author?.bio || author?.bio_translated;
   const avatarUrl = isSelf ? viewer?.avatar_url : (author?.avatar_url ?? undefined);
 
@@ -449,7 +452,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         bio={bioText}
         // A user's bio is shown as the other users see it on Explore.
         bioMarkdown={isSelf}
-        links={isSelf ? viewer?.links : cleanedLinks}
+        links={isSelf ? viewer?.links : author?.links}
         achievements={isSelf && social?.achievements ? <MyAchievements /> : undefined}
       >
         <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 2, mb: 2 }}>
@@ -539,9 +542,13 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         <EditAuthorDialog
           author={author}
           onClose={() => setEditingAuthor(false)}
-          onSaved={(saved) => {
-            authorSaves.current += 1;
-            setAuthor(saved);
+          onSaved={(saved, keepOpen) => {
+            if (saved.id === activeAuthorId.current) {
+              authorSaves.current += 1;
+              setAuthor(saved);
+            }
+            // A LICENSE.txt left to rewrite keeps the dialog open, with its warning and Retry.
+            if (keepOpen) return;
             setEditingAuthor(false);
             showToast({ message: t("models:author.editAuthor.saved") });
           }}
