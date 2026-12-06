@@ -752,6 +752,8 @@ export default function App() {
         if (!stillSignedIn()) return goBack();
         settledThemeSave.current = succeededThemeSave.current = save;
         confirmedTheme.current = confirmSavedTheme(selected);
+        // Back on screen if something replaced it meanwhile, such as another account's theme between two sign-ins.
+        if (save === latestThemeSave.current) setThemeSelection(selected);
         return true;
       });
       themeSaves.current = result;
