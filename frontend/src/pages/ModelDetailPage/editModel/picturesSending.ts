@@ -17,3 +17,9 @@ export function afterSending(
     return failure === null ? [] : [{ ...one, error: failure }];
   });
 }
+
+/** A batch's answers, one per picture it held: the server's slots, null for one refused, when they match its pictures;
+ *  else each counted as stored, as nothing tells them apart. */
+export function landedAnswers(ids: readonly (string | null)[] | undefined, count: number): (string | null)[] {
+  return ids && ids.length === count ? [...ids] : Array.from({ length: count }, () => "");
+}

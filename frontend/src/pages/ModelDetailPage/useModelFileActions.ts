@@ -1,7 +1,14 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LastPlateError, UnauthorizedError } from "../../api/client";
-import { printsApi, type AddedFileResult, type ContentKind, type ModelFileRole, type Print } from "../../api/prints";
+import {
+  FilesRefusedError,
+  printsApi,
+  type AddedFileResult,
+  type ContentKind,
+  type ModelFileRole,
+  type Print,
+} from "../../api/prints";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { useToast } from "../../components/ToastProvider";
 import { newLocalId } from "../../utils/localId";
@@ -66,11 +73,48 @@ export type AddKey = { batch: string; opId: string };
 export function addKeyFor(
   files: readonly File[],
   as: string | undefined,
-  unsettled: AddKey | null,
+  unsettled: readonly AddKey[],
   newId: () => string,
 ): AddKey {
   const batch = JSON.stringify([as ?? null, ...files.map((file) => [file.name, file.size, file.lastModified])]);
-  return unsettled?.batch === batch ? unsettled : { batch, opId: newId() };
+  return unsettled.find((key) => key.batch === batch) ?? { batch, opId: newId() };
+}
+
+// Every addition not known to have settled, by model, for as long as the page is open: whichever view sent it, and
+// however many went since, the same files sent again go under its key.
+const unsettledAdds = new Map<string, AddKey[]>();
+
+/** Sends an addition under its key (addKeyFor), kept until `settle` is called once its answer is in. Other files that
+ *  only look like an unsettled try's are refused under its key: they go again at once under one of their own. */
+export async function addUnderKey<T>(
+  printId: string,
+  files: readonly File[],
+  as: string | undefined,
+  send: (opId: string) => Promise<T>,
+  newId: () => string = newLocalId,
+): Promise<{ answer: T; settle: () => void }> {
+  const keep = () => {
+    const pending = unsettledAdds.get(printId) ?? [];
+    const key = addKeyFor(files, as, pending, newId);
+    if (!pending.includes(key)) unsettledAdds.set(printId, [...pending, key]);
+    return key;
+  };
+  const forget = (key: AddKey) => {
+    const left = (unsettledAdds.get(printId) ?? []).filter((one) => one !== key);
+    if (left.length) unsettledAdds.set(printId, left);
+    else unsettledAdds.delete(printId);
+  };
+  let key = keep();
+  let answer: T;
+  try {
+    answer = await send(key.opId);
+  } catch (error) {
+    if (!(error instanceof FilesRefusedError) || error.code !== "operation_key_reused") throw error;
+    forget(key);
+    key = keep();
+    answer = await send(key.opId);
+  }
+  return { answer, settle: () => forget(key) };
 }
 
 /** What a model's owner does to its files, on the model page and in Edit model: add them (each where its kind says,
@@ -81,8 +125,6 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
   const showToast = useToast();
   const confirm = useConfirm();
   const [adding, setAdding] = useState(false);
-  // An addition not known to have settled, kept until one does.
-  const unsettled = useRef<AddKey | null>(null);
 
   const failed = useCallback(
     (error: unknown) => {
@@ -109,12 +151,12 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
       if (!files.length || adding) return;
       setAdding(true);
       try {
-        const key = addKeyFor(files, as, unsettled.current, newLocalId);
-        unsettled.current = key;
-        const answer = await printsApi.addFiles(print.id, files, { opId: key.opId, as });
+        const { answer, settle } = await addUnderKey(print.id, files, as, (opId) =>
+          printsApi.addFiles(print.id, files, { opId, as }),
+        );
         const { results } = answer;
         onUpdated(await modelAfter(print.id, answer));
-        unsettled.current = null;
+        settle();
         const toast = addedToastText(results, t);
         const undo = toast.undoPlate;
         showToast({

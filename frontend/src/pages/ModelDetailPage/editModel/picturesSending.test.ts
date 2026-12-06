@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterSending, type Sending } from "./picturesSending";
+import { afterSending, landedAnswers, type Sending } from "./picturesSending";
 
 const picture = (n: number): Sending => ({
   localId: `l${n}`,
@@ -31,5 +31,13 @@ describe("a batch of pictures once it's sent", () => {
 
   it("drops every picture when the answer couldn't be matched to them and nothing failed", () => {
     expect(afterSending([picture(1), picture(2)], [], null, "Not stored", newId)).toEqual([]);
+  });
+});
+
+describe("a batch's answers", () => {
+  it("keep a refusal as one, and count every picture as stored only when the slots don't match them", () => {
+    expect(landedAnswers([null, "i2"], 2)).toEqual([null, "i2"]);
+    expect(landedAnswers(undefined, 2)).toEqual(["", ""]);
+    expect(landedAnswers(["i1"], 2)).toEqual(["", ""]);
   });
 });

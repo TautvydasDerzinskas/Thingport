@@ -170,7 +170,14 @@ export type Author = {
 /** An addition the server refused: this try saved none of its files (printsApi.addFiles). With an `op_id`, what an
  *  earlier try with it saved stays saved, a scene among it though this try can't pack it, so look among the model's
  *  files before adding any under another key. */
-export class FilesRefusedError extends Error {}
+export class FilesRefusedError extends Error {
+  /** The server's code for the refusal: `operation_key_reused` for files other than the ones the key saved. */
+  readonly code: string | null;
+  constructor(message: string, code: string | null = null) {
+    super(message);
+    this.code = code;
+  }
+}
 
 /** A zip the server won't make: more files, or more bytes, than a zip holds. */
 export class ZipTooLargeError extends Error {
@@ -1071,7 +1078,7 @@ export const printsApi = {
         );
       const { message, code } = await readCodedError(res, "Failed to add files");
       const unknown = outcomeUnknown({ status: res.status, code }) || (res.status === 409 && !readable);
-      throw unknown ? new Error(message) : new FilesRefusedError(message);
+      throw unknown ? new Error(message) : new FilesRefusedError(message, code);
     }
     return res.json();
   },

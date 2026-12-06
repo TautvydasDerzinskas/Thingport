@@ -23,7 +23,7 @@ import { useToast } from "../../../components/ToastProvider";
 import GeneratePicturesDialog from "../../../components/media/GeneratePicturesDialog";
 import { newLocalId } from "../../../utils/localId";
 import { canPicture } from "../../../utils/scenePictures/scenes";
-import { afterSending, type Sending } from "./picturesSending";
+import { afterSending, landedAnswers, type Sending } from "./picturesSending";
 
 // The buttons over a picture: dark whatever the theme, so they read on any photo.
 const overImageButtonSx = {
@@ -134,9 +134,7 @@ export default function EditModelPictures({
         (stored, landed) => {
           // Shown as each batch lands, so one that fails after leaves those before it in the gallery.
           onUpdated(landed.print);
-          // An answer that can't be matched to its pictures counts them as stored.
-          const start = answered.length;
-          for (let at = start; at < stored; at++) answered.push(landed.added_image_ids?.[at - start] ?? "");
+          answered.push(...landedAnswers(landed.added_image_ids, stored - answered.length));
         },
       );
     } catch (error) {

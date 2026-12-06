@@ -1,8 +1,8 @@
 import i18next from "i18next";
 import { describe, expect, it, vi } from "vitest";
-import { printsApi, type AddedFileResult, type Print } from "../../api/prints";
+import { FilesRefusedError, printsApi, type AddedFileResult, type Print } from "../../api/prints";
 import en from "../../i18n/locales/en.json";
-import { addKeyFor, addedToastText, canBePlate, modelAfter } from "./useModelFileActions";
+import { addKeyFor, addUnderKey, addedToastText, canBePlate, modelAfter } from "./useModelFileActions";
 
 const i18n = i18next.createInstance();
 await i18n.init({ lng: "en", defaultNS: "models", resources: { en: { models: en.models } } });
@@ -90,18 +90,85 @@ describe("the key an addition goes under", () => {
   const newId = () => `op${++made}`;
 
   it("is the unsettled try's for the same files in the same order, so they're never saved twice", () => {
-    const first = addKeyFor([file("a.pdf"), file("b.stl")], undefined, null, newId);
-    expect(addKeyFor([file("a.pdf"), file("b.stl")], undefined, first, newId)).toBe(first);
+    const first = addKeyFor([file("a.pdf"), file("b.stl")], undefined, [], newId);
+    const other = addKeyFor([file("c.txt")], undefined, [], newId);
+    expect(addKeyFor([file("a.pdf"), file("b.stl")], undefined, [other, first], newId)).toBe(first);
   });
 
   it("is a new one for other files, another order, another role or once the last try settled", () => {
-    const first = addKeyFor([file("a.pdf"), file("b.stl")], undefined, null, newId);
+    const first = addKeyFor([file("a.pdf"), file("b.stl")], undefined, [], newId);
     const others = [
-      addKeyFor([file("b.stl"), file("a.pdf")], undefined, first, newId),
-      addKeyFor([file("a.pdf"), file("b.stl", 4)], undefined, first, newId),
-      addKeyFor([file("a.pdf"), file("b.stl")], "supporting", first, newId),
-      addKeyFor([file("a.pdf"), file("b.stl")], undefined, null, newId),
+      addKeyFor([file("b.stl"), file("a.pdf")], undefined, [first], newId),
+      addKeyFor([file("a.pdf"), file("b.stl", 4)], undefined, [first], newId),
+      addKeyFor([file("a.pdf"), file("b.stl")], "supporting", [first], newId),
+      addKeyFor([file("a.pdf"), file("b.stl")], undefined, [], newId),
     ];
     expect(new Set([first.opId, ...others.map((key) => key.opId)]).size).toBe(5);
+  });
+});
+
+describe("an addition sent under its key", () => {
+  const file = (name: string) => new File(["x"], name, { lastModified: 1 });
+  let made = 0;
+  const newId = () => `key${++made}`;
+
+  it("keeps every unsettled try's key, whatever went since, until its own answer settles it", async () => {
+    const sent: string[] = [];
+    const lost = new Error("Network down");
+    const losing = async (opId: string) => {
+      sent.push(opId);
+      throw lost;
+    };
+    await expect(addUnderKey("m-keys", [file("a.pdf")], undefined, losing, newId)).rejects.toBe(lost);
+    const other = await addUnderKey("m-keys", [file("b.pdf")], undefined, async (opId) => opId, newId);
+    other.settle();
+    // A's files again, after another addition settled: under A's key still.
+    const again = await addUnderKey("m-keys", [file("a.pdf")], undefined, async (opId) => opId, newId);
+    expect(again.answer).toBe(sent[0]);
+    again.settle();
+    const fresh = await addUnderKey("m-keys", [file("a.pdf")], undefined, async (opId) => opId, newId);
+    expect(fresh.answer).not.toBe(sent[0]);
+    fresh.settle();
+  });
+
+  it("sends files refused under an unsettled try's key again at once, under one of their own", async () => {
+    const lost = new Error("Network down");
+    await expect(
+      addUnderKey(
+        "m-reused",
+        [file("a.stl")],
+        undefined,
+        async () => {
+          throw lost;
+        },
+        newId,
+      ),
+    ).rejects.toBe(lost);
+    const sent: string[] = [];
+    const { answer, settle } = await addUnderKey(
+      "m-reused",
+      [file("a.stl")],
+      undefined,
+      async (opId) => {
+        sent.push(opId);
+        if (sent.length === 1) throw new FilesRefusedError("Used for a different file", "operation_key_reused");
+        return "saved";
+      },
+      newId,
+    );
+    expect(answer).toBe("saved");
+    expect(new Set(sent).size).toBe(2);
+    settle();
+  });
+
+  it("keeps the key through any other refusal, which may follow what an earlier try saved", async () => {
+    const sent: string[] = [];
+    const refusing = async (opId: string) => {
+      sent.push(opId);
+      throw new FilesRefusedError("Too large", null);
+    };
+    await expect(addUnderKey("m-refused", [file("big.stl")], undefined, refusing, newId)).rejects.toThrow("Too large");
+    await expect(addUnderKey("m-refused", [file("big.stl")], undefined, refusing, newId)).rejects.toThrow("Too large");
+    expect(sent[1]).toBe(sent[0]);
   });
 });

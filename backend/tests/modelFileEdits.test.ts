@@ -402,6 +402,25 @@ describe("adding files as plates", () => {
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
+  it("answers a scene's files with the one plate they make", async () => {
+    const { print } = await model();
+    const gltf = JSON.stringify({
+      asset: { version: "2.0" },
+      buffers: [{ uri: "scene.bin", byteLength: 4 }],
+      images: [{ uri: "wood.png" }],
+    });
+    const res = await request(app)
+      .post(`/api/print/${print.id}/plates`)
+      .set(auth())
+      .attach("files", Buffer.from(gltf), "scene.gltf")
+      .attach("files", Buffer.from([1, 2, 3, 4]), "scene.bin")
+      .attach("files", png, "wood.png")
+      .expect(200);
+    expect(res.body.added_plate_ids).toHaveLength(1);
+    expect([res.body.added_file_ids, res.body.added_image_ids]).toEqual([[], []]);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
   it("reads each picture it's sent once the one before is stored, never all of them at once", async () => {
     const { print } = await model();
     const red = Buffer.from(

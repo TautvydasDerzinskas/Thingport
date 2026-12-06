@@ -153,13 +153,18 @@ router.post(
       }
       res.json({
         print: await printOutById(req.userId!, print.id),
+        // Each once: a scene's files are each answered with the plate or file they went into.
         added_plate_ids: [
-          ...addedPlates.map((plate) => plate.id),
-          ...sceneAdded.filter((file) => file.kind === "plate").map((file) => file.id),
+          ...new Set([
+            ...addedPlates.map((plate) => plate.id),
+            ...sceneAdded.filter((file) => file.kind === "plate").map((file) => file.id),
+          ]),
         ],
         added_file_ids: [
-          ...addedFiles.map((file) => file.id),
-          ...sceneAdded.filter((file) => file.kind !== "plate").map((file) => file.id),
+          ...new Set([
+            ...addedFiles.map((file) => file.id),
+            ...sceneAdded.filter((file) => file.kind !== "plate").map((file) => file.id),
+          ]),
         ],
         added_image_ids: addedImageIds,
       });

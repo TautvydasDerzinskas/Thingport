@@ -484,13 +484,16 @@ describe("printsApi.addFiles", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  const respond = (status: number) =>
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "No" }), { status })));
+  const respond = (status: number, code?: string) =>
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "No", code }), { status })));
   const file = () => new File(["x"], "notes.txt");
 
   it("calls a 4xx a refusal, but not a timeout or a server error, which may have saved them", async () => {
     respond(400);
     await expect(printsApi.addFiles("print", [file()])).rejects.toBeInstanceOf(FilesRefusedError);
+    // With the server's code, so a key used for other files can be told apart.
+    respond(409, "operation_key_reused");
+    await expect(printsApi.addFiles("print", [file()])).rejects.toMatchObject({ code: "operation_key_reused" });
     for (const status of [408, 500, 502]) {
       respond(status);
       const sent = printsApi.addFiles("print", [file()]);
