@@ -59,25 +59,27 @@ export async function modelAfter(printId: string, answer: { print?: Print }): Pr
 const PLATE_KINDS: ReadonlySet<ContentKind> = new Set(["mesh", "laser", "sliced"]);
 
 /** Whether a supporting file can move to the model files, as the server takes one: a mesh, laser or sliced file, or
- *  an F3D, the one CAD file that can be a plate. */
+ *  an F3D, the one CAD file that can be a plate, and never junk ("._part.f3d"). */
 export function canBePlate(file: { kind?: ContentKind | null; name: string }): boolean {
+  if (file.kind === "junk") return false;
   return (!!file.kind && PLATE_KINDS.has(file.kind)) || file.name.toLowerCase().endsWith(".f3d");
 }
 
 /** A batch of files to add and the key it goes under. */
-export type AddKey = { batch: string; opId: string };
+export type AddKey = { batch: string; files: readonly File[]; opId: string };
 
 /** The key to add `files` under: an unsettled try's (no answer came, or the model couldn't be read after it) when it
- *  sent the same files in the same order, so the server answers with what that try saved rather than save them twice;
- *  a new one otherwise. */
-export function addKeyFor(
+ *  sent the same files, byte for byte, in the same order, so the server answers with what that try saved rather than
+ *  save them twice; a new one otherwise, which leaves other tries' keys be. */
+export async function addKeyFor(
   files: readonly File[],
   as: string | undefined,
   unsettled: readonly AddKey[],
   newId: () => string,
-): AddKey {
+): Promise<AddKey> {
   const batch = batchOf(files, as);
-  return unsettled.find((key) => key.batch === batch) ?? { batch, opId: newId() };
+  for (const key of unsettled) if (key.batch === batch && (await sameBytes(key.files, files))) return key;
+  return { batch, files, opId: newId() };
 }
 
 /** What tells one batch from another: its files, in order, by name, size and date, and the role asked for. */
@@ -97,22 +99,27 @@ const sendingAdds = new Map<string, Sending>();
 
 const PIECE = 1 << 20;
 
-/** Whether two lists of files that look the same (batchOf) hold the same bytes, read a piece at a time. */
+/** Whether two lists of files that look the same (batchOf) hold the same bytes, read a piece at a time. Files that
+ *  can't be read any more (moved or changed on disk since) count as other files. */
 async function sameBytes(these: readonly File[], those: readonly File[]): Promise<boolean> {
-  for (const [i, file] of these.entries()) {
-    const other = those[i];
-    if (file === other) continue;
-    for (let at = 0; at < file.size; at += PIECE) {
-      const [a, b] = await Promise.all([
-        file.slice(at, at + PIECE).arrayBuffer(),
-        other.slice(at, at + PIECE).arrayBuffer(),
-      ]);
-      const x = new Uint8Array(a);
-      const y = new Uint8Array(b);
-      if (x.length !== y.length || x.some((byte, j) => byte !== y[j])) return false;
+  try {
+    for (const [i, file] of these.entries()) {
+      const other = those[i];
+      if (file === other) continue;
+      for (let at = 0; at < file.size; at += PIECE) {
+        const [a, b] = await Promise.all([
+          file.slice(at, at + PIECE).arrayBuffer(),
+          other.slice(at, at + PIECE).arrayBuffer(),
+        ]);
+        const x = new Uint8Array(a);
+        const y = new Uint8Array(b);
+        if (x.length !== y.length || x.some((byte, j) => byte !== y[j])) return false;
+      }
     }
+    return true;
+  } catch {
+    return false;
   }
-  return true;
 }
 
 // Refusals that say a key can't serve these files any more: it saved other files, or what it saved is gone since.
@@ -130,9 +137,9 @@ export async function addUnderKey<T>(
   send: (opId: string) => Promise<T>,
   newId: () => string = newLocalId,
 ): Promise<{ answer: T; settle: () => void }> {
-  const keep = () => {
+  const keep = async () => {
+    const key = await addKeyFor(files, as, unsettledAdds.get(printId) ?? [], newId);
     const pending = unsettledAdds.get(printId) ?? [];
-    const key = addKeyFor(files, as, pending, newId);
     if (!pending.includes(key)) unsettledAdds.set(printId, [...pending, key]);
     return key;
   };
@@ -170,14 +177,14 @@ export async function addUnderKey<T>(
     files,
     views: 1,
     run: (async () => {
-      let key = keep();
+      let key = await keep();
       let answer: T;
       try {
         answer = await send(key.opId);
       } catch (error) {
         if (!(error instanceof FilesRefusedError) || !STALE_KEY.has(error.code ?? "")) throw error;
         forget(key);
-        key = keep();
+        key = await keep();
         answer = await send(key.opId);
       }
       return { answer, key };

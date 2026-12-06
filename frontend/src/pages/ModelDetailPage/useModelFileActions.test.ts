@@ -82,6 +82,10 @@ describe("which supporting files can move to the model files", () => {
     expect(canBePlate({ kind: "document", name: "guide.pdf" })).toBe(false);
     expect(canBePlate({ kind: null, name: "notes.txt" })).toBe(false);
   });
+
+  it("never takes junk, an F3D name or not", () => {
+    expect(canBePlate({ kind: "junk", name: "._Bracket.f3d" })).toBe(false);
+  });
 });
 
 describe("the key an addition goes under", () => {
@@ -89,21 +93,32 @@ describe("the key an addition goes under", () => {
   let made = 0;
   const newId = () => `op${++made}`;
 
-  it("is the unsettled try's for the same files in the same order, so they're never saved twice", () => {
-    const first = addKeyFor([file("a.pdf"), file("b.stl")], undefined, [], newId);
-    const other = addKeyFor([file("c.txt")], undefined, [], newId);
-    expect(addKeyFor([file("a.pdf"), file("b.stl")], undefined, [other, first], newId)).toBe(first);
+  it("is the unsettled try's for the same files in the same order, so they're never saved twice", async () => {
+    const first = await addKeyFor([file("a.pdf"), file("b.stl")], undefined, [], newId);
+    const other = await addKeyFor([file("c.txt")], undefined, [], newId);
+    expect(await addKeyFor([file("a.pdf"), file("b.stl")], undefined, [other, first], newId)).toBe(first);
   });
 
-  it("is a new one for other files, another order, another role or once the last try settled", () => {
-    const first = addKeyFor([file("a.pdf"), file("b.stl")], undefined, [], newId);
-    const others = [
+  it("is a new one for other files, another order, another role or once the last try settled", async () => {
+    const first = await addKeyFor([file("a.pdf"), file("b.stl")], undefined, [], newId);
+    const others = await Promise.all([
       addKeyFor([file("b.stl"), file("a.pdf")], undefined, [first], newId),
       addKeyFor([file("a.pdf"), file("b.stl", 4)], undefined, [first], newId),
       addKeyFor([file("a.pdf"), file("b.stl")], "supporting", [first], newId),
       addKeyFor([file("a.pdf"), file("b.stl")], undefined, [], newId),
-    ];
+    ]);
     expect(new Set([first.opId, ...others.map((key) => key.opId)]).size).toBe(5);
+  });
+
+  it("is a new one for files that only look the same, or that the try's can't be compared with any more", async () => {
+    const first = await addKeyFor([file("a.pdf")], undefined, [], newId);
+    const lookalike = new File(["y".repeat(3)], "a.pdf", { lastModified: 1 });
+    expect((await addKeyFor([lookalike], undefined, [first], newId)).opId).not.toBe(first.opId);
+    // Moved or changed on disk since: the browser can't read it.
+    const gone = new File(["x".repeat(3)], "a.pdf", { lastModified: 1 });
+    gone.slice = () => ({ arrayBuffer: () => Promise.reject(new Error("NotReadableError")) }) as unknown as Blob;
+    const unreadable = { ...first, files: [gone] };
+    expect((await addKeyFor([file("a.pdf")], undefined, [unreadable], newId)).opId).not.toBe(first.opId);
   });
 });
 
@@ -240,7 +255,7 @@ describe("the same addition sent twice at once", () => {
     expect(again.answer).not.toBe(c.answer);
   });
 
-  it("sends other files that only look the same after it, under a key of their own", async () => {
+  it("sends other files that only look the same after it, under a key of their own that leaves its key be", async () => {
     const steps: string[] = [];
     let release = () => undefined as void;
     const held = new Promise<void>((done) => {
@@ -254,7 +269,7 @@ describe("the same addition sent twice at once", () => {
       steps.push("x saved");
       return "x";
     };
-    // The server finds other bytes under the key x went under, and refuses it.
+    // The server would find other bytes under the key x went under, and refuse it.
     const sendY = async (opId: string) => {
       steps.push(opId === firstKey ? "y sent under x's key" : "y sent");
       if (opId === firstKey) throw new FilesRefusedError("That key saved other files", "operation_key_reused");
@@ -267,8 +282,16 @@ describe("the same addition sent twice at once", () => {
     release();
     const [a, b] = await Promise.all([first, second]);
     expect([a.answer, b.answer]).toEqual(["x", "y"]);
-    expect(steps).toEqual(["x sent", "x saved", "y sent under x's key", "y sent"]);
-    a.settle();
+    expect(steps).toEqual(["x sent", "x saved", "y sent"]);
+    // Y's view showed the model, x's couldn't read it: x's files again still go under x's key.
     b.settle();
+    const retry = await addUnderKey(
+      "m-lookalike",
+      [new File(["x"], "same.stl", { lastModified: 5 })],
+      undefined,
+      async (opId) => opId,
+      newId,
+    );
+    expect(retry.answer).toBe(firstKey);
   });
 });
