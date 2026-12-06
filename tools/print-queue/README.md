@@ -25,8 +25,9 @@ to **Printing**, **Printed** or **Failed**, and keep the history, so nobody prin
   your notes and removing a print stay yours. A band on the card says who's printing it or printed it, and so does your
   chip on the model's page. When they mark it **Printed** or **Failed**, you get a notification that opens the board.
 - **Your models open to them while they wait or print**, so whoever prints them can view, download and slice them,
-  without you sharing them in a collection first. Only your own models, only while the instance's social features are
-  on, and not once a print is done.
+  without you sharing them in a collection first. Only with **See and print them** picked, only your own models, and
+  only while the instance's social features are on. A model closes once none of your prints of it is waiting or
+  printing: with two of it queued, finishing one leaves it open for the other. **See my prints** closes them again.
 
 It keeps everything in Thingport, through `thingport.shared`: no outside service, nothing about the model's files.
 Thumbnails are read as whoever looks at the board, so a model they can't open shows its initial instead.
@@ -41,12 +42,13 @@ working together, with the metadata's `"shared": { "helpers": true, "lendModels"
 - `source/ui.js`: the board, `run()` for adding or removing jobs, and `modelInfo()`, which draws the chips into the info box.
 
 Each job is a shared entry `job:<id>`, saved with the model it's about, so `shared.list({ model })` finds it from that
-model and every copy of it. It lends that model (`lend`) while it waits or prints and `thingport.social()` says social
-features are on. Someone else's job the reader may print comes back `editable`, and is changed with
+model and every copy of it. It lends that model (`lend`) while it waits or prints, once the user lets people print
+theirs (the audience's `helpers`) and `thingport.social()` says social features are on; the model stays open while any
+of the user's jobs lends it. Someone else's job the reader may print comes back `editable`, and is changed with
 `shared.replace(previous, next, { owner, notify })`, with the value and `lend` it was read with as `previous`; it lends
 their model only while they did and it still waits or prints. The user's own changes go the same way, over the job as
-the board read it, so a change of the person printing it meanwhile isn't overwritten; letting people print them lends
-the models of the user's waiting and printing jobs that didn't yet. The job keeps who moved it on as `printer`. The chips are worked out from those as the page shows them: for each person, a printing
+the board read it, so a change of the person printing it meanwhile isn't overwritten. Choosing in the share dialog
+saves the user's jobs again where their lending doesn't match the choice. The job keeps who moved it on as `printer`. The chips are worked out from those as the page shows them: for each person, a printing
 job first, then a waiting one, then the latest finished. They're drawn again when a job changes on the page.
 
 Build after changing `source/`: `node source/build.mjs`, then `node source/test_queue.mjs`.

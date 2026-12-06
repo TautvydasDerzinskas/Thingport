@@ -20,10 +20,10 @@ import {
   people,
   printedBy,
   queueOrderAt,
+  relend,
   saveOver,
   statusDate,
   theirChange,
-  unlent,
   writesInTurn,
 } from "./queue.js";
 
@@ -57,11 +57,14 @@ function avatar(user) {
 // Writes to one entry go one after another, so the last change made is the one stored.
 const inTurn = writesInTurn();
 
-/** Whether jobs may open their models to the people who see the queue: only while the instance's social features are
- *  on, which is what lets people see each other's models at all. A Thingport instance too old to say keeps them shut. */
-async function lendingOn(thingport) {
+/** Whether jobs may open their models to the people who see the queue: only once the user lets them print theirs, as
+ *  `audience` says (read when not given), and while the instance's social features are on, which is what lets people
+ *  see each other's models at all. A Thingport instance too old to say keeps them shut. */
+async function lendingOn(thingport, audience) {
   try {
-    return typeof thingport.social === "function" && Boolean((await thingport.social()).enabled);
+    if (typeof thingport.social !== "function") return false;
+    const [social, chosen] = await Promise.all([thingport.social(), audience ?? thingport.shared.audience()]);
+    return Boolean(social?.enabled) && chosen?.helpers === true;
   } catch {
     return false;
   }
@@ -370,9 +373,12 @@ export default function mount(thingport) {
   // The card being dragged, by its writer and key: a key is its writer's own, so two people's can match.
   let dragKey = null;
   let dragWho = null;
-  // Whether jobs open their models to whoever sees the queue now, as social features say: asked once it opens, and
-  // waited for by each save, so one made before the answer doesn't stop a job lending.
-  const lending = lendingOn(thingport);
+  // Whether jobs open their models to whoever sees the queue now, as the user's choice and social features say: asked
+  // once it opens and again when they choose, and waited for by each save, so one made before the answer lends as it.
+  const audienceRead = Promise.resolve().then(() => shared.audience());
+  let lending = lendingOn(thingport, audienceRead);
+  // Notes whose save found the job changed meanwhile while another was being written, kept until opened again.
+  const unsaved = new Map();
   // Whom the user's prints reach, and whether those people may print them, as last read or chosen.
   let audience = null;
   let scrolled = false;
@@ -607,6 +613,8 @@ export default function mount(thingport) {
 
   /** Counts a change made here while `write` stores it. Gives back what `write` does. */
   async function change(write) {
+    // The board no longer shows what was last read, so the next read draws it, even one that finds the same.
+    lastRead = null;
     changes += 1;
     saving += 1;
     try {
@@ -752,8 +760,9 @@ export default function mount(thingport) {
     editing = null;
     const saved = keep(entry, (job) => ({ ...job, note: note.trim() }));
     if (due) refreshWhenIdle();
-    // Changed meanwhile: the note stays open, as written, on the job as it is now.
+    // Changed meanwhile: the note opens again, as written, on the job as it is now; kept for later when another is open.
     if (await saved) return;
+    if (editing !== null) return void unsaved.set(key, note);
     editing = key;
     draft = note;
     render();
@@ -796,7 +805,8 @@ export default function mount(thingport) {
         label: t("note.edit"),
         act: () => {
           editing = key;
-          draft = entry.value.note;
+          draft = unsaved.get(key) ?? entry.value.note;
+          unsaved.delete(key);
           render();
         },
       });
@@ -860,13 +870,16 @@ export default function mount(thingport) {
       });
       if (!chosen) return;
       showAudience(chosen);
-      // Letting them print the user's jobs, as the hint says, opens the models of those waiting or printing.
-      if (chosen.helpers === true && (await lending))
-        await Promise.all(
-          unlent(entries ?? [])
-            .filter((entry) => !removing.has(entry.key))
-            .map((entry) => keep(entry, (job) => job)),
-        );
+      // Letting them print the user's jobs, as the hint says, opens the models of those waiting or printing, and
+      // seeing only shuts them: the jobs saved otherwise, before the board was read too, are saved again to match.
+      lending = lendingOn(thingport, chosen);
+      const lend = await lending;
+      const jobs = entries ?? (await allJobs(shared));
+      await Promise.all(
+        relend(jobs, lend)
+          .filter((entry) => !removing.has(entry.key))
+          .map((entry) => keep(entry, (job) => job)),
+      );
     }),
   );
 
@@ -976,7 +989,7 @@ export default function mount(thingport) {
   labels();
   render();
   void refresh();
-  void safely(async () => showAudience(await shared.audience()))();
+  void safely(async () => showAudience(await audienceRead))();
 
   return () => {
     closed = true;

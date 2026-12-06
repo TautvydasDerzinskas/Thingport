@@ -237,16 +237,26 @@ export async function saveOver(shared, key, before, value, lending) {
   }
 }
 
-/** The user's jobs waiting or printing whose models aren't lent, as those saved before anyone could print them. */
-export function unlent(entries) {
-  return entries.filter((entry) => entry.mine && entry.lend === false && lends(entry.value));
+/** The user's jobs whose models aren't lent as `lend`, the user's choice, says: while they wait or print, where it
+ *  lets people print them. They're those saved before that choice, or before anyone could print them. */
+export function relend(entries, lend) {
+  return entries.filter(
+    (entry) => entry.mine && typeof entry.lend === "boolean" && entry.lend !== (lend && lends(entry.value)),
+  );
 }
 
-/** What a read of the board found, to tell whether the next finds anything new: each job and whether the reader may
- *  change it, and which are on the model the board was opened from (`here`). */
+/** What a read of the board found, to tell whether the next finds anything new: each job, whose it is as shown, and
+ *  whether the reader may change it, and which are on the model the board was opened from (`here`). */
 export function boardSignature(entries, here) {
   return JSON.stringify([
-    entries.map((entry) => [entry.user?.id, entry.key, entry.value, entry.editable === true]),
+    entries.map((entry) => [
+      entry.user?.id,
+      entry.user?.name,
+      entry.user?.avatarUrl,
+      entry.key,
+      entry.value,
+      entry.editable === true,
+    ]),
     [...here],
   ]);
 }

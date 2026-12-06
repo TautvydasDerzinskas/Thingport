@@ -19,10 +19,10 @@ import {
   people,
   printedBy,
   queueOrderAt,
+  relend,
   saveOver,
   summaryOf,
   theirChange,
-  unlent,
   writesInTurn,
 } from "./queue.js";
 import { addPicked, run } from "./ui.js";
@@ -477,21 +477,25 @@ test("the user's change to a job is kept only over what the board read, so a pri
   assert.deepEqual(sent.at(-1)[1], { key: "job:a", store: "shared", value: orphan });
 });
 
-test("the user's jobs waiting or printing without their models lent are the ones to lend", () => {
+test("the user's jobs lending their models otherwise than they chose are the ones to save again", () => {
   const queued = newJob(model, at(1));
   const mine = (key, job, lend) => ({ ...entry(key, me, job, true), lend });
   const waiting = mine("job:a", queued, false);
   const printing = mine("job:b", moved(queued, "printing", at(2)), false);
+  const lending = mine("job:c", queued, true);
+  const printed = mine("job:d", moved(queued, "printed", at(3)), false);
   const all = [
     waiting,
     printing,
-    mine("job:c", queued, true),
-    mine("job:d", moved(queued, "printed", at(3)), false),
+    lending,
+    printed,
     { ...entry("job:e", dad, queued), lend: false },
-    // An older Thingport instance says nothing of lending: nothing is lent again.
+    // An older Thingport instance says nothing of lending: nothing is saved again.
     entry("job:f", me, queued, true),
   ];
-  assert.deepEqual(unlent(all), [waiting, printing]);
+  // Letting people print them opens those waiting or printing; seeing only shuts those that do.
+  assert.deepEqual(relend(all, true), [waiting, printing]);
+  assert.deepEqual(relend(all, false), [lending]);
 });
 
 test("a read of the board that only changes who may print a job is still new", () => {
@@ -499,6 +503,12 @@ test("a read of the board that only changes who may print a job is still new", (
   const here = new Set();
   assert.equal(boardSignature([job], here), boardSignature([{ ...job }], here));
   assert.notEqual(boardSignature([job], here), boardSignature([{ ...job, editable: true }], here));
+  // Nor one that only changes how its writer is shown.
+  assert.notEqual(boardSignature([job], here), boardSignature([{ ...job, user: { ...dad, name: "Dad K." } }], here));
+  assert.notEqual(
+    boardSignature([job], here),
+    boardSignature([{ ...job, user: { ...dad, avatarUrl: "/a.png" } }], here),
+  );
   assert.notEqual(boardSignature([job], here), boardSignature([job], new Set(["dad:job:a"])));
 });
 
@@ -529,6 +539,7 @@ test("one model added asks for a note, which goes with the job; closing the ques
         stored.push(value);
         lent.push(options.lend);
       },
+      audience: async () => ({ everyone: true, people: [], helpers: true, lendsModels: true }),
     },
     social: async () => ({ enabled: true, chats: false }),
     ui: {
@@ -549,23 +560,29 @@ test("one model added asks for a note, which goes with the job; closing the ques
     stored.map((job) => job.note),
     ["White PLA"],
   );
-  // Waiting, with social features on: it opens its model to whoever sees the queue.
+  // Waiting, with people let print the user's jobs and social features on: it opens its model to whoever sees them.
   assert.deepEqual(lent, [true]);
 
   answer = null;
   await run("queue", thingport);
   assert.equal(stored.length, 1);
 
-  // Social features off: nothing is lent.
+  // Only let see them: nothing is lent.
   answer = "";
-  thingport.social = async () => ({ enabled: false, chats: false });
+  thingport.shared.audience = async () => ({ everyone: true, people: [], helpers: false, lendsModels: true });
   await run("queue", thingport);
   assert.deepEqual(lent, [true, false]);
   assert.equal(stored.at(-1).note, "");
+
+  // Social features off: nothing is lent.
+  thingport.shared.audience = async () => ({ everyone: true, people: [], helpers: true, lendsModels: false });
+  thingport.social = async () => ({ enabled: false, chats: false });
+  await run("queue", thingport);
+  assert.deepEqual(lent, [true, false, false]);
 
   // A Thingport instance without the question or social() still adds, without a note, lending nothing.
   delete thingport.ui.prompt;
   delete thingport.social;
   await run("queue", thingport);
-  assert.deepEqual(lent, [true, false, false]);
+  assert.deepEqual(lent, [true, false, false, false]);
 });
