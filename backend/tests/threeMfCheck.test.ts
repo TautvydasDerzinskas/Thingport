@@ -2255,6 +2255,8 @@ describe("3MF check for publishing", () => {
     expect((await fixed(await one(unplaced, ranges(2)))).issues).toEqual(tower);
     // As the XML reader hands it on, a character reference expanded.
     expect((await fixed(await one(unplaced, ranges("&#50;")))).issues).toEqual(tower);
+    // And a CDATA section's text kept, as text.
+    expect((await fixed(await one(unplaced, ranges("<![CDATA[2]]>")))).issues).toEqual(tower);
     // 0 is the object's own filament.
     expect((await fixed(await one(unplaced, ranges(0)))).issues).toEqual([]);
 

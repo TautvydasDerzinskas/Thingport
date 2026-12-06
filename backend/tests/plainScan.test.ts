@@ -68,6 +68,23 @@ describe("reading a plain 3MF's models in pieces", () => {
     expect(scan.result()).toEqual({ colours: 0, painted: false });
   });
 
+  it("passes over a comment, CDATA section or instruction too long to keep up to its own end", () => {
+    for (const [open, close] of [
+      ["<!--", "-->"],
+      ["<![CDATA[", "]]>"],
+      ["<?note", "?>"],
+    ]) {
+      const scan = plainModelScanner();
+      scan.add(`<base displaycolor="#FF0000"/>${open} `);
+      // More than what's kept, then a ">" and an opener inside it, and its end split between two pieces.
+      scan.add(" ".repeat(MAX_CARRY + 1024));
+      scan.add(`a > b <? c <base displaycolor="#00FF00"/> ${close.slice(0, -1)}`);
+      scan.add(`${close.slice(-1)}<base displaycolor="#0000FF"/>`);
+      scan.endFile();
+      expect([open, scan.result()]).toEqual([open, { colours: 2, painted: false }]);
+    }
+  });
+
   it("reads past a finished comment, CDATA section or instruction whatever quotes it holds", () => {
     // Or an opener of another: its text.
     for (const between of [

@@ -15,6 +15,7 @@ import { readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Condition } from "./lib/condition.mjs";
+import { PRUSA_OPTIONS } from "./lib/optionTypes.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const OUT = path.join(ROOT, "backend/assets/slicers/eufystudio3d.json");
@@ -312,17 +313,20 @@ function savedCondition(src, unreadable) {
   return text ?? "";
 }
 
+// The options PrusaSlicer 2.5 types otherwise than the release optionTypes.mjs holds: true or false then, enums since.
+const PRUSA25_TYPES = { ensure_vertical_shell_thickness: "coBool", gcode_label_objects: "coBool" };
+
 /** The type PrusaSlicer 2.5 gives a setting a condition reads, where it's known here: PresetBundle's number of nozzles a
- *  whole number, which halves to one; the nozzles' sizes fractions, which don't index and are read by one; the
- *  printer's height and a single text, which it won't index ("Trying to index a scalar variable"). Other settings,
- *  which eufyMake's bundles don't type, go untyped. */
+ *  whole number, which halves to one; the preset's name and a single text a text; and any other PrusaSlicer declares
+ *  its type (PRUSA_OPTIONS, which 2.5 shares but for PRUSA25_TYPES), by which it refuses an index on a single value
+ *  ("Trying to index a scalar variable") and a list read without one. The lists read here item by item and the lists of
+ *  points (fits refuses a condition reading one) as they are, and settings eufyMake adds, untyped. */
 function placeholderType(key) {
   if (key === "num_extruders") return "coInt";
-  if (key === "nozzle_diameter") return "coFloats";
-  if (key === "max_print_height") return "coFloat";
-  if (key === "printer_technology") return "coEnum";
-  if (key === "printer_preset" || (singleText(key) && !READ_AS_LISTS.has(key))) return "coString";
-  return undefined;
+  if (key === "printer_preset") return "coString";
+  if (READ_AS_LISTS.has(key) || POINT_LISTS.has(key)) return undefined;
+  if (singleText(key)) return "coString";
+  return PRUSA25_TYPES[key] ?? PRUSA_OPTIONS.get(key);
 }
 
 /** The types of the settings in `env` placeholderType knows, by key, once for each. */

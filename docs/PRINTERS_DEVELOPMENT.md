@@ -44,12 +44,14 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
   (Bambu Studio's and QIDI Studio's single-extruder multi-material is off, the other Orca forks' on) and no other
   setting (each slicer removes any other from a printer preset, a process's layer height say),
   per-extruder lists sized as the slicer sizes them when it loads the preset (PrusaSlicer's one item per nozzle,
-  OrcaSlicer's one per extruder variant, and per nozzle too without single-extruder multi-material; OrcaSlicer, Elegoo
+  OrcaSlicer's one per extruder variant, and per nozzle too without single-extruder multi-material, which Bambu Studio
+  and QIDI Studio don't do, keeping a printer's lists as written; OrcaSlicer, Elegoo
   Slicer and Orca-Flashforge pad each base preset that way before another inherits it, the other forks keep a base as
   written), and an item of an Orca-format slicer's lists of enums as the number its own name stands for. A JSON setting
   that isn't text or a list (null, a number, true), or a list of mixed items, is passed over, as the Orca forks pass it
   over, leaving the inherited one; a JSON list is read from the text the slicers make of it, a list within it set apart
-  by `#`. A preset is listed unless its `instantiation` is `false` exactly, as the slicers compare it. OrcaSlicer's
+  by `#`. A preset is listed unless its `instantiation` is `false` exactly, as the slicers compare it, or, stating none,
+  its name says G-code (`Acme One gcode`, a template only there to be included). OrcaSlicer's
   `includes` (presets layered over a preset's parent) isn't applied, and a list the slicer refuses stops it reading the
   rest of the file, which the reader doesn't do: a preset with either is reported as a problem, so a release that
   starts using one shows in the update's report. A filament whose printers are given only in such a list, its own or
@@ -108,8 +110,8 @@ Add it to `sources.json`: `format` is `orca`, `prusa` or `cura`, `paths` the fol
 Thingport's slicer id when Thingport opens files in it, and `brand` when it's that maker's own slicer, whose data for
 their printers comes first. Use a release of the slicer's own repository, and check its licence: profiles are taken
 from the slicers' AGPL and LGPL releases, never from a settings repository without a licence. For an `orca` source, run
-`node scripts/printers/option-types.mjs` for its option types, enum numbers and printer defaults too;
-`tests/printerCatalogue.test.ts` checks each has them.
+`node scripts/printers/option-types.mjs` for its option types, enum numbers, printer defaults and options that may be
+nil too; `tests/printerCatalogue.test.ts` checks each has them, none of the first three empty.
 
 When records of one printer don't come together, prefer a rule in `lib/identity.mjs` that explains the difference;
 `ALIAS_OVERLAY` is for renames no rule can infer, and should stay short.

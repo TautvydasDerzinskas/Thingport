@@ -59,6 +59,10 @@ const settingValue = (slicer, key, v) => {
 // forks have, reads past such an index and skips the choice not taken.
 const BAMBU_PARSER = new Set(["bambustudio", "crealityprintlink", "qidistudio"]);
 
+// The slicers whose Preset::normalize doesn't size a printer preset's lists to its nozzles (no set_num_extruders), nor
+// does anything else as they load their vendors' presets: they keep them as written.
+const KEEPS_LISTS = new Set(["bambustudio", "qidistudio"]);
+
 const slicers = new Map();
 /** How a slicer of OrcaSlicer's format reads a preset, by its source id (OrcaSlicer's for one option-types.mjs hasn't
  *  read): the type it reads each option as, the number each name of its lists of enums stands for, its rules for a
@@ -75,6 +79,7 @@ function slicerOf(id) {
     printerKeys: new Set(Object.keys(tables.printerDefaults)),
     nullable: new Set(tables.nullableKeys),
     readsIncludes: READS_INCLUDES.has(id),
+    keepsLists: KEEPS_LISTS.has(id),
   };
   slicer.defaults = Object.fromEntries(
     Object.entries(tables.printerDefaults)
@@ -138,13 +143,14 @@ function padKeys(settings, keys, n, defaults, types) {
  * machine limits two per rebuilt variant, and the other per-extruder lists one item per nozzle or per variant
  * (Preset::normalize, set_num_extruders), an empty one grown from the slicer's defaults (slicerOf). A list sized to the
  * variants that isn't an extruder option (hotend_cooling_rate) keeps its padded length, as the slicer resizes neither.
+ * A slicer that keeps them as written (KEEPS_LISTS) only pads them.
  * `padded`: padLists has been.
  */
 function sizeLists(settings, slicer, padded = false) {
   const { defaults, types } = slicer;
   if (!padded) padLists(settings, defaults, types);
   const variants = () => variantCount(settings);
-  if (settings.single_extruder_multi_material !== false) return;
+  if (slicer.keepsLists || settings.single_extruder_multi_material !== false) return;
   const nozzles = settings.nozzle_diameter.length;
   const list = settings.extruder_variant_list;
   // An empty variant list has no first item to grow from (the slicer's resize reads one that isn't there): the variants
@@ -257,18 +263,18 @@ const instantiated = (own) => {
   return value ? value !== "false" : !String(own.name ?? "").includes("gcode");
 };
 
-/** Whether a preset's JSON value holds a nil the slicer refuses, its option not one that may be nil. */
-const refusedNil = (slicer, key, v) =>
-  !slicer.nullable.has(key) &&
-  (typeof v === "string" || Array.isArray(v)) &&
-  holdsNil(slicer.types.get(key), Array.isArray(v) ? v.flat(Infinity).join(",") : v);
+/** Whether a preset's JSON value holds a nil the slicer refuses, its option not one that may be nil: in the text the
+ *  slicer makes of it (jsonListText), which its option's deserialize reads ("0.6#nil" is no nil). */
+const refusedNil = (slicer, key, v) => {
+  const type = slicer.types.get(key);
+  if (slicer.nullable.has(key) || !(typeof v === "string" || Array.isArray(v))) return false;
+  return holdsNil(type, Array.isArray(v) ? jsonListText(v, SEPARATORS[type] ?? ",", type === "coStrings") : v);
+};
 
 /** `settings` with each of `raw`'s set over it as the slicer's condition reads it (settingValue), one it can't read
  *  taking away the one under it. */
 function setOver(settings, raw, slicer) {
   for (const [key, v] of Object.entries(raw)) {
-    // A nil the slicer refuses, which fails the file (presetProblems): passed over, the inherited one left.
-    if (refusedNil(slicer, key, v)) continue;
     const value = settingValue(slicer, key, v);
     if (value === undefined) delete settings[key];
     else settings[key] = value;
@@ -346,12 +352,6 @@ function readFilaments(profiles, bundles, problems, slicer) {
       const type = String(first(r.filament_type) ?? "").trim();
       if (!type) continue;
       const printers = asList(r.compatible_printers);
-      // Which printers it goes with given in a list the slicer refuses, and none it inherits: not every printer, as
-      // passing that over would make it, but unread.
-      if (!printers.length && !r.compatible_printers_condition && r[REFUSED_FIT]) {
-        problems.push(`${dir}: printers of filament ${name} not read: given in a list the slicer refuses`);
-        continue;
-      }
       let condition = null;
       if (!printers.length && r.compatible_printers_condition) {
         try {
@@ -360,6 +360,12 @@ function readFilaments(profiles, bundles, problems, slicer) {
           problems.push(`${dir}: condition of filament ${name} not read: ${err.message}`);
           continue;
         }
+      }
+      // Which printers it goes with given in a list the slicer refuses, and none it inherits, nor a condition that
+      // restricts it: not every printer, as passing that over would make it, but unread.
+      if (!printers.length && !condition && r[REFUSED_FIT]) {
+        problems.push(`${dir}: printers of filament ${name} not read: given in a list the slicer refuses`);
+        continue;
       }
       out.push({
         name,
@@ -472,7 +478,9 @@ export function readOrcaProfiles(sourceDir, source) {
         }
       }
       const merged = { ...base };
-      for (const [k, v] of Object.entries(given(own))) if (k !== "inherits" && k !== "instantiation") merged[k] = v;
+      // A nil the slicer refuses, which fails the file (presetProblems), passed over: the inherited one left.
+      for (const [k, v] of Object.entries(given(own)))
+        if (k !== "inherits" && k !== "instantiation" && !refusedNil(slicer, k, v)) merged[k] = v;
       merged.instantiation = own.instantiation;
       resolved[kind].set(name, merged);
       return merged;

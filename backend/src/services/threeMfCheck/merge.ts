@@ -9,7 +9,7 @@
 import { randomUUID } from "node:crypto";
 import type { ObjectSettings } from "../../adapter/readers/bambuProject";
 import { composeTransform, parseTransform } from "../../adapter/transform";
-import { decodeXml, escapeXml } from "../../adapter/xml";
+import { decodeXml, escapeXml, plainXml } from "../../adapter/xml";
 import {
   ATTRS,
   attrValue,
@@ -99,10 +99,14 @@ export function rangeFilaments(files: Record<string, string>): Map<number, numbe
     for (const m of elementsOnly(file).matchAll(SETTINGS_OBJECT_RE)) {
       const place = Number(attrValue(m[1], "id"));
       if (!Number.isInteger(place) || place <= 0 || out.has(place)) continue;
+      const body = m.index + "<object".length + m[1].length + 1;
       const filaments = [...m[2].matchAll(OPTION_RE)]
         .filter((option) => attrValue(option[1], "opt_key") === "extruder")
-        // Its text as the XML reader hands it on, references expanded (&#50; is 2).
-        .map((option) => Number.parseInt(decodeXml(option[2]).trim(), 10))
+        // Its text as the XML reader hands it on: a CDATA section's text kept, references expanded (&#50; is 2).
+        .map((option) => {
+          const at = body + option.index + "<option".length + option[1].length + 1;
+          return Number.parseInt(decodeXml(plainXml(file.slice(at, at + option[2].length))).trim(), 10);
+        })
         .filter((n) => n > 0);
       out.set(place, filaments);
     }

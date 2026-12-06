@@ -679,6 +679,26 @@ describe("a PrusaSlicer project's copy for a printer", () => {
     expect(own).not.toHaveProperty("brim_width");
   });
 
+  it("leaves the width of a brim the project has off to the object's own in a stand-in, and so to the profile's", async () => {
+    // The project's brim is off, of 5 mm; the gear names an outer brim, which PrusaSlicer prints 5 mm wide.
+    const project = await prusaProject({
+      config: CONFIG.replace("; brim_width = 0", "; brim_type = no_brim\n; brim_width = 5"),
+      modelConfig: MODEL_CONFIG.replace(
+        '<metadata type="object" key="perimeters" value="4"/>',
+        '<metadata type="object" key="perimeters" value="4"/><metadata type="object" key="brim_type" value="outer_only"/>',
+      ),
+    });
+    const { text } = await copyOf(project, { ...plan, standIn: true } as AdaptPlan, RECIPE);
+    // The stand-in reads the 5 mm from its project settings; they aren't changes the designer made, so a copy made
+    // from it takes its profile's width, and the object, which sets none, does too.
+    const settings = JSON.parse(await text("Metadata/project_settings.config"));
+    expect(settings).toMatchObject({ brim_type: "no_brim", brim_width: "5" });
+    expect(settings.different_settings_to_system[0].split(";")).not.toContain("brim_width");
+    const gear = parseModelSettings(await text("Metadata/model_settings.config"))["3"].settings;
+    expect(gear).toMatchObject({ brim_type: "outer_only" });
+    expect(gear).not.toHaveProperty("brim_width");
+  });
+
   it("reads a brim the project leaves out as PrusaSlicer does, an outer one of no width", async () => {
     const brimOf = async (brim: string, forPlan: AdaptPlan) => {
       const project = await prusaProject({ config: CONFIG.replace("; brim_width = 0", brim) });

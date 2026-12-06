@@ -65,8 +65,10 @@ export function plainModelScanner(): PlainModelScanner {
   let triangles = 0;
   let painted = 0;
   let carry = "";
-  // Inside a tag too long to keep: the rest of it, up to its `>`, is passed over.
-  let skipping = false;
+  // Inside a tag, comment, CDATA section or instruction too long to keep: the rest of it, up to its own end (a tag's
+  // `>`, a comment's `-->`), is passed over. What may be the start of that end is kept with it.
+  let skipping: string | null = null;
+  let skipped = "";
   const readTag = (name: string, attrStr: string) => {
     const kind = name.toLowerCase();
     if (kind === "triangle") {
@@ -83,28 +85,38 @@ export function plainModelScanner(): PlainModelScanner {
   return {
     add(text) {
       if (skipping) {
-        const close = text.indexOf(">");
-        if (close < 0) return;
-        text = text.slice(close + 1);
-        skipping = false;
+        const look = skipped + text;
+        const close = look.indexOf(skipping);
+        if (close < 0) {
+          skipped = look.slice(look.length - (skipping.length - 1));
+          return;
+        }
+        text = look.slice(close + skipping.length);
+        skipping = null;
+        skipped = "";
       }
       const all = carry + text;
       const end = unfinishedAt(all);
       read(all.slice(0, end));
       carry = all.slice(end);
       if (carry.length <= MAX_CARRY) return;
-      const open = carry.indexOf("<");
-      if (open >= 0) {
+      // It starts where it's unfinished (unfinishedAt): a comment, CDATA section or instruction, or a tag.
+      NOT_TAG_RE.lastIndex = 0;
+      const span = NOT_TAG_RE.exec(carry);
+      if (span?.index === 0) skipping = NOT_TAG_END[span[0]];
+      else {
         // What its start says: a triangle, painted or not, or a colour.
-        const start = TAG_START_RE.exec(carry.slice(open));
+        const start = TAG_START_RE.exec(carry);
         if (start) readTag(start[1], start[2]);
-        skipping = true;
+        skipping = ">";
       }
+      skipped = carry.slice(carry.length - (skipping.length - 1));
       carry = "";
     },
     endFile() {
       carry = "";
-      skipping = false;
+      skipping = null;
+      skipped = "";
     },
     result: () => ({ colours: colours.size, painted: triangles > 0 && painted === triangles }),
   };

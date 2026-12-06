@@ -62,7 +62,8 @@ function resolveAll(sections) {
         if (seen.has(parent)) continue;
         Object.assign(merged, resolve(parent, new Set(seen).add(name)) ?? {});
       }
-      for (const [k, v] of Object.entries(own)) if (k !== "inherits") merged[k] = v;
+      // A nil PrusaSlicer refuses, which fails the bundle (said where it's read), passed over: the inherited one left.
+      for (const [k, v] of Object.entries(own)) if (k !== "inherits" && !refusedNil(k, v)) merged[k] = v;
       cache.set(name, merged);
       return merged;
     };
@@ -160,10 +161,7 @@ export function readPrusaProfiles(sourceDir) {
       // condition reads them, so a condition reading one isn't refused; but only those a printer preset holds, as the
       // slicer removes the others from one (remove_invalid_keys).
       const settings = Object.fromEntries(
-        Object.entries({
-          ...PRUSA_PRINTER_DEFAULTS,
-          ...Object.fromEntries(Object.entries(keys).filter(([k, v]) => !refusedNil(k, v))),
-        })
+        Object.entries({ ...PRUSA_PRINTER_DEFAULTS, ...keys })
           .filter(([k]) => Object.hasOwn(PRUSA_PRINTER_DEFAULTS, k))
           .map(([k, v]) => [k, settingValue(k, v)])
           .filter(([, v]) => v !== undefined),

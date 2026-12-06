@@ -115,9 +115,9 @@ function withPrusaDefaults(config: Record<string, string>, standIn: boolean): Re
 /** An object's own PrusaSlicer settings with its brim read whole: a brim type or width it sets goes with the project's
  *  other (as withPrusaDefaults reads it), before a brim of no width is taken for none. The project's no brim isn't added,
  *  as the project's settings already say it where they're kept. Only a stand-in takes the project's width, and only one
- *  that's a width: another copy leaves a width the object doesn't set to the user's profile, as it leaves the project's
- *  brim off, and so does a copy made from the stand-in for the project's no width, which the object reads from the
- *  project all the same. */
+ *  that's a width of a brim the project has on: another copy leaves a width the object doesn't set to the user's
+ *  profile, as it leaves the project's brim off, and so does a copy made from the stand-in for the project's no width or
+ *  brim off, which the stand-in's object reads from the project all the same. */
 function withProjectBrim(
   own: Record<string, string>,
   project: Record<string, string>,
@@ -125,7 +125,7 @@ function withProjectBrim(
 ): Record<string, string> {
   if (!Object.hasOwn(own, "brim_type") && !Object.hasOwn(own, "brim_width")) return own;
   const out = { ...own };
-  if (standIn && !Object.hasOwn(out, "brim_width") && Number(project.brim_width) > 0)
+  if (standIn && !Object.hasOwn(out, "brim_width") && Number(project.brim_width) > 0 && project.brim_type !== "no_brim")
     out.brim_width = project.brim_width;
   if (!Object.hasOwn(out, "brim_type") && project.brim_type !== "no_brim") out.brim_type = project.brim_type;
   return out;

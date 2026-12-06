@@ -63,7 +63,8 @@ function callArguments(text, open) {
     else if (c === ")" || c === "}" || c === "]") {
       if (--depth === 0) {
         const last = text.slice(start, i).trim();
-        if (last || args.length) args.push(last);
+        // A brace initialiser may end in a comma ({ 0.4, }); an empty argument anywhere else is still one.
+        if (last || (args.length && c !== "}")) args.push(last);
         return args;
       }
     } else if (c === "," && depth === 1) {

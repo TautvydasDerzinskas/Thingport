@@ -424,7 +424,7 @@ describe("the catalogue generator", () => {
         def = this->add("extruder_colour", coStrings);
         def->set_default_value(new ConfigOptionStrings { "" });
         def = this->add("retract_before_wipe", coPercents);
-        def->set_default_value(new ConfigOptionPercents { 100 });
+        def->set_default_value(new ConfigOptionPercents { 100, });
         def = this->add("z_offset", coFloatOrPercent);
         def->set_default_value(new ConfigOptionFloatOrPercent(15, true));
         def = this->add("z_hop_types", coEnums);
@@ -969,13 +969,18 @@ describe("the catalogue generator", () => {
   });
 
   it("gives a printer preset each slicer's own default for a setting it leaves out", () => {
-    // Every source of OrcaSlicer's format has its own, with its option types and enum numbers.
+    // Every source of OrcaSlicer's format has its own, with its option types, enum numbers and options that may be nil.
     const { sources } = JSON.parse(
       fs.readFileSync(path.resolve(__dirname, "../../scripts/printers/sources.json"), "utf8"),
     );
     const orcaFormat = sources.filter((s: any) => s.format === "orca").map((s: any) => s.id);
-    const tables = SLICER_TABLES as Record<string, { enumValues?: object }>;
-    expect(orcaFormat.filter((id: string) => !tables[id]?.enumValues)).toEqual([]);
+    const tables = SLICER_TABLES as Record<string, any>;
+    const whole = (t: any) =>
+      t?.options?.size > 0 &&
+      Object.keys(t.printerDefaults ?? {}).length > 0 &&
+      Object.keys(t.enumValues ?? {}).length > 0 &&
+      Array.isArray(t.nullableKeys);
+    expect(orcaFormat.filter((id: string) => !whole(tables[id]))).toEqual([]);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-defaults-"));
     const write = (file: string, json: object) => {
       fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -1199,7 +1204,7 @@ describe("the catalogue generator", () => {
         });
       const read = (id: string) => readOrcaProfiles(dir, { id });
       const fits = (r: any) => r.vendors[0].models[0].variants[0].processes.map((p: any) => p.name).toSorted();
-      const file = "Acme/machine/Acme One 0.4.json";
+      const file = path.join("Acme", "machine", "Acme One 0.4.json");
       const orca = read("orcaslicer");
       expect(fits(orca)).toEqual(["Volume"]);
       expect(orca.problems).toContain(
@@ -1210,6 +1215,87 @@ describe("the catalogue generator", () => {
       expect(bambu.problems.filter((p: string) => p.includes("nil"))).toEqual([
         `${file}: grab_length given nil, which the slicer refuses, failing the file`,
       ]);
+      // A child's refused one leaves its parent's; a nil after a "#" in the text the slicer makes of a list of lists is
+      // no item of its own, and read.
+      write("Acme/machine/Acme Base.json", {
+        type: "machine",
+        name: "Acme Base",
+        instantiation: "false",
+        printer_model: "Acme One",
+        grab_length: ["5"],
+      });
+      write("Acme/machine/Acme One 0.6.json", {
+        type: "machine",
+        name: "Acme One 0.6",
+        inherits: "Acme Base",
+        instantiation: "true",
+        printer_variant: "0.6",
+        nozzle_diameter: ["0.6"],
+        grab_length: ["7", "nil"],
+      });
+      write("Acme/machine/Acme One 0.8.json", {
+        type: "machine",
+        name: "Acme One 0.8",
+        instantiation: "true",
+        printer_model: "Acme One",
+        printer_variant: "0.8",
+        nozzle_diameter: ["0.8"],
+        grab_length: [
+          ["5", "6"],
+          ["nil", "8"],
+        ],
+      });
+      const family = read("bambustudio");
+      const variant = (preset: string) =>
+        family.vendors[0].models[0].variants
+          .find((v: any) => v.preset === preset)
+          .processes.map((p: any) => p.name)
+          .toSorted();
+      expect(variant("Acme One 0.6")).toContain("Grab");
+      expect(variant("Acme One 0.8")).toContain("Grab");
+      expect(family.problems.filter((p: string) => p.includes("nil"))).toEqual([
+        path.join("Acme", "machine", "Acme One 0.4.json") +
+          ": grab_length given nil, which the slicer refuses, failing the file",
+        path.join("Acme", "machine", "Acme One 0.6.json") +
+          ": grab_length given nil, which the slicer refuses, failing the file",
+      ]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a Bambu Studio or QIDI Studio printer's lists as written, where OrcaSlicer sizes them to its nozzles", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-kept-lists-"));
+    const write = (file: string, json: object) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), JSON.stringify(json));
+    };
+    try {
+      write("Acme.json", {
+        name: "Acme",
+        machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
+      });
+      write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
+      write("Acme/machine/Acme One 0.4.json", {
+        type: "machine",
+        name: "Acme One 0.4",
+        instantiation: "true",
+        printer_model: "Acme One",
+        nozzle_diameter: ["0.4"],
+        single_extruder_multi_material: "0",
+        min_layer_height: ["0.08", "0.12"],
+      });
+      write("Acme/process/Second.json", {
+        type: "process",
+        name: "Second",
+        instantiation: "true",
+        compatible_printers_condition: "min_layer_height[1] == 0.12",
+      });
+      const fits = (id: string) =>
+        readOrcaProfiles(dir, { id }).vendors[0].models[0].variants[0].processes.map((p: any) => p.name);
+      // One nozzle: OrcaSlicer cuts the list to one item, and reads its first past the end.
+      expect(fits("orcaslicer")).toEqual([]);
+      for (const id of ["bambustudio", "qidistudio"]) expect([id, fits(id)]).toEqual([id, ["Second"]]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -1325,6 +1411,16 @@ describe("the catalogue generator", () => {
         instantiation: "true",
         compatible_printers_condition: [],
       });
+      // Its printers in a list of mixed items, which the slicer refuses, beside a condition of empty text, which
+      // restricts nothing: not one for every printer either.
+      write("Acme/filament/Refused printers.json", {
+        type: "filament",
+        name: "Refused printers",
+        instantiation: "true",
+        filament_type: ["PLA"],
+        compatible_printers: ["Acme One 0.4", true],
+        compatible_printers_condition: [],
+      });
       // Its printers in a list of mixed items, which the slicer refuses: not one for every printer.
       write("Acme/filament/Refused.json", {
         type: "filament",
@@ -1340,9 +1436,10 @@ describe("the catalogue generator", () => {
       expect(orca.problems.filter((p: string) => p.includes("Empty"))).toEqual([]);
       expect(Object.values(variant.filaments.products)).toEqual(["Plain filament"]);
       expect(Object.values(orca.filaments.products).toSorted()).toEqual(["Empty filament", "Included filament"]);
-      expect(orca.problems).toContain(
-        "Acme: printers of filament Refused filament not read: given in a list the slicer refuses",
-      );
+      for (const name of ["Refused filament", "Refused printers"])
+        expect(orca.problems).toContain(
+          `Acme: printers of filament ${name} not read: given in a list the slicer refuses`,
+        );
       expect(orca.problems.filter((p: string) => p.includes("Listed")).length).toBe(2);
       // OrcaSlicer layers an included preset over its parent, which the reader doesn't: it says so. The forks pass
       // the key over, as it does.
@@ -1571,22 +1668,26 @@ name = Acme
 name = Acme One
 technology = FFF
 
+[printer:*common*]
+nozzle_diameter = 0.5
+
 [printer:Acme One]
+inherits = *common*
 printer_model = ONE
 nozzle_diameter = 0.4,nil,0.6
 
 [print:Third nozzle]
 compatible_printers_condition = nozzle_diameter[2] == 0.6
 
-[print:One nozzle]
-compatible_printers_condition = num_extruders == 1
+[print:Its parent's]
+compatible_printers_condition = num_extruders == 1 and nozzle_diameter[0] == 0.5
 `,
       );
       const read = readPrusaProfiles(dir);
-      // Its nozzle sizes passed over: the default, one.
+      // Its nozzle sizes passed over: its parent's, one.
       expect(
         read.vendors[0].models[0].variants.map((v: any) => [v.processes.map((p: any) => p.name), v.extruders]),
-      ).toEqual([[["One nozzle"], 1]]);
+      ).toEqual([[["Its parent's"], 1]]);
       expect(read.problems).toContain("Acme.ini: printer Acme One gives nozzle_diameter nil, which fails the bundle");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

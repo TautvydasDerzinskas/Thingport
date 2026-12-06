@@ -651,6 +651,7 @@ describe("eufyMake Studio presets", () => {
       "num_extruders[0] == 1",
       'printer_model[1 + 0] == "M5C"',
       "max_print_height[0 + 0] == 250",
+      "z_offset[0 + 0] == 0",
       "nozzle_diameter[nozzle_diameter[0] * 0] == 0.4",
       "+nozzle_diameter == 0.4",
       "nozzle_diameter == 0.4",
@@ -658,6 +659,7 @@ describe("eufyMake Studio presets", () => {
     const bundle = built([
       ...PRINTER,
       "max_print_height = 250",
+      "z_offset = 0",
       ...refused.flatMap((condition, i) => [
         `[print:N${i}]`,
         "layer_height = 0.2",
@@ -671,6 +673,21 @@ describe("eufyMake Studio presets", () => {
     ]);
     expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["Other"]);
     expect(bundle.unreadable.toSorted()).toEqual(refused.toSorted());
+    // By its type, however the bundle writes it: a single value given as a list isn't indexed either.
+    const listed = built([
+      ...PRINTER,
+      "max_print_height = 250,300",
+      "[print:N]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = max_print_height[1 + 0] == 300",
+      "[print:Other]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = printer_model == "M5C"',
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(listed.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["Other"]);
+    expect(listed.unreadable).toEqual(["max_print_height[1 + 0] == 300"]);
   });
 
   it("reads a list of one empty name as naming no printer, and true-or-false settings as true or false", () => {

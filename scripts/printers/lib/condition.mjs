@@ -464,11 +464,11 @@ export class Condition {
     const type = ctx.types.get(name);
     const declared = ctx.prusa25 && type ? (type.endsWith("s") ? "list" : "single") : null;
     if (!indexNode && declared === "list") throw new Error(`${name} is a list, read without an index`);
+    if (indexNode && declared === "single") throw new Error(`${name} is a single value, not a list to index`);
     if (!Array.isArray(value)) {
       // PrusaSlicer refuses an index on a single value (store_variable_index), as Bambu Studio does
       // (vector_variable_reference); OrcaSlicer reads past it.
-      if (indexNode && (ctx.prusa || ctx.bambu || declared === "single"))
-        throw new Error(`${name} is a single value, not a list to index`);
+      if (indexNode && (ctx.prusa || ctx.bambu)) throw new Error(`${name} is a single value, not a list to index`);
       return this.typed(ctx, name, value);
     }
     // A list without an index: PrusaSlicer refuses it; OrcaSlicer reads a list of numbers at the first extruder, and
