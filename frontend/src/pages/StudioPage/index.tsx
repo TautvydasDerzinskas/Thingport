@@ -1567,8 +1567,6 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
                           size="small"
                           aria-label={t("studio.parameters.unpin")}
                           onClick={() => setParametersPinned(false)}
-                          // Enter presses it, and isn't also the view's, which finishes a shape being sketched.
-                          onKeyDown={(event) => event.key === "Enter" && event.stopPropagation()}
                           sx={{ p: 0.25, mr: 0.25 }}
                         >
                           <PushPinIcon fontSize="small" />

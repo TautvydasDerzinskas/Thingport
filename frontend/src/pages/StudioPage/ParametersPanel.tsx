@@ -103,6 +103,8 @@ export default function ParametersPanel({ doc, run, queue, draft, onDraft }: Pro
                 alignItems="center"
                 spacing={0.75}
                 onContextMenu={(event) => {
+                  // The value's field keeps the browser's own menu, for cut, copy and paste.
+                  if (event.target instanceof HTMLElement && event.target.closest("input, textarea")) return;
                   event.preventDefault();
                   setMenu({ name: parameter.name, at: { top: event.clientY, left: event.clientX } });
                 }}
