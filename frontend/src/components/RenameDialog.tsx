@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import CircularProgress from "@mui/material/CircularProgress";
 import { useTranslation } from "react-i18next";
 import Button from "@mui/material/Button";
@@ -48,6 +48,10 @@ export default function RenameDialog({
     setError(null);
     setSaving(false);
   }, [value]);
+  // Back to the field with the reason it was refused, once it's enabled again: a disabled one takes no focus.
+  useEffect(() => {
+    if (error && !saving) input.current?.focus();
+  }, [error, saving]);
   const valid = allowEmpty || text.trim().length > 0;
   const close = () => {
     if (!saving) onClose();
@@ -66,7 +70,6 @@ export default function RenameDialog({
       (reason: unknown) => {
         setSaving(false);
         setError(reason instanceof Error && reason.message ? reason.message : t("saveFailed"));
-        input.current?.focus();
       },
     );
   };

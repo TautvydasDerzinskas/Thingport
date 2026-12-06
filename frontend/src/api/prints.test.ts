@@ -380,10 +380,11 @@ describe("printsApi.addPreviewImages", () => {
       ),
     );
     const files = Array.from({ length: 21 }, (_, at) => new File(["x"], `${at}.png`));
-    const stored = vi.fn<(storedFiles: number) => void>();
+    const stored = vi.fn<(storedFiles: number, landed: { print: unknown }) => void>();
 
     await expect(printsApi.addPreviewImages("print", files, undefined, stored)).rejects.toMatchObject({ status: 413 });
-    expect(stored).toHaveBeenCalledExactlyOnceWith(20);
+    // With that batch's answer: its model, the slots left out as they don't match its files.
+    expect(stored).toHaveBeenCalledExactlyOnceWith(20, { print: uploadPrint });
   });
 });
 

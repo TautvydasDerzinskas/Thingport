@@ -28,6 +28,7 @@ import TagInput from "../../components/TagInput";
 import DescriptionEditor from "./DescriptionEditor";
 import EditModelFiles from "./editModel/EditModelFiles";
 import EditModelPictures from "./editModel/EditModelPictures";
+import { saveInTurn } from "./editModel/saveInTurn";
 import { translateCategoryDisplay } from "../../utils/translateCategoryDisplay";
 import { buildCategoryTree, flattenCategoryTree } from "../../utils/categoryTree";
 
@@ -146,19 +147,20 @@ export default function EditModelModal({ print, onClose, onUnauthorized, onUpdat
     setSaving(true);
     setError(null);
     try {
-      let latest: Print | undefined;
-      latest =
-        (
-          await printsApi.updateMeta(print.id, {
+      const { latest, error: failure } = await saveInTurn([
+        () =>
+          printsApi.updateMeta(print.id, {
             title,
             notes,
             ...(license !== initialLicense ? { license: license || null } : {}),
-          })
-        ).print ?? latest;
-      latest = (await printsApi.updateCategory(print.id, categoryId)).print ?? latest;
-      latest = (await printsApi.setTags(print.id, tags)).print ?? latest;
-      if (authorResetPending) latest = (await printsApi.resetAuthor(print.id)).print ?? latest;
+          }),
+        () => printsApi.updateCategory(print.id, categoryId),
+        () => printsApi.setTags(print.id, tags),
+        ...(authorResetPending ? [() => printsApi.resetAuthor(print.id)] : []),
+      ]);
+      // What saved is shown though a later step failed, so discarding the rest doesn't leave the page behind.
       if (latest) onUpdated(latest);
+      if (failure) throw failure;
       showToast({ message: t("models:edit.updateSuccess") });
       onClose();
     } catch (err) {
@@ -386,12 +388,11 @@ export default function EditModelModal({ print, onClose, onUnauthorized, onUpdat
           <EditModelFiles print={print} onUpdated={onUpdated} onUnauthorized={onUnauthorized} />
         </>
       )}
-      {section === "pictures" && (
-        <>
-          <SavesAsYouGo />
-          <EditModelPictures print={print} onUpdated={onUpdated} onUnauthorized={onUnauthorized} title={title} />
-        </>
-      )}
+      {section === "pictures" && <SavesAsYouGo />}
+      {/* Kept while another section shows, so a picture on its way, or one to try again, stays with it. */}
+      <Box sx={{ display: section === "pictures" ? "block" : "none" }}>
+        <EditModelPictures print={print} onUpdated={onUpdated} onUnauthorized={onUnauthorized} title={title} />
+      </Box>
     </SectionedDialog>
   );
 }

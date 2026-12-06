@@ -401,6 +401,37 @@ describe("adding files as plates", () => {
     expect(await prisma.previewImage.count({ where: { printId: print.id } })).toBe(1);
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
+
+  it("reads each picture it's sent once the one before is stored, never all of them at once", async () => {
+    const { print } = await model();
+    const red = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const readFile = fs.promises.readFile;
+    const storedAtRead: number[] = [];
+    const reading = vi.spyOn(fs.promises, "readFile").mockImplementation((async (...args: unknown[]) => {
+      if (String(args[0]).endsWith(".png")) {
+        storedAtRead.push(await prisma.previewImage.count({ where: { printId: print.id } }));
+      }
+      return Reflect.apply(readFile, fs.promises, args);
+    }) as never);
+    try {
+      const res = await request(app)
+        .post(`/api/print/${print.id}/plates`)
+        .set(auth())
+        .attach("files", png, "one.png")
+        .attach("files", red, "two.png")
+        .expect(200);
+      expect(res.body.added_image_ids.filter(Boolean)).toHaveLength(2);
+    } finally {
+      reading.mockRestore();
+    }
+    // The second read once the first picture is in.
+    expect(storedAtRead).toHaveLength(2);
+    expect(storedAtRead[1]).toBe(storedAtRead[0] + 1);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
 });
 
 describe("renaming a file", () => {

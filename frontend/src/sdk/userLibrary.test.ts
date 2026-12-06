@@ -8,6 +8,9 @@ const addFiles =
   vi.fn<
     (id: string, files: File[], options: object) => Promise<{ print?: Print; print_error?: string; results: object[] }>
   >();
+const addPlates = vi.fn<(...args: unknown[]) => Promise<never>>();
+const reorderPlates = vi.fn<(id: string, ids: string[]) => Promise<{ print: Print }>>();
+const deletePlate = vi.fn<(id: string, plateId: string) => Promise<{ print: Print }>>();
 vi.mock("../api/prints", async (importOriginal) => ({
   FilesRefusedError: class FilesRefusedError extends Error {},
   outcomeUnknown: (await importOriginal<typeof import("../api/prints")>()).outcomeUnknown,
@@ -15,6 +18,9 @@ vi.mock("../api/prints", async (importOriginal) => ({
     get: (id: string) => get(id),
     listFiles: (id: string) => listFiles(id),
     addFiles: (id: string, sent: File[], options: object) => addFiles(id, sent, options),
+    addPlates: (...args: unknown[]) => addPlates(...args),
+    reorderPlates: (id: string, ids: string[]) => reorderPlates(id, ids),
+    deletePlate: (id: string, plateId: string) => deletePlate(id, plateId),
     fileUrl: (url: string) => url,
   },
 }));
@@ -234,5 +240,46 @@ describe("addRelatedFiles", () => {
         { name: "guide.pdf", data: "%PDF" },
       ]),
     ).rejects.toThrow("Unexpected end of JSON input");
+  });
+});
+
+describe("replaceFile", () => {
+  const before = {
+    id: "m1",
+    name: "Frog",
+    tags: [],
+    created_at: "2026-12-04T00:00:00Z",
+    plates: [plate({ id: "p1" }), plate({ id: "p2", position: 1 })],
+    preview_images: [],
+    supporting_file_count: 0,
+    view_count: 0,
+    print_count: 0,
+    is_favorite: false,
+  } satisfies Print;
+  beforeEach(() => {
+    for (const mock of [get, addFiles, addPlates, reorderPlates, deletePlate]) mock.mockReset();
+    get.mockResolvedValue(before);
+  });
+
+  it("asks for the new file as a plate, so one that can't be is refused before anything is saved", async () => {
+    addFiles.mockRejectedValue(new FilesRefusedError("Only a 3D, laser or sliced file can be a plate"));
+    const { models } = buildUserLibrary({ openModel: () => undefined });
+    await expect(models.replaceFile("m1", "p1", { name: "guide.pdf", data: "%PDF" })).rejects.toThrow("can be a plate");
+    expect(addFiles).toHaveBeenCalledWith("m1", [expect.any(File)], { as: "plate" });
+    expect(addPlates).not.toHaveBeenCalled();
+    expect(reorderPlates).not.toHaveBeenCalled();
+  });
+
+  it("puts the new plate where the old one was, then removes the old one", async () => {
+    addFiles.mockResolvedValue({
+      print: before,
+      results: [{ name: "new.stl", ok: true, id: "p3", filename: "new.stl", kind: "plate" }],
+    });
+    reorderPlates.mockResolvedValue({ print: before });
+    deletePlate.mockResolvedValue({ print: before });
+    const { models } = buildUserLibrary({ openModel: () => undefined });
+    await models.replaceFile("m1", "p1", { name: "new.stl", data: "solid" });
+    expect(reorderPlates).toHaveBeenCalledWith("m1", ["p3", "p2", "p1"]);
+    expect(deletePlate).toHaveBeenCalledWith("m1", "p1");
   });
 });

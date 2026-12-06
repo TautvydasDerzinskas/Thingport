@@ -493,7 +493,7 @@ await thingport.models.addImages(model.id, [{ name: "cover.png", data: png }]);
 thingport.models.replaceFile(id: string, fileId: string, file: SdkFileInput): Promise<SdkModel>
 ```
 
-Replaces one of a model's plates with a new model, laser or sliced file, in the same place in its order. Any other file throws, as it can't be a plate; add it with `addRelatedFiles`.
+Replaces one of a model's plates with a new model, laser or sliced file, in the same place in its order. Any other file throws before anything is saved, as it can't be a plate; add it with `addRelatedFiles`.
 
 | Parameter | What it is                               |
 | --------- | ---------------------------------------- |

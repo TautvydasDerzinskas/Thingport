@@ -2,21 +2,19 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
-import type { ContentKind, Print } from "../../api/prints";
+import type { Print } from "../../api/prints";
 import FileDropZone from "../../components/FileDropZone";
 import RenameDialog from "../../components/RenameDialog";
 import AddFilesRow from "../../components/supportingFiles/AddFilesRow";
 import SupportingFileViewer from "../../components/supportingFiles/SupportingFileViewer";
 import SupportingFilesList, { type SupportingItem } from "../../components/supportingFiles/SupportingFilesList";
 import { useDownloadPrint } from "./useDownloadPrint";
-import { useModelFileActions } from "./useModelFileActions";
+import { canBePlate, useModelFileActions } from "./useModelFileActions";
 import { useViewedFile } from "./useViewedFile";
 
 type Props = { print: Print; onUnauthorized?: () => void };
 
 const NO_FILES: NonNullable<Print["supporting_files"]> = [];
-/** Kinds that make a plate on their own, so may move to the model files. */
-const PLATE_KINDS: ReadonlySet<ContentKind> = new Set(["mesh", "laser", "sliced"]);
 const NAME_MAX = 255;
 
 /** The model page's Supporting files tab: the files kept beside its plates, to open, download, link to or send, and
@@ -62,8 +60,7 @@ export default function ModelSupportingFiles({
           ? (item) => ({
               onRename: () => setRenaming(item),
               onMakePrint: item.kind === "sliced" ? () => void actions.makePrint(target(item)) : undefined,
-              onMakePlate:
-                item.kind && PLATE_KINDS.has(item.kind) ? () => void actions.makePlate(target(item)) : undefined,
+              onMakePlate: canBePlate(item) ? () => void actions.makePlate(target(item)) : undefined,
               onRemove: () => void actions.remove(target(item)),
             })
           : undefined

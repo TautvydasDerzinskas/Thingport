@@ -1,7 +1,7 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LastPlateError, UnauthorizedError } from "../../api/client";
-import { printsApi, type AddedFileResult, type ModelFileRole, type Print } from "../../api/prints";
+import { printsApi, type AddedFileResult, type ContentKind, type ModelFileRole, type Print } from "../../api/prints";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { useToast } from "../../components/ToastProvider";
 import { newLocalId } from "../../utils/localId";
@@ -44,19 +44,45 @@ export function addedToastText(
   };
 }
 
-/** What a model's owner does to its files, on the model page and in Edit model: add them (each where its kind says,
- *  or as supporting files), rename one, make it the print, a model file or a supporting file, remove it, or put the
- *  plates in order. Each saves at once and hands the server's model to `onUpdated`. */
 /** The model as a saved change left it: the server's answer, or read again when the answer couldn't carry it. */
 export async function modelAfter(printId: string, answer: { print?: Print }): Promise<Print> {
   return answer.print ?? (await printsApi.get(printId));
 }
 
+const PLATE_KINDS: ReadonlySet<ContentKind> = new Set(["mesh", "laser", "sliced"]);
+
+/** Whether a supporting file can move to the model files, as the server takes one: a mesh, laser or sliced file, or
+ *  an F3D, the one CAD file that can be a plate. */
+export function canBePlate(file: { kind?: ContentKind | null; name: string }): boolean {
+  return (!!file.kind && PLATE_KINDS.has(file.kind)) || file.name.toLowerCase().endsWith(".f3d");
+}
+
+/** A batch of files to add and the key it goes under. */
+export type AddKey = { batch: string; opId: string };
+
+/** The key to add `files` under: an unsettled try's (no answer came, or the model couldn't be read after it) when it
+ *  sent the same files in the same order, so the server answers with what that try saved rather than save them twice;
+ *  a new one otherwise. */
+export function addKeyFor(
+  files: readonly File[],
+  as: string | undefined,
+  unsettled: AddKey | null,
+  newId: () => string,
+): AddKey {
+  const batch = JSON.stringify([as ?? null, ...files.map((file) => [file.name, file.size, file.lastModified])]);
+  return unsettled?.batch === batch ? unsettled : { batch, opId: newId() };
+}
+
+/** What a model's owner does to its files, on the model page and in Edit model: add them (each where its kind says,
+ *  or as supporting files), rename one, make it the print, a model file or a supporting file, remove it, or put the
+ *  plates in order. Each saves at once and hands the server's model to `onUpdated`. */
 export function useModelFileActions(print: Print, onUpdated: (print: Print) => void, onUnauthorized?: () => void) {
   const { t } = useTranslation(["models", "common"]);
   const showToast = useToast();
   const confirm = useConfirm();
   const [adding, setAdding] = useState(false);
+  // An addition not known to have settled, kept until one does.
+  const unsettled = useRef<AddKey | null>(null);
 
   const failed = useCallback(
     (error: unknown) => {
@@ -83,9 +109,12 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
       if (!files.length || adding) return;
       setAdding(true);
       try {
-        const answer = await printsApi.addFiles(print.id, files, { opId: newLocalId(), as });
+        const key = addKeyFor(files, as, unsettled.current, newLocalId);
+        unsettled.current = key;
+        const answer = await printsApi.addFiles(print.id, files, { opId: key.opId, as });
         const { results } = answer;
         onUpdated(await modelAfter(print.id, answer));
+        unsettled.current = null;
         const toast = addedToastText(results, t);
         const undo = toast.undoPlate;
         showToast({
@@ -114,7 +143,6 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
   /** For the rename dialog: it stays open on a refusal and shows its reason. */
   const rename = useCallback(
     async (file: Target, name: string) => {
-      if (name === file.name) return;
       try {
         onUpdated(await modelAfter(print.id, await printsApi.changeFile(print.id, file.id, { name })));
       } catch (error) {

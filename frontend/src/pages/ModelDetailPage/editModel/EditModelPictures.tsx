@@ -23,9 +23,7 @@ import { useToast } from "../../../components/ToastProvider";
 import GeneratePicturesDialog from "../../../components/media/GeneratePicturesDialog";
 import { newLocalId } from "../../../utils/localId";
 import { canPicture } from "../../../utils/scenePictures/scenes";
-
-/** A picture still on its way: its upload ID is kept, so sending it again saves it once. */
-type Sending = { localId: string; uploadId: string; file: File; previewUrl: string; error: string | null };
+import { afterSending, type Sending } from "./picturesSending";
 
 // The buttons over a picture: dark whatever the theme, so they read on any photo.
 const overImageButtonSx = {
@@ -125,22 +123,36 @@ export default function EditModelPictures({
   const send = async (batch: Sending[]) => {
     const ids = new Set(batch.map((one) => one.localId));
     setSending((now) => now.map((one) => (ids.has(one.localId) ? { ...one, error: null } : one)));
+    // The server's answer for each picture, in order, as each batch of them lands.
+    const answered: (string | null)[] = [];
+    let failure: string | null = null;
     try {
-      const { print: next } = await printsApi.addPreviewImages(
+      await printsApi.addPreviewImages(
         print.id,
         batch.map((one) => one.file),
         batch.map((one) => one.uploadId),
+        (stored, landed) => {
+          // Shown as each batch lands, so one that fails after leaves those before it in the gallery.
+          onUpdated(landed.print);
+          // An answer that can't be matched to its pictures counts them as stored.
+          const start = answered.length;
+          for (let at = start; at < stored; at++) answered.push(landed.added_image_ids?.[at - start] ?? "");
+        },
       );
-      onUpdated(next);
-      setSending((now) => now.filter((one) => !ids.has(one.localId)));
     } catch (error) {
-      const message = failed(error);
-      setSending((now) =>
-        message === null
-          ? now.filter((one) => !ids.has(one.localId))
-          : now.map((one) => (ids.has(one.localId) ? { ...one, error: message } : one)),
-      );
+      failure = failed(error);
+      if (failure === null) {
+        setSending((now) => now.filter((one) => !ids.has(one.localId)));
+        return;
+      }
     }
+    const left = new Map(
+      afterSending(batch, answered, failure, t("models:edit.pictureRefused"), newLocalId).map((one) => [
+        one.localId,
+        one,
+      ]),
+    );
+    setSending((now) => now.flatMap((one) => (!ids.has(one.localId) ? [one] : (left.get(one.localId) ?? []))));
   };
 
   const add = (files: File[]) => {
@@ -155,7 +167,7 @@ export default function EditModelPictures({
     void send(batch);
   };
 
-  const saveWith = async (work: () => Promise<{ print: Print }>) => {
+  const saveWith = async (work: () => Promise<{ print: Print }>, { readAgain = false } = {}) => {
     if (busy) return;
     setBusy(true);
     try {
@@ -163,11 +175,14 @@ export default function EditModelPictures({
     } catch (error) {
       const message = failed(error);
       if (message) showToast({ message, severity: "error" });
+      // The gallery as the server has it, so the next try starts from that.
+      if (message && readAgain) await printsApi.get(print.id).then(onUpdated, () => undefined);
     } finally {
       setBusy(false);
     }
   };
-  const reorder = (ids: string[]) => saveWith(() => printsApi.reorderPreviewImages(print.id, ids));
+  // A move is refused when the gallery changed meanwhile (a picture landed), so it's read again after a failed one.
+  const reorder = (ids: string[]) => saveWith(() => printsApi.reorderPreviewImages(print.id, ids), { readAgain: true });
   const order = saved.map((img) => img.id);
   const moveBy = (at: number, dir: -1 | 1) => {
     const ids = [...order];

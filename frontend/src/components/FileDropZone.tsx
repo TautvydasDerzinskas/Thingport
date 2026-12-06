@@ -3,6 +3,7 @@ import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import { alpha, keyframes } from "@mui/material/styles";
 import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
+import { dragAction } from "./fileDrop";
 
 const overlayIn = keyframes`
   from { opacity: 0; transform: scale(0.98); }
@@ -24,37 +25,42 @@ export default function FileDropZone({ onFiles, title, hint, disabled, children 
   const [over, setOver] = useState(false);
   // dragenter and dragleave fire for every child crossed, so count them rather than trust the last one.
   const depth = useRef(0);
-  const carriesFiles = (event: React.DragEvent) => !disabled && event.dataTransfer.types.includes("Files");
+  const action = (event: React.DragEvent) => dragAction(event.dataTransfer.types, disabled);
   return (
     <Box
       sx={{ position: "relative" }}
       onDragEnter={(event) => {
-        if (!carriesFiles(event)) return;
+        const does = action(event);
+        if (does === "pass") return;
         event.preventDefault();
+        if (does === "hold") return;
         depth.current += 1;
         setOver(true);
       }}
       onDragOver={(event) => {
-        if (!carriesFiles(event)) return;
+        const does = action(event);
+        if (does === "pass") return;
         event.preventDefault();
-        event.dataTransfer.dropEffect = "copy";
+        event.dataTransfer.dropEffect = does === "take" ? "copy" : "none";
       }}
       onDragLeave={(event) => {
-        if (!carriesFiles(event)) return;
+        if (action(event) === "pass") return;
         depth.current = Math.max(0, depth.current - 1);
         if (depth.current === 0) setOver(false);
       }}
       onDrop={(event) => {
-        if (!carriesFiles(event)) return;
+        const does = action(event);
+        if (does === "pass") return;
         event.preventDefault();
         depth.current = 0;
         setOver(false);
+        if (does === "hold") return;
         const files = Array.from(event.dataTransfer.files);
         if (files.length) onFiles(files);
       }}
     >
       {children}
-      {over && (
+      {over && !disabled && (
         <Box
           aria-hidden
           sx={(theme) => ({

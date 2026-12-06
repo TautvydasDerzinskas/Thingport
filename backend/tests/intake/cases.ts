@@ -70,6 +70,8 @@ export const SHAPES = {
   "11": { "Design.zip": { "stl/body.stl": null, "source.zip": { "body.f3d": null }, "LICENSE.txt": null } },
   /** A glTF scene: the scene, the buffer it names and a texture. */
   "12": { "scene.gltf": null, "scene.bin": null, "textures/wood.png": null },
+  /** A glTF scene beside a picture and a CAD file it doesn't name. */
+  "12b": { "scene.gltf": null, "scene.bin": null, "textures/wood.png": null, "photo.png": null, "Bracket.f3d": null },
   /** A model file and its creator's licence. */
   "13": { "Frog.stl": null, "LICENSE.txt": null },
   /** A model file and the system files a copy from another computer brings. */
@@ -216,6 +218,7 @@ export const CASES: Case[] = [
   { family: "D", shape: "10", way: "add-plates", today: ["Base: P Base.stl, S art.svg, 1 photo"] },
   { family: "D", shape: "11", way: "add-plates", today: ["Base: P Base.stl, S Design.zip"] },
   { family: "D", shape: "12", way: "add-plates", today: ["Base: P Base.stl, P scene.glb"] },
+  { family: "D", shape: "12b", way: "add-plates", today: ["Base: P Base.stl, P Bracket.f3d, P scene.glb, 1 photo"] },
   { family: "D", shape: "13", way: "add-plates", today: ["Base: P Base.stl, P Frog.stl, S LICENSE (original).txt"] },
   { family: "D", shape: "14", way: "add-plates", today: ["Base: P Base.stl, P Frog.stl"] },
   { family: "D", shape: "15", way: "add-plates", today: ["Base: P Base.stl, P Benchy.stl, P part.STL"] },
@@ -230,6 +233,7 @@ export const CASES: Case[] = [
   { family: "D", shape: "10", way: "add-file", today: ["Base: P Base.stl, S art.svg, S photo.png"] },
   { family: "D", shape: "11", way: "add-file", today: ["Base: P Base.stl, S Design.zip"] },
   { family: "D", shape: "12", way: "add-file", today: ["Base: P Base.stl, P scene.glb"] },
+  { family: "D", shape: "12b", way: "add-file", today: ["Base: P Base.stl, P scene.glb, S Bracket.f3d, S photo.png"] },
   { family: "D", shape: "13", way: "add-file", today: ["Base: P Base.stl, P Frog.stl, S LICENSE (original).txt"] },
   { family: "D", shape: "14", way: "add-file", today: ["Base: P Base.stl, P Frog.stl"] },
   { family: "D", shape: "15", way: "add-file", today: ["Base: P Base.stl, P Benchy.stl, P part.STL"] },
@@ -244,6 +248,7 @@ export const CASES: Case[] = [
   { family: "D", shape: "10", way: "mcp-add", today: ["Base: P Base.stl, S art.svg, S photo.png"] },
   { family: "D", shape: "11", way: "mcp-add", today: ["Base: P Base.stl, S Design.zip"] },
   { family: "D", shape: "12", way: "mcp-add", today: ["Base: P Base.stl, P scene.glb"] },
+  { family: "D", shape: "12b", way: "mcp-add", today: ["Base: P Base.stl, P scene.glb, S Bracket.f3d, S photo.png"] },
   { family: "D", shape: "13", way: "mcp-add", today: ["Base: P Base.stl, P Frog.stl, S LICENSE (original).txt"] },
   { family: "D", shape: "14", way: "mcp-add", today: ["Base: P Base.stl, P Frog.stl"] },
   { family: "D", shape: "15", way: "mcp-add", today: ["Base: P Base.stl, P Benchy.stl, P part.STL"] },

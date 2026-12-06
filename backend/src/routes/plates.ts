@@ -7,6 +7,7 @@ import { requireAuth } from "../auth";
 import { HttpError, mimeFromContentType } from "../utils/fileUtils";
 import { isJunk, normalizeFileName } from "../files/names";
 import { LEGACY, PACKED_SCENE_EXTENSION } from "../files/kinds";
+import { gltfReferencedFiles } from "../services/gltfPacker";
 import { addModelFiles } from "../services/modelFileEdits";
 import { saveFile } from "../services/printFileService";
 import { addUploadedPreviewImages } from "../services/uploadService";
@@ -94,30 +95,21 @@ router.post(
       // Each where its kind says (D4-M): a file that makes a plate on its own is a plate, a raster picture up to the
       // gallery's limit a picture, and anything else a supporting file. Junk goes nowhere.
       const kept = files.filter((f) => !isJunk(normalizeFileName(f.originalname)));
-      // A scene's files go together: with a .gltf among them, they're added as the files request adds them, the .gltf
-      // packed with the files it names (its textures among them) and the rest each where its kind says.
+      // A scene's files go together: each .gltf is added as the files request adds it, packed with the files it names
+      // (its textures among them). Every other file goes where its kind says here, as it would without a scene.
       const extOf = (f: Express.Multer.File) => path.extname(normalizeFileName(f.originalname)).toLowerCase();
-      if (kept.some((f) => extOf(f) === PACKED_SCENE_EXTENSION)) {
-        const results = await addModelFiles(
-          req.userId!,
-          print.id,
-          kept.map((f) => ({ path: f.path, originalname: f.originalname, mimetype: f.mimetype })),
-        );
-        const added = results.flatMap((result) => (result.ok ? [result] : []));
-        const failed = results.find((result) => !result.ok);
-        if (!added.length && failed && !failed.ok) throw new HttpError(failed.status, failed.error, failed.code);
-        res.json({
-          print: await printOutById(req.userId!, print.id),
-          added_plate_ids: added.filter((file) => file.kind === "plate").map((file) => file.id),
-          added_file_ids: added.filter((file) => file.kind !== "plate").map((file) => file.id),
-          added_image_ids: [],
-        });
-        return;
+      const scenes = kept.filter((f) => extOf(f) === PACKED_SCENE_EXTENSION);
+      const sceneFiles = new Set(scenes);
+      const packables = kept.map((f) => ({ name: f.originalname, path: f.path, file: f }));
+      for (const scene of packables.filter((one) => scenes.includes(one.file))) {
+        for (const named of await gltfReferencedFiles(packables, scene, { looseNames: true }))
+          sceneFiles.add(named.file);
       }
+      const rest = kept.filter((f) => !sceneFiles.has(f));
       const isPicture = (f: Express.Multer.File) => LEGACY.photo.has(extOf(f)) && f.size <= PICTURE_MAX_BYTES;
-      const pictures = kept.filter(isPicture);
-      const plates = kept.filter((f) => !isPicture(f) && canBePlate(normalizeFileName(f.originalname)));
-      const others = kept.filter((f) => !isPicture(f) && !plates.includes(f));
+      const pictures = rest.filter(isPicture);
+      const plates = rest.filter((f) => !isPicture(f) && canBePlate(normalizeFileName(f.originalname)));
+      const others = rest.filter((f) => !isPicture(f) && !plates.includes(f));
 
       const plateInputs: NewPlateInput[] = plates.map((f) => {
         const safeName = normalizeFileName(f.originalname);
@@ -139,13 +131,36 @@ router.post(
       }
       const addedImageIds: (string | null)[] = [];
       if (pictures.length) {
-        const buffers = await Promise.all(pictures.map((f) => fs.promises.readFile(f.path)));
-        await addUploadedPreviewImages(print.id, buffers, { onImageResult: (id) => addedImageIds.push(id) });
+        // Each read as it's stored, so a batch never holds every picture at once.
+        const each = async function* () {
+          for (const f of pictures) yield await fs.promises.readFile(f.path);
+        };
+        await addUploadedPreviewImages(print.id, each(), { onImageResult: (id) => addedImageIds.push(id) });
+      }
+      // Last, so nothing above is left half done by a scene: each answered on its own, one that can't go in is left out
+      // while the rest stay, and alone it answers its error.
+      const sceneAnswers = sceneFiles.size
+        ? await addModelFiles(
+            req.userId!,
+            print.id,
+            [...sceneFiles].map((f) => ({ path: f.path, originalname: f.originalname, mimetype: f.mimetype })),
+          )
+        : [];
+      const sceneAdded = sceneAnswers.flatMap((result) => (result.ok ? [result] : []));
+      const sceneFailed = sceneAnswers.find((result) => !result.ok);
+      if (!rest.length && !sceneAdded.length && sceneFailed && !sceneFailed.ok) {
+        throw new HttpError(sceneFailed.status, sceneFailed.error, sceneFailed.code);
       }
       res.json({
         print: await printOutById(req.userId!, print.id),
-        added_plate_ids: addedPlates.map((plate) => plate.id),
-        added_file_ids: addedFiles.map((file) => file.id),
+        added_plate_ids: [
+          ...addedPlates.map((plate) => plate.id),
+          ...sceneAdded.filter((file) => file.kind === "plate").map((file) => file.id),
+        ],
+        added_file_ids: [
+          ...addedFiles.map((file) => file.id),
+          ...sceneAdded.filter((file) => file.kind !== "plate").map((file) => file.id),
+        ],
         added_image_ids: addedImageIds,
       });
     } finally {

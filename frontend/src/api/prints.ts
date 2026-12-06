@@ -1345,7 +1345,8 @@ export const printsApi = {
     id: string,
     files: File[],
     uploadIds?: string[],
-    onBatchStored?: (storedFiles: number) => void,
+    /** After each batch: how many files are stored by then, and that batch's answer. */
+    onBatchStored?: (storedFiles: number, landed: { print: Print; added_image_ids?: (string | null)[] }) => void,
   ): Promise<{ print: Print; added_image_ids?: (string | null)[] }> => {
     // In batches the server holds in memory; ids come back in the files' order, and a batch that fails stops the rest.
     let last: { print: Print; added_image_ids?: (string | null)[] } | undefined;
@@ -1357,7 +1358,7 @@ export const printsApi = {
         files.slice(at, at + PICTURE_UPLOAD_BATCH),
         uploadIds?.slice(at, at + PICTURE_UPLOAD_BATCH),
       );
-      onBatchStored?.(Math.min(at + PICTURE_UPLOAD_BATCH, files.length));
+      onBatchStored?.(Math.min(at + PICTURE_UPLOAD_BATCH, files.length), last);
       if (last.added_image_ids) added.push(...last.added_image_ids);
       else aligned = false;
     }

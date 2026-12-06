@@ -671,7 +671,7 @@ export interface SdkModels {
   addImages(id: string, images: SdkFileInput[]): Promise<SdkModel>;
   /**
    * Replaces one of a model's plates with a new model, laser or sliced file, in the same place in its order. Any other
-   * file throws, as it can't be a plate; add it with `addRelatedFiles`.
+   * file throws before anything is saved, as it can't be a plate; add it with `addRelatedFiles`.
    *
    * @param id The model's id.
    * @param fileId The file to replace, one of its `files`.

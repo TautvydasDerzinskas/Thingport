@@ -17,7 +17,7 @@ import DriveFileRenameOutlineIcon from "@mui/icons-material/DriveFileRenameOutli
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import NoteAddOutlinedIcon from "@mui/icons-material/NoteAddOutlined";
-import type { ContentKind, Plate, Print } from "../../../api/prints";
+import type { Plate, Print } from "../../../api/prints";
 import FileDropZone from "../../../components/FileDropZone";
 import HelpTip from "../../../components/HelpTip";
 import RenameDialog from "../../../components/RenameDialog";
@@ -28,9 +28,8 @@ import TypeTile from "../../../components/supportingFiles/TypeTile";
 import { folderLabel } from "../../../utils/fileFolders";
 import { formatFileSize } from "../../../utils/fileSize";
 import { useDownloadPrint } from "../useDownloadPrint";
-import { useModelFileActions } from "../useModelFileActions";
+import { canBePlate, useModelFileActions } from "../useModelFileActions";
 
-const PLATE_KINDS: ReadonlySet<ContentKind> = new Set(["mesh", "laser", "sliced"]);
 const NAME_MAX = 255;
 
 type Renaming = { id: string; name: string };
@@ -188,8 +187,7 @@ export default function EditModelFiles({
               manage={(item) => ({
                 onRename: () => setRenaming(target(item)),
                 onMakePrint: item.kind === "sliced" ? () => void actions.makePrint(target(item)) : undefined,
-                onMakePlate:
-                  item.kind && PLATE_KINDS.has(item.kind) ? () => void actions.makePlate(target(item)) : undefined,
+                onMakePlate: canBePlate(item) ? () => void actions.makePlate(target(item)) : undefined,
                 onRemove: () => void actions.remove(target(item)),
               })}
             />
