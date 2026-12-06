@@ -376,9 +376,10 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
       const sourceChanged = async () => !sameStamp(await fileState(from, "journal.source"), was);
       if ((await entryState(to, "journal.target")).state !== "missing") {
         if (!via || !(await sameEntry(from, to, "journal.target"))) return "taken";
-        if (await sourceChanged()) return "changed";
         // A rename replaces what's at its destination: a file at the journalled name isn't this move's to replace.
+        // Looked at before the source, which stays the last look before the rename.
         if ((await entryState(via, "journal.target")).state !== "missing") return "taken";
+        if (await sourceChanged()) return "changed";
         await renameEntry(from, via, "journal.move");
         try {
           // Looked at again right before the second step, by its inode alone (one written to in place is still the
@@ -707,12 +708,12 @@ async function putBack(op: Op, from: string, to: string, ino: string, via?: stri
       const free = (await entryState(from, "journal.undo")).state === "missing";
       const through = free ? undefined : via && (await sameEntry(to, from, "journal.undo")) ? via : null;
       if (through === null) return false;
+      // A file at the journalled name stays: a rename would replace it.
+      if (through && (await entryState(through, "journal.undo")).state !== "missing") return false;
       // The file at the new place looked at last, right before it's renamed: one put there meanwhile stays.
       const there = await fileState(to, "journal.undo");
       if (there.state !== "file" || there.ino !== ino) return false;
       if (through) {
-        // A file at the journalled name stays: a rename would replace it.
-        if ((await entryState(through, "journal.undo")).state !== "missing") return false;
         await renameEntry(to, through, "journal.undo");
         // Looked at again before the second step, the old spelling first and the file at the journalled name last,
         // right before the rename: one put at either meanwhile stays where it is, for the undo to find.
@@ -764,9 +765,9 @@ async function moveBack(opId: string, entry: Extract<Entry, { t: "move" }>): Pro
     // Looked at again under the claim, the journalled file last before each step: one put in its place meanwhile
     // stays, and is reported.
     const undone = await claim(async () => {
-      if (!journalledFile(await fileState(entry.to, "journal.undo"), entry.identity)) return entry.to;
       // A file at the journalled name stays: a rename would replace it.
       if ((await entryState(via, "journal.undo")).state !== "missing") return entry.to;
+      if (!journalledFile(await fileState(entry.to, "journal.undo"), entry.identity)) return entry.to;
       await renameEntry(entry.to, via, "journal.undo");
       if ((await entryState(entry.from, "journal.undo")).state !== "missing") return via;
       if (!journalledFile(await fileState(via, "journal.undo"), entry.identity)) return via;

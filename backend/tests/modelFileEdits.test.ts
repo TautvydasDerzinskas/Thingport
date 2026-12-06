@@ -935,6 +935,45 @@ describe("changing what a file is", () => {
     expect(await prisma.printFile.count({ where: { printId: print.id, filename: "buffer.bin" } })).toBe(1);
   });
 
+  it("answers a part two scenes share as not known whether it's saved, though the second scene is refused", async () => {
+    const { print } = await model();
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "buffer.bin" }] });
+    // The first scene's .glb can't be placed, so whether it went in isn't known; the second's is refused as too big.
+    faults.at("fileState:journal.place", 1, "EIO");
+    const callerOf = () => (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
+    const stat = fsPromises.stat;
+    const staged: string[] = [];
+    const sizing = vi.spyOn(fsPromises, "stat").mockImplementation((async (...args: unknown[]) => {
+      const fromStage = callerOf().includes("stageSupportingFile");
+      const real = (await Reflect.apply(stat, fsPromises, args)) as Awaited<ReturnType<typeof stat>>;
+      if (fromStage && !staged.includes(String(args[0]))) staged.push(String(args[0]));
+      if (!fromStage || staged.indexOf(String(args[0])) !== 1) return real;
+      return Object.assign(Object.create(Object.getPrototypeOf(real)), real, { size: Number.MAX_SAFE_INTEGER });
+    }) as never);
+    let res: Awaited<ReturnType<typeof add>>;
+    try {
+      res = await add(
+        print.id,
+        [
+          ["a.gltf", scene],
+          ["b.gltf", scene],
+          ["buffer.bin", Buffer.from([0, 0, 0, 0])],
+          // One that goes in, so the call answers each file.
+          ["notes.txt", "notes"],
+        ],
+        { as: "supporting" },
+      );
+    } finally {
+      sizing.mockRestore();
+    }
+    expect(res.body.results.map((r: { ok: boolean; status?: number }) => [r.ok, r.status])).toEqual([
+      [false, 500],
+      [false, 413],
+      [false, 500],
+      [true, undefined],
+    ]);
+  });
+
   it("leaves nothing of a scene's .glb behind when writing it fails part-way", async () => {
     const { print } = await model();
     const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "buffer.bin" }] });
@@ -1724,8 +1763,8 @@ describe("changing what a file is", () => {
     const [notes] = made.files;
     const from = path.join(STORAGE, notes.storagePath);
     if (!fs.existsSync(path.join(path.dirname(from), "NOTES.TXT"))) ctx.skip();
-    // The look at the file right before its first step: another file at the journalled name just then.
-    const looking = pauseAt("fileState:journal.source", 1, { path: from });
+    // The look at the new spelling, before the journalled name is: another file at the journalled name just then.
+    const looking = pauseAt("fileState:journal.target", 1, { path: path.join(path.dirname(from), "Notes.txt") });
     const res = kit.start(() => patch(made.print.id, notes.id, { name: "Notes.txt" }));
     await looking.reachedBy(res);
     let via = "";
@@ -2344,6 +2383,29 @@ describe("changing what a file is", () => {
     expect(done.status).toBe(200);
     const made = await prisma.printFile.findUniqueOrThrow({ where: { id: done.body.file.id } });
     expect([made.role, made.contentSha256, made.metadata]).toEqual(["PREPARED", null, null]);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("refuses to make a plate the print when its file is gone at the last look before the commit", async () => {
+    const { print } = await model();
+    // Named as a sliced file, though nothing can be read of it.
+    const [job] = (await add(print.id, [["job.gcode.3mf", "not a zip"]], { as: "plate" })).body.results;
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: job.id } });
+    const abs = path.join(STORAGE, row.storagePath);
+    // The look after its look in place: the file goes between the two.
+    const looking = pauseAt("fileState:rename.look", 5, { path: abs });
+    const res = kit.start(() => patch(print.id, job.id, { role: "prepared" }));
+    await looking.reachedBy(res);
+    try {
+      fs.renameSync(abs, `${abs}.gone`);
+    } finally {
+      looking.release();
+    }
+    const done = await res;
+    expect([done.status, done.body.code]).toEqual([409, "file_missing"]);
+    expect(await prisma.printFile.count({ where: { printId: print.id } })).toBe(0);
+    expect(await prisma.plate.findUnique({ where: { id: job.id } })).not.toBeNull();
+    fs.renameSync(`${abs}.gone`, abs);
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 

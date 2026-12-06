@@ -115,6 +115,12 @@ export function outcomeUnknown(result: { status: number; code?: string }): boole
   return result.status >= 500 || result.status === 408 || result.code === "operation_in_progress";
 }
 
+/** How much an answer says of a file: saved, then not known whether it was, then refused. */
+function answerRank(answer: AddedFile): number {
+  if (answer.ok) return 2;
+  return outcomeUnknown(answer) ? 1 : 0;
+}
+
 function failure(name: string, error: unknown): AddedFile {
   if (error instanceof HttpError) {
     return { name, ok: false, status: error.status, error: error.message, ...(error.code ? { code: error.code } : {}) };
@@ -252,7 +258,12 @@ export async function addModelFiles(
         // One with a receipt of its own answers from it, an error too.
         if (replayed.has(part)) continue;
         const partAt = atOf.get(part)!;
-        if (!answers.get(partAt)?.ok) answers.set(partAt, { ...answer, name: uploads[partAt].originalname });
+        // Saved over not known, and not known over refused: a part another scene may have saved stays one to try
+        // again with the same key, though a later scene is refused.
+        const was = answers.get(partAt);
+        if (!was || (!was.ok && answerRank(answer) >= answerRank(was))) {
+          answers.set(partAt, { ...answer, name: uploads[partAt].originalname });
+        }
       }
     }
     // Each by the name it was sent as.

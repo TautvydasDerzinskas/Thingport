@@ -1467,7 +1467,13 @@ export async function plateToFileIn(
     // Its facts are kept only while it's the file they were read from, right up to the commit; across disks, while
     // it's the copy the move made of that file. A rewrite during the move is the move's own row's (`bytesAfter`).
     const after = held ? factsMoved(facts, moved) : null;
-    const stillHeld = !!after && (await factsHold(after, path.relative(STORAGE, to)));
+    let stillHeld = false;
+    if (after) {
+      // The last look before the commit: no row is written for a file gone since the move's.
+      const now = await fileState(to, "rename.look");
+      if (now.state !== "file") throw new HttpError(409, "The file is missing from storage", "file_missing");
+      stillHeld = now.ino === after.ino && now.size === after.size && now.mtimeNs === after.mtimeNs;
+    }
     if (metadata && !stillHeld) {
       throw new HttpError(409, "The file changed while it was being made the print; try again", "file_changed");
     }
