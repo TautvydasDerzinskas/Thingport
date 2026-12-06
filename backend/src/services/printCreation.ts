@@ -266,8 +266,18 @@ export async function refreshAutoPreparedMetadata(printId: string): Promise<void
       return;
     }
     if (filePath) {
-      const sniffed = await inspectPreparedPrint(filePath, plate0.filename);
-      if (sniffed) metadata = sniffed as unknown as Prisma.InputJsonValue;
+      // Kept only while it's the file read, looked at before and after (Fs 3): one changed meanwhile gets none, for
+      // the next read to fill.
+      const seen = await fileState(filePath, "scan.plate");
+      const sniffed = seen.state === "file" ? await inspectPreparedPrint(filePath, plate0.filename) : null;
+      const after = sniffed ? await fileState(filePath, "scan.plate") : null;
+      const same =
+        seen.state === "file" &&
+        after?.state === "file" &&
+        after.ino === seen.ino &&
+        after.size === seen.size &&
+        after.mtimeNs === seen.mtimeNs;
+      if (sniffed && same) metadata = sniffed as unknown as Prisma.InputJsonValue;
     }
   }
   await prisma.print.update({

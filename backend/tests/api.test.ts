@@ -808,8 +808,10 @@ describe("plate add/remove/reorder/rename", () => {
       const res = await auth(request(app).post(`/api/print/${modelId}/plates/rename`)).send({
         renames: [{ plate_id: a.id, filename: "arm.stl" }],
       });
-      expect(res.status).toBe(409);
-      expect((await prisma.plate.findUniqueOrThrow({ where: { id: a.id } })).storagePath).toBe(aside);
+      // Refused after the name was saved, as the move after it couldn't finish.
+      expect([res.status, res.body.code]).toEqual([409, "rename_unfinished"]);
+      const after = await prisma.plate.findUniqueOrThrow({ where: { id: a.id } });
+      expect([after.filename, after.storagePath]).toEqual(["arm.stl", aside]);
       expect(fs.existsSync(path.join(STORAGE, aside))).toBe(true);
     } finally {
       fs.rmSync(blocker);

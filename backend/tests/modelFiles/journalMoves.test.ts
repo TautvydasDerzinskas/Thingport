@@ -12,7 +12,9 @@ import {
   reconcileAtBoot,
   unsettledOperations,
 } from "../../src/modelFiles/journal";
+import os from "node:os";
 import { withModel } from "../../src/modelFiles/lane";
+import { copyOpened, openStored } from "../../src/modelFiles/storageFs";
 import { stagingPath } from "../../src/modelFiles/staging";
 import { addPlatesToPrint, removePlate, renamePlate } from "../../src/services/printCreation";
 import { plateAssetHome } from "../../src/services/modelAssets";
@@ -182,6 +184,26 @@ describe("a move of a model's files", () => {
       fs.writeFileSync(at(model.files[0].storagePath), notes);
     } finally {
       failed.mockRestore();
+    }
+  });
+
+  it("copies across disks no more of a file than it held when opened", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "copy-"));
+    try {
+      const from = path.join(dir, "growing.bin");
+      fs.writeFileSync(from, "first");
+      const opened = await openStored(from, "journal.move");
+      try {
+        // Added to once open: the copy stops at the size it was opened with, for the checks after to refuse.
+        fs.appendFileSync(from, " and more");
+        const made = await copyOpened(opened!.handle, path.join(dir, "copy.bin"), opened!.size);
+        expect(fs.readFileSync(path.join(dir, "copy.bin"), "utf8")).toBe("first");
+        expect(made.size).toBe(5);
+      } finally {
+        await opened!.handle.close();
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 

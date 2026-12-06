@@ -1253,6 +1253,66 @@ describe("changing what a file is", () => {
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 
+  it("refuses a copy across disks that another file took the place of at its journalled name", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    const original = path.join(STORAGE, row.storagePath);
+    const bytes = fs.readFileSync(original);
+    faults.at("rename:journal.move", 1, "EXDEV");
+    // The copy's look at its journalled name once written.
+    const looking = pauseAt("fileState:journal.place", 1);
+    const res = kit.start(() => patch(print.id, plate.id, { name: "print.3mf", role: "prepared" }));
+    await looking.reachedBy(res);
+    try {
+      const folder = path.dirname(original);
+      const temp = path.join(
+        folder,
+        fs.readdirSync(folder).find((name) => name.endsWith(".part"))!,
+      );
+      fs.writeFileSync(`${temp}.other`, "another file");
+      fs.renameSync(`${temp}.other`, temp);
+    } finally {
+      looking.release();
+    }
+    const done = await res;
+    expect([done.status, done.body.code]).toEqual([409, "file_changed"]);
+    expect(fs.readFileSync(original)).toEqual(bytes);
+    expect(fs.existsSync(path.join(path.dirname(original), "print.3mf"))).toBe(false);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it.skipIf(process.platform === "win32")("keeps a file's permissions when it's copied across disks", async () => {
+    const { print } = await model();
+    const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    const row = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id } });
+    fs.chmodSync(path.join(STORAGE, row.storagePath), 0o600);
+    faults.at("rename:journal.move", 1, "EXDEV");
+    const done = await patch(print.id, plate.id, { name: "print.3mf", role: "prepared" });
+    expect(done.status).toBe(200);
+    const file = await prisma.printFile.findUniqueOrThrow({ where: { id: done.body.file.id } });
+    expect(fs.statSync(path.join(STORAGE, file.storagePath)).mode & 0o777).toBe(0o600);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("keeps no print facts read of the next first plate when it changes as they're read", async () => {
+    const { print, plate: first } = await model();
+    const [job] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
+    const abs = path.join(STORAGE, (await prisma.plate.findUniqueOrThrow({ where: { id: job.id } })).storagePath);
+    // The look after its facts are read, once the first plate has left the plates: written over between the two.
+    const reading = pauseAt("fileState:scan.plate", 2, { path: abs });
+    const res = kit.start(() => patch(print.id, first.id, { role: "supporting" }));
+    await reading.reachedBy(res);
+    try {
+      fs.writeFileSync(abs, "not a zip any more");
+    } finally {
+      reading.release();
+    }
+    expect((await res).status).toBe(200);
+    expect((await prisma.print.findUniqueOrThrow({ where: { id: print.id } })).preparedMetadata).toBeNull();
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
   it("puts back a file written over between the move's look and its rename", async () => {
     const { print } = await model();
     const [plate] = (await add(print.id, [["job.3mf", await slicedThreeMf()]], { as: "plate" })).body.results;
@@ -1495,6 +1555,29 @@ describe("changing what a file is", () => {
     expect(served).not.toBe("another file");
     expect(fs.readFileSync(between!, "utf8")).toBe("another file");
     fs.rmSync(between!);
+    await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
+  });
+
+  it("puts a case-only rename's file, written to as it went, back in its old spelling when the look between fails", async (ctx) => {
+    const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
+    const [notes] = made.files;
+    const from = path.join(STORAGE, notes.storagePath);
+    if (!fs.existsSync(path.join(path.dirname(from), "NOTES.TXT"))) ctx.skip();
+    // Written to right before its first step, so its undo can't tell it by the stamp it was found with.
+    const stepping = pauseAt("rename:journal.move", 1);
+    faults.at("fileState:journal.source", 2, "EIO");
+    const res = kit.start(() => patch(made.print.id, notes.id, { name: "Notes.txt" }));
+    await stepping.reachedBy(res);
+    try {
+      fs.appendFileSync(from, " and more");
+    } finally {
+      stepping.release();
+    }
+    expect((await res).status).toBe(500);
+    const names = fs.readdirSync(path.dirname(from));
+    expect(names).toContain("notes.txt");
+    expect(fs.readFileSync(from, "utf8").endsWith(" and more")).toBe(true);
+    expect(names.filter((name) => name.endsWith(".move"))).toEqual([]);
     await request(app).delete(`/api/print/${made.print.id}`).set(auth()).expect(200);
   });
 

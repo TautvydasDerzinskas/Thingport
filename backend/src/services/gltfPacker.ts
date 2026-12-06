@@ -219,13 +219,6 @@ function findReferenced<T extends PackableFile>(
     looseNames ? path.posix.dirname(relative).toLowerCase() : path.posix.dirname(relative);
   const sameDir = (file: T) => dirKey(pathOf(file)) === dirKey(wanted) && inOwnFolder(file);
   const baseKey = (relative: string) => path.posix.basename(relative).toLowerCase();
-  // Then the whole path, its name in any case, when that finds one file: "Base.png" for a scene's "base.png".
-  const byCase = files.filter((file) => sameDir(file) && baseKey(pathOf(file)) === baseKey(wanted));
-  if (byCase.length === 1) return byCase[0];
-  if (byCase.length > 1) return undefined;
-  // Then by its whole path as it'll be kept: "textures/base.png " sent for "textures/base.png", before any file of
-  // its name alone is taken. From a folder read from disk only the name is read as kept, as a folder spelled
-  // otherwise is another folder.
   const kept = (name: string) => normalizeFileName(name).normalize("NFC").toLowerCase();
   // ".." stays itself: kept, it would read as a folder of that name ("imported-file").
   const keptPath = (relative: string) =>
@@ -234,12 +227,25 @@ function findReferenced<T extends PackableFile>(
       .map((part) => (part === ".." ? part : kept(part)))
       .join("/");
   const keptName = (relative: string) => kept(path.posix.basename(relative));
-  const byKeptPath = files.filter((file) =>
-    looseNames
-      ? keptPath(pathOf(file)) === keptPath(wanted)
-      : sameDir(file) && keptName(pathOf(file)) === keptName(wanted),
-  );
-  if (byKeptPath.length) return byKeptPath.length === 1 ? byKeptPath[0] : undefined;
+  // From disk, in the folder spelled as the scene writes it first, then in one only composed alike: the folder it
+  // names, when it's there, before another that only reads the same.
+  const rawWantedDir = path.posix.dirname(path.posix.normalize(path.posix.join(rawFolder, decoded)));
+  const asWritten = (file: T) => sameDir(file) && path.posix.dirname(rawPathOf(file)) === rawWantedDir;
+  for (const inDir of looseNames ? [sameDir] : [asWritten, sameDir]) {
+    // Then the whole path, its name in any case, when that finds one file: "Base.png" for a scene's "base.png".
+    const byCase = files.filter((file) => inDir(file) && baseKey(pathOf(file)) === baseKey(wanted));
+    if (byCase.length === 1) return byCase[0];
+    if (byCase.length > 1) return undefined;
+    // Then by its whole path as it'll be kept: "textures/base.png " sent for "textures/base.png", before any file of
+    // its name alone is taken. From a folder read from disk only the name is read as kept, as a folder spelled
+    // otherwise is another folder.
+    const byKeptPath = files.filter((file) =>
+      looseNames
+        ? keptPath(pathOf(file)) === keptPath(wanted)
+        : inDir(file) && keptName(pathOf(file)) === keptName(wanted),
+    );
+    if (byKeptPath.length) return byKeptPath.length === 1 ? byKeptPath[0] : undefined;
+  }
   // By its name alone, then by its name as it'll be kept ("buffer.bin " sent for a scene's "buffer.bin"), each when
   // that finds one file: among files that came without folders, wherever the scene is, and those in the folder the
   // scene names, so one in another folder is never taken for it. That folder is read as kept only from a caller's

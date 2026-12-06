@@ -368,6 +368,19 @@ describe("finding what a .gltf points at among files", () => {
     expect(packed).toContain(inside);
   });
 
+  it("takes a file from the folder a scene read from disk names as written before one only composed alike", async () => {
+    const { gltf, bin } = cubeGltf({ imageUri: "t\u00e9x/base.png" });
+    const named = write("left/t\u00e9x/base.png ", await png());
+    const alias = write("left/te\u0301x/Base.png", Buffer.from("another folder"));
+    const { packed } = await packGltfFiles(
+      [write("left/scene.gltf", gltf), write("left/scene.bin", bin), named, alias],
+      tempPath,
+      made,
+    );
+    expect(packed).toContain(named);
+    expect(packed).not.toContain(alias);
+  });
+
   it("takes a file for a bare name only from the scene's own folder, never a folder below it", async () => {
     const { gltf, bin } = cubeGltf({ imageUri: "base.png" });
     const below = write("left/textures/base.png", await png());

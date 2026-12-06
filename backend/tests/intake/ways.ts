@@ -156,24 +156,33 @@ function leftOut(sent: string[], results: FileAnswer[]): string[] {
   return results.filter((result) => !result.ok && result.code !== "junk").map((result) => result.name);
 }
 
-/** A scene packed with the files it names answers each of them with what it saved: the .glb's id, name and kind, the
- *  scene's own answer checked against the row saved. A file it took has no row of its own, so nothing else would tell
- *  a wrong answer for it; one two scenes share answers with the first that went in. */
-async function companionsAnswerAsScene(sent: { name: string; bytes: Buffer }[], results: FileAnswer[]): Promise<void> {
-  const answered = new Set<number>();
-  for (const [at, file] of sent.entries()) {
-    const scene = results[at];
-    // Packed as it'd be kept: "scene.gltf " is a scene too.
-    if (!normalizeFileName(file.name).toLowerCase().endsWith(".gltf") || !scene?.ok) continue;
-    const plate = scene.id ? await prisma.plate.findUnique({ where: { id: scene.id } }) : null;
-    const row = scene.id && !plate ? await prisma.printFile.findUnique({ where: { id: scene.id } }) : null;
+/** Each saved file's answer names its row in the model, with that row's name and kind; a scene packed with the files
+ *  it names answers each of them as it answered itself, with its .glb. A file it took has no row of its own, so
+ *  nothing else would tell a wrong answer for it; one two scenes share answers with the first that went in. */
+async function answersNameTheirRows(
+  printId: string,
+  sent: { name: string; bytes: Buffer }[],
+  results: FileAnswer[],
+): Promise<void> {
+  for (const result of results) {
+    if (!result.ok) continue;
+    const plate = result.id ? await prisma.plate.findFirst({ where: { id: result.id, printId } }) : null;
+    const row = result.id && !plate ? await prisma.printFile.findFirst({ where: { id: result.id, printId } }) : null;
     const saved = plate
       ? { filename: plate.filename, kind: "plate" }
       : row
         ? { filename: row.filename, kind: row.role === "PREPARED" ? "prepared" : "supporting" }
         : null;
-    const glb = saved?.filename.toLowerCase().endsWith(".glb");
-    if (!saved || !glb || saved.filename !== scene.filename || saved.kind !== scene.kind) {
+    if (!saved || saved.filename !== result.filename || saved.kind !== result.kind) {
+      throw new Error(`${result.name} answered as ${JSON.stringify(result)}, not as a file the model holds`);
+    }
+  }
+  const answered = new Set<number>();
+  for (const [at, file] of sent.entries()) {
+    const scene = results[at];
+    // Packed as it'd be kept: "scene.gltf " is a scene too.
+    if (!normalizeFileName(file.name).toLowerCase().endsWith(".gltf") || !scene?.ok) continue;
+    if (!scene.filename?.toLowerCase().endsWith(".glb")) {
       throw new Error(`${scene.name} answered as ${JSON.stringify(scene)}, not as the .glb saved for it`);
     }
     let uris: string[] = [];
@@ -373,7 +382,8 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
         sent.map((file) => path.basename(file.path)),
         results,
       );
-      await companionsAnswerAsScene(
+      await answersNameTheirRows(
+        id,
         sent.map((file) => ({ name: path.basename(file.path), bytes: file.bytes })),
         results,
       );
@@ -392,7 +402,8 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
         files.map((file) => file.name),
         results,
       );
-      await companionsAnswerAsScene(
+      await answersNameTheirRows(
+        id,
         files.map((file) => ({ name: file.name, bytes: Buffer.from(file.base64, "base64") })),
         results,
       );

@@ -284,6 +284,7 @@ async function placeAcross(
   // Journalled before the copy starts, so a crash mid-copy leaves nothing the journal can't find.
   await intend(op, [{ t: "temp", path: temp }]);
   const source = await openStored(staged, was ? "journal.move" : "journal.place");
+  let made: Stamp;
   if (!source) {
     if (was) throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
     throw new Error(`The staged file at ${staged} is gone`);
@@ -292,7 +293,7 @@ async function placeAcross(
     if (was && (source.ino !== was.ino || source.size !== was.size || source.mtimeNs !== was.mtimeNs)) {
       throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
     }
-    await copyOpened(source.handle, temp);
+    made = await copyOpened(source.handle, temp, source.size);
   } finally {
     await source.handle.close();
   }
@@ -300,6 +301,10 @@ async function placeAcross(
   const state = await fileState(temp, "journal.place");
   const copied = identityOf(state);
   if (!copied || state.state !== "file") throw new Error(`The copy at ${temp} is gone`);
+  // Still the file the copy wrote: one put at its journalled name since isn't installed in its place.
+  if (state.ino !== made.ino || state.size !== made.size || state.mtimeNs !== made.mtimeNs) {
+    throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
+  }
   await intend(op, [{ t: "place", candidates: [temp, to], staged: { ...copied, ino: state.ino } }]);
   await claim(async () => {
     if ((await entryState(to, "journal.place")).state !== "missing") {
@@ -348,15 +353,15 @@ export async function move(op: Op, from: string, to: string): Promise<Moved | "m
         if (!via || !(await sameEntry(from, to, "journal.target"))) return "taken";
         if (await sourceChanged()) return "changed";
         await renameEntry(from, via, "journal.move");
-        // Looked at again right before the second step, by its inode alone (one written to in place is still the file
-        // moved): a file put at the journalled name meanwhile isn't taken to the new one.
-        const between = await fileState(via, "journal.source");
-        if (between.state !== "file" || between.ino !== was.ino) return "lost";
         try {
+          // Looked at again right before the second step, by its inode alone (one written to in place is still the
+          // file moved): a file put at the journalled name meanwhile isn't taken to the new one.
+          const between = await fileState(via, "journal.source");
+          if (between.state !== "file" || between.ino !== was.ino) return "lost";
           await renameEntry(via, to, "journal.move");
         } catch (err) {
-          // Halfway: back to its old name, while nothing took its place and the file at the journalled one, looked at
-          // last, right before the rename, is this inode.
+          // Halfway (the look or the second step failed): back to its old name, while nothing took its place and the
+          // file at the journalled one, looked at last, right before the rename, is this inode.
           if ((await entryState(from, "journal.move")).state === "missing") {
             const there = await fileState(via, "journal.move");
             if (there.state === "file" && there.ino === was.ino) {

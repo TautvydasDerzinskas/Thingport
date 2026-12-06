@@ -1011,7 +1011,8 @@ const addModelFiles: McpToolDefinition = {
     "answered on its own in `results`: one that fails leaves the others added. Sent again with the same `op_id` and " +
     "the whole list in its order (each file is keyed by its place, so never only the ones that failed), the files " +
     "the first call saved answer with what it saved instead of being added twice, and those it couldn't store are " +
-    "tried again. `files` is the model's files after; when they can't be read, `files_error` says so and " +
+    "tried again; a .gltf scene is packed again first, so one saved before that can't be packed now answers with " +
+    "that error, still saved. `files` is the model's files after; when they can't be read, `files_error` says so and " +
     "list_model_files gives them, the files added all the same. " +
     `Files go as base64, up to ${MCP_UPLOAD_MAX_BYTES / MB} MB in all.`,
   readOnly: false,

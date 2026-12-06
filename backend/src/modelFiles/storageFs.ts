@@ -262,21 +262,29 @@ export async function removeTree(abs: string): Promise<void> {
 }
 
 /** A copy of `from` at `to`, never over a file there: a placement across disks (EXDEV). */
-/** Copies what `source` holds, from its start, to a new file at `to` (EEXIST when one is there): the bytes of the file
- *  opened, whatever its path holds by now. The handle stays open, for its caller to close. */
-export async function copyOpened(source: FileHandle, to: string): Promise<void> {
-  const target = await fs.open(to, "wx");
+/** Copies the first `size` bytes `source` holds (its size when opened) to a new file at `to` (EEXIST when one is
+ *  there), with no wider permissions than the source's: the bytes of the file opened, whatever its path holds by now,
+ *  and no more of them however long a writer keeps adding. Returns the copy as written, from its own handle. The source
+ *  handle stays open, for its caller to close. */
+export async function copyOpened(
+  source: FileHandle,
+  to: string,
+  size: number,
+): Promise<{ size: number; mtimeNs: string; ino: string }> {
+  const target = await fs.open(to, "wx", (await source.stat()).mode & 0o777);
   try {
     // Read and written by position, so neither handle is closed by a stream's end.
     const chunk = Buffer.allocUnsafe(1 << 20);
     let at = 0;
-    for (;;) {
-      const { bytesRead } = await source.read(chunk, 0, chunk.length, at);
+    while (at < size) {
+      const { bytesRead } = await source.read(chunk, 0, Math.min(chunk.length, size - at), at);
       if (!bytesRead) break;
       let written = 0;
       while (written < bytesRead) written += (await target.write(chunk, written, bytesRead - written)).bytesWritten;
       at += bytesRead;
     }
+    const made = await target.stat({ bigint: true });
+    return { size: Number(made.size), mtimeNs: String(made.mtimeNs), ino: String(made.ino) };
   } finally {
     await target.close();
   }

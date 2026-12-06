@@ -218,6 +218,11 @@ describe("the set_model_file_role grant", () => {
     const adds = await make("adds", ["search_models", "add_model_files"]);
     const has = await make("has", ["add_model_files", "set_model_file_role"]);
     const reads = await make("reads", ["search_models"]);
+    // Anyone else it reaches, put back after: the database is shared with the files that run later.
+    const others = await prisma.user.findMany({
+      where: { id: { notIn: [adds, has, reads] }, apiTokenMcpTools: { has: "add_model_files" } },
+      select: { id: true, apiTokenMcpTools: true },
+    });
     try {
       await prisma.$executeRawUnsafe(fs.readFileSync(MIGRATION, "utf8"));
       const tools = async (id: string) => (await prisma.user.findUniqueOrThrow({ where: { id } })).apiTokenMcpTools;
@@ -226,6 +231,9 @@ describe("the set_model_file_role grant", () => {
       expect(await tools(reads)).toEqual(["search_models"]);
     } finally {
       await prisma.user.deleteMany({ where: { id: { in: [adds, has, reads] } } });
+      for (const other of others) {
+        await prisma.user.update({ where: { id: other.id }, data: { apiTokenMcpTools: other.apiTokenMcpTools } });
+      }
     }
   });
 });
