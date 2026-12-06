@@ -5,7 +5,7 @@ import type { Express } from "express";
 import request from "supertest";
 import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
-import { isJunk, keptFileName, normalizeFileName } from "../../src/files/names";
+import { isJunk, keptFileName, normalizeFileName, numberedName, type NormalName } from "../../src/files/names";
 import { DEFAULT_MCP_TOOL_NAMES } from "../../src/mcp/tools";
 import { consumeFolder, NOT_IMPORTED_DIR, setConsumeSettings } from "../../src/services/consumeService";
 import { binary, html, json, type FetchHandler } from "../providers/support";
@@ -168,11 +168,12 @@ async function rowIds(printId: string): Promise<Set<string>> {
 /** Whether a row's name is the one a file sent as `name` is kept under: numbered apart (" (2)") when that was taken, a
  *  scene's as its .glb. */
 function keptAs(filename: string, name: string): boolean {
-  const kept = keptFileName(normalizeFileName(name))
-    .replace(/\.gltf$/i, ".glb")
-    .toLowerCase();
+  const kept = keptFileName(normalizeFileName(name)).replace(/\.gltf$/i, ".glb") as NormalName;
   const got = filename.toLowerCase();
-  return got === kept || got.replace(/ \(\d+\)/, "") === kept;
+  if (got === kept.toLowerCase()) return true;
+  // Numbered as the server numbers it: near the length limit, its stem is cut to make room for " (n)".
+  const n = / \((\d+)\)(\.[^.]*)?$/.exec(filename)?.[1];
+  return n !== undefined && got === numberedName(kept, Number(n)).toLowerCase();
 }
 
 /** Each saved file's answer names its own row, one the call made, with that row's name and kind and the name the file

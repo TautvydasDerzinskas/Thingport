@@ -408,6 +408,37 @@ describe("consume folder", () => {
     expect(fs.readFileSync(path.join(aside, "kit", "mesh.bin"))).toEqual(Buffer.from([7, 7, 7, 7]));
   });
 
+  it("never takes back a scene's file that was replaced as it went aside", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    await unpackableScene("Replaced.zip", Buffer.from([9, 9, 9, 9]));
+    const aside = path.join(dir, NOT_IMPORTED_DIR);
+    // Once the scene is copied aside and known as its copy, it's replaced by hand, and a buffer is put where its own
+    // is about to go.
+    const lstat = fsp.lstat;
+    const scene = path.join(aside, "kit", "part.gltf");
+    let replaced = false;
+    const racing = vi.spyOn(fsp, "lstat").mockImplementation((async (...args: unknown[]) => {
+      const found = await Reflect.apply(lstat, fsp, args);
+      if (String(args[0]) === scene && !replaced) {
+        replaced = true;
+        fs.writeFileSync(`${scene}.new`, "replaced by hand");
+        fs.renameSync(`${scene}.new`, scene);
+        fs.writeFileSync(path.join(aside, "kit", "mesh.bin"), "put back by hand");
+      }
+      return found;
+    }) as never);
+    try {
+      expect((await consumeFolder(dir)).failed).toHaveLength(2);
+    } finally {
+      racing.mockRestore();
+    }
+    // Both left as they were put, and the scene in a folder of its own.
+    expect(fs.readFileSync(path.join(aside, "kit", "part.gltf"), "utf8")).toBe("replaced by hand");
+    expect(fs.readFileSync(path.join(aside, "kit", "mesh.bin"), "utf8")).toBe("put back by hand");
+    expect(fs.readdirSync(path.join(aside, "part", "kit")).toSorted()).toEqual(["mesh.bin", "part.gltf"]);
+  });
+
   it("copies a buffer two scenes share aside again for the second when the first one's copy was moved away", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });

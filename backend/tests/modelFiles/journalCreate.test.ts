@@ -78,6 +78,7 @@ describe("a new model", () => {
       ["chosen.gcode", "PREPARED"],
     ]);
     expect(print.preparedFileId).toBe(kept[1].id);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
   it("numbers the second of two files of one name, rather than refuse the create", async () => {

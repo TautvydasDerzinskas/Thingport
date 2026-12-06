@@ -276,25 +276,26 @@ const LIBRARY_PAGES_AT_MOST = 10;
  *  goes on to the next, so an answer is empty only at the library's end, or past ten pages with `next_offset` left. */
 export async function listStudioLibrary(userId: string, q: string | undefined, offset: number) {
   const query = q?.trim() || undefined;
-  // One read of the library for the pages an answer may look at: each read loads every match to sort it.
-  const window = await listPrints(
-    userId,
-    { q: query },
-    { sort: query ? "relevance" : "newest", limit: LIBRARY_PAGE * LIBRARY_PAGES_AT_MOST, offset },
-  );
   const models: { id: string; title: string; thumb_url: string | null; files: StudioLibraryFile[] }[] = [];
+  // A page read at a time, so an answer prepares only the models it looks at: most find some on the first.
   let looked = 0;
-  while (looked < window.prints.length && !models.length) {
-    for (const print of window.prints.slice(looked, looked + LIBRARY_PAGE)) {
+  let more = true;
+  for (let page = 0; page < LIBRARY_PAGES_AT_MOST && more && !models.length; page++) {
+    const read = await listPrints(
+      userId,
+      { q: query },
+      { sort: query ? "relevance" : "newest", limit: LIBRARY_PAGE, offset: offset + looked },
+    );
+    for (const print of read.prints) {
       const files = print.plates
         .filter((plate) => studioImportable(plate.filename))
         .map((plate) => ({ id: plate.id, name: plate.filename, size: plate.size }));
       if (files.length)
         models.push({ id: print.id, title: print.title || print.name, thumb_url: print.thumb_url, files });
     }
-    looked = Math.min(looked + LIBRARY_PAGE, window.prints.length);
+    looked += read.prints.length;
+    more = read.hasMore && read.prints.length > 0;
   }
-  const more = looked < window.prints.length || window.hasMore;
   return { models, next_offset: more ? offset + looked : null };
 }
 

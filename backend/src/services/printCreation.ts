@@ -1407,6 +1407,11 @@ export async function removePlateIn(
     if (plates.length <= 1) {
       throw new HttpError(409, "Cannot remove the only plate of a print; delete the print instead.");
     }
+    // The model's print facts read of its first plate go with it, in the same commit: the read of the next first plate
+    // after the turn only fills them again, and one that fails leaves none rather than the removed plate's (Fs 3).
+    if (plates[0].id === plateId) {
+      await tx.print.update({ where: { id: print.id }, data: { preparedMetadata: Prisma.JsonNull } });
+    }
     await tx.plate.delete({ where: { id: plateId } });
     await renumberPlates(
       tx,

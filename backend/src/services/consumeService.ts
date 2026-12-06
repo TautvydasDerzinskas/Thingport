@@ -500,8 +500,12 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
    *  it can't be placed. */
   const placeSceneAside = async (scene: Item[]): Promise<boolean> => {
     const named = scene.find((item) => isGltfName(item.rel)) ?? scene[0];
+    type Made = { ino: bigint; size: bigint; mtimeNs: bigint };
+    const sameCopy = (stat: fsSync.BigIntStats | null, copy: Made) =>
+      !!stat?.isFile() && stat.ino === copy.ino && stat.size === copy.size && stat.mtimeNs === copy.mtimeNs;
+    const lookAt = (at: string) => fs.lstat(at, { bigint: true }).catch(() => null);
     for (let attempt = 0; attempt < 5; attempt++) {
-      const made: { item: Item; at: string }[] = [];
+      const made: { item: Item; at: string; copy: Made | null }[] = [];
       try {
         const base = attempt === 0 ? asideRoot : await freshFolder(path.join(asideRoot, path.parse(named.rel).name));
         for (const item of scene) {
@@ -515,27 +519,30 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
               throw err;
             });
             if (there) {
-              const same = there.isFile() && there.ino === copied.ino && there.size === copied.size;
-              if (same && there.mtimeNs === copied.mtimeNs) continue;
+              if (sameCopy(there, copied)) continue;
               throw Object.assign(new Error(`${to} is no longer the copy set aside`), { code: "EEXIST" });
             }
           }
           await fs.mkdir(path.dirname(to), { recursive: true });
           await fs.copyFile(item.path, to, fsSync.constants.COPYFILE_EXCL);
-          made.push({ item, at: to });
+          // What the copy is, to take back only it and for a later scene to tell it by; one that can't be looked at
+          // is neither taken back nor reused.
+          const stat = await lookAt(to);
+          made.push({ item, at: to, copy: stat ? { ino: stat.ino, size: stat.size, mtimeNs: stat.mtimeNs } : null });
         }
       } catch (err) {
-        for (const { at } of made) await fs.rm(at, { force: true }).catch(() => undefined);
+        // Taken back only while each is still the copy made: one put in its place since stays.
+        for (const { at, copy } of made) {
+          if (copy && sameCopy(await lookAt(at), copy)) await fs.rm(at, { force: true }).catch(() => undefined);
+        }
         if (isPlaceTaken(err)) continue;
         console.error("Consume folder: couldn't set aside", named.rel, err);
         return false;
       }
-      for (const { item, at } of made) {
+      for (const { item, at, copy } of made) {
         if (!asideAt.has(item)) summary.failed.push(item.rel);
-        // What the copy is, for a later scene to tell it by; one that can't be looked at isn't reused.
-        const stat = await fs.lstat(at, { bigint: true }).catch(() => null);
-        const places = asideAt.get(item) ?? new Map();
-        if (stat) places.set(at, { ino: stat.ino, size: stat.size, mtimeNs: stat.mtimeNs });
+        const places = asideAt.get(item) ?? new Map<string, Made>();
+        if (copy) places.set(at, copy);
         asideAt.set(item, places);
       }
       return true;

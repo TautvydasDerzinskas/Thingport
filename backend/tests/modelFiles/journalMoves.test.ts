@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -788,6 +789,79 @@ describe("a move of a model's files", () => {
     }
   });
 
+  it.skipIf(process.platform === "win32")(
+    "keeps an original whose copy is written to in place once its move across disks commits, its time put back",
+    async () => {
+      const owner = await kit.user();
+      const model = await kit.model(owner, { plates: ["Landed.stl"] });
+      const from = at(model.plates[0].storagePath);
+      const bytes = model.plates[0].bytes;
+      faults.at("rename:journal.move", 1, "EXDEV");
+      const before = mismatchedFiles();
+      // The removal's look at the copy, once the move commits: its first byte changed in place just before, and its
+      // modified time put back to the nanosecond (`touch -r` from a `cp -p` of it).
+      const removing = pauseAt("fileState:journal.remove", 1);
+      const moving = kit.start(() => relocate(model));
+      await removing.reachedBy(moving);
+      let copy = "";
+      try {
+        copy = at((await rows(model.print.id)).plates[0].storagePath);
+        execFileSync("cp", ["-p", copy, `${copy}.times`]);
+        const fd = fs.openSync(copy, "r+");
+        try {
+          fs.writeSync(fd, Buffer.from([bytes[0] ^ 0xff]), 0, 1, 0);
+        } finally {
+          fs.closeSync(fd);
+        }
+        execFileSync("touch", ["-m", "-r", `${copy}.times`, copy]);
+        fs.rmSync(`${copy}.times`);
+      } finally {
+        removing.release();
+      }
+      await moving;
+      // No copy holds the bytes it had, so the original stays, reported.
+      expect(fs.readFileSync(from)).toEqual(bytes);
+      expect(mismatchedFiles()).toBe(before + 1);
+      fs.rmSync(from);
+      fs.writeFileSync(copy, bytes);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "refuses a copy across disks when a link takes the original's place once it's opened",
+    async () => {
+      const owner = await kit.user();
+      const model = await kit.model(owner, { plates: ["Swapped.stl"] });
+      const from = at(model.plates[0].storagePath);
+      faults.at("rename:journal.move", 1, "EXDEV");
+      // Once it's open, before it's read: the file put aside, a link to it at its place.
+      const opened = pauseAt("opened:journal.move", 1, { path: from });
+      const open = fsp.open;
+      const copies: string[] = [];
+      const watching = vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
+        if (String(args[0]).endsWith(".part")) copies.push(String(args[0]));
+        return Reflect.apply(open, fsp, args);
+      }) as never);
+      const moving = kit.start(() => relocate(model));
+      try {
+        await opened.reachedBy(moving);
+        fs.renameSync(from, `${from}.real`);
+        fs.symlinkSync(`${from}.real`, from);
+      } finally {
+        opened.release();
+      }
+      try {
+        await expect(moving).rejects.toMatchObject({ status: 409, code: "file_changed" });
+        expect(copies).toEqual([]);
+        expect((await rows(model.print.id)).plates[0].storagePath).toBe(model.plates[0].storagePath);
+      } finally {
+        watching.mockRestore();
+        fs.rmSync(from, { force: true });
+        fs.renameSync(`${from}.real`, from);
+      }
+    },
+  );
+
   it("keeps an original written to in place after its move across disks commits, its modified time put back", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { plates: ["Kept.stl"] });
@@ -1078,6 +1152,18 @@ describe("a plate's removal", () => {
     expect(fs.existsSync(at(going.storagePath))).toBe(false);
     expect(await operations(model.print.id)).toEqual([]);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("takes a removed first plate's print facts with it, though the next one's file can't be read", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["First.stl", "Second.stl"] });
+    const [first, second] = model.plates;
+    await prisma.print.update({ where: { id: model.print.id }, data: { preparedMetadata: { print_time: 60 } } });
+    const print = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
+    // The read of the new first plate, after the turn, fails.
+    faults.at("fileState:scan.plate", 1, "EIO", { path: at(second.storagePath) });
+    await removePlate(print, first.id);
+    expect((await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } })).preparedMetadata).toBeNull();
   });
 
   it("leaves a removed plate's file that changed before its removal, and counts it", async () => {

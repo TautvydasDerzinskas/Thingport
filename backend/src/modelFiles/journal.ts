@@ -486,17 +486,25 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
       // The original as the copy read it, its change time too: a write that puts its bytes and modified time back
       // refuses the move until it commits, and keeps the original from its removal after.
       const original: Stamp = { ...was, ctimeNs: sourceCtimeNs };
-      await intend(op, [
-        { t: "placed", path: to, staged: { ...copied, ino } },
-        { t: "remove", path: from, identity: original, copy: { path: to, ...copied, ino } },
-      ]);
+      const removalAt = (live.get(op.id)?.length ?? 0) + 1;
+      const removal: Extract<Entry, { t: "remove" }> = {
+        t: "remove",
+        path: from,
+        identity: original,
+        copy: { path: to, ...copied, ino },
+      };
+      await intend(op, [{ t: "placed", path: to, staged: { ...copied, ino } }, removal]);
       // The copy is of the file found only while the original is still that file after it: a row keeps nothing read
       // of other bytes.
       if (!sameStamp(await entryState(from, "journal.move"), original)) {
         throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
       }
       // And the copy still where it landed, as a rename's file is looked at.
-      if (!sameStamp(await entryState(to, "journal.landed"), { ...copied, ino })) throw changed();
+      const landed = await entryState(to, "journal.landed");
+      if (landed.state !== "file" || !sameStamp(landed, { ...copied, ino })) throw changed();
+      // Its change time as it is now, after the rename that moved it: the original goes only while the copy still has
+      // it, so a copy written to in place since, its size and modified time put back, keeps the original.
+      await amend(op, removalAt, { ...removal, copy: { path: to, ...copied, ino, ctimeNs: landed.ctimeNs } });
       now = { ...copied, ino };
     }
     await syncChain(path.dirname(to));

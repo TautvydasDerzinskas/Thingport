@@ -140,10 +140,17 @@ export async function openStored(
   { follow = true }: { follow?: boolean } = {},
 ): Promise<OpenedFile | null> {
   let handle: FileHandle;
+  // Where the open can't refuse a link itself (Windows has no O_NOFOLLOW), one is looked for first. One put there
+  // after that look is followed to a file moved to make room for it, which its caller's look at the file opened
+  // refuses (its change time moved) before a byte is read.
+  const noFollow = fsSync.constants.O_NOFOLLOW;
   try {
     await checkpoint(`open:${site}`, { path: abs });
-    const noFollow = follow ? 0 : (fsSync.constants.O_NOFOLLOW ?? 0);
-    handle = await fs.open(abs, fsSync.constants.O_RDONLY | fsSync.constants.O_NONBLOCK | noFollow);
+    if (!follow && noFollow === undefined && (await fs.lstat(abs)).isSymbolicLink()) return null;
+    handle = await fs.open(
+      abs,
+      fsSync.constants.O_RDONLY | fsSync.constants.O_NONBLOCK | (follow ? 0 : (noFollow ?? 0)),
+    );
   } catch (err) {
     if (isMissingError(err)) return null;
     if (!follow && (err as NodeJS.ErrnoException | null)?.code === "ELOOP") return null;
