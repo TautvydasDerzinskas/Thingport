@@ -76,5 +76,5 @@
   "toast.openQueue": "打开打印队列",
   "toast.failed": "无法保存：{error}",
   "toast.queued": "{name} 已加入你的打印队列",
-  "toast.stale": "有人刚刚改了它：看板显示的是现在的状态。"
+  "toast.stale": "有人刚刚改了它：正在重新读取看板。"
 }

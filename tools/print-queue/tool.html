@@ -231,6 +231,11 @@
     background: color-mix(in srgb, var(--pq-band) 15%, var(--tp-paper));
     box-shadow: inset 0 -2px var(--pq-band);
   }
+  /* The dark theme's text is lighter than its panel by less, so there it sits on the panel itself, as all text does. */
+  .pq[data-mode="dark"] .pq-band {
+    background: var(--tp-paper);
+    box-shadow: inset 0 -3px var(--pq-band);
+  }
   .pq-band[data-status="printing"] {
     --pq-band: var(--tp-warning);
   }
@@ -254,16 +259,17 @@
     align-self: flex-start;
     margin-top: 3px;
     padding: 2px 10px;
-    border: 1px solid var(--tp-accent);
+    border: 1.5px solid var(--tp-accent);
     border-radius: 6px;
-    color: var(--tp-accent-ink);
-    background: var(--tp-accent);
+    /* The theme's text on the panel, readable whatever the accent; the accent outlines it. */
+    color: var(--tp-text);
+    background: var(--tp-paper);
     font-size: 12px;
     font-weight: 600;
     transition: background-color 150ms;
   }
   .pq-claim:hover {
-    background: color-mix(in srgb, var(--tp-accent) 85%, var(--tp-text));
+    background: color-mix(in srgb, var(--tp-accent) 10%, var(--tp-paper));
   }
   .pq-card.pq-dragging {
     opacity: 0.45;

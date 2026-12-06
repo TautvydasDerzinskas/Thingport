@@ -80,5 +80,5 @@
   "toast.openQueue": "Ouvrir la file d’impression",
   "toast.failed": "Enregistrement impossible : {error}",
   "toast.queued": "{name} est dans votre file d’impression",
-  "toast.stale": "Quelqu'un l'a modifié entre-temps : le tableau montre l'état actuel."
+  "toast.stale": "Quelqu'un l'a modifié entre-temps : le tableau se recharge."
 }

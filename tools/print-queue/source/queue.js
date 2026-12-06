@@ -9,6 +9,8 @@ export const ACTIVE = new Set(["queued", "printing"]);
 
 /** A job's key among the user's shared entries. */
 export const JOB = "job:";
+// The most characters a notification's value may have.
+const NOTIFY_TEXT = 200;
 
 const TONES = { queued: "waiting", printing: "active", printed: "done", failed: "failed" };
 
@@ -59,12 +61,13 @@ export function lends(job) {
 
 /** Someone else's job `key` changed to `value`, as the `previous` and `next` that `shared.replace` takes. `before` is
  *  what was read, `{ value, lend }`: both are compared, so a change of theirs meanwhile wins. Their model stays lent
- *  only while the job still waits or prints, and only if they lent it: a helper never starts lending it. */
-export function theirChange(key, before, value) {
+ *  while the job still waits or prints, and is lent again on its way back there where `mayLend`: they let the reader
+ *  print theirs, which is their choice to lend, social features are on and the job still has its model. */
+export function theirChange(key, before, value, mayLend = false) {
   const lent = Boolean(before.lend);
   return {
     previous: { key, store: "shared", value: before.value, lend: lent },
-    next: { key, store: "shared", value, lend: lent && lends(value) },
+    next: { key, store: "shared", value, lend: (lent || mayLend) && lends(value) },
   };
 }
 
@@ -91,9 +94,17 @@ export function printedBy(job, ownerId) {
 
 /** What a helper's move tells the job's writer, as a notification: printed or failed, nothing else. */
 export function notifyFor(job, status) {
-  if (status === "printed") return { key: "notify.printed", values: { name: job.name }, tone: "success" };
-  if (status === "failed") return { key: "notify.failed", values: { name: job.name }, tone: "error" };
+  if (status === "printed") return { key: "notify.printed", values: { name: notifyName(job.name) }, tone: "success" };
+  if (status === "failed") return { key: "notify.failed", values: { name: notifyName(job.name) }, tone: "error" };
   return undefined;
+}
+
+/** A model's name as a notification takes it, 200 characters at most, so a longer one can't stop the change saving. */
+function notifyName(name) {
+  if (name.length <= NOTIFY_TEXT) return name;
+  const cut = name.slice(0, NOTIFY_TEXT - 1);
+  // Not half of a character that takes two.
+  return `${/[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut}…`;
 }
 
 /** When its status last changed. */
@@ -222,12 +233,15 @@ export function clashes(entries) {
 /** A read of shared entries gives 5,000 at most, newest first. */
 const PAGE = 5000;
 
-/** Saves `value` over `before`, the user's job `key` as the board last read or saved it, only if it's still that: a
- *  change someone printing theirs made meanwhile isn't overwritten. It's saved with its model, which it lends while it
- *  waits or prints once `lending` (true or false, or a promise of either) says; without, once that model is gone.
- *  Gives back `{ lend }`, as saved, or null when the job changed meanwhile or is gone. */
+/** Saves `value` over `before`, the user's job `key` as the board last read or saved it (`{ value, lend }`), only if
+ *  it's still that, its lending too: a change someone printing it made meanwhile, or a choice to stop lending saved on
+ *  another board, isn't overwritten. It's saved with its model, which it lends while it waits or prints once `lending`
+ *  (true or false, or a promise of either) says; without, once that model is gone. Gives back `{ lend }`, as saved, or
+ *  null when the job changed meanwhile or is gone. */
 export async function saveOver(shared, key, before, value, lending) {
-  const previous = { key, store: "shared", value: before };
+  const previous = { key, store: "shared", value: before.value };
+  // A Thingport instance too old to say whether it lends doesn't compare it.
+  if (typeof before.lend === "boolean") previous.lend = before.lend;
   const lend = Boolean(await lending) && lends(value);
   try {
     return (await shared.replace(previous, { key, store: "shared", value, model: value.modelId, lend }))

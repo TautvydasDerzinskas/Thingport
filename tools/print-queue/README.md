@@ -47,8 +47,9 @@ Each job is a shared entry `job:<id>`, saved with the model it's about, so `shar
 model and every copy of it. It lends that model (`lend`) while it waits or prints, once the user lets people print
 theirs (the audience's `helpers`) and `thingport.social()` says social features are on; the model stays open while any
 of the user's jobs lends it. Someone else's job the reader may print comes back `editable`, and is changed with
-`shared.replace(previous, next, { owner, notify })`, with the value and `lend` it was read with as `previous`; it lends
-their model only while they did and it still waits or prints. The user's own changes go the same way, over the job as
+`shared.replace(previous, next, { owner, notify })`, with the value and `lend` it was read with as `previous`. It keeps
+their model lent while the job waits or prints, and lends it again when the job goes back there, since letting the
+reader print theirs (`editable`) is their choice to lend, while social features are on. The user's own changes go the same way, over the job as
 the board read it, so a change of the person printing it meanwhile isn't overwritten, and each asks the user's choice
 again as it saves. Choosing in the share dialog, and every read of the board, saves the user's jobs again where their
 lending doesn't match the choice. The job keeps who moved it on as `printer`. The chips are worked out from those as the page shows them: for each person, a printing

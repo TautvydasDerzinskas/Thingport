@@ -82,5 +82,5 @@
   "toast.openQueue": "Atidaryti spausdinimo eilę",
   "toast.failed": "Nepavyko įrašyti: {error}",
   "toast.queued": "„{name}“ jūsų spausdinimo eilėje",
-  "toast.stale": "Kažkas tai ką tik pakeitė – lenta rodo, kaip yra dabar."
+  "toast.stale": "Kažkas tai ką tik pakeitė – lenta įkeliama iš naujo."
 }

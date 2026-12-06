@@ -78,5 +78,5 @@
   "toast.openQueue": "Open print queue",
   "toast.failed": "Couldn't save that: {error}",
   "toast.queued": "{name} is in your print queue",
-  "toast.stale": "Someone changed it meanwhile: the board shows it as it is now."
+  "toast.stale": "Someone changed it meanwhile: reading the board again."
 }

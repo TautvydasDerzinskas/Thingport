@@ -62,9 +62,17 @@ const inTurn = writesInTurn();
  *  see each other's models at all. A Thingport instance too old to say keeps them shut. */
 async function lendingOn(thingport, audience) {
   try {
-    if (typeof thingport.social !== "function") return false;
-    const [social, chosen] = await Promise.all([thingport.social(), audience ?? thingport.shared.audience()]);
-    return Boolean(social?.enabled) && chosen?.helpers === true;
+    if (!(await socialOn(thingport))) return false;
+    return (await (audience ?? thingport.shared.audience()))?.helpers === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the instance's social features are on; off on a Thingport instance too old to say. */
+async function socialOn(thingport) {
+  try {
+    return typeof thingport.social === "function" && Boolean((await thingport.social())?.enabled);
   } catch {
     return false;
   }
@@ -359,6 +367,8 @@ export function modelInfo(thingport) {
 export default function mount(thingport) {
   const { root, shared, models, ui, t, labels, language, context } = thingport;
   const shell = root.querySelector(".pq");
+  // The theme, for what the stylesheet draws apart in the dark one; the script runs again when it changes.
+  shell.dataset.mode = thingport.theme?.mode ?? "light";
   const board = root.querySelector("#pq-board");
   const peopleBar = root.querySelector(".pq-people");
   const shareLabel = root.querySelector("#pq-share-label");
@@ -373,6 +383,9 @@ export default function mount(thingport) {
   // The card being dragged, by its writer and key: a key is its writer's own, so two people's can match.
   let dragKey = null;
   let dragWho = null;
+  // Whether social features are on, as the board's last read found: someone else's job going back to the queue lends
+  // its model again only then.
+  let socialNow = false;
   // Notes whose save wasn't kept while another was being written, kept until opened again.
   const unsaved = new Map();
   // The latest note sent for each job: one whose save isn't kept comes back only while it's the latest.
@@ -432,9 +445,10 @@ export default function mount(thingport) {
   async function load() {
     const at = changes;
     const read = ++reads;
-    const [all, about] = await Promise.all([
+    const [all, about, social] = await Promise.all([
       allJobs(shared),
       context.modelId ? allJobs(shared, { model: context.modelId }).catch(() => []) : [],
+      socialOn(thingport),
     ]);
     if (closed || read !== reads) return;
     // Not under a drag, nor under the model picker, which hands focus back to the Add model button it opened from.
@@ -448,11 +462,14 @@ export default function mount(thingport) {
       return;
     }
     entries = all;
+    socialNow = social;
+    // A note being written on a job gone since closes.
+    if (editing !== null && !all.some((entry) => entry.mine && entry.key === editing)) editing = null;
     const retry = missed.size > 0;
     for (const modelId of missed) looks.delete(modelId);
     missed.clear();
     stored.clear();
-    for (const entry of all) if (entry.mine) stored.set(entry.key, entry.value);
+    for (const entry of all) if (entry.mine) stored.set(entry.key, { value: entry.value, lend: entry.lend });
     here = new Set(about.map((entry) => `${entry.user?.id}:${entry.key}`));
     const found = boardSignature(all, here);
     // Nothing new, and no thumbnail to ask for again: the board stays as it is, focus and all.
@@ -542,6 +559,11 @@ export default function mount(thingport) {
   }
 
   function render() {
+    // Not under a drag, which would lose the card being dragged and the end of the drag with it: drawn once it ends.
+    if (dragKey) {
+      due = true;
+      return;
+    }
     renderPeople();
     if (entries === null) {
       for (const list of board.querySelectorAll(".pq-list")) list.innerHTML = '<li class="pq-skeleton"></li>'.repeat(2);
@@ -646,7 +668,9 @@ export default function mount(thingport) {
    *  when that fails, or they changed it meanwhile, the board goes back and reads again. */
   const keepTheirs = (entry, edit, notify) => {
     const before = { value: entry.value, lend: entry.lend };
-    const replacing = theirChange(entry.key, before, edit(before.value));
+    // Letting the reader print theirs is the writer's choice to lend while a job waits or prints.
+    const mayLend = entry.editable === true && Boolean(entry.modelId) && socialNow;
+    const replacing = theirChange(entry.key, before, edit(before.value), mayLend);
     const after = replacing.next.value;
     entry.value = after;
     entry.lend = replacing.next.lend;
@@ -683,12 +707,12 @@ export default function mount(thingport) {
       let saved = false;
       try {
         saved = await inTurn(entry.key, async () => {
-          const from = stored.get(entry.key) ?? before;
-          const value = edit(from);
+          const from = stored.get(entry.key) ?? { value: before, lend: entry.lend };
+          const value = edit(from.value);
           // Whether it lends is asked as it's saved, so a choice made since, on any board, is the one followed.
           const kept = await saveOver(shared, entry.key, from, value, lendingOn(thingport));
           if (!kept) return false;
-          stored.set(entry.key, value);
+          stored.set(entry.key, { value, lend: kept.lend });
           entry.lend = kept.lend;
           return true;
         });
@@ -792,7 +816,8 @@ export default function mount(thingport) {
   /** A note whose save wasn't kept opens again as written, on the job as it is now. While another note is open, it's
    *  kept for when it's next opened; while this one is, what's being written there stays. */
   function bringBack(key, note) {
-    if (editing === key) return;
+    // Not for a job gone since, which has no card to write it on.
+    if (editing === key || !findMine(key)) return;
     if (editing !== null) return void unsaved.set(key, note);
     editing = key;
     draft = note;

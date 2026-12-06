@@ -13,6 +13,8 @@ export const ACTIVE = new Set(["queued", "printing"]);
 
 /** A job's key among the user's shared entries. */
 export const JOB = "job:";
+// The most characters a notification's value may have.
+const NOTIFY_TEXT = 200;
 
 const TONES = { queued: "waiting", printing: "active", printed: "done", failed: "failed" };
 
@@ -63,12 +65,13 @@ export function lends(job) {
 
 /** Someone else's job `key` changed to `value`, as the `previous` and `next` that `shared.replace` takes. `before` is
  *  what was read, `{ value, lend }`: both are compared, so a change of theirs meanwhile wins. Their model stays lent
- *  only while the job still waits or prints, and only if they lent it: a helper never starts lending it. */
-export function theirChange(key, before, value) {
+ *  while the job still waits or prints, and is lent again on its way back there where `mayLend`: they let the reader
+ *  print theirs, which is their choice to lend, social features are on and the job still has its model. */
+export function theirChange(key, before, value, mayLend = false) {
   const lent = Boolean(before.lend);
   return {
     previous: { key, store: "shared", value: before.value, lend: lent },
-    next: { key, store: "shared", value, lend: lent && lends(value) },
+    next: { key, store: "shared", value, lend: (lent || mayLend) && lends(value) },
   };
 }
 
@@ -95,9 +98,17 @@ export function printedBy(job, ownerId) {
 
 /** What a helper's move tells the job's writer, as a notification: printed or failed, nothing else. */
 export function notifyFor(job, status) {
-  if (status === "printed") return { key: "notify.printed", values: { name: job.name }, tone: "success" };
-  if (status === "failed") return { key: "notify.failed", values: { name: job.name }, tone: "error" };
+  if (status === "printed") return { key: "notify.printed", values: { name: notifyName(job.name) }, tone: "success" };
+  if (status === "failed") return { key: "notify.failed", values: { name: notifyName(job.name) }, tone: "error" };
   return undefined;
+}
+
+/** A model's name as a notification takes it, 200 characters at most, so a longer one can't stop the change saving. */
+function notifyName(name) {
+  if (name.length <= NOTIFY_TEXT) return name;
+  const cut = name.slice(0, NOTIFY_TEXT - 1);
+  // Not half of a character that takes two.
+  return `${/[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut}…`;
 }
 
 /** When its status last changed. */
@@ -226,12 +237,15 @@ export function clashes(entries) {
 /** A read of shared entries gives 5,000 at most, newest first. */
 const PAGE = 5000;
 
-/** Saves `value` over `before`, the user's job `key` as the board last read or saved it, only if it's still that: a
- *  change someone printing theirs made meanwhile isn't overwritten. It's saved with its model, which it lends while it
- *  waits or prints once `lending` (true or false, or a promise of either) says; without, once that model is gone.
- *  Gives back `{ lend }`, as saved, or null when the job changed meanwhile or is gone. */
+/** Saves `value` over `before`, the user's job `key` as the board last read or saved it (`{ value, lend }`), only if
+ *  it's still that, its lending too: a change someone printing it made meanwhile, or a choice to stop lending saved on
+ *  another board, isn't overwritten. It's saved with its model, which it lends while it waits or prints once `lending`
+ *  (true or false, or a promise of either) says; without, once that model is gone. Gives back `{ lend }`, as saved, or
+ *  null when the job changed meanwhile or is gone. */
 export async function saveOver(shared, key, before, value, lending) {
-  const previous = { key, store: "shared", value: before };
+  const previous = { key, store: "shared", value: before.value };
+  // A Thingport instance too old to say whether it lends doesn't compare it.
+  if (typeof before.lend === "boolean") previous.lend = before.lend;
   const lend = Boolean(await lending) && lends(value);
   try {
     return (await shared.replace(previous, { key, store: "shared", value, model: value.modelId, lend }))
@@ -349,9 +363,17 @@ const inTurn = writesInTurn();
  *  see each other's models at all. A Thingport instance too old to say keeps them shut. */
 async function lendingOn(thingport, audience) {
   try {
-    if (typeof thingport.social !== "function") return false;
-    const [social, chosen] = await Promise.all([thingport.social(), audience ?? thingport.shared.audience()]);
-    return Boolean(social?.enabled) && chosen?.helpers === true;
+    if (!(await socialOn(thingport))) return false;
+    return (await (audience ?? thingport.shared.audience()))?.helpers === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the instance's social features are on; off on a Thingport instance too old to say. */
+async function socialOn(thingport) {
+  try {
+    return typeof thingport.social === "function" && Boolean((await thingport.social())?.enabled);
   } catch {
     return false;
   }
@@ -646,6 +668,8 @@ export function modelInfo(thingport) {
 export default function mount(thingport) {
   const { root, shared, models, ui, t, labels, language, context } = thingport;
   const shell = root.querySelector(".pq");
+  // The theme, for what the stylesheet draws apart in the dark one; the script runs again when it changes.
+  shell.dataset.mode = thingport.theme?.mode ?? "light";
   const board = root.querySelector("#pq-board");
   const peopleBar = root.querySelector(".pq-people");
   const shareLabel = root.querySelector("#pq-share-label");
@@ -660,6 +684,9 @@ export default function mount(thingport) {
   // The card being dragged, by its writer and key: a key is its writer's own, so two people's can match.
   let dragKey = null;
   let dragWho = null;
+  // Whether social features are on, as the board's last read found: someone else's job going back to the queue lends
+  // its model again only then.
+  let socialNow = false;
   // Notes whose save wasn't kept while another was being written, kept until opened again.
   const unsaved = new Map();
   // The latest note sent for each job: one whose save isn't kept comes back only while it's the latest.
@@ -719,9 +746,10 @@ export default function mount(thingport) {
   async function load() {
     const at = changes;
     const read = ++reads;
-    const [all, about] = await Promise.all([
+    const [all, about, social] = await Promise.all([
       allJobs(shared),
       context.modelId ? allJobs(shared, { model: context.modelId }).catch(() => []) : [],
+      socialOn(thingport),
     ]);
     if (closed || read !== reads) return;
     // Not under a drag, nor under the model picker, which hands focus back to the Add model button it opened from.
@@ -735,11 +763,14 @@ export default function mount(thingport) {
       return;
     }
     entries = all;
+    socialNow = social;
+    // A note being written on a job gone since closes.
+    if (editing !== null && !all.some((entry) => entry.mine && entry.key === editing)) editing = null;
     const retry = missed.size > 0;
     for (const modelId of missed) looks.delete(modelId);
     missed.clear();
     stored.clear();
-    for (const entry of all) if (entry.mine) stored.set(entry.key, entry.value);
+    for (const entry of all) if (entry.mine) stored.set(entry.key, { value: entry.value, lend: entry.lend });
     here = new Set(about.map((entry) => `${entry.user?.id}:${entry.key}`));
     const found = boardSignature(all, here);
     // Nothing new, and no thumbnail to ask for again: the board stays as it is, focus and all.
@@ -829,6 +860,11 @@ export default function mount(thingport) {
   }
 
   function render() {
+    // Not under a drag, which would lose the card being dragged and the end of the drag with it: drawn once it ends.
+    if (dragKey) {
+      due = true;
+      return;
+    }
     renderPeople();
     if (entries === null) {
       for (const list of board.querySelectorAll(".pq-list")) list.innerHTML = '<li class="pq-skeleton"></li>'.repeat(2);
@@ -933,7 +969,9 @@ export default function mount(thingport) {
    *  when that fails, or they changed it meanwhile, the board goes back and reads again. */
   const keepTheirs = (entry, edit, notify) => {
     const before = { value: entry.value, lend: entry.lend };
-    const replacing = theirChange(entry.key, before, edit(before.value));
+    // Letting the reader print theirs is the writer's choice to lend while a job waits or prints.
+    const mayLend = entry.editable === true && Boolean(entry.modelId) && socialNow;
+    const replacing = theirChange(entry.key, before, edit(before.value), mayLend);
     const after = replacing.next.value;
     entry.value = after;
     entry.lend = replacing.next.lend;
@@ -970,12 +1008,12 @@ export default function mount(thingport) {
       let saved = false;
       try {
         saved = await inTurn(entry.key, async () => {
-          const from = stored.get(entry.key) ?? before;
-          const value = edit(from);
+          const from = stored.get(entry.key) ?? { value: before, lend: entry.lend };
+          const value = edit(from.value);
           // Whether it lends is asked as it's saved, so a choice made since, on any board, is the one followed.
           const kept = await saveOver(shared, entry.key, from, value, lendingOn(thingport));
           if (!kept) return false;
-          stored.set(entry.key, value);
+          stored.set(entry.key, { value, lend: kept.lend });
           entry.lend = kept.lend;
           return true;
         });
@@ -1079,7 +1117,8 @@ export default function mount(thingport) {
   /** A note whose save wasn't kept opens again as written, on the job as it is now. While another note is open, it's
    *  kept for when it's next opened; while this one is, what's being written there stays. */
   function bringBack(key, note) {
-    if (editing === key) return;
+    // Not for a job gone since, which has no card to write it on.
+    if (editing === key || !findMine(key)) return;
     if (editing !== null) return void unsaved.set(key, note);
     editing = key;
     draft = note;

@@ -78,5 +78,5 @@
   "toast.openQueue": "Druckwarteschlange öffnen",
   "toast.failed": "Das konnte nicht gespeichert werden: {error}",
   "toast.queued": "{name} ist in deiner Druckwarteschlange",
-  "toast.stale": "Jemand hat das gerade geändert: Die Tafel zeigt den aktuellen Stand."
+  "toast.stale": "Jemand hat das gerade geändert: Die Tafel wird neu geladen."
 }
