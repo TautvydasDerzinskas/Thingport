@@ -24,6 +24,7 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
         provider: info.provider,
         externalId: info.externalId,
         name: info.name,
+        sourceName: info.name,
         handle: info.handle,
         bio: info.bio,
         bioTranslated: info.bioTranslated,
@@ -35,6 +36,8 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
       update: info.unverified
         ? {}
         : {
+            // The site's name is kept for matching even where an edited name is shown.
+            sourceName: info.name ?? undefined,
             handle: info.handle ?? undefined,
             avatarUrl: info.avatarUrl ?? undefined,
             backgroundUrl: info.backgroundUrl ?? undefined,
@@ -83,9 +86,11 @@ async function refreshUneditedFields(id: string, info: ImportedAuthorInfo, autho
   return prisma.author.findUniqueOrThrow({ where: { id } });
 }
 
-/** Whether author `a` goes by `creator`: by name or handle, ignoring case and a leading "@". */
+/** Whether author `a` goes by `creator`: by name, the site's name where it was edited, or handle, ignoring case and a
+ *  leading "@". */
 const goesBy = (creator: Prisma.Sql) => Prisma.sql`(
   lower(ltrim(trim(a.name), '@')) = lower(ltrim(trim(${creator}), '@'))
+  OR lower(ltrim(trim(a."sourceName"), '@')) = lower(ltrim(trim(${creator}), '@'))
   OR lower(ltrim(trim(a.handle), '@')) = lower(ltrim(trim(${creator}), '@'))
 )`;
 

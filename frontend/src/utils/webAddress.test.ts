@@ -23,6 +23,12 @@ describe("withScheme", () => {
     expect(isWebAddress(withScheme("example.com:8443/shop"))).toBe(true);
   });
 
+  it("puts the slashes into http: or https: written without them, which a page would take for a path of its own", () => {
+    expect(withScheme("https:example.com/shop")).toBe("https://example.com/shop");
+    expect(withScheme("http:/192.168.1.20")).toBe("http://192.168.1.20");
+    expect(withScheme("https://example.com/a//b")).toBe("https://example.com/a//b");
+  });
+
   it("doesn't hide another scheme behind https://", () => {
     expect(withScheme("javascript:alert(1)")).toBe("javascript:alert(1)");
     expect(withScheme("mailto:123")).toBe("mailto:123");
@@ -43,5 +49,9 @@ describe("isWebAddress", () => {
   it("refuses spaces and text that isn't an address", () => {
     expect(isWebAddress("https://exa mple.com")).toBe(false);
     expect(isWebAddress("not a link")).toBe(false);
+  });
+
+  it("refuses http: or https: without the slashes, as the server does", () => {
+    expect(isWebAddress("https:example.com/shop")).toBe(false);
   });
 });

@@ -722,6 +722,9 @@ model Author {
   provider      String
   externalId    String
   name          String?
+  /// The name the site gives them, kept by every import: models that know them only by name still find them once
+  /// `name` is edited.
+  sourceName    String?
   handle        String?
   bio           String?
   bioTranslated String?
