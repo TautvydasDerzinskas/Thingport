@@ -10,6 +10,7 @@ import {
   clashes,
   columns,
   isJob,
+  lendingOn,
   lends,
   listNames,
   moved,
@@ -21,6 +22,7 @@ import {
   queueOrderAt,
   relend,
   saveOver,
+  socialOn,
   summaryOf,
   theirChange,
   writesInTurn,
@@ -485,6 +487,11 @@ test("the user's change to a job is kept only over what the board read, so a pri
   lent = false;
   assert.equal(await saveOver(shared, "job:a", { value: current, lend: true }, { ...current, note: "" }, true), null);
   assert.equal(current.note, "Blue please");
+  // The choice couldn't be read: it lends as it did while it waits or prints, rather than stopping on a failed read.
+  lent = true;
+  assert.deepEqual(await saveOver(shared, "job:a", { value: current, lend: true }, current, null), { lend: true });
+  lent = false;
+  assert.deepEqual(await saveOver(shared, "job:a", { value: current, lend: false }, current, null), { lend: false });
   // A Thingport instance too old to say whether it lends doesn't compare it.
   assert.deepEqual(await saveOver(shared, "job:a", { value: current }, current, false), { lend: false });
   assert.equal("lend" in sent.at(-1)[0], false);
@@ -496,6 +503,28 @@ test("the user's change to a job is kept only over what the board read, so a pri
   const orphan = { ...moved(current, "queued", at(4)), modelId: "gone" };
   assert.deepEqual(await saveOver(shared, "job:a", { value: current, lend: false }, orphan, true), { lend: false });
   assert.deepEqual(sent.at(-1)[1], { key: "job:a", store: "shared", value: orphan });
+});
+
+test("models are lent only where the user lets people print theirs and social features are on; unread is no choice", async () => {
+  const fail = async () => {
+    throw new Error("offline");
+  };
+  const on = async () => ({ enabled: true, chats: false });
+  const thingport = (social, audience) => ({ social, shared: { audience } });
+  const helping = async () => ({ helpers: true });
+  const seeing = async () => ({ helpers: false });
+  assert.equal(await lendingOn(thingport(on, helping)), true);
+  assert.equal(await lendingOn(thingport(on, seeing)), false);
+  assert.equal(await lendingOn(thingport(async () => ({ enabled: false }), helping)), false);
+  // The choice just made is the one followed.
+  assert.equal(await lendingOn(thingport(on, seeing), { helpers: true }), true);
+  // A read that failed decides nothing.
+  assert.equal(await lendingOn(thingport(fail, helping)), null);
+  assert.equal(await lendingOn(thingport(on, fail)), null);
+  assert.equal(await socialOn(thingport(fail)), null);
+  // A Thingport instance too old to say keeps them shut.
+  assert.equal(await lendingOn(thingport(undefined, helping)), false);
+  assert.equal(await socialOn({}), false);
 });
 
 test("the user's jobs lending their models otherwise than they chose are the ones to save again", () => {
@@ -604,9 +633,17 @@ test("one model added asks for a note, which goes with the job; closing the ques
   await run("queue", thingport);
   assert.deepEqual(lent, [true, false, false]);
 
+  // The choice couldn't be read: a new job lends nothing until it can be.
+  thingport.social = async () => ({ enabled: true, chats: false });
+  thingport.shared.audience = async () => {
+    throw new Error("offline");
+  };
+  await run("queue", thingport);
+  assert.deepEqual(lent, [true, false, false, false]);
+
   // A Thingport instance without the question or social() still adds, without a note, lending nothing.
   delete thingport.ui.prompt;
   delete thingport.social;
   await run("queue", thingport);
-  assert.deepEqual(lent, [true, false, false, false]);
+  assert.deepEqual(lent, [true, false, false, false, false]);
 });

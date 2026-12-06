@@ -237,16 +237,43 @@ export function clashes(entries) {
 /** A read of shared entries gives 5,000 at most, newest first. */
 const PAGE = 5000;
 
+/** Whether jobs may open their models to the people who see the queue: only once the user lets them print theirs, as
+ *  `audience` says (read when not given), and while the instance's social features are on, which is what lets people
+ *  see each other's models at all. Null when either couldn't be read: that's no choice, and changes no lending. A
+ *  Thingport instance too old to say keeps them shut. */
+export async function lendingOn(thingport, audience) {
+  const social = await socialOn(thingport);
+  if (social !== true) return social;
+  try {
+    return (await (audience ?? thingport.shared.audience()))?.helpers === true;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the instance's social features are on: off on a Thingport instance too old to say, null when it couldn't
+ *  be read. */
+export async function socialOn(thingport) {
+  if (typeof thingport.social !== "function") return false;
+  try {
+    return Boolean((await thingport.social())?.enabled);
+  } catch {
+    return null;
+  }
+}
+
 /** Saves `value` over `before`, the user's job `key` as the board last read or saved it (`{ value, lend }`), only if
  *  it's still that, its lending too: a change someone printing it made meanwhile, or a choice to stop lending saved on
  *  another board, isn't overwritten. It's saved with its model, which it lends while it waits or prints once `lending`
- *  (true or false, or a promise of either) says; without, once that model is gone. Gives back `{ lend }`, as saved, or
+ *  (`lendingOn`'s answer, or a promise of it) says; without, once that model is gone. Gives back `{ lend }`, as saved, or
  *  null when the job changed meanwhile or is gone. */
 export async function saveOver(shared, key, before, value, lending) {
   const previous = { key, store: "shared", value: before.value };
   // A Thingport instance too old to say whether it lends doesn't compare it.
   if (typeof before.lend === "boolean") previous.lend = before.lend;
-  const lend = Boolean(await lending) && lends(value);
+  const choice = await lending;
+  // No choice read, as when the read failed: it lends as it did, until it's done.
+  const lend = (choice === null ? Boolean(before.lend) : Boolean(choice)) && lends(value);
   try {
     return (await shared.replace(previous, { key, store: "shared", value, model: value.modelId, lend }))
       ? { lend }
@@ -361,33 +388,12 @@ const inTurn = writesInTurn();
 // How long the board waits, after matching lending to the user's choice failed, before it tries on a read again.
 const LEND_RETRY_MS = 2 * 60 * 1000;
 
-/** Whether jobs may open their models to the people who see the queue: only once the user lets them print theirs, as
- *  `audience` says (read when not given), and while the instance's social features are on, which is what lets people
- *  see each other's models at all. A Thingport instance too old to say keeps them shut. */
-async function lendingOn(thingport, audience) {
-  try {
-    if (!(await socialOn(thingport))) return false;
-    return (await (audience ?? thingport.shared.audience()))?.helpers === true;
-  } catch {
-    return false;
-  }
-}
-
-/** Whether the instance's social features are on; off on a Thingport instance too old to say. */
-async function socialOn(thingport) {
-  try {
-    return typeof thingport.social === "function" && Boolean((await thingport.social())?.enabled);
-  } catch {
-    return false;
-  }
-}
-
 /** A new job, saved with the model it's about, so others' copies of it find it; without, once that model is gone.
  *  It opens the model to whoever sees the queue, where `lending`. */
 function saveJob(shared, key, job, lending = false) {
   return inTurn(key, async () => {
     try {
-      await shared.set(key, job, { model: job.modelId, lend: lending && lends(job) });
+      await shared.set(key, job, { model: job.modelId, lend: lending === true && lends(job) });
     } catch (error) {
       if (!/no such model/i.test(error?.message ?? "")) throw error;
       await shared.set(key, job);
@@ -723,20 +729,32 @@ export default function mount(thingport) {
   const missed = new Set();
   // Models the user couldn't open, as one not lent to them when looked up: asked again once a job lends it.
   const refused = new Set();
+  // Counted up when a model's look-up is dropped, so one still going then doesn't count it refused or missed after.
+  const dropped = new Map();
   const look = (modelId) => {
-    if (!looks.has(modelId))
+    if (!looks.has(modelId)) {
+      const asked = dropped.get(modelId) ?? 0;
       looks.set(
         modelId,
         models.get(modelId).then(
           (model) => ({ thumbnail: model.thumbnail, readable: true }),
           (error) => {
-            if (/no such model/i.test(error?.message ?? "")) refused.add(modelId);
-            else missed.add(modelId);
+            if ((dropped.get(modelId) ?? 0) === asked) {
+              if (/no such model/i.test(error?.message ?? "")) refused.add(modelId);
+              else missed.add(modelId);
+            }
             return { thumbnail: null, readable: false };
           },
         ),
       );
+    }
     return looks.get(modelId);
+  };
+  /** Drops what the board knows of whether the user can open `modelId`, a look-up still going included. */
+  const forgetLook = (modelId) => {
+    looks.delete(modelId);
+    refused.delete(modelId);
+    dropped.set(modelId, (dropped.get(modelId) ?? 0) + 1);
   };
 
   const safely =
@@ -769,7 +787,7 @@ export default function mount(thingport) {
       return;
     }
     entries = all;
-    socialNow = social;
+    socialNow = social === true;
     // A note being written on a job gone since closes.
     if (editing !== null && !all.some((entry) => entry.mine && entry.key === editing)) editing = null;
     const relent = forgetLent(all);
@@ -796,8 +814,8 @@ export default function mount(thingport) {
     let any = false;
     for (const entry of jobs) {
       const modelId = entry.value?.modelId;
-      if (entry.lend === true && refused.delete(modelId)) {
-        looks.delete(modelId);
+      if (entry.lend === true && refused.has(modelId)) {
+        forgetLook(modelId);
         any = true;
       }
     }
@@ -821,14 +839,25 @@ export default function mount(thingport) {
   }
 
   /** Saves the user's jobs again where their models aren't lent as `lending`, the user's choice, says: just chosen,
-   *  chosen on another board, or saved before there was one. Each save asks the choice again. */
+   *  chosen on another board, or saved before there was one. Nothing when the choice couldn't be read. Each goes over
+   *  the job as `jobs` has it and asks the choice again as it saves; one changed since is left to the read after. */
   async function lendAsChosen(jobs, lending) {
     const lend = await lending;
-    if (closed) return;
-    await Promise.all(
-      relend(jobs, lend)
-        .filter((entry) => !removing.has(entry.key))
-        .map((entry) => keep(entry, (job) => job)),
+    if (closed || lend === null) return;
+    const unmatched = relend(jobs, lend).filter((entry) => !removing.has(entry.key));
+    if (!unmatched.length) return;
+    await change(() =>
+      Promise.all(
+        unmatched.map((entry) =>
+          inTurn(entry.key, async () => {
+            const read = { value: entry.value, lend: entry.lend };
+            const kept = await saveOver(shared, entry.key, read, entry.value, lendingOn(thingport));
+            if (!kept) return void (readAgain = true);
+            entry.lend = kept.lend;
+            if (stored.has(entry.key)) stored.set(entry.key, { value: entry.value, lend: kept.lend });
+          }),
+        ),
+      ),
     );
   }
   const refresh = safely(load);
@@ -1031,8 +1060,12 @@ export default function mount(thingport) {
         }
       }
       if (saved) {
-        // Lent again, as on its way back to the queue: the model the reader couldn't open may open now.
-        if (forgetLent([entry])) render();
+        // Lent, as on its way back to the queue: the model the reader couldn't open may open now, even where a
+        // look-up of it was still going.
+        if (replacing.next.lend) {
+          forgetLook(after.modelId);
+          render();
+        }
         return true;
       }
       readAgain = true;
@@ -1267,16 +1300,19 @@ export default function mount(thingport) {
   root.querySelector("#pq-share").addEventListener(
     "click",
     safely(async () => {
+      // The hint says whether models open to helpers, so it waits for the audience when it isn't read yet; unread,
+      // it says they do rather than leave it out.
+      const known = audience ?? (await shared.audience().catch(() => null));
       const chosen = await shared.share({
         see: t("share.see"),
         help: t("share.help"),
-        hint: t(audience?.lendsModels ? "share.helpHintModels" : "share.helpHint"),
+        hint: t(known?.lendsModels === false ? "share.helpHint" : "share.helpHintModels"),
       });
       if (!chosen) return;
       showAudience(chosen);
       // Letting them print the user's jobs, as the hint says, opens the models of those waiting or printing, and
-      // seeing only shuts them, before the board was read too.
-      await lendAsChosen(entries ?? (await allJobs(shared)), lendingOn(thingport, chosen));
+      // seeing only shuts them: all the user's jobs as stored now, those added on another device since too.
+      await lendAsChosen(await allJobs(shared), lendingOn(thingport, chosen));
     }),
   );
 

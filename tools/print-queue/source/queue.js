@@ -233,16 +233,43 @@ export function clashes(entries) {
 /** A read of shared entries gives 5,000 at most, newest first. */
 const PAGE = 5000;
 
+/** Whether jobs may open their models to the people who see the queue: only once the user lets them print theirs, as
+ *  `audience` says (read when not given), and while the instance's social features are on, which is what lets people
+ *  see each other's models at all. Null when either couldn't be read: that's no choice, and changes no lending. A
+ *  Thingport instance too old to say keeps them shut. */
+export async function lendingOn(thingport, audience) {
+  const social = await socialOn(thingport);
+  if (social !== true) return social;
+  try {
+    return (await (audience ?? thingport.shared.audience()))?.helpers === true;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the instance's social features are on: off on a Thingport instance too old to say, null when it couldn't
+ *  be read. */
+export async function socialOn(thingport) {
+  if (typeof thingport.social !== "function") return false;
+  try {
+    return Boolean((await thingport.social())?.enabled);
+  } catch {
+    return null;
+  }
+}
+
 /** Saves `value` over `before`, the user's job `key` as the board last read or saved it (`{ value, lend }`), only if
  *  it's still that, its lending too: a change someone printing it made meanwhile, or a choice to stop lending saved on
  *  another board, isn't overwritten. It's saved with its model, which it lends while it waits or prints once `lending`
- *  (true or false, or a promise of either) says; without, once that model is gone. Gives back `{ lend }`, as saved, or
+ *  (`lendingOn`'s answer, or a promise of it) says; without, once that model is gone. Gives back `{ lend }`, as saved, or
  *  null when the job changed meanwhile or is gone. */
 export async function saveOver(shared, key, before, value, lending) {
   const previous = { key, store: "shared", value: before.value };
   // A Thingport instance too old to say whether it lends doesn't compare it.
   if (typeof before.lend === "boolean") previous.lend = before.lend;
-  const lend = Boolean(await lending) && lends(value);
+  const choice = await lending;
+  // No choice read, as when the read failed: it lends as it did, until it's done.
+  const lend = (choice === null ? Boolean(before.lend) : Boolean(choice)) && lends(value);
   try {
     return (await shared.replace(previous, { key, store: "shared", value, model: value.modelId, lend }))
       ? { lend }

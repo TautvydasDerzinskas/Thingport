@@ -28,8 +28,9 @@ to **Printing**, **Printed** or **Failed**, and keep the history, so nobody prin
   without you sharing them in a collection first. Only with **See and print them** picked, only your own models, and
   only while the instance's social features are on. A model closes once none of your prints of it is waiting or
   printing: with two of it queued, finishing one leaves it open for the other. **See my prints** closes them again:
-  your board saves your prints to match the choice, and checks again each time it reads them, so a choice made on
-  another device is followed once your board is open.
+  your board saves your prints to match the choice, and checks again as it reads them, so a choice made on another
+  device is followed once your board is open. When such a save fails, it waits two minutes before checking again; when
+  it can't read your choice, it changes nothing.
 
 It keeps everything in Thingport, through `thingport.shared`: no outside service, nothing about the model's files.
 Thumbnails are read as whoever looks at the board, so a model they can't open shows its initial instead.
@@ -51,8 +52,9 @@ of the user's jobs lends it. Someone else's job the reader may print comes back 
 their model lent while the job waits or prints, and lends it again when the job goes back there, since letting the
 reader print theirs (`editable`) is their choice to lend, while social features are on. The user's own changes go the same way, over the job as
 the board read it, so a change of the person printing it meanwhile isn't overwritten, and each asks the user's choice
-again as it saves. Choosing in the share dialog, and every read of the board, saves the user's jobs again where their
-lending doesn't match the choice. The job keeps who moved it on as `printer`. The chips are worked out from those as the page shows them: for each person, a printing
+again as it saves. Choosing in the share dialog (all the user's jobs as stored then) and every read of the board save the user's jobs
+again where their lending doesn't match the choice; after one that fails, reads wait two minutes. A choice that can't
+be read (`lendingOn` gives null) changes no lending. The job keeps who moved it on as `printer`. The chips are worked out from those as the page shows them: for each person, a printing
 job first, then a waiting one, then the latest finished. They're drawn again when a job changes on the page.
 
 Build after changing `source/`: `node source/build.mjs`, then `node source/test_queue.mjs`.
