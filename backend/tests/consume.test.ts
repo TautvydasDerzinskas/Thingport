@@ -258,17 +258,24 @@ describe("consume folder", () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });
     put("Rewritten!.stl", STL);
-    const committing = pauseAt("commit:journal");
-    const run = track(consumeFolder(dir));
+    // A slicer's export over the same name once its first bytes are copied for the save. A "!" in the name, as a zip's
+    // entries have in their sources, doesn't make it one of the run's own copies. Matched by caller, not by a pause at
+    // the commit: another test's model, rendered meanwhile, commits too.
+    const callerOf = () => (new Error().stack ?? "").split("\n").find((line) => line.includes("/src/")) ?? "";
+    const copyFile = fsp.copyFile;
+    const rewrite = vi.spyOn(fsp, "copyFile").mockImplementation((async (...args: unknown[]) => {
+      const fromSave = callerOf().includes("checkedCopy");
+      await Reflect.apply(copyFile, fsp, args);
+      if (fromSave && String(args[0]).endsWith("Rewritten!.stl")) {
+        rewrite.mockRestore();
+        put("Rewritten!.stl", `${STL}\n`);
+      }
+    }) as never);
     try {
-      await committing.reachedBy(run);
-      // A slicer's export over the same name, while the first bytes are being saved. A "!" in the name, as a zip's
-      // entries have in their sources, doesn't make it one of the run's own copies.
-      put("Rewritten!.stl", `${STL}\n`);
+      expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [], kept: 1 });
     } finally {
-      committing.release();
+      rewrite.mockRestore();
     }
-    expect(await run).toMatchObject({ models: 1, failed: [], kept: 1 });
     expect(fs.readFileSync(path.join(dir, "Rewritten!.stl"), "utf8")).toBe(`${STL}\n`);
 
     // The next run imports it as what it is now.
