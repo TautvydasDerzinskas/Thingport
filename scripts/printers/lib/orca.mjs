@@ -25,6 +25,8 @@ const asList = (v) => {
   if (typeof v === "string" && v.includes(";")) return v.split(";").filter(Boolean);
   return [v];
 };
+// How OrcaSlicer reads a condition: its option types, and the count of extruders it gives one as a whole number.
+const RULES = { types: new Map([...ORCA_OPTIONS, ["num_extruders", "coInt"]]) };
 /** A key OrcaSlicer doesn't know (a fork's own option), as a condition is likeliest to read it: a number where its
  *  text is one, its text otherwise. */
 const untypedValue = (v) => {
@@ -331,7 +333,7 @@ export function readOrcaProfiles(sourceDir, source) {
         if (p.printers.has(name)) return true;
         if (!p.condition) return false;
         try {
-          return p.condition.test(env);
+          return p.condition.test(env, RULES);
         } catch {
           return false;
         }

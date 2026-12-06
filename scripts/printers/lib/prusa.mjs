@@ -9,6 +9,10 @@ import { Condition, optionValue } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
 import { PRUSA_EXTRUDER_KEYS, PRUSA_OPTIONS, PRUSA_PRINTER_DEFAULTS } from "./optionTypes.mjs";
 
+// How PrusaSlicer reads a condition: its option types, the count of extruders it gives one as a whole number, and its
+// stricter indexing.
+const RULES = { types: new Map([...PRUSA_OPTIONS, ["num_extruders", "coInt"]]), prusa: true };
+
 function parseIni(text) {
   const sections = [];
   let current = null;
@@ -179,7 +183,7 @@ export function readPrusaProfiles(sourceDir) {
           continue;
         }
         try {
-          if (condition.test(env)) fits.push(printName);
+          if (condition.test(env, RULES)) fits.push(printName);
         } catch {
           // An unknown variable: not taken as compatible.
         }

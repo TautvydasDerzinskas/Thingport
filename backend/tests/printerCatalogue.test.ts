@@ -161,9 +161,11 @@ describe("the catalogue generator", () => {
     expect(() => flags("relative != 0")).toThrow(/can't compare/);
     expect(() => flags("relative < true")).toThrow(/equal or not/);
     expect(flags('flavour == "marlin" and n == 0')).toBe(true);
-    // Past a list's end or before its start, its first value; an empty one has none.
+    // Past a list's end, its first value, and before its start in OrcaSlicer, which PrusaSlicer refuses; an empty one
+    // has none.
     expect(test("nozzle_diameter[5] == 0.4")).toBe(true);
     expect(test("nozzle_diameter[-1] == 0.4")).toBe(true);
+    expect(() => new Condition("nozzle_diameter[-1] == 0.4").test(env, { prusa: true })).toThrow(/negative index/);
     expect(() => test("bed_shape[0] == 0")).toThrow(/empty vector/);
     // A value the slicer won't read (null) is none, even to a test it would fail.
     expect(() => new Condition("nozzle_diameter[1] != 0.6").test({ nozzle_diameter: [0.4, null] })).toThrow(
@@ -180,6 +182,29 @@ describe("the catalogue generator", () => {
     expect(() =>
       new Condition("num_extruders[-printer_notes] == 2").test({ num_extruders: 1, printer_notes: "MK4" }),
     ).toThrow(/isn't a number/);
+    // OrcaSlicer reads a list of numbers without an index at its first item, and refuses any other list without one;
+    // PrusaSlicer refuses every list without an index, and an index on a single value.
+    const orca = {
+      types: new Map([
+        ["nozzle_diameter", "coFloats"],
+        ["extruder_colour", "coStrings"],
+      ]),
+    };
+    const lists = { nozzle_diameter: [0.4, 0.6], extruder_colour: ["#FF0000"], num_extruders: 2 };
+    expect(new Condition("nozzle_diameter == 0.4 and num_extruders[1] == 2").test(lists, orca)).toBe(true);
+    expect(() => new Condition('extruder_colour == "#FF0000"').test(lists, orca)).toThrow(/without an index/);
+    const prusa = { ...orca, prusa: true };
+    expect(new Condition("nozzle_diameter[0] == 0.4 and num_extruders == 2").test(lists, prusa)).toBe(true);
+    expect(() => new Condition("nozzle_diameter == 0.4").test(lists, prusa)).toThrow(/without an index/);
+    expect(() => new Condition("num_extruders[0] == 2").test(lists, prusa)).toThrow(/not a list/);
+    // A whole number beside text is written whole: an integer option's, or one written without a point.
+    const layers = { wrapping_detection_layers: 1000000 };
+    const integers = { types: new Map([["wrapping_detection_layers", "coInt"]]) };
+    const whole = (src: string) => new Condition(src).test(layers, integers);
+    expect(whole('wrapping_detection_layers == "1000000" and -wrapping_detection_layers == "-1000000"')).toBe(true);
+    expect(whole('wrapping_detection_layers == "1e+06"')).toBe(false);
+    expect(new Condition('wrapping_detection_layers == "1e+06"').test(layers)).toBe(true);
+    expect(new Condition('1000000 == "1000000" and 1000000.0 == "1e+06"').test({})).toBe(true);
     // A sign on text is refused even past an operand that decides the rest, as the slicers read every one; one on a
     // number there is fine.
     const fff = { printer_technology: "FFF", printer_notes: "MK4", num_extruders: 1 };

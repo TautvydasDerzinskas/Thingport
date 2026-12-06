@@ -28,7 +28,8 @@ function tokenize(src) {
     const m = TOKEN.exec(src);
     if (!m || TOKEN.lastIndex === i) throw new Error(`bad token at ${JSON.stringify(src.slice(i, i + 20))}`);
     const [, num, string, ident, op] = m;
-    if (num !== undefined) out.push({ kind: "num", value: Number(num) });
+    // A number without a point is a whole one (int_), with one a fraction (strict_double).
+    if (num !== undefined) out.push({ kind: "num", value: Number(num), integer: !num.includes(".") });
     else if (string !== undefined) out.push({ kind: "str", value: JSON.parse(string) });
     else if (ident !== undefined) {
       const low = ident.toLowerCase();
@@ -181,8 +182,12 @@ function numberText(x) {
   }
   return trim(x.toFixed(5 - exponent));
 }
-// The placeholder parser compares as text when either side is text.
-const asText = (x) => (isNumber(x) ? numberText(x) : String(x));
+// The placeholder parser compares as text when either side is text: a whole number (an integer option's, the count of
+// extruders, one written without a point) as std::to_string writes it, any other as above.
+const asText = (x, integer) => (isNumber(x) ? (integer ? String(x) : numberText(x)) : String(x));
+// The types whose values the placeholder parser reads as whole numbers, and the lists OrcaSlicer reads without an index.
+const INTEGER_TYPES = new Set(["coInt", "coInts"]);
+const UNINDEXED_LISTS = new Set(["coFloats", "coFloatsOrPercents"]);
 
 export class Condition {
   constructor(src) {
@@ -250,7 +255,8 @@ export class Condition {
     }
     if (t.kind === "op" && (t.value === "-" || t.value === "+"))
       return [t.value === "-" ? "neg" : "pos", this.primary()];
-    if (t.kind === "num" || t.kind === "str" || t.kind === "bool" || t.kind === "re") return ["lit", t.value];
+    if (t.kind === "num") return ["lit", t.value, t.integer];
+    if (t.kind === "str" || t.kind === "bool" || t.kind === "re") return ["lit", t.value];
     if (t.kind === "id") {
       if (this.isOp("[")) {
         this.take();
@@ -265,27 +271,40 @@ export class Condition {
     throw new Error(`unexpected ${t.kind} ${t.value}`);
   }
 
-  /** Whether the printer whose settings are `env` matches. */
-  test(env) {
+  /**
+   * Whether the printer whose settings are `env` matches, by its slicer's rules: `types`, the slicer's option types by
+   * key, says which settings are whole numbers and which lists it reads without an index; `prusa`, that it indexes as
+   * PrusaSlicer does. Without them, as leniently as any slicer reads a setting (eufyMake's bundles don't say which
+   * settings are lists).
+   */
+  test(env, { types = new Map(), prusa = false } = {}) {
     // The slicers take a condition whose value reads "true" (process_macro's text), so a number never holds.
-    const value = this.evaluate(env, this.ast);
+    const value = this.evaluate({ env, types, prusa }, this.ast);
     return value === true || value === "true";
   }
 
-  evaluate(env, node) {
+  /** Whether `node` comes to a whole number as the placeholder parser types it. */
+  integer(ctx, node) {
+    if (node[0] === "lit") return node[2] === true;
+    if (node[0] === "var") return INTEGER_TYPES.has(ctx.types.get(node[1]));
+    if (node[0] === "neg" || node[0] === "pos") return this.integer(ctx, node[1]);
+    return false;
+  }
+
+  evaluate(ctx, node) {
     switch (node[0]) {
       case "or":
       case "and": {
         // Both read, as the slicers read every operand: one that can't be (a sign on text, a pattern that isn't one) is
         // refused even where the other decides.
-        const [a, b] = [this.evaluate(env, node[1]), this.evaluate(env, node[2])];
+        const [a, b] = [this.evaluate(ctx, node[1]), this.evaluate(ctx, node[2])];
         // Only on true or false values (logical_op).
         if (typeof a !== "boolean" || typeof b !== "boolean")
           throw new Error(`${node[0]} of a value that isn't true or false`);
         return node[0] === "or" ? a || b : a && b;
       }
       case "not": {
-        const value = this.evaluate(env, node[1]);
+        const value = this.evaluate(ctx, node[1]);
         if (typeof value !== "boolean") throw new Error("not of a value that isn't true or false");
         return !value;
       }
@@ -293,28 +312,39 @@ export class Condition {
         return node[1];
       case "neg":
       case "pos": {
-        const value = this.evaluate(env, node[1]);
+        const value = this.evaluate(ctx, node[1]);
         if (!isNumber(value)) throw new Error(`${node[0] === "neg" ? "-" : "+"} of a value that isn't a number`);
         return node[0] === "neg" ? -value : value;
       }
       case "var": {
-        if (!Object.hasOwn(env, node[1])) throw new Error(`unknown variable ${node[1]}`);
-        const value = env[node[1]];
-        // An index is read and must be a whole number on a single value too, which reads as a list of one: a list of
-        // one item can't be told from one here (eufyMake's bundles don't say which settings are lists).
-        const index = node[2] ? this.evaluate(env, node[2]) : 0;
+        const [, name] = node;
+        if (!Object.hasOwn(ctx.env, name)) throw new Error(`unknown variable ${name}`);
+        const value = ctx.env[name];
+        // An index is read and must be a whole number on a single value too.
+        const index = node[2] ? this.evaluate(ctx, node[2]) : 0;
         if (!Number.isInteger(index)) throw new Error("an index is a whole number");
-        if (!Array.isArray(value)) return value;
-        if (!value.length) throw new Error(`indexing an empty vector variable ${node[1]}`);
-        // Before the start or past the end, the first value, as the slicers read it.
+        if (!Array.isArray(value)) {
+          // PrusaSlicer refuses an index on a single value (store_variable_index); OrcaSlicer reads past it.
+          if (node[2] && ctx.prusa) throw new Error(`${name} is a single value, not a list to index`);
+          return value;
+        }
+        // A list without an index: PrusaSlicer refuses it; OrcaSlicer reads a list of numbers at the first extruder,
+        // and refuses any other.
+        const type = ctx.types.get(name);
+        if (!node[2] && (ctx.prusa || (type && !UNINDEXED_LISTS.has(type))))
+          throw new Error(`${name} is a list, read without an index`);
+        // PrusaSlicer refuses an index before the start; OrcaSlicer reads its first value there.
+        if (index < 0 && ctx.prusa) throw new Error(`a negative index of ${name}`);
+        if (!value.length) throw new Error(`indexing an empty vector variable ${name}`);
+        // Past the end, the first value, as both read it.
         const item = index >= 0 && index < value.length ? value[index] : value[0];
         // One the profile gave that the slicer won't read (null) isn't any value.
-        if (item === null || item === undefined) throw new Error(`${node[1]}[${index}] isn't readable`);
+        if (item === null || item === undefined) throw new Error(`${name}[${index}] isn't readable`);
         return item;
       }
       case "cmp": {
-        const a = this.evaluate(env, node[2]);
-        const b = this.evaluate(env, node[3]);
+        const a = this.evaluate(ctx, node[2]);
+        const b = this.evaluate(ctx, node[3]);
         const op = node[1];
         if (op === "=~" || op === "!~") {
           const hit = new RegExp(`^(?:${b})$`, "s").test(String(a));
@@ -328,7 +358,9 @@ export class Condition {
           return op === "==" ? a === b : a !== b;
         }
         if (!numbers && typeof a !== "string" && typeof b !== "string") throw new Error("these values can't compare");
-        const [x, y] = numbers ? [a, b] : [asText(a), asText(b)];
+        const [x, y] = numbers
+          ? [a, b]
+          : [asText(a, this.integer(ctx, node[2])), asText(b, this.integer(ctx, node[3]))];
         if (op === "==") return numbers ? Math.abs(a - b) < 1e-8 : x === y;
         if (op === "!=") return numbers ? !(Math.abs(a - b) < 1e-8) : x !== y;
         if (op === "<") return x < y;
