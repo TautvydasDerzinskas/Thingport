@@ -1,5 +1,6 @@
 // On the icon's seasonal days, a card under it saying which day it's dressed up for, what that day is, and the days
-// it's on, shown while the icon is pointed at or focused. The web app's sidebar logo has the same (SeasonTooltip.tsx).
+// it's on, shown while the icon is pointed at or focused, or the card itself pointed at; Escape puts it away. The web
+// app's sidebar logo has the same (SeasonTooltip.tsx).
 
 import { getLocale, t } from "../shared/i18n";
 import { createIcon } from "../shared/icon";
@@ -37,8 +38,33 @@ export function addSeasonCard(mark: HTMLElement, icon: SeasonalIcon, days: Seaso
   mark.tabIndex = 0;
   mark.setAttribute("role", "img");
   mark.setAttribute("aria-describedby", root.id);
+  dismissWithEscape(mark, root);
   card = { mark, days, name, about, when };
   localizeSeasonCard();
+}
+
+type Hoverable = Pick<HTMLElement, "addEventListener" | "matches" | "dataset">;
+
+/**
+ * Escape hides the card while it shows, leaving focus and the pointer where they are, until the icon is pointed at or
+ * focused afresh. It takes the key for itself first, as a menu does, so a view under it stays open (subview.ts).
+ */
+export function dismissWithEscape(
+  mark: Hoverable,
+  popover: Hoverable,
+  doc: Pick<Document, "addEventListener"> = document,
+): void {
+  doc.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented || "dismissed" in popover.dataset) return;
+      if (!mark.matches(":hover, :focus-visible") && !popover.matches(":hover")) return;
+      popover.dataset.dismissed = "";
+      event.preventDefault();
+    },
+    { capture: true },
+  );
+  for (const type of ["mouseenter", "focus"]) mark.addEventListener(type, () => delete popover.dataset.dismissed);
 }
 
 /** Its words, and the days as the chosen language writes them, again: after the language changes. */

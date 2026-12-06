@@ -63,6 +63,15 @@ describe("SeasonTooltip", () => {
     expect(html).toMatch(/4\s?–\s?11 December/);
   });
 
+  it("writes the days in the heading's colour, as the accent is too pale on white", () => {
+    const html = wrap(
+      <SeasonTooltip today={hanukkah}>
+        <a href="/">logo</a>
+      </SeasonTooltip>,
+    );
+    expect(html).not.toMatch(/color:\s*#00b800/i);
+  });
+
   it("has words for every season", () => {
     const seasons = en.app.season as Record<string, { name: string; about: string }>;
     expect(Object.keys(seasons).toSorted()).toEqual([...SEASONS].toSorted());

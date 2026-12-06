@@ -75,7 +75,7 @@ body {
 }
 
 // On the icon's seasonal days, what it's dressed up for (popup/seasonCard.ts): under the icon while it's pointed at or
-// focused, over whatever is below.
+// focused, over whatever is below. It stays while the pointer moves onto it, to be read up close, and goes on Escape.
 .season-card {
   @include m.card(t.r("md"));
   position: absolute;
@@ -91,7 +91,6 @@ body {
   font-size: 12px;
   line-height: 1.4;
   color: t.c("text-muted");
-  pointer-events: none;
   visibility: hidden;
   opacity: 0;
   transform: translateY(-4px);
@@ -100,12 +99,23 @@ body {
     transform 0.15s ease,
     visibility 0s linear 0.15s;
 
-  .header__icon:hover + &,
-  .header__icon:focus-visible + & {
+  .header__icon:hover + &:not([data-dismissed]),
+  .header__icon:focus-visible + &:not([data-dismissed]),
+  &:hover:not([data-dismissed]) {
     visibility: visible;
     opacity: 1;
     transform: none;
     transition-delay: 0s;
+  }
+
+  // Spans the gap up to the icon, so the pointer crosses onto the card without leaving one or the other.
+  &::before {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    left: 0;
+    height: 14px;
   }
 
   &__picture {
@@ -157,12 +167,13 @@ body {
     display: block;
   }
 
+  // In the text's colour: the accent is too pale on white for words this small.
   &__when {
     display: block;
     margin-top: 6px;
     font-size: t.$font-size-xs;
     font-weight: 600;
-    color: t.c("accent");
+    color: t.c("text");
   }
 
   @media (prefers-reduced-motion: reduce) {

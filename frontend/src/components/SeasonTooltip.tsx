@@ -90,7 +90,10 @@ export default function SeasonTooltip({ today, children }: Props) {
               {t(`season.${season}.name`)}
             </Box>
             {t(`season.${season}.about`)}
-            <Box sx={{ mt: 0.75, fontSize: "0.6875rem", fontWeight: 600, color: "primary.main" }}>
+            {/* In the heading's colour: the accent is too pale on white for words this small. */}
+            <Box
+              sx={{ mt: 0.75, fontSize: "0.6875rem", fontWeight: 600, color: (theme) => theme.thingport.headingText }}
+            >
               {formatSeasonDays(today, i18n.language)}
             </Box>
           </Box>
