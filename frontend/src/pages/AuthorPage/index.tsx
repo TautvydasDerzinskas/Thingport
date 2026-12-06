@@ -548,10 +548,10 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
           author={author}
           onClose={() => setEditingAuthor(false)}
           onSaved={(saved) => {
-            setEditingAuthor(false);
             showToast({ message: t("models:author.editAuthor.saved") });
-            // Saved after the page moved on to another author: that one's read stands.
+            // Saved after the page moved on to another author: that one's editor and read stand.
             if (saved.id !== shownAuthorId.current) return;
+            setEditingAuthor(false);
             authorSaves.current += 1;
             setAuthor(saved);
           }}

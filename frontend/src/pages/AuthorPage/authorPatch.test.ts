@@ -11,6 +11,11 @@ describe("authorPatch", () => {
     });
   });
 
+  it("leaves a stored link without its scheme alone on a name-only edit", () => {
+    const imported = { ...stored, links: ["example.com/shop"] };
+    expect(authorPatch(imported, { ...imported, name: "Fixed name" }).patch).toEqual({ name: "Fixed name" });
+  });
+
   it("won't save a changed link that isn't a web address", () => {
     expect(authorPatch(stored, { ...stored, links: ["javascript:alert(1)"] }).savable).toBe(false);
     expect(authorPatch(stored, { ...stored, links: ["example.com/shop"] })).toEqual({
