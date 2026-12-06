@@ -19,3 +19,11 @@ export function storeCachedTheme(theme: ThemeSelection) {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
   } catch {}
 }
+
+// index.html paints <html> dark before the app runs; inline, that would outlast a switch to light. So the app keeps the
+// background in step with the theme shown, and clears index.html's color-scheme, which the app doesn't otherwise set.
+export function paintPageRoot(background: string) {
+  const style = document.documentElement.style;
+  style.background = background;
+  style.colorScheme = "";
+}

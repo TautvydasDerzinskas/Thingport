@@ -83,7 +83,7 @@ import {
   tokenLifetime,
 } from "./utils/auth";
 import { useResolvedTheme } from "./hooks/useResolvedTheme";
-import { readCachedTheme, storeCachedTheme } from "./utils/themeCache";
+import { paintPageRoot, readCachedTheme, storeCachedTheme } from "./utils/themeCache";
 import { setCachedAccentColor, setCachedRenderColor, useAccentColor } from "./hooks/useAccentColor";
 import { resetCardPreview } from "./hooks/useCardPreview";
 import { resetPrintProfilesView } from "./hooks/usePrintProfilesView";
@@ -525,6 +525,7 @@ export default function App() {
   const resolvedTheme = useResolvedTheme(themeSelection);
   const accent = useAccentColor();
   const muiTheme = React.useMemo(() => buildTheme(resolvedTheme, accent), [resolvedTheme, accent]);
+  React.useLayoutEffect(() => paintPageRoot(muiTheme.thingport.pageBackground), [muiTheme.thingport.pageBackground]);
   // index.html's theme-color tags follow the OS; this makes the title bar follow the theme
   // actually shown, which can be a manual light/dark choice.
   React.useEffect(() => {

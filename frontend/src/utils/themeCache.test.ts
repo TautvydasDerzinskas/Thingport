@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readCachedTheme, storeCachedTheme, THEME_STORAGE_KEY } from "./themeCache";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { paintPageRoot, readCachedTheme, storeCachedTheme, THEME_STORAGE_KEY } from "./themeCache";
 
 const storage = new Map<string, string>();
 
@@ -9,6 +9,8 @@ beforeEach(() => {
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: storage.set.bind(storage) },
   });
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("themeCache", () => {
   it("reads back what it stored", () => {
@@ -29,5 +31,14 @@ describe("themeCache", () => {
     vi.stubGlobal("window", {});
     expect(readCachedTheme()).toBeNull();
     expect(() => storeCachedTheme("dark")).not.toThrow();
+  });
+});
+
+describe("paintPageRoot", () => {
+  it("replaces index.html's dark paint with the theme shown", () => {
+    const style = { background: "#181f39", colorScheme: "dark" };
+    vi.stubGlobal("document", { documentElement: { style } });
+    paintPageRoot("#f7f7f7");
+    expect(style).toEqual({ background: "#f7f7f7", colorScheme: "" });
   });
 });
