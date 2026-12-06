@@ -19,6 +19,7 @@ import {
   printedBy,
   queueOrderAt,
   summaryOf,
+  theirChange,
   writesInTurn,
 } from "./queue.js";
 import { addPicked, run } from "./ui.js";
@@ -418,6 +419,23 @@ test("a job lends its model while it waits or prints, and its writer hears when 
   assert.equal(notifyFor(queued, "failed").tone, "error");
   assert.equal(notifyFor(queued, "printing"), undefined);
   assert.equal(notifyFor(queued, "queued"), undefined);
+});
+
+test("a change to someone else's job is kept over what was read, lending their model only as they did", () => {
+  const queued = newJob(model, at(1));
+  const printing = moved(queued, "printing", at(2), me);
+  // Compared with the value and the lending read, so a writer who stopped lending meanwhile isn't overruled.
+  assert.deepEqual(theirChange("job:a", { value: queued, lend: true }, printing), {
+    previous: { key: "job:a", store: "shared", value: queued, lend: true },
+    next: { key: "job:a", store: "shared", value: printing, lend: true },
+  });
+  // Done, it stops lending; never lent, a helper doesn't start it; read without the flag, it's not lent.
+  assert.equal(
+    theirChange("job:a", { value: printing, lend: true }, moved(printing, "printed", at(3))).next.lend,
+    false,
+  );
+  assert.equal(theirChange("job:a", { value: queued, lend: false }, printing).next.lend, false);
+  assert.deepEqual(theirChange("job:a", { value: queued }, printing).previous.lend, false);
 });
 
 test("a chip says who printed someone's request, and says you where it was you", () => {

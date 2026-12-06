@@ -43,7 +43,8 @@ working together, with the metadata's `"shared": { "helpers": true, "lendModels"
 Each job is a shared entry `job:<id>`, saved with the model it's about, so `shared.list({ model })` finds it from that
 model and every copy of it. It lends that model (`lend`) while it waits or prints and `thingport.social()` says social
 features are on. Someone else's job the reader may print comes back `editable`, and is changed with
-`shared.replace(previous, next, { owner, notify })`; the job keeps who moved it on as `printer`. The chips are worked out from those as the page shows them: for each person, a printing
+`shared.replace(previous, next, { owner, notify })`, with the value and `lend` it was read with as `previous`; it lends
+their model only while they did and it still waits or prints. The job keeps who moved it on as `printer`. The chips are worked out from those as the page shows them: for each person, a printing
 job first, then a waiting one, then the latest finished. They're drawn again when a job changes on the page.
 
 Build after changing `source/`: `node source/build.mjs`, then `node source/test_queue.mjs`.

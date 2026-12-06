@@ -57,6 +57,17 @@ export function lends(job) {
   return ACTIVE.has(job.status);
 }
 
+/** Someone else's job `key` changed to `value`, as the `previous` and `next` that `shared.replace` takes. `before` is
+ *  what was read, `{ value, lend }`: both are compared, so a change of theirs meanwhile wins. Their model stays lent
+ *  only while the job still waits or prints, and only if they lent it: a helper never starts lending it. */
+export function theirChange(key, before, value) {
+  const lent = Boolean(before.lend);
+  return {
+    previous: { key, store: "shared", value: before.value, lend: lent },
+    next: { key, store: "shared", value, lend: lent && lends(value) },
+  };
+}
+
 /** The job in another status, with the times that status keeps and who moved it there (`by`, `{ id, name }`). */
 export function moved(job, status, now = new Date(), by = null) {
   const at = now.toISOString();

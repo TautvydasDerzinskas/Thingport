@@ -20,6 +20,7 @@ import {
   printedBy,
   queueOrderAt,
   statusDate,
+  theirChange,
   writesInTurn,
 } from "./queue.js";
 
@@ -79,15 +80,11 @@ function saveJob(shared, key, job, lending = false) {
   });
 }
 
-/** A change to someone else's job, as one they let print theirs: kept only over the value last read, so a change of
- *  theirs meanwhile isn't overwritten. False when it was, or the job is gone. */
-function saveTheirs(shared, entry, before, after, lending, notify) {
+/** A change to someone else's job, as one they let print theirs: `theirChange`, kept only over what was last read, so
+ *  a change of theirs meanwhile isn't overwritten. False when it was, or the job is gone. */
+function saveTheirs(shared, entry, { previous, next }, notify) {
   return inTurn(`${entry.user.id}/${entry.key}`, () =>
-    shared.replace(
-      { key: entry.key, store: "shared", value: before },
-      { key: entry.key, store: "shared", value: after, lend: lending && lends(after) },
-      { owner: entry.user.id, notify },
-    ),
+    shared.replace(previous, next, { owner: entry.user.id, notify }),
   );
 }
 
@@ -626,17 +623,20 @@ export default function mount(thingport) {
   /** Changes someone else's job on the board at once, and saves it over what was read, telling its writer `notify`;
    *  when that fails, or they changed it meanwhile, the board goes back and reads again. */
   const keepTheirs = (entry, edit, notify) => {
-    const before = entry.value;
-    const after = edit(before);
+    const before = { value: entry.value, lend: entry.lend };
+    const replacing = theirChange(entry.key, before, edit(before.value));
+    const after = replacing.next.value;
     entry.value = after;
+    entry.lend = replacing.next.lend;
     render();
     return change(async () => {
       let saved = false;
       try {
-        saved = await saveTheirs(shared, entry, before, after, lending, notify);
+        saved = await saveTheirs(shared, entry, replacing, notify);
       } finally {
         if (!saved && entry.value === after) {
-          entry.value = before;
+          entry.value = before.value;
+          entry.lend = before.lend;
           render();
         }
       }
