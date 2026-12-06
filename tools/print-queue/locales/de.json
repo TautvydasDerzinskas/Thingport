@@ -57,8 +57,6 @@
   "share.everyone": "Mit allen geteilt",
   "share.everyoneHelp": "Alle können deine drucken",
   "share.help": "Sehen und drucken",
-  "share.helpHint": "Sie können deine Drucke starten, abschließen und umsortieren; Entfernen bleibt bei dir.",
-  "share.helpHintModels": "Sie können deine Drucke starten, abschließen und umsortieren und ihre Modelle öffnen, solange sie warten oder drucken; Entfernen bleibt bei dir.",
   "share.onlyYou": "Nur du siehst es",
   "share.people.one": "Mit {count} Person geteilt",
   "share.people.other": "Mit {count} Personen geteilt",
@@ -78,5 +76,6 @@
   "toast.openQueue": "Druckwarteschlange öffnen",
   "toast.failed": "Das konnte nicht gespeichert werden: {error}",
   "toast.queued": "{name} ist in deiner Druckwarteschlange",
-  "toast.stale": "Jemand hat das gerade geändert: Die Tafel wird neu geladen."
+  "toast.stale": "Jemand hat das gerade geändert: Die Tafel wird neu geladen.",
+  "toast.unread": "Nicht alle deine Druckaufträge konnten gelesen werden: Die Tafel wird neu geladen, damit diese Wahl für jeden gilt."
 }

@@ -86,10 +86,11 @@ export function moved(job, status, now = new Date(), by = null) {
   return { ...job, status, finishedAt: at, printer };
 }
 
-/** Who printed it, or is printing it, when that's someone other than its writer `ownerId`; null otherwise. */
+/** Who printed it, or is printing it, when that's someone other than its writer `ownerId`; null otherwise. Only their
+ *  id and name: the job is the writer's to fill, so a picture link in it could send the reader's browser anywhere. */
 export function printedBy(job, ownerId) {
   if (job.status === "queued" || !job.printer || job.printer.id === ownerId) return null;
-  return job.printer;
+  return { id: job.printer.id, name: job.printer.name };
 }
 
 /** What a helper's move tells the job's writer, as a notification: printed or failed, nothing else. */

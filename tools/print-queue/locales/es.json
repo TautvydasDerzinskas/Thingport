@@ -57,8 +57,6 @@
   "share.everyone": "Compartida con todos",
   "share.everyoneHelp": "Todos pueden imprimir las tuyas",
   "share.help": "Verlas e imprimirlas",
-  "share.helpHint": "Pueden empezar, terminar y reordenar tus impresiones; quitarlas sigue siendo cosa tuya.",
-  "share.helpHintModels": "Pueden empezar, terminar y reordenar tus impresiones, y abrir sus modelos mientras esperan o se imprimen; quitarlas sigue siendo cosa tuya.",
   "share.onlyYou": "Solo la ves tú",
   "share.people.many": "Compartida con {count} personas",
   "share.people.one": "Compartida con {count} persona",
@@ -80,5 +78,6 @@
   "toast.openQueue": "Abrir cola de impresión",
   "toast.failed": "No se pudo guardar: {error}",
   "toast.queued": "{name} está en tu cola de impresión",
-  "toast.stale": "Alguien lo cambió mientras tanto: se vuelve a cargar el tablero."
+  "toast.stale": "Alguien lo cambió mientras tanto: se vuelve a cargar el tablero.",
+  "toast.unread": "No se pudieron leer todos tus trabajos: se vuelve a cargar el tablero para aplicar esta elección a cada uno."
 }

@@ -57,8 +57,6 @@
   "share.everyone": "Shared with everyone",
   "share.everyoneHelp": "Everyone can print yours",
   "share.help": "See and print them",
-  "share.helpHint": "They can start, finish and reorder your prints; removing them stays yours.",
-  "share.helpHintModels": "They can start, finish and reorder your prints, and open their models while they wait or print; removing them stays yours.",
   "share.onlyYou": "Only you see it",
   "share.people.one": "Shared with {count} person",
   "share.people.other": "Shared with {count} people",
@@ -78,5 +76,6 @@
   "toast.openQueue": "Open print queue",
   "toast.failed": "Couldn't save that: {error}",
   "toast.queued": "{name} is in your print queue",
-  "toast.stale": "Someone changed it meanwhile: reading the board again."
+  "toast.stale": "Someone changed it meanwhile: reading the board again.",
+  "toast.unread": "Couldn't read all your jobs: reading the board again to apply this choice to each."
 }

@@ -408,6 +408,10 @@ test("whoever moves a job on prints it, and a job back in the queue is nobody's 
   assert.deepEqual(printedBy(printing, "mum"), { id: "dad", name: "Dad" });
   assert.equal(printedBy(printing, "dad"), null);
   assert.equal(printedBy(queued, "mum"), null);
+  // Only who they are: a picture link written into the job by whoever wrote it isn't loaded.
+  const linked = { ...printing, printer: { ...printing.printer, avatarUrl: "http://tracker.example/p.png" } };
+  assert.ok(isJob(linked));
+  assert.deepEqual(printedBy(linked, "mum"), { id: "dad", name: "Dad" });
 });
 
 test("a job lends its model while it waits or prints, and its writer hears when it's done", () => {

@@ -57,8 +57,6 @@
   "share.everyone": "Partagée avec tout le monde",
   "share.everyoneHelp": "Tout le monde peut imprimer les vôtres",
   "share.help": "Les voir et les imprimer",
-  "share.helpHint": "Ces personnes peuvent lancer, terminer et réordonner vos impressions ; la suppression reste à vous.",
-  "share.helpHintModels": "Ces personnes peuvent lancer, terminer et réordonner vos impressions, et ouvrir leurs modèles tant qu'elles attendent ou s'impriment ; la suppression reste à vous.",
   "share.onlyYou": "Vous seul la voyez",
   "share.people.many": "Partagée avec {count} personnes",
   "share.people.one": "Partagée avec {count} personne",
@@ -80,5 +78,6 @@
   "toast.openQueue": "Ouvrir la file d’impression",
   "toast.failed": "Enregistrement impossible : {error}",
   "toast.queued": "{name} est dans votre file d’impression",
-  "toast.stale": "Quelqu'un l'a modifié entre-temps : le tableau se recharge."
+  "toast.stale": "Quelqu'un l'a modifié entre-temps : le tableau se recharge.",
+  "toast.unread": "Impossible de lire toutes vos tâches : le tableau se recharge pour appliquer ce choix à chacune."
 }

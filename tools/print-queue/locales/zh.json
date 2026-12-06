@@ -57,8 +57,6 @@
   "share.everyone": "与所有人共享",
   "share.everyoneHelp": "所有人都能打印你的",
   "share.help": "查看并打印",
-  "share.helpHint": "他们可以开始、完成和调整你的打印顺序；移除仍由你决定。",
-  "share.helpHintModels": "他们可以开始、完成和调整你的打印顺序，并在等待或打印期间打开对应模型；移除仍由你决定。",
   "share.onlyYou": "仅你可见",
   "share.people.other": "已与 {count} 人共享",
   "share.peopleHelp.other": "{count} 人能打印你的",
@@ -76,5 +74,6 @@
   "toast.openQueue": "打开打印队列",
   "toast.failed": "无法保存：{error}",
   "toast.queued": "{name} 已加入你的打印队列",
-  "toast.stale": "有人刚刚改了它：正在重新读取看板。"
+  "toast.stale": "有人刚刚改了它：正在重新读取看板。",
+  "toast.unread": "无法读取你的全部任务：正在重新读取看板，以便把这个选择应用到每一个。"
 }

@@ -90,10 +90,11 @@ export function moved(job, status, now = new Date(), by = null) {
   return { ...job, status, finishedAt: at, printer };
 }
 
-/** Who printed it, or is printing it, when that's someone other than its writer `ownerId`; null otherwise. */
+/** Who printed it, or is printing it, when that's someone other than its writer `ownerId`; null otherwise. Only their
+ *  id and name: the job is the writer's to fill, so a picture link in it could send the reader's browser anywhere. */
 export function printedBy(job, ownerId) {
   if (job.status === "queued" || !job.printer || job.printer.id === ownerId) return null;
-  return job.printer;
+  return { id: job.printer.id, name: job.printer.name };
 }
 
 /** What a helper's move tells the job's writer, as a notification: printed or failed, nothing else. */
@@ -709,8 +710,6 @@ export default function mount(thingport) {
   const unsaved = new Map();
   // The latest note sent for each job: one whose save isn't kept comes back only while it's the latest.
   const sent = new Map();
-  // Whom the user's prints reach, and whether those people may print them, as last read or chosen.
-  let audience = null;
   let scrolled = false;
   let closed = false;
   // Changes made here and saves of them still going: a read of the board one of them may postdate is dropped, as
@@ -1185,14 +1184,25 @@ export default function mount(thingport) {
     if (!sure || removing.has(key)) return;
     removing.add(key);
     render();
+    // Only the job asked about: one a helper started, finished or moved while the question was open stays, and the
+    // board reads again to show it.
+    let gone = false;
     try {
-      await change(() => inTurn(key, () => shared.remove(key)));
+      gone = await change(async () => {
+        const done = await inTurn(key, () => shared.replace({ key, store: "shared", value: entry.value }, null));
+        if (!done) readAgain = true;
+        return done;
+      });
     } catch (error) {
       removing.delete(key);
       render();
       throw error;
     }
     removing.delete(key);
+    if (!gone) {
+      render();
+      return void ui.toast(t("toast.stale"), "info");
+    }
     stored.delete(key);
     // By key: the board may have been read again while the question was open.
     entries = entries.filter((other) => !(other.mine && other.key === key));
@@ -1218,12 +1228,14 @@ export default function mount(thingport) {
     }
   });
 
-  /** A note whose save wasn't kept opens again as written, on the job as it is now. While another note is open, it's
-   *  kept for when it's next opened; while this one is, what's being written there stays. */
+  /** A note whose save wasn't kept opens again as written, on the job as it is now. While another note is open, or
+   *  the board shows someone else's prints, it's kept for when it's next opened; while this one is, what's being
+   *  written there stays. */
   function bringBack(key, note) {
     // Not for a job gone since, which has no card to write it on.
     if (editing === key || !findMine(key)) return;
-    if (editing !== null) return void unsaved.set(key, note);
+    const hidden = who !== null && who !== thingport.user?.id;
+    if (editing !== null || hidden) return void unsaved.set(key, note);
     editing = key;
     draft = note;
     render();
@@ -1322,7 +1334,6 @@ export default function mount(thingport) {
   });
 
   const showAudience = (chosen) => {
-    audience = chosen;
     const helped = chosen.helpers === true;
     shareLabel.textContent = chosen.everyone
       ? t(helped ? "share.everyoneHelp" : "share.everyone")
@@ -1333,23 +1344,25 @@ export default function mount(thingport) {
   root.querySelector("#pq-share").addEventListener(
     "click",
     safely(async () => {
-      // The hint says whether models open to helpers, as they do now: read again, since social features may have
-      // changed since the board opened; the last read when it can't be, and unread, it says they do.
-      const known = await shared.audience().catch(() => audience);
-      const chosen = await shared.share({
-        see: t("share.see"),
-        help: t("share.help"),
-        hint: t(known?.lendsModels === false ? "share.helpHint" : "share.helpHintModels"),
-      });
+      // The dialog's own hint says what helpers may do, models included, from what it reads as it opens.
+      const chosen = await shared.share({ see: t("share.see"), help: t("share.help") });
       if (!chosen) return;
       showAudience(chosen);
-      // Letting them print the user's jobs, as the hint says, opens the models of those waiting or printing, and
-      // seeing only shuts them: all the user's jobs as stored now, those added on another device since too, or those
-      // the board read when that fails, the next read doing the rest. The choice is read again once they're in, as
-      // another board may have made a newer one; the one made here when that can't be read.
-      const jobs = await allJobs(shared).catch(() => entries ?? []);
-      const now = lendingOn(thingport).then((read) => (read === null ? lendingOn(thingport, chosen) : read));
-      await lendAsChosen(jobs, now);
+      // Letting them print the user's jobs opens the models of those waiting or printing, and seeing only shuts them:
+      // all the user's jobs as stored now, those added on another device since too, read once more when that fails.
+      // Failing again, those the board read go now, and the user is told the board reads again for the rest. The
+      // choice is read again once they're in, as another board may have made a newer one; the one made here when that
+      // can't be read.
+      const read = await allJobs(shared)
+        .catch(() => allJobs(shared))
+        .catch(() => null);
+      const now = lendingOn(thingport).then((choice) => (choice === null ? lendingOn(thingport, chosen) : choice));
+      await lendAsChosen(read ?? entries ?? [], now);
+      if (read === null && !closed) {
+        ui.toast(t("toast.unread"), "warning");
+        readAgain = true;
+        if (!saving) settled();
+      }
     }),
   );
 
