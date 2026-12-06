@@ -11,5 +11,6 @@ export function relativeTime(iso: string, locale: string): string {
   for (const [unit, ms] of RELATIVE_UNITS) {
     if (Math.abs(diffMs) >= ms) return format.format(Math.round(diffMs / ms), unit);
   }
-  return format.format(0, "minute");
+  // "now", not "this minute".
+  return format.format(0, "second");
 }

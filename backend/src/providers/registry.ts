@@ -26,6 +26,8 @@ import fab365Categories from "./fab365/categories.json";
 import threedexportCategories from "./threedexport/categories.json";
 import qidimakerCategories from "./qidimaker/categories.json";
 import voxelshareCategories from "./voxelshare/categories.json";
+import youmagineCategories from "./youmagine/categories.json";
+import redpahCategories from "./redpah/categories.json";
 import { meshyImport, meshyTrending, meshyLists, meshyDetails } from "./meshy";
 import { meshyConnection } from "./meshy/connection";
 import { meshySync } from "./meshy/sync";
@@ -54,6 +56,14 @@ import { voxelshareSync } from "./voxelshare/sync";
 import { voxelshareBrowse } from "./voxelshare/browse";
 import { voxelshareProfileFacts } from "./voxelshare/profileFacts";
 import { readVoxelshareLicense } from "./voxelshare/license";
+import { youmagineImport, youmagineTrending, youmagineLists, youmagineDetails } from "./youmagine";
+import { youmagineConnection } from "./youmagine/connection";
+import { youmagineSync } from "./youmagine/sync";
+import { youmagineBrowse } from "./youmagine/browse";
+import { redpahImport, redpahTrending, redpahLists, redpahDetails } from "./redpah";
+import { redpahConnection } from "./redpah/connection";
+import { redpahSync } from "./redpah/sync";
+import { redpahBrowse } from "./redpah/browse";
 import {
   crealitycloudImport,
   crealitycloudTrending,
@@ -186,6 +196,7 @@ import { makeronlineProfileFacts } from "./makeronline/profileFacts";
 import { crealitycloudProfileFacts } from "./crealitycloud/profileFacts";
 import { nexprintProfileFacts } from "./nexprint/profileFacts";
 import { eufymakeProfileFacts } from "./eufymake/profileFacts";
+import { eufymakeThreeMfRules } from "./eufymake/threeMfRules";
 import type { GrabImportOptions } from "./makeronline/grabImports";
 import type { ImportCookies } from "../services/importResolvers";
 import type { ProviderProfileFactsById } from "../services/printProfileFacts";
@@ -561,6 +572,8 @@ export const PROVIDERS = {
     details: eufymakeDetails,
     license: readEufymakeLicense,
     profileFacts: eufymakeProfileFacts,
+    publishThreeMf: eufymakeThreeMfRules,
+    publish: lazyPublisher(async () => (await import("./eufymake/publish")).eufymakePublisher),
   },
   pinshape: {
     starterCategories: pinshapeCategories,
@@ -737,6 +750,30 @@ export const PROVIDERS = {
     profileFacts: voxelshareProfileFacts,
     publishThreeMf: voxelshareThreeMfRules,
     publish: lazyPublisher(async () => (await import("./voxelshare/publish")).voxelsharePublisher),
+  },
+  youmagine: {
+    starterCategories: youmagineCategories,
+    connection: { default: youmagineConnection },
+    // Its files and the user's wishlist are read with the sign-in; its design pages read without one.
+    authStopText: grabSignInStop("youmagine"),
+    sourcedImport: youmagineImport,
+    lists: youmagineLists,
+    sync: youmagineSync,
+    browse: youmagineBrowse,
+    trending: youmagineTrending,
+    details: youmagineDetails,
+  },
+  redpah: {
+    starterCategories: redpahCategories,
+    connection: { default: redpahConnection },
+    // Only its likes and bought models are read with the sign-in; its free models import without one.
+    authStopText: grabSignInStop("redpah"),
+    sourcedImport: redpahImport,
+    lists: redpahLists,
+    sync: redpahSync,
+    browse: redpahBrowse,
+    trending: redpahTrending,
+    details: redpahDetails,
   },
 } satisfies { [K in ProviderId]: Entry<K> } as { readonly [K in ProviderId]: ProviderBackend };
 

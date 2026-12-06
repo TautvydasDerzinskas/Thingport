@@ -295,6 +295,21 @@ const SITE: LicenseDef[] = [
   site("myminifactory-store", "Digital File Store License", "MyMiniFactory Digital File Store License", [], {
     url: "https://www.myminifactory.com/object-licensing",
   }),
+  // YouMagine's own, for what its store sells and for official content: its "commercial" choice.
+  site("youmagine-premium", "Premium Content License", "YouMagine Premium Content License", [], {
+    url: "https://youmagine.com/information/premium_content_license",
+    text:
+      "For personal use only. No sharing, sub-licensing, selling, renting or hosting the files or their prints, no " +
+      "remixes, and no use that earns money.",
+  }),
+  // Redpah's own, which its sellers keep their commercial rights under; its upload form's default. Edits for personal
+  // use count as remixing, as GrabCAD's do; passing the file on and selling don't.
+  site("redpah", "Redpah License", "Redpah License", ["remix"], {
+    url: "https://redpah.com/license",
+    text:
+      "Print it for your own use, or as a gift, but not for resale, promotion or marketing. Edit it for personal use " +
+      "only; never pass the file on. The seller keeps every other right.",
+  }),
 ];
 
 const PUBLIC: LicenseDef[] = [

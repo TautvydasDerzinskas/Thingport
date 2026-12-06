@@ -1,0 +1,44 @@
+{
+  "data": [
+    {
+      "id": 7,
+      "name": "Attribution - Non-Commercial - No Derivatives",
+      "html": "<a rel=\"license\" href=\"http://creativecommons.org/licenses/by-nc-nd/4.0/\"><img alt=\"Creative Commons License\" style=\"border-width:0\" src=\"https://i.creativecommons.org/l/by-nc-nd/4.0/88x31.png\" /></a><br />This work is licensed under a <a rel=\"license\" href=\"http://creativecommons.org/licenses/by-nc-nd/4.0/\">Creative Commons Attribution-NoDerivs 2.5 Generic</a>."
+    },
+    {
+      "id": 6,
+      "name": "Attribution - Non-Commercial - Share Alike",
+      "html": "<a rel=\"license\" href=\"http://creativecommons.org/licenses/by-nc-sa/4.0/\"><img alt=\"Creative Commons License\" style=\"border-width:0\" src=\"https://i.creativecommons.org/l/by-nc-sa/4.0/88x31.png\" /></a><br />This work is licensed under a <a rel=\"license\" href=\"http://creativecommons.org/licenses/by-nc-sa/4.0/\">Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International License</a>."
+    },
+    {
+      "id": 2,
+      "name": "Creative Commons - Attribution",
+      "html": "<a rel=\"license\" href=\"http://creativecommons.org/licenses/by/4.0/\"><img alt=\"Creative Commons License\" style=\"border-width:0\" src=\"https://i.creativecommons.org/l/by/4.0/88x31.png\" /></a><br />This work is licensed under a <a rel=\"license\" href=\"http://creativecommons.org/licenses/by/4.0/\">Creative Commons Attribution 4.0 International License</a>."
+    },
+    {
+      "id": 4,
+      "name": "Creative Commons - Attribution - No Derivatives",
+      "html": "<a rel=\"license\" href=\"http://creativecommons.org/licenses/by-nd/4.0/\"><img alt=\"Creative Commons License\" style=\"border-width:0\" src=\"https://i.creativecommons.org/l/by-nd/4.0/88x31.png\" /></a><br />This work is licensed under a <a rel=\"license\" href=\"http://creativecommons.org/licenses/by-nd/4.0/\">Creative Commons Attribution-NoDerivs 2.5 Generic</a>."
+    },
+    {
+      "id": 5,
+      "name": "Creative Commons - Attribution - Non-Commercial",
+      "html": "<a rel=\"license\" href=\"http://creativecommons.org/licenses/by-nc/4.0/\"><img alt=\"Creative Commons License\" style=\"border-width:0\" src=\"https://i.creativecommons.org/l/by-nc/4.0/88x31.png\" /></a><br />This work is licensed under a <a rel=\"license\" href=\"http://creativecommons.org/licenses/by-nc/4.0/\">Creative Commons Attribution-NonCommercial 4.0 International License</a>."
+    },
+    {
+      "id": 3,
+      "name": "Creative Commons - Attribution - Share Alike",
+      "html": "<a rel=\"license\" href=\"http://creativecommons.org/licenses/by-sa/4.0/\"><img alt=\"Creative Commons License\" style=\"border-width:0\" src=\"https://i.creativecommons.org/l/by-sa/4.0/88x31.png\" /></a><br />This work is licensed under a <a rel=\"license\" href=\"http://creativecommons.org/licenses/by-sa/4.0/\">Creative Commons Attribution-ShareAlike 4.0 International License</a>."
+    },
+    {
+      "id": 8,
+      "name": "Creative Commons - Public Domain Dedication",
+      "html": "<a rel=\"license\" href=\"http://creativecommons.org/publicdomain/mark/1.0/\"><img alt=\"Creative Commons License\" style=\"border-width:0\" src=\"https://i.creativecommons.org/p/mark/1.0/88x31.png\" /></a><br />This work is free of known copyright restrictions."
+    },
+    {
+      "id": 1,
+      "name": "Redpah License",
+      "html": "This work is licensed under the <a target=\"_blank\" href=\"https://www.redpah.com/license\">Redpah License</a>."
+    }
+  ]
+}

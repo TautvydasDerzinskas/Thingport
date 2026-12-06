@@ -60,6 +60,8 @@ export type PublishForm = {
   printer_brand: string | null;
   /** Of the brand's printers, the only ones it takes, by catalogue id ("snapmaker-u1"); null where it takes them all. */
   printer_ids: readonly string[] | null;
+  /** The nozzles it takes profiles for ("0.4"); null where it takes every one a printer has. */
+  printer_nozzles: readonly string[] | null;
   /** The slicer its print profiles are for, by its id ("bambustudio", "crealityprintlink"); null without profiles. */
   printer_slicer: string | null;
   files: PublishModelFile[];
@@ -79,6 +81,10 @@ export type PublishIssue = {
 };
 
 export type PublishCheck = { printer: PublishPrinter | null; needs_printer: boolean; issues: PublishIssue[] };
+
+/** A description's length as a site getting it each way (PublishRules.descriptionAs) counts it toward its limit, and
+ *  whether its links and pictures, each written out with its address, come to more than any site takes (LINKS_MAX). */
+export type DescriptionLengths = { html: number; markdown: number; text: number; linksTooLong: boolean };
 
 export type PublishJobStatus = "queued" | "running" | "reviewing" | "done" | "failed" | "cancelled";
 
@@ -129,6 +135,8 @@ export const publishApi = {
   form: (printId: string, provider: string) => call<PublishForm>(`/print/${printId}/publish/${provider}`),
   check: (printId: string, provider: string, plateId: string, printer: PublishPrinter | null) =>
     call<PublishCheck>(`/print/${printId}/publish/${provider}/check`, post({ plate_id: plateId, printer })),
+  descriptionLengths: (description: string, signal?: AbortSignal) =>
+    call<DescriptionLengths>("/publish/description-length", { ...post({ description }), signal }),
   start: (printId: string, provider: string, input: PublishInput) =>
     call<PublishJob>(`/print/${printId}/publish/${provider}`, post(input)),
   jobs: async (printId: string) => (await call<{ jobs: PublishJob[] }>(`/print/${printId}/publish-jobs`)).jobs,

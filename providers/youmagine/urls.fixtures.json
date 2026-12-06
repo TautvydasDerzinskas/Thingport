@@ -1,0 +1,50 @@
+[
+  {
+    "url": "https://youmagine.com/designs/1c823618-3a51-458d-b509-2f42bd1fe6b6",
+    "expect": { "provider": "youmagine", "kind": "model", "externalId": "1c823618-3a51-458d-b509-2f42bd1fe6b6" }
+  },
+  {
+    "url": "https://youmagine.com/designs/1c823618-3a51-458d-b509-2f42bd1fe6b6#top",
+    "expect": { "provider": "youmagine", "kind": "model", "externalId": "1c823618-3a51-458d-b509-2f42bd1fe6b6" }
+  },
+  {
+    "url": "https://www.youmagine.com/designs/ampro-axial-scx10-ii-ford-f100-super-charger-assembly",
+    "expect": {
+      "provider": "youmagine",
+      "kind": "model",
+      "externalId": "ampro-axial-scx10-ii-ford-f100-super-charger-assembly"
+    }
+  },
+  {
+    "url": "https://youmagine.com/wishlists",
+    "expect": { "provider": "youmagine", "kind": "list", "externalId": "wishlist", "listKind": "bookmarks" }
+  },
+  {
+    "url": "https://youmagine.com/dashboard/likes",
+    "expect": { "provider": null, "kind": null }
+  },
+  {
+    "url": "https://youmagine.com/designs/new",
+    "expect": { "provider": null, "kind": null }
+  },
+  {
+    "url": "https://youmagine.com/designs/creations",
+    "expect": { "provider": null, "kind": null }
+  },
+  {
+    "url": "https://youmagine.com/designs/1c823618-3a51-458d-b509-2f42bd1fe6b6/edit",
+    "expect": { "provider": null, "kind": null }
+  },
+  {
+    "url": "https://youmagine.com/designs/1c823618-3a51-458d-b509-2f42bd1fe6b6/download/11e58877-4943-4cbd-9ced-d0e53dbbeee4",
+    "expect": { "provider": null, "kind": null }
+  },
+  {
+    "url": "https://youmagine.com/categories/cars",
+    "expect": { "provider": null, "kind": null }
+  },
+  {
+    "url": "https://youmagine.com/some-designer",
+    "expect": { "provider": null, "kind": null }
+  }
+]

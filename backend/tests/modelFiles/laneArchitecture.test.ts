@@ -71,11 +71,13 @@ const TIMER_SITES: Record<string, number> = {
   "providers/printables/api.ts": 1,
   "providers/printables/publish.ts": 1,
   "providers/qidimaker/api.ts": 1,
+  "providers/redpah/api.ts": 1,
   "providers/snapmaker/api.ts": 1,
   "providers/thingiverse/publish.ts": 1,
   "providers/threedexport/api.ts": 1,
   "providers/toymakr3d/api.ts": 1,
   "providers/voxelshare/api.ts": 1,
+  "providers/youmagine/api.ts": 1,
   // The boot reconcile's retries, before anything is served or any turn taken.
   "server.ts": 1,
   "services/achievementService.ts": 1,

@@ -192,6 +192,17 @@ export const toolManifestSchema = z.object({
       image: z.boolean().default(false),
     })
     .optional(),
+  /**
+   * What its users may do with each other's `thingport.shared` entries, in a repository tool only: `helpers` offers
+   * each user the choice to let the people their entries reach change them too; `lendModels` lets an entry open the
+   * writer's own model to the people it reaches, while social features are on.
+   */
+  shared: z
+    .object({
+      helpers: z.boolean().default(false),
+      lendModels: z.boolean().default(false),
+    })
+    .optional(),
 });
 export type ToolManifest = z.infer<typeof toolManifestSchema>;
 

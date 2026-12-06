@@ -135,6 +135,10 @@ household's print queue. Each entry is its writer's: \`set\` and \`remove\` touc
 everyone's with who wrote each and whether it's \`mine\`, 5,000 a read (\`list({ before: last.cursor })\` reads on).
 Whom a user's entries reach is their choice: \`share()\` opens Thingport's dialog for it. \`set(key, value, { model })\`
 ties an entry to a model, and \`list({ model })\` finds everyone's entries about that model or any copy of it.
+A repository tool's metadata can add \`"shared": { "helpers": true, "lendModels": true }\`: helpers lets each user let
+the people theirs reach change them (\`editable\` entries, \`replace(previous, next, { owner, notify })\`), and
+lendModels lets \`set(key, value, { model, lend: true })\` open the writer's own model to them while social features
+are on (\`thingport.social()\`).
 
 Never put anything private in a shared value, such as a model's thumbnail address, which carries the user's session.
 

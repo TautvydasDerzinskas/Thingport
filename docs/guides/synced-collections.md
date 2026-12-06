@@ -57,6 +57,8 @@ Thingport imports from can be synced except OwlCAD, which has no collections or 
 | 3DExport        | Collections, your private ones too            | Your sign-in, for the files and your own collections                                                      |
 | QIDI Maker      | Collections, your private ones too, and likes | Your sign-in, for your own collections and likes; the files need none                                     |
 | VoxelShare      | Collections, your private ones too, and likes | Your sign-in, for your own collections and likes; the files need none                                     |
+| YouMagine       | Your wishlist                                 | Your sign-in, for the list and the files                                                                  |
+| Redpah          | Your likes                                    | Your sign-in, for the list and the paid models you bought; free models' files need none                   |
 
 A few have more to know:
 
@@ -69,7 +71,7 @@ A few have more to know:
   VoxelShare's lasts 31 days, and Grab sends each new one the site makes as you use it; a sync of a private collection
   waits for it too.
 - **Left out.** A MyMiniFactory collection's paid models; on Thangs, Cults3D and PIXUP the paid ones you don't own, and
-  on Thangs the print-only ones too. CGTrader's and 3DExport's paid ones aren't left out: one you haven't bought is
+  on Thangs the print-only ones too. CGTrader's, 3DExport's, YouMagine's and Redpah's paid ones aren't left out: one you haven't bought is
   refused when the sync reaches it, and counts as failed.
 - **Limits.** Once your Thangs account's daily downloads are used up, the rest come in on a later check. If Cults3D's
   Cloudflare turns Thingport away, the rest come in after your next visit to cults3d.com with Grab.
@@ -115,8 +117,9 @@ before Grab has read it, and its models come in on that next visit.
      Pinshape, Meshy, PIXUP, 3DExport, QIDI Maker (your **Default Collection** too) or VoxelShare, or on NexPrint one open on its
      owner's page;
    - anyone's likes page on Thingiverse, Cults3D, Pinshape (its **Likes** tab) or GrabCAD, anyone's wishlist on PIXUP,
-     or your own likes on MakerOnline, Creality Cloud, Thangs (**Liked**), eufyMake, Toymakr3D, QIDI Maker or VoxelShare;
-   - one of your own printlists on Cults3D, your liked models or wishlist on CGTrader, your favourites on Fab365, or
+     or your own likes on MakerOnline, Creality Cloud, Thangs (**Liked**), eufyMake, Toymakr3D, QIDI Maker, VoxelShare or Redpah;
+   - one of your own printlists on Cults3D, your liked models or wishlist on CGTrader, your wishlist on YouMagine, your
+     favourites on Fab365, or
      your **Interactions** tab on Snapmaker Space, where the panel's switch picks your likes or bookmarks.
 
    Makerables' **Saved** tab has no address of its own, so sync it from Thingport instead.

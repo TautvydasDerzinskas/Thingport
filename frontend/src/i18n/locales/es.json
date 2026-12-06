@@ -1002,7 +1002,7 @@
       },
       "topPrinted": {
         "title": "Modelos más impresos",
-        "empty": "Aún no se ha impreso nada: los modelos que descargues o abras en un slicer aparecerán aquí."
+        "empty": "Aún no se ha impreso nada: marca un modelo como impreso desde su página y aparecerá aquí."
       },
       "topAuthors": {
         "title": "Principales autores",
@@ -4002,6 +4002,12 @@
       "thanks": "Gracias a quienes ayudaron con la {{version}}",
       "contributor": "{{login}} en GitHub (se abre en una pestaña nueva)"
     },
+    "floatingPanel": {
+      "move": "Mover {{panel}}",
+      "moveHint": "Arrastra o usa las flechas del teclado",
+      "resize": "Cambiar el tamaño de {{panel}}",
+      "resizeHint": "Arrastra o usa las flechas del teclado. Doble clic o Intro para el tamaño predeterminado."
+    },
     "codeBlock": {
       "copy": "Copiar",
       "copied": "Copiado",
@@ -4164,7 +4170,13 @@
         "picked_many": "Compartido con {{count}} personas",
         "picked_other": "Compartido con {{count}} personas",
         "onlyYou": "Aún no has elegido a nadie, así que solo lo ves tú.",
-        "loadFailed": "No se pudo leer a quién llega, así que aún no se puede cambiar."
+        "loadFailed": "No se pudo leer a quién llega, así que aún no se puede cambiar.",
+        "can": "Pueden",
+        "canHelp": "Si las personas que ven lo que compartes aquí también pueden cambiarlo, como cuando alguien imprime tus peticiones. Nunca pueden eliminarlo.",
+        "see": "Verlo",
+        "help": "Verlo y cambiarlo",
+        "helpHint": "Pueden cambiar lo que compartes aquí, pero no eliminarlo.",
+        "helpHintModels": "Pueden cambiar lo que compartes aquí, pero no eliminarlo, y abrir los modelos que se les prestan."
       },
       "picker": {
         "title": "Elige una colección",
@@ -5097,6 +5109,7 @@
         "help": "Números con nombre que pueden seguir las medidas del diseño. En cualquier campo de medida, escribe = y una fórmula, como =wall * 2 + 10. Al cambiar aquí un parámetro, se vuelven a calcular todas las fórmulas que lo usan.",
         "follows": "Sigue = {{expression}}",
         "name": "Nombre",
+        "namePlaceholder": "holgura",
         "value": "Valor",
         "add": "Añadir parámetro",
         "delete": "Eliminar {{name}}",
@@ -5110,7 +5123,10 @@
         "uses_other": "Lo usan {{count}} campos",
         "noUnit": "Ninguna",
         "unit": "Unidad",
-        "unitOf": "Unidad de {{name}}"
+        "unitOf": "Unidad de {{name}}",
+        "pin": "Fijar junto a Propiedades",
+        "unpin": "Flotar sobre la vista",
+        "more": "Más para {{name}}"
       },
       "check": {
         "title": "Comprobar para imprimir",
@@ -6380,11 +6396,11 @@
     "sort": {
       "newest": "Más recientes",
       "popular": "Populares",
-      "downloads": "Descargas",
+      "downloads": "Más impresos",
       "relevance": "Relevancia",
       "oldest": "Más antiguos",
       "leastPopular": "Menos populares",
-      "fewestDownloads": "Menos descargas",
+      "fewestDownloads": "Menos impresos",
       "leastRelevant": "Menos relevantes",
       "fewestModels": "Menos modelos",
       "reverseAlphabetical": "{{label}} (Z–A)"
@@ -6502,6 +6518,13 @@
         "fromSourceHelp": "Viene de otro sitio, así que se envía como remix o resubida de su página allí, según permita su licencia.",
         "originalUrl": "Enlace del original",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "Se cuenta como la muestra {{site}}: solo el texto, sin las marcas de Markdown ni las direcciones de los enlaces.",
+          "markdown": "Se cuenta como la recibe {{site}}: Markdown, sin las imágenes de esta instancia de Thingport.",
+          "text": "Se cuenta como la recibe {{site}}: texto sin formato, sin las marcas de Markdown y con la dirección de cada enlace web o de correo escrita.",
+          "typed": "Contada tal como se escribió: no se pudo medir como la cuenta {{site}}, donde puede resultar más larga.",
+          "pending": "Contada tal como se escribió hasta medirla como la cuenta {{site}}, un momento después de dejar de escribir."
+        },
         "summary": "Resumen",
         "reupload": "Resubida",
         "reuploadHelp": "Resubida: el modelo de otra persona publicado tal cual, citando su página, donde su licencia lo permite.",
@@ -6547,7 +6570,11 @@
         "overlapping-objects": "los objetos se imprimen unos dentro de otros",
         "no-tower-position": "sin posición para la torre de purga",
         "tower-in-the-way": "la torre de purga estorba",
-        "off-bed": "objetos fuera de la cama"
+        "off-bed": "objetos fuera de la cama",
+        "several-filaments": "se imprime con varios filamentos",
+        "several-plates": "tiene varias placas",
+        "no-material-preset": "sin perfil para su material",
+        "height-ranges": "tiene ajustes para un rango de alturas"
       },
       "fix": {
         "convert": "convertido a {{slicer}}",
@@ -6555,7 +6582,11 @@
         "retarget": "pasado a perfiles de {{slicer}}",
         "set-nozzle": "boquilla indicada",
         "merge-objects": "objetos unidos en uno",
-        "place-tower": "torre de purga movida"
+        "place-tower": "torre de purga movida",
+        "one-filament": "impreso en un solo filamento, se pierden los colores",
+        "split-plates": "cada placa enviada por separado",
+        "nearest-preset": "impreso con el perfil más cercano, se pierden los ajustes del material",
+        "drop-height-ranges": "se pierden los ajustes por rango de alturas"
       },
       "send": {
         "as": "Enviar como",
@@ -6565,6 +6596,7 @@
         "draftHelp": "Se queda en {{site}} como borrador con el primer perfil de impresión, para que lo termines allí.",
         "privateHelp": "Publicado solo para ti, cuando {{site}} lo haya comprobado. Hazlo público allí cuando quieras.",
         "publicHelp": "{{site}} revisa los modelos públicos antes de que nadie los vea: tarda más y pide fotos reales de cada impresión.",
+        "measuring": "Comprobando la descripción para {{site}}…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} perfil de impresión",
         "profiles_other": "{{count}} perfiles de impresión",
@@ -6579,8 +6611,9 @@
         "tagLong": "Acorta las etiquetas de más de {{tagMax}} caracteres",
         "tagCount": "Usa como máximo {{max}} etiquetas",
         "description": "Escribe una descripción",
-        "descriptionLong": "Acorta la descripción a 100.000 caracteres",
-        "descriptionPicturesOnly": "Añade texto a la descripción: las imágenes de esta instancia de Thingport y el HTML no se envían allí",
+        "descriptionLong": "Acorta la descripción a {{descriptionMax, number}} caracteres",
+        "descriptionPicturesOnly": "Añade texto a la descripción: las imágenes de esta instancia de Thingport y las etiquetas HTML no se envían allí",
+        "descriptionLinksLong": "Usa menos enlaces e imágenes, o más cortos: con la dirección de cada uno escrita, la descripción supera los {{linksMax, number}} caracteres",
         "category": "Elige una categoría",
         "source": "Elige un origen que acepte este sitio",
         "license": "Elige una licencia",
@@ -6609,7 +6642,8 @@
         "PUBLISH_RUNNING": "Ya se está publicando allí.",
         "LICENSE_LOCKED": "Un remix mantiene la licencia del original.",
         "SITE_LINK_LIMIT": "Este modelo ya tiene 30 enlaces: quita uno para publicarlo.",
-        "DESCRIPTION_PICTURES_ONLY": "La descripción no muestra nada allí: las imágenes de esta instancia de Thingport y el HTML no se envían. Añade texto."
+        "DESCRIPTION_PICTURES_ONLY": "La descripción no muestra nada allí: las imágenes de esta instancia de Thingport y las etiquetas HTML no se envían. Añade texto.",
+        "DESCRIPTION_LINKS_LONG": "Con la dirección de cada enlace e imagen escrita, la descripción supera 1.000.000 de caracteres, más de lo que acepta cualquier sitio. Usa menos enlaces e imágenes, o direcciones más cortas."
       },
       "progress": {
         "queued": "Esperando para empezar",
@@ -6645,6 +6679,8 @@
         "license-not-offered": "{{site}} no ofrece esa licencia.",
         "no-description": "{{site}} necesita una descripción con texto: las imágenes de esta instancia de Thingport no se envían allí.",
         "made-unknown": "Thingport no pudo saber si {{site}} creó el modelo: busca uno sin publicar en tu cuenta de {{site}} antes de publicarlo de nuevo.",
+        "left-public": "{{site}} creó el modelo, pero no lo hizo privado: cualquiera puede verlo allí hasta que lo hagas privado o lo elimines.",
+        "description-long": "La descripción es demasiado larga para {{site}} como texto sin formato, con la dirección de cada enlace escrita: acórtala.",
         "other-account": "Has iniciado sesión en otra cuenta de {{site}} distinta de aquella en la que se empezó: publícalo de nuevo para enviarlo allí.",
         "link-failed": "Está en {{site}}, pero su página no se pudo añadir a los enlaces del modelo.",
         "siteSaid": "{{site}} respondió: {{message}}"
@@ -6656,6 +6692,7 @@
         "sites": "Sitios donde publicar",
         "going": "Ya va camino de {{site}}",
         "checkFailed": "No se pudieron comprobar los perfiles de impresión",
+        "measuring": "Midiendo la descripción…",
         "checkAgain": "Comprobar de nuevo",
         "siteFailed": "No se pudo cargar lo que necesita {{site}}. Inténtalo de nuevo.",
         "finding": "Comprobando si ha empezado…",
@@ -8130,6 +8167,55 @@
       "renderFailed": "No se pudieron renderizar las imágenes. Puede que tu navegador no admita WebGL.",
       "previewAlt": "{{background}}, {{angle}}",
       "done": "Listo"
+    },
+    "printRecord": {
+      "printed": "Impreso",
+      "notPrinted": "Sin imprimir",
+      "printedCopies_one": "Impreso, {{count}} copia",
+      "printedCopies_many": "Impreso, {{count}} de copias",
+      "printedCopies_other": "Impreso, {{count}} copias",
+      "chipTip": "Registros de impresión",
+      "markPrinted": "Marcar como impreso",
+      "marked": "Marcado como impreso.",
+      "add": "Registrar impresión",
+      "history": "Historial de impresión",
+      "date": "Impreso el",
+      "copies": "Copias",
+      "fewer": "Menos copias",
+      "more": "Más copias",
+      "printer": "Impresora",
+      "printerSearch": "Buscar impresoras",
+      "yourPrinters": "Tus impresoras",
+      "nozzle": "{{size}} mm",
+      "filament": "Filamento",
+      "fromProfile": "Del perfil",
+      "recent": "Recientes",
+      "notes": "Notas",
+      "addNotes": "Añadir notas",
+      "empty": "Aún no hay impresiones registradas.",
+      "copyCount_one": "{{count}} copia",
+      "copyCount_many": "{{count}} de copias",
+      "copyCount_other": "{{count}} copias",
+      "remove": "Quitar",
+      "save": "Guardar",
+      "saving": "Guardando…",
+      "saved": "Impresión registrada.",
+      "loadFailed": "No se pudo cargar el historial de impresión. Cierra y vuelve a abrir para reintentarlo.",
+      "saveFailed": "No se pudo guardar el cambio. Inténtalo de nuevo.",
+      "edit": "Editar registro de impresión",
+      "editOne": "Editar",
+      "updated": "Registro de impresión guardado.",
+      "askTitle": "¿Lo imprimiste?",
+      "askDownloaded": "Lo descargaste · {{when}}",
+      "askOpened": "Lo abriste en un laminador · {{when}}",
+      "askNo": "No",
+      "askYes": "Sí, impreso",
+      "askLater": "Preguntar más tarde",
+      "askDetails": "Añadir detalles",
+      "detailsFailed": "No se pudo abrir el registro de impresión. Búscalo en el historial de impresión.",
+      "filamentChip": "{{name}}, color {{color}}",
+      "tooLong": "Como máximo {{max}} caracteres.",
+      "clearPrinter": "Borrar impresora"
     }
   },
   "providers": {
@@ -8990,6 +9076,68 @@
       },
       "sync": {
         "notConnected": "Conecta VoxelShare en Configuración > Proveedores, o visítalo con Thingport Grab, para ver aquí tus colecciones y tus me gusta."
+      }
+    },
+    "youmagine": {
+      "connect": {
+        "steps": [
+          "Lo más fácil: con Thingport Grab, basta con abrir youmagine.com con la sesión iniciada. Conecta tu cuenta y envía un nuevo inicio de sesión cada vez que el tuyo cambie allí.",
+          "O manualmente: inicia sesión en youmagine.com y abre las herramientas de desarrollador de tu navegador (F12).",
+          "En la pestaña Red, recarga la página, haz clic en cualquier petición a youmagine.com, copia su cabecera Cookie y pégala abajo. Su cookie youmagine_com_session_01 es el inicio de sesión."
+        ],
+        "placeholder": "La cabecera Cookie de una petición a youmagine.com con la sesión iniciada"
+      },
+      "status": {
+        "notConnected": "YouMagine solo entrega sus archivos a usuarios con sesión iniciada, también los modelos gratuitos. Conecta tu cuenta para importarlos y ver tu lista de deseos.",
+        "expired": "El inicio de sesión ha caducado. Inicia sesión en youmagine.com con Thingport Grab o vuelve a conectar YouMagine en Configuración → Proveedores.",
+        "expiredStatus": "Inicio de sesión caducado",
+        "disabledReason": "YouMagine: conecta tu cuenta en Configuración → Proveedores"
+      },
+      "about": {
+        "summary": "Una comunidad de impresión 3D fundada por Ultimaker en 2013 y hoy centrada en el RC: piezas imprimibles de coches, camiones, barcos y aviones y kits completos, que sus diseñadores venden o regalan.",
+        "signIn": "Tu propio inicio de sesión, para los archivos y tu lista de deseos.",
+        "grab": "Envía tu inicio de sesión cuando visitas youmagine.com y marca los modelos de pago que no has comprado.",
+        "setup": [
+          "Instala Thingport Grab, actívalo en YouMagine y abre youmagine.com con la sesión iniciada.",
+          "Manualmente: copia la cabecera Cookie de una petición a youmagine.com con la sesión iniciada y pégala en Configuración → Proveedores."
+        ]
+      },
+      "admin": {
+        "description": "Modelos y la lista de deseos de cada usuario. Los archivos y la lista de deseos necesitan el inicio de sesión del propio usuario; las páginas de los modelos se leen sin él. Se importan los modelos gratuitos y regalados; uno de pago, solo una vez comprado."
+      },
+      "sync": {
+        "notConnected": "Conecta YouMagine en Configuración > Proveedores, o visítalo con Thingport Grab, para ver aquí tu lista de deseos."
+      }
+    },
+    "redpah": {
+      "connect": {
+        "steps": [
+          "Lo más fácil: con Thingport Grab, basta con abrir redpah.com con la sesión iniciada. Conecta tu cuenta y envía un nuevo inicio de sesión cada vez que vuelvas a iniciarla allí.",
+          "O manualmente: inicia sesión en redpah.com y abre las herramientas de desarrollador de tu navegador (F12).",
+          "En Application (Chrome, Edge) o Storage (Firefox) → Local Storage → redpah.com, copia el valor de redpah_auth_token y pégalo abajo: un número, una | y una larga serie de letras y números."
+        ],
+        "placeholder": "El valor de redpah_auth_token"
+      },
+      "status": {
+        "notConnected": "Conecta tu cuenta para leer tus me gusta de Redpah e importar los modelos que compraste. Sus modelos gratuitos se importan sin ella.",
+        "expired": "El inicio de sesión ha caducado. Inicia sesión en redpah.com con Thingport Grab o vuelve a conectar Redpah en Configuración → Proveedores.",
+        "expiredStatus": "Inicio de sesión caducado",
+        "disabledReason": "Redpah: conecta tu cuenta en Configuración → Proveedores"
+      },
+      "about": {
+        "summary": "Un mercado de archivos de impresión 3D con un elefante rojo como logotipo: modelos gratuitos y de pago de sus diseñadores, desde joyería y arte hasta arreglos para el hogar y juguetes.",
+        "signIn": "Ninguno para los modelos gratuitos; tu inicio de sesión añade tus me gusta y los modelos que compraste.",
+        "grab": "Envía tu inicio de sesión cuando visitas redpah.com y marca los modelos de pago que no has comprado.",
+        "setup": [
+          "Importa el enlace de cualquier modelo gratuito; no hace falta iniciar sesión.",
+          "Para tus me gusta y modelos comprados: instala Thingport Grab, actívalo en Redpah y abre redpah.com con la sesión iniciada."
+        ]
+      },
+      "admin": {
+        "description": "Modelos y los me gusta de cada usuario. Los modelos gratuitos se importan sin iniciar sesión; los me gusta y los modelos comprados necesitan la del propio usuario. Un modelo de pago solo se importa una vez comprado."
+      },
+      "sync": {
+        "notConnected": "Conecta Redpah en Configuración > Proveedores, o visítalo con Thingport Grab, para ver aquí tus me gusta."
       }
     }
   }

@@ -162,6 +162,8 @@ const providerKeys = [
   "buyOnCgtrader",
   "buyOnCults3d",
   "buyOnThreedexport",
+  "buyOnYoumagine",
+  "buyOnRedpah",
   "soldAsPrint",
   "thangsPrintOnly",
   "buyOnThangs",

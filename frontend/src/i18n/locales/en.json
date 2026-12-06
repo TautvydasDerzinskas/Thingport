@@ -964,7 +964,7 @@
       },
       "topPrinted": {
         "title": "Top Printed Models",
-        "empty": "Nothing printed yet — models you download or open in a slicer will show up here."
+        "empty": "Nothing printed yet — mark a model as printed from its page and it shows up here."
       },
       "topAuthors": {
         "title": "Top Authors",
@@ -3832,6 +3832,12 @@
       "thanks": "Thanks to everyone who helped with {{version}}",
       "contributor": "{{login}} on GitHub (opens in a new tab)"
     },
+    "floatingPanel": {
+      "move": "Move {{panel}}",
+      "moveHint": "Drag to move, or use the arrow keys",
+      "resize": "Resize {{panel}}",
+      "resizeHint": "Drag to resize, or use the arrow keys. Double-click or press Enter for the default size."
+    },
     "codeBlock": {
       "copy": "Copy",
       "copied": "Copied",
@@ -3992,7 +3998,13 @@
         "picked_one": "Shared with {{count}} person",
         "picked_other": "Shared with {{count}} people",
         "onlyYou": "Nobody picked yet, so only you see it.",
-        "loadFailed": "Couldn't read whom this reaches, so it can't be changed yet."
+        "loadFailed": "Couldn't read whom this reaches, so it can't be changed yet.",
+        "can": "They can",
+        "canHelp": "Whether the people who see what you share here may change it too, as when someone prints your requests. They can never remove it.",
+        "see": "See it",
+        "help": "See and change it",
+        "helpHint": "They can change what you share here, but not remove it.",
+        "helpHintModels": "They can change what you share here, but not remove it, and open the models lent to them."
       },
       "picker": {
         "title": "Choose a collection",
@@ -4895,6 +4907,7 @@
         "help": "Named numbers the design's sizes can follow. In any size field, type = and a formula, such as =wall * 2 + 10. Change a parameter here and every formula that uses it is worked out again.",
         "follows": "Follows = {{expression}}",
         "name": "Name",
+        "namePlaceholder": "clearance",
         "value": "Value",
         "add": "Add parameter",
         "delete": "Delete {{name}}",
@@ -4907,7 +4920,10 @@
         "uses_other": "Used by {{count}} fields",
         "noUnit": "None",
         "unit": "Unit",
-        "unitOf": "{{name}}'s unit"
+        "unitOf": "{{name}}'s unit",
+        "pin": "Pin beside Properties",
+        "unpin": "Float over the view",
+        "more": "More for {{name}}"
       },
       "check": {
         "title": "Check for printing",
@@ -6148,11 +6164,11 @@
     "sort": {
       "newest": "Newest",
       "popular": "Popular",
-      "downloads": "Downloads",
+      "downloads": "Most printed",
       "relevance": "Relevance",
       "oldest": "Oldest",
       "leastPopular": "Least popular",
-      "fewestDownloads": "Fewest downloads",
+      "fewestDownloads": "Least printed",
       "leastRelevant": "Least relevant",
       "fewestModels": "Fewest models",
       "reverseAlphabetical": "{{label}} (Z–A)"
@@ -6266,6 +6282,13 @@
         "fromSourceHelp": "It came from another site, so it goes as a remix or a reupload of its page there, as its licence allows.",
         "originalUrl": "Original's link",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "Counted as {{site}} shows it: its text, without Markdown's marks or links' addresses.",
+          "markdown": "Counted as {{site}} gets it: Markdown, without pictures from this Thingport instance.",
+          "text": "Counted as {{site}} gets it: plain text without Markdown's marks, each web or email link's address written out.",
+          "typed": "Counted as typed: it couldn't be measured as {{site}} counts it, which can come out longer.",
+          "pending": "Counted as typed until it's measured as {{site}} counts it, a moment after typing stops."
+        },
         "summary": "Summary",
         "reupload": "Reupload",
         "reuploadHelp": "Reupload: someone else's model posted as it is, crediting its page, where its licence allows.",
@@ -6311,7 +6334,11 @@
         "overlapping-objects": "objects print into each other",
         "no-tower-position": "no wipe tower position",
         "tower-in-the-way": "wipe tower in the way",
-        "off-bed": "objects off the bed"
+        "off-bed": "objects off the bed",
+        "several-filaments": "prints in several filaments",
+        "several-plates": "has several plates",
+        "no-material-preset": "no preset for its material",
+        "height-ranges": "has settings for a range of heights"
       },
       "fix": {
         "convert": "converted to {{slicer}}",
@@ -6319,7 +6346,11 @@
         "retarget": "moved onto {{slicer}} presets",
         "set-nozzle": "nozzle named",
         "merge-objects": "objects merged into one",
-        "place-tower": "wipe tower moved"
+        "place-tower": "wipe tower moved",
+        "one-filament": "printed in one filament, colours lost",
+        "split-plates": "each plate sent on its own",
+        "nearest-preset": "printed on the nearest preset, material settings lost",
+        "drop-height-ranges": "height range settings lost"
       },
       "send": {
         "as": "Send as",
@@ -6329,6 +6360,7 @@
         "draftHelp": "Left on {{site}} as a draft with the first print profile, for you to finish there.",
         "privateHelp": "Published for you only, once {{site}} has checked it. Make it public there when you're ready.",
         "publicHelp": "{{site}} reviews public models before anyone sees them: it takes longer, and wants real photos of each print.",
+        "measuring": "Checking the description for {{site}}…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} print profile",
         "profiles_other": "{{count}} print profiles",
@@ -6341,8 +6373,9 @@
         "tagLong": "Shorten the tags past {{tagMax}} characters",
         "tagCount": "Use up to {{max}} tags",
         "description": "Give it a description",
-        "descriptionLong": "Shorten the description to 100,000 characters",
-        "descriptionPicturesOnly": "Add words to the description: pictures from this Thingport instance and HTML don't go there",
+        "descriptionLong": "Shorten the description to {{descriptionMax, number}} characters",
+        "descriptionPicturesOnly": "Add words to the description: pictures from this Thingport instance and HTML tags don't go there",
+        "descriptionLinksLong": "Use fewer or shorter links and pictures: with each one's address written out, the description comes to over {{linksMax, number}} characters",
         "category": "Pick a category",
         "source": "Pick an origin this site takes",
         "license": "Pick a licence",
@@ -6371,7 +6404,8 @@
         "PUBLISH_RUNNING": "It's being published there already.",
         "LICENSE_LOCKED": "A remix keeps its original's licence.",
         "SITE_LINK_LIMIT": "This model has 30 links already: remove one to publish it.",
-        "DESCRIPTION_PICTURES_ONLY": "The description shows nothing there: pictures from this Thingport instance and HTML don't go there. Add words."
+        "DESCRIPTION_PICTURES_ONLY": "The description shows nothing there: pictures from this Thingport instance and HTML tags don't go there. Add words.",
+        "DESCRIPTION_LINKS_LONG": "The description comes to over 1,000,000 characters once each link's and picture's address is written out, more than any site takes. Use fewer links and pictures, or shorter addresses."
       },
       "progress": {
         "queued": "Waiting to start",
@@ -6407,6 +6441,8 @@
         "license-not-offered": "{{site}} doesn't offer that licence.",
         "no-description": "{{site}} needs words in the description: pictures from this Thingport instance don't go there.",
         "made-unknown": "Thingport couldn't tell whether {{site}} made the model: look for an unpublished one in your {{site}} account before you publish it again.",
+        "left-public": "{{site}} made the model but didn't make it private: anyone can see it there until you make it private or delete it.",
+        "description-long": "The description is too long for {{site}} as plain text, with each link's address written out: shorten it.",
         "other-account": "You're signed in to another {{site}} account than the one this was started on: publish it again to send it there.",
         "link-failed": "It's on {{site}}, but its page couldn't be added to the model's links.",
         "siteSaid": "{{site}} said: {{message}}"
@@ -6418,6 +6454,7 @@
         "sites": "Sites to publish to",
         "going": "It's already on its way to {{site}}",
         "checkFailed": "Couldn't check its print profiles",
+        "measuring": "Measuring the description…",
         "checkAgain": "Check again",
         "siteFailed": "Couldn't load what {{site}} needs. Please try again.",
         "finding": "Checking whether it started…",
@@ -7791,6 +7828,53 @@
       "renderFailed": "Couldn't render the pictures. Your browser may not support WebGL.",
       "previewAlt": "{{background}}, {{angle}}",
       "done": "Done"
+    },
+    "printRecord": {
+      "printed": "Printed",
+      "notPrinted": "Not printed",
+      "printedCopies_one": "Printed, {{count}} copy",
+      "printedCopies_other": "Printed, {{count}} copies",
+      "chipTip": "Print records",
+      "markPrinted": "Mark as printed",
+      "marked": "Marked as printed.",
+      "add": "Add print record",
+      "history": "Print history",
+      "date": "Printed on",
+      "copies": "Copies",
+      "fewer": "Fewer copies",
+      "more": "More copies",
+      "printer": "Printer",
+      "printerSearch": "Search printers",
+      "yourPrinters": "Your printers",
+      "nozzle": "{{size}} mm",
+      "filament": "Filament",
+      "fromProfile": "From the profile",
+      "recent": "Recent",
+      "notes": "Notes",
+      "addNotes": "Add notes",
+      "empty": "No prints recorded yet.",
+      "copyCount_one": "{{count}} copy",
+      "copyCount_other": "{{count}} copies",
+      "remove": "Remove",
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "Print recorded.",
+      "loadFailed": "Could not load the print history. Close and reopen to retry.",
+      "saveFailed": "Could not save the change. Please try again.",
+      "edit": "Edit print record",
+      "editOne": "Edit",
+      "updated": "Print record saved.",
+      "askTitle": "Did you print it?",
+      "askDownloaded": "You downloaded it · {{when}}",
+      "askOpened": "You opened it in a slicer · {{when}}",
+      "askNo": "No",
+      "askYes": "Yes, printed",
+      "askLater": "Ask me later",
+      "askDetails": "Add details",
+      "detailsFailed": "Could not open the print record. Find it in Print history.",
+      "filamentChip": "{{name}}, colour {{color}}",
+      "tooLong": "At most {{max}} characters.",
+      "clearPrinter": "Clear printer"
     }
   },
   "providers": {
@@ -8651,6 +8735,68 @@
       },
       "sync": {
         "notConnected": "Connect VoxelShare in Configuration > Providers, or visit it with Thingport Grab, to see your collections and likes here."
+      }
+    },
+    "youmagine": {
+      "connect": {
+        "steps": [
+          "Easiest: with Thingport Grab, just open youmagine.com while signed in. It connects your account, and sends a new sign-in whenever yours changes there.",
+          "Or by hand: sign in at youmagine.com and open your browser's developer tools (F12).",
+          "Go to the Network tab, reload the page, click any youmagine.com request and copy its Cookie header, then paste it below. Its youmagine_com_session_01 cookie is the sign-in."
+        ],
+        "placeholder": "The Cookie header of a signed-in youmagine.com request"
+      },
+      "status": {
+        "notConnected": "YouMagine gives its files to signed-in users only, the free designs included. Connect your account to import them and to read your wishlist.",
+        "expired": "Sign-in expired. Sign in on youmagine.com with Thingport Grab, or connect YouMagine again in Configuration → Providers.",
+        "expiredStatus": "Sign-in expired",
+        "disabledReason": "YouMagine: connect your account in Configuration → Providers"
+      },
+      "about": {
+        "summary": "A 3D printing community started by Ultimaker in 2013, now focused on RC: printable car, truck, boat and plane parts and whole kits, sold by their designers or given away.",
+        "signIn": "Your own sign-in, for the files and your wishlist.",
+        "grab": "Sends your sign-in as you visit youmagine.com, and marks the paid designs you haven't bought.",
+        "setup": [
+          "Install Thingport Grab, enable it on YouMagine and open youmagine.com signed in.",
+          "By hand: copy the Cookie header of a signed-in youmagine.com request and paste it in Configuration → Providers."
+        ]
+      },
+      "admin": {
+        "description": "Designs and each user's wishlist. The files and the wishlist need the user's own sign-in; the design pages read without one. Free designs and giveaways import, a paid one only once bought."
+      },
+      "sync": {
+        "notConnected": "Connect YouMagine in Configuration > Providers, or visit it with Thingport Grab, to see your wishlist here."
+      }
+    },
+    "redpah": {
+      "connect": {
+        "steps": [
+          "Easiest: with Thingport Grab, just open redpah.com while signed in. It connects your account, and sends a new sign-in whenever you sign in there again.",
+          "Or by hand: sign in at redpah.com and open your browser's developer tools (F12).",
+          "Under Application (Chrome, Edge) or Storage (Firefox) → Local Storage → redpah.com, copy the value of redpah_auth_token and paste it below: a number, a | and a long run of letters and digits."
+        ],
+        "placeholder": "The redpah_auth_token value"
+      },
+      "status": {
+        "notConnected": "Connect your account to read your Redpah likes and import the models you bought. Its free models import without it.",
+        "expired": "Sign-in expired. Sign in on redpah.com with Thingport Grab, or connect Redpah again in Configuration → Providers.",
+        "expiredStatus": "Sign-in expired",
+        "disabledReason": "Redpah: connect your account in Configuration → Providers"
+      },
+      "about": {
+        "summary": "A 3D print file marketplace with a red elephant for a logo: free and paid models sold by their designers, from jewelry and art to household fixes and toys.",
+        "signIn": "None for free models; your sign-in adds your likes and the models you bought.",
+        "grab": "Sends your sign-in as you visit redpah.com, and marks the paid models you haven't bought.",
+        "setup": [
+          "Import any free model's link; no sign-in is needed.",
+          "For your likes and bought models: install Thingport Grab, enable it on Redpah and open redpah.com signed in."
+        ]
+      },
+      "admin": {
+        "description": "Models and each user's likes. Free models import without a sign-in; likes and bought models need the user's own. A paid model imports only once bought."
+      },
+      "sync": {
+        "notConnected": "Connect Redpah in Configuration > Providers, or visit it with Thingport Grab, to see your likes here."
       }
     }
   }

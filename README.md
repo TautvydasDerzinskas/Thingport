@@ -234,7 +234,7 @@ To have Thingport import whatever you drop into a folder on the server, uncommen
 ## Features
 
 - **[A library that keeps everything](docs/features/organize-and-search.md)**: models, files, print profiles, collections, tags, authors and [licences](docs/features/licenses.md), with 3D previews, search and bulk editing
-- **[Imports from 23 sites](docs/features/importing.md)**: MakerWorld, Printables, Thingiverse, MyMiniFactory and 19 more, with [synced collections](docs/guides/synced-collections.md)
+- **[Imports from 25 sites](docs/features/importing.md)**: MakerWorld, Printables, Thingiverse, MyMiniFactory and 21 more, with [synced collections](docs/guides/synced-collections.md)
 - **[Opens in your slicer as if it were made there](docs/features/adapted-3mf.md)**: a 3MF from any site, adapted to your slicer and the printer you print on
 - **[AI that tidies up](docs/guides/ai.md)**: better descriptions and categories, on a local model or Claude
 - **[Studio, a CAD of its own](docs/guides/studio.md)**: describe a part in one prompt and the AI builds it, or design it by hand; open a 3MF with its plates and colours, and give it the print settings it goes to your slicer with
@@ -262,7 +262,7 @@ To have Thingport import whatever you drop into a folder on the server, uncommen
 ## Guides
 
 <p align="center">
-  <a href="docs/PROVIDER_SETUP.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/provider-setup-dark.webp"><img src="docs/assets/readme/provider-setup-light.webp" width="400" alt="Provider setup: what each of the 23 sites needs, side by side"></picture></a>
+  <a href="docs/PROVIDER_SETUP.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/provider-setup-dark.webp"><img src="docs/assets/readme/provider-setup-light.webp" width="400" alt="Provider setup: what each of the 25 sites needs, side by side"></picture></a>
   <a href="docs/features/connected-instances.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/connected-instances-dark.webp"><img src="docs/assets/readme/connected-instances-light.webp" width="400" alt="Connect with other Thingport instances"></picture></a>
 </p>
 

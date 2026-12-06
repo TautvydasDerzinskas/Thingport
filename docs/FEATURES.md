@@ -2,7 +2,7 @@
 
 Everything Thingport does, each with its page in the docs. The [README](../README.md#features) picks out the highlights.
 
-- **[Import from 23 sites](features/importing.md)** — MakerWorld, Printables, Thingiverse, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, OwlCAD, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker and VoxelShare
+- **[Import from 25 sites](features/importing.md)** — MakerWorld, Printables, Thingiverse, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, OwlCAD, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine and Redpah
 - **[Your own import queue, in one line that survives a restart](features/importing.md#the-import-queue)**
 - **[Import bookmarklet](guides/bookmarklet.md)**
 - **[Synced collections](guides/synced-collections.md)**

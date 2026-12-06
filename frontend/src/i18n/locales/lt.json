@@ -1009,7 +1009,7 @@
       },
       "topPrinted": {
         "title": "Dažniausiai spausdinami modeliai",
-        "empty": "Dar nieko neišspausdinta — modeliai, kuriuos atsisiunčiate ar atveriate pjaustyklėje, atsiras čia."
+        "empty": "Dar nieko neatspausdinta — pažymėkite modelį kaip atspausdintą jo puslapyje ir jis atsiras čia."
       },
       "topAuthors": {
         "title": "Populiariausi autoriai",
@@ -4113,6 +4113,12 @@
       "thanks": "Ačiū visiems, kurie padėjo kurti {{version}}",
       "contributor": "{{login}} GitHub paskyra (atsidaro naujame skirtuke)"
     },
+    "floatingPanel": {
+      "move": "Perkelti: {{panel}}",
+      "moveHint": "Vilkite arba naudokite rodyklių klavišus",
+      "resize": "Keisti dydį: {{panel}}",
+      "resizeHint": "Vilkite arba naudokite rodyklių klavišus. Dukart spustelėkite arba paspauskite Enter – numatytasis dydis."
+    },
     "codeBlock": {
       "copy": "Kopijuoti",
       "copied": "Nukopijuota",
@@ -4276,7 +4282,13 @@
         "picked_many": "Bendrinama su {{count}} žmonių",
         "picked_other": "Bendrinama su {{count}} žmonių",
         "onlyYou": "Dar nieko nepasirinkote, todėl matote tik jūs.",
-        "loadFailed": "Nepavyko perskaityti, kas tai mato, todėl kol kas negalima to pakeisti."
+        "loadFailed": "Nepavyko perskaityti, kas tai mato, todėl kol kas negalima to pakeisti.",
+        "can": "Jie gali",
+        "canHelp": "Ar žmonės, kurie mato, kuo čia dalijatės, gali tai ir keisti, pavyzdžiui, kai kas nors spausdina jūsų prašymus. Pašalinti jie niekada negali.",
+        "see": "Matyti",
+        "help": "Matyti ir keisti",
+        "helpHint": "Jie gali keisti, kuo čia dalijatės, bet ne pašalinti.",
+        "helpHintModels": "Jie gali keisti, kuo čia dalijatės, bet ne pašalinti, ir atidaryti modelius, prie kurių jiems suteikta prieiga."
       },
       "picker": {
         "title": "Pasirinkite kolekciją",
@@ -5213,6 +5225,7 @@
         "help": "Pavadinti skaičiai, pagal kuriuos gali keistis dizaino matmenys. Bet kuriame matmens laukelyje įrašykite = ir formulę, pvz., =wall * 2 + 10. Pakeitus parametrą čia, perskaičiuojamos visos jį naudojančios formulės.",
         "follows": "Pagal formulę = {{expression}}",
         "name": "Pavadinimas",
+        "namePlaceholder": "tarpas",
         "value": "Reikšmė",
         "add": "Pridėti parametrą",
         "delete": "Ištrinti {{name}}",
@@ -5226,7 +5239,10 @@
         "uses_other": "Naudoja {{count}} laukelių",
         "noUnit": "Nėra",
         "unit": "Vienetas",
-        "unitOf": "{{name}} vienetas"
+        "unitOf": "{{name}} vienetas",
+        "pin": "Prisegti prie Savybių",
+        "unpin": "Rodyti virš vaizdo",
+        "more": "Daugiau: {{name}}"
       },
       "check": {
         "title": "Patikrinti spausdinimui",
@@ -6517,11 +6533,11 @@
     "sort": {
       "newest": "Naujausi",
       "popular": "Populiariausi",
-      "downloads": "Atsisiuntimai",
+      "downloads": "Daugiausia spausdinti",
       "relevance": "Tinkamiausi",
       "oldest": "Seniausi",
       "leastPopular": "Mažiausiai populiarūs",
-      "fewestDownloads": "Mažiausiai atsisiuntimų",
+      "fewestDownloads": "Mažiausiai spausdinti",
       "leastRelevant": "Mažiausias atitikimas",
       "fewestModels": "Mažiausiai modelių",
       "reverseAlphabetical": "{{label}} (Ž–A)"
@@ -6641,6 +6657,13 @@
         "fromSourceHelp": "Jis atkeliavo iš kitos svetainės, todėl siunčiamas kaip jo puslapio ten remiksas arba perkėlimas, kaip leidžia licencija.",
         "originalUrl": "Originalo nuoroda",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "Skaičiuojama taip, kaip rodo {{site}}: tik tekstas, be Markdown ženklų ir nuorodų adresų.",
+          "markdown": "Skaičiuojama taip, kaip gauna {{site}}: Markdown, be nuotraukų iš šio Thingport serverio.",
+          "text": "Skaičiuojama taip, kaip gauna {{site}}: paprastas tekstas be Markdown ženklų, kiekvienos žiniatinklio ar el. pašto nuorodos adresas išrašytas.",
+          "typed": "Skaičiuojama kaip įvesta: nepavyko išmatuoti taip, kaip skaičiuoja {{site}}, o ten gali išeiti ilgiau.",
+          "pending": "Skaičiuojama kaip įvesta, kol bus išmatuota taip, kaip skaičiuoja {{site}}, – akimirką po to, kai baigiate rašyti."
+        },
         "summary": "Santrauka",
         "reupload": "Perkėlimas",
         "reuploadHelp": "Perkėlimas: kito žmogaus modelis, paskelbtas toks, koks yra, nurodant jo puslapį, jei licencija leidžia.",
@@ -6686,7 +6709,11 @@
         "overlapping-objects": "objektai spausdinami vienas į kitą",
         "no-tower-position": "nenurodyta valymo bokšto vieta",
         "tower-in-the-way": "valymo bokštas trukdo",
-        "off-bed": "objektai už pagrindo ribų"
+        "off-bed": "objektai už pagrindo ribų",
+        "several-filaments": "spausdinama keliomis gijomis",
+        "several-plates": "turi kelias plokštes",
+        "no-material-preset": "nėra nustatymų jo medžiagai",
+        "height-ranges": "turi nustatymų aukščių intervalui"
       },
       "fix": {
         "convert": "paversta {{slicer}} projektu",
@@ -6694,7 +6721,11 @@
         "retarget": "perkelta į {{slicer}} nustatymus",
         "set-nozzle": "nurodytas antgalis",
         "merge-objects": "objektai sujungti į vieną",
-        "place-tower": "valymo bokštas perkeltas"
+        "place-tower": "valymo bokštas perkeltas",
+        "one-filament": "spausdinama viena gija, spalvos prarastos",
+        "split-plates": "kiekviena plokštė siunčiama atskirai",
+        "nearest-preset": "spausdinama artimiausiais nustatymais, medžiagos nustatymai prarasti",
+        "drop-height-ranges": "aukščių intervalų nustatymai prarasti"
       },
       "send": {
         "as": "Siųsti kaip",
@@ -6704,6 +6735,7 @@
         "draftHelp": "Paliekama {{site}} kaip juodraštis su pirmuoju spausdinimo profiliu, kad užbaigtumėte ten.",
         "privateHelp": "Paskelbta tik jums, kai {{site}} patikrins. Padarykite viešu ten, kai būsite pasiruošę.",
         "publicHelp": "{{site}} peržiūri viešus modelius, kol kiti jų nemato: tai užtrunka ilgiau ir reikia tikrų kiekvieno spaudinio nuotraukų.",
+        "measuring": "Tikrinamas aprašymas, skirtas {{site}}…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} spausdinimo profilis",
         "profiles_other": "{{count}} spausdinimo profilių",
@@ -6720,8 +6752,9 @@
         "tagLong": "Sutrumpinkite ilgesnes nei {{tagMax}} simbolių žymas",
         "tagCount": "Žymų – ne daugiau kaip {{max}}",
         "description": "Įrašykite aprašymą",
-        "descriptionLong": "Sutrumpinkite aprašymą iki 100 000 simbolių",
-        "descriptionPicturesOnly": "Įrašykite aprašymo tekstą: nuotraukos iš šio Thingport serverio ir HTML ten nesiunčiami",
+        "descriptionLong": "Sutrumpinkite aprašymą iki {{descriptionMax, number}} simbolių",
+        "descriptionPicturesOnly": "Įrašykite aprašymo tekstą: nuotraukos iš šio Thingport serverio ir HTML žymės ten nesiunčiamos",
+        "descriptionLinksLong": "Naudokite mažiau arba trumpesnių nuorodų ir nuotraukų: išrašius kiekvienos adresą, aprašymas viršija {{linksMax, number}} simbolių",
         "category": "Pasirinkite kategoriją",
         "source": "Pasirinkite kilmę, kurią priima ši svetainė",
         "license": "Pasirinkite licenciją",
@@ -6750,7 +6783,8 @@
         "PUBLISH_RUNNING": "Jis ten jau skelbiamas.",
         "LICENSE_LOCKED": "Remiksas išlaiko originalo licenciją.",
         "SITE_LINK_LIMIT": "Šis modelis jau turi 30 nuorodų: pašalinkite vieną, kad jį paskelbtumėte.",
-        "DESCRIPTION_PICTURES_ONLY": "Aprašymas ten nieko neparodys: nuotraukos iš šio Thingport serverio ir HTML ten nesiunčiami. Įrašykite tekstą."
+        "DESCRIPTION_PICTURES_ONLY": "Aprašymas ten nieko neparodys: nuotraukos iš šio Thingport serverio ir HTML žymės ten nesiunčiamos. Įrašykite tekstą.",
+        "DESCRIPTION_LINKS_LONG": "Išrašius kiekvienos nuorodos ir nuotraukos adresą, aprašymas viršija 1 000 000 simbolių – daugiau, nei priima bet kuri svetainė. Naudokite mažiau nuorodų ir nuotraukų arba trumpesnius adresus."
       },
       "progress": {
         "queued": "Laukiama pradžios",
@@ -6786,6 +6820,8 @@
         "license-not-offered": "{{site}} nesiūlo šios licencijos.",
         "no-description": "{{site}} reikia aprašymo su tekstu: nuotraukos iš šio Thingport serverio ten nesiunčiamos.",
         "made-unknown": "Thingport negalėjo nustatyti, ar {{site}} sukūrė modelį: prieš skelbdami iš naujo, paieškokite neskelbto modelio savo {{site}} paskyroje.",
+        "left-public": "{{site}} sukūrė modelį, bet nepadarė jo privačiu: ten jį gali matyti visi, kol nepadarysite jo privačiu ar neištrinsite.",
+        "description-long": "Aprašymas per ilgas {{site}} kaip paprastas tekstas, su išrašytu kiekvienos nuorodos adresu: sutrumpinkite jį.",
         "other-account": "Esate prisijungę prie kitos {{site}} paskyros nei ta, kurioje tai pradėta: paskelbkite iš naujo, kad nusiųstumėte ten.",
         "link-failed": "Jis yra {{site}}, bet jo puslapio nepavyko pridėti prie modelio nuorodų.",
         "siteSaid": "{{site}} atsakė: {{message}}"
@@ -6797,6 +6833,7 @@
         "sites": "Svetainės, kuriose paskelbti",
         "going": "Jis jau siunčiamas į {{site}}",
         "checkFailed": "Nepavyko patikrinti spausdinimo profilių",
+        "measuring": "Matuojamas aprašymas…",
         "checkAgain": "Tikrinti dar kartą",
         "siteFailed": "Nepavyko įkelti, ko reikia {{site}}. Bandykite dar kartą.",
         "finding": "Tikrinama, ar pradėta…",
@@ -8318,6 +8355,57 @@
       "renderFailed": "Nepavyko atvaizduoti nuotraukų. Jūsų naršyklė gali nepalaikyti WebGL.",
       "previewAlt": "{{background}}, {{angle}}",
       "done": "Atlikta"
+    },
+    "printRecord": {
+      "printed": "Atspausdinta",
+      "notPrinted": "Neatspausdinta",
+      "printedCopies_one": "Atspausdinta, {{count}} kopija",
+      "printedCopies_few": "Atspausdinta, {{count}} kopijos",
+      "printedCopies_many": "Atspausdinta, {{count}} kopijos",
+      "printedCopies_other": "Atspausdinta, {{count}} kopijų",
+      "chipTip": "Spausdinimo įrašai",
+      "markPrinted": "Pažymėti kaip atspausdintą",
+      "marked": "Pažymėta kaip atspausdinta.",
+      "add": "Užregistruoti spausdinimą",
+      "history": "Spausdinimo istorija",
+      "date": "Atspausdinta",
+      "copies": "Kopijos",
+      "fewer": "Mažiau kopijų",
+      "more": "Daugiau kopijų",
+      "printer": "Spausdintuvas",
+      "printerSearch": "Ieškoti spausdintuvų",
+      "yourPrinters": "Jūsų spausdintuvai",
+      "nozzle": "{{size}} mm",
+      "filament": "Gija",
+      "fromProfile": "Iš profilio",
+      "recent": "Neseniai naudotos",
+      "notes": "Pastabos",
+      "addNotes": "Pridėti pastabų",
+      "empty": "Spausdinimų dar neužregistruota.",
+      "copyCount_one": "{{count}} kopija",
+      "copyCount_few": "{{count}} kopijos",
+      "copyCount_many": "{{count}} kopijos",
+      "copyCount_other": "{{count}} kopijų",
+      "remove": "Pašalinti",
+      "save": "Išsaugoti",
+      "saving": "Saugoma…",
+      "saved": "Spausdinimas užregistruotas.",
+      "loadFailed": "Nepavyko įkelti spausdinimo istorijos. Uždarykite ir atverkite iš naujo.",
+      "saveFailed": "Nepavyko išsaugoti pakeitimo. Bandykite dar kartą.",
+      "edit": "Redaguoti spausdinimo įrašą",
+      "editOne": "Redaguoti",
+      "updated": "Spausdinimo įrašas išsaugotas.",
+      "askTitle": "Ar atspausdinote?",
+      "askDownloaded": "Atsisiuntėte · {{when}}",
+      "askOpened": "Atidarėte pjaustyklėje · {{when}}",
+      "askNo": "Ne",
+      "askYes": "Taip, atspausdinau",
+      "askLater": "Paklausti vėliau",
+      "askDetails": "Pridėti detales",
+      "detailsFailed": "Nepavyko atidaryti spausdinimo įrašo. Raskite jį spausdinimo istorijoje.",
+      "filamentChip": "{{name}}, spalva {{color}}",
+      "tooLong": "Ne daugiau kaip {{max}} simbolių.",
+      "clearPrinter": "Išvalyti spausdintuvą"
     }
   },
   "providers": {
@@ -9178,6 +9266,68 @@
       },
       "sync": {
         "notConnected": "Prijunkite VoxelShare skiltyje Konfigūracija > Šaltiniai arba apsilankykite jame su Thingport Grab, kad čia matytumėte savo kolekcijas ir pamėgtus modelius."
+      }
+    },
+    "youmagine": {
+      "connect": {
+        "steps": [
+          "Paprasčiausia: su Thingport Grab tiesiog atverkite youmagine.com prisijungę. Jis prijungs jūsų paskyrą ir atsiųs naują prisijungimą kaskart, kai jis ten pasikeis.",
+          "Arba rankiniu būdu: prisijunkite prie youmagine.com ir atverkite naršyklės kūrėjo įrankius (F12).",
+          "Skiltyje Network iš naujo įkelkite puslapį, spustelėkite bet kurią youmagine.com užklausą, nukopijuokite jos Cookie antraštę ir įklijuokite ją žemiau. Prisijungimas yra jos slapukas youmagine_com_session_01."
+        ],
+        "placeholder": "Prisijungus siųstos youmagine.com užklausos Cookie antraštė"
+      },
+      "status": {
+        "notConnected": "YouMagine failus duoda tik prisijungusiems naudotojams, įskaitant ir nemokamus modelius. Prijunkite paskyrą, kad galėtumėte juos importuoti ir matyti norų sąrašą.",
+        "expired": "Prisijungimo galiojimas baigėsi. Prisijunkite youmagine.com su Thingport Grab arba vėl prijunkite YouMagine skiltyje Konfigūracija → Šaltiniai.",
+        "expiredStatus": "Prisijungimas nebegalioja",
+        "disabledReason": "YouMagine: prijunkite paskyrą skiltyje Konfigūracija → Šaltiniai"
+      },
+      "about": {
+        "summary": "3D spausdinimo bendruomenė, kurią 2013 m. įkūrė Ultimaker, dabar skirta RC: spausdinamos automobilių, sunkvežimių, valčių ir lėktuvų dalys bei ištisi rinkiniai, kuriuos kūrėjai parduoda arba dovanoja.",
+        "signIn": "Jūsų pačių prisijungimas, failams ir norų sąrašui.",
+        "grab": "Atsiunčia jūsų prisijungimą, kai lankotės youmagine.com, ir pažymi mokamus modelius, kurių nepirkote.",
+        "setup": [
+          "Įdiekite Thingport Grab, įjunkite jį YouMagine ir atverkite youmagine.com prisijungę.",
+          "Rankiniu būdu: nukopijuokite prisijungus siųstos youmagine.com užklausos Cookie antraštę ir įklijuokite ją skiltyje Konfigūracija → Šaltiniai."
+        ]
+      },
+      "admin": {
+        "description": "Modeliai ir kiekvieno naudotojo norų sąrašas. Failams ir norų sąrašui reikia paties naudotojo prisijungimo; modelių puslapiai skaitomi ir be jo. Importuojami nemokami ir dovanojami modeliai, mokamas tik nupirktas."
+      },
+      "sync": {
+        "notConnected": "Prijunkite YouMagine skiltyje Konfigūracija > Šaltiniai arba apsilankykite jame su Thingport Grab, kad čia matytumėte savo norų sąrašą."
+      }
+    },
+    "redpah": {
+      "connect": {
+        "steps": [
+          "Paprasčiausia: su Thingport Grab tiesiog atverkite redpah.com prisijungę. Jis prijungs jūsų paskyrą ir atsiųs naują prisijungimą kaskart, kai ten vėl prisijungsite.",
+          "Arba rankiniu būdu: prisijunkite prie redpah.com ir atverkite naršyklės kūrėjo įrankius (F12).",
+          "Skiltyje Application (Chrome, Edge) arba Storage (Firefox) → Local Storage → redpah.com nukopijuokite redpah_auth_token reikšmę ir įklijuokite ją žemiau: skaičius, | ir ilga raidžių bei skaitmenų eilutė."
+        ],
+        "placeholder": "redpah_auth_token reikšmė"
+      },
+      "status": {
+        "notConnected": "Prijunkite paskyrą, kad Thingport matytų jūsų pamėgtus Redpah modelius ir importuotų nupirktus. Nemokami modeliai importuojami ir be jos.",
+        "expired": "Prisijungimo galiojimas baigėsi. Prisijunkite redpah.com su Thingport Grab arba vėl prijunkite Redpah skiltyje Konfigūracija → Šaltiniai.",
+        "expiredStatus": "Prisijungimas nebegalioja",
+        "disabledReason": "Redpah: prijunkite paskyrą skiltyje Konfigūracija → Šaltiniai"
+      },
+      "about": {
+        "summary": "3D spausdinimo failų prekyvietė su raudonu drambliu logotipe: nemokami ir mokami kūrėjų modeliai – nuo papuošalų ir meno iki buities taisymų ir žaislų.",
+        "signIn": "Nemokamiems modeliams nereikia; prisijungimas prideda pamėgtus ir nupirktus modelius.",
+        "grab": "Atsiunčia jūsų prisijungimą, kai lankotės redpah.com, ir pažymi mokamus modelius, kurių nenupirkote.",
+        "setup": [
+          "Importuokite bet kurio nemokamo modelio nuorodą; prisijungti nereikia.",
+          "Pamėgtiems ir nupirktiems modeliams: įdiekite Thingport Grab, įjunkite jį Redpah ir atverkite redpah.com prisijungę."
+        ]
+      },
+      "admin": {
+        "description": "Modeliai ir kiekvieno naudotojo pamėgti modeliai. Nemokami modeliai importuojami be prisijungimo; pamėgtiems ir nupirktiems reikia naudotojo paties. Mokamas modelis importuojamas tik jį nupirkus."
+      },
+      "sync": {
+        "notConnected": "Prijunkite Redpah skiltyje Konfigūracija > Šaltiniai arba apsilankykite jame su Thingport Grab, kad čia matytumėte pamėgtus modelius."
       }
     }
   }

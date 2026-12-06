@@ -12,6 +12,7 @@ import { reviewTiming } from "../src/providers/makerworld/publish";
 import { PROVIDER_IDS } from "../src/providers/index.generated";
 import { PROVIDERS } from "../src/providers/registry";
 import { cancelPublishJob, kickPublishRunner, publishTiming, resumePublishJobs } from "../src/services/publish";
+import { CONVERTED_MAX } from "../src/services/publish/description";
 import { moveModelOnFirstFile } from "./helpers/publishMove";
 
 // Publishing to MakerWorld against its recorded answers (what its upload pages call on api.bambulab.com). The real
@@ -19,6 +20,8 @@ import { moveModelOnFirstFile } from "./helpers/publishMove";
 
 const app = createApp();
 const stamp = Date.now();
+// One 10,000-character address used 2,000 times: short as typed, some 20 million characters written out.
+const HUGE_LINKS = `${"[x][a] ".repeat(2000)}\n\n[a]: https://e.co/${"p".repeat(10_000)}`;
 const originalFetch = global.fetch;
 const timing = { ...publishTiming, retryMs: [...publishTiming.retryMs] };
 const review = { ...reviewTiming };
@@ -827,6 +830,29 @@ describe("publishing a model to MakerWorld", () => {
     const res = await start(own.id, await answers(own.id, { description: "€".repeat(40_000) }));
     expect(res.status).toBe(202);
     await finish(res.body.id);
+  });
+
+  it("measures a description for the wizard as each kind of site counts it, as long as the wizard allows", async () => {
+    const measure = (body: unknown) => request(app).post("/api/publish/description-length").set(auth()).send(body);
+    const res = await measure({ description: "**ab** [x](https://e.co) <b>c</b>" });
+    expect([res.status, res.body]).toEqual([200, { html: 6, markdown: 26, text: 21, linksTooLong: false }]);
+    expect((await measure({ description: "€".repeat(100_000) })).status).toBe(200);
+    expect((await measure({ description: "x".repeat(100_001) })).status).toBe(400);
+    // Links written out are measured only up to what any site takes.
+    const huge = await measure({ description: HUGE_LINKS });
+    expect([huge.status, huge.body]).toMatchObject([
+      200,
+      { html: CONVERTED_MAX + 1, text: CONVERTED_MAX + 1, linksTooLong: true },
+    ]);
+    const signedOut = await request(app).post("/api/publish/description-length").send({ description: "a" });
+    expect(signedOut.status).toBe(401);
+  });
+
+  it("refuses a description whose links come to more than any site takes once they're written out", async () => {
+    const own = await model();
+    const res = await start(own.id, await answers(own.id, { description: HUGE_LINKS }));
+    expect([res.status, res.body.code]).toEqual([400, "DESCRIPTION_LINKS_LONG"]);
+    expect(res.body.detail).toContain("once its links are written out");
   });
 
   it("tries again while MakerWorld is out of reach", async () => {

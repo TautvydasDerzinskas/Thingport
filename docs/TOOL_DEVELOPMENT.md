@@ -55,6 +55,7 @@ in [`tools/index.json`](../tools/index.json).
 | `collection`  | The models it brings, below                                                                    |
 | `commands`    | Up to 10 actions for a model page or a grid selection, below                                   |
 | `modelPage`   | `{ info, tab: { title }, image }`: parts of every model's page the tool draws, below           |
+| `shared`      | `{ helpers, lendModels }`: what users may do with each other's shared entries, below           |
 
 An SVG `iconUrl` keeps the icon inside the metadata, which is why the tools here use one.
 
@@ -153,6 +154,18 @@ queue the household keeps together:
 - **An entry can be about a model.** `set(key, value, { model })` ties it to a model the user can open, and
   `list({ model })` finds everyone's entries about that model or any copy of it: the same original, or imported from
   the same page. That's how a tool warns that someone else has the model queued.
+- **Helpers, where the metadata says `"shared": { "helpers": true }`.** The sharing dialog then also asks whether the
+  people a user's entries reach may change them. `list()` marks those entries `editable`, and
+  `replace(previous, next, { owner })` changes one: only its value and `lend`, under the same key, over the value and
+  `lend` the helper read (pass the entry's `lend` in `previous`), never removing it or giving it another model. As with
+  `set`, a `next` without `lend: true` stops it lending. `{ notify: { key, values, tone } }` tells its writer, in a notification
+  written from the tool's label `key` in their language, with `{who}` filled in with the helper's name.
+- **Lending models, where the metadata says `"shared": { "lendModels": true }`.** `set(key, value, { model, lend: true })`
+  opens the writer's own model to the people their entries reach, to view, download and open in a slicer, while social
+  features are on (`thingport.social()` says whether they are). A model someone else shared with the writer is never
+  lent on. The Print queue lends a job's model while it waits or prints.
+
+Both work in a repository tool only, which an admin installed after reading it; in a user's own tool they do nothing.
 
 A value is at most 256 KB as JSON, and a user shares at most 5 MB and 5,000 entries a tool. Nothing in a shared value
 should be private to its writer: a model's thumbnail address, for one, carries their session, so read it as the viewer

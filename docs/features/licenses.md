@@ -29,7 +29,8 @@ Every site Thingport imports from says what licence a model has, and the import 
 open-source licences such as GPL and MIT, and each site's own, such as the Standard Digital File License, Cults' Private
 Use or CGTrader's Royalty Free. PIXUP, Fab365, GrabCAD and Meshy's community have one licence for everything on them,
 from their terms. 3DExport's goes by the price: Royalty Free for a free model, Basic for a bought one, as its page
-doesn't say whether you paid for the Extended one. A Thangs model's licence is the file its designer uploaded, shown as
+doesn't say whether you paid for the Extended one. YouMagine's is the badge on the design's page: a Creative Commons
+or open-source licence, or its Premium Content License for what its designers sell or give away. A Thangs model's licence is the file its designer uploaded, shown as
 written.
 
 A model imported before Thingport kept licences reads its licence the first time you open it.

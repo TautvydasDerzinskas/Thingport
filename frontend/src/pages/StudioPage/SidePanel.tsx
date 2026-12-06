@@ -44,6 +44,8 @@ export default function SidePanel({ title, tabs, side, hideLabel, onHide, action
       <Stack
         direction="row"
         alignItems="center"
+        // Enter on a tab or button here presses it, and isn't also the view's, which finishes a shape being sketched.
+        onKeyDown={(event) => event.key === "Enter" && event.stopPropagation()}
         sx={{ pl: tabs ? 0.5 : 1.5, pr: 0.75, pt: tabs ? 0 : 0.75, minHeight: 36 }}
       >
         {tabs ? (

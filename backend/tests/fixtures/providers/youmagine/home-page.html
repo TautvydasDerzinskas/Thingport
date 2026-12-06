@@ -1,0 +1,1296 @@
+<!doctype html>
+<html class="no-js" lang="en">
+  <head>
+    <title>YouMagine - A Community for RC Creators &amp; Makers | YouMagine</title>
+    <meta property="og:url" content="https://youmagine.com/" />
+    <!-- script src="https://maps.googleapis.com/maps/api/js?key=test-maps-key&libraries=places&callback=initMap" async defer data-turbolinks-eval="false"></script> -->
+    <!-- Google tag (gtag.js) -->
+    <meta charset="utf-8" />
+    <meta name="csrf-param" content="authenticity_token" />
+    <meta name="csrf-token" content="test-csrf-token" />
+  </head>
+  <body class="bg-white" id="top">
+    <div class="yt-navbar sticky-bar">
+      <nav class="yt-navbar__bar" data-controller="navbar" aria-label="Main navigation">
+        <div class="yt-navbar__container">
+          <div class="yt-navbar__inner">
+            <div class="yt-navbar__brand">
+              <a href="/" class="yt-navbar__logo-link"
+                ><div class="yt-navbar__logo-icon">
+                  <img
+                    class="yt-navbar__logo-img"
+                    alt="YouMagine home"
+                    src="/assets/apple-touch-icon-3d08dc03b091097e202ca04940bb124585b8509e8c13e1649d1b4d78ac6831df.png"
+                  />
+                </div>
+                <div
+                  class="yt-navbar__logo-text"
+                  id="vae-logo"
+                  data-controller="logo-tagline"
+                  data-logo-tagline-messages-value='["\u003cb\u003eRC hobby\u003c/b\u003e \u0026 3D printing","DARE TO BE HUMAN"]'
+                >
+                  <h1 class="ym-logo !mb-0 !leading-tight">YouMagine</h1>
+                  <span class="ym-logo-text !text-gray-400" data-logo-tagline-target="text"
+                    >a <b>MyMiniFactory</b> company</span
+                  >
+                </div></a
+              >
+              <div class="yt-navbar__menu yt-navbar__categories" id="quick-menu">
+                <a href="/categories/cars" class="yt-navbar__item" data-turbo="false" data-label="Cars" data-group="rc"
+                  ><span class="yt-navbar__item-icon"
+                    ><svg
+                      class="size-6"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg></span
+                  ><span class="yt-navbar__menu-label">Cars</span></a
+                ><a
+                  href="/categories/cars?subcategories[]=Construction"
+                  class="yt-navbar__item"
+                  data-turbo="false"
+                  data-label="Construction"
+                  data-group="rc"
+                  ><span class="yt-navbar__item-icon"
+                    ><svg
+                      class="size-6"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg></span
+                  ><span class="yt-navbar__menu-label">Construction</span></a
+                ><a
+                  href="/categories/boats"
+                  class="yt-navbar__item"
+                  data-turbo="false"
+                  data-label="Boats"
+                  data-group="rc"
+                  ><span class="yt-navbar__item-icon"
+                    ><svg
+                      class="size-6"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg></span
+                  ><span class="yt-navbar__menu-label">Boats</span></a
+                >
+              </div>
+            </div>
+            <div class="yt-navbar__search" data-controller="expandable-search">
+              <div class="yt-navbar__search-container" data-expandable-search-target="container">
+                <form class="relative" data-turbo="false" action="/explore" accept-charset="UTF-8" method="get">
+                  <label for="nav-search" class="sr-only">Search</label
+                  ><svg
+                    class="yt-navbar__search-icon"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                  ></svg
+                  ><input
+                    type="search"
+                    name="query"
+                    id="nav-search"
+                    data-navbar-target="searchInput"
+                    class="y-input yt-navbar__search-input"
+                    placeholder="Search..."
+                    value=""
+                    data-action="focus->expandable-search#expand blur->expandable-search#contract"
+                  />
+                </form>
+              </div>
+            </div>
+            <div class="yt-navbar__menu yt-navbar__side">
+              <a href="/campaigns" class="yt-navbar__item" data-turbo="false" data-label="Campaigns"
+                ><span class="yt-navbar__item-icon"
+                  ><svg
+                    class="animate-pulse"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                  ></svg></span
+                ><span class="yt-navbar__menu-label">Campaigns</span></a
+              ><a href="/physical" class="yt-navbar__item" data-turbo="false" data-label="Physical"
+                ><span class="yt-navbar__item-icon"
+                  ><svg
+                    class="size-6"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                  ></svg></span
+                ><span class="yt-navbar__menu-label">Physical</span></a
+              >
+              <div class="yt-navbar__community">
+                <div class="relative flex items-center" data-controller="dropdown">
+                  <button
+                    type="button"
+                    data-action="click->dropdown#toggleDropdown"
+                    aria-haspopup="true"
+                    data-label="Community"
+                    class="yt-navbar__item"
+                  >
+                    <span class="yt-navbar__item-icon"
+                      ><svg
+                        class="size-6"
+                        width="24"
+                        height="24"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                        aria-hidden="true"
+                      ></svg></span
+                    ><span class="yt-navbar__menu-label">Community</span>
+                  </button>
+                  <div class="yt-navbar__dropdown hidden" data-dropdown-target="menu">
+                    <a class="yt-navbar__dropdown-link" data-turbo="false" href="/builds"
+                      ><svg
+                        class="size-6"
+                        width="24"
+                        height="24"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                        aria-hidden="true"
+                      ></svg>
+                      Builds </a
+                    ><a class="yt-navbar__dropdown-link" data-turbo="false" href="/videos"
+                      ><svg
+                        class="size-6"
+                        width="24"
+                        height="24"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                        aria-hidden="true"
+                      ></svg>
+                      Videos </a
+                    ><a class="yt-navbar__dropdown-link" data-turbo="false" href="/posts"
+                      ><svg
+                        class="size-6"
+                        width="24"
+                        height="24"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                        aria-hidden="true"
+                      ></svg>
+                      Posts
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="yt-navbar__mobile-toggle">
+              <button
+                type="button"
+                data-navbar-target="mobileMenuButton"
+                data-action="click->navbar#toggleMobileMenu"
+                class="yt-navbar__mobile-btn"
+                aria-controls="mobile-menu"
+                aria-expanded="false"
+              >
+                <span class="yt-navbar__mobile-btn-touch"></span><span class="sr-only">Open main menu</span
+                ><svg
+                  data-navbar-target="hamburgerIcon"
+                  class="yt-navbar__mobile-icon"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke-width="1.5"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                ></svg
+                ><svg
+                  data-navbar-target="closeIcon"
+                  class="yt-navbar__mobile-icon yt-navbar__mobile-icon--hidden"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke-width="1.5"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                ></svg>
+              </button>
+            </div>
+            <div class="yt-navbar__actions">
+              <turbo-frame id="cart_widget"></turbo-frame><turbo-frame id="chat_notification_widget"></turbo-frame>
+              <div class="flex items-center space-x-0.5 z-50 gap-1">
+                <a class="y-btn inline-block whitespace-nowrap !rounded-r" data-turbo="false" href="/users/sign_up"
+                  ><svg
+                    class="inline-block"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                  ></svg>
+                  Register </a
+                ><a
+                  id="login-menu"
+                  class="y-btn-secondary inline-block h-12 whitespace-nowrap !rounded-l"
+                  data-turbo="false"
+                  href="/users/sign_in"
+                  ><svg
+                    class="inline-block"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                  ></svg
+                  ><span>Sign In</span></a
+                >
+              </div>
+            </div>
+          </div>
+        </div>
+        <div data-navbar-target="mobileMenu" class="yt-navbar__mobile-menu" id="mobile-menu">
+          <div class="yt-navbar__mobile-account">
+            <div class="flex gap-2 px-4">
+              <a class="y-btn flex-1 text-center whitespace-nowrap" data-turbo="false" href="/users/sign_up"
+                ><svg
+                  class="inline-block"
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                  aria-hidden="true"
+                ></svg>
+                Register </a
+              ><a class="y-btn-secondary flex-1 text-center whitespace-nowrap" data-turbo="false" href="/users/sign_in"
+                ><svg
+                  class="inline-block"
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                  aria-hidden="true"
+                ></svg>
+                Sign In
+              </a>
+            </div>
+          </div>
+          <div class="yt-navbar__mobile-nav">
+            <a
+              href="/categories/cars"
+              class="flex gap-2 items-center border-l-4 border-transparent py-2 pr-4 pl-3 text-base font-bold text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
+              ><svg
+                class="size-6"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg>
+              Cars</a
+            ><a
+              href="/categories/cars?subcategories[]=Construction"
+              class="flex gap-2 items-center border-l-4 border-transparent py-2 pr-4 pl-3 text-base font-bold text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
+              ><svg
+                class="size-6"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg>
+              Construction</a
+            ><a
+              href="/categories/boats"
+              class="flex gap-2 items-center border-l-4 border-transparent py-2 pr-4 pl-3 text-base font-bold text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
+              ><svg
+                class="size-6"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg>
+              Boats</a
+            >
+          </div>
+          <div class="yt-navbar__mobile-nav yt-navbar__mobile-group">
+            <a
+              href="/campaigns"
+              class="flex gap-2 items-center border-l-4 border-transparent py-2 pr-4 pl-3 text-base font-bold text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
+              ><svg
+                class="animate-pulse"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg
+              >Campaigns</a
+            ><a
+              href="/physical"
+              class="flex gap-2 items-center border-l-4 border-transparent py-2 pr-4 pl-3 text-base font-bold text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
+              ><svg
+                class="size-6"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg
+              >Physical</a
+            >
+          </div>
+          <div class="yt-navbar__mobile-nav yt-navbar__mobile-group">
+            <a
+              href="/builds"
+              class="flex gap-2 items-center border-l-4 border-transparent py-2 pr-4 pl-3 text-base font-bold text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
+              ><svg
+                class="size-6"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg
+              >Builds</a
+            ><a
+              href="/videos"
+              class="flex gap-2 items-center border-l-4 border-transparent py-2 pr-4 pl-3 text-base font-bold text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
+              ><svg
+                class="size-6"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg
+              >Videos</a
+            ><a
+              href="/posts"
+              class="flex gap-2 items-center border-l-4 border-transparent py-2 pr-4 pl-3 text-base font-bold text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
+              ><svg
+                class="size-6"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              ></svg
+              >Posts</a
+            >
+          </div>
+        </div>
+      </nav>
+    </div>
+    <main>
+      <div class="yt-index__section">
+        <h2 class="yt-section-title">Featured designs</h2>
+        <p class="yt-section-subtitle">Hand-picked by our team</p>
+        <div class="yt-index__grid">
+          <turbo-frame id="design_54033"
+            ><div
+              class="y-card relative"
+              style="cursor: pointer"
+              onclick="window.location = '/designs/1b5ab40c-d3ab-4c43-a94e-60b205a10355#top'"
+            >
+              <div class="y-card-image-container">
+                <a class="y-card-image-link" data-turbo="false" href="/designs/1b5ab40c-d3ab-4c43-a94e-60b205a10355#top"
+                  ><div class="y-card-image-zoom">
+                    <img
+                      class="w-full h-full object-cover"
+                      alt="VD 90s SLED #1"
+                      src="https://youmagine.com/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBNTZsQ1E9PSIsImV4cCI6bnVsbCwicHVyIjoiYmxvYl9pZCJ9fQ==--f4a4e5d458cb3a3f8f626bc850f2ec6f77090b19/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBPZ2wzWldKd09oTnlaWE5wZW1WZmRHOWZabWxzYkZzSGFRSTJBV2tCMGc9PSIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--b57de75779df86d9a0b59f5550b1b329ec53225b/90S%203.jpg"
+                    /></div
+                ></a>
+                <div class="y-card-creator-overlay">
+                  <div class="y-card-creator-info">
+                    <div class="content-center">
+                      <img
+                        class="object-cover ring-1 ring-white w-[28px] h-[28px] rounded-full"
+                        src="/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBMlYxQkE9PSIsImV4cCI6bnVsbCwicHVyIjoiYmxvYl9pZCJ9fQ==--b8cbff14d143f86a9452788ca754226f8a2bbf49/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBPZ2wzWldKd09oUnlaWE5wZW1WZmRHOWZiR2x0YVhSYkIya0IrbWtCK2c9PSIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--2605652a803ce3c2509c23b5dcc221d78e0be29b/FB_IMG_1726949257932.jpg"
+                      />
+                    </div>
+                    <p class="y-card-creator-text">
+                      By
+                      <a
+                        class="y-card-creator-name"
+                        data-turbo="false"
+                        onclick="event.stopPropagation()"
+                        href="/vassadesigns"
+                        >VassaDesigns</a
+                      >
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div class="y-card-content">
+                <a class="y-card-title-link" data-turbo="false" href="/designs/1b5ab40c-d3ab-4c43-a94e-60b205a10355#top"
+                  ><h2 class="y-card-title">VD 90s SLED #1</h2></a
+                >
+                <div class="y-card-price-section">
+                  <a
+                    class="y-card-price-link"
+                    data-turbo="false"
+                    href="/designs/1b5ab40c-d3ab-4c43-a94e-60b205a10355#top"
+                    ><div class="y-card-price-wrapper">
+                      <div class="px-1 rounded"><span class="text-2xl font-bold text-blue-500">$57.00</span></div>
+                    </div></a
+                  >
+                  <div class="y-card-action-wrapper" onclick="event.stopPropagation()">
+                    <turbo-frame id="design_card_cart_widget_54033"
+                      ><a
+                        data-remote="false"
+                        data-turbo="false"
+                        class="y-btn block"
+                        aria-label="Sign in to purchase"
+                        href="/users/sign_in"
+                        ><svg
+                          class="size-6"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                          aria-hidden="true"
+                        ></svg></a
+                    ></turbo-frame>
+                  </div>
+                </div>
+              </div>
+              <div class="y-card-stats-overlay">
+                <div class="y-card-stats">
+                  <span class="y-card-stat-item"
+                    ><svg
+                      class="size-4"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg
+                    ><span>1384</span></span
+                  ><span class="y-card-stat-item"
+                    ><svg
+                      class="size-4"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg
+                    ><span>1</span></span
+                  >
+                </div>
+              </div>
+            </div></turbo-frame
+          ><turbo-frame id="design_54091"
+            ><div
+              class="y-card relative"
+              style="cursor: pointer"
+              onclick="window.location = '/designs/3fb31511-dd22-41ee-baf8-032517d514eb#top'"
+            >
+              <div class="y-card-image-container">
+                <a class="y-card-image-link" data-turbo="false" href="/designs/3fb31511-dd22-41ee-baf8-032517d514eb#top"
+                  ><div class="y-card-image-zoom">
+                    <img
+                      class="w-full h-full object-cover"
+                      alt="Jeep Gladiator Body Kit 1/10"
+                      src="https://youmagine.com/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBeVNwQ1E9PSIsImV4cCI6bnVsbCwicHVyIjoiYmxvYl9pZCJ9fQ==--2b2e01b197cf56f1bd6a055a0cb5a3e6781bc261/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBPZ2wzWldKd09oTnlaWE5wZW1WZmRHOWZabWxzYkZzSGFRSTJBV2tCMGc9PSIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--b57de75779df86d9a0b59f5550b1b329ec53225b/23.jpg"
+                    /></div
+                ></a>
+                <div class="y-card-badge-wrapper">
+                  <div class="y-card-badge-container">
+                    <div class="y-card-badge-kit">
+                      <div class="y-card-badge-icon">
+                        <svg
+                          class="size-4"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                          aria-hidden="true"
+                        ></svg
+                        ><span>KIT</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="y-card-creator-overlay">
+                  <div class="y-card-creator-info">
+                    <div class="content-center">
+                      <img
+                        class="object-cover ring-1 ring-white w-[28px] h-[28px] rounded-full"
+                        src="/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBNkpKQ0E9PSIsImV4cCI6bnVsbCwicHVyIjoiYmxvYl9pZCJ9fQ==--e477deb74c6d5dd98cd6e2290a0e48f04a74c5c0/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBPZ2wzWldKd09oUnlaWE5wZW1WZmRHOWZiR2x0YVhSYkIya0IrbWtCK2c9PSIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--2605652a803ce3c2509c23b5dcc221d78e0be29b/MrPaulM%20400.jpg"
+                      />
+                    </div>
+                    <p class="y-card-creator-text">
+                      By
+                      <a
+                        class="y-card-creator-name"
+                        data-turbo="false"
+                        onclick="event.stopPropagation()"
+                        href="/MrPaulM"
+                        >MrPaulM</a
+                      >
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div class="y-card-content">
+                <a class="y-card-title-link" data-turbo="false" href="/designs/3fb31511-dd22-41ee-baf8-032517d514eb#top"
+                  ><h2 class="y-card-title">Jeep Gladiator Body Kit 1/10</h2></a
+                >
+                <div class="y-card-price-section">
+                  <a
+                    class="y-card-price-link"
+                    data-turbo="false"
+                    href="/designs/3fb31511-dd22-41ee-baf8-032517d514eb#top"
+                    ><div class="y-card-price-wrapper">
+                      <div class="px-1 rounded"><span class="text-2xl font-bold text-blue-500">$29.00</span></div>
+                    </div></a
+                  >
+                  <div class="y-card-action-wrapper" onclick="event.stopPropagation()">
+                    <turbo-frame id="design_card_cart_widget_54091"
+                      ><a
+                        data-remote="false"
+                        data-turbo="false"
+                        class="y-btn block"
+                        aria-label="Sign in to purchase"
+                        href="/users/sign_in"
+                        ><svg
+                          class="size-6"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                          aria-hidden="true"
+                        ></svg></a
+                    ></turbo-frame>
+                  </div>
+                </div>
+              </div>
+              <div class="y-card-stats-overlay">
+                <div class="y-card-stats">
+                  <span class="y-card-stat-item"
+                    ><svg
+                      class="size-4"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg
+                    ><span>979</span></span
+                  >
+                </div>
+              </div>
+            </div></turbo-frame
+          ><turbo-frame id="design_53938"
+            ><div
+              class="y-card relative"
+              style="cursor: pointer"
+              onclick="window.location = '/designs/7d4441cb-dc83-49c0-93dd-7e7071f04d17#top'"
+            >
+              <div class="y-card-image-container">
+                <a class="y-card-image-link" data-turbo="false" href="/designs/7d4441cb-dc83-49c0-93dd-7e7071f04d17#top"
+                  ><div class="y-card-image-zoom">
+                    <img
+                      class="w-full h-full object-cover"
+                      alt="RSC Yota 3rd Gen Universal 4 Door Cab Conversion Pack"
+                      src="https://youmagine.com/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBeU9ZQ1E9PSIsImV4cCI6bnVsbCwicHVyIjoiYmxvYl9pZCJ9fQ==--aff86e9c33f52df8f6bf96ad8fae75b77af570d3/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBPZ2wzWldKd09oTnlaWE5wZW1WZmRHOWZabWxzYkZzSGFRSTJBV2tCMGc9PSIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--b57de75779df86d9a0b59f5550b1b329ec53225b/212112.jpg"
+                    /></div
+                ></a>
+                <div class="y-card-badge-wrapper">
+                  <div class="y-card-badge-container">
+                    <div class="y-card-badge-exclusive">
+                      <div class="y-card-badge-icon">
+                        <svg
+                          class="size-4"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                          aria-hidden="true"
+                        ></svg
+                        ><span>EXCLUSIVE</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="y-card-creator-overlay">
+                  <div class="y-card-creator-info">
+                    <div class="content-center">
+                      <img
+                        class="object-cover ring-1 ring-white w-[28px] h-[28px] rounded-full"
+                        src="/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBMkdnQ0E9PSIsImV4cCI6bnVsbCwicHVyIjoiYmxvYl9pZCJ9fQ==--4bdace0f3eb8bb7d707ef355e155c1e8ae56f554/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBPZ2wzWldKd09oUnlaWE5wZW1WZmRHOWZiR2x0YVhSYkIya0IrbWtCK2c9PSIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--2605652a803ce3c2509c23b5dcc221d78e0be29b/22222.png"
+                      />
+                    </div>
+                    <p class="y-card-creator-text">
+                      By
+                      <a
+                        class="y-card-creator-name"
+                        data-turbo="false"
+                        onclick="event.stopPropagation()"
+                        href="/rockslugcustoms"
+                        >RockSlugCustoms</a
+                      >
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div class="y-card-content">
+                <a class="y-card-title-link" data-turbo="false" href="/designs/7d4441cb-dc83-49c0-93dd-7e7071f04d17#top"
+                  ><h2 class="y-card-title">RSC Yota 3rd Gen Universal 4 Door Cab Conversion Pack</h2></a
+                >
+                <div class="y-card-price-section">
+                  <a
+                    class="y-card-price-link"
+                    data-turbo="false"
+                    href="/designs/7d4441cb-dc83-49c0-93dd-7e7071f04d17#top"
+                    ><div class="y-card-price-wrapper">
+                      <div class="px-1 rounded"><span class="text-2xl font-bold text-blue-500">$14.95</span></div>
+                    </div></a
+                  >
+                  <div class="y-card-action-wrapper" onclick="event.stopPropagation()">
+                    <turbo-frame id="design_card_cart_widget_53938"
+                      ><a
+                        data-remote="false"
+                        data-turbo="false"
+                        class="y-btn block"
+                        aria-label="Sign in to purchase"
+                        href="/users/sign_in"
+                        ><svg
+                          class="size-6"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                          aria-hidden="true"
+                        ></svg></a
+                    ></turbo-frame>
+                  </div>
+                </div>
+              </div>
+              <div class="y-card-stats-overlay">
+                <div class="y-card-stats">
+                  <span class="y-card-stat-item"
+                    ><svg
+                      class="size-4"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg
+                    ><span>2552</span></span
+                  ><span class="y-card-stat-item"
+                    ><svg
+                      class="size-4"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg
+                    ><span>7</span></span
+                  >
+                </div>
+              </div>
+            </div></turbo-frame
+          ><turbo-frame id="design_53880"
+            ><div
+              class="y-card relative"
+              style="cursor: pointer"
+              onclick="window.location = '/designs/9c0b92cc-e62c-4e09-87b9-42acee3a3f62#top'"
+            >
+              <div class="y-card-image-container">
+                <a class="y-card-image-link" data-turbo="false" href="/designs/9c0b92cc-e62c-4e09-87b9-42acee3a3f62#top"
+                  ><div class="y-card-image-zoom">
+                    <img
+                      class="w-full h-full object-cover"
+                      alt="GOZ"
+                      src="https://youmagine.com/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBNytUQ1E9PSIsImV4cCI6bnVsbCwicHVyIjoiYmxvYl9pZCJ9fQ==--ab25b8e856c2eed2282f4aeef3e59e70936cb634/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBPZ2wzWldKd09oTnlaWE5wZW1WZmRHOWZabWxzYkZzSGFRSTJBV2tCMGc9PSIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--b57de75779df86d9a0b59f5550b1b329ec53225b/crop.png"
+                    /></div
+                ></a>
+                <div class="y-card-creator-overlay">
+                  <div class="y-card-creator-info">
+                    <div class="content-center">
+                      <img
+                        class="object-cover ring-1 ring-white w-[28px] h-[28px] rounded-full"
+                        src="/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBL1A4Q0E9PSIsImV4cCI6bnVsbCwicHVyIjoiYmxvYl9pZCJ9fQ==--dca34b995152b717149111fbcd1eaf4ac5d92136/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBPZ2wzWldKd09oUnlaWE5wZW1WZmRHOWZiR2x0YVhSYkIya0IrbWtCK2c9PSIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--2605652a803ce3c2509c23b5dcc221d78e0be29b/MAIN-B%20(1)%20-%20Copy.png"
+                      />
+                    </div>
+                    <p class="y-card-creator-text">
+                      By
+                      <a
+                        class="y-card-creator-name"
+                        data-turbo="false"
+                        onclick="event.stopPropagation()"
+                        href="/red-line-designs"
+                        >Red-Line Designs</a
+                      >
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div class="y-card-content">
+                <a class="y-card-title-link" data-turbo="false" href="/designs/9c0b92cc-e62c-4e09-87b9-42acee3a3f62#top"
+                  ><h2 class="y-card-title">GOZ</h2></a
+                >
+                <div class="y-card-price-section">
+                  <a
+                    class="y-card-price-link"
+                    data-turbo="false"
+                    href="/designs/9c0b92cc-e62c-4e09-87b9-42acee3a3f62#top"
+                    ><div class="y-card-price-wrapper">
+                      <div class="rounded">
+                        <span class="text-blue-500 rounded p-1 font-bold text-2xl">Giveaway</span>
+                      </div>
+                    </div></a
+                  >
+                  <div class="y-card-action-wrapper" onclick="event.stopPropagation()">
+                    <turbo-frame id="design_card_cart_widget_53880"
+                      ><a
+                        data-remote="false"
+                        data-turbo="false"
+                        class="y-btn"
+                        href="/designs/9c0b92cc-e62c-4e09-87b9-42acee3a3f62#files"
+                        >Files</a
+                      ></turbo-frame
+                    >
+                  </div>
+                </div>
+              </div>
+              <div class="y-card-stats-overlay">
+                <div class="y-card-stats">
+                  <span class="y-card-stat-item"
+                    ><svg
+                      class="size-4"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg
+                    ><span>2973</span></span
+                  ><span class="y-card-stat-item"
+                    ><svg
+                      class="size-4"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg
+                    ><span>2</span></span
+                  >
+                </div>
+              </div>
+            </div></turbo-frame
+          ><turbo-frame id="design_53247"
+            ><div
+              class="y-card relative"
+              style="cursor: pointer"
+              onclick="window.location = '/designs/cd5c71fc-3425-4b2f-83bf-48ca8ae8bbff#top'"
+            >
+              <div class="y-card-image-container">
+                <a class="y-card-image-link" data-turbo="false" href="/designs/cd5c71fc-3425-4b2f-83bf-48ca8ae8bbff#top"
+                  ><div class="y-card-image-zoom">
+                    <img
+                      class="w-full h-full object-cover"
+                      alt="[RMD040]Project iJ: 4orty (Standard Pack)"
+                      src="https://youmagine.com/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBNUtOQ1E9PSIsImV4cCI6bnVsbCwicHVyIjoiYmxvYl9pZCJ9fQ==--6b4153ec6885ba7eb0538c2d0a3b023f47539682/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBPZ2wzWldKd09oTnlaWE5wZW1WZmRHOWZabWxzYkZzSGFRSTJBV2tCMGc9PSIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--b57de75779df86d9a0b59f5550b1b329ec53225b/20261024_154758.jpg"
+                    /></div
+                ></a>
+                <div class="y-card-badge-wrapper">
+                  <div class="y-card-badge-container">
+                    <div class="y-card-badge-exclusive">
+                      <div class="y-card-badge-icon">
+                        <svg
+                          class="size-4"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                          aria-hidden="true"
+                        ></svg
+                        ><span>EXCLUSIVE</span>
+                      </div>
+                    </div>
+                    <div class="y-card-badge-kit">
+                      <div class="y-card-badge-icon">
+                        <svg
+                          class="size-4"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                          aria-hidden="true"
+                        ></svg
+                        ><span>KIT</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="y-card-creator-overlay">
+                  <div class="y-card-creator-info">
+                    <div class="content-center">
+                      <img
+                        class="object-cover ring-1 ring-white w-[28px] h-[28px] rounded-full"
+                        src="/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBd1RMQnc9PSIsImV4cCI6bnVsbCwicHVyIjoiYmxvYl9pZCJ9fQ==--85d4d6feab541b70106bb0e50d573113a7bb4b64/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBPZ2wzWldKd09oUnlaWE5wZW1WZmRHOWZiR2x0YVhSYkIya0IrbWtCK2c9PSIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--2605652a803ce3c2509c23b5dcc221d78e0be29b/KakaoTalk_20250711_164009978.jpg"
+                      />
+                    </div>
+                    <p class="y-card-creator-text">
+                      By
+                      <a
+                        class="y-card-creator-name"
+                        data-turbo="false"
+                        onclick="event.stopPropagation()"
+                        href="/rcmustdiy"
+                        >RCMustDIY</a
+                      >
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div class="y-card-content">
+                <a class="y-card-title-link" data-turbo="false" href="/designs/cd5c71fc-3425-4b2f-83bf-48ca8ae8bbff#top"
+                  ><h2 class="y-card-title">[RMD040]Project iJ: 4orty (Standard Pack)</h2></a
+                >
+                <div class="y-card-price-section">
+                  <a
+                    class="y-card-price-link"
+                    data-turbo="false"
+                    href="/designs/cd5c71fc-3425-4b2f-83bf-48ca8ae8bbff#top"
+                    ><div class="y-card-price-wrapper">
+                      <div class="px-1 rounded"><span class="text-2xl font-bold text-blue-500">$39.90</span></div>
+                    </div></a
+                  >
+                  <div class="y-card-action-wrapper" onclick="event.stopPropagation()">
+                    <turbo-frame id="design_card_cart_widget_53247"
+                      ><a
+                        data-remote="false"
+                        data-turbo="false"
+                        class="y-btn block"
+                        aria-label="Sign in to purchase"
+                        href="/users/sign_in"
+                        ><svg
+                          class="size-6"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                          aria-hidden="true"
+                        ></svg></a
+                    ></turbo-frame>
+                  </div>
+                </div>
+              </div>
+              <div class="y-card-stats-overlay">
+                <div class="y-card-stats">
+                  <span class="y-card-stat-item"
+                    ><svg
+                      class="size-4"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg
+                    ><span>6526</span></span
+                  ><span class="y-card-stat-item"
+                    ><svg
+                      class="size-4"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg
+                    ><span>12</span></span
+                  >
+                </div>
+              </div>
+            </div></turbo-frame
+          ><turbo-frame id="design_53774"
+            ><div
+              class="y-card relative"
+              style="cursor: pointer"
+              onclick="window.location = '/designs/54acc7cc-60a7-469b-a57a-088d3afc94a2#top'"
+            >
+              <div class="y-card-image-container">
+                <div class="ribbon">
+                  <div class="ribbon-place"><div class="ribbon-text">SALE</div></div>
+                </div>
+                <a class="y-card-image-link" data-turbo="false" href="/designs/54acc7cc-60a7-469b-a57a-088d3afc94a2#top"
+                  ><div class="y-card-image-zoom">
+                    <img
+                      class="w-full h-full object-cover"
+                      alt="Nissan Silvia PS13 | 1/10 RC Drift Body | Object 003"
+                      src="https://youmagine.com/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBeXlJQ1E9PSIsImV4cCI6bnVsbCwicHVyIjoiYmxvYl9pZCJ9fQ==--0788e68bf8a6bcbac9d09233eb9da8911882762e/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBPZ2wzWldKd09oTnlaWE5wZW1WZmRHOWZabWxzYkZzSGFRSTJBV2tCMGc9PSIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--b57de75779df86d9a0b59f5550b1b329ec53225b/IMG_2416%202.jpg"
+                    /></div
+                ></a>
+                <div class="y-card-badge-wrapper">
+                  <div class="y-card-badge-container">
+                    <div class="y-card-badge-kit">
+                      <div class="y-card-badge-icon">
+                        <svg
+                          class="size-4"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                          aria-hidden="true"
+                        ></svg
+                        ><span>KIT</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="y-card-creator-overlay">
+                  <div class="y-card-creator-info">
+                    <div class="content-center">
+                      <img
+                        class="object-cover ring-1 ring-white w-[28px] h-[28px] rounded-full"
+                        src="/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBKzlrQ1E9PSIsImV4cCI6bnVsbCwicHVyIjoiYmxvYl9pZCJ9fQ==--9af8cc09d4e4991280a695284274bd388ae48129/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBPZ2wzWldKd09oUnlaWE5wZW1WZmRHOWZiR2x0YVhSYkIya0IrbWtCK2c9PSIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--2605652a803ce3c2509c23b5dcc221d78e0be29b/Project%20Archives%20Logo.png"
+                      />
+                    </div>
+                    <p class="y-card-creator-text">
+                      By
+                      <a
+                        class="y-card-creator-name"
+                        data-turbo="false"
+                        onclick="event.stopPropagation()"
+                        href="/project-archives"
+                        >Project Archives</a
+                      >
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div class="y-card-content">
+                <a class="y-card-title-link" data-turbo="false" href="/designs/54acc7cc-60a7-469b-a57a-088d3afc94a2#top"
+                  ><h2 class="y-card-title">Nissan Silvia PS13 | 1/10 RC Drift Body | Object 003</h2></a
+                >
+                <div class="y-card-price-section">
+                  <a
+                    class="y-card-price-link"
+                    data-turbo="false"
+                    href="/designs/54acc7cc-60a7-469b-a57a-088d3afc94a2#top"
+                    ><div class="y-card-price-wrapper">
+                      <div class="px-1 rounded">
+                        <span class="font-bold text-blue-900 text-2xl">$20.00</span
+                        ><span class="font-bold text-gray-500 line-through text-sm">$27.99</span>
+                      </div>
+                    </div></a
+                  >
+                  <div class="y-card-action-wrapper" onclick="event.stopPropagation()">
+                    <turbo-frame id="design_card_cart_widget_53774"
+                      ><a
+                        data-remote="false"
+                        data-turbo="false"
+                        class="y-btn block"
+                        aria-label="Sign in to purchase"
+                        href="/users/sign_in"
+                        ><svg
+                          class="size-6"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                          aria-hidden="true"
+                        ></svg></a
+                    ></turbo-frame>
+                  </div>
+                </div>
+              </div>
+              <div class="y-card-stats-overlay">
+                <div class="y-card-stats">
+                  <span class="y-card-stat-item"
+                    ><svg
+                      class="size-4"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg
+                    ><span>3047</span></span
+                  >
+                </div>
+              </div>
+            </div></turbo-frame
+          ><turbo-frame id="design_53776"
+            ><div
+              class="y-card relative"
+              style="cursor: pointer"
+              onclick="window.location = '/designs/5be69f79-15ad-44b9-8fb4-c3380f97894a#top'"
+            >
+              <div class="y-card-image-container">
+                <div class="ribbon">
+                  <div class="ribbon-place"><div class="ribbon-text">SALE</div></div>
+                </div>
+                <a class="y-card-image-link" data-turbo="false" href="/designs/5be69f79-15ad-44b9-8fb4-c3380f97894a#top"
+                  ><div class="y-card-image-zoom">
+                    <img
+                      class="w-full h-full object-cover"
+                      alt="RSC Yota 3rd Gen Universal Cab Pack"
+                      src="https://youmagine.com/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBd1dIQ1E9PSIsImV4cCI6bnVsbCwicHVyIjoiYmxvYl9pZCJ9fQ==--b0d66fb1e247208999f3dd33f351e8b88b01dcef/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBPZ2wzWldKd09oTnlaWE5wZW1WZmRHOWZabWxzYkZzSGFRSTJBV2tCMGc9PSIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--b57de75779df86d9a0b59f5550b1b329ec53225b/untitled.679q.jpg"
+                    /></div
+                ></a>
+                <div class="y-card-badge-wrapper">
+                  <div class="y-card-badge-container">
+                    <div class="y-card-badge-exclusive">
+                      <div class="y-card-badge-icon">
+                        <svg
+                          class="size-4"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                          aria-hidden="true"
+                        ></svg
+                        ><span>EXCLUSIVE</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="y-card-creator-overlay">
+                  <div class="y-card-creator-info">
+                    <div class="content-center">
+                      <img
+                        class="object-cover ring-1 ring-white w-[28px] h-[28px] rounded-full"
+                        src="/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBMkdnQ0E9PSIsImV4cCI6bnVsbCwicHVyIjoiYmxvYl9pZCJ9fQ==--4bdace0f3eb8bb7d707ef355e155c1e8ae56f554/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBPZ2wzWldKd09oUnlaWE5wZW1WZmRHOWZiR2x0YVhSYkIya0IrbWtCK2c9PSIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--2605652a803ce3c2509c23b5dcc221d78e0be29b/22222.png"
+                      />
+                    </div>
+                    <p class="y-card-creator-text">
+                      By
+                      <a
+                        class="y-card-creator-name"
+                        data-turbo="false"
+                        onclick="event.stopPropagation()"
+                        href="/rockslugcustoms"
+                        >RockSlugCustoms</a
+                      >
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div class="y-card-content">
+                <a class="y-card-title-link" data-turbo="false" href="/designs/5be69f79-15ad-44b9-8fb4-c3380f97894a#top"
+                  ><h2 class="y-card-title">RSC Yota 3rd Gen Universal Cab Pack</h2></a
+                >
+                <div class="y-card-price-section">
+                  <a
+                    class="y-card-price-link"
+                    data-turbo="false"
+                    href="/designs/5be69f79-15ad-44b9-8fb4-c3380f97894a#top"
+                    ><div class="y-card-price-wrapper">
+                      <div class="px-1 rounded">
+                        <span class="font-bold text-blue-900 text-2xl">$6.95</span
+                        ><span class="font-bold text-gray-500 line-through text-sm">$8.95</span>
+                      </div>
+                    </div></a
+                  >
+                  <div class="y-card-action-wrapper" onclick="event.stopPropagation()">
+                    <turbo-frame id="design_card_cart_widget_53776"
+                      ><a
+                        data-remote="false"
+                        data-turbo="false"
+                        class="y-btn block"
+                        aria-label="Sign in to purchase"
+                        href="/users/sign_in"
+                        ><svg
+                          class="size-6"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                          aria-hidden="true"
+                        ></svg></a
+                    ></turbo-frame>
+                  </div>
+                </div>
+              </div>
+              <div class="y-card-stats-overlay">
+                <div class="y-card-stats">
+                  <span class="y-card-stat-item"
+                    ><svg
+                      class="size-4"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg
+                    ><span>3065</span></span
+                  ><span class="y-card-stat-item"
+                    ><svg
+                      class="size-4"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg
+                    ><span>5</span></span
+                  >
+                </div>
+              </div>
+            </div></turbo-frame
+          ><turbo-frame id="design_53595"
+            ><div
+              class="y-card relative"
+              style="cursor: pointer"
+              onclick="window.location = '/designs/75cd3437-39eb-4bed-8ac1-8c21ba65815a#top'"
+            >
+              <div class="y-card-image-container">
+                <a class="y-card-image-link" data-turbo="false" href="/designs/75cd3437-39eb-4bed-8ac1-8c21ba65815a#top"
+                  ><div class="y-card-image-zoom">
+                    <img
+                      class="w-full h-full object-cover"
+                      alt="D3LTA - FULL 3D PRINTED RC CAR KIT"
+                      src="https://youmagine.com/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBOVZ6Q1E9PSIsImV4cCI6bnVsbCwicHVyIjoiYmxvYl9pZCJ9fQ==--114129f72a0404ffdb60c82b579b976126dc940e/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBPZ2wzWldKd09oTnlaWE5wZW1WZmRHOWZabWxzYkZzSGFRSTJBV2tCMGc9PSIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--b57de75779df86d9a0b59f5550b1b329ec53225b/L2.jpg"
+                    /></div
+                ></a>
+                <div class="y-card-badge-wrapper">
+                  <div class="y-card-badge-container">
+                    <div class="y-card-badge-kit">
+                      <div class="y-card-badge-icon">
+                        <svg
+                          class="size-4"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                          aria-hidden="true"
+                        ></svg
+                        ><span>KIT</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="y-card-creator-overlay">
+                  <div class="y-card-creator-info">
+                    <div class="content-center">
+                      <img
+                        class="object-cover ring-1 ring-white w-[28px] h-[28px] rounded-full"
+                        src="/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBOC9SQnc9PSIsImV4cCI6bnVsbCwicHVyIjoiYmxvYl9pZCJ9fQ==--94e8a3c315fa19f87b1140be6e9ef266b8e3fc5f/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBPZ2wzWldKd09oUnlaWE5wZW1WZmRHOWZiR2x0YVhSYkIya0IrbWtCK2c9PSIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--2605652a803ce3c2509c23b5dcc221d78e0be29b/09d7bb57.jpg"
+                      />
+                    </div>
+                    <p class="y-card-creator-text">
+                      By
+                      <a
+                        class="y-card-creator-name"
+                        data-turbo="false"
+                        onclick="event.stopPropagation()"
+                        href="/casadio-rc"
+                        >CASADIO</a
+                      >
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div class="y-card-content">
+                <a class="y-card-title-link" data-turbo="false" href="/designs/75cd3437-39eb-4bed-8ac1-8c21ba65815a#top"
+                  ><h2 class="y-card-title">D3LTA - FULL 3D PRINTED RC CAR KIT</h2></a
+                >
+                <div class="y-card-price-section">
+                  <a
+                    class="y-card-price-link"
+                    data-turbo="false"
+                    href="/designs/75cd3437-39eb-4bed-8ac1-8c21ba65815a#top"
+                    ><div class="y-card-price-wrapper">
+                      <div class="px-1 rounded"><span class="text-2xl font-bold text-blue-500">$49.00</span></div>
+                    </div></a
+                  >
+                  <div class="y-card-action-wrapper" onclick="event.stopPropagation()">
+                    <turbo-frame id="design_card_cart_widget_53595"
+                      ><a
+                        data-remote="false"
+                        data-turbo="false"
+                        class="y-btn block"
+                        aria-label="Sign in to purchase"
+                        href="/users/sign_in"
+                        ><svg
+                          class="size-6"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                          aria-hidden="true"
+                        ></svg></a
+                    ></turbo-frame>
+                  </div>
+                </div>
+              </div>
+              <div class="y-card-stats-overlay">
+                <div class="y-card-stats">
+                  <span class="y-card-stat-item"
+                    ><svg
+                      class="size-4"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg
+                    ><span>22103</span></span
+                  ><span class="y-card-stat-item"
+                    ><svg
+                      class="size-4"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                    ></svg
+                    ><span>41</span></span
+                  >
+                </div>
+              </div>
+            </div></turbo-frame
+          >
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

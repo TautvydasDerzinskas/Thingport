@@ -13,6 +13,7 @@ import { pixup3dSignedIn } from "./pixup3d/content";
 import { fab365SignedIn } from "./fab365/content";
 import { toymakr3dSignedIn } from "./toymakr3d/content";
 import { syncPrintables } from "./printables/content";
+import { youmagineSignedIn } from "./youmagine/content";
 import { captureThingiverseAccount } from "./thingiverse/account";
 
 /** The sign-in of the provider's site this page is on: its main one, or one of its regions. */
@@ -40,6 +41,9 @@ export const CAPTURE: Partial<Record<ProviderId, (id: ProviderId) => void>> = {
   snapmaker: syncSession,
   // Its sign-in reads the likes; the site keeps it in page storage, which the background reads from this tab.
   eufymake: syncSession,
+  // Its sign-in reads the likes and downloads bought models; the site keeps it in page storage, which the background
+  // reads from this tab.
+  redpah: syncSession,
   // Its sign-in downloads the files; sent once it changes, and only from a signed-in page.
   pinshape: (id) => {
     if (pinshapeSignedIn()) syncSession(id);
@@ -81,6 +85,11 @@ export const CAPTURE: Partial<Record<ProviderId, (id: ProviderId) => void>> = {
   // renews it as it's used, so it's read on every visit: a signed-out one clears the sign-in Grab sent. Its China
   // site's pages send that site's own.
   voxelshare: syncSession,
+  // Its sign-in downloads the files and reads the wishlist; the site issues it anew with every page, so it's sent on
+  // each visit, and only from a signed-in page.
+  youmagine: (id) => {
+    if (youmagineSignedIn()) syncSession(id);
+  },
   printables: () => void syncPrintables(),
   myminifactory: captureMyminifactoryAccount,
   thingiverse: captureThingiverseAccount,

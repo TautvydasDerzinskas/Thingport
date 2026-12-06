@@ -630,6 +630,8 @@ describe("a sync's model links", () => {
       threedexport: "667112",
       qidimaker: "2077275848848752642",
       voxelshare: "8242660",
+      youmagine: "1c823618-3a51-458d-b509-2f42bd1fe6b6",
+      redpah: "4259",
     };
     const readBack = Object.fromEntries(
       PROVIDER_IDS.map((provider) => [provider, modelIdFromUrl(provider, modelUrlFor(provider, ids[provider]))]),
