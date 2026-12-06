@@ -521,7 +521,10 @@ export default function App() {
   // Starts from this browser's copy so the first paint is in the theme the server is about to confirm.
   const [themeSelection, setThemeSelection] = React.useState<ThemeSelection>(() => readCachedTheme() ?? "light");
   const confirmedTheme = React.useRef<ThemeSelection>(themeSelection);
-  // Counts theme picks, so a saved theme read before the latest one doesn't replace it.
+  // Theme reads and saves run one at a time: a read sees what the saves before it left, and a failed save rolls back
+  // to the last saved theme, never a pending pick.
+  const themeRequests = React.useRef<Promise<unknown>>(Promise.resolve());
+  // Counts theme picks, so a read doesn't take a newer pick off screen.
   const latestThemeSave = React.useRef(0);
   const resolvedTheme = useResolvedTheme(themeSelection);
   const accent = useAccentColor();
@@ -588,22 +591,21 @@ export default function App() {
       return;
     }
     let active = true;
-    (async () => {
+    const picks = latestThemeSave.current;
+    themeRequests.current = themeRequests.current.then(async () => {
       try {
-        const picks = latestThemeSave.current;
+        if (!active) return;
         const saved = await settingsApi.getTheme();
         // An answer for a token that's since changed belongs to someone else's session.
         if (!active) return;
-        // Null means never set: the theme and the accent are the defaults. A pick made meanwhile is newer, and its
-        // own save confirms it.
-        if (latestThemeSave.current === picks) {
-          confirmedTheme.current = confirmSavedTheme(saved.theme);
-          setThemeSelection(confirmedTheme.current);
-        }
+        // Null means never set: the theme and the accent are the defaults. That's what a failed pick goes back to; a
+        // pick made meanwhile stays on screen, and its save, queued behind this read, confirms it.
+        confirmedTheme.current = confirmSavedTheme(saved.theme);
+        if (latestThemeSave.current === picks) setThemeSelection(confirmedTheme.current);
         setCachedAccentColor(saved.accent ?? DEFAULT_ACCENT);
         setCachedRenderColor(saved.renderColor);
       } catch {}
-    })();
+    });
     return () => {
       active = false;
     };
@@ -713,14 +715,12 @@ export default function App() {
     [],
   );
 
-  // Saves run one at a time so a failure rolls back to the last saved theme, never a pending pick.
-  const themeSaves = React.useRef<Promise<unknown>>(Promise.resolve());
   /** Resolves false when the save failed and the theme went back. */
   const handleThemeChange = React.useCallback(
     (selected: ThemeSelection): Promise<boolean> => {
       const save = ++latestThemeSave.current;
       setThemeSelection(selected);
-      const result = themeSaves.current.then(async () => {
+      const result = themeRequests.current.then(async () => {
         try {
           await settingsApi.updateTheme({ theme: selected });
           confirmedTheme.current = confirmSavedTheme(selected);
@@ -731,7 +731,7 @@ export default function App() {
           return false;
         }
       });
-      themeSaves.current = result;
+      themeRequests.current = result;
       return result;
     },
     [handleUnauthorized],
