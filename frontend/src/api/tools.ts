@@ -50,6 +50,8 @@ export type ToolManifest = {
   /** Parts of every model's page it draws itself: in the info box, a tab of the description box, and the picture's
    *  top right corner. */
   modelPage?: { info?: boolean; tab?: { title: string }; image?: boolean };
+  /** What its users may do with each other's shared entries (a repository tool's only). */
+  shared?: { helpers?: boolean; lendModels?: boolean };
 };
 
 /** An action contributed by a tool to a model page or a grid's selection toolbar. Its title
@@ -77,16 +79,26 @@ export type SharedEntry = {
   value: unknown;
   user: ToolPerson | null;
   mine: boolean;
+  /** Whether the reader may change it: their own, or one whose writer lets them help. */
+  editable: boolean;
   /** The model it's about, as its writer has it. */
   model_id: string | null;
+  /** Whether it lends that model to the people it reaches. */
+  lend: boolean;
   preview_match?: boolean;
   updated_at: string;
   /** Where it is in the order: `before` in a read for the entries after it. */
   cursor: string;
 };
 
-/** Whom the user's shared entries in a tool reach. */
-export type ToolAudience = { everyone: boolean; people: ToolPerson[] };
+/** Whom the user's shared entries in a tool reach, and whether those people may change them too (null where the tool
+ *  doesn't allow helpers); `lends_models`, whether the entries can open their models to them now. */
+export type ToolAudience = {
+  everyone: boolean;
+  people: ToolPerson[];
+  helpers: boolean | null;
+  lends_models: boolean;
+};
 
 /** One language's labels: a flat map of key to sentence, as `locales/<code>.json` holds it. */
 export type ToolLocale = Record<string, string>;
@@ -279,7 +291,11 @@ export const toolsApi = {
     return (await res.json()).entries;
   },
 
-  sharedSet: async (id: string, key: string, body: { value: unknown; model?: string | null }): Promise<void> => {
+  sharedSet: async (
+    id: string,
+    key: string,
+    body: { value: unknown; model?: string | null; lend?: boolean },
+  ): Promise<void> => {
     const res = await fetch(`${apiBase()}/tools/${id}/shared/${keyPath(key)}`, {
       method: "PUT",
       ...json(body),
@@ -297,11 +313,11 @@ export const toolsApi = {
 
   replaceEntry: async (
     id: string,
-    ...[previous, next]: Parameters<NonNullable<SdkShared["replace"]>>
+    ...[previous, next, options]: Parameters<NonNullable<SdkShared["replace"]>>
   ): Promise<boolean> => {
     const res = await fetch(`${apiBase()}/tools/${id}/replace-entry`, {
       method: "POST",
-      ...json({ previous, next }),
+      ...json({ previous, next, owner: options?.owner, notify: options?.notify }),
     });
     if (res.status === 409) return false;
     if (!res.ok) return failed(res, "Failed to update the tool's data");
@@ -314,7 +330,10 @@ export const toolsApi = {
     return res.json();
   },
 
-  setAudience: async (id: string, body: { everyone: boolean; userIds: string[] }): Promise<ToolAudience> => {
+  setAudience: async (
+    id: string,
+    body: { everyone: boolean; userIds: string[]; helpers?: boolean },
+  ): Promise<ToolAudience> => {
     const res = await fetch(`${apiBase()}/tools/${id}/audience`, { method: "PUT", ...json(body) });
     if (!res.ok) return failed(res, "Failed to save who sees what you share");
     return res.json();

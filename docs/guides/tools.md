@@ -70,6 +70,26 @@ An installed tool can show up beside your models, not only in its window:
 - **On the model's page itself**: Print queue's chips in the info box, Filament shelf's **Filaments** tab and the ring
   on the picture, and Notes' sticky note in its corner.
 
+### Record a completed print
+
+On a model you own, the chip beside its views says **Not printed** or **Printed**, with the number of copies once
+there's more than one. Click it:
+
+- **Mark as printed** records one copy printed today, on a printer from Configuration → Printers: the one your most
+  recent record used that's still in that list, or else the first one there.
+- **Add print record** opens a dialog for the date, the number of copies, the printer (yours first, then any other
+  printer, or a name of your own), the filament and notes. The filaments of the model's print profiles and of your
+  latest records are a click away.
+- **Print history** lists the records. Edit one with its pencil; removing one takes its copies off the count, and a
+  model with none left is not printed again.
+
+Downloading a model or opening it in a slicer doesn't count as a print. Instead, a model not printed yet asks
+**Did you print it?** in the bottom right corner of its page. **Yes, printed** marks it as printed, and **Add
+details** then opens that record. **No** puts the question away until the next download or slicer open; **×** only
+until you come back to the page.
+
+Nothing is sent to a printer, and the records are separate from the Print queue tool's board.
+
 ### Print queue
 
 A print queue the household shares. Add a model with **Add to print queue**, from its page or a grid selection, or with

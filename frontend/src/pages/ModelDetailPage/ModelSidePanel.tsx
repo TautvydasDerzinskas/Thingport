@@ -18,7 +18,6 @@ import StorageIcon from "@mui/icons-material/Storage";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import BookmarkIcon from "@mui/icons-material/Bookmark";
 import BookmarkBorderIcon from "@mui/icons-material/BookmarkBorder";
-import PrintIcon from "@mui/icons-material/Print";
 import LibraryAddOutlinedIcon from "@mui/icons-material/LibraryAddOutlined";
 import LibraryAddCheckOutlinedIcon from "@mui/icons-material/LibraryAddCheckOutlined";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -49,6 +48,7 @@ import OpenInSlicerButton, { ToolCommandsButton } from "./OpenInSlicerButton";
 import { useAdaptedOpen } from "./useAdaptedOpen";
 import AddToCollectionModal from "./AddToCollectionModal";
 import RollingNumber from "../../components/RollingNumber";
+import PrintRecordButton from "./PrintRecordButton";
 import { formatFileSize } from "../../utils/fileSize";
 import AuthorHoverCard from "../../components/AuthorHoverCard";
 import UserAvatar from "../../components/UserAvatar";
@@ -669,12 +669,13 @@ export default function ModelSidePanel({
                 </Typography>
               </Stack>
               {collectionsChip()}
-              <Stack direction="row" alignItems="center" justifyContent="center" spacing={0.75} sx={statChipSx}>
-                <PrintIcon fontSize="small" sx={{ color: "text.secondary" }} />
-                <Typography variant="body2" fontWeight={600}>
-                  <RollingNumber value={print.print_count} />
-                </Typography>
-              </Stack>
+              <PrintRecordButton
+                key={print.id}
+                print={print}
+                onUpdated={onUpdated}
+                onUnauthorized={onUnauthorized}
+                profileEntries={profileEntries}
+              />
             </Stack>
           )}
         </Stack>

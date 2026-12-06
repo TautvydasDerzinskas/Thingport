@@ -36,6 +36,8 @@ export const API_TOKEN_SCOPES: readonly ApiTokenScope[] = [
       "/print/:id/quality",
       "/print/:id/profiles",
       "/print/:id/license",
+      "/print/:id/print-records",
+      "/print-records/recent",
       "/licenses",
     ],
   },

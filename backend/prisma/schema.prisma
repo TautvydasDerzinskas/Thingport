@@ -146,6 +146,7 @@ model User {
   toolData                 ToolData[]
   toolSharedData           ToolSharedData[]
   toolAudiences            ToolAudience[]
+  toolHelpers              ToolHelpers[]
   sendTargets              SendTarget[]
   icons                    UserIcon[]
   printers                 UserPrinter[]
@@ -227,7 +228,14 @@ model Print {
   creator                  String?
   tags                     String[]                 @default([])
   viewCount                Int                      @default(0)
+  /// Copies printed: the sum of its print records' quantities, kept in step with them. Above 0 means printed.
   printCount               Int                      @default(0)
+  /// When the model was last downloaded or opened in a slicer while unprinted: its page asks whether it was printed
+  /// until the owner answers No or records a print, which clear it.
+  printAskAt               DateTime?
+  /// What printAskAt was: "download" or "slicer".
+  printAskKind             String?
+  printRecords             PrintRecord[]
   // Back the Favourites and Browsing History pseudo-collections.
   favoritedAt              DateTime?
   lastViewedAt             DateTime?
@@ -954,6 +962,7 @@ model Tool {
   data         ToolData[]
   sharedData   ToolSharedData[]
   audiences    ToolAudience[]
+  helpers      ToolHelpers[]
   collections  Collection[]
   prints       Print[]
   bookmarks    Bookmark[]
@@ -1060,6 +1069,9 @@ model ToolSharedData {
   /// imported from ("src:<provider>:<id>"), the two ways a copy of it is recognised.
   originKey String?
   sourceKey String?
+  /// Whether it opens its model to the people it reaches: only the writer's own model, only in a repository tool
+  /// whose metadata lends models, and only while social features are on.
+  lends     Boolean  @default(false)
   updatedAt DateTime @updatedAt
 
   @@unique([toolId, userId, key])
@@ -1100,6 +1112,19 @@ model ToolAudience {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   userIds   String[]
+  updatedAt DateTime @updatedAt
+
+  @@id([toolId, userId])
+  @@index([userId])
+}
+
+/// A user who lets the people their entries in a tool reach also change those entries (a print queue's requests
+/// someone else prints). Only in a repository tool whose metadata allows helpers.
+model ToolHelpers {
+  toolId    String
+  tool      Tool     @relation(fields: [toolId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   updatedAt DateTime @updatedAt
 
   @@id([toolId, userId])
@@ -1769,4 +1794,24 @@ model UserActiveDay {
 
   @@id([userId, day])
   @@index([day])
+}
+
+/// Manually recorded completed prints. Dates are calendar dates, independent of timezone.
+model PrintRecord {
+  id            String   @id @default(cuid())
+  printId       String
+  print         Print    @relation(fields: [printId], references: [id], onDelete: Cascade)
+  printedOn     DateTime @db.Date
+  quantity      Int      @default(1)
+  /// The printer's name: the catalogue's for `printerId`, else as typed.
+  printer       String   @default("")
+  /// The printer catalogue's id ("bambulab-p1s"), when it's one of the catalogue's.
+  printerId     String?
+  filament      String   @default("")
+  /// "#RRGGBB", when the filament was picked from a print profile or an earlier record.
+  filamentColor String?
+  notes         String   @default("")
+  createdAt     DateTime @default(now())
+
+  @@index([printId, printedOn])
 }

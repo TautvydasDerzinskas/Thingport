@@ -20,7 +20,14 @@ import { assertNotToolModel } from "../printEditService";
 import { addSiteLink, SITE_LINK_LIMIT, siteLinksOf, type SiteLinkOut } from "../siteLinkService";
 import { PENDING_STORAGE_PATH } from "../../modelFiles/pending";
 import { checkThreeMf } from "../threeMfCheck";
-import { descriptionHtml, descriptionShowsAnything } from "./description";
+import {
+  CONVERTED_MAX,
+  DescriptionTooLong,
+  descriptionHtml,
+  descriptionLength,
+  descriptionLinksTooLong,
+  descriptionShowsAnything,
+} from "./description";
 import type { ThreeMfCheckResult } from "../threeMfCheck/types";
 import {
   PublishFailure,
@@ -105,11 +112,14 @@ const decode = (html: string) =>
 /** The first sentence or so of the description, as plain text, for a summary to start from: the Markdown read as the
  *  site's copy reads it, so only its formatting goes, never a character of the text (a minus, a tilde). */
 function summaryOf(notes: string | null, max: number): string {
-  const text = decode(
-    descriptionHtml(notes ?? "")
-      .replace(BLOCK_TAG, " ")
-      .replace(/<[^>]*>/g, ""),
-  )
+  let html = "";
+  try {
+    html = descriptionHtml(notes ?? "");
+  } catch (err) {
+    // Its links come to more than any site takes: no summary to start from, and the route refuses it as it is.
+    if (!(err instanceof DescriptionTooLong)) throw err;
+  }
+  const text = decode(html.replace(BLOCK_TAG, " ").replace(/<[^>]*>/g, ""))
     .replace(/\s+/g, " ")
     .trim();
   const sentence = /^.+?[.!?](?=\s|$)/.exec(text)?.[0] ?? text;
@@ -275,15 +285,24 @@ function checkedInput(body: unknown, prepared: PublishPrepared, rules: PublishRu
   const tagMax = rules.tagMax ?? TAG_MAX;
   if (raw.tags.some((tag) => tag.length > tagMax)) refuse(`A tag takes up to ${tagMax} characters`, "TAG_LONG");
   if (rules.descriptionRequired && !raw.description.trim()) refuse("Give it a description", "DESCRIPTION");
+  // A link defined once and used thousands of times makes a short description huge once each use has its address.
+  if (descriptionLinksTooLong(raw.description)) {
+    refuse(
+      `A description takes up to ${CONVERTED_MAX} characters once its links are written out`,
+      "DESCRIPTION_LINKS_LONG",
+    );
+  }
   // Pictures only this instance can open don't go there, so one of only those would reach the site empty.
   if (rules.descriptionRequired && !descriptionShowsAnything(raw.description)) {
     refuse(
-      "Give it words in the description: pictures from this instance and HTML don't go there",
+      "Give it words in the description: pictures from this instance and HTML's tags don't go there",
       "DESCRIPTION_PICTURES_ONLY",
     );
   }
-  if (rules.descriptionMax && raw.description.length > rules.descriptionMax) {
-    refuse(`A description takes up to ${rules.descriptionMax} characters`, "DESCRIPTION_LONG");
+  // Counted as the site gets it: as plain text, a link's address written out makes it longer than the Markdown.
+  if (rules.descriptionMax && descriptionLength(raw.description, rules.descriptionAs) > rules.descriptionMax) {
+    const as = rules.descriptionAs === "text" ? " as plain text" : rules.descriptionAs === "html" ? " of text" : "";
+    refuse(`A description takes up to ${rules.descriptionMax} characters${as}`, "DESCRIPTION_LONG");
   }
   if (rules.summaryMax) {
     if (!raw.summary) refuse("Give it a summary", "SUMMARY");

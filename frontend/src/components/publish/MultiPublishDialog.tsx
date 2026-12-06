@@ -36,12 +36,14 @@ import MultiDetailsStep, { type SiteForm } from "./MultiDetailsStep";
 import PicturesStep from "./PicturesStep";
 import ProfilesStep from "./ProfilesStep";
 import PublishProgress from "./PublishProgress";
+import { useDescriptionLengths } from "./useDescriptionLengths";
 import { useLostStarts } from "./useLostStarts";
 import {
   checkId,
   checksByPlate,
   descriptionMaxOf,
   isOpenJob,
+  LINKS_MAX,
   missingByStep,
   sentProfiles,
   sharedLicenses,
@@ -192,6 +194,7 @@ export default function MultiPublishDialog({
         : [],
     [ticked, forms, inputs, shared],
   );
+  const measured = useDescriptionLengths(shared?.description ?? "", siteForms.length > 0);
 
   // The origin and licence they share: where the one picked isn't taken by every site ticked, the first one that is;
   // the licence again once the origin has changed, as what's offered depends on it.
@@ -248,10 +251,14 @@ export default function MultiPublishDialog({
     });
 
   const checksOf = (s: SiteForm) => checksByPlate(s.input, checks[s.site] ?? {});
-  const missingOf = (s: SiteForm) => missingByStep(s.form, s.input, s.rules, checksOf(s));
+  const missingOf = (s: SiteForm) => missingByStep(s.form, s.input, s.rules, checksOf(s), measured ?? null);
   const stepOf = (key: MultiStep): PublishStep[] => (key === "profiles" ? ["profiles", "files"] : [key]);
   const stepMissing = (key: MultiStep) => siteForms.some((s) => stepOf(key).some((k) => missingOf(s)[k].length));
-  /** Why a site can't go yet: a problem with the site, else the first thing a step lacks. */
+  // Sites go once the description is measured, a moment after typing stops: how each counts it, and whether its links
+  // come to more than any takes.
+  const measuring = measured === undefined;
+  /** Why a site can't go yet: a problem with the site, else the first thing a step lacks, else its description being
+   *  measured. */
   const blockerOf = (s: SiteForm): string | null => {
     if (s.form.problems.length) return t(`models:publish.problems.${s.form.problems[0]}`, { site: s.name });
     if (checkFailed[s.site]) return t("models:publish.multi.checkFailed");
@@ -265,8 +272,11 @@ export default function MultiPublishDialog({
           max: s.rules.tagsMax,
           tagMax: tagMaxOf(s.rules),
           descriptionMax: descriptionMaxOf(s.rules),
+          linksMax: LINKS_MAX,
         })
-      : null;
+      : measuring
+        ? t("models:publish.multi.measuring")
+        : null;
   };
   const ready = siteForms.filter((s) => !blockerOf(s) && !jobs[s.site] && !lost[s.site]);
 
@@ -507,6 +517,7 @@ export default function MultiPublishDialog({
               <MultiDetailsStep
                 sites={siteForms}
                 shared={shared}
+                measured={measured}
                 licenses={licenses}
                 onShared={changeShared}
                 onSite={changeSite}

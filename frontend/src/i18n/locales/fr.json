@@ -998,7 +998,7 @@
       },
       "topPrinted": {
         "title": "Modèles les plus imprimés",
-        "empty": "Rien n’a encore été imprimé : les modèles que vous téléchargez ou ouvrez dans un slicer apparaîtront ici."
+        "empty": "Rien n’a encore été imprimé : marquez un modèle comme imprimé depuis sa page et il apparaîtra ici."
       },
       "topAuthors": {
         "title": "Principaux auteurs",
@@ -4011,6 +4011,12 @@
       "thanks": "Merci à toutes les personnes qui ont contribué à la {{version}}",
       "contributor": "{{login}} sur GitHub (s’ouvre dans un nouvel onglet)"
     },
+    "floatingPanel": {
+      "move": "Déplacer {{panel}}",
+      "moveHint": "Faites glisser ou utilisez les flèches du clavier",
+      "resize": "Redimensionner {{panel}}",
+      "resizeHint": "Faites glisser ou utilisez les flèches du clavier. Double-cliquez ou appuyez sur Entrée pour la taille par défaut."
+    },
     "codeBlock": {
       "copy": "Copier",
       "copied": "Copié",
@@ -4173,7 +4179,13 @@
         "picked_many": "Partagé avec {{count}} personnes",
         "picked_other": "Partagé avec {{count}} personnes",
         "onlyYou": "Personne n’est encore choisi : vous seul le voyez.",
-        "loadFailed": "Impossible de lire qui le voit : il ne peut pas encore être modifié."
+        "loadFailed": "Impossible de lire qui le voit : il ne peut pas encore être modifié.",
+        "can": "Ces personnes peuvent",
+        "canHelp": "Si les personnes qui voient ce que vous partagez ici peuvent aussi le modifier, par exemple quand quelqu'un imprime vos demandes. Elles ne peuvent jamais le supprimer.",
+        "see": "Voir",
+        "help": "Voir et modifier",
+        "helpHint": "Elles peuvent modifier ce que vous partagez ici, mais pas le supprimer.",
+        "helpHintModels": "Elles peuvent modifier ce que vous partagez ici, mais pas le supprimer, et ouvrir les modèles qui leur sont prêtés."
       },
       "picker": {
         "title": "Choisir une collection",
@@ -5106,6 +5118,7 @@
         "help": "Des nombres nommés que les cotes du design peuvent suivre. Dans n'importe quel champ de cote, tapez = et une formule, comme =wall * 2 + 10. Modifiez un paramètre ici et toutes les formules qui l'utilisent sont recalculées.",
         "follows": "Suit = {{expression}}",
         "name": "Nom",
+        "namePlaceholder": "jeu",
         "value": "Valeur",
         "add": "Ajouter un paramètre",
         "delete": "Supprimer {{name}}",
@@ -5119,7 +5132,10 @@
         "uses_other": "Utilisé par {{count}} champs",
         "noUnit": "Aucune",
         "unit": "Unité",
-        "unitOf": "Unité de {{name}}"
+        "unitOf": "Unité de {{name}}",
+        "pin": "Épingler à côté des Propriétés",
+        "unpin": "Faire flotter au-dessus de la vue",
+        "more": "Plus pour {{name}}"
       },
       "check": {
         "title": "Vérifier pour l'impression",
@@ -6389,11 +6405,11 @@
     "sort": {
       "newest": "Plus récents",
       "popular": "Populaires",
-      "downloads": "Téléchargements",
+      "downloads": "Les plus imprimés",
       "relevance": "Pertinence",
       "oldest": "Plus anciens",
       "leastPopular": "Moins populaires",
-      "fewestDownloads": "Moins de téléchargements",
+      "fewestDownloads": "Les moins imprimés",
       "leastRelevant": "Moins pertinents",
       "fewestModels": "Moins de modèles",
       "reverseAlphabetical": "{{label}} (Z–A)"
@@ -6511,6 +6527,13 @@
         "fromSourceHelp": "Il vient d'un autre site : il part donc comme remix ou republication de sa page là-bas, selon ce que permet sa licence.",
         "originalUrl": "Lien de l'original",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "Comptée comme {{site}} l'affiche : son texte, sans les marques Markdown ni les adresses des liens.",
+          "markdown": "Comptée comme {{site}} la reçoit : en Markdown, sans les images de cette instance Thingport.",
+          "text": "Comptée comme {{site}} la reçoit : en texte brut sans les marques Markdown, l'adresse de chaque lien web ou e-mail écrite en entier.",
+          "typed": "Comptée telle que saisie : impossible de la mesurer comme {{site}} la compte, où elle peut être plus longue.",
+          "pending": "Comptée telle que saisie jusqu'à ce qu'elle soit mesurée comme {{site}} la compte, peu après la fin de la saisie."
+        },
         "summary": "Résumé",
         "reupload": "Republication",
         "reuploadHelp": "Republication : le modèle de quelqu'un d'autre publié tel quel, en citant sa page, là où sa licence le permet.",
@@ -6582,6 +6605,7 @@
         "draftHelp": "Reste sur {{site}} en brouillon avec le premier profil d'impression, pour que vous le terminiez là-bas.",
         "privateHelp": "Publié pour vous seul, une fois vérifié par {{site}}. Rendez-le public là-bas quand vous voulez.",
         "publicHelp": "{{site}} examine les modèles publics avant que d'autres les voient : c'est plus long, et il faut de vraies photos de chaque impression.",
+        "measuring": "Vérification de la description pour {{site}}…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} profil d'impression",
         "profiles_other": "{{count}} profils d'impression",
@@ -6597,7 +6621,8 @@
         "tagCount": "{{max}} étiquettes au maximum",
         "description": "Donnez une description",
         "descriptionLong": "Raccourcissez la description à {{descriptionMax, number}} caractères",
-        "descriptionPicturesOnly": "Ajoutez du texte à la description : les images de cette instance Thingport et le HTML n'y sont pas envoyés",
+        "descriptionPicturesOnly": "Ajoutez du texte à la description : les images de cette instance Thingport et les balises HTML n'y sont pas envoyées",
+        "descriptionLinksLong": "Utilisez moins de liens et d'images, ou des plus courts : avec l'adresse de chacun écrite en entier, la description dépasse {{linksMax, number}} caractères",
         "category": "Choisissez une catégorie",
         "source": "Choisissez une origine que ce site accepte",
         "license": "Choisissez une licence",
@@ -6626,7 +6651,8 @@
         "PUBLISH_RUNNING": "Il est déjà en cours de publication là-bas.",
         "LICENSE_LOCKED": "Un remix garde la licence de l'original.",
         "SITE_LINK_LIMIT": "Ce modèle a déjà 30 liens : retirez-en un pour le publier.",
-        "DESCRIPTION_PICTURES_ONLY": "La description n'y affiche rien : les images de cette instance Thingport et le HTML n'y sont pas envoyés. Ajoutez du texte."
+        "DESCRIPTION_PICTURES_ONLY": "La description n'y affiche rien : les images de cette instance Thingport et les balises HTML n'y sont pas envoyées. Ajoutez du texte.",
+        "DESCRIPTION_LINKS_LONG": "Avec l'adresse de chaque lien et image écrite en entier, la description dépasse 1 000 000 caractères, plus qu'aucun site n'accepte. Utilisez moins de liens et d'images, ou des adresses plus courtes."
       },
       "progress": {
         "queued": "En attente de démarrage",
@@ -6675,6 +6701,7 @@
         "sites": "Sites où publier",
         "going": "Il est déjà en route vers {{site}}",
         "checkFailed": "Impossible de vérifier les profils d'impression",
+        "measuring": "Mesure de la description…",
         "checkAgain": "Vérifier à nouveau",
         "siteFailed": "Impossible de charger ce dont {{site}} a besoin. Veuillez réessayer.",
         "finding": "Vérification du démarrage…",
@@ -8160,6 +8187,55 @@
       "renderFailed": "Impossible de rendre les images. Votre navigateur ne prend peut-être pas en charge WebGL.",
       "previewAlt": "{{background}}, {{angle}}",
       "done": "Terminé"
+    },
+    "printRecord": {
+      "printed": "Imprimé",
+      "notPrinted": "Non imprimé",
+      "printedCopies_one": "Imprimé, {{count}} exemplaire",
+      "printedCopies_many": "Imprimé, {{count}} d’exemplaires",
+      "printedCopies_other": "Imprimé, {{count}} exemplaires",
+      "chipTip": "Impressions enregistrées",
+      "markPrinted": "Marquer comme imprimé",
+      "marked": "Marqué comme imprimé.",
+      "add": "Enregistrer une impression",
+      "history": "Historique d’impression",
+      "date": "Imprimé le",
+      "copies": "Exemplaires",
+      "fewer": "Moins d’exemplaires",
+      "more": "Plus d’exemplaires",
+      "printer": "Imprimante",
+      "printerSearch": "Rechercher une imprimante",
+      "yourPrinters": "Vos imprimantes",
+      "nozzle": "{{size}} mm",
+      "filament": "Filament",
+      "fromProfile": "Du profil",
+      "recent": "Récents",
+      "notes": "Notes",
+      "addNotes": "Ajouter des notes",
+      "empty": "Aucune impression enregistrée pour l’instant.",
+      "copyCount_one": "{{count}} exemplaire",
+      "copyCount_many": "{{count}} d’exemplaires",
+      "copyCount_other": "{{count}} exemplaires",
+      "remove": "Supprimer",
+      "save": "Enregistrer",
+      "saving": "Enregistrement…",
+      "saved": "Impression enregistrée.",
+      "loadFailed": "Impossible de charger l’historique d’impression. Fermez et rouvrez pour réessayer.",
+      "saveFailed": "Impossible d’enregistrer la modification. Veuillez réessayer.",
+      "edit": "Modifier l’impression",
+      "editOne": "Modifier",
+      "updated": "Impression enregistrée.",
+      "askTitle": "L’avez-vous imprimé ?",
+      "askDownloaded": "Téléchargé · {{when}}",
+      "askOpened": "Ouvert dans un trancheur · {{when}}",
+      "askNo": "Non",
+      "askYes": "Oui, imprimé",
+      "askLater": "Me demander plus tard",
+      "askDetails": "Ajouter des détails",
+      "detailsFailed": "Impossible d’ouvrir l’impression. Retrouvez-la dans l’historique d’impression.",
+      "filamentChip": "{{name}}, couleur {{color}}",
+      "tooLong": "{{max}} caractères au maximum.",
+      "clearPrinter": "Effacer l’imprimante"
     }
   },
   "providers": {

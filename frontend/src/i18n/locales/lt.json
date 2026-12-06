@@ -1005,7 +1005,7 @@
       },
       "topPrinted": {
         "title": "Dažniausiai spausdinami modeliai",
-        "empty": "Dar nieko neišspausdinta — modeliai, kuriuos atsisiunčiate ar atveriate pjaustyklėje, atsiras čia."
+        "empty": "Dar nieko neatspausdinta — pažymėkite modelį kaip atspausdintą jo puslapyje ir jis atsiras čia."
       },
       "topAuthors": {
         "title": "Populiariausi autoriai",
@@ -4109,6 +4109,12 @@
       "thanks": "Ačiū visiems, kurie padėjo kurti {{version}}",
       "contributor": "{{login}} GitHub paskyra (atsidaro naujame skirtuke)"
     },
+    "floatingPanel": {
+      "move": "Perkelti: {{panel}}",
+      "moveHint": "Vilkite arba naudokite rodyklių klavišus",
+      "resize": "Keisti dydį: {{panel}}",
+      "resizeHint": "Vilkite arba naudokite rodyklių klavišus. Dukart spustelėkite arba paspauskite Enter – numatytasis dydis."
+    },
     "codeBlock": {
       "copy": "Kopijuoti",
       "copied": "Nukopijuota",
@@ -4272,7 +4278,13 @@
         "picked_many": "Bendrinama su {{count}} žmonių",
         "picked_other": "Bendrinama su {{count}} žmonių",
         "onlyYou": "Dar nieko nepasirinkote, todėl matote tik jūs.",
-        "loadFailed": "Nepavyko perskaityti, kas tai mato, todėl kol kas negalima to pakeisti."
+        "loadFailed": "Nepavyko perskaityti, kas tai mato, todėl kol kas negalima to pakeisti.",
+        "can": "Jie gali",
+        "canHelp": "Ar žmonės, kurie mato, kuo čia dalijatės, gali tai ir keisti, pavyzdžiui, kai kas nors spausdina jūsų prašymus. Pašalinti jie niekada negali.",
+        "see": "Matyti",
+        "help": "Matyti ir keisti",
+        "helpHint": "Jie gali keisti, kuo čia dalijatės, bet ne pašalinti.",
+        "helpHintModels": "Jie gali keisti, kuo čia dalijatės, bet ne pašalinti, ir atidaryti modelius, prie kurių jiems suteikta prieiga."
       },
       "picker": {
         "title": "Pasirinkite kolekciją",
@@ -5209,6 +5221,7 @@
         "help": "Pavadinti skaičiai, pagal kuriuos gali keistis dizaino matmenys. Bet kuriame matmens laukelyje įrašykite = ir formulę, pvz., =wall * 2 + 10. Pakeitus parametrą čia, perskaičiuojamos visos jį naudojančios formulės.",
         "follows": "Pagal formulę = {{expression}}",
         "name": "Pavadinimas",
+        "namePlaceholder": "tarpas",
         "value": "Reikšmė",
         "add": "Pridėti parametrą",
         "delete": "Ištrinti {{name}}",
@@ -5222,7 +5235,10 @@
         "uses_other": "Naudoja {{count}} laukelių",
         "noUnit": "Nėra",
         "unit": "Vienetas",
-        "unitOf": "{{name}} vienetas"
+        "unitOf": "{{name}} vienetas",
+        "pin": "Prisegti prie Savybių",
+        "unpin": "Rodyti virš vaizdo",
+        "more": "Daugiau: {{name}}"
       },
       "check": {
         "title": "Patikrinti spausdinimui",
@@ -6513,11 +6529,11 @@
     "sort": {
       "newest": "Naujausi",
       "popular": "Populiariausi",
-      "downloads": "Atsisiuntimai",
+      "downloads": "Daugiausia spausdinti",
       "relevance": "Tinkamiausi",
       "oldest": "Seniausi",
       "leastPopular": "Mažiausiai populiarūs",
-      "fewestDownloads": "Mažiausiai atsisiuntimų",
+      "fewestDownloads": "Mažiausiai spausdinti",
       "leastRelevant": "Mažiausias atitikimas",
       "fewestModels": "Mažiausiai modelių",
       "reverseAlphabetical": "{{label}} (Ž–A)"
@@ -6637,6 +6653,13 @@
         "fromSourceHelp": "Jis atkeliavo iš kitos svetainės, todėl siunčiamas kaip jo puslapio ten remiksas arba perkėlimas, kaip leidžia licencija.",
         "originalUrl": "Originalo nuoroda",
         "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "Skaičiuojama taip, kaip rodo {{site}}: tik tekstas, be Markdown ženklų ir nuorodų adresų.",
+          "markdown": "Skaičiuojama taip, kaip gauna {{site}}: Markdown, be nuotraukų iš šio Thingport serverio.",
+          "text": "Skaičiuojama taip, kaip gauna {{site}}: paprastas tekstas be Markdown ženklų, kiekvienos žiniatinklio ar el. pašto nuorodos adresas išrašytas.",
+          "typed": "Skaičiuojama kaip įvesta: nepavyko išmatuoti taip, kaip skaičiuoja {{site}}, o ten gali išeiti ilgiau.",
+          "pending": "Skaičiuojama kaip įvesta, kol bus išmatuota taip, kaip skaičiuoja {{site}}, – akimirką po to, kai baigiate rašyti."
+        },
         "summary": "Santrauka",
         "reupload": "Perkėlimas",
         "reuploadHelp": "Perkėlimas: kito žmogaus modelis, paskelbtas toks, koks yra, nurodant jo puslapį, jei licencija leidžia.",
@@ -6708,6 +6731,7 @@
         "draftHelp": "Paliekama {{site}} kaip juodraštis su pirmuoju spausdinimo profiliu, kad užbaigtumėte ten.",
         "privateHelp": "Paskelbta tik jums, kai {{site}} patikrins. Padarykite viešu ten, kai būsite pasiruošę.",
         "publicHelp": "{{site}} peržiūri viešus modelius, kol kiti jų nemato: tai užtrunka ilgiau ir reikia tikrų kiekvieno spaudinio nuotraukų.",
+        "measuring": "Tikrinamas aprašymas, skirtas {{site}}…",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} spausdinimo profilis",
         "profiles_other": "{{count}} spausdinimo profilių",
@@ -6725,7 +6749,8 @@
         "tagCount": "Žymų – ne daugiau kaip {{max}}",
         "description": "Įrašykite aprašymą",
         "descriptionLong": "Sutrumpinkite aprašymą iki {{descriptionMax, number}} simbolių",
-        "descriptionPicturesOnly": "Įrašykite aprašymo tekstą: nuotraukos iš šio Thingport serverio ir HTML ten nesiunčiami",
+        "descriptionPicturesOnly": "Įrašykite aprašymo tekstą: nuotraukos iš šio Thingport serverio ir HTML žymės ten nesiunčiamos",
+        "descriptionLinksLong": "Naudokite mažiau arba trumpesnių nuorodų ir nuotraukų: išrašius kiekvienos adresą, aprašymas viršija {{linksMax, number}} simbolių",
         "category": "Pasirinkite kategoriją",
         "source": "Pasirinkite kilmę, kurią priima ši svetainė",
         "license": "Pasirinkite licenciją",
@@ -6754,7 +6779,8 @@
         "PUBLISH_RUNNING": "Jis ten jau skelbiamas.",
         "LICENSE_LOCKED": "Remiksas išlaiko originalo licenciją.",
         "SITE_LINK_LIMIT": "Šis modelis jau turi 30 nuorodų: pašalinkite vieną, kad jį paskelbtumėte.",
-        "DESCRIPTION_PICTURES_ONLY": "Aprašymas ten nieko neparodys: nuotraukos iš šio Thingport serverio ir HTML ten nesiunčiami. Įrašykite tekstą."
+        "DESCRIPTION_PICTURES_ONLY": "Aprašymas ten nieko neparodys: nuotraukos iš šio Thingport serverio ir HTML žymės ten nesiunčiamos. Įrašykite tekstą.",
+        "DESCRIPTION_LINKS_LONG": "Išrašius kiekvienos nuorodos ir nuotraukos adresą, aprašymas viršija 1 000 000 simbolių – daugiau, nei priima bet kuri svetainė. Naudokite mažiau nuorodų ir nuotraukų arba trumpesnius adresus."
       },
       "progress": {
         "queued": "Laukiama pradžios",
@@ -6803,6 +6829,7 @@
         "sites": "Svetainės, kuriose paskelbti",
         "going": "Jis jau siunčiamas į {{site}}",
         "checkFailed": "Nepavyko patikrinti spausdinimo profilių",
+        "measuring": "Matuojamas aprašymas…",
         "checkAgain": "Tikrinti dar kartą",
         "siteFailed": "Nepavyko įkelti, ko reikia {{site}}. Bandykite dar kartą.",
         "finding": "Tikrinama, ar pradėta…",
@@ -8335,6 +8362,57 @@
       "renderFailed": "Nepavyko atvaizduoti nuotraukų. Jūsų naršyklė gali nepalaikyti WebGL.",
       "previewAlt": "{{background}}, {{angle}}",
       "done": "Atlikta"
+    },
+    "printRecord": {
+      "printed": "Atspausdinta",
+      "notPrinted": "Neatspausdinta",
+      "printedCopies_one": "Atspausdinta, {{count}} kopija",
+      "printedCopies_few": "Atspausdinta, {{count}} kopijos",
+      "printedCopies_many": "Atspausdinta, {{count}} kopijos",
+      "printedCopies_other": "Atspausdinta, {{count}} kopijų",
+      "chipTip": "Spausdinimo įrašai",
+      "markPrinted": "Pažymėti kaip atspausdintą",
+      "marked": "Pažymėta kaip atspausdinta.",
+      "add": "Užregistruoti spausdinimą",
+      "history": "Spausdinimo istorija",
+      "date": "Atspausdinta",
+      "copies": "Kopijos",
+      "fewer": "Mažiau kopijų",
+      "more": "Daugiau kopijų",
+      "printer": "Spausdintuvas",
+      "printerSearch": "Ieškoti spausdintuvų",
+      "yourPrinters": "Jūsų spausdintuvai",
+      "nozzle": "{{size}} mm",
+      "filament": "Gija",
+      "fromProfile": "Iš profilio",
+      "recent": "Neseniai naudotos",
+      "notes": "Pastabos",
+      "addNotes": "Pridėti pastabų",
+      "empty": "Spausdinimų dar neužregistruota.",
+      "copyCount_one": "{{count}} kopija",
+      "copyCount_few": "{{count}} kopijos",
+      "copyCount_many": "{{count}} kopijos",
+      "copyCount_other": "{{count}} kopijų",
+      "remove": "Pašalinti",
+      "save": "Išsaugoti",
+      "saving": "Saugoma…",
+      "saved": "Spausdinimas užregistruotas.",
+      "loadFailed": "Nepavyko įkelti spausdinimo istorijos. Uždarykite ir atverkite iš naujo.",
+      "saveFailed": "Nepavyko išsaugoti pakeitimo. Bandykite dar kartą.",
+      "edit": "Redaguoti spausdinimo įrašą",
+      "editOne": "Redaguoti",
+      "updated": "Spausdinimo įrašas išsaugotas.",
+      "askTitle": "Ar atspausdinote?",
+      "askDownloaded": "Atsisiuntėte · {{when}}",
+      "askOpened": "Atidarėte pjaustyklėje · {{when}}",
+      "askNo": "Ne",
+      "askYes": "Taip, atspausdinau",
+      "askLater": "Paklausti vėliau",
+      "askDetails": "Pridėti detales",
+      "detailsFailed": "Nepavyko atidaryti spausdinimo įrašo. Raskite jį spausdinimo istorijoje.",
+      "filamentChip": "{{name}}, spalva {{color}}",
+      "tooLong": "Ne daugiau kaip {{max}} simbolių.",
+      "clearPrinter": "Išvalyti spausdintuvą"
     }
   },
   "providers": {
