@@ -719,8 +719,11 @@ export default function App() {
   const handleThemeChange = React.useCallback(
     (selected: ThemeSelection): Promise<boolean> => {
       const save = ++latestThemeSave.current;
+      // Saved only for the account that picked it, should its turn come after a sign-out or another account's sign-in.
+      const account = readUser()?.id;
       setThemeSelection(selected);
       const result = themeRequests.current.then(async () => {
+        if (!readToken() || readUser()?.id !== account) return false;
         try {
           await settingsApi.updateTheme({ theme: selected });
           confirmedTheme.current = confirmSavedTheme(selected);
