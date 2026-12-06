@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import Box from "@mui/material/Box";
+import Chip from "@mui/material/Chip";
 import IconButton from "@mui/material/IconButton";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
@@ -26,6 +28,8 @@ export type SupportingItem = {
   url: string | null;
   kind?: ContentKind;
   caps?: FileCaps;
+  /** The model's prepared print: marked as it, and not opened in the viewer, which shows the supporting files. */
+  print?: boolean;
 };
 
 /** As Send to takes a file: by the key it sends (the file's own id) and the name each place's file types are read from. */
@@ -42,15 +46,33 @@ function toModelFile(item: SupportingItem): ModelFile {
   };
 }
 
-/** A row's type tile, name and details. */
-function row(item: SupportingItem, details: string) {
+/** A row's type tile, name (marked when it's the print) and details. */
+function row(item: SupportingItem, details: string, printLabel: string) {
   return (
     <>
       <ListItemIcon sx={{ minWidth: 44 }}>
         <TypeTile kind={item.kind} view={item.caps?.view} size={32} />
       </ListItemIcon>
       <ListItemText
-        primary={item.name}
+        primary={
+          item.print ? (
+            <Box component="span" sx={{ display: "flex", alignItems: "center", gap: 0.75, minWidth: 0 }}>
+              <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {item.name}
+              </Box>
+              <Chip
+                component="span"
+                label={printLabel}
+                size="small"
+                color="primary"
+                variant="outlined"
+                sx={{ height: 20, flexShrink: 0, fontWeight: 600 }}
+              />
+            </Box>
+          ) : (
+            item.name
+          )
+        }
         secondary={details || undefined}
         primaryTypographyProps={{ noWrap: true, title: item.name }}
       />
@@ -84,6 +106,7 @@ export default function SupportingFilesList({
   const send = useSendTo(sendTo?.printId ?? "", entry, sendTo?.onUnauthorized);
   const targets = useMemo(() => [...send.menu, ...send.buttons], [send.menu, send.buttons]);
   const opened = menu?.item;
+  const printLabel = t("models:supporting.printChip");
 
   return (
     <>
@@ -115,12 +138,17 @@ export default function SupportingFilesList({
                 </Tooltip>
               }
             >
-              {onOpen ? (
+              {onOpen && !item.print ? (
                 <ListItemButton onClick={() => onOpen(item)} sx={{ borderRadius: 1, pl: 1 }}>
-                  {row(item, details)}
+                  {row(item, details, printLabel)}
                 </ListItemButton>
+              ) : onOpen ? (
+                // In line with the rows that open.
+                <Box sx={{ display: "flex", alignItems: "center", flex: 1, minWidth: 0, pl: 1, py: 0.5 }}>
+                  {row(item, details, printLabel)}
+                </Box>
               ) : (
-                row(item, details)
+                row(item, details, printLabel)
               )}
             </ListItem>
           );
@@ -129,9 +157,9 @@ export default function SupportingFilesList({
       <SupportingFileMenu
         anchor={menu?.anchor ?? null}
         onClose={() => setMenu(null)}
-        onOpen={opened && onOpen ? () => onOpen(opened) : undefined}
+        onOpen={opened && onOpen && !opened.print ? () => onOpen(opened) : undefined}
         onDownload={opened?.url ? () => onDownload(opened) : undefined}
-        onCopyLink={opened && onCopyLink ? () => onCopyLink(opened) : undefined}
+        onCopyLink={opened && onCopyLink && !opened.print ? () => onCopyLink(opened) : undefined}
         sendTargets={targets}
         sending={send.sending}
         onSend={(target) => void send.send(target)}

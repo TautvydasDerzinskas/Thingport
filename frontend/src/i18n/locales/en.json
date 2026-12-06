@@ -6830,7 +6830,9 @@
       "undo": "Undo",
       "madePrint": "{{name}} is now the print",
       "madePlate": "{{name}} is now a model file",
-      "madeSupporting": "{{name}} is now a supporting file"
+      "madeSupporting": "{{name}} is now a supporting file",
+      "printChip": "Print",
+      "stopPrint": "Stop using as the print"
     },
     "customizer": {
       "title": "Customizing {{model}}",

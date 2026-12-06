@@ -6835,7 +6835,9 @@
       "undo": "Rückgängig",
       "madePrint": "{{name}} ist jetzt der Druck",
       "madePlate": "{{name}} ist jetzt eine Modelldatei",
-      "madeSupporting": "{{name}} ist jetzt eine Zusatzdatei"
+      "madeSupporting": "{{name}} ist jetzt eine Zusatzdatei",
+      "printChip": "Druck",
+      "stopPrint": "Nicht mehr als Druck verwenden"
     },
     "customizer": {
       "title": "{{model}} anpassen",

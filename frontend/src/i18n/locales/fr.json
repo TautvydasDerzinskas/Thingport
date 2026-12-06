@@ -7094,7 +7094,9 @@
       "undo": "Annuler",
       "madePrint": "{{name}} est désormais l’impression",
       "madePlate": "{{name}} est désormais un fichier du modèle",
-      "madeSupporting": "{{name}} est désormais un fichier annexe"
+      "madeSupporting": "{{name}} est désormais un fichier annexe",
+      "printChip": "Impression",
+      "stopPrint": "Ne plus utiliser comme l’impression"
     },
     "customizer": {
       "title": "Personnalisation de {{model}}",

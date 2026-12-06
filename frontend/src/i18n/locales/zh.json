@@ -6583,7 +6583,9 @@
       "undo": "撤销",
       "madePrint": "{{name}} 现在是打印文件",
       "madePlate": "{{name}} 现在是模型文件",
-      "madeSupporting": "{{name}} 现在是附加文件"
+      "madeSupporting": "{{name}} 现在是附加文件",
+      "printChip": "打印文件",
+      "stopPrint": "不再用作打印文件"
     },
     "customizer": {
       "title": "自定义 {{model}}",

@@ -6495,7 +6495,9 @@
       "undo": "Скасувати",
       "madePrint": "{{name}} тепер файл друку",
       "madePlate": "{{name}} тепер файл моделі",
-      "madeSupporting": "{{name}} тепер додатковий файл"
+      "madeSupporting": "{{name}} тепер додатковий файл",
+      "printChip": "Файл друку",
+      "stopPrint": "Не використовувати як файл друку"
     },
     "collections": {
       "pageTitle": "Колекції",

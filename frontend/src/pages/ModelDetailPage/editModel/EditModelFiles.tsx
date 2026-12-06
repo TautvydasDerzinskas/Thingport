@@ -23,6 +23,7 @@ import HelpTip from "../../../components/HelpTip";
 import RenameDialog from "../../../components/RenameDialog";
 import AddFilesRow from "../../../components/supportingFiles/AddFilesRow";
 import SupportingFilesList, { type SupportingItem } from "../../../components/supportingFiles/SupportingFilesList";
+import { supportingItems } from "../../../components/supportingFiles/supportingItems";
 import type { FileMenuAnchor } from "../../../components/supportingFiles/SupportingFileMenu";
 import TypeTile from "../../../components/supportingFiles/TypeTile";
 import { folderLabel } from "../../../utils/fileFolders";
@@ -52,15 +53,7 @@ export default function EditModelFiles({
   const [menu, setMenu] = useState<{ plate: Plate; anchor: FileMenuAnchor } | null>(null);
   const [moving, setMoving] = useState(false);
   const plates = print.plates.toSorted((a, b) => a.position - b.position);
-  const supporting: SupportingItem[] = (print.supporting_files ?? []).map((file) => ({
-    key: file.id,
-    name: file.filename,
-    folder: file.folder ?? null,
-    size: file.size,
-    url: file.url,
-    kind: file.content_kind,
-    caps: file.caps,
-  }));
+  const supporting = supportingItems(print);
   const target = (item: SupportingItem) => ({ id: item.key, name: item.name });
 
   const move = async (at: number, dir: -1 | 1) => {
@@ -184,12 +177,20 @@ export default function EditModelFiles({
               onDownload={(item) => {
                 if (item.url) void downloadSupportingFile({ url: item.url, filename: item.name });
               }}
-              manage={(item) => ({
-                onRename: () => setRenaming(target(item)),
-                onMakePrint: item.kind === "sliced" ? () => void actions.makePrint(target(item)) : undefined,
-                onMakePlate: canBePlate(item) ? () => void actions.makePlate(target(item)) : undefined,
-                onRemove: () => void actions.remove(target(item)),
-              })}
+              manage={(item) =>
+                item.print
+                  ? {
+                      onRename: () => setRenaming(target(item)),
+                      onStopPrint: () => void actions.makeSupporting(target(item)),
+                      onRemove: () => void actions.removePrint(target(item)),
+                    }
+                  : {
+                      onRename: () => setRenaming(target(item)),
+                      onMakePrint: item.kind === "sliced" ? () => void actions.makePrint(target(item)) : undefined,
+                      onMakePlate: canBePlate(item) ? () => void actions.makePlate(target(item)) : undefined,
+                      onRemove: () => void actions.remove(target(item)),
+                    }
+              }
             />
           ) : (
             <Typography variant="body2" color="text.secondary" sx={{ py: 0.5 }}>

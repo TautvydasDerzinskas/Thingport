@@ -7,6 +7,7 @@ import MenuItem from "@mui/material/MenuItem";
 import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
 import DriveFileRenameOutlineIcon from "@mui/icons-material/DriveFileRenameOutline";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import PrintDisabledOutlinedIcon from "@mui/icons-material/PrintDisabledOutlined";
 import PrintOutlinedIcon from "@mui/icons-material/PrintOutlined";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
 import LinkIcon from "@mui/icons-material/Link";
@@ -25,6 +26,8 @@ export type FileManageActions = {
   onRename?: () => void;
   /** Makes a sliced file the model's prepared print. */
   onMakePrint?: () => void;
+  /** Keeps the prepared print as a supporting file, leaving the model without one. */
+  onStopPrint?: () => void;
   /** Moves a file that makes a plate on its own to the model files. */
   onMakePlate?: () => void;
   onRemove?: () => void;
@@ -112,7 +115,7 @@ export default function SupportingFileMenu({
           <ListItemText primaryTypographyProps={{ variant: "body2" }}>{target.name}</ListItemText>
         </MenuItem>
       ))}
-      {manage?.onRename || manage?.onMakePrint || manage?.onMakePlate ? <Divider /> : null}
+      {manage?.onRename || manage?.onMakePrint || manage?.onStopPrint || manage?.onMakePlate ? <Divider /> : null}
       {manage?.onRename && (
         <MenuItem onClick={run(manage.onRename)}>
           <ListItemIcon>
@@ -127,6 +130,14 @@ export default function SupportingFileMenu({
             <PrintOutlinedIcon fontSize="small" />
           </ListItemIcon>
           <ListItemText>{t("models:supporting.makePrint")}</ListItemText>
+        </MenuItem>
+      )}
+      {manage?.onStopPrint && (
+        <MenuItem onClick={run(manage.onStopPrint)}>
+          <ListItemIcon>
+            <PrintDisabledOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t("models:supporting.stopPrint")}</ListItemText>
         </MenuItem>
       )}
       {manage?.onMakePlate && (

@@ -7081,7 +7081,9 @@
       "undo": "Deshacer",
       "madePrint": "{{name}} es ahora la impresión",
       "madePlate": "{{name}} es ahora un archivo del modelo",
-      "madeSupporting": "{{name}} es ahora un archivo de apoyo"
+      "madeSupporting": "{{name}} es ahora un archivo de apoyo",
+      "printChip": "Impresión",
+      "stopPrint": "Dejar de usar como la impresión"
     },
     "customizer": {
       "title": "Personalizando {{model}}",

@@ -8,6 +8,7 @@ import RenameDialog from "../../components/RenameDialog";
 import AddFilesRow from "../../components/supportingFiles/AddFilesRow";
 import SupportingFileViewer from "../../components/supportingFiles/SupportingFileViewer";
 import SupportingFilesList, { type SupportingItem } from "../../components/supportingFiles/SupportingFilesList";
+import { supportingItems } from "../../components/supportingFiles/supportingItems";
 import { useDownloadPrint } from "./useDownloadPrint";
 import { canBePlate, useModelFileActions } from "./useModelFileActions";
 import { useViewedFile } from "./useViewedFile";
@@ -30,18 +31,9 @@ export default function ModelSupportingFiles({
   const viewer = useViewedFile(files);
   const actions = useModelFileActions(print, onUpdated ?? (() => {}), onUnauthorized);
   const [renaming, setRenaming] = useState<SupportingItem | null>(null);
-  const items = useMemo<SupportingItem[]>(
-    () =>
-      files.map((file) => ({
-        key: file.id,
-        name: file.filename,
-        folder: file.folder ?? null,
-        size: file.size,
-        url: file.url,
-        kind: file.content_kind,
-        caps: file.caps,
-      })),
-    [files],
+  const items = useMemo(
+    () => supportingItems({ id: print.id, supporting_files: files, prepared_print: print.prepared_print }),
+    [print.id, files, print.prepared_print],
   );
   const sendTo = useMemo(() => ({ printId: print.id, onUnauthorized }), [print.id, onUnauthorized]);
   const target = (item: SupportingItem) => ({ id: item.key, name: item.name });
@@ -57,12 +49,19 @@ export default function ModelSupportingFiles({
       sendTo={sendTo}
       manage={
         onUpdated
-          ? (item) => ({
-              onRename: () => setRenaming(item),
-              onMakePrint: item.kind === "sliced" ? () => void actions.makePrint(target(item)) : undefined,
-              onMakePlate: canBePlate(item) ? () => void actions.makePlate(target(item)) : undefined,
-              onRemove: () => void actions.remove(target(item)),
-            })
+          ? (item) =>
+              item.print
+                ? {
+                    onRename: () => setRenaming(item),
+                    onStopPrint: () => void actions.makeSupporting(target(item)),
+                    onRemove: () => void actions.removePrint(target(item)),
+                  }
+                : {
+                    onRename: () => setRenaming(item),
+                    onMakePrint: item.kind === "sliced" ? () => void actions.makePrint(target(item)) : undefined,
+                    onMakePlate: canBePlate(item) ? () => void actions.makePlate(target(item)) : undefined,
+                    onRemove: () => void actions.remove(target(item)),
+                  }
           : undefined
       }
     />

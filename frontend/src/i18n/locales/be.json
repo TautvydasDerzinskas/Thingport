@@ -6493,7 +6493,9 @@
       "undo": "Адмяніць",
       "madePrint": "{{name}} цяпер файл друку",
       "madePlate": "{{name}} цяпер файл мадэлі",
-      "madeSupporting": "{{name}} цяпер дадатковы файл"
+      "madeSupporting": "{{name}} цяпер дадатковы файл",
+      "printChip": "Файл друку",
+      "stopPrint": "Не выкарыстоўваць як файл друку"
     },
     "collections": {
       "pageTitle": "Калекцыі",

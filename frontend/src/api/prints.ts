@@ -53,6 +53,13 @@ export type PreparedPrint = {
   estimated_seconds?: number | null;
   format?: string | null; // "gcode" | "bgcode" | "gcode_3mf"
   removable: boolean;
+  /** Its own file's id (renamed or made a supporting file again through the files endpoint), name, folder and size, when
+   *  the prepared print is a file of its own; absent when the plates themselves are the sliced files, or from an older
+   *  backend. */
+  id?: string;
+  filename?: string;
+  folder?: string | null;
+  size?: number;
   /** As a plate's, when the prepared print is a file of its own; null when the plates themselves are the sliced files. */
   content_kind?: ContentKind | null;
   caps?: FileCaps | null;
@@ -1128,12 +1135,14 @@ export const printsApi = {
     return res.json();
   },
 
-  deletePreparedPrint: async (printId: string): Promise<Print> => {
+  /** Removes the model's prepared print, when it's a file of its own. */
+  deletePreparedPrint: async (printId: string): Promise<{ print: Print }> => {
     const res = await fetch(`${apiBase()}/print/${printId}/prepared-print`, {
       method: "DELETE",
       headers: authHeaders(),
     });
-    assertOk(res, "Failed to clear prepared print");
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to remove the file"));
     return res.json();
   },
 

@@ -7223,7 +7223,9 @@
       "undo": "Atšaukti",
       "madePrint": "{{name}} dabar yra spausdinimo failas",
       "madePlate": "{{name}} dabar yra modelio failas",
-      "madeSupporting": "{{name}} dabar yra papildomas failas"
+      "madeSupporting": "{{name}} dabar yra papildomas failas",
+      "printChip": "Spausdinimo failas",
+      "stopPrint": "Nebenaudoti kaip spausdinimo failo"
     },
     "customizer": {
       "title": "Keičiamas {{model}}",

@@ -52,6 +52,7 @@ import { usePrintProfiles } from "./PrintProfiles/usePrintProfiles";
 import { profileEntries } from "./PrintProfiles/entries";
 import { plateCaps } from "../../utils/fileCaps";
 import ModelSupportingFiles, { ModelSupportingFileViewer } from "./ModelSupportingFiles";
+import { supportingItems } from "../../components/supportingFiles/supportingItems";
 
 // The description box's tab of the files kept beside the plates; no tool's id starts with "@".
 const SUPPORTING_TAB = "@supporting-files";
@@ -319,7 +320,8 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
   };
   // The files kept beside the plates get a tab of their own while the model has any, and always for its owner, who
   // adds them there.
-  const supportingCount = print.supporting_files?.length ?? 0;
+  // Counted as the tab lists them, the prepared print among them when it's a file of its own.
+  const supportingCount = supportingItems(print).length;
   const ownFiles = !print.owner && !print.tool_id;
   const filesTab = supportingCount > 0 || ownFiles;
   const shownTab =
@@ -615,7 +617,9 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
                   )}
                 </Tabs>
               )}
-              {supportingCount > 0 && <ModelSupportingFileViewer print={print} onUnauthorized={onUnauthorized} />}
+              {(print.supporting_files?.length ?? 0) > 0 && (
+                <ModelSupportingFileViewer print={print} onUnauthorized={onUnauthorized} />
+              )}
               {shownTab === SUPPORTING_TAB ? (
                 <ModelSupportingFiles
                   print={print}

@@ -29,6 +29,7 @@ import DescriptionEditor from "./DescriptionEditor";
 import EditModelFiles from "./editModel/EditModelFiles";
 import EditModelPictures from "./editModel/EditModelPictures";
 import { saveInTurn } from "./editModel/saveInTurn";
+import { supportingItems } from "../../components/supportingFiles/supportingItems";
 import { translateCategoryDisplay } from "../../utils/translateCategoryDisplay";
 import { buildCategoryTree, flattenCategoryTree } from "../../utils/categoryTree";
 
@@ -182,7 +183,7 @@ export default function EditModelModal({ print, onClose, onUnauthorized, onUpdat
     }
   };
 
-  const fileCount = print.plates.length + (print.supporting_files?.length ?? 0);
+  const fileCount = print.plates.length + supportingItems(print).length;
   const sections: DialogSection<Section>[] = [
     { id: "details", label: t("models:edit.detailsSection"), icon: <ArticleOutlinedIcon fontSize="small" /> },
     {

@@ -664,6 +664,19 @@ describe("changing what a file is", () => {
     expect((await prisma.print.findUniqueOrThrow({ where: { id: print.id } })).preparedFileId).toBe(sliced.id);
   });
 
+  it("answers the print with its own file, by whose id it's renamed and kept beside the plates again", async () => {
+    const { print } = await model();
+    const [job] = (await add(print.id, [["job.gcode", "; sliced\nG28\n"]])).body.results;
+    const read = async () => (await request(app).get(`/api/print/${print.id}`).set(auth()).expect(200)).body;
+    expect((await read()).prepared_print).toMatchObject({ id: job.id, filename: "job.gcode", folder: null, size: 13 });
+    await patch(print.id, job.id, { name: "Base_PLA.gcode" }).expect(200);
+    expect((await read()).prepared_print.filename).toBe("Base_PLA.gcode");
+    await patch(print.id, job.id, { role: "supporting" }).expect(200);
+    const after = await read();
+    expect(after.prepared_print).toBeNull();
+    expect(after.supporting_files.map((file: { id: string }) => file.id)).toEqual([job.id]);
+  });
+
   it("renames nothing when the role change in the same request is refused", async () => {
     const { print, plate } = await model();
     const res = await patch(print.id, plate.id, { name: "Renamed.stl", role: "supporting" });

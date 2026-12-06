@@ -6487,7 +6487,9 @@
       "undo": "Отменить",
       "madePrint": "{{name}} теперь файл печати",
       "madePlate": "{{name}} теперь файл модели",
-      "madeSupporting": "{{name}} теперь дополнительный файл"
+      "madeSupporting": "{{name}} теперь дополнительный файл",
+      "printChip": "Файл печати",
+      "stopPrint": "Не использовать как файл печати"
     },
     "collections": {
       "pageTitle": "Коллекции",
