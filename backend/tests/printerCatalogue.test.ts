@@ -144,6 +144,13 @@ describe("the catalogue generator", () => {
     expect(test("num_extruders == 1.0000001")).toBe(false);
     expect(test("num_extruders < 1.000000001 and num_extruders > 0.999999999")).toBe(true);
     expect(test("num_extruders <= 1 and num_extruders >= 1 and !(num_extruders < 1)")).toBe(true);
+    // True or false only equals, or not, another such; beside text it's "true" or "false"; beside a number, refused.
+    const flags = (src: string) => new Condition(src).test({ relative: false, flavour: "marlin", n: 0 });
+    expect(flags("relative == false and relative != true")).toBe(true);
+    expect(flags('relative == "false"')).toBe(true);
+    expect(() => flags("relative != 0")).toThrow(/can't compare/);
+    expect(() => flags("relative < true")).toThrow(/equal or not/);
+    expect(flags('flavour == "marlin" and n == 0')).toBe(true);
     // Past a list's end or before its start, its first value; an empty one has none.
     expect(test("nozzle_diameter[5] == 0.4")).toBe(true);
     expect(test("nozzle_diameter[-1] == 0.4")).toBe(true);
@@ -328,6 +335,9 @@ describe("the catalogue generator", () => {
         ["Trailing comma", "retraction_length[0] == 0.8 and retraction_length[2] == 0.8"],
         // A list of enums, which the slicer gives a condition as their numbers, isn't read.
         ["Enum list", 'extruder_type[0] == "Direct Drive"'],
+        // The preset's own name, and a true-or-false setting's default where the machine doesn't give it.
+        ["Named", 'printer_preset == "Acme One odd nozzle"'],
+        ["Relative E", "use_relative_e_distances"],
       ])
         write(`Acme/process/${name}.json`, {
           type: "process",
@@ -350,9 +360,9 @@ describe("the catalogue generator", () => {
           "Text",
           "Trailing comma",
         ],
-        "Acme One odd nozzle": ["Default layers", "Fine", "Multi", "Unread"],
-        "Acme One three nozzles": ["Default layers", "Fine", "Multi", "Third"],
-        "Acme One blank first": ["Default layers", "Fine", "Multi", "Unread"],
+        "Acme One odd nozzle": ["Default layers", "Fine", "Multi", "Named", "Relative E", "Unread"],
+        "Acme One three nozzles": ["Default layers", "Fine", "Multi", "Relative E", "Third"],
+        "Acme One blank first": ["Default layers", "Fine", "Multi", "Relative E", "Unread"],
       });
       // As many extruders as the conditions count, the nozzle named from the first size they read.
       expect(variants.map((v: any) => [v.extruders, v.nozzle])).toEqual([
@@ -410,12 +420,15 @@ compatible_printers_condition = default_print_profile == "0.20"
 
 [print:Percent]
 compatible_printers_condition = retract_before_wipe[0] < 100
+
+[print:Named]
+compatible_printers_condition = printer_preset == "Acme One default"
 `,
       );
       const { variants } = readPrusaProfiles(dir).vendors[0].models[0];
       expect(Object.fromEntries(variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name)]))).toEqual({
         "Acme One own": ["Own", "Own settings", "Percent", "Text"],
-        "Acme One default": ["Default", "Default settings"],
+        "Acme One default": ["Default", "Default settings", "Named"],
       });
       // As many extruders as the conditions count, the nozzle named from the size they read.
       expect(variants.map((v: any) => [v.extruders, v.nozzle])).toEqual([

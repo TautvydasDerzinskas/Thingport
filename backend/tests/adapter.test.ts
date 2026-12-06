@@ -1162,6 +1162,14 @@ describe("the PrusaSlicer copy's objects", () => {
   });
 });
 
+describe("a project's object rows", () => {
+  it("are read from the file's own rows, not one in a comment", () => {
+    const rows = parseModelSettings(`<config><object id="4"><metadata key="extruder" value="2"/></object>
+<!-- <object id='4'><metadata key='extruder' value='1'/></object> --></config>`);
+    expect(rows["4"].extruder).toBe(2);
+  });
+});
+
 describe("a project's parts", () => {
   it("are what Bambu Studio reads them as: the subtype, unless an older file's metadata names one", () => {
     const parts = parseModelSettings(`<config><object id="9"><metadata key="extruder" value="2"/>

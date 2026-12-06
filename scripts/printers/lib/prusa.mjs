@@ -171,6 +171,8 @@ export function readPrusaProfiles(sourceDir) {
         single_extruder_multi_material: ["1", "true"].includes(get("single_extruder_multi_material")),
         printer_variant: keys.printer_variant ?? "",
         printer_technology: "FFF",
+        // The preset's own name, which the slicer gives a condition too (Preset.cpp).
+        printer_preset: name,
       };
       const fits = [];
       for (const [printName, printKeys] of prints) {

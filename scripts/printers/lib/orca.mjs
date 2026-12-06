@@ -32,6 +32,7 @@ const CONDITION_DEFAULTS = {
   min_layer_height: "0.07",
   max_layer_height: "0",
   single_extruder_multi_material: "1",
+  use_relative_e_distances: "1",
 };
 /** A key OrcaSlicer doesn't know (a fork's own option), as a condition is likeliest to read it: a number where its
  *  text is one, its text otherwise. */
@@ -328,6 +329,8 @@ export function readOrcaProfiles(sourceDir, source) {
         num_extruders: extruders,
         printer_variant: String(r.printer_variant ?? ""),
         printer_technology: "FFF",
+        // The preset's own name, which the slicer gives a condition too (Preset.cpp).
+        printer_preset: name,
       };
       const extruderBeds = asList(r.extruder_printable_area)
         .map((a) => bedGeometry(parsePoints(a)))

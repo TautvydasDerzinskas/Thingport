@@ -109,7 +109,9 @@ export function indexZipFiles(zip: JSZip): Record<string, ZipRecord> {
   return filesByKey;
 }
 
-export function parseModelSettings(xml: string): Record<string, ObjectSettings> {
+export function parseModelSettings(source: string): Record<string, ObjectSettings> {
+  // Without its comments, so an object row in one isn't read.
+  const xml = plainXml(source);
   const objects: Record<string, ObjectSettings> = {};
   const objectRe = /<object\b([^>]*)>([\s\S]*?)<\/object>/gi;
   let m;

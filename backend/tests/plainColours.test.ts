@@ -223,6 +223,19 @@ describe("a plain 3MF's colours", () => {
     expect(tag.match(/paint_color=/g) ?? []).toHaveLength(1);
   });
 
+  it("paint an object's triangles after a commented-out object", async () => {
+    const model = plainModel()
+      .replace(
+        '<object id="5" type="model" name="Tag" pid="12" pindex="0">',
+        '<!-- <object id="99" type="model"> -->\n  <object id="5" type="model" name="Tag" pid="11" pindex="1">',
+      )
+      .replace('<triangle v1="0" v2="1" v3="2" pid="11" p1="1"/>', '<triangle v1="0" v2="1" v3="2" p1="0"/>');
+    const root = await (await readPlainPackage(await plainZip(model))).root.entry.async("string");
+    const tag = /<object id="5"[\s\S]*?<\/object>/.exec(root)?.[0] ?? "";
+    expect(tag).not.toBe("");
+    expect(tag.match(/paint_color=/g) ?? []).toHaveLength(1);
+  });
+
   it("are read from colours whose names hold a >", async () => {
     const model = plainModel().replace('<base name="Black"', '<base name="Black > Grey"');
     expect((await readPlainPackage(await plainZip(model))).settings.filament_colour).toEqual(
@@ -313,6 +326,20 @@ describe("a plain 3MF's colours", () => {
 </components></object>`,
         "red.model": `${colourGroup("10", "#FF0000")}${triangle("1", "red", 'pid="10" pindex="0"')}`,
         "blue.model": `${colourGroup("10", "#0000FF")}${triangle("1", "blue", 'pid="10" pindex="0"')}`,
+      },
+      [["assembly.model", "9"]],
+    );
+    expect(await extruders(bytes)).toEqual(["0", "1"]);
+  });
+
+  it("give each part of an assembly behind a wrapper its own filament", async () => {
+    // Object 9 holds only assembly 8, of a red mesh and a blue one.
+    const bytes = await placedFrom(
+      {
+        "assembly.model": `${colourGroup("10", "#FF0000")}${colourGroup("11", "#0000FF")}
+${triangle("1", "red", 'pid="10" pindex="0"')}${triangle("2", "blue", 'pid="11" pindex="0"', 5)}
+<object id="8" type="model" name="pair"><components><component objectid="1"/><component objectid="2"/></components></object>
+<object id="9" type="model" name="wrapped"><components><component objectid="8"/></components></object>`,
       },
       [["assembly.model", "9"]],
     );

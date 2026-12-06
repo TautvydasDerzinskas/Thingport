@@ -302,6 +302,12 @@ export class Condition {
         }
         // Numbers equal within 1e-8, and order strictly: 0.4 < 0.4000000001 holds while they're equal, as there.
         const numbers = isNumber(a) && isNumber(b);
+        // True or false only equal another such, and other values compare as text only beside text (compare_op).
+        if (typeof a === "boolean" && typeof b === "boolean") {
+          if (op !== "==" && op !== "!=") throw new Error("true or false values only compare as equal or not");
+          return op === "==" ? a === b : a !== b;
+        }
+        if (!numbers && typeof a !== "string" && typeof b !== "string") throw new Error("these values can't compare");
         const [x, y] = numbers ? [a, b] : [asText(a), asText(b)];
         if (op === "==") return numbers ? Math.abs(a - b) < 1e-8 : x === y;
         if (op === "!=") return numbers ? !(Math.abs(a - b) < 1e-8) : x !== y;

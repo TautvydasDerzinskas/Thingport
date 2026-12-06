@@ -46,7 +46,11 @@ const SCALED_RE = new RegExp(
   String.raw`<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(model|vertex|component|item)${TAG_ATTRS}(\/?)>`,
   "gi",
 );
-const OBJECT_RE = new RegExp(String.raw`<object${TAG_ATTRS}>([\s\S]*?)<\/object>`, "gi");
+// Objects, with the comments, CDATA sections and processing instructions around them passed over whole.
+const OBJECT_RE = new RegExp(
+  String.raw`<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<object${TAG_ATTRS}>([\s\S]*?)<\/object>`,
+  "gi",
+);
 const TRIANGLE_RE = /<triangle\b([^>]*?)\/?>/gi;
 const COLOUR_ATTRS = new Set(["pid", "p1", "p2", "p3"]);
 
@@ -256,12 +260,24 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
     const key = file === rootFile ? id : file ? fileObjectKey(file.relativePath, id) : "";
     if (!file || !obj || modelSettings[key]) continue;
     const name = file.attrs.get(id)?.name ?? "";
+    // What the copies place for it (flatten.ts: resolveTarget): through objects of one component, to a mesh or an
+    // assembly, whose parts the rows are.
+    let [at, atId, target] = [file, id, obj];
+    const seen = new Set<string>();
+    while (!target.hasMesh && target.components.length === 1) {
+      seen.add(`${at.relativePath}::${atId}`);
+      const c = target.components[0];
+      const child = fileOf(c.path, at);
+      const childObj = child ? objectIn(child, c.objectid) : null;
+      if (!child || !childObj || seen.has(`${child.relativePath}::${c.objectid}`)) break;
+      [at, atId, target] = [child, c.objectid, childObj];
+    }
     const parts: PartSettings[] = [];
-    if (obj.hasMesh) visit(file, id, null, new Set());
+    if (target.hasMesh) visit(at, atId, null, new Set());
     // One per component, in order, which is how the copies find a part's row (flatten.ts: partInfo) without an id:
     // components in two model files can name objects of one id.
-    for (const c of obj.hasMesh ? [] : obj.components) {
-      const child = fileOf(c.path, file);
+    for (const c of target.hasMesh ? [] : target.components) {
+      const child = fileOf(c.path, at);
       const colour = child ? firstColour(child, c.objectid, new Set()) : null;
       if (child) visit(child, c.objectid, colour, new Set());
       parts.push({
@@ -271,7 +287,7 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
         settings: {},
       });
     }
-    const extruder = extruderOf(obj.hasMesh ? (ownColour(file, id) ?? firstColour(file, id, new Set())) : null);
+    const extruder = extruderOf(target.hasMesh ? (ownColour(at, atId) ?? firstColour(at, atId, new Set())) : null);
     modelSettings[key] = { id, name, extruder: extruder || parts[0]?.extruder || 1, parts, settings: {} };
   }
 
@@ -311,6 +327,7 @@ function paintedXml(
   const re = new RegExp(OBJECT_RE.source, OBJECT_RE.flags);
   let m;
   while ((m = re.exec(file.xml))) {
+    if (m[1] === undefined) continue;
     const id = parseAttrs(m[1]).id;
     const body = m[2];
     if (!/<mesh[\s>]/i.test(body)) continue;
