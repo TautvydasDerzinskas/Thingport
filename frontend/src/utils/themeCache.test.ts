@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { paintPageRoot, readCachedTheme, storeCachedTheme, THEME_STORAGE_KEY } from "./themeCache";
+import { confirmSavedTheme, paintPageRoot, readCachedTheme, storeCachedTheme, THEME_STORAGE_KEY } from "./themeCache";
 
 const storage = new Map<string, string>();
 
@@ -25,6 +25,18 @@ describe("themeCache", () => {
   it("ignores a value that isn't a theme", () => {
     storage.set(THEME_STORAGE_KEY, "purple");
     expect(readCachedTheme()).toBeNull();
+  });
+
+  it("keeps the theme the server saved for the next first paint", () => {
+    storeCachedTheme("light");
+    expect(confirmSavedTheme("dark")).toBe("dark");
+    expect(readCachedTheme()).toBe("dark");
+  });
+
+  it("falls back to light for an account that never chose, rather than the last account's theme", () => {
+    storeCachedTheme("dark");
+    expect(confirmSavedTheme(null)).toBe("light");
+    expect(readCachedTheme()).toBe("light");
   });
 
   it("reads nothing when storage is unavailable", () => {

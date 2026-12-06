@@ -83,7 +83,7 @@ import {
   tokenLifetime,
 } from "./utils/auth";
 import { useResolvedTheme } from "./hooks/useResolvedTheme";
-import { paintPageRoot, readCachedTheme, storeCachedTheme } from "./utils/themeCache";
+import { confirmSavedTheme, paintPageRoot, readCachedTheme } from "./utils/themeCache";
 import { setCachedAccentColor, setCachedRenderColor, useAccentColor } from "./hooks/useAccentColor";
 import { resetCardPreview } from "./hooks/useCardPreview";
 import { resetPrintProfilesView } from "./hooks/usePrintProfilesView";
@@ -521,7 +521,6 @@ export default function App() {
   // Starts from this browser's copy so the first paint is in the theme the server is about to confirm.
   const [themeSelection, setThemeSelection] = React.useState<ThemeSelection>(() => readCachedTheme() ?? "light");
   const confirmedTheme = React.useRef<ThemeSelection>(themeSelection);
-  React.useEffect(() => storeCachedTheme(themeSelection), [themeSelection]);
   const resolvedTheme = useResolvedTheme(themeSelection);
   const accent = useAccentColor();
   const muiTheme = React.useMemo(() => buildTheme(resolvedTheme, accent), [resolvedTheme, accent]);
@@ -592,11 +591,9 @@ export default function App() {
         const saved = await settingsApi.getTheme();
         // An answer for a token that's since changed belongs to someone else's session.
         if (!active) return;
-        // Null means never set: the theme stays as it is, the accent is the default.
-        if (saved.theme) {
-          confirmedTheme.current = saved.theme;
-          setThemeSelection(saved.theme);
-        }
+        // Null means never set: the theme and the accent are the defaults.
+        confirmedTheme.current = confirmSavedTheme(saved.theme);
+        setThemeSelection(confirmedTheme.current);
         setCachedAccentColor(saved.accent ?? DEFAULT_ACCENT);
         setCachedRenderColor(saved.renderColor);
       } catch {}
@@ -721,7 +718,7 @@ export default function App() {
       const result = themeSaves.current.then(async () => {
         try {
           await settingsApi.updateTheme({ theme: selected });
-          confirmedTheme.current = selected;
+          confirmedTheme.current = confirmSavedTheme(selected);
           return true;
         } catch (err) {
           if (save === latestThemeSave.current) setThemeSelection(confirmedTheme.current);
