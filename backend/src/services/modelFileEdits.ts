@@ -23,6 +23,7 @@ import {
   type ReadFacts,
 } from "./printCreation";
 import {
+  assertPreparedStillThere,
   managedPrintFilePath,
   putFileBackIn,
   renameFileMovingIn,
@@ -457,6 +458,8 @@ export async function changeModelFile(
       role,
       facts,
     );
+    // The prepared print it would replace too, so a refusal for it renames nothing; the writer looks again after.
+    if (role === "prepared") await assertPreparedStillThere(printId, fileId);
     if (before.plate) return roleIn(lane, printId, fileId, role, facts, name);
     // Its facts follow it through the rename's move: the same file, or across disks the copy made of it.
     const { renamed, moved } = await renameFileMovingIn(lane, before.file, name);

@@ -2785,6 +2785,66 @@ describe("changing what a file is", () => {
   );
 
   it.skipIf(process.platform === "win32")(
+    "renames nothing when the prepared print a renamed file would replace is a link",
+    async () => {
+      const { print } = await model();
+      const [own] = (await add(print.id, [["own.gcode", "; own\nG28\n"]])).body.results;
+      const [spare] = (await add(print.id, [["spare.gcode", "; spare\nG28\n"]], { as: "supporting" })).body.results;
+      const row = await prisma.printFile.findUniqueOrThrow({ where: { id: own.id } });
+      const abs = path.join(STORAGE, row.storagePath);
+      fs.renameSync(abs, `${abs}.real`);
+      fs.symlinkSync(`${abs}.real`, abs);
+      const renames = hits("rename:journal.move");
+      try {
+        const done = await patch(print.id, spare.id, { name: "final.gcode", role: "prepared" });
+        expect([done.status, done.body.code]).toEqual([409, "file_missing"]);
+        // Never renamed, not even for a moment.
+        expect(hits("rename:journal.move")).toBe(renames);
+        expect((await prisma.printFile.findUniqueOrThrow({ where: { id: spare.id } })).filename).toBe("spare.gcode");
+      } finally {
+        fs.rmSync(abs, { force: true });
+        fs.renameSync(`${abs}.real`, abs);
+      }
+      await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+    },
+  );
+
+  it("reads a file made the prepared print as it is after the print it replaces is looked at", async () => {
+    const { print } = await model();
+    const sliced = new JSZip();
+    sliced.file("3D/3dmodel.model", "<model/>");
+    sliced.file("Metadata/plate_1.gcode", "; estimated printing time (normal mode) = 1h 2m 3s\nG28\n");
+    const [own] = (await add(print.id, [["own.gcode", "; own\nG28\n"]])).body.results;
+    const [spare] = (
+      await add(print.id, [["spare.3mf", await sliced.generateAsync({ type: "nodebuffer" })]], { as: "supporting" })
+    ).body.results;
+    const ownAbs = path.join(
+      STORAGE,
+      (await prisma.printFile.findUniqueOrThrow({ where: { id: own.id } })).storagePath,
+    );
+    const spareAbs = path.join(
+      STORAGE,
+      (await prisma.printFile.findUniqueOrThrow({ where: { id: spare.id } })).storagePath,
+    );
+    // As the print it would replace is looked at, the sliced file is replaced by a 3MF that isn't sliced.
+    const plain = new JSZip();
+    plain.file("3D/3dmodel.model", "<model/>");
+    const looking = pauseAt("fileState:rename.look", 1, { path: ownAbs });
+    const res = kit.start(() => patch(print.id, spare.id, { role: "prepared" }));
+    await looking.reachedBy(res);
+    try {
+      fs.writeFileSync(`${spareAbs}.new`, await plain.generateAsync({ type: "nodebuffer" }));
+      fs.renameSync(`${spareAbs}.new`, spareAbs);
+    } finally {
+      looking.release();
+    }
+    const done = await res;
+    expect([done.status, done.body.code]).toEqual([400, "not_sliced"]);
+    expect((await prisma.print.findUniqueOrThrow({ where: { id: print.id } })).preparedFileId).toBe(own.id);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it.skipIf(process.platform === "win32")(
     "keeps the prepared print's place from a sliced file that's a link",
     async () => {
       const { print } = await model();

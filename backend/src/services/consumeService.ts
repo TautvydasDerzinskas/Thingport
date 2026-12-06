@@ -489,8 +489,8 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     }
   };
 
-  // Where each file set aside with a scene went: one is copied to each place a scene needs it.
-  const asideAt = new Map<Item, Set<string>>();
+  // Where each file set aside with a scene went, with what its copy was: one is copied to each place a scene needs it.
+  const asideAt = new Map<Item, Map<string, { ino: bigint; size: bigint; mtimeNs: bigint }>>();
   const asideRoot = path.join(dir, NOT_IMPORTED_DIR);
   /** Copies a scene's files aside together, each at its path beside the others, so it can be fixed and dropped in
    *  again whole: under Not imported, or, when one of those places is taken or in the way (another zip's scene with the
@@ -506,7 +506,20 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
         const base = attempt === 0 ? asideRoot : await freshFolder(path.join(asideRoot, path.parse(named.rel).name));
         for (const item of scene) {
           const to = path.join(base, item.rel);
-          if (asideAt.get(item)?.has(to)) continue;
+          const copied = asideAt.get(item)?.get(to);
+          if (copied) {
+            // Set aside here for another scene: still that copy, it serves this one too. Gone (moved away since), it's
+            // copied again; another file there is a place taken.
+            const there = await fs.lstat(to, { bigint: true }).catch((err: NodeJS.ErrnoException) => {
+              if (err?.code === "ENOENT" || err?.code === "ENOTDIR") return null;
+              throw err;
+            });
+            if (there) {
+              const same = there.isFile() && there.ino === copied.ino && there.size === copied.size;
+              if (same && there.mtimeNs === copied.mtimeNs) continue;
+              throw Object.assign(new Error(`${to} is no longer the copy set aside`), { code: "EEXIST" });
+            }
+          }
           await fs.mkdir(path.dirname(to), { recursive: true });
           await fs.copyFile(item.path, to, fsSync.constants.COPYFILE_EXCL);
           made.push({ item, at: to });
@@ -519,7 +532,11 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       }
       for (const { item, at } of made) {
         if (!asideAt.has(item)) summary.failed.push(item.rel);
-        asideAt.set(item, (asideAt.get(item) ?? new Set<string>()).add(at));
+        // What the copy is, for a later scene to tell it by; one that can't be looked at isn't reused.
+        const stat = await fs.lstat(at, { bigint: true }).catch(() => null);
+        const places = asideAt.get(item) ?? new Map();
+        if (stat) places.set(at, { ino: stat.ino, size: stat.size, mtimeNs: stat.mtimeNs });
+        asideAt.set(item, places);
       }
       return true;
     }

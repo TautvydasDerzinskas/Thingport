@@ -1209,6 +1209,44 @@ describe("the tools that write", () => {
     expect(none.text).toMatch(/plate/);
   });
 
+  it("names no other user's model a tool brought to a tool that changes files, and still refuses one's own", async () => {
+    const theirs = await prisma.print.findUniqueOrThrow({ where: { id: bobSecretId } });
+    const mine = await upload(writer.session, "locked.stl");
+    const tools = await Promise.all(
+      [bob.userId, writer.userId].map((userId) =>
+        prisma.tool.create({
+          data: {
+            source: "own",
+            scope: userId,
+            userId,
+            slug: `mcp-lock-${nextId++}`,
+            manifest: {},
+            script: "",
+            sha: "t",
+          },
+        }),
+      ),
+    );
+    await prisma.print.update({ where: { id: bobSecretId }, data: { toolId: tools[0].id, toolKey: "k" } });
+    await prisma.print.update({ where: { id: mine }, data: { toolId: tools[1].id, toolKey: "k" } });
+    try {
+      const args = (model_id: string) => ({ model_id, file_id: "none", role: "supporting" });
+      const other = await callTool(writer.token, "set_model_file_role", args(bobSecretId));
+      expect(other.isError).toBe(true);
+      expect(other.text).not.toContain(theirs.title || theirs.name);
+      expect(other.text).not.toContain("belongs to a tool");
+      const own = await callTool(writer.token, "set_model_file_role", args(mine));
+      expect(own.isError).toBe(true);
+      expect(own.text).toContain("belongs to a tool");
+    } finally {
+      await prisma.print.updateMany({
+        where: { id: { in: [bobSecretId, mine] } },
+        data: { toolId: null, toolKey: null },
+      });
+      await prisma.tool.deleteMany({ where: { id: { in: tools.map((tool) => tool.id) } } });
+    }
+  });
+
   it("set_model_file_role makes a file the print, a plate a supporting file and back, never the only plate", async () => {
     const id = await upload(writer.session, "clip.stl");
     const { data } = await callTool(writer.token, "add_model_files", {

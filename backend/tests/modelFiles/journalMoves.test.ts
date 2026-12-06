@@ -714,6 +714,80 @@ describe("a move of a model's files", () => {
     }
   });
 
+  it("refuses a copy across disks of an original written to in place before it's opened, its modified time put back", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Early.stl"] });
+    const from = at(model.plates[0].storagePath);
+    const bytes = model.plates[0].bytes;
+    fs.utimesSync(from, 1_700_000_000, 1_700_000_000);
+    faults.at("rename:journal.move", 1, "EXDEV");
+    const writeLast = (byte: number) => {
+      const fd = fs.openSync(from, "r+");
+      try {
+        fs.writeSync(fd, Buffer.from([byte]), 0, 1, bytes.length - 1);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.utimesSync(from, 1_700_000_000, 1_700_000_000);
+    };
+    // Right before the copy opens it, after the move's first look: same size and time, other bytes.
+    const opening = pauseAt("open:journal.move", 1, { path: from });
+    const open = fsp.open;
+    const copies: string[] = [];
+    const watching = vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
+      if (String(args[0]).endsWith(".part")) copies.push(String(args[0]));
+      return Reflect.apply(open, fsp, args);
+    }) as never);
+    const moving = kit.start(() => relocate(model));
+    try {
+      await opening.reachedBy(moving);
+      writeLast(bytes[bytes.length - 1] ^ 0xff);
+    } finally {
+      opening.release();
+    }
+    try {
+      await expect(moving).rejects.toMatchObject({ status: 409, code: "file_changed" });
+      expect(copies).toEqual([]);
+      expect((await rows(model.print.id)).plates[0].storagePath).toBe(model.plates[0].storagePath);
+    } finally {
+      watching.mockRestore();
+      writeLast(bytes[bytes.length - 1]);
+    }
+  });
+
+  it("refuses to rename an original written to in place as its target is looked at, its modified time put back", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Renamed.stl"] });
+    const from = at(model.plates[0].storagePath);
+    const bytes = model.plates[0].bytes;
+    fs.utimesSync(from, 1_700_000_000, 1_700_000_000);
+    const writeLast = (byte: number) => {
+      const fd = fs.openSync(from, "r+");
+      try {
+        fs.writeSync(fd, Buffer.from([byte]), 0, 1, bytes.length - 1);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.utimesSync(from, 1_700_000_000, 1_700_000_000);
+    };
+    // As the move looks at its target, between its two looks at the original.
+    const targeting = pauseAt("fileState:journal.target", 1);
+    const moving = kit.start(() => relocate(model));
+    await targeting.reachedBy(moving);
+    try {
+      writeLast(bytes[bytes.length - 1] ^ 0xff);
+    } finally {
+      targeting.release();
+    }
+    try {
+      await expect(moving).rejects.toMatchObject({ status: 409, code: "file_changed" });
+      expect(fs.readFileSync(from)[bytes.length - 1]).toBe(bytes[bytes.length - 1] ^ 0xff);
+      expect((await rows(model.print.id)).plates[0].storagePath).toBe(model.plates[0].storagePath);
+    } finally {
+      writeLast(bytes[bytes.length - 1]);
+    }
+  });
+
   it("keeps an original written to in place after its move across disks commits, its modified time put back", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { plates: ["Kept.stl"] });

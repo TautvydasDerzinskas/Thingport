@@ -441,6 +441,9 @@ export async function setFileRoleIn(
 ): Promise<PrintFile> {
   assertLane(lane, record.printId);
   const { printId } = record;
+  // The one it replaces first, as it becomes a supporting file, so the look at this one below is the last before the
+  // change and decides both whether it's there and whether it's sliced.
+  if (role === "PREPARED") await assertPreparedStillThere(printId, record.id);
   // Either way, a file that isn't there keeps its row as it is: not following a link, as one is no file of the
   // model's, and a disk that can't answer throws (Fs 1).
   const now = await entryState(managedPrintFilePath(record), "rename.look");
@@ -451,8 +454,6 @@ export async function setFileRoleIn(
       return tx.printFile.update({ where: { id: record.id }, data: { role: "SUPPORTING" } });
     });
   }
-  // The one it replaces is looked at too: it becomes a supporting file.
-  await assertPreparedStillThere(printId, record.id);
   // The same look decides both: a print that isn't there can't take the slot from one that is, and its facts are kept
   // only while it's the file they were read from (inode, size and modified time).
   const same = facts && now.ino === facts.ino && now.size === facts.size && now.mtimeNs === facts.mtimeNs;

@@ -65,7 +65,7 @@ export function buildMcpServer(ctx: McpToolContext, allowedTools: ReadonlySet<st
           const edits =
             tool.name === "edit_model" && Object.keys(args).some((k) => k !== "model_id" && k !== "favorite");
           if ((CHANGES_MODEL_FILES.has(tool.name) || edits) && typeof args.model_id === "string")
-            await assertNotToolModels([args.model_id]);
+            await assertNotToolModels([args.model_id], ctx.userId);
           const result = await tool.run(ctx, args);
           if (result instanceof WithImages) {
             return {

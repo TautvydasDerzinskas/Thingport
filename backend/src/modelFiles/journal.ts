@@ -303,7 +303,13 @@ async function placeAcross(
     throw new Error(`The staged file at ${staged} is gone`);
   }
   try {
-    if (was && (source.ino !== was.ino || source.size !== was.size || source.mtimeNs !== was.mtimeNs)) {
+    const changedSince =
+      was &&
+      (source.ino !== was.ino ||
+        source.size !== was.size ||
+        source.mtimeNs !== was.mtimeNs ||
+        (was.ctimeNs !== undefined && source.ctimeNs !== was.ctimeNs));
+    if (changedSince) {
       throw new HttpError(409, "The file changed while it was being copied; try again", "file_changed");
     }
     // Known at once, in memory, before either handle is closed or the journal amended: any of them failing still
@@ -366,6 +372,9 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
   const identity = identityOf(found);
   if (!identity || found.state !== "file") return "missing";
   const was: Stamp = { ...identity, ino: found.ino };
+  // Its change time too, compared at the looks before the rename or the copy (not across a rename, which moves it): a
+  // write that puts the size and modified time back is still seen.
+  const looked: Stamp = { ...was, ctimeNs: found.ctimeNs };
   // Told which file it's for (one this turn moved there): another put in its place since isn't moved for it.
   if (expected && !sameStamp(found, expected)) {
     throw new HttpError(409, "The file changed since it was moved there; it stays", "file_changed");
@@ -392,7 +401,7 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
     const outcome = await claim(async () => {
       // The source is looked at again last, right before the rename, so it takes the file found, not one put in its
       // place while the target was looked at.
-      const sourceChanged = async () => !sameStamp(await entryState(from, "journal.source"), was);
+      const sourceChanged = async () => !sameStamp(await entryState(from, "journal.source"), looked);
       if ((await entryState(to, "journal.target")).state !== "missing") {
         if (!via || !(await sameEntry(from, to, "journal.target"))) return "taken";
         // A rename replaces what's at its destination: a file at the journalled name isn't this move's to replace.
@@ -473,7 +482,7 @@ export async function move(op: Op, from: string, to: string, expected?: Stamp): 
     let now: Stamp = landedAs ?? was;
     if (outcome === "other disk") {
       await keptInPlace();
-      const { copied, ino, sourceCtimeNs } = await placeAcross(op, from, to, was);
+      const { copied, ino, sourceCtimeNs } = await placeAcross(op, from, to, looked);
       // The original as the copy read it, its change time too: a write that puts its bytes and modified time back
       // refuses the move until it commits, and keeps the original from its removal after.
       const original: Stamp = { ...was, ctimeNs: sourceCtimeNs };
