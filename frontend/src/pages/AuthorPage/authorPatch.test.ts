@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authorPatch } from "./authorPatch";
+import { authorFields, authorPatch } from "./authorPatch";
 
 const stored = { name: "Site name", bio: "Site bio", links: ["https://example.com/a b"] };
 
@@ -27,5 +27,14 @@ describe("authorPatch", () => {
   it("clears an emptied field, and has nothing to save when nothing changed", () => {
     expect(authorPatch(stored, { ...stored, bio: "  " }).patch).toEqual({ bio: null });
     expect(authorPatch(stored, { ...stored, links: ["https://example.com/a b", " "] }).savable).toBe(false);
+  });
+});
+
+describe("authorFields", () => {
+  it("starts the bio from what the page shows: the site's translation where there's no bio of its own", () => {
+    const author = { name: null, bio: "", bio_translated: "Translated bio", links: [] };
+    expect(authorFields(author)).toEqual({ name: "", bio: "Translated bio", links: [] });
+    expect(authorFields({ ...author, bio: "Own bio" }).bio).toBe("Own bio");
+    expect(authorFields({ ...author, bio_translated: null }).bio).toBe("");
   });
 });

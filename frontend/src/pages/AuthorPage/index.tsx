@@ -101,7 +101,9 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const [myLinks, setMyLinks] = useState<Author[]>(restored?.myLinks ?? []);
   const [linking, setLinking] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [editingAuthor, setEditingAuthor] = useState(false);
+  // Which opening of the editor is up, if any: a save closes the one that sent it, not one opened since.
+  const [editingAuthor, setEditingAuthor] = useState<number | null>(null);
+  const authorEditors = useRef(0);
   const [changingAvatar, setChangingAvatar] = useState(false);
   const [changingVisibility, setChangingVisibility] = useState(false);
   // Whether their models can be public at all: there's no Explore to show them on while social features are off.
@@ -122,7 +124,10 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         ? t("models:author.pageTitleWithName", { name: displayName })
         : undefined,
     subtitle: !isSelf && author ? t("models:author.subtitle") : undefined,
-    actions: !isSelf && author && isAdmin ? <AuthorActionsMenu onEdit={() => setEditingAuthor(true)} /> : undefined,
+    actions:
+      !isSelf && author && isAdmin ? (
+        <AuthorActionsMenu onEdit={() => setEditingAuthor(++authorEditors.current)} />
+      ) : undefined,
   });
 
   const handleError = (err: unknown, message?: string) => {
@@ -138,7 +143,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   useEffect(() => {
     shownAuthorId.current = authorId;
     // Its draft and Save are the author it was opened for.
-    setEditingAuthor(false);
+    setEditingAuthor(null);
   }, [authorId]);
 
   useEffect(() => {
@@ -261,9 +266,16 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     });
     if (!confirmed) return;
     setLinking(true);
+    const savesBefore = authorSaves.current;
     try {
       const result = await authorsApi.link(author.id);
-      setAuthor((current) => (current?.id === result.author.id ? result.author : current));
+      setAuthor((current) => {
+        if (current?.id !== result.author.id) return current;
+        if (authorSaves.current === savesBefore) return result.author;
+        // An edit saved while the claim was out is newer than the name, bio and links the claim read.
+        const { name, bio, bio_translated, links } = current;
+        return { ...result.author, name, bio, bio_translated, links };
+      });
       setMyLinks((prev) => [...prev, result.author]);
       onUserUpdated?.(result.user);
       showToast({ message: t("models:author.linkSuccess", { name: displayName }) });
@@ -543,15 +555,15 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
           onUnauthorized={onUnauthorized}
         />
       )}
-      {editingAuthor && author && (
+      {editingAuthor !== null && author && (
         <EditAuthorDialog
           author={author}
-          onClose={() => setEditingAuthor(false)}
+          onClose={() => setEditingAuthor(null)}
           onSaved={(saved) => {
             showToast({ message: t("models:author.editAuthor.saved") });
             // Saved after the page moved on to another author: that one's editor and read stand.
             if (saved.id !== shownAuthorId.current) return;
-            setEditingAuthor(false);
+            setEditingAuthor((open) => (open === editingAuthor ? null : open));
             authorSaves.current += 1;
             setAuthor(saved);
           }}

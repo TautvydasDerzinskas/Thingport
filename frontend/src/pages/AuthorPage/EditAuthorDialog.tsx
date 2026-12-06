@@ -24,7 +24,8 @@ import Alert from "@mui/material/Alert";
 import { keyframes } from "@emotion/react";
 import CircularProgress from "@mui/material/CircularProgress";
 import HelpTip from "../../components/HelpTip";
-import { authorPatch } from "./authorPatch";
+import useMediaQuery from "@mui/material/useMediaQuery";
+import { authorFields, authorPatch } from "./authorPatch";
 
 const appear = keyframes`from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; }`;
 const NAME_MAX_LENGTH = 200;
@@ -40,11 +41,12 @@ type Props = {
 export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthorized }: Props) {
   const { t } = useTranslation(["models", "common"]);
   // What the author looked like when the dialog opened: drafts are compared to this, not to a later `author`.
-  const [initial] = useState(() => ({ name: author.name ?? "", bio: author.bio ?? "", links: author.links ?? [] }));
+  const [initial] = useState(() => authorFields(author));
   const [name, setName] = useState(initial.name);
   const [bio, setBio] = useState(initial.bio);
   const [links, setLinks] = useState(() => initial.links.map((value) => ({ id: newLocalId(), value })));
   const [saving, setSaving] = useState(false);
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)", { noSsr: true });
   const [error, setError] = useState<string | null>(null);
 
   const { patch, savable } = authorPatch(initial, { name, bio, links: links.map((link) => link.value) });
@@ -71,7 +73,13 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
   };
 
   return (
-    <Dialog open onClose={() => !saving && onClose()} fullWidth maxWidth="sm">
+    <Dialog
+      open
+      onClose={() => !saving && onClose()}
+      fullWidth
+      maxWidth="sm"
+      transitionDuration={reducedMotion ? 0 : undefined}
+    >
       <DialogTitle>{t("models:author.editAuthor.edit")}</DialogTitle>
       <DialogContent>
         <Stack spacing={2.5} sx={{ mt: 0.5 }}>

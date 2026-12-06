@@ -16,8 +16,16 @@ describe("withScheme", () => {
     expect(withScheme("   ")).toBe("");
   });
 
+  it("takes a host with its port for an address, not a scheme", () => {
+    expect(withScheme("example.com:8443/shop")).toBe("https://example.com:8443/shop");
+    expect(withScheme("localhost:3000")).toBe("https://localhost:3000");
+    expect(withScheme("192.168.1.20:8000/models")).toBe("https://192.168.1.20:8000/models");
+    expect(isWebAddress(withScheme("example.com:8443/shop"))).toBe(true);
+  });
+
   it("doesn't hide another scheme behind https://", () => {
     expect(withScheme("javascript:alert(1)")).toBe("javascript:alert(1)");
+    expect(withScheme("mailto:123")).toBe("mailto:123");
   });
 });
 
