@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authorProfileUrl } from "./authorProfileUrl";
+import { authorProfileUrl, otherAuthorLinks } from "./authorProfileUrl";
 import { URLS } from "../providers/index.generated";
 
 const author = (provider: string, links: string[]) => ({ provider, external_id: "4242", links });
@@ -26,7 +26,20 @@ describe("authorProfileUrl", () => {
     expect(authorProfileUrl(author("printables", links.slice(0, 2)))).toBeNull();
   });
 
+  it("passes over a link the site's parsers can't read, rather than fail", () => {
+    const links = ["https://www.printables.com/@%/collections/liked", "https://www.printables.com/@maker_4242"];
+    expect(authorProfileUrl(author("printables", links))).toBe("https://www.printables.com/@maker_4242");
+  });
+
   it("has none for a site it doesn't know", () => {
     expect(authorProfileUrl(author("somewhere-else", ["https://example.com/me"]))).toBeNull();
+  });
+});
+
+describe("otherAuthorLinks", () => {
+  it("shows web addresses only, takes one without its scheme as https, and leaves the profile out", () => {
+    const profile = "https://www.printables.com/@maker_4242";
+    const links = ["example.com/shop", "javascript:alert(1)", profile, "https://example.org/portfolio", ""];
+    expect(otherAuthorLinks(links, profile)).toEqual(["https://example.com/shop", "https://example.org/portfolio"]);
   });
 });

@@ -30,7 +30,7 @@ import { useRememberedList } from "../../hooks/useRememberedList";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { useToast } from "../../components/ToastProvider";
 import { importProviderInfo, printProviderInfo, providerChipSx } from "../../constants/importProviders";
-import { authorProfileUrl } from "../../utils/authorProfileUrl";
+import { authorProfileUrl, otherAuthorLinks } from "../../utils/authorProfileUrl";
 import { SELF_AUTHOR_ID } from "../../constants/selfAuthor";
 import ModelCard from "../ModelsPage/ModelCard";
 import { CardSkeletons } from "../../components/media/CardSkeleton";
@@ -315,7 +315,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
 
   const providerInfo = isSelf ? null : importProviderInfo(author?.provider);
   const profileUrl = isSelf || !author ? null : authorProfileUrl(author);
-  const cleanedLinks = author?.links.filter((link) => link !== profileUrl);
+  const otherLinks = author ? otherAuthorLinks(author.links, profileUrl) : undefined;
   const bioText = isSelf ? viewer?.bio || null : author?.bio || author?.bio_translated;
   const avatarUrl = isSelf ? viewer?.avatar_url : (author?.avatar_url ?? undefined);
 
@@ -457,7 +457,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         bio={bioText}
         // A user's bio is shown as the other users see it on Explore.
         bioMarkdown={isSelf}
-        links={isSelf ? viewer?.links : cleanedLinks}
+        links={isSelf ? viewer?.links : otherLinks}
         achievements={isSelf && social?.achievements ? <MyAchievements /> : undefined}
       >
         <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 2, mb: 2 }}>

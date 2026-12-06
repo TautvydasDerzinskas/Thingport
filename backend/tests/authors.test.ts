@@ -284,4 +284,29 @@ describe("editing an author", () => {
       bioEdited: true,
     });
   });
+
+  it("keeps an edit saved after the import's upsert, before it writes the name", async () => {
+    const info = {
+      ...authorInfo("makerworld", "edit-race-late", `Site name ${stamp}`),
+      links: ["https://example.com/a"],
+    };
+    const author = (await upsertAuthorFromImport(info))!;
+    const upsert = prisma.author.upsert.bind(prisma.author);
+    // The upsert's row still says nothing was edited; the admin's save lands right after it.
+    const spied = vi.spyOn(prisma.author, "upsert").mockImplementationOnce(((args: Parameters<typeof upsert>[0]) =>
+      upsert(args).then(async (row) => {
+        await editAuthor(author.id, { name: `Fixed ${stamp}`, links: ["https://example.com/admin"] });
+        return row;
+      })) as never);
+    try {
+      await upsertAuthorFromImport({ ...info, name: `New site name ${stamp}`, links: ["https://example.com/b"] });
+    } finally {
+      spied.mockRestore();
+    }
+
+    expect(await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).toMatchObject({
+      name: `Fixed ${stamp}`,
+      links: ["https://example.com/admin"],
+    });
+  });
 });
