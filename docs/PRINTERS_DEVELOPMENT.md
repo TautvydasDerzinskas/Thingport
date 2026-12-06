@@ -33,10 +33,12 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
 - **`lib/prusa.mjs`**: PrusaSlicer's vendor bundles (`<Vendor>.ini`), whose presets may inherit several parents.
 - **`lib/cura.mjs`**: Cura's machine definitions, which inherit down to `fdmprinter`.
 - **`lib/condition.mjs`**: the `compatible_printers_condition` language presets use to say which printers they fit,
-  parsed rather than evaluated. A printer's settings reach a condition as the slicer gives them: each read as its
-  option's type, each option a printer preset holds and it doesn't set at the slicer's default, and PrusaSlicer's
-  per-extruder lists one item per nozzle. `lib/optionTypes.mjs` holds those types, defaults and lists for PrusaSlicer
-  and OrcaSlicer; `scripts/printers/option-types.mjs` generates it from their `PrintConfig.cpp` and `Preset.cpp`.
+  parsed rather than evaluated, by the grammar and value types of the slicers' placeholder parser (what it can't read,
+  its functions among them, makes a condition unreadable). A printer's settings reach a condition as the slicer gives
+  them: each read as its option's type, each option a printer preset holds and it doesn't set at the slicer's default,
+  PrusaSlicer's per-extruder lists one item per nozzle, and an item of OrcaSlicer's lists of enums as the number its
+  name stands for. `lib/optionTypes.mjs` holds those types, defaults, lists and numbers for PrusaSlicer and OrcaSlicer;
+  `scripts/printers/option-types.mjs` generates it from their `PrintConfig.cpp`, `Preset.cpp` and `PrintConfig.hpp`.
 
 A copy for a printer (`backend/src/adapter/printer.ts`) names these presets. What it needs for one printer in one slicer
 is its recipe, which `backend/src/adapter/recipe.ts` makes of a catalogue printer: `backend/src/printers/targets.ts`
@@ -69,11 +71,12 @@ name the preset the user's slicer has for their printer.
 ## Updating it
 
 1. Bump a source's `ref` in `scripts/printers/sources.json` to its new release. For PrusaSlicer or OrcaSlicer, run
-   `node scripts/printers/option-types.mjs` too, for their options' types and defaults.
+   `node scripts/printers/option-types.mjs` too, for their options' types, defaults and enum numbers.
 2. Run `npm run printers:update`. It prints what it read, then a line with the printer count, pictures and how many
    beds and heights the sources disagree on; the report, with each source's problems, is in the cache folder.
 3. Run the backend's `tests/printerCatalogue.test.ts` and Grab's `src/printers/catalogue.test.ts`, then commit
-   `backend/assets/printers/` and `extension/public/printers/` with the source change.
+   `backend/assets/printers/` and `extension/public/printers/` with the source change, and
+   `scripts/printers/lib/optionTypes.mjs` too after a PrusaSlicer or OrcaSlicer bump.
 
 A printer whose id changes (a renamed model) is a new printer to anything that stored the old id, so look at ids
 that disappear before committing.

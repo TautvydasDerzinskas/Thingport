@@ -390,6 +390,29 @@ ${triangle("1", "red", 'pid="10" pindex="0"')}${triangle("2", "blue", 'pid="11" 
     expect(await extruders(bytes)).toEqual(["1", "0"]);
   });
 
+  it("keep the filaments a file numbers an assembly's parts with in rows that name no part, by their places", async () => {
+    // As above, but the rows give no ids: each is the part at its place, as the copies read it.
+    const bytes = await placedFrom(
+      {
+        "assembly.model": `<object id="8" type="model" name="pair"><components>
+<component p:path="/3D/Objects/red.model" objectid="1"/>
+<component p:path="/3D/Objects/blue.model" objectid="2" transform="1 0 0 0 1 0 0 0 1 5 0 0"/>
+</components></object>
+<object id="9" type="model" name="wrapped"><components><component objectid="8"/></components></object>`,
+        "red.model": `${colourGroup("10", "#FF0000")}${triangle("1", "red", 'pid="10" pindex="0"')}`,
+        "blue.model": `${colourGroup("10", "#0000FF")}${triangle("2", "blue", 'pid="10" pindex="0"')}`,
+      },
+      [["assembly.model", "9"]],
+      `<config><object id="9">
+  <part subtype="normal_part"><metadata key="extruder" value="2"/></part>
+  <part subtype="normal_part"><metadata key="extruder" value="1"/></part>
+</object></config>`,
+    );
+    const pkg = await readPlainPackage(await JSZip.loadAsync(bytes));
+    expect(pkg.settings.filament_colour).toEqual(["#0000FF", "#FF0000"]);
+    expect(await extruders(bytes)).toEqual(["1", "0"]);
+  });
+
   it("give each mesh of an assembly inside an assembly its own filament", async () => {
     // Object 9 holds assembly 8 and a green mesh; assembly 8 a red mesh and a blue one.
     const bytes = await placedFrom(

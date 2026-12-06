@@ -16,7 +16,7 @@ import { Condition, optionValue, slicerFloats } from "../../scripts/printers/lib
 import { alternatives, nameKey, splitConfig, stripBrand } from "../../scripts/printers/lib/identity.mjs";
 import { readOrcaProfiles } from "../../scripts/printers/lib/orca.mjs";
 import { readPrusaProfiles } from "../../scripts/printers/lib/prusa.mjs";
-import { optionTypes, printerDefaults } from "../../scripts/printers/option-types.mjs";
+import { enumListValues, optionTypes, printerDefaults } from "../../scripts/printers/option-types.mjs";
 
 const DIR = path.resolve(__dirname, "../assets/printers");
 
@@ -148,8 +148,11 @@ describe("the catalogue generator", () => {
     expect(() => test("num_extruders == 2 and -num_extruders")).toThrow(/isn't true or false/);
     expect(() => test("num_extruders == 1 or nozzle_diameter[0]")).toThrow(/isn't true or false/);
     expect(() => test("!num_extruders")).toThrow(/isn't true or false/);
-    expect(test("num_extruders")).toBe(false);
-    expect(new Condition('"true"').test({})).toBe(true);
+    // A condition that comes to anything else is refused, as the slicers refuse it, the text "true" too.
+    expect(() => test("num_extruders")).toThrow(/isn't true or false/);
+    expect(() => test("+num_extruders")).toThrow(/isn't true or false/);
+    expect(() => new Condition('"true"').test({})).toThrow(/isn't true or false/);
+    expect(new Condition("false").test({})).toBe(false);
     // A number beside text is written as the slicers write it, to 6 significant digits.
     const text = (src: string) => new Condition(src).test({ h: 123.4567, small: 0.00001, big: 1234567.5, d: 0.4 });
     expect(text('h == "123.457" and h != "123.4567" and d == "0.4"')).toBe(true);
@@ -205,18 +208,65 @@ describe("the catalogue generator", () => {
     expect(whole('wrapping_detection_layers == "1e+06"')).toBe(false);
     expect(new Condition('wrapping_detection_layers == "1e+06"').test(layers)).toBe(true);
     expect(new Condition('1000000 == "1000000" and 1000000.0 == "1e+06"').test({})).toBe(true);
-    // A sign on text is refused even past an operand that decides the rest, as the slicers read every one; one on a
-    // number there is fine.
+    // A minus on text is refused even past an operand that decides the rest, as the slicers read every one; one on a
+    // number there is fine. A plus passes any value on as it is.
     const fff = { printer_technology: "FFF", printer_notes: "MK4", num_extruders: 1 };
     const sla = 'printer_technology == "SLA"';
     expect(() => new Condition(`${sla} and -printer_notes > 0`).test(fff)).toThrow(/isn't a number/);
-    expect(() => new Condition(`!(${sla}) or +printer_notes > 0`).test(fff)).toThrow(/isn't a number/);
     expect(new Condition(`${sla} and -num_extruders < 0`).test(fff)).toBe(false);
+    expect(new Condition('+printer_notes == "MK4"').test(fff)).toBe(true);
     // So is a pattern that isn't one, past an operand that decides the rest; one that compiles and doesn't match is fine.
     expect(() => new Condition("+num_extruders == 1 or printer_notes =~ /[/").test(fff)).toThrow(
       /Invalid regular expression/,
     );
     expect(new Condition("+num_extruders == 1 or printer_notes =~ /.*XL.*/").test(fff)).toBe(true);
+    // A pattern matches only text: a number is refused, as both slicers refuse it.
+    expect(() => new Condition("+num_extruders =~ /1/").test(fff)).toThrow(/only text/);
+    expect(new Condition("printer_notes =~ /MK.*/ and printer_notes !~ /XL/").test(fff)).toBe(true);
+  });
+
+  it("reads a condition by the slicers' grammar and value types", () => {
+    const env = { nozzle_diameter: [0.4, 0.6, 0.8], num_extruders: 1, printer_notes: 'say "hi"' };
+    const prusa = {
+      types: new Map([
+        ["nozzle_diameter", "coFloats"],
+        ["num_extruders", "coInt"],
+        ["printer_notes", "coString"],
+      ]),
+      prusa: true,
+    };
+    const test = (src: string) => new Condition(src).test(env, prusa);
+    // An index is an additive expression, and must come to a whole number by its type: a fraction is refused, signed or
+    // not, though a setting of no known type (eufyMake's) may index by its value.
+    expect(test("nozzle_diameter[1 + 1] == 0.8 and nozzle_diameter[num_extruders * 2 - 1] == 0.6")).toBe(true);
+    expect(test("nozzle_diameter[+1] == 0.6")).toBe(true);
+    expect(() => test("nozzle_diameter[+1.0] == 0.6")).toThrow(/whole number/);
+    expect(() => test("nozzle_diameter[1 + 0.0] == 0.6")).toThrow(/whole number/);
+    expect(new Condition("nozzle_diameter[num_extruders + 1] == 0.8").test(env)).toBe(true);
+    // Arithmetic as the parser works it: two whole numbers make a whole one, a fraction makes a fraction, a plus beside
+    // text joins them as text, and dividing by zero is refused.
+    expect(test("1 + 2 * 3 == 7 and (1 + 2) * 3 == 9 and 7 / 2 == 3 and 7 % 4 == 3 and -7 / 2 == -3")).toBe(true);
+    expect(test("7.0 / 2 == 3.5 and 7 / 2.0 == 3.5 and 1.5e1 == 15 and 2.5 % 1 == 0.5")).toBe(true);
+    expect(test('"a" + 1 == "a1" and 1 + "a" == "1a" and "n" + num_extruders == "n1" and "d" + 0.5 == "d0.5"')).toBe(
+      true,
+    );
+    expect(() => test('"a" - 1 == 0')).toThrow(/isn't a number/);
+    expect(() => test("1 / 0 == 0")).toThrow(/division by zero/);
+    expect(() => test("1 % 0 == 0")).toThrow(/division by zero/);
+    // Comparisons chain, an order before an equality; <> is !=.
+    expect(test("1 < 2 == true and 2 <> 3 and 1 == 1 == true")).toBe(true);
+    // A choice reads only the branch it takes, on a true or false value.
+    expect(test("num_extruders > 1 ? unknown_variable : nozzle_diameter[0] == 0.4")).toBe(true);
+    expect(test("num_extruders == 1 ? true : unknown_variable")).toBe(true);
+    expect(test("num_extruders == 1 ? false : true ? true : true")).toBe(false);
+    expect(() => test("num_extruders ? true : false")).toThrow(/isn't true or false/);
+    // Text takes only the escapes the parser knows; keywords are lower case; functions aren't read.
+    expect(test(String.raw`printer_notes == "say \"hi\"" and "a\\b" + "\n" == "a\\b\n"`)).toBe(true);
+    expect(() => test(String.raw`printer_notes == "a\tb"`)).toThrow(/invalid escape/);
+    expect(() => test("num_extruders == 1 AND true")).toThrow(/trailing tokens/);
+    expect(() => test("TRUE")).toThrow(/unknown variable/);
+    expect(() => test("size(nozzle_diameter) == 3")).toThrow(/isn't read here/);
+    expect(() => test("min(1, 2) == 1")).toThrow(/bad token/);
   });
 
   it("reads a profile's list of numbers as the slicers do", () => {
@@ -257,8 +307,13 @@ describe("the catalogue generator", () => {
     expect([read("coStrings", ""), read("coStrings", "a;"), read("coStrings", "a; ")]).toEqual([[], ["a", ""], ["a"]]);
     expect(read("coStrings", '"a" b')).toBeUndefined();
     expect(read("coEnum", "corexy")).toBe("corexy");
-    // Points and lists of enums: nothing a condition reads.
+    // Points and PrusaSlicer's lists of enums: nothing a condition reads.
     expect([read("coPoints", "0x0,200x0"), read("coEnums", "direct_drive")]).toEqual([undefined, undefined]);
+    // OrcaSlicer's, each item as the number its name stands for; a name the enum doesn't have is refused.
+    const extruder = { "Direct Drive": 0, Bowden: 1 };
+    expect(optionValue("coEnums", "extruder_type", "Bowden, Direct Drive,nil", "orca", extruder)).toEqual([1, 0, null]);
+    expect(optionValue("coEnums", "extruder_type", "Bowden,direct", "orca", extruder)).toBeUndefined();
+    expect(optionValue("coEnums", "extruder_type", "Bowden", "prusa", extruder)).toBeUndefined();
   });
 
   it("reads each option's type from the slicer's own declarations", () => {
@@ -377,6 +432,59 @@ describe("the catalogue generator", () => {
     expect(() => printerDefaults(config, preset('"print_settings_id"'))).toThrow(/print_settings_id: .*not a string/);
   });
 
+  it("reads the number each name of a list of enums stands for from the slicer's own enums", () => {
+    const config = (keys: string) => String.raw`
+      static const t_config_enum_values s_keys_map_ExtruderType = { { "Direct Drive", etDirectDrive }, { "Bowden", etBowden } };
+      static t_config_enum_values s_keys_map_NozzleVolumeType { { "Standard", int(NozzleVolumeType::nvtStandard) }, { "Hybrid", nvtHybrid }, { "E3D", nvtE3D } };
+      static t_config_enum_values s_keys_map_Hex { { "a", hexA }, { "b", hexB } };
+      ${keys}
+      PrintConfigDef::PrintConfigDef() {}
+      void PrintConfigDef::init_fff_params() {
+        def = this->add("extruder_type", coEnums);
+        def->enum_keys_map = &ConfigOptionEnum<ExtruderType>::get_enum_values();
+        def = this->add("nozzle_volume_type", coEnums);
+        def->set_enum<NozzleVolumeType>({ "Standard", "Hybrid" });
+        def = this->add("gcode_flavor", coEnum);
+        def->enum_keys_map = &ConfigOptionEnum<Hex>::get_enum_values();
+      }
+      void PrintConfigDef::handle_legacy(t_config_option_key &opt_key, std::string &value) {}`;
+    const headers = [
+      String.raw`enum ExtruderType { etDirectDrive = 0, etBowden, etMax = etBowden };
+      enum class NozzleVolumeType : unsigned char {
+        nvtStandard, // the first
+        nvtHybrid = 3,
+        /* skipped */ nvtE3D = nvtStandard,
+      };
+      enum Hex { hexA = 0x1, hexB };`,
+      "enum Twice { twA }; enum Twice { twA };",
+    ];
+    // Given, an earlier value's, or one past the value before; only lists of enums.
+    expect(Object.fromEntries(enumListValues(config(""), headers))).toEqual({
+      extruder_type: [
+        ["Direct Drive", 0],
+        ["Bowden", 1],
+      ],
+      nozzle_volume_type: [
+        ["Standard", 0],
+        ["Hybrid", 3],
+        ["E3D", 0],
+      ],
+    });
+    // One it can't read, or can't tell from another of the name, stops it where a list needs it.
+    const hex = 'def = this->add("hex", coEnums); def->enum_keys_map = &ConfigOptionEnum<Hex>::get_enum_values();';
+    expect(() =>
+      enumListValues(
+        config("").replace("void PrintConfigDef::handle_legacy", `${hex}\nvoid PrintConfigDef::handle_legacy`),
+        headers,
+      ),
+    ).toThrow(/can't read the number of Hex::hexA/);
+    const twice = config('static const t_config_enum_values s_keys_map_Twice = { { "a", twA } };').replace(
+      "void PrintConfigDef::handle_legacy",
+      'def = this->add("twice", coEnums); def->enum_keys_map = &ConfigOptionEnum<Twice>::get_enum_values();\nvoid PrintConfigDef::handle_legacy',
+    );
+    expect(() => enumListValues(twice, headers)).toThrow(/twice: its enum Twice is defined twice/);
+  });
+
   it("reads an Orca printer's settings in a process's condition as the slicer reads them", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-profiles-"));
     const write = (file: string, json: object) => {
@@ -399,7 +507,7 @@ describe("the catalogue generator", () => {
             single_extruder_multi_material: "0",
             printer_structure: "corexy",
             extruder_colour: ["#FF0000"],
-            extruder_type: ["Direct Drive"],
+            extruder_type: ["Bowden"],
             use_relative_e_distances: "0",
             default_print_profile: "0.20",
             support_chamber_temp_control: "0",
@@ -436,8 +544,11 @@ describe("the catalogue generator", () => {
         ["Text", 'default_print_profile == "0.20"'],
         ["Percent", "retract_before_wipe[0] < 100"],
         ["Trailing comma", "retraction_length[0] == 0.8 and retraction_length[2] == 0.8"],
-        // A list of enums, which the slicer gives a condition as their numbers, isn't read.
-        ["Enum list", 'extruder_type[0] == "Direct Drive"'],
+        // An item of a list of enums is the number its name stands for; a list of them isn't read without an index.
+        ["Bowden", "extruder_type[0] == 1"],
+        ["Direct drive", "extruder_type[0] == 0"],
+        ["Enum name", 'extruder_type[0] == "Bowden"'],
+        ["Enum list", "extruder_type == 1"],
         // The preset's own name, and a true-or-false setting's default where the machine doesn't give it.
         ["Named", 'printer_preset == "Acme One odd nozzle"'],
         ["Relative E", "use_relative_e_distances"],
@@ -455,6 +566,7 @@ describe("the catalogue generator", () => {
       expect(Object.fromEntries(fits)).toEqual({
         "Acme One 0.4 nozzle": [
           "Absolute E",
+          "Bowden",
           "Chamber",
           "Fine",
           "Own layers",
@@ -463,9 +575,34 @@ describe("the catalogue generator", () => {
           "Text",
           "Trailing comma",
         ],
-        "Acme One odd nozzle": ["Default layers", "Fine", "Multi", "Named", "Relative E", "Trailing comma", "Unread"],
-        "Acme One three nozzles": ["Default layers", "Fine", "Multi", "Relative E", "Third", "Trailing comma"],
-        "Acme One blank first": ["Default layers", "Fine", "Multi", "Relative E", "Trailing comma", "Unread"],
+        "Acme One odd nozzle": [
+          "Default layers",
+          "Direct drive",
+          "Fine",
+          "Multi",
+          "Named",
+          "Relative E",
+          "Trailing comma",
+          "Unread",
+        ],
+        "Acme One three nozzles": [
+          "Default layers",
+          "Direct drive",
+          "Fine",
+          "Multi",
+          "Relative E",
+          "Third",
+          "Trailing comma",
+        ],
+        "Acme One blank first": [
+          "Default layers",
+          "Direct drive",
+          "Fine",
+          "Multi",
+          "Relative E",
+          "Trailing comma",
+          "Unread",
+        ],
       });
       // As many extruders as the conditions count, the nozzle named from the first size they read.
       expect(variants.map((v: any) => [v.extruders, v.nozzle])).toEqual([

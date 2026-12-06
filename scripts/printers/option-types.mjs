@@ -1,7 +1,8 @@
 // Writes lib/optionTypes.mjs from PrusaSlicer's and OrcaSlicer's own code at the release sources.json pins: the type
-// each reads every option as, from the options PrintConfigDef declares (src/libslic3r/PrintConfig.cpp), and the default
+// each reads every option as, from the options PrintConfigDef declares (src/libslic3r/PrintConfig.cpp), the default
 // of each option a printer preset holds (Preset::printer_options in src/libslic3r/Preset.cpp), as a preset file writes
-// it. Run it after bumping either one's ref:
+// it, and the number each name of OrcaSlicer's lists of enums stands for (PrintConfig.hpp and the headers it includes).
+// Run it after bumping either one's ref:
 //
 //   node scripts/printers/option-types.mjs                       fetch each slicer's files from GitHub
 //   node scripts/printers/option-types.mjs prusaslicer=<dir> orcaslicer=<dir>   or read them from a copy of libslic3r
@@ -14,9 +15,11 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 // `sizesLists`: the slicer sizes a printer's per-extruder lists to its nozzles when it loads one (Preset::normalize).
 // OrcaSlicer does so only for a printer without single-extruder multi-material, by its extruder variants, which the
 // readers don't follow, so its lists stay as the preset gives them.
+// `enumLists`: its placeholder parser gives a condition an item of a list of enums, as the number its name stands for
+// (PrusaSlicer's reads none).
 const SLICERS = [
-  { id: "prusaslicer", prefix: "PRUSA", sizesLists: true },
-  { id: "orcaslicer", prefix: "ORCA", sizesLists: false },
+  { id: "prusaslicer", prefix: "PRUSA", sizesLists: true, enumLists: false },
+  { id: "orcaslicer", prefix: "ORCA", sizesLists: false, enumLists: true },
 ];
 
 /** The text with its comments blanked out, so a declaration that's commented out isn't read. */
@@ -157,19 +160,83 @@ export function optionTypes(source) {
   return types;
 }
 
-/** Each enum's names by the value each stands for (its s_keys_map_*): where two share one, the one sorting last, as
+/** Each enum's keys map (its s_keys_map_*), by the enum: the names, each with the value it stands for. */
+function enumKeys(text) {
+  const maps = new Map();
+  for (const m of text.matchAll(/\bs_keys_map_(\w+)\s*=?\s*\{([\s\S]*?)\};/g))
+    maps.set(
+      m[1],
+      [...m[2].matchAll(/\{\s*"((?:[^"\\]|\\.)*)"\s*,\s*([^{}]+?)\s*\}/g)].map((e) => [e[1], lastWord(e[2])]),
+    );
+  return maps;
+}
+
+/** Each enum's names by the value each stands for: where two share one, the one sorting last, as
  *  enum_names_from_keys_map leaves it, iterating a std::map. */
 function enumNames(text) {
   const enums = new Map();
-  for (const m of text.matchAll(/\bs_keys_map_(\w+)\s*=?\s*\{([\s\S]*?)\};/g)) {
+  for (const [type, keys] of enumKeys(text)) {
     const names = new Map();
-    for (const e of m[2].matchAll(/\{\s*"((?:[^"\\]|\\.)*)"\s*,\s*([^{}]+?)\s*\}/g)) {
-      const value = lastWord(e[2]);
-      if (!names.has(value) || names.get(value) < e[1]) names.set(value, e[1]);
-    }
-    enums.set(m[1], names);
+    for (const [name, value] of keys) if (!names.has(value) || names.get(value) < name) names.set(value, name);
+    enums.set(type, names);
   }
   return enums;
+}
+
+/** Each enum the headers define, with the number of each of its values: the one it's given, an earlier value's, or one
+ *  past the value before it. A value written another way (hex, a sum) is unknown, as are the ones after it, and so is
+ *  every value of an enum two headers define; each throws only where it's needed. */
+function enumConstants(headers) {
+  const enums = new Map();
+  for (const header of headers)
+    for (const m of withoutComments(header).matchAll(
+      /\benum\s+(?:class\s+|struct\s+)?(\w+)\s*(?::[\w\s]+)?\{([^{}]*)\}/g,
+    )) {
+      const values = new Map();
+      let next = 0;
+      for (const item of m[2].split(",").map((s) => s.trim())) {
+        const [, name, given] = /^(\w+)\s*(?:=\s*([\s\S]+))?$/.exec(item) ?? [];
+        if (!name) continue;
+        const value =
+          given === undefined
+            ? next
+            : /^-?\d+$/.test(given.trim())
+              ? Number(given)
+              : (values.get(given.trim()) ?? null);
+        values.set(name, value);
+        next = value === null ? null : value + 1;
+      }
+      enums.set(m[1], enums.has(m[1]) ? null : values);
+    }
+  return enums;
+}
+
+/** The number each name of each enum list stands for, by key, as OrcaSlicer's placeholder parser gives a condition one
+ *  item of such a list. */
+export function enumListValues(source, headers) {
+  const keys = enumKeys(withoutComments(source));
+  const constants = enumConstants(headers);
+  const lists = new Map();
+  for (const declaration of declarations(source)) {
+    if (declaration.type !== "coEnums") continue;
+    const declared = /ConfigOptionEnum<(\w+)>::get_enum_values|set_enum<(\w+)>/.exec(declaration.code);
+    const type = declared?.[1] ?? declared?.[2];
+    for (const { key } of declaration.keys) {
+      const names = keys.get(type);
+      const values = constants.get(type);
+      if (values === null) throw new Error(`${key}: its enum ${type} is defined twice`);
+      if (!names || !values) throw new Error(`${key}: the values of its enum ${type} not found`);
+      lists.set(
+        key,
+        names.map(([name, value]) => {
+          if (typeof values.get(value) !== "number")
+            throw new Error(`${key}: can't read the number of ${type}::${value}`);
+          return [name, values.get(value)];
+        }),
+      );
+    }
+  }
+  return lists;
 }
 
 /** The name an enum's value is written as: its type from `ConfigOptionEnum<T>`, its own `T::` or the declaration's
@@ -354,7 +421,7 @@ async function main() {
   const { sources } = JSON.parse(readFileSync(path.join(HERE, "sources.json"), "utf8"));
   const given = Object.fromEntries(process.argv.slice(2).map((arg) => arg.split(/=(.*)/s).slice(0, 2)));
   const blocks = [];
-  for (const { id, prefix, sizesLists } of SLICERS) {
+  for (const { id, prefix, sizesLists, enumLists } of SLICERS) {
     const source = sources.find((s) => s.id === id);
     const config = await read(given[id], source, "PrintConfig.cpp");
     const preset = await read(given[id], source, "Preset.cpp");
@@ -376,15 +443,29 @@ async function main() {
         .map(([key, value]) => `  ${key}: ${quoted(value)},`)
         .join("\n")}\n};`,
     );
+    if (enumLists) {
+      // The enums' numbers are in PrintConfig.hpp and the headers beside it that it includes.
+      const header = await read(given[id], source, "PrintConfig.hpp");
+      const included = [...withoutComments(header).matchAll(/^\s*#include\s+"([\w.]+)"/gm)].map((m) => m[1]);
+      const headers = [header, ...(await Promise.all(included.map((file) => read(given[id], source, file))))];
+      const lists = [...enumListValues(config, headers)].toSorted(([a], [b]) => a.localeCompare(b));
+      const name = (s) => (/^[A-Za-z_$][\w$]*$/.test(s) ? s : JSON.stringify(s));
+      blocks.push(
+        `/** The number each name of ${label}'s lists of enums stands for, by key. */\nexport const ${prefix}_ENUM_VALUES = {\n${lists
+          .map(([key, names]) => `  ${key}: {\n${names.map(([n, v]) => `    ${name(n)}: ${v},`).join("\n")}\n  },`)
+          .join("\n")}\n};`,
+      );
+    }
     if (sizesLists)
       blocks.push(
         `/** The options ${label} sizes to a printer's nozzles. */\nexport const ${prefix}_EXTRUDER_KEYS = words(\`\n${wrap(extruderKeys.toSorted(), 118, "  ")}\n\`);`,
       );
     console.log(`${label}: ${types.size} options, ${defaults.size} printer defaults`);
   }
-  const out = `// Generated by scripts/printers/option-types.mjs from each slicer's PrintConfig.cpp and Preset.cpp at the release
-// sources.json pins: don't edit it, run that again after bumping one. Each option the slicer knows, by key: the type it
-// reads it as; and the default of each option a printer preset holds, as a preset file writes it.
+  const out = `// Generated by scripts/printers/option-types.mjs from each slicer's PrintConfig.cpp, Preset.cpp and PrintConfig.hpp at
+// the release sources.json pins: don't edit it, run that again after bumping one. Each option the slicer knows, by key:
+// the type it reads it as; the default of each option a printer preset holds, as a preset file writes it; and the
+// number each name of a list of enums stands for, where a condition reads one.
 
 const words = (text) => text.trim().split(/\\s+/);
 const table = (groups) =>

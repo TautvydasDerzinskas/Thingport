@@ -4,8 +4,22 @@
 // compatible.
 
 const TOKEN =
-  /\s*(?:(\d+\.\d*|\d*\.\d+|\d+)|("(?:[^"\\]|\\.)*")|([A-Za-z_][A-Za-z0-9_]*)|(==|!=|<=|>=|=~|!~|&&|\|\||[<>!()[\]+-]))/y;
+  /\s*(?:((?:\d+\.\d*|\d*\.\d+)(?:[eE][+-]?\d+)?|\d+)|("(?:[^"\\]|\\.)*")|([A-Za-z_][A-Za-z0-9_]*)|(==|!=|<>|<=|>=|=~|!~|&&|\|\||[<>!()[\]+\-*/%?:]))/y;
 const WORDS = new Set(["and", "or", "not"]);
+// The parsers' other keywords: their functions (min(), one_of() and the like) and statements, which aren't read here.
+const KEYWORDS = new Set(
+  "digits zdigits empty if int is_nil local inf else elsif endif global interpolate_table min max random regex_replace filament_change repeat round floor ceil one_of size".split(
+    " ",
+  ),
+);
+
+/** A string literal's text, as the parsers unescape one: only \r, \n, \" and \\. */
+function literalText(quoted) {
+  return quoted.slice(1, -1).replace(/\\(.)/g, (_, c) => {
+    if (!'rn"\\'.includes(c)) throw new Error(`invalid escape sequence \\${c}`);
+    return c === "r" ? "\r" : c === "n" ? "\n" : c;
+  });
+}
 
 function tokenize(src) {
   const out = [];
@@ -30,11 +44,11 @@ function tokenize(src) {
     const [, num, string, ident, op] = m;
     // A number without a point is a whole one (int_), with one a fraction (strict_double).
     if (num !== undefined) out.push({ kind: "num", value: Number(num), integer: !num.includes(".") });
-    else if (string !== undefined) out.push({ kind: "str", value: JSON.parse(string) });
+    else if (string !== undefined) out.push({ kind: "str", value: literalText(string) });
     else if (ident !== undefined) {
-      const low = ident.toLowerCase();
-      if (WORDS.has(low)) out.push({ kind: "op", value: low });
-      else if (low === "true" || low === "false") out.push({ kind: "bool", value: low === "true" });
+      // Keywords are lower case, as the parsers spell them.
+      if (WORDS.has(ident)) out.push({ kind: "op", value: ident });
+      else if (ident === "true" || ident === "false") out.push({ kind: "bool", value: ident === "true" });
       else out.push({ kind: "id", value: ident });
     } else out.push({ kind: "op", value: op });
     i = TOKEN.lastIndex;
@@ -112,11 +126,12 @@ function slicerStrings(text) {
 /**
  * A setting's value as a condition reads it, from its text: read as the slicer reads its option's type (`type`, from
  * optionTypes.mjs; each type's deserialize in Config.hpp), then given to the condition as its placeholder parser gives
- * that type. `slicer` is "prusa" or "orca", where they differ. Undefined where a condition gets no value it can read:
- * text the type refuses, points and lists of enums, and a float-or-percent given as a percent or naming a line width,
- * which the slicer works out from other settings.
+ * that type. `slicer` is "prusa" or "orca", where they differ; `enums`, the number each name of a list of enums stands
+ * for (optionTypes.mjs). Undefined where a condition gets no value it can read: text the type refuses, points,
+ * PrusaSlicer's lists of enums, and a float-or-percent given as a percent or naming a line width, which the slicer works
+ * out from other settings.
  */
-export function optionValue(type, key, text, slicer) {
+export function optionValue(type, key, text, slicer, enums) {
   const orca = slicer === "orca";
   const scalar = (pattern) => {
     const number = pattern.exec(text.trimStart());
@@ -164,14 +179,23 @@ export function optionValue(type, key, text, slicer) {
       return slicerStrings(text);
     case "coEnum":
       return text;
+    case "coEnums": {
+      // Only OrcaSlicer's placeholder parser reads one, an item as the number its name stands for; a name the enum
+      // doesn't have is text the slicer refuses.
+      if (!orca || !enums) return undefined;
+      const items = listItems(text).map((raw) => {
+        const item = raw.trim();
+        return item === "nil" ? null : Object.hasOwn(enums, item) ? enums[item] : undefined;
+      });
+      return items.includes(undefined) ? undefined : items;
+    }
     default:
       return undefined;
   }
 }
 
-const isNumber = (x) => typeof x === "number";
-/** A number as the placeholder parser writes one to compare it with text (std::ostream's default, as printf's %g with
- *  6 significant digits): "0.4" == 0.4 holds, and 123.4567 reads "123.457". */
+/** A number as the placeholder parser writes a fraction to compare it with text (std::ostream's default, as printf's %g
+ *  with 6 significant digits): "0.4" == 0.4 holds, and 123.4567 reads "123.457". */
 function numberText(x) {
   if (x === 0 || !Number.isFinite(x)) return String(x);
   const exponent = Number(x.toExponential(5).split("e")[1]);
@@ -182,18 +206,28 @@ function numberText(x) {
   }
   return trim(x.toFixed(5 - exponent));
 }
-// The placeholder parser compares as text when either side is text: a whole number (an integer option's, the count of
-// extruders, one written without a point) as std::to_string writes it, any other as above.
-const asText = (x, integer) => (isNumber(x) ? (integer ? String(x) : numberText(x)) : String(x));
-// The types whose values the placeholder parser reads as whole numbers, and the lists OrcaSlicer reads without an index.
-const INTEGER_TYPES = new Set(["coInt", "coInts"]);
+
+// The types whose values the placeholder parser gives as whole numbers (an enum list's item as its number, in
+// OrcaSlicer), and the lists OrcaSlicer reads without an index.
+const INTEGER_TYPES = new Set(["coInt", "coInts", "coEnums"]);
 const UNINDEXED_LISTS = new Set(["coFloats", "coFloatsOrPercents"]);
+
+// Values as the placeholder parser types them: { t: "int" | "double" | "bool" | "string", v }. A number of a setting
+// whose type isn't known (eufyMake's) is a fraction marked `untyped`, which may index a list where it's a whole one.
+const isNumeric = (x) => x.t === "int" || x.t === "double";
+/** A value as the parser writes it beside text (expr::to_string): a whole number as std::to_string does. */
+function asText(x) {
+  if (x.t === "int") return String(x.v);
+  if (x.t === "double") return numberText(x.v);
+  if (x.t === "bool") return x.v ? "true" : "false";
+  return x.v;
+}
 
 export class Condition {
   constructor(src) {
     this.tokens = tokenize(src);
     this.at = 0;
-    this.ast = this.or();
+    this.ast = this.conditional();
     if (this.at !== this.tokens.length) throw new Error("trailing tokens");
   }
 
@@ -210,6 +244,21 @@ export class Condition {
     return this.tokens[this.at++] ?? { kind: null, value: null };
   }
 
+  expect(value) {
+    const t = this.take();
+    if (t.kind !== "op" || t.value !== value) throw new Error(`missing ${value}`);
+  }
+
+  // The parsers' grammar, level by level, loosest first.
+  conditional() {
+    const test = this.or();
+    if (!this.isOp("?")) return test;
+    this.take();
+    const yes = this.conditional();
+    this.expect(":");
+    return ["if", test, yes, this.conditional()];
+  }
+
   or() {
     let node = this.and();
     while (this.isOp("or", "||")) {
@@ -220,53 +269,68 @@ export class Condition {
   }
 
   and() {
-    let node = this.unary();
+    let node = this.equality();
     while (this.isOp("and", "&&")) {
       this.take();
-      node = ["and", node, this.unary()];
+      node = ["and", node, this.equality()];
     }
     return node;
   }
 
-  unary() {
-    if (this.isOp("not", "!")) {
-      this.take();
-      return ["not", this.unary()];
-    }
-    return this.compare();
-  }
-
-  compare() {
-    const left = this.primary();
-    if (this.isOp("==", "!=", "<", ">", "<=", ">=", "=~", "!~")) {
+  equality() {
+    let node = this.relational();
+    while (this.isOp("==", "!=", "<>", "=~", "!~")) {
       const op = this.take().value;
-      return ["cmp", op, left, this.primary()];
+      if (op === "=~" || op === "!~") {
+        const re = this.take();
+        if (re.kind !== "re") throw new Error(`no pattern after ${op}`);
+        node = ["match", op, node, re.value];
+      } else node = ["cmp", op === "<>" ? "!=" : op, node, this.relational()];
     }
-    return left;
+    return node;
   }
 
-  primary() {
+  relational() {
+    let node = this.additive();
+    while (this.isOp("<=", ">=", "<", ">")) node = ["cmp", this.take().value, node, this.additive()];
+    return node;
+  }
+
+  additive() {
+    let node = this.multiplicative();
+    while (this.isOp("+", "-")) node = ["arith", this.take().value, node, this.multiplicative()];
+    return node;
+  }
+
+  multiplicative() {
+    let node = this.unary();
+    while (this.isOp("*", "/", "%")) node = ["arith", this.take().value, node, this.unary()];
+    return node;
+  }
+
+  unary() {
     const t = this.take();
-    if (t.kind === "op" && t.value === "(") {
-      const node = this.or();
-      const close = this.take();
-      if (close.kind !== "op" || close.value !== ")") throw new Error("missing )");
-      return node;
-    }
-    if (t.kind === "op" && (t.value === "-" || t.value === "+"))
-      return [t.value === "-" ? "neg" : "pos", this.primary()];
-    if (t.kind === "num") return ["lit", t.value, t.integer];
-    if (t.kind === "str" || t.kind === "bool" || t.kind === "re") return ["lit", t.value];
-    if (t.kind === "id") {
-      if (this.isOp("[")) {
-        this.take();
-        // An expression, as there (nozzle_diameter[num_extruders]): whether it's a whole number is known only once read.
-        const index = this.primary();
-        const close = this.take();
-        if (close.kind !== "op" || close.value !== "]") throw new Error("missing ]");
-        return ["var", t.value, index];
+    if (t.kind === "op") {
+      if (t.value === "(") {
+        const node = this.conditional();
+        this.expect(")");
+        return node;
       }
-      return ["var", t.value, null];
+      if (t.value === "-") return ["neg", this.unary()];
+      // A plus passes any value on as it is (FactorActions::expr_).
+      if (t.value === "+") return this.unary();
+      if (t.value === "!" || t.value === "not") return ["not", this.unary()];
+    }
+    if (t.kind === "num") return ["lit", { t: t.integer ? "int" : "double", v: t.value }];
+    if (t.kind === "str") return ["lit", { t: "string", v: t.value }];
+    if (t.kind === "bool") return ["lit", { t: "bool", v: t.value }];
+    if (t.kind === "id") {
+      if (KEYWORDS.has(t.value)) throw new Error(`${t.value} isn't read here`);
+      if (!this.isOp("[")) return ["var", t.value, null];
+      this.take();
+      const index = this.additive();
+      this.expect("]");
+      return ["var", t.value, index];
     }
     throw new Error(`unexpected ${t.kind} ${t.value}`);
   }
@@ -275,20 +339,22 @@ export class Condition {
    * Whether the printer whose settings are `env` matches, by its slicer's rules: `types`, the slicer's option types by
    * key, says which settings are whole numbers and which lists it reads without an index; `prusa`, that it indexes as
    * PrusaSlicer does. Without them, as leniently as any slicer reads a setting (eufyMake's bundles don't say which
-   * settings are lists).
+   * settings are lists). A condition that doesn't come to true or false throws, as the slicers refuse it.
    */
   test(env, { types = new Map(), prusa = false } = {}) {
-    // The slicers take a condition whose value reads "true" (process_macro's text), so a number never holds.
     const value = this.evaluate({ env, types, prusa }, this.ast);
-    return value === true || value === "true";
+    if (value.t !== "bool") throw new Error("a condition that isn't true or false");
+    return value.v;
   }
 
-  /** Whether `node` comes to a whole number as the placeholder parser types it. */
-  integer(ctx, node) {
-    if (node[0] === "lit") return node[2] === true;
-    if (node[0] === "var") return INTEGER_TYPES.has(ctx.types.get(node[1]));
-    if (node[0] === "neg" || node[0] === "pos") return this.integer(ctx, node[1]);
-    return false;
+  /** A setting's value as the parser types it. */
+  typed(ctx, name, x) {
+    if (typeof x === "boolean") return { t: "bool", v: x };
+    if (typeof x === "string") return { t: "string", v: x };
+    if (typeof x !== "number") throw new Error(`${name} isn't a value a condition reads`);
+    const type = ctx.types.get(name);
+    if (!type) return { t: "double", v: x, untyped: true };
+    return { t: INTEGER_TYPES.has(type) ? "int" : "double", v: x };
   }
 
   evaluate(ctx, node) {
@@ -296,80 +362,125 @@ export class Condition {
       case "or":
       case "and": {
         // Both read, as the slicers read every operand: one that can't be (a sign on text, a pattern that isn't one) is
-        // refused even where the other decides.
+        // refused even where the other decides. Only on true or false values (logical_op).
         const [a, b] = [this.evaluate(ctx, node[1]), this.evaluate(ctx, node[2])];
-        // Only on true or false values (logical_op).
-        if (typeof a !== "boolean" || typeof b !== "boolean")
-          throw new Error(`${node[0]} of a value that isn't true or false`);
-        return node[0] === "or" ? a || b : a && b;
+        if (a.t !== "bool" || b.t !== "bool") throw new Error(`${node[0]} of a value that isn't true or false`);
+        return { t: "bool", v: node[0] === "or" ? a.v || b.v : a.v && b.v };
       }
       case "not": {
         const value = this.evaluate(ctx, node[1]);
-        if (typeof value !== "boolean") throw new Error("not of a value that isn't true or false");
-        return !value;
+        if (value.t !== "bool") throw new Error("not of a value that isn't true or false");
+        return { t: "bool", v: !value.v };
+      }
+      case "if": {
+        // Only the branch taken is read, as the parser skips the other.
+        const test = this.evaluate(ctx, node[1]);
+        if (test.t !== "bool") throw new Error("a choice on a value that isn't true or false");
+        return this.evaluate(ctx, test.v ? node[2] : node[3]);
       }
       case "lit":
         return node[1];
-      case "neg":
-      case "pos": {
+      case "neg": {
         const value = this.evaluate(ctx, node[1]);
-        if (!isNumber(value)) throw new Error(`${node[0] === "neg" ? "-" : "+"} of a value that isn't a number`);
-        return node[0] === "neg" ? -value : value;
+        if (!isNumeric(value)) throw new Error("- of a value that isn't a number");
+        return { ...value, v: -value.v };
       }
-      case "var": {
-        const [, name] = node;
-        if (!Object.hasOwn(ctx.env, name)) throw new Error(`unknown variable ${name}`);
-        const value = ctx.env[name];
-        // An index is read and must be a whole number on a single value too.
-        const index = node[2] ? this.evaluate(ctx, node[2]) : 0;
-        if (!Number.isInteger(index)) throw new Error("an index is a whole number");
-        if (!Array.isArray(value)) {
-          // PrusaSlicer refuses an index on a single value (store_variable_index); OrcaSlicer reads past it.
-          if (node[2] && ctx.prusa) throw new Error(`${name} is a single value, not a list to index`);
-          return value;
-        }
-        // A list without an index: PrusaSlicer refuses it; OrcaSlicer reads a list of numbers at the first extruder,
-        // and refuses any other.
-        const type = ctx.types.get(name);
-        if (!node[2] && (ctx.prusa || (type && !UNINDEXED_LISTS.has(type))))
-          throw new Error(`${name} is a list, read without an index`);
-        // PrusaSlicer refuses an index before the start; OrcaSlicer reads its first value there.
-        if (index < 0 && ctx.prusa) throw new Error(`a negative index of ${name}`);
-        if (!value.length) throw new Error(`indexing an empty vector variable ${name}`);
-        // Past the end, the first value, as both read it.
-        const item = index >= 0 && index < value.length ? value[index] : value[0];
-        // One the profile gave that the slicer won't read (null) isn't any value.
-        if (item === null || item === undefined) throw new Error(`${name}[${index}] isn't readable`);
-        return item;
+      case "arith":
+        return this.arithmetic(node[1], this.evaluate(ctx, node[2]), this.evaluate(ctx, node[3]));
+      case "var":
+        return this.variable(ctx, node);
+      case "match": {
+        const subject = this.evaluate(ctx, node[2]);
+        if (subject.t !== "string") throw new Error("a pattern matches only text");
+        const hit = new RegExp(`^(?:${node[3]})$`, "s").test(subject.v);
+        return { t: "bool", v: node[1] === "=~" ? hit : !hit };
       }
-      case "cmp": {
-        const a = this.evaluate(ctx, node[2]);
-        const b = this.evaluate(ctx, node[3]);
-        const op = node[1];
-        if (op === "=~" || op === "!~") {
-          const hit = new RegExp(`^(?:${b})$`, "s").test(String(a));
-          return op === "=~" ? hit : !hit;
-        }
-        // Numbers equal within 1e-8, and order strictly: 0.4 < 0.4000000001 holds while they're equal, as there.
-        const numbers = isNumber(a) && isNumber(b);
-        // True or false only equal another such, and other values compare as text only beside text (compare_op).
-        if (typeof a === "boolean" && typeof b === "boolean") {
-          if (op !== "==" && op !== "!=") throw new Error("true or false values only compare as equal or not");
-          return op === "==" ? a === b : a !== b;
-        }
-        if (!numbers && typeof a !== "string" && typeof b !== "string") throw new Error("these values can't compare");
-        const [x, y] = numbers
-          ? [a, b]
-          : [asText(a, this.integer(ctx, node[2])), asText(b, this.integer(ctx, node[3]))];
-        if (op === "==") return numbers ? Math.abs(a - b) < 1e-8 : x === y;
-        if (op === "!=") return numbers ? !(Math.abs(a - b) < 1e-8) : x !== y;
-        if (op === "<") return x < y;
-        if (op === ">") return x > y;
-        if (op === "<=") return !(x > y);
-        return !(x < y);
-      }
+      case "cmp":
+        return { t: "bool", v: this.compare(node[1], this.evaluate(ctx, node[2]), this.evaluate(ctx, node[3])) };
       default:
         throw new Error(`unknown node ${node[0]}`);
     }
+  }
+
+  /** A setting, or one item of a list setting, by each slicer's indexing. */
+  variable(ctx, [, name, indexNode]) {
+    if (!Object.hasOwn(ctx.env, name)) throw new Error(`unknown variable ${name}`);
+    const value = ctx.env[name];
+    // An index is read and must be a whole number on a single value too (evaluate_index): typed as one, or a setting
+    // of no known type whose value is one.
+    let index = 0;
+    if (indexNode) {
+      const i = this.evaluate(ctx, indexNode);
+      if (!(i.t === "int" || (i.untyped && Number.isInteger(i.v)))) throw new Error("an index is a whole number");
+      index = i.v;
+    }
+    if (!Array.isArray(value)) {
+      // PrusaSlicer refuses an index on a single value (store_variable_index); OrcaSlicer reads past it.
+      if (indexNode && ctx.prusa) throw new Error(`${name} is a single value, not a list to index`);
+      return this.typed(ctx, name, value);
+    }
+    // A list without an index: PrusaSlicer refuses it; OrcaSlicer reads a list of numbers at the first extruder, and
+    // refuses any other.
+    const type = ctx.types.get(name);
+    if (!indexNode && (ctx.prusa || (type && !UNINDEXED_LISTS.has(type))))
+      throw new Error(`${name} is a list, read without an index`);
+    // PrusaSlicer refuses an index before the start; OrcaSlicer reads its first value there.
+    if (index < 0 && ctx.prusa) throw new Error(`a negative index of ${name}`);
+    if (!value.length) throw new Error(`indexing an empty vector variable ${name}`);
+    // Past the end, the first value, as both read it.
+    const item = index >= 0 && index < value.length ? value[index] : value[0];
+    // One the profile gave that the slicer won't read (null) isn't any value.
+    if (item === null || item === undefined) throw new Error(`${name}[${index}] isn't readable`);
+    return this.typed(ctx, name, item);
+  }
+
+  /** `+ - * / %` as the parser works them: on two whole numbers a whole one (division truncated), else a fraction; a
+   *  plus beside text joins them as text. */
+  arithmetic(op, a, b) {
+    if (op === "+" && (a.t === "string" || b.t === "string")) return { t: "string", v: asText(a) + asText(b) };
+    if (!isNumeric(a) || !isNumeric(b)) throw new Error(`${op} of a value that isn't a number`);
+    if ((op === "/" || op === "%") && b.v === 0) throw new Error("division by zero");
+    // A fraction of no known type keeps the result marked as one, so it may still index as a whole number.
+    const fraction = (a.t === "double" && !a.untyped) || (b.t === "double" && !b.untyped);
+    const untyped = !fraction && (a.untyped || b.untyped);
+    const whole = !fraction && !untyped;
+    const v =
+      op === "+"
+        ? a.v + b.v
+        : op === "-"
+          ? a.v - b.v
+          : op === "*"
+            ? a.v * b.v
+            : op === "/"
+              ? whole
+                ? Math.trunc(a.v / b.v)
+                : a.v / b.v
+              : a.v % b.v;
+    return whole ? { t: "int", v } : { t: "double", v, ...(untyped ? { untyped } : {}) };
+  }
+
+  /** Two values compared as compare_op does: numbers as numbers (fractions equal within 1e-8, ordered strictly), true or
+   *  false only as equal or not to another such, anything else as text where either is text. */
+  compare(op, a, b) {
+    if (isNumeric(a) && isNumeric(b)) {
+      const whole = a.t === "int" && b.t === "int";
+      const equal = whole ? a.v === b.v : Math.abs(a.v - b.v) < 1e-8;
+      if (op === "==") return equal;
+      if (op === "!=") return !equal;
+      if (op === "<") return a.v < b.v;
+      if (op === ">") return a.v > b.v;
+      return op === "<=" ? !(a.v > b.v) : !(a.v < b.v);
+    }
+    if (a.t === "bool" && b.t === "bool") {
+      if (op !== "==" && op !== "!=") throw new Error("true or false values only compare as equal or not");
+      return op === "==" ? a.v === b.v : a.v !== b.v;
+    }
+    if (a.t !== "string" && b.t !== "string") throw new Error("these values can't compare");
+    const [x, y] = [asText(a), asText(b)];
+    if (op === "==") return x === y;
+    if (op === "!=") return x !== y;
+    if (op === "<") return x < y;
+    if (op === ">") return x > y;
+    return op === "<=" ? !(x > y) : !(x < y);
   }
 }

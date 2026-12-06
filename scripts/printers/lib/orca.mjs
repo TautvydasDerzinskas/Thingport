@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Condition, optionValue } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
-import { ORCA_OPTIONS, ORCA_PRINTER_DEFAULTS } from "./optionTypes.mjs";
+import { ORCA_ENUM_VALUES, ORCA_OPTIONS, ORCA_PRINTER_DEFAULTS } from "./optionTypes.mjs";
 
 // Template printers, not real ones.
 const SKIP_VENDORS = new Set(["Custom", "OrcaArena"]);
@@ -40,7 +40,7 @@ const settingValue = (key, v) => {
   const type = ORCA_OPTIONS.get(key);
   if (!type) return Array.isArray(v) ? v.map(untypedValue) : untypedValue(v);
   if (type === "coStrings" && Array.isArray(v)) return v.map(String);
-  return optionValue(type, key, Array.isArray(v) ? v.map(String).join(",") : String(v), "orca");
+  return optionValue(type, key, Array.isArray(v) ? v.map(String).join(",") : String(v), "orca", ORCA_ENUM_VALUES[key]);
 };
 
 function* jsonFiles(dir) {

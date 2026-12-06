@@ -260,14 +260,21 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
   };
   for (const [id, entry] of Object.entries(said)) {
     const file = placedFrom.get(id) ?? rootFile;
-    if (!entry.parts.length) give(file, id, entry.extruder);
-    // Its parts are the components of what the copies place for it, past any wrappers (flatten.ts: partInfo).
     const obj = objectIn(file, id);
-    const { at, target } = obj ? placedAs(file, id, obj) : { at: file, target: null };
-    for (const part of entry.parts) {
-      const component = target?.components.find((c) => c.objectid === part.id);
-      if (part.id) give(component ? fileOf(component.path, at) : at, part.id, part.extruder);
-    }
+    if (!entry.parts.length) give(file, id, entry.extruder);
+    if (!entry.parts.length || !obj) continue;
+    // Its parts are the components of what the copies place for it, past any wrappers, or the mesh it comes to; each
+    // takes the row with its id, else the row at its place, as the copies find it (flatten.ts: partInfo).
+    const { at, atId, target } = placedAs(file, id, obj);
+    const rowOf = (objectId: string, index: number) =>
+      entry.parts.find((p) => String(p.id) === String(objectId)) ?? entry.parts[index];
+    const placed = target.hasMesh
+      ? [{ file: at, objectId: atId }]
+      : target.components.map((c) => ({ file: fileOf(c.path, at), objectId: c.objectid }));
+    placed.forEach(({ file: partFile, objectId }, index) => {
+      const row = rowOf(objectId, index);
+      if (row) give(partFile, objectId, row.extruder);
+    });
   }
 
   // An assembly's part rows: one per component, in order, which is how the copies find a part's row (flatten.ts:
