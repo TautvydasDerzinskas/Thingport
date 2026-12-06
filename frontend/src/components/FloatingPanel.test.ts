@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampRect, keyedMove, resizedRect } from "./FloatingPanel";
+import { clampRect, keyedMove, movedRect, resizedRect } from "./FloatingPanel";
 
 describe("clampRect", () => {
   const box = { width: 1000, height: 600 };
@@ -78,5 +78,30 @@ describe("keyedMove", () => {
 
   it("leaves other keys alone", () => {
     expect(keyedMove("Enter", false, rect)).toBeNull();
+  });
+});
+
+describe("movedRect", () => {
+  it("keeps the size asked for when a narrow box squeezes it, so it grows back as the box does", () => {
+    const asked = { right: 8, top: 8, width: 900, height: 700 };
+    const box = { width: 500, height: 400 };
+    const shown = clampRect(asked, box);
+    expect(shown).toMatchObject({ width: 484, height: 384 });
+    const moved = movedRect(asked, { ...shown, top: shown.top + 40 }, box);
+    expect(moved).toEqual({ right: 8, top: 8, width: 900, height: 700 });
+    expect(clampRect(moved, { width: 1200, height: 900 })).toMatchObject({ width: 900, height: 700 });
+  });
+
+  it("goes where it's moved, kept inside its box", () => {
+    const asked = { right: 120, top: 12, width: 300, height: null };
+    expect(movedRect(asked, { ...asked, right: 200, top: 50 }, { width: 1000, height: 600 })).toEqual({
+      ...asked,
+      right: 200,
+      top: 50,
+    });
+    expect(movedRect(asked, { ...asked, right: -40, top: -40 }, { width: 1000, height: 600 })).toMatchObject({
+      right: 8,
+      top: 8,
+    });
   });
 });

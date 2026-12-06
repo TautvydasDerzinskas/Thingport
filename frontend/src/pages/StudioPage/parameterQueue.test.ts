@@ -224,6 +224,19 @@ describe("parameterQueue", () => {
     expect(sent.at(-1)).toEqual({ name: "p", value: 2, unit: "cm" });
   });
 
+  it("sends everything waiting at once on flushAll, as the page lets go of the design", () => {
+    const queue = parameterQueue(send, 300);
+    queue.later("wall", 3, 2);
+    queue.later("gap", 0.4, 0.2);
+    queue.flushAll();
+    expect(sent).toEqual([
+      { name: "wall", value: 3 },
+      { name: "gap", value: 0.4 },
+    ]);
+    vi.advanceTimersByTime(300);
+    expect(sent).toHaveLength(2);
+  });
+
   it("lets go of a value and unit whose send failed", async () => {
     const queue = parameterQueue(() => Promise.reject(new Error("apply failed")), 300);
     queue.unit("p", "cm", 2);

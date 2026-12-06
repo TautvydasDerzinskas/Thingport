@@ -101,7 +101,13 @@ import StudioSourcePlate, { useSourcePlate } from "./StudioSourcePlate";
 import HiddenPlateNotice from "./HiddenPlateNotice";
 import OperationPanel from "./OperationPanel";
 import ParametersPanel from "./ParametersPanel";
-import { PARAMETER_WAIT_MS, parameterQueue, savingSend, type ParameterChange } from "./parameterQueue";
+import {
+  PARAMETER_WAIT_MS,
+  parameterQueue,
+  savingSend,
+  type ParameterChange,
+  type ParameterQueue,
+} from "./parameterQueue";
 import { parametersAcross, type ParameterDraft, type RightTab } from "./parametersPlace";
 import { typing } from "./typing";
 import StudioSettingsDialog from "./StudioSettingsDialog";
@@ -221,6 +227,10 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
     [onUnauthorized, toast],
   );
   const onError = useCallback((message: string) => toast({ message, severity: "error" }), [toast]);
+  // The Parameters panel's queue, made below once there's a `run`. Its teardown sits here, ahead of the design's own, so
+  // a step still waiting goes to the design it was made for before `run` lets go of it: Studio closing, another opening.
+  const parameterQueueRef = useRef<ParameterQueue | null>(null);
+  useLayoutEffect(() => () => parameterQueueRef.current?.flushAll(), [designId]);
   const { design, loadFailed, run, reload, waitForSaves } = useStudioDesign(designId, { onError, onUnauthorized });
   const openDesignId = design?.id;
   const designName = design?.name;
@@ -377,7 +387,9 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
       ),
     [run, designId, waitForSaves],
   );
-  useEffect(() => () => parameterChanges.clear(), [parameterChanges]);
+  useLayoutEffect(() => {
+    parameterQueueRef.current = parameterChanges;
+  }, [parameterChanges]);
   // Told as the design changes, before a step's wait can end: a parameter gone takes what's waiting for it.
   useLayoutEffect(() => {
     if (doc) parameterChanges.present((doc.parameters ?? []).map((parameter) => parameter.name));
@@ -1555,6 +1567,8 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
                           size="small"
                           aria-label={t("studio.parameters.unpin")}
                           onClick={() => setParametersPinned(false)}
+                          // Enter presses it, and isn't also the view's, which finishes a shape being sketched.
+                          onKeyDown={(event) => event.key === "Enter" && event.stopPropagation()}
                           sx={{ p: 0.25, mr: 0.25 }}
                         >
                           <PushPinIcon fontSize="small" />

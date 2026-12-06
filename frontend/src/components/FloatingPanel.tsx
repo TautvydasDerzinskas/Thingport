@@ -59,6 +59,17 @@ export function resizedRect(
   return { ...rect, width, height, right: rect.right - (width - rect.width) };
 }
 
+/** Where a move puts it: the place kept inside its box, the size still the one asked for, so one squeezed by a narrow
+ *  box grows back as the box does. */
+export function movedRect(
+  asked: FloatingRect,
+  to: FloatingRect,
+  box: { width: number; height: number } | null,
+): FloatingRect {
+  const at = box ? clampRect(to, box) : to;
+  return { ...asked, right: at.right, top: at.top };
+}
+
 /** Where an arrow key moves it, or null for a key that doesn't. */
 export function keyedMove(key: string, shift: boolean, rect: FloatingRect): FloatingRect | null {
   const step = shift ? BIG_STEP : STEP;
@@ -131,6 +142,7 @@ export default function FloatingPanel({
     x: number;
     y: number;
     rect: FloatingRect;
+    asked: FloatingRect;
     height: number;
     userSelect: string;
   } | null>(null);
@@ -155,12 +167,13 @@ export default function FloatingPanel({
   );
 
   // Kept as asked, so one squeezed by a narrow window comes back as the window grows again.
-  const rect = box ? clampRect(asked, box) : asked;
+  const fit = (next: FloatingRect) => (box ? clampRect(next, box) : next);
+  const rect = fit(asked);
+  // As given: a move keeps the size asked for, a resize the size it's given.
   const keep = (next: FloatingRect) => {
-    const kept = box ? clampRect(next, box) : next;
-    setAsked(kept);
+    setAsked(next);
     try {
-      window.localStorage.setItem(storageKey, JSON.stringify(kept));
+      window.localStorage.setItem(storageKey, JSON.stringify(next));
     } catch {
       // Not kept for the next visit, but it still moves.
     }
@@ -177,6 +190,7 @@ export default function FloatingPanel({
       x: event.clientX,
       y: event.clientY,
       rect,
+      asked,
       height: self.current?.offsetHeight ?? MIN.height,
       userSelect: document.body.style.userSelect,
     };
@@ -188,11 +202,10 @@ export default function FloatingPanel({
     if (from?.pointer !== event.pointerId) return;
     const dx = event.clientX - from.x;
     const dy = event.clientY - from.y;
-    const next =
+    dragged.current =
       from.kind === "move"
-        ? { ...from.rect, right: from.rect.right - dx, top: from.rect.top + dy }
-        : resizedRect(from.rect, { width: dx, height: dy }, from.height, box);
-    dragged.current = box ? clampRect(next, box) : next;
+        ? movedRect(from.asked, { ...from.rect, right: from.rect.right - dx, top: from.rect.top + dy }, box)
+        : fit(resizedRect(from.rect, { width: dx, height: dy }, from.height, box));
     setAsked(dragged.current);
   };
   const end = (event: React.PointerEvent<HTMLElement>) => {
@@ -215,6 +228,8 @@ export default function FloatingPanel({
       elevation={6}
       component="section"
       aria-label={title}
+      // Enter in it is its own, as on Close: a window listener behind it, such as a view finishing a sketch, stays out.
+      onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => event.key === "Enter" && event.stopPropagation()}
       sx={{
         position: "absolute",
         zIndex: 2,
@@ -263,7 +278,7 @@ export default function FloatingPanel({
               const next = keyedMove(event.key, event.shiftKey, rect);
               if (!next) return;
               event.preventDefault();
-              keep(next);
+              keep(movedRect(asked, next, box));
             }}
             sx={{ p: 0.25, cursor: "inherit", color: "text.disabled" }}
           >
@@ -311,7 +326,7 @@ export default function FloatingPanel({
             event.preventDefault();
             // As from the mouse.
             const height = rect.height ?? self.current?.offsetHeight ?? MIN.height;
-            keep(resizedRect(rect, { width: wider, height: taller || null }, height, box));
+            keep(fit(resizedRect(rect, { width: wider, height: taller || null }, height, box)));
           }}
           sx={{
             position: "absolute",

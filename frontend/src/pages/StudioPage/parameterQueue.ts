@@ -107,10 +107,10 @@ export function parameterQueue(send: (change: ParameterChange) => Promise<unknow
       // A Map lets its entries go as it's walked.
       for (const name of waiting.keys()) if (!kept.has(name)) drop(name);
     },
-    /** Stops everything waiting. */
-    clear() {
-      for (const entry of waiting.values()) clearTimeout(entry.timer);
-      waiting.clear();
+    /** Sends everything waiting now, as the page lets go of the design it's for. */
+    flushAll() {
+      // A Map lets its entries go as it's walked.
+      for (const name of waiting.keys()) flush(name);
     },
   };
 }
