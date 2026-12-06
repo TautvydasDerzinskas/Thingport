@@ -6,7 +6,13 @@ import { HttpError } from "../utils/fileUtils";
 import { asyncHandler } from "../utils/asyncHandler";
 import { parseBody } from "../utils/validate";
 import { toAuthorOut, toUserOut } from "../dto";
-import { editAuthor, getLinkedAuthorsForUser, isAuthorLinked, linkAuthorToUser } from "../services/authorService";
+import {
+  editAuthor,
+  getLinkedAuthorsForUser,
+  isAuthorLinked,
+  linkAuthorToUser,
+  retryAuthorLicenseFiles,
+} from "../services/authorService";
 import { BIO_MAX_LENGTH, PROFILE_LINKS_MAX } from "../services/publicProfileService";
 import { webAddress } from "./profile";
 
@@ -44,6 +50,19 @@ router.patch(
   asyncHandler(async (req, res) => {
     const edit = parseBody(authorEditSchema, req.body);
     const { author, licenseSyncFailed } = await editAuthor(req.params.id, edit);
+    res.json({
+      ...toAuthorOut(author, await isAuthorLinked(author.id)),
+      license_sync_failed: licenseSyncFailed,
+    });
+  }),
+);
+
+// The editor's Retry after a save left LICENSE.txt files naming the author as before. Sends nothing to save.
+router.post(
+  "/author/:id/license-files",
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const { author, licenseSyncFailed } = await retryAuthorLicenseFiles(req.params.id);
     res.json({
       ...toAuthorOut(author, await isAuthorLinked(author.id)),
       license_sync_failed: licenseSyncFailed,

@@ -194,15 +194,28 @@ export async function editAuthor(
 
   // LICENSE.txt names the author, as after an import that renames them. Whenever a name is saved, not only a changed
   // one: an import may have renamed them, and rewritten the files, since the read above.
-  let failed = 0;
-  if (edit.name !== undefined) {
-    const { syncAuthorLicenseFiles } = await import("./licenseFile");
-    failed = await syncAuthorLicenseFiles(updated.id).catch((err) => {
-      console.error("Couldn't rewrite the author's LICENSE.txt files", err);
-      return 1;
-    });
-  }
-  return { author: updated, licenseSyncFailed: failed > 0 };
+  const licenseSyncFailed = edit.name !== undefined && !(await rewriteLicenseFiles(updated.id));
+  return { author: updated, licenseSyncFailed };
+}
+
+/** Retry after a save whose LICENSE.txt rewrite failed: rewrites them from the name the author has now, and writes
+ *  nothing to the author, so a name someone saved since stands. Admins only (the route checks). */
+export async function retryAuthorLicenseFiles(
+  authorId: string,
+): Promise<{ author: Author; licenseSyncFailed: boolean }> {
+  const author = await prisma.author.findUnique({ where: { id: authorId } });
+  if (!author) throw new HttpError(404, "Author not found");
+  return { author, licenseSyncFailed: !(await rewriteLicenseFiles(author.id)) };
+}
+
+/** Whether every one of the author's LICENSE.txt now names them as stored. */
+async function rewriteLicenseFiles(authorId: string): Promise<boolean> {
+  const { syncAuthorLicenseFiles } = await import("./licenseFile");
+  const failed = await syncAuthorLicenseFiles(authorId).catch((err) => {
+    console.error("Couldn't rewrite the author's LICENSE.txt files", err);
+    return 1;
+  });
+  return failed === 0;
 }
 
 /** Enforces AuthorLink's rules, then copies the author's bio, cover and picture onto the user where they have none of

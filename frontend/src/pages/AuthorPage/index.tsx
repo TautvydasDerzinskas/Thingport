@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import Box from "@mui/material/Box";
@@ -99,6 +99,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const [loadingMore, setLoadingMore] = useState(false);
   const [offset, setOffset] = useState(items.length);
   const selection = useModelSelection(items);
+  // The cards show the author the page does, whichever answer came last: a list read before a save carries the old.
+  const shownItems = useMemo(() => (author ? withAuthor(items, author) : items), [items, author]);
   // Authors the viewer has claimed: self-mode provider chips, and whether "It's me!" shows.
   const [myLinks, setMyLinks] = useState<Author[]>(restored?.myLinks ?? []);
   const [linking, setLinking] = useState(false);
@@ -142,12 +144,6 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     return false;
   };
 
-  // The page's copy of the author, and the model cards' own, which they take the name from.
-  const showAuthor = (next: Author) => {
-    setAuthor(next);
-    setItems((current) => withAuthor(current, next));
-  };
-
   // Not for an author the page has left: that would drop the read of the one it's on.
   const refreshAuthor = (id: string) => {
     if (id !== shownAuthorId.current) return;
@@ -155,7 +151,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     authorsApi
       .get(id)
       .then((fresh) => {
-        if (read === authorReads.current && fresh.id === shownAuthorId.current) showAuthor(fresh);
+        if (read === authorReads.current && fresh.id === shownAuthorId.current) setAuthor(fresh);
       })
       .catch((err) => handleError(err));
   };
@@ -517,7 +513,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         ) : items.length ? (
           <Stack spacing={2}>
             <Box sx={cardGridSx(5)}>
-              {items.map((item) => (
+              {shownItems.map((item) => (
                 <ModelCard
                   key={item.id}
                   item={item}
@@ -586,7 +582,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
             // Saved after the page moved on to another author: that one's editor and read stand.
             if (saved.id !== shownAuthorId.current) return;
             if (!keepOpen) setEditingAuthor((open) => (open === editingAuthor ? null : open));
-            showAuthor(saved);
+            setAuthor(saved);
             // Another save, or an import, may have crossed this one: the server's copy, read after it, is what stays.
             refreshAuthor(saved.id);
           }}

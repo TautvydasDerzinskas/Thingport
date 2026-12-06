@@ -100,7 +100,8 @@ export function toAuthorOut(author: Author, isLinked = false): AuthorOut {
     avatar_url: author.avatarUrl,
     background_url: author.backgroundUrl,
     is_linked: isLinked,
-    profile_url: author.profileUrl ?? authorProfileUrl(author),
+    // Never from links an admin edited: those aren't the site's, and the page the provider builds from the id stays.
+    profile_url: author.profileUrl ?? authorProfileUrl({ ...author, links: author.linksEdited ? [] : author.links }),
   };
 }
 

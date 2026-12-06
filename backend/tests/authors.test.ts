@@ -343,7 +343,7 @@ describe("editing an author", () => {
     });
   });
 
-  it("says when a LICENSE.txt kept the old name, and rewrites it when the same name is saved again", async () => {
+  it("says when a LICENSE.txt kept the old name, and Retry rewrites it from the name stored now, saving nothing", async () => {
     const author = (await upsertAuthorFromImport(authorInfo("makerworld", "edit-license", `Licensed ${stamp}`)))!;
     const upload = await request(app)
       .post("/api/upload")
@@ -370,18 +370,23 @@ describe("editing an author", () => {
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({ name: `Renamed ${stamp}`, license_sync_failed: true });
       expect(fs.readFileSync(licensePath, "utf8")).toContain(`Licensed ${stamp}`);
+      // Another admin renames them while the files still can't be written.
+      const later = await request(app)
+        .patch(`/api/author/${author.id}`)
+        .set(auth(adminToken))
+        .send({ name: `Later ${stamp}` });
+      expect(later.body.license_sync_failed).toBe(true);
     } finally {
       fs.rmSync(blocker, { recursive: true, force: true });
     }
 
-    // The same name again, as the dialog's Retry sends it: nothing new to save, but the rewrite runs.
-    const retried = await request(app)
-      .patch(`/api/author/${author.id}`)
-      .set(auth(adminToken))
-      .send({ name: `Renamed ${stamp}` });
-    expect(retried.body.license_sync_failed).toBe(false);
+    await request(app).post(`/api/author/${author.id}/license-files`).set(auth(memberToken)).expect(403);
+    // The first admin's Retry: the files take the name stored now, and the later name stands.
+    const retried = await request(app).post(`/api/author/${author.id}/license-files`).set(auth(adminToken));
+    expect(retried.status).toBe(200);
+    expect(retried.body).toMatchObject({ name: `Later ${stamp}`, license_sync_failed: false });
     const text = fs.readFileSync(licensePath, "utf8");
-    expect(text).toContain(`Renamed ${stamp}`);
+    expect(text).toContain(`Later ${stamp}`);
     expect(text).not.toContain(`Licensed ${stamp}`);
   });
 
@@ -488,6 +493,36 @@ describe("an author's page on the provider", () => {
     }))!;
     const read = await request(app).get(`/api/author/${author.id}`).set(auth(memberToken));
     expect(read.body.profile_url).toBe(URLS.makerworld.authorUrl!(author.externalId));
+  });
+
+  it("is never taken from links an admin edited, though the page the provider builds from the id still is", async () => {
+    // A Printables import without a handle: no page of theirs, and no links.
+    const author = (await upsertAuthorFromImport(authorInfo("printables", "page-edited", `Maker ${stamp}`)))!;
+    expect(author.profileUrl).toBeNull();
+    const added = printablesPage(`another_${stamp}`);
+    const res = await request(app)
+      .patch(`/api/author/${author.id}`)
+      .set(auth(adminToken))
+      .send({ links: [added] });
+    expect(res.body).toMatchObject({ links: [added], profile_url: null });
+
+    // MakerWorld authors from before the column keep none stored (the migration leaves them): it's built from the id.
+    const maker = (await upsertAuthorFromImport(authorInfo("makerworld", "page-edited", `Maker ${stamp}`)))!;
+    await prisma.author.update({ where: { id: maker.id }, data: { profileUrl: null } });
+    await request(app)
+      .patch(`/api/author/${maker.id}`)
+      .set(auth(adminToken))
+      .send({ links: [added] })
+      .expect(200);
+    const read = await request(app).get(`/api/author/${maker.id}`).set(auth(memberToken));
+    expect(read.body.profile_url).toBe(URLS.makerworld.authorUrl!(maker.externalId));
+  });
+
+  it("takes a link a site gave without its scheme as the https address the page shows", () => {
+    const links = ["printables.com/@maker_4242"];
+    expect(authorProfileUrl({ provider: "printables", externalId: "1", links })).toBe(
+      "https://printables.com/@maker_4242",
+    );
   });
 
   it("is never a Printables model or collection, or a page on another site", () => {

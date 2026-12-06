@@ -25,3 +25,18 @@ describe("authorsApi.update", () => {
     );
   });
 });
+
+describe("authorsApi.retryLicenseFiles", () => {
+  it("asks for the rewrite alone, with nothing to save that could undo a name saved since", async () => {
+    vi.stubGlobal("window", { localStorage: { getItem: () => null } });
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() =>
+      Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) } as Response),
+    );
+    vi.stubGlobal("fetch", fetch);
+    await authorsApi.retryLicenseFiles("makerworld:1");
+    const [url, init = {}] = fetch.mock.calls[0];
+    expect(url).toMatch(/\/author\/makerworld:1\/license-files$/);
+    expect(init.method).toBe("POST");
+    expect(init.body).toBeUndefined();
+  });
+});

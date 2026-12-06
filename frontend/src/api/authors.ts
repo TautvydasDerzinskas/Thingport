@@ -13,7 +13,7 @@ export type AuthorPatch = {
 };
 
 /** The author as saved. `license_sync_failed`: the name was saved, but some of their models' LICENSE.txt still name
- *  them as before; saving the same name again retries those. */
+ *  them as before; `retryLicenseFiles` retries those. */
 export type SavedAuthor = Author & { license_sync_failed: boolean };
 
 export const authorsApi = {
@@ -43,6 +43,17 @@ export const authorsApi = {
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(patch),
     });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) {
+      throw new Error(await readErrorMessage(res, i18next.t("author.editAuthor.saveFailed", { ns: "models" })));
+    }
+    return res.json();
+  },
+
+  /** Rewrites the author's LICENSE.txt files from the name stored now, saving nothing: a name saved since by someone
+   *  else stands. */
+  retryLicenseFiles: async (id: string): Promise<SavedAuthor> => {
+    const res = await fetch(`${apiBase()}/author/${id}/license-files`, { method: "POST", headers: authHeaders() });
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) {
       throw new Error(await readErrorMessage(res, i18next.t("author.editAuthor.saveFailed", { ns: "models" })));

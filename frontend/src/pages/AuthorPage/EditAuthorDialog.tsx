@@ -51,8 +51,8 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
   const [saving, setSaving] = useState(false);
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)", { noSsr: true });
   const [error, setError] = useState<string | null>(null);
-  // The name saved while some LICENSE.txt couldn't be rewritten: sending it again retries them. Undefined when none failed.
-  const [licenseRetry, setLicenseRetry] = useState<string | null | undefined>(undefined);
+  // Some LICENSE.txt still name the author as before a save: Retry rewrites them.
+  const [licenseRetry, setLicenseRetry] = useState(false);
 
   const { patch, savable } = authorPatch(initial, { name, bio, links: links.map((link) => link.value) });
 
@@ -61,27 +61,29 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
   const completeLink = (id: string, value: string) => {
     if (withScheme(value) !== value.trim()) setLink(id, withScheme(value));
   };
-  const send = async (sent: AuthorPatch) => {
+  // Retry sends nothing to save: it rewrites the files from the name stored now, which may be one saved since.
+  const send = async (sent: AuthorPatch, retry = false) => {
     setSaving(true);
     setError(null);
     try {
-      const { license_sync_failed: failed, ...saved } = await authorsApi.update(author.id, sent);
-      // A save without the name doesn't retry the rewrite, so one that failed before is still left to retry.
-      const retryLeft = failed || (licenseRetry !== undefined && sent.name === undefined);
+      const { license_sync_failed: failed, ...saved } = retry
+        ? await authorsApi.retryLicenseFiles(author.id)
+        : await authorsApi.update(author.id, sent);
+      // A save without the name doesn't rewrite the files, so one that failed before is still left to retry.
+      const retryLeft = failed || (licenseRetry && !retry && sent.name === undefined);
       // What was sent is saved, so the form counts from it.
       const next = {
         name: sent.name !== undefined ? (sent.name ?? "") : initial.name,
         bio: sent.bio !== undefined ? (sent.bio ?? "") : initial.bio,
         links: sent.links ?? initial.links,
       };
-      // Retry sends only the name, so drafts changed since the failed save are still unsaved.
+      // Retry saves nothing, so drafts changed since the failed save are still unsaved.
       const unsent =
         Object.keys(authorPatch(next, { name, bio, links: links.map((link) => link.value) }).patch).length > 0;
       const keepOpen = retryLeft || unsent;
       if (keepOpen) {
         setInitial(next);
-        if (failed) setLicenseRetry(sent.name);
-        else if (!retryLeft) setLicenseRetry(undefined);
+        setLicenseRetry(retryLeft);
       }
       onSaved(saved, keepOpen, retryLeft);
     } catch (err) {
@@ -94,7 +96,7 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
       setSaving(false);
     }
   };
-  // Only what changed is sent: a name sent rewrites every LICENSE.txt of the author's, which Retry does on purpose.
+  // Only what changed is sent: a name sent rewrites every LICENSE.txt of the author's.
   const save = () => send(patch);
 
   return (
@@ -217,11 +219,11 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
               </Button>
             )}
           </Box>
-          {licenseRetry !== undefined && (
+          {licenseRetry && (
             <Alert
               severity="warning"
               action={
-                <Button color="inherit" size="small" disabled={saving} onClick={() => send({ name: licenseRetry })}>
+                <Button color="inherit" size="small" disabled={saving} onClick={() => send({}, true)}>
                   {t("common:retry")}
                 </Button>
               }
@@ -235,7 +237,7 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
       <DialogActions>
         <Button onClick={onClose} disabled={saving}>
           {/* After a save that left a rewrite to retry, there's nothing left to cancel. */}
-          {t(licenseRetry !== undefined ? "common:close" : "common:cancel")}
+          {t(licenseRetry ? "common:close" : "common:cancel")}
         </Button>
         <Button
           variant="contained"
