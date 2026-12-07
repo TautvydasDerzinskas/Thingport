@@ -6,8 +6,8 @@ import type { Author } from "../../api/authors";
  *  it last, as `linkageNewer` says. */
 export function latestAuthor(current: Author | null, incoming: Author, linkageNewer = true): Author {
   if (!current || current.id !== incoming.id) return incoming;
-  const latest = Date.parse(incoming.updated_at) >= Date.parse(current.updated_at) ? incoming : current;
-  // Whether they're claimed isn't in the author's own row (a claim doesn't change its time), so it's ordered apart:
+  const latest = incoming.version >= current.version ? incoming : current;
+  // Whether they're claimed isn't in the author's own row (a claim doesn't change its version), so it's ordered apart:
   // `linkageNewer` says whether the copy that came saw it later than the one shown did.
   const isLinked = linkageNewer ? incoming.is_linked : current.is_linked;
   return latest.is_linked === isLinked ? latest : { ...latest, is_linked: isLinked };
@@ -20,7 +20,7 @@ export function withNewerEmbedded(current: Author | null, items: { author?: Auth
   if (!current) return current;
   let latest = current;
   for (const { author } of items) {
-    if (author?.id === current.id && Date.parse(author.updated_at) > Date.parse(latest.updated_at)) latest = author;
+    if (author?.id === current.id && author.version > latest.version) latest = author;
   }
   return latest === current ? current : { ...latest, is_linked: current.is_linked };
 }

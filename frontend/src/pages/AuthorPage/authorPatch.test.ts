@@ -54,7 +54,7 @@ describe("withAuthor", () => {
     avatar_url: null,
     background_url: null,
     is_linked: false,
-    updated_at: "2026-12-06T00:00:00.000Z",
+    version: 1,
   });
 
   it("puts a saved name on the cards of that author's models, and leaves the others and their own flag be", () => {

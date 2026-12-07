@@ -737,6 +737,9 @@ model Author {
   nameEdited    Boolean     @default(false)
   bioEdited     Boolean     @default(false)
   linksEdited   Boolean     @default(false)
+  /// Raised by every write to the row, as part of it: orders copies of the author by when their writes committed,
+  /// which updatedAt (stamped as a write is prepared) doesn't.
+  version       Int         @default(0)
   prints        Print[]
   link          AuthorLink?
   createdAt     DateTime    @default(now())

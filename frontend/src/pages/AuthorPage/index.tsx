@@ -84,14 +84,14 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const isBackgroundReload = useBackgroundReload(finishedVersion);
   // A page on its way when the list reloads belongs to the old list, and is dropped.
   const listRun = useRef(0);
-  // Counts reads of the author started. Which copy shows is settled by its own time (latestAuthor), in whatever order
+  // Counts reads of the author started. Which copy shows is settled by its own version (latestAuthor), in whatever order
   // they come; this only says whose failure speaks for the page: the latest one started, as a later one may yet come.
   const authorReads = useRef(0);
   // Set as a save's or claim's answer goes on screen, to the reads started by then: a read started after it confirms
   // what's shown, or fails and offers a Retry, as someone else may have changed the author since. Null once confirmed.
   const unconfirmedSince = useRef<number | null>(null);
-  // Which copy's claim state is shown: a read's number, or for a save's or claim's answer, the reads started by then
-  // and a half, as it's later than all of them. A claim doesn't change the author's own time, so it's ordered by this.
+  // Which copy's claim state is shown: a read's number, or for a claim's answer, the reads started by then and a half,
+  // as it's later than all of them. A claim doesn't change the author's version, so it's ordered by this.
   const linkageSeen = useRef(0);
   // The author on screen, for a save that comes back after the page has moved on to another.
   const shownAuthorId = useRef(authorId);
@@ -163,9 +163,10 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
 
   // A copy of the author, from a read, a save or a claim: shown if it's the page's author and no older than what is.
   // Whether they're claimed is taken from it only if no copy that saw that later is shown: `order` says when it did.
-  const showAuthor = (incoming: Author, order = authorReads.current + 0.5) => {
+  // A save's answer passes null: it can't say whether a claim made while it was on its way came before it.
+  const showAuthor = (incoming: Author, order: number | null) => {
     if (incoming.id !== shownAuthorId.current) return;
-    const linkageNewer = order >= linkageSeen.current;
+    const linkageNewer = order !== null && order >= linkageSeen.current;
     if (linkageNewer) linkageSeen.current = order;
     setAuthor((current) => latestAuthor(current, incoming, linkageNewer));
   };
@@ -319,7 +320,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     setLinking(true);
     try {
       const result = await authorsApi.link(author.id);
-      showAuthor(result.author);
+      showAuthor(result.author, authorReads.current + 0.5);
       refreshAuthor(result.author.id);
       setMyLinks((prev) => [...prev, result.author]);
       onUserUpdated?.(result.user);
@@ -613,7 +614,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
             if (!keepOpen) setEditingAuthor((open) => (open === editingAuthor ? null : open));
             // Shown at once, unless a copy written after it is already on screen. Another save, or an import, may have
             // crossed this one: the server's copy, read after it, is what stays.
-            showAuthor(saved);
+            showAuthor(saved, null);
             refreshAuthor(saved.id);
           }}
           onUnauthorized={onUnauthorized}

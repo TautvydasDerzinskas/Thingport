@@ -547,6 +547,17 @@ describe("editing an author", () => {
     expect(text).not.toContain(`First import ${stamp}`);
   });
 
+  it("raises the author's version with every write, so the page can tell the later of two copies", async () => {
+    const info = authorInfo("makerworld", "versioned", `Versioned ${stamp}`);
+    const created = (await upsertAuthorFromImport(info))!;
+    const { author: edited } = await editAuthor(created.id, { bio: "Admin bio" });
+    expect(edited.version).toBeGreaterThan(created.version);
+    const imported = (await upsertAuthorFromImport({ ...info, handle: `versioned_${stamp}` }))!;
+    expect(imported.version).toBeGreaterThan(edited.version);
+    const read = await request(app).get(`/api/author/${created.id}`).set(auth(memberToken));
+    expect(read.body.version).toBe(imported.version);
+  });
+
   it("doesn't match a model on a name an admin gave someone else", async () => {
     const alice = (await upsertAuthorFromImport(authorInfo("makerworld", "edited-alice", `Alice${stamp}`)))!;
     await editAuthor(alice.id, { name: `Bob${stamp}` });

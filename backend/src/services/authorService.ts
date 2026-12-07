@@ -121,7 +121,7 @@ async function refreshFromImport(
       SELECT name, handle FROM "Author" WHERE id = ${id} FOR UPDATE
     `;
     for (const write of writes) await write(tx);
-    const after = await tx.author.findUniqueOrThrow({ where: { id } });
+    const after = await tx.author.update({ where: { id }, data: { version: { increment: 1 } } });
     const renamed = Boolean(before) && (before.name !== after.name || before.handle !== after.handle);
     return { author: after, renamed };
   });
@@ -201,7 +201,7 @@ export async function editAuthor(
   const author = await prisma.author.findUnique({ where: { id: authorId } });
   if (!author) throw new HttpError(404, "Author not found");
 
-  const data: Prisma.AuthorUpdateInput = {};
+  const data: Prisma.AuthorUpdateInput = { version: { increment: 1 } };
   let legacyProfileUrl: string | null = null;
   if (edit.name !== undefined) {
     data.name = edit.name || null;
