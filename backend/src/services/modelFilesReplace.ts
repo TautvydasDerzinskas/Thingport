@@ -13,9 +13,10 @@ import {
   replacePlatesIn,
   type NewPlateInput,
 } from "./printCreation";
-import { lookAtPrintFiles, removeMissingPrintFilesIn } from "./printFileService";
+import { lookAtPrintFiles, putSweptRowsBackIn, removeMissingPrintFilesIn } from "./printFileService";
 import { removePlatePictures } from "./printService";
-import type { Plate } from "@prisma/client";
+import type { Plate, PrintFile } from "@prisma/client";
+import { standAloneFiles } from "../modelFiles/standAlone";
 
 const log = createLogger("model-files");
 
@@ -81,11 +82,13 @@ export async function replaceModelPlates(
   // stays -- the owner's own among them, which no source can give back -- and a new plate whose name one of them holds
   // landed beside it rather than over it (printService's freePlatePath reads them too). Best-effort: the plates are in,
   // so the scan won't offer this model again, and the steps after it must still run.
-  await removeMissingPrintFilesIn(lane, printId).catch((error: unknown) =>
-    log.error("couldn't sweep a repaired model's missing files", { print: printId, error }),
-  );
+  const swept = await removeMissingPrintFilesIn(lane, printId).catch((error: unknown) => {
+    log.error("couldn't sweep a repaired model's missing files", { print: printId, error });
+    return [];
+  });
   // After the sweep, so a script whose file went comes back, and one still there isn't stored twice.
   await keepGeneratorScriptsIn(lane, userId, printId, scripts);
+  if (scriptsOnly) await standsAgainOrPutBack(lane, printId, swept);
   await refreshAutoPreparedMetadata(printId);
   // LICENSE.txt is written again when it went too.
   await afterLicenseChangeIn(lane, printId);
@@ -94,6 +97,21 @@ export async function replaceModelPlates(
   const now = await prisma.print.findUnique({ where: { id: printId }, select: { assetsPath: true } });
   const whole = await galleryWhole(printId, now?.assetsPath ?? null, print.previewImages);
   return { plates, galleryWhole: whole };
+}
+
+/** A model with no plates stands on its scripts, which keepGeneratorScriptsIn stores best-effort: when none of them
+ *  went in, the rows of what it stood on go back, their files still missing, and the repair fails, so the scan offers
+ *  the model again rather than passing over a model that stands on nothing. */
+async function standsAgainOrPutBack(lane: Lane, printId: string, swept: PrintFile[]): Promise<void> {
+  const files = await prisma.printFile.findMany({ where: { printId }, select: KEPT_FILE_SELECT });
+  if (standAloneFiles({ plates: [], files }).length) return;
+  const stoodOn = new Set(standAloneFiles({ plates: [], files: swept }).map((file) => file.id));
+  await putSweptRowsBackIn(
+    lane,
+    printId,
+    swept.filter((row) => stoodOn.has(row.id)),
+  );
+  throw new HttpError(500, "Couldn't store the script the model stands on", "script_not_kept");
 }
 
 /** Whether every picture of the gallery is on disk, in the model's folder or the old shared one. One the disk can't

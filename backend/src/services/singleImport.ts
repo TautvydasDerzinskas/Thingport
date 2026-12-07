@@ -57,5 +57,11 @@ export async function importAndDescribe(
       outcome: importOutcome,
     }).catch((e) => console.error("Import notification failed:", e));
   }
-  return { ...toPrintOut(print, plates, [], null, author, previewImages), import_outcome: importOutcome };
+  // Its files too, so a model that stands on a script or CAD file answers with it as its primary file.
+  const files = await prisma.printFile.findMany({ where: { printId: print.id } });
+  const preparedFile = print.preparedFileId ? (files.find((file) => file.id === print.preparedFileId) ?? null) : null;
+  return {
+    ...toPrintOut(print, plates, files, preparedFile, author, previewImages),
+    import_outcome: importOutcome,
+  };
 }

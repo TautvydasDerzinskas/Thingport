@@ -15,11 +15,11 @@ export type StandAloneFile = { id: string; filename: string; role: "plate" | "su
 // A model with no plates leads with what it's generated from, then what it's drawn in.
 const P0_ORDER: readonly Kind[] = ["script", "cad"];
 
-/** By folder, then name: how a model's files beside its plates are listed. */
+/** By folder, then name, then id: a folder's own files before those of a folder inside it. */
 export const byFolderAndName = (
   a: Pick<FileRow, "id" | "filename" | "folder">,
   b: Pick<FileRow, "id" | "filename" | "folder">,
-) => `${a.folder ?? ""}/${a.filename}`.localeCompare(`${b.folder ?? ""}/${b.filename}`) || a.id.localeCompare(b.id);
+) => (a.folder ?? "").localeCompare(b.folder ?? "") || a.filename.localeCompare(b.filename) || a.id.localeCompare(b.id);
 
 /** The model's files that stand on their own: its plates in order; with none, its scripts, then its CAD sources, each
  *  by folder and name. */

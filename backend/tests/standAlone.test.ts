@@ -10,6 +10,8 @@ import { splitFiles } from "../src/federation/remoteCopy";
 import { canRemove, primaryFile, standAloneFiles } from "../src/modelFiles/standAlone";
 import { scanMissingFiles } from "../src/services/missingFilesService";
 import { createPrint } from "../src/services/printCreation";
+import { replaceModelPlates } from "../src/services/modelFilesReplace";
+import { withModel } from "../src/modelFiles/lane";
 import { useStorageKit, type KitUser } from "./harness";
 
 // Models with no model files (D4-A, P0 1 to 4): a model stands on its plates, or with none on a script or CAD file kept
@@ -31,6 +33,9 @@ describe("what a model stands on", () => {
     const files = [file("f1", "z.f3d"), file("f2", "b.scad", "parts"), file("f3", "a.scad"), file("f4", "notes.pdf")];
     expect(standAloneFiles({ plates: [], files }).map((each) => each.id)).toEqual(["f3", "f2", "f1"]);
     expect(primaryFile({ plates: [], files })).toMatchObject({ id: "f3", role: "supporting", kind: "script" });
+    // A folder's own files come before those of a folder inside it.
+    const nested = [file("n1", "a.scad", "parts/inner"), file("n2", "z.scad", "parts")];
+    expect(standAloneFiles({ plates: [], files: nested }).map((each) => each.id)).toEqual(["n2", "n1"]);
     const plates = [plate("p2", "Lid.stl", 1), plate("p1", "Base.stl", 0)];
     expect(standAloneFiles({ plates, files }).map((each) => each.id)).toEqual(["p1", "p2"]);
     // A prepared print or a picture stands on nothing; a model of pictures has no primary file.
@@ -128,6 +133,33 @@ describe("a model with no plates", () => {
       // Its notes are still there, but a model doesn't stand on notes.
       expect((await scanMissingFiles(owner.id)).broken.map((model) => model.id)).toContain(print.id);
     } finally {
+      fs.writeFileSync(at, kept);
+    }
+  });
+
+  it("stays offered a repair when the source's script can't be stored, rather than standing on nothing", async () => {
+    const owner = await kit.user();
+    const print = await plateless(owner, ["box.scad"]);
+    const script = await prisma.printFile.findFirstOrThrow({ where: { printId: print.id, filename: "box.scad" } });
+    const at = path.join(STORAGE, script.storagePath);
+    const kept = fs.readFileSync(at);
+    fs.rmSync(at);
+    try {
+      await expect(
+        withModel(print.id, "repair", (lane) =>
+          replaceModelPlates(lane, owner.id, print.id, [
+            // Nothing at this path, so storing the script fails.
+            { filename: "box.scad", tempFilePath: path.join(kit.tempStorage(), "not-here.scad") },
+          ]),
+        ),
+      ).rejects.toMatchObject({ status: 500, code: "script_not_kept" });
+      expect(await prisma.printFile.findUnique({ where: { id: script.id } })).toMatchObject({
+        storagePath: script.storagePath,
+      });
+      expect((await scanMissingFiles(owner.id)).broken.map((model) => model.id)).toContain(print.id);
+    } finally {
+      // The sweep took the folder it left empty.
+      fs.mkdirSync(path.dirname(at), { recursive: true });
       fs.writeFileSync(at, kept);
     }
   });

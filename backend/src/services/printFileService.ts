@@ -570,12 +570,12 @@ export async function lookAtPrintFiles(printId: string): Promise<void> {
  *  prepared slot (Print.preparedFile is SetNull). A file the disk can't answer for keeps its row, and the others'
  *  answers still count: an error on one file says nothing about another, and a script whose file went must go, or its
  *  download is taken for one still there. */
-export function removeMissingPrintFiles(printId: string): Promise<void> {
-  return withModel(printId, "drop-missing-files", (lane) => removeMissingPrintFilesIn(lane, printId));
+export async function removeMissingPrintFiles(printId: string): Promise<void> {
+  await withModel(printId, "drop-missing-files", (lane) => removeMissingPrintFilesIn(lane, printId));
 }
 
-/** removeMissingPrintFiles, in a turn of the model's lane. */
-export async function removeMissingPrintFilesIn(lane: Lane, printId: string): Promise<void> {
+/** removeMissingPrintFiles, in a turn of the model's lane; answers the rows it dropped. */
+export async function removeMissingPrintFilesIn(lane: Lane, printId: string): Promise<PrintFile[]> {
   assertLane(lane, printId);
   // Rows read, looked at and dropped in the model's turn: its moves take the turn too, so no path read here is one a
   // file has just left.
@@ -589,7 +589,7 @@ export async function removeMissingPrintFilesIn(lane: Lane, printId: string): Pr
       log.warn("couldn't look at a repaired model's file, so its row stays", { print: printId, file: row.id, error });
     }
   }
-  if (!gone.length) return;
+  if (!gone.length) return [];
   // With the model's revision, which no turn's commit raises here; raised as every turn raises it, leaving updatedAt.
   await prisma.$transaction(async (tx) => {
     await tx.printFile.deleteMany({ where: { id: { in: gone.map((row) => row.id) } } });
@@ -599,6 +599,25 @@ export async function removeMissingPrintFilesIn(lane: Lane, printId: string): Pr
     const where = printFilePathOrNull(row);
     if (where) await pruneEmptyStorageDirs(path.dirname(where));
   }
+  return gone;
+}
+
+/** Puts back rows removeMissingPrintFilesIn took, in the model's turn, their files still missing: a repair that couldn't
+ *  store what a model with no plates stands on leaves it as broken as it found it, so the scan offers it again. A path
+ *  taken since keeps the row that took it. */
+export async function putSweptRowsBackIn(lane: Lane, printId: string, rows: PrintFile[]): Promise<void> {
+  assertLane(lane, printId);
+  if (!rows.length) return;
+  await prisma.$transaction(async (tx) => {
+    await tx.printFile.createMany({
+      data: rows.map((row) => ({
+        ...row,
+        metadata: row.metadata === null ? Prisma.DbNull : (row.metadata as Prisma.InputJsonValue),
+      })),
+      skipDuplicates: true,
+    });
+    await raiseRevision(tx, [printId]);
+  });
 }
 
 export async function deletePreparedFile(userId: string, printId: string, fileId?: string): Promise<Print> {

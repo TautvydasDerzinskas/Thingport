@@ -182,7 +182,8 @@ export default function ModelCard({
       >
         {renderPreviewContent(item, "card", theme, t, previewMode)}
         {!item.plates.length && item.primary_file && (
-          <Box sx={{ position: "absolute", left: 8, bottom: 8, zIndex: 1, display: "flex" }}>
+          // Above the hover slideshow's pictures (zIndex 1).
+          <Box sx={{ position: "absolute", left: 8, bottom: 8, zIndex: 2, display: "flex" }}>
             <KindChip
               kind={item.primary_file.content_kind}
               label={t(item.primary_file.content_kind === "script" ? "models:card.kindScript" : "models:card.kindCad")}
