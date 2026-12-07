@@ -33,7 +33,7 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
 - **`lib/prusa.mjs`**: PrusaSlicer's vendor bundles (`<Vendor>.ini`), whose presets may inherit several parents.
 - **`lib/cura.mjs`**: Cura's machine definitions, which inherit down to `fdmprinter`.
 - **`lib/condition.mjs`**: the `compatible_printers_condition` language presets use to say which printers they fit,
-  parsed rather than evaluated, by the grammar and value types of the slicers' placeholder parser (what it can't read,
+  parsed and evaluated without `eval`, by the grammar and value types of the slicers' placeholder parser (what it can't read,
   its functions among them, makes a condition unreadable), and by each slicer's own parser where they differ: Bambu
   Studio's, which Creality Print and QIDI Studio have, refuses an index on a single value, works out both choices
   of a ternary (so one it can't work out is refused even where it isn't taken) and keeps a text in quotes as written,

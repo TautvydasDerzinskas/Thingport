@@ -302,6 +302,12 @@ const refusedFit = (own, inherited) => {
   }
   return refused;
 };
+/** Whether which printers a preset goes with is unread: given in a list the slicer refuses (REFUSED_FIT) with none
+ *  inherited in its place, which its condition doesn't stand in for, as the slicer reads no further than that list; or
+ *  its condition so, with neither a list nor a condition left. */
+const fitUnread = (r, printers, condition) =>
+  !printers.length &&
+  (r[REFUSED_FIT]?.has("compatible_printers") || (!condition && r[REFUSED_FIT]?.has("compatible_printers_condition")));
 
 /** Whether the slicer lists a preset rather than keeping it as a base to inherit from, as it compares its
  *  instantiation: anything but "false" ("False" too, with an error logged); none only where its name doesn't say G-code
@@ -410,9 +416,9 @@ function readFilaments(profiles, bundles, problems, slicer) {
           continue;
         }
       }
-      // Which printers it goes with given in a list the slicer refuses, and none it inherits, nor a condition that
-      // restricts it: not every printer, as passing that over would make it, but unread.
-      if (!printers.length && !condition && r[REFUSED_FIT].size) {
+      // Which printers it goes with unread (fitUnread): not every printer, as passing that over would make it, nor
+      // those its condition reads.
+      if (fitUnread(r, printers, condition)) {
         problems.push(`${dir}: printers of filament ${name} not read: given in a list the slicer refuses`);
         continue;
       }
@@ -526,7 +532,7 @@ export function readOrcaProfiles(sourceDir, source) {
           else result.problems.push(`${vendorDir}: ${name} inherits missing ${parent}`);
         }
       }
-      const merged = { ...base };
+      const merged = { ...base, [REFUSED_FIT]: refusedFit(own, base[REFUSED_FIT]) };
       // A nil the slicer refuses, which fails the file (presetProblems), passed over: the inherited one left.
       for (const [k, v] of Object.entries(given(own)))
         if (k !== "inherits" && k !== "instantiation" && !refusedNil(slicer, k, v)) merged[k] = v;
@@ -581,6 +587,11 @@ export function readOrcaProfiles(sourceDir, source) {
     for (const [name, own] of presets.process) {
       if (!instantiated(own)) continue;
       const r = resolve("process", name);
+      // Which printers it goes with unread (fitUnread), as a filament's.
+      if (fitUnread(r, asList(r.compatible_printers), r.compatible_printers_condition)) {
+        result.problems.push(`${vendorDir}: printers of process ${name} not read: given in a list the slicer refuses`);
+        continue;
+      }
       let condition = null;
       const src = r.compatible_printers_condition;
       if (src && !asList(r.compatible_printers).length) {
@@ -601,11 +612,11 @@ export function readOrcaProfiles(sourceDir, source) {
     for (const [name, own] of presets.machine) {
       if (own.type !== "machine" || !instantiated(own)) continue;
       const r = resolve("machine", name);
-      const model = models.get(r.printer_model);
+      // Its model's name as the slicer reads the setting (`Acme\\ One` is Acme One), which it finds the model by.
+      const modelName = settingValue(slicer, "printer_model", r.printer_model) ?? r.printer_model;
+      const model = models.get(modelName);
       if (!model) {
-        result.problems.push(
-          `${vendorDir}: ${name} names printer model ${JSON.stringify(r.printer_model)}, not listed`,
-        );
+        result.problems.push(`${vendorDir}: ${name} names printer model ${JSON.stringify(modelName)}, not listed`);
         continue;
       }
       let exclude = parsePoints(r.bed_exclude_area);

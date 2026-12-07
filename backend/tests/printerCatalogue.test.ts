@@ -1090,7 +1090,7 @@ describe("the catalogue generator", () => {
     }
   });
 
-  it("reads an empty list of nozzle sizes as each fork's own reader does, and a variant's escapes as the slicer does", () => {
+  it("reads an empty list of nozzle sizes as each fork's own reader does, and a variant's and model's escapes as the slicer does", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-empty-"));
     const write = (file: string, json: object) => {
       fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -1112,6 +1112,8 @@ describe("the catalogue generator", () => {
         });
       machine("Acme One empty", { nozzle_diameter: [] });
       machine("Acme One escaped", { printer_variant: "0\\.6", nozzle_diameter: ["0.4"] });
+      // Its model named with an escape, which the slicer reads before it finds the model.
+      machine("Acme One escaped model", { printer_model: "Acme\\ One", nozzle_diameter: ["0.4"] });
       for (const [name, condition] of [
         ["None", "num_extruders == 0"],
         ["One zero", "num_extruders == 1 and nozzle_diameter[0] == 0"],
@@ -1135,6 +1137,7 @@ describe("the catalogue generator", () => {
         expect([id, ...empty(id)]).toEqual([id, ["One zero"], 1]);
       // 0\\.6 is 0.6 to the slicer, which names the nozzle, not the 0 before its backslash.
       expect(variants("orcaslicer").find((v: any) => v.preset === "Acme One escaped").nozzle).toBe("0.6");
+      expect(variants("orcaslicer").map((v: any) => v.preset)).toContain("Acme One escaped model");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -1723,6 +1726,20 @@ describe("the catalogue generator", () => {
         filament_type: ["PLA"],
         compatible_printers_condition: ["false", true],
       });
+      // Its printers in a list the slicer refuses beside a condition every printer meets: the condition doesn't stand
+      // in for the list, so it's for no printer either, but unread.
+      for (const [kind, extra] of [
+        ["process", {}],
+        ["filament", { filament_type: ["PLA"] }],
+      ] as const)
+        write(`Acme/${kind}/Refused over a condition.json`, {
+          type: kind,
+          name: `Refused ${kind} over a condition`,
+          instantiation: "true",
+          compatible_printers: ["Acme One 0.4", true],
+          compatible_printers_condition: "true",
+          ...extra,
+        });
       const read = (id: string) => readOrcaProfiles(dir, { id });
       const orca = read("orcaslicer");
       const variant = orca.vendors[0].models[0].variants[0];
@@ -1734,10 +1751,18 @@ describe("the catalogue generator", () => {
         "Empty filament",
         "Included filament",
       ]);
-      for (const name of ["Refused filament", "Refused printers", "Condition cleared"])
+      for (const name of [
+        "Refused filament",
+        "Refused printers",
+        "Condition cleared",
+        "Refused filament over a condition",
+      ])
         expect(orca.problems).toContain(
           `Acme: printers of filament ${name} not read: given in a list the slicer refuses`,
         );
+      expect(orca.problems).toContain(
+        "Acme: printers of process Refused process over a condition not read: given in a list the slicer refuses",
+      );
       expect(orca.problems.filter((p: string) => p.includes("Listed")).length).toBe(2);
       // OrcaSlicer layers an included preset over its parent, which the reader doesn't: it says so. The forks pass
       // the key over, as it does.

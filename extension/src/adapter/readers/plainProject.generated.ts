@@ -10,6 +10,7 @@ import { encodePaintState } from "../paint.generated";
 import { formatNumber, formatTransform, parseTransform } from "../transform.generated";
 import { escapeXml, normalizePath, parseAttrs, pathKey, plainXml, replaceAttr, TAG_ATTRS } from "../xml.generated";
 import {
+  canonicalId,
   fileObjectKey,
   indexZipFiles,
   NO_MODEL,
@@ -123,13 +124,27 @@ function triangleColours(file: ModelFile, obj: ModelObject): string[] {
   return out;
 }
 
+/** A model file's objects, their parts and its build items with each id as the slicers read it (`01` is 1), so one
+ *  written another way still names its object (as flatten.ts finds it). */
+function canonicalIds(model: ParsedModel): ParsedModel {
+  return {
+    ...model,
+    objects: model.objects.map((o) => ({
+      ...o,
+      id: canonicalId(o.id),
+      components: o.components.map((c) => ({ ...c, objectid: canonicalId(c.objectid) })),
+    })),
+    buildItems: model.buildItems.map((item) => ({ ...item, objectid: canonicalId(item.objectid) })),
+  };
+}
+
 function objectAttrs(xml: string): Map<string, Record<string, string>> {
   const out = new Map<string, Record<string, string>>();
   const re = new RegExp(String.raw`<object${TAG_ATTRS}>`, "gi");
   let m;
   while ((m = re.exec(xml))) {
     const attrs = parseAttrs(m[1]);
-    if (attrs.id) out.set(attrs.id, attrs);
+    if (attrs.id) out.set(canonicalId(attrs.id), attrs);
   }
   return out;
 }
@@ -174,7 +189,7 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
     const xml = inMillimetres(await rec.entry.async("string"));
     // Read without its comments, so a tag in one isn't taken for an element.
     const plain = plainXml(xml);
-    const parsed = parseModelXml(xml);
+    const parsed = canonicalIds(parseModelXml(xml));
     files.set(key, {
       relativePath: rec.relativePath,
       xml,
@@ -199,7 +214,7 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
     }
     return palette.indexOf(colour) + 1;
   };
-  const objectIn = (file: ModelFile, id: string) => file.parsed.objects.find((o) => o.id === id) ?? null;
+  const objectIn = (file: ModelFile, id: string) => file.parsed.objects.find((o) => o.id === canonicalId(id)) ?? null;
   const fileOf = (path: string | null, from: ModelFile) =>
     path ? (files.get(pathKey(normalizePath(path))) ?? null) : from;
 
@@ -270,7 +285,8 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
     if (colour && extruder > 0 && extruder <= MAX_FILAMENTS && !palette[extruder - 1] && !palette.includes(colour))
       palette[extruder - 1] = colour;
   };
-  for (const [id, entry] of Object.entries(said)) {
+  for (const [written, entry] of Object.entries(said)) {
+    const id = canonicalId(written);
     const file = placedFrom.get(id) ?? rootFile;
     const obj = objectIn(file, id);
     if (!entry.parts.length) give(file, id, entry.extruder);

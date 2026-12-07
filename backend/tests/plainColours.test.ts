@@ -427,6 +427,21 @@ describe("a plain 3MF's colours", () => {
     expect(pkg.settings.filament_colour).toEqual(["#FF0000", "#808080", "#0000FF"]);
   });
 
+  it("keep each placed object's filament where an item writes its id another way", async () => {
+    // The blue mesh is object 2, placed as 02: the same whole number, as the slicers read it.
+    const bytes = await placedFrom(
+      {
+        "pair.model": `${colourGroup("10", "#FF0000")}${colourGroup("11", "#0000FF")}
+${triangle("1", "red", 'pid="10" pindex="0"')}${triangle("2", "blue", 'pid="11" pindex="0"', 5)}`,
+      },
+      [
+        ["pair.model", "1"],
+        ["pair.model", "02"],
+      ],
+    );
+    expect(await extruders(bytes)).toEqual(["0", "1"]);
+  });
+
   it("give each part of an assembly behind a wrapper its own filament", async () => {
     // Object 9 holds only assembly 8, of a red mesh and a blue one.
     const bytes = await placedFrom(

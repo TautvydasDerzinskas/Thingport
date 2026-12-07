@@ -9,6 +9,7 @@
 
 import { decodePaintState, encodePaintState, stateToMaterialIndex } from "../paint.generated";
 import {
+  canonicalId,
   fileObjectKey,
   NO_MODEL,
   type ModelMetadata,
@@ -284,11 +285,7 @@ type Resolved = {
   transform: string | null;
 };
 
-/** An object's id as the slicers read it, a whole number (`01` is 1), else as it's written. */
-function canonicalId(id: string | number | undefined): string {
-  const text = String(id).trim();
-  return /^\d+$/.test(text) ? text.replace(/^0+(?=\d)/, "") : String(id);
-}
+/** Whether two ids name one object, as the slicers read them (canonicalId). */
 const sameId = (a: string | number | undefined, b: string | number | undefined) => canonicalId(a) === canonicalId(b);
 /** An object's identity: its model file and its id, as the slicers read it. */
 const objectKey = (filePath: string, objectId: string) => `${pathKey(filePath)}::${canonicalId(objectId)}`;
@@ -522,9 +519,13 @@ export function flattenProject({
     // is refused). Its settings row goes by the id alone, as Bambu Studio finds it (and the check:
     // threeMfCheck/layout.ts), whichever file the object is in; a plain package's for an object in another file goes by
     // the file too (fileObjectKey), as two files can hold objects of one id.
+    // A plain package keys its rows by the id as the slicers read it (`01` is 1); Bambu's, as its config writes it.
     const itemPath = item.path ?? rootPath;
+    const ids = [...new Set([canonicalId(item.objectid), String(item.objectid)])];
     const wrapper: Partial<ObjectSettings> =
-      modelSettings[fileObjectKey(itemPath, String(item.objectid))] || modelSettings[String(item.objectid)] || {};
+      ids.map((id) => modelSettings[fileObjectKey(itemPath, id)]).find(Boolean) ||
+      ids.map((id) => modelSettings[id]).find(Boolean) ||
+      {};
     const own = wrapper.settings ?? {};
     const resolved = resolveTarget(parsedModels, rootPath, itemPath, item.objectid, item.transform, new Set());
     if (!resolved) continue;

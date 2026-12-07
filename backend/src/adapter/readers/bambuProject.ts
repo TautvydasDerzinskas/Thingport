@@ -103,6 +103,12 @@ export type BambuPackage = {
  *  by the object's id alone, which two model files can share. */
 export const fileObjectKey = (path: string, id: string): string => `${pathKey(path)}#${id}`;
 
+/** A resource's id as the slicers read it, a whole number (`01` is 1), else as it's written. */
+export function canonicalId(id: string | number | undefined): string {
+  const text = String(id).trim();
+  return /^\d+$/.test(text) ? text.replace(/^0+(?=\d)/, "") : String(id);
+}
+
 export function indexZipFiles(zip: JSZip): Record<string, ZipRecord> {
   const filesByKey: Record<string, ZipRecord> = {};
   for (const [relativePath, entry] of Object.entries(zip.files)) {
