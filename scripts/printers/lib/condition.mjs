@@ -69,6 +69,20 @@ function streamNumber(text, integers = false) {
   return !integers && !/e/i.test(number) && /^e/i.test(text.slice(number.length)) ? null : number;
 }
 
+const INT_RANGE = [-(2 ** 31), 2 ** 31 - 1];
+const DOUBLE_RANGE = [-Number.MAX_VALUE, Number.MAX_VALUE];
+
+/** The value a stream reads into a double, or with `integers` an int: null where it reads none, and with `failed` past
+ *  the type's range, which it reads as the range's end and fails (C++11 num_get): a single value's deserialize refuses
+ *  that, a list's keeps the end. */
+function streamValue(text, integers = false) {
+  const number = streamNumber(text, integers);
+  if (number === null) return { value: null, failed: true };
+  const [min, max] = integers ? INT_RANGE : DOUBLE_RANGE;
+  const value = Number(number);
+  return value > max || value < min ? { value: value > max ? max : min, failed: true } : { value, failed: false };
+}
+
 /** A list setting's items as the slicers split one (std::getline at commas): no item after a trailing comma. */
 const listItems = (text) => {
   const items = text.split(",");
@@ -79,16 +93,16 @@ const listItems = (text) => {
 /**
  * A list of numbers as the slicers read one from a profile (ConfigOptionFloats::deserialize): split at commas, no item
  * after a trailing one, each item read as far as it's a number and 0 where it isn't one, "nil" unreadable (null), which
- * a condition reading it refuses. An empty text has no items; OrcaSlicer's reader makes it a single 0 (`emptyIsZero`).
- * With `integers`, each item is read as far as it's a whole number, as ConfigOptionInts does.
+ * a condition reading it refuses, and one past the double's range its end (streamValue). An empty text has no items;
+ * OrcaSlicer's reader makes it a single 0 (`emptyIsZero`). With `integers`, each item is read as far as it's a whole
+ * number, and within an int's range, as ConfigOptionInts does.
  */
 export function slicerFloats(text, { emptyIsZero = false, integers = false } = {}) {
   if (text === "") return emptyIsZero ? [0] : [];
   return listItems(text).map((raw) => {
     const item = raw.trim();
     if (item === "nil") return null;
-    const number = streamNumber(item, integers);
-    return number === null ? 0 : Number(number);
+    return streamValue(item, integers).value ?? 0;
   });
 }
 
@@ -154,9 +168,10 @@ export const holdsNil = (type, text) =>
  */
 export function optionValue(type, key, text, slicer, enums) {
   const orca = slicer === "orca";
+  // A single number, unread where the stream fails: none, or one past the type's range (1e309).
   const scalar = (integers = false) => {
-    const number = streamNumber(text.trimStart(), integers);
-    return number === null ? undefined : Number(number);
+    const { value, failed } = streamValue(text.trimStart(), integers);
+    return failed ? undefined : value;
   };
   switch (type) {
     case "coBool": {

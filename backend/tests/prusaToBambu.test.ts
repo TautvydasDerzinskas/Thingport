@@ -559,9 +559,11 @@ describe("a PrusaSlicer project's copy for a printer", () => {
   it("moves each bed's wipe tower, which PrusaSlicer 2.9 keeps in a file of its own", async () => {
     const config = CONFIG.replace(/^; wipe_tower_[xy] = .*\n/gm, "");
     const files = {
+      // A row in single quotes is read, and one in a comment isn't, as PrusaSlicer's XML reader reads them.
       "Metadata/Prusa_Slicer_wipe_tower_information.xml": `<?xml version="1.0" encoding="utf-8"?>
 <wipe_tower_information bed_idx="0" position_x="150" position_y="160" rotation_deg="0"/>
-<wipe_tower_information bed_idx="1" position_x="60" position_y="70" rotation_deg="0"/>`,
+<wipe_tower_information bed_idx='1' position_x='60' position_y='70' rotation_deg='0'/>
+<!-- <wipe_tower_information bed_idx='0' position_x='10' position_y='20' rotation_deg='0'/> -->`,
     };
     const { text } = await copyOf(await prusaProject({ config, files }), plan, RECIPE);
     const settings = JSON.parse(await text("Metadata/project_settings.config"));

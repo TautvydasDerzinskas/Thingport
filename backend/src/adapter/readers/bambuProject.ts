@@ -301,12 +301,19 @@ export function parseModelXml(file: string): ParsedModel {
   return { objects: extractObjects(xml), buildItems: extractBuildItems(xml), metadata: extractModelMetadata(xml) };
 }
 
-/** Every model file of the package, parsed, keyed by its lowercased path. */
+/** The root model file and each one its build items and objects name (p:path), parsed, keyed by its lowercased path.
+ *  One nothing names isn't read: Bambu Studio reads only the parts its project lists, so an unused one an XML reader
+ *  refuses doesn't stop it, nor a copy. */
 export async function readBambuModels(pkg: BambuPackage): Promise<Record<string, ParsedModel>> {
   const parsed: Record<string, ParsedModel> = {};
-  for (const [key, rec] of Object.entries(pkg.filesByKey)) {
-    if (!key.endsWith(".model")) continue;
-    parsed[key] = parseModelXml(await rec.entry.async("string"));
+  const named = [pkg.root.relativePath];
+  for (let next; (next = named.pop()) !== undefined;) {
+    const key = pathKey(next);
+    const rec = pkg.filesByKey[key];
+    if (!rec || key in parsed) continue;
+    const model = (parsed[key] = parseModelXml(await rec.entry.async("string")));
+    for (const item of model.buildItems) if (item.path) named.push(item.path);
+    for (const obj of model.objects) for (const c of obj.components) if (c.path) named.push(c.path);
   }
   return parsed;
 }

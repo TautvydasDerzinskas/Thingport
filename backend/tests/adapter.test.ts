@@ -1091,6 +1091,32 @@ describe("the PrusaSlicer copy's objects", () => {
     );
   });
 
+  it("reads only the model files the project names, as Bambu Studio leaves an unlisted part unread", async () => {
+    const withPart = async (input: Uint8Array, text: string) => {
+      const zip = await JSZip.loadAsync(input);
+      zip.file("3D/Objects/unused.model", text);
+      return zip.generateAsync({ type: "uint8array" });
+    };
+    const broken = `<?xml version="1.0"?>\n<model><!-- never closed <resources/></model>`;
+    // A part nothing names, which an XML reader refuses, doesn't stop the copy.
+    const unnamed = await withPart(
+      await projectZip({ root: triangleMesh("1"), build: `<item objectid="1" printable="1"/>`, meshes: "" }),
+      broken,
+    );
+    const { zip } = await generate(unnamed, { output: "prusa" });
+    expect(vertices(await readOut(zip, "3D/3dmodel.model"))).toHaveLength(3);
+    // One a build item names is read, and refused as the slicer refuses it.
+    const named = await withPart(
+      await projectZip({
+        root: "",
+        build: `<item p:path="/3D/Objects/unused.model" objectid="1" printable="1"/>`,
+        meshes: "",
+      }),
+      broken,
+    );
+    await expect(generate(named, { output: "prusa" })).rejects.toThrow(/never closed/);
+  });
+
   it("gives an item from another model file its settings row, as the slicer finds it by id alone", async () => {
     const input = await projectZip({
       root: "",

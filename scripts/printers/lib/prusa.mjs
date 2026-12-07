@@ -215,7 +215,8 @@ export function readPrusaProfiles(sourceDir) {
         bed: bedGeometry(parsePoints(get("bed_shape"))),
         exclude: null,
         extruderBeds: null,
-        height: Number(get("max_print_height")) || null,
+        // As a condition reads it (`250mm` is 250), the default where it's left out or blank.
+        height: settingValue("max_print_height", get("max_print_height")) || null,
         gcodeFlavor: get("gcode_flavor"),
         relativeE: ["1", "true"].includes(get("use_relative_e_distances")),
         structure: null,

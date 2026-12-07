@@ -654,6 +654,65 @@ describe("eufyMake Studio presets", () => {
     expect(bundle.printers[0].prints[0].filaments).toEqual(["Halved"]);
   });
 
+  it("counts the nozzles PrusaSlicer reads, and reads the height as a condition does", () => {
+    // No nozzle after a trailing comma: one, as PrusaSlicer counts them. 250mm is 250, there and in the catalogue.
+    const bundle = built([
+      "[printer:P]",
+      "printer_model = M5C",
+      "nozzle_diameter = 0.4,",
+      "max_print_height = 250mm",
+      "[print:Two]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = num_extruders == 2 and nozzle_diameter[num_extruders - 2] == 0.4",
+      "[print:One]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = num_extruders == 1 and nozzle_diameter[0] == 0.4 and max_print_height == 250",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["One"]);
+    expect(bundle.printers[0].height).toBe(250);
+    expect(bundle.unreadable).toEqual([]);
+    // A height past a double's range is one PrusaSlicer won't read, so a condition reading it isn't read either.
+    const overflowing = built([
+      ...PRINTER,
+      "max_print_height = 1e309",
+      "[print:High]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = max_print_height > 200",
+      "[print:Other]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = printer_model == "M5C"',
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(overflowing.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["Other"]);
+    expect(overflowing.printers[0].height).toBeNull();
+    expect(overflowing.unreadable).toEqual(["max_print_height > 200"]);
+  });
+
+  it("types the settings PrusaSlicer 2.5 has and its release dropped, as 2.5 does", () => {
+    // True or false, and a number: a single value each, so neither is indexed, and each reads as what it is.
+    const refused = ["infill_only_where_needed[1 + 0] == true", "wipe_tower_x[0] == 170"];
+    const bundle = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "infill_only_where_needed = 1",
+      "wipe_tower_x = 170",
+      ...refused.flatMap((condition, i) => [
+        `[filament:R${i}]`,
+        "filament_type = PLA",
+        `compatible_prints_condition = ${condition}`,
+      ]),
+      "[filament:Read]",
+      "filament_type = PLA",
+      "compatible_prints_condition = infill_only_where_needed == true and wipe_tower_x == 170",
+    ]);
+    expect(bundle.printers[0].prints[0].filaments).toEqual(["Read"]);
+    expect(bundle.unreadable.toSorted()).toEqual(refused.toSorted());
+  });
+
   it("reads both choices of a ternary, as PrusaSlicer 2.5 does, so one it can't work out isn't taken", () => {
     const bundle = built([
       ...PRINTER,

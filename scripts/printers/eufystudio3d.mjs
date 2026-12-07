@@ -313,8 +313,20 @@ function savedCondition(src, unreadable) {
   return text ?? "";
 }
 
-// The options PrusaSlicer 2.5 types otherwise than the release optionTypes.mjs holds: true or false then, enums since.
-const PRUSA25_TYPES = { ensure_vertical_shell_thickness: "coBool", gcode_label_objects: "coBool" };
+// Every printer, print and filament option PrusaSlicer 2.5 types otherwise than the release optionTypes.mjs holds
+// (2.5.0's PrintConfig.cpp): true or false then and enums since, or since dropped. `thumbnails`, a list of points then,
+// is one of POINT_LISTS.
+const PRUSA25_TYPES = {
+  clip_multipart_objects: "coBool",
+  ensure_vertical_shell_thickness: "coBool",
+  gcode_label_objects: "coBool",
+  infill_only_where_needed: "coBool",
+  threads: "coInt",
+  wipe_tower_rotation_angle: "coFloat",
+  wipe_tower_x: "coFloat",
+  wipe_tower_y: "coFloat",
+  wiping_volumes_extruders: "coFloats",
+};
 
 /** The type PrusaSlicer 2.5 gives a setting a condition reads, where it's known here: PresetBundle's number of nozzles a
  *  whole number, which halves to one; the preset's name and a single text a text; and any other PrusaSlicer declares
@@ -503,10 +515,9 @@ function settingsEnv(keys) {
 /** What a printer preset is to conditions: its settings, PresetBundle's placeholders for it, and its name. */
 function printerEnv(keys, preset, unreadable) {
   const env = settingsEnv(keys);
-  const nozzles = String(keys.nozzle_diameter ?? "0.4")
-    .split(",")
-    .map(Number)
-    .filter(Number.isFinite);
+  // The nozzles' sizes as PrusaSlicer reads them (settingsEnv: no item after a trailing comma), which it counts for a
+  // condition (PresetBundle); its default, one of 0.4 mm, where the printer gives none.
+  const nozzles = keys.nozzle_diameter == null ? [0.4] : [env.nozzle_diameter ?? []].flat();
   return {
     ...env,
     printer_preset: preset,
@@ -514,8 +525,8 @@ function printerEnv(keys, preset, unreadable) {
     // Decoded as the slicer reads them, and blank where the printer gives none.
     printer_model: env.printer_model ?? "",
     printer_variant: env.printer_variant ?? "",
-    nozzle_diameter: nozzles.length ? nozzles : [0.4],
-    num_extruders: Math.max(1, nozzles.length),
+    nozzle_diameter: nozzles,
+    num_extruders: nozzles.length,
     printer_technology: "FFF",
     single_extruder_multi_material: keys.single_extruder_multi_material === "1",
   };
@@ -680,8 +691,8 @@ export function buildPresets(dir) {
       model: env.printer_model,
       nozzle: String(env.nozzle_diameter[0]),
       bed: keys.bed_shape,
-      // A decimal, as the slicer reads it: JavaScript would read `0xFA` as 250.
-      height: isNumber(String(keys.max_print_height ?? "").trim()) ? Number(keys.max_print_height) : null,
+      // As a condition reads it, the slicer's way (`250mm` is 250, `0xFA` is 0): none for one it can't read, or 0.
+      height: env.max_print_height || null,
       // Its name as the slicer reads it, escapes decoded (`N\-PLA` is N-PLA); one it can't read is refused.
       defaultPrint: keys.default_print_profile === undefined ? null : settingText(keys.default_print_profile.trim()),
       // Its first name, as the presets are named: the setting may quote it.

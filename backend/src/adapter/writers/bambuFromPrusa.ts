@@ -33,7 +33,7 @@ import {
   type SettingsDialect,
 } from "../settings";
 import { composeTransform, formatTransform, IDENTITY, parseTransform } from "../transform";
-import { escapeXml, parseAttrs, TAG_ATTRS } from "../xml";
+import { escapeXml, parseAttrs, plainXml, TAG_ATTRS } from "../xml";
 import { contentTypesXml, relsXml } from "./flatten";
 import type { Written } from "./types";
 
@@ -317,7 +317,8 @@ async function wipeTowersByBed(pkg: PrusaPackage): Promise<Map<number, [string, 
   const towers = new Map<number, [string, string]>();
   const file = pkg.filesByKey["metadata/prusa_slicer_wipe_tower_information.xml"];
   if (!file) return towers;
-  const xml = await file.entry.async("string");
+  // Without its comments, as PrusaSlicer's XML reader leaves them out: a row in one isn't read over the live one.
+  const xml = plainXml(await file.entry.async("string"));
   for (const m of xml.matchAll(/<wipe_tower_information\b([^>]*?)\/?>/gi)) {
     const a = parseAttrs(m[1]);
     const bed = Number.parseInt(a.bed_idx ?? "0", 10);

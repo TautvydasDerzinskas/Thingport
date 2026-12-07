@@ -303,6 +303,9 @@ describe("the catalogue generator", () => {
     expect(slicerFloats("", { emptyIsZero: true })).toEqual([0]);
     // Whole numbers as far as they go.
     expect(slicerFloats("2, 0.8,x,", { integers: true })).toEqual([2, 0, 0]);
+    // Past the type's range, its end, as the stream stores it.
+    expect(slicerFloats("1e309,-1e309")).toEqual([Number.MAX_VALUE, -Number.MAX_VALUE]);
+    expect(slicerFloats("3000000000,-3000000000", { integers: true })).toEqual([2 ** 31 - 1, -(2 ** 31)]);
   });
 
   it("reads a setting as the slicer reads its option's type", () => {
@@ -315,6 +318,13 @@ describe("the catalogue generator", () => {
     // Numbers as far as they go; a scalar that isn't one is refused.
     expect([read("coInt", " 7.5"), read("coFloat", "0.2mm"), read("coPercent", "70%")]).toEqual([7, 0.2, 70]);
     expect(read("coFloat", "abc")).toBeUndefined();
+    // As is one past its type's range, which fails the read, as far as the number goes too.
+    expect([read("coFloat", "1e309"), read("coFloat", "-1e309mm"), read("coInt", "3000000000")]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect([read("coFloat", "1e308"), read("coInt", "2147483647")]).toEqual([1e308, 2147483647]);
     // An exponent with no digits fails the read, of a single number, a list's item or a point's coordinate alike.
     expect(read("coFloat", "0.4e")).toBeUndefined();
     expect(read("coInt", "4e")).toBe(4);
@@ -1656,7 +1666,7 @@ printer_model = ONE
 nozzle_diameter = 0.4mm,abc,,0.6
 min_layer_height = 0.08,0.08,0.08,0.08
 max_layer_height = 0.28
-max_print_height = 210
+max_print_height = 210mm
 use_relative_e_distances = 1
 retract_length = 0.8,0.8,0.8,0.8,
 default_print_profile = 0.20
@@ -1753,10 +1763,11 @@ compatible_printers_condition = retract_lift_above[0] == 0
           "Percent",
         ],
       });
-      // As many extruders as the conditions count, the nozzle named from the size they read.
-      expect(variants.map((v: any) => [v.extruders, v.nozzle])).toEqual([
-        [4, "0.4"],
-        [1, "0.4"],
+      // As many extruders as the conditions count, the nozzle named from the size they read, and the height as they
+      // read it (210mm is 210), the slicer's default where the printer gives none.
+      expect(variants.map((v: any) => [v.extruders, v.nozzle, v.height])).toEqual([
+        [4, "0.4", 210],
+        [1, "0.4", 200],
       ]);
       // One ending in a lone backslash, which the slicer won't load, is reported.
       expect(read.problems).toEqual([expect.stringMatching(/condition of Lone backslash not read/)]);
