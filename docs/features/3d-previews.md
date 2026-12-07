@@ -17,7 +17,8 @@ browser, so there's nothing to install.
   colours -- are shown in their own colours instead. One that came without pictures gets a render in those colours as
   its first picture. Cards show it when [**Model cards**](appearance.md) is set to **Images**; set to **3D renders**,
   they stay in your render colour, so the library still reads as one set.
-- **Photos** sit in their own gallery, separate from the printable files.
+- **Photos** sit in their own gallery, separate from the printable files. No photos of a print yet?
+  [Generate some](#pictures-on-real-surfaces) that look like them.
 - **Print quality:** a tick or a warning next to **3D Preview** says whether the files have problems that could spoil
   a print. See [print quality checks](print-quality.md).
 
@@ -31,6 +32,24 @@ missing thumbnails are made:
 - **Automatic:** rendered in the browser as a card scrolls into view, then saved for everyone.
 - **On demand:** a card shows a **Generate preview** button instead.
 - **Disabled:** cards show a placeholder. The full viewer still works when the model is opened.
+
+## Pictures on real surfaces
+
+Model sites ask for photos of a print, and most models in a library have none. **Generate**, beside **Add** under
+Pictures in the **Edit model** dialog, renders the model on photo-scanned surfaces -- white oak, an oak desk, walnut,
+plywood, a worn workbench, a leather pad, a wool mat or a plain studio floor -- lit and reflected by a real room, with
+soft shadows, so the pictures read as photos rather than screenshots. Each picture in the shot list has its own angle
+(front, side or top) and background, and a model without colours of its own can be shown in a filament colour. They're
+added when you save: after the pictures the model has, or first when it has none.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../frontend/src/assets/screenshots/dark/64_model_generate_pictures.png">
+  <img src="../../frontend/src/assets/screenshots/light/64_model_generate_pictures.png" alt="Generate pictures in the Edit model dialog: a keychain rendered on white oak from the front, on a leather pad from the side and on a wool mat from the top" width="100%">
+</picture>
+
+[Studio](../guides/studio.md)'s **Save to Thingport** can add them to a new model too, with **Add generated pictures**.
+Everything is drawn in your browser from scans that ship with Thingport, so it works offline and nothing is sent
+anywhere. An assistant connected over MCP can't generate them, as that needs a browser.
 
 ## Very detailed models
 
