@@ -212,8 +212,11 @@ export function readPrusaProfiles(sourceDir) {
       }
       model.variants.push({
         preset: name,
-        // Its variant as it names it where that says a size ("0.6", "HF0.4"), else its first nozzle's ("HS").
-        nozzle: (nozzleName(keys.printer_variant) && keys.printer_variant) || nozzleName(sizes[0]),
+        // Its variant as it names it where that says a size ("0.6", "HF0.4"), else its first nozzle's ("HS"), where
+        // that's a size (-0.4mm isn't).
+        nozzle:
+          (nozzleName(keys.printer_variant) && keys.printer_variant) ||
+          (sizes[0] > 0 && Number.isFinite(sizes[0]) ? nozzleName(sizes[0]) : null),
         extruders,
         // Its corners as its conditions read them (`250mmx0` is 250,0), from the same text.
         bed: bedGeometry(slicerPoints(String(keys.bed_shape ?? PRUSA_PRINTER_DEFAULTS.bed_shape).trim())),

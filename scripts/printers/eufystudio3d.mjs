@@ -540,7 +540,8 @@ function printerEnv(keys, preset, unreadable) {
     nozzle_diameter: nozzles,
     num_extruders: nozzles.length,
     printer_technology: "FFF",
-    single_extruder_multi_material: keys.single_extruder_multi_material === "1",
+    // As settingsEnv reads it (`on` is true, one it refuses left out), false, its default, where it's left out.
+    ...(keys.single_extruder_multi_material == null && { single_extruder_multi_material: false }),
   };
 }
 

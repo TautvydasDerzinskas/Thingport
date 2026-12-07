@@ -1861,6 +1861,10 @@ printer_model = ONE
 printer_variant = HF0.4
 nozzle_diameter = 0.4
 
+[printer:Acme One negative]
+printer_model = ONE
+nozzle_diameter = -0.4mm
+
 [print:Layer]
 compatible_printers_condition = layer_height == 0.2
 
@@ -1869,10 +1873,12 @@ compatible_printers_condition = true
 `,
       );
       const { variants } = readPrusaProfiles(dir).vendors[0].models[0];
-      // A print setting in a printer's section is one the slicer removes from it, so a condition can't read it.
+      // A print setting in a printer's section is one the slicer removes from it, so a condition can't read it. A
+      // size below nothing names none.
       expect(variants.map((v: any) => [v.preset, v.nozzle, v.processes.map((p: any) => p.name)])).toEqual([
         ["Acme One HS", "0.6", ["Any"]],
         ["Acme One HF", "HF0.4", ["Any"]],
+        ["Acme One negative", null, ["Any"]],
       ]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

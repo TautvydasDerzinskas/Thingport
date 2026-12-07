@@ -187,6 +187,20 @@ describe("a plain 3MF's colours", () => {
     expect(pkg.modelSettings["5"].extruder).toBe(4);
   });
 
+  it("keep the object's filament for a whole object a file numbers, not its part's", async () => {
+    const zip = await JSZip.loadAsync(await plainZip());
+    // The tag, one mesh, on the second filament, its part's row on the first: the slicers print it in the object's.
+    zip.file(
+      "Metadata/model_settings.config",
+      `<config><object id="5"><metadata key="extruder" value="2"/>
+  <part id="5" subtype="normal_part"><metadata key="extruder" value="1"/></part>
+</object></config>`,
+    );
+    const pkg = await readPlainPackage(zip);
+    expect(pkg.settings.filament_colour[1]).toBe("#000000");
+    expect(pkg.modelSettings["5"].extruder).toBe(2);
+  });
+
   it("are in millimetres whatever unit the file is in", async () => {
     const pkg = await readPlainPackage(await plainZip(plainModel("centimeter")));
     const root = await pkg.root.entry.async("string");
@@ -390,6 +404,27 @@ describe("a plain 3MF's colours", () => {
       [["assembly.model", "9"]],
     );
     expect(await extruders(bytes)).toEqual(["0", "1"]);
+  });
+
+  it("keep the filaments a file numbers for parts of one id in different model files by their places", async () => {
+    const bytes = await placedFrom(
+      {
+        "assembly.model": `<object id="9" type="model" name="pair"><components>
+<component p:path="/3D/Objects/red.model" objectid="1"/>
+<component p:path="/3D/Objects/blue.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 5 0 0"/>
+</components></object>`,
+        "red.model": `${colourGroup("10", "#FF0000")}${triangle("1", "red", 'pid="10" pindex="0"')}`,
+        "blue.model": `${colourGroup("10", "#0000FF")}${triangle("1", "blue", 'pid="10" pindex="0"')}`,
+      },
+      [["assembly.model", "9"]],
+      // Each part's row in its place, the red on the first filament, the blue on the third.
+      `<config><object id="9"><metadata key="extruder" value="1"/>
+  <part id="1" subtype="normal_part"><metadata key="extruder" value="1"/></part>
+  <part id="1" subtype="normal_part"><metadata key="extruder" value="3"/></part>
+</object></config>`,
+    );
+    const pkg = await readPlainPackage(bytes);
+    expect(pkg.settings.filament_colour).toEqual(["#FF0000", "#808080", "#0000FF"]);
   });
 
   it("give each part of an assembly behind a wrapper its own filament", async () => {

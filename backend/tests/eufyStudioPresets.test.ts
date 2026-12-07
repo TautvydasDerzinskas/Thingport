@@ -722,6 +722,23 @@ describe("eufyMake Studio presets", () => {
     expect(bundle.unreadable).toEqual([]);
   });
 
+  it("reads whether the printer feeds one nozzle several filaments as PrusaSlicer does, on as true", () => {
+    const bundle = built([
+      ...PRINTER,
+      "single_extruder_multi_material = on",
+      "[print:One]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = single_extruder_multi_material",
+      "[print:Several]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = !single_extruder_multi_material",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["One"]);
+    expect(bundle.unreadable).toEqual([]);
+  });
+
   it("won't write a catalogue with a printer naming no nozzle size", () => {
     // An empty list of sizes: no nozzle to look it up by, so it isn't published as one.
     const bundle = built([
