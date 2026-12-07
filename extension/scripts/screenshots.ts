@@ -508,7 +508,8 @@ async function clearCorner(page: Page): Promise<void> {
     });
 }
 
-/** Hides the banners a site runs for a sale, which would date a store picture within weeks. */
+/** Hides what a site runs for a sale or a season, which would date a store picture within weeks: its banners, a
+ *  floating gift box, a call to nominate models for this year's awards. */
 async function hidePromotions(page: Page): Promise<void> {
   await page.evaluate(() => {
     const promo = /black.?friday|cyber.?monday|sale|promo|banner/i;
@@ -519,6 +520,21 @@ async function hidePromotions(page: Page): Promise<void> {
       const box = img.getBoundingClientRect();
       // Banners only: wide, short pictures, never a model's own.
       if (box.width > 300 && box.width > box.height * 2.5) (link ?? img).style.visibility = "hidden";
+    }
+    // Small floating offers only, never a header that happens to link to gift cards.
+    const seasonal = /gift|christmas|xmas|holiday|advent/i;
+    for (const el of document.body.querySelectorAll<HTMLElement>("*")) {
+      if (getComputedStyle(el).position !== "fixed") continue;
+      const box = el.getBoundingClientRect();
+      if (box.width > 300 || box.height > 300) continue;
+      const pictures = [...el.querySelectorAll("img")].map((img) => `${img.src} ${img.alt}`).join(" ");
+      if (seasonal.test(`${el.textContent ?? ""} ${pictures}`)) el.style.visibility = "hidden";
+    }
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!/^nominate\b.*\bawards?\b/i.test(node.textContent?.trim() ?? "")) continue;
+      const call = node.parentElement?.closest<HTMLElement>("a, button, [role='button']") ?? node.parentElement;
+      if (call) call.style.display = "none";
     }
   });
 }
