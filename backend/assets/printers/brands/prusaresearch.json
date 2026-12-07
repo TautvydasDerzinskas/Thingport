@@ -11334,20 +11334,48 @@
          "defaultProcess": "0.20mm Speed @MK3S 0.4",
          "processes": [
           {
+           "name": "0.05mm UltraDetail @MK3S",
+           "layerHeight": 0.05
+          },
+          {
            "name": "0.05mm UltraDetail @MK3S 0.4",
            "layerHeight": 0.05
+          },
+          {
+           "name": "0.07mm UltraDetail @MK3S",
+           "layerHeight": 0.07
           },
           {
            "name": "0.07mm UltraDetail @MK3S 0.4",
            "layerHeight": 0.07
           },
           {
+           "name": "0.10mm Detail @MK3S",
+           "layerHeight": 0.1
+          },
+          {
            "name": "0.10mm Detail @MK3S 0.4",
            "layerHeight": 0.1
           },
           {
+           "name": "0.15mm Quality @MK3S",
+           "layerHeight": 0.15
+          },
+          {
            "name": "0.15mm Quality @MK3S 0.4",
            "layerHeight": 0.15
+          },
+          {
+           "name": "0.15mm Speed @MK3S",
+           "layerHeight": 0.15
+          },
+          {
+           "name": "0.20mm Quality @MK3S",
+           "layerHeight": 0.2
+          },
+          {
+           "name": "0.20mm Speed @MK3S",
+           "layerHeight": 0.2
           },
           {
            "name": "0.20mm Speed @MK3S 0.4",
@@ -11360,6 +11388,10 @@
           {
            "name": "0.20mm Standard @MK3S 0.4",
            "layerHeight": 0.2
+          },
+          {
+           "name": "0.30mm Draft @MK3S",
+           "layerHeight": 0.3
           },
           {
            "name": "0.30mm Draft @MK3S 0.4",
@@ -11594,20 +11626,48 @@
          "defaultProcess": "0.20mm Speed @MK3S 0.4",
          "processes": [
           {
+           "name": "0.05mm UltraDetail @MK3S",
+           "layerHeight": 0.05
+          },
+          {
            "name": "0.05mm UltraDetail @MK3S 0.4",
            "layerHeight": 0.05
+          },
+          {
+           "name": "0.07mm UltraDetail @MK3S",
+           "layerHeight": 0.07
           },
           {
            "name": "0.07mm UltraDetail @MK3S 0.4",
            "layerHeight": 0.07
           },
           {
+           "name": "0.10mm Detail @MK3S",
+           "layerHeight": 0.1
+          },
+          {
            "name": "0.10mm Detail @MK3S 0.4",
            "layerHeight": 0.1
           },
           {
+           "name": "0.15mm Quality @MK3S",
+           "layerHeight": 0.15
+          },
+          {
            "name": "0.15mm Quality @MK3S 0.4",
            "layerHeight": 0.15
+          },
+          {
+           "name": "0.15mm Speed @MK3S",
+           "layerHeight": 0.15
+          },
+          {
+           "name": "0.20mm Quality @MK3S",
+           "layerHeight": 0.2
+          },
+          {
+           "name": "0.20mm Speed @MK3S",
+           "layerHeight": 0.2
           },
           {
            "name": "0.20mm Speed @MK3S 0.4",
@@ -11620,6 +11680,10 @@
           {
            "name": "0.20mm Standard @MK3S 0.4",
            "layerHeight": 0.2
+          },
+          {
+           "name": "0.30mm Draft @MK3S",
+           "layerHeight": 0.3
           },
           {
            "name": "0.30mm Draft @MK3S 0.4",
@@ -11821,20 +11885,48 @@
          "defaultProcess": "0.20mm Speed @MK3S 0.4",
          "processes": [
           {
+           "name": "0.05mm UltraDetail @MK3S",
+           "layerHeight": 0.05
+          },
+          {
            "name": "0.05mm UltraDetail @MK3S 0.4",
            "layerHeight": 0.05
+          },
+          {
+           "name": "0.07mm UltraDetail @MK3S",
+           "layerHeight": 0.07
           },
           {
            "name": "0.07mm UltraDetail @MK3S 0.4",
            "layerHeight": 0.07
           },
           {
+           "name": "0.10mm Detail @MK3S",
+           "layerHeight": 0.1
+          },
+          {
            "name": "0.10mm Detail @MK3S 0.4",
            "layerHeight": 0.1
           },
           {
+           "name": "0.15mm Quality @MK3S",
+           "layerHeight": 0.15
+          },
+          {
            "name": "0.15mm Quality @MK3S 0.4",
            "layerHeight": 0.15
+          },
+          {
+           "name": "0.15mm Speed @MK3S",
+           "layerHeight": 0.15
+          },
+          {
+           "name": "0.20mm Quality @MK3S",
+           "layerHeight": 0.2
+          },
+          {
+           "name": "0.20mm Speed @MK3S",
+           "layerHeight": 0.2
           },
           {
            "name": "0.20mm Speed @MK3S 0.4",
@@ -11847,6 +11939,10 @@
           {
            "name": "0.20mm Standard @MK3S 0.4",
            "layerHeight": 0.2
+          },
+          {
+           "name": "0.30mm Draft @MK3S",
+           "layerHeight": 0.3
           },
           {
            "name": "0.30mm Draft @MK3S 0.4",
@@ -12048,20 +12144,48 @@
          "defaultProcess": "0.20mm Speed @MK3S 0.4",
          "processes": [
           {
+           "name": "0.05mm UltraDetail @MK3S",
+           "layerHeight": 0.05
+          },
+          {
            "name": "0.05mm UltraDetail @MK3S 0.4",
            "layerHeight": 0.05
+          },
+          {
+           "name": "0.07mm UltraDetail @MK3S",
+           "layerHeight": 0.07
           },
           {
            "name": "0.07mm UltraDetail @MK3S 0.4",
            "layerHeight": 0.07
           },
           {
+           "name": "0.10mm Detail @MK3S",
+           "layerHeight": 0.1
+          },
+          {
            "name": "0.10mm Detail @MK3S 0.4",
            "layerHeight": 0.1
           },
           {
+           "name": "0.15mm Quality @MK3S",
+           "layerHeight": 0.15
+          },
+          {
            "name": "0.15mm Quality @MK3S 0.4",
            "layerHeight": 0.15
+          },
+          {
+           "name": "0.15mm Speed @MK3S",
+           "layerHeight": 0.15
+          },
+          {
+           "name": "0.20mm Quality @MK3S",
+           "layerHeight": 0.2
+          },
+          {
+           "name": "0.20mm Speed @MK3S",
+           "layerHeight": 0.2
           },
           {
            "name": "0.20mm Speed @MK3S 0.4",
@@ -12074,6 +12198,10 @@
           {
            "name": "0.20mm Standard @MK3S 0.4",
            "layerHeight": 0.2
+          },
+          {
+           "name": "0.30mm Draft @MK3S",
+           "layerHeight": 0.3
           },
           {
            "name": "0.30mm Draft @MK3S 0.4",
@@ -12275,20 +12403,48 @@
          "defaultProcess": "0.20mm Speed @MK3S 0.4",
          "processes": [
           {
+           "name": "0.05mm UltraDetail @MK3S",
+           "layerHeight": 0.05
+          },
+          {
            "name": "0.05mm UltraDetail @MK3S 0.4",
            "layerHeight": 0.05
+          },
+          {
+           "name": "0.07mm UltraDetail @MK3S",
+           "layerHeight": 0.07
           },
           {
            "name": "0.07mm UltraDetail @MK3S 0.4",
            "layerHeight": 0.07
           },
           {
+           "name": "0.10mm Detail @MK3S",
+           "layerHeight": 0.1
+          },
+          {
            "name": "0.10mm Detail @MK3S 0.4",
            "layerHeight": 0.1
           },
           {
+           "name": "0.15mm Quality @MK3S",
+           "layerHeight": 0.15
+          },
+          {
            "name": "0.15mm Quality @MK3S 0.4",
            "layerHeight": 0.15
+          },
+          {
+           "name": "0.15mm Speed @MK3S",
+           "layerHeight": 0.15
+          },
+          {
+           "name": "0.20mm Quality @MK3S",
+           "layerHeight": 0.2
+          },
+          {
+           "name": "0.20mm Speed @MK3S",
+           "layerHeight": 0.2
           },
           {
            "name": "0.20mm Speed @MK3S 0.4",
@@ -12301,6 +12457,10 @@
           {
            "name": "0.20mm Standard @MK3S 0.4",
            "layerHeight": 0.2
+          },
+          {
+           "name": "0.30mm Draft @MK3S",
+           "layerHeight": 0.3
           },
           {
            "name": "0.30mm Draft @MK3S 0.4",

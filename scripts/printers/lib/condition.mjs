@@ -147,7 +147,7 @@ function slicerString(text) {
 
 /** A list of strings as the slicers read one (unescape_strings_cstyle): items split at semicolons, each one bare or in
  *  double quotes with \n, \r and \" escapes; undefined for a text they refuse. */
-function slicerStrings(text) {
+export function slicerStrings(text) {
   const out = [];
   let i = 0;
   const skipBlanks = () => {

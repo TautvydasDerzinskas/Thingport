@@ -238,6 +238,20 @@ describe("a plain 3MF's colours", () => {
     expect(scaled).toContain(comment);
   });
 
+  it("paint an object's triangles in its own group where its id is written another way", async () => {
+    // The tag is object 05, placed as 5: the same whole number, as the slicers read it. Its first triangle is in its
+    // own group's first colour, the tag's being the second.
+    const model = plainModel()
+      .replace(
+        '<object id="5" type="model" name="Tag" pid="12" pindex="0">',
+        '<object id="05" type="model" name="Tag" pid="11" pindex="1">',
+      )
+      .replace('<triangle v1="0" v2="1" v3="2" pid="11" p1="1"/>', '<triangle v1="0" v2="1" v3="2" p1="0"/>');
+    const root = await (await readPlainPackage(await plainZip(model))).root.entry.async("string");
+    const tag = /<object id="05"[\s\S]*?<\/object>/.exec(root)?.[0] ?? "";
+    expect(tag.match(/paint_color=/g) ?? []).toHaveLength(1);
+  });
+
   it("paint an object's triangles whose attributes hold a > before its id", async () => {
     // The tag in the first colour group's second colour, one triangle in its first, by the object's own group.
     const model = plainModel()
@@ -440,6 +454,24 @@ ${triangle("1", "red", 'pid="10" pindex="0"')}${triangle("2", "blue", 'pid="11" 
       ],
     );
     expect(await extruders(bytes)).toEqual(["0", "1"]);
+  });
+
+  it("keep the filaments a file numbers for parts its rows name another way", async () => {
+    // Red 01 and blue 02, their rows the other way round and their ids written as the components don't: 02 on the
+    // second filament, 01 on the first. Each row names its part, as the slicers read the ids.
+    const bytes = await placedFrom(
+      {
+        "pair.model": `${colourGroup("10", "#FF0000")}${colourGroup("11", "#0000FF")}
+${triangle("01", "red", 'pid="10" pindex="0"')}${triangle("02", "blue", 'pid="11" pindex="0"', 5)}
+<object id="9" type="model" name="pair"><components><component objectid="1"/><component objectid="2"/></components></object>`,
+      },
+      [["pair.model", "9"]],
+      `<config><object id="9"><metadata key="extruder" value="1"/>
+  <part id="02" subtype="normal_part"><metadata key="extruder" value="2"/></part>
+  <part id="01" subtype="normal_part"><metadata key="extruder" value="1"/></part>
+</object></config>`,
+    );
+    expect((await readPlainPackage(bytes)).settings.filament_colour).toEqual(["#FF0000", "#0000FF"]);
   });
 
   it("give each part of an assembly behind a wrapper its own filament", async () => {

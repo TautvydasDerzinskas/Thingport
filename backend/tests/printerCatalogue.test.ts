@@ -1143,6 +1143,59 @@ describe("the catalogue generator", () => {
     }
   });
 
+  it("reads a printer list of empty text as naming none, and an Orca printer's extrusion mode as its conditions do", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-blank-"));
+    const write = (file: string, json: object) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), JSON.stringify(json));
+    };
+    try {
+      write("Acme.json", {
+        name: "Acme",
+        machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
+      });
+      write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
+      for (const [name, relative] of [
+        ["Acme One 0.4", "1,0"],
+        ["Acme One absolute", "0"],
+        ["Acme One words", "true"],
+      ])
+        write(`Acme/machine/${name}.json`, {
+          type: "machine",
+          name,
+          instantiation: "true",
+          printer_model: "Acme One",
+          use_relative_e_distances: relative,
+        });
+      // A list of printers given as empty text names none, as the slicer reads a list of text: its condition runs.
+      const blank = { compatible_printers: "", compatible_printers_condition: "true" };
+      write("Acme/process/Blank.json", { type: "process", name: "Blank list", instantiation: "true", ...blank });
+      write("Acme/process/Relative.json", {
+        type: "process",
+        name: "Relative",
+        instantiation: "true",
+        compatible_printers_condition: "use_relative_e_distances",
+      });
+      write("Acme/filament/Blank.json", {
+        type: "filament",
+        name: "Blank filament",
+        instantiation: "true",
+        filament_type: ["PLA"],
+        ...blank,
+      });
+      const { variants } = readOrcaProfiles(dir, { id: "orcaslicer" }).vendors[0].models[0];
+      // `1,0` is its first to the slicer, true, as in the catalogue; `true` it can't read, so none.
+      expect(variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name), v.relativeE])).toEqual([
+        ["Acme One 0.4", ["Blank list", "Relative"], true],
+        ["Acme One absolute", ["Blank list"], false],
+        ["Acme One words", ["Blank list"], null],
+      ]);
+      expect(Object.values(variants[0].filaments.products)).toContain("Blank filament");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("reads a fork's presets with its own option types and enum names, and a nested JSON list as the slicer does", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-forks-"));
     const write = (file: string, json: object) => {

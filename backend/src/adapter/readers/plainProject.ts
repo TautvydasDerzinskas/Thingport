@@ -136,6 +136,11 @@ function canonicalIds(model: ParsedModel): ParsedModel {
   };
 }
 
+/** Whether a settings row names a part's object: its id as the slicers read it (`01` is 1), as the components' are
+ *  (canonicalIds). */
+const rowNames = (row: PartSettings | undefined, objectId: string) =>
+  row?.id !== undefined && canonicalId(row.id) === canonicalId(objectId);
+
 function objectAttrs(xml: string): Map<string, Record<string, string>> {
   const out = new Map<string, Record<string, string>>();
   const re = new RegExp(String.raw`<object${TAG_ATTRS}>`, "gi");
@@ -302,9 +307,7 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
     // doesn't take another's.
     const ownRow = (objectId: string, index: number) => {
       const atPlace = entry.parts[index];
-      return atPlace && String(atPlace.id) === String(objectId)
-        ? atPlace
-        : entry.parts.find((p) => String(p.id) === String(objectId));
+      return rowNames(atPlace, objectId) ? atPlace : entry.parts.find((p) => rowNames(p, objectId));
     };
     const placed = target.components.map((c) => ({ file: fileOf(c.path, at), objectId: c.objectid }));
     placed.forEach(({ file: partFile, objectId }, index) => {
@@ -401,7 +404,8 @@ function paintedXml(
     while (end && end[1] === undefined) end = endRe.exec(file.xml);
     if (!end) break;
     re.lastIndex = end.index + end[0].length;
-    const id = parseAttrs(m[1]).id;
+    // Its id as the slicers read it (`02` is 2), as the reader keys its colours and parts by (canonicalIds).
+    const id = canonicalId(parseAttrs(m[1]).id);
     const body = file.xml.slice(start, end.index);
     if (!/<mesh[\s>]/i.test(body)) continue;
     const own = ownColour(file, id);

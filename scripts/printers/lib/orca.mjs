@@ -5,7 +5,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { Condition, holdsNil, optionValue } from "./condition.mjs";
+import { Condition, holdsNil, optionValue, slicerStrings } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
 import { ORCA_EXTRUDER_KEYS, SLICER_TABLES } from "./optionTypes.mjs";
 
@@ -18,7 +18,13 @@ const toNumber = (v) => {
   const n = Number(first(v));
   return v == null || first(v) === "" || !Number.isFinite(n) ? null : n;
 };
-const toBool = (v) => (first(v) == null ? null : ["1", "true"].includes(String(first(v)).trim().toLowerCase()));
+/** The printers a preset names (compatible_printers, a list of text): a JSON list's items, or its text as the slicer
+ *  reads a list of text (`""` none, so its condition runs; `A;B` two), or as one name where it can't read it. */
+const printersOf = (v) => {
+  if (v == null) return [];
+  if (Array.isArray(v)) return v.map(String);
+  return slicerStrings(String(v)) ?? [String(v)];
+};
 const asList = (v) => {
   if (v == null) return [];
   if (Array.isArray(v)) return v;
@@ -406,7 +412,7 @@ function readFilaments(profiles, bundles, problems, slicer) {
       if (!r) continue;
       const type = String(first(r.filament_type) ?? "").trim();
       if (!type) continue;
-      const printers = asList(r.compatible_printers);
+      const printers = printersOf(r.compatible_printers);
       let condition = null;
       if (!printers.length && r.compatible_printers_condition) {
         try {
@@ -588,13 +594,13 @@ export function readOrcaProfiles(sourceDir, source) {
       if (!instantiated(own)) continue;
       const r = resolve("process", name);
       // Which printers it goes with unread (fitUnread), as a filament's.
-      if (fitUnread(r, asList(r.compatible_printers), r.compatible_printers_condition)) {
+      if (fitUnread(r, printersOf(r.compatible_printers), r.compatible_printers_condition)) {
         result.problems.push(`${vendorDir}: printers of process ${name} not read: given in a list the slicer refuses`);
         continue;
       }
       let condition = null;
       const src = r.compatible_printers_condition;
-      if (src && !asList(r.compatible_printers).length) {
+      if (src && !printersOf(r.compatible_printers).length) {
         try {
           condition = conditionOf(src);
         } catch (err) {
@@ -603,7 +609,7 @@ export function readOrcaProfiles(sourceDir, source) {
       }
       processes.push({
         name,
-        printers: new Set(asList(r.compatible_printers)),
+        printers: new Set(printersOf(r.compatible_printers)),
         condition,
         layerHeight: toNumber(r.layer_height),
       });
@@ -665,7 +671,12 @@ export function readOrcaProfiles(sourceDir, source) {
         extruderBeds: extruderBeds.length ? extruderBeds : null,
         height: toNumber(r.printable_height),
         gcodeFlavor: first(r.gcode_flavor) ?? null,
-        relativeE: toBool(r.use_relative_e_distances),
+        // As the conditions it was matched by read it (`1,0` is its first, true): none where it gives none, or one the
+        // slicer can't read.
+        relativeE:
+          r.use_relative_e_distances != null && typeof settings.use_relative_e_distances === "boolean"
+            ? settings.use_relative_e_distances
+            : null,
         structure: first(r.printer_structure) ?? null,
         defaultProcess: first(r.default_print_profile) ?? null,
         processes: fits
