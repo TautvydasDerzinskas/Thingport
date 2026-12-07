@@ -17,15 +17,11 @@ export function authorProfileUrl(author: { provider: string; externalId: string;
   return author.links.map(withScheme).find((link) => isProfilePage(link, urls)) ?? null;
 }
 
-/** A page stored as theirs on the site, if it is on that site: the migration copied the first link an old import saved,
- *  which wasn't always one. */
-export function onProviderSite(provider: string, url: string | null): string | null {
+/** A page stored as theirs, if it is a creator's page on their site as authorProfileUrl tells one: the migration copied
+ *  the first link an old import saved, which wasn't always one (a shop, or a model of theirs). */
+export function storedProfilePage(provider: string, url: string | null): string | null {
   if (!url || !isProviderId(provider) || provider === "owlcad") return null;
-  try {
-    return /^https?:\/\//i.test(url) && URLS[provider].isHost(new URL(url).hostname) ? url : null;
-  } catch {
-    return null;
-  }
+  return isProfilePage(url, URLS[provider]) ? url : null;
 }
 
 /** Whether `link` is the page `profileUrl` itself, however it's written: without its scheme, or its host cased

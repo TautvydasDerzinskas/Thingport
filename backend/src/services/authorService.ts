@@ -3,7 +3,7 @@ import { prisma } from "../db";
 import { HttpError } from "../utils/fileUtils";
 import type { ImportedAuthorInfo } from "./importResolvers";
 import type { Author, User } from "@prisma/client";
-import { authorProfileUrl, onProviderSite } from "./authorProfileUrl";
+import { authorProfileUrl, storedProfilePage } from "./authorProfileUrl";
 
 export function buildAuthorId(provider: string, externalId: string): string {
   return `${provider}:${externalId}`;
@@ -144,9 +144,9 @@ async function refreshFromImport(
       SELECT name, handle, links, "profileUrl", "linksEdited" FROM "Author" WHERE id = ${id} FOR UPDATE
     `;
     // The links this import replaces may be all that says where their page on the site is (an author from before
-    // profileUrl whose page the migration passed over, or copied one on another site for): it's kept, unless this
-    // import brings one of its own.
-    const storedPage = before && onProviderSite(info.provider, before.profileUrl);
+    // profileUrl whose page the migration passed over, or copied another link for): it's kept, unless this import
+    // brings one of its own.
+    const storedPage = before && storedProfilePage(info.provider, before.profileUrl);
     if (before && info.links.length && !profileUrl && !storedPage && !before.linksEdited) {
       const kept = authorProfileUrl({ provider: info.provider, externalId: info.externalId, links: before.links });
       if (kept) await tx.author.updateMany({ where: { id }, data: { profileUrl: kept } });
@@ -251,9 +251,9 @@ export async function editAuthor(
     data.links = edit.links;
     data.linksEdited = true;
     // The site's page, while it's still read from the links the import saved: once they're edited it no longer is.
-    // The migration copied only addresses with a scheme, and an author it passed over, or copied a page on another
-    // site for, would lose theirs here.
-    if (!author.linksEdited && !onProviderSite(author.provider, author.profileUrl)) {
+    // The migration copied only addresses with a scheme, and an author it passed over, or copied another link for,
+    // would lose theirs here.
+    if (!author.linksEdited && !storedProfilePage(author.provider, author.profileUrl)) {
       legacyProfileUrl = authorProfileUrl(author);
     }
   }

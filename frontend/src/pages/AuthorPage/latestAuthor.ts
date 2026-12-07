@@ -10,6 +10,13 @@ export function authorOrder(a: Written, b: Written): number {
   return (Number.isNaN(made) ? 0 : made) || (a.version ?? 0) - (b.version ?? 0);
 }
 
+/** Whether two copies are of one row: an author deleted and imported again is made anew under the same id, and their
+ *  claim went with the old row. An older backend can't say, and its copies count as one row. */
+function sameRow(a: Written, b: Written): boolean {
+  const made = Date.parse(a.created_at ?? "") - Date.parse(b.created_at ?? "");
+  return Number.isNaN(made) || made === 0;
+}
+
 /** Whether copy `a` replaces `b`: a later write, or a copy from an older backend, which can't say, if it `arrived` just
  *  now and so came later. One kept from before and laid over again can't say it did. */
 const replaces = (a: Written, b: Written, arrived: boolean) =>
@@ -22,6 +29,8 @@ const replaces = (a: Written, b: Written, arrived: boolean) =>
 export function latestAuthor(current: Author | null, incoming: Author, linkageNewer = true): Author {
   if (!current || current.id !== incoming.id) return incoming;
   const latest = authorOrder(incoming, current) >= 0 ? incoming : current;
+  // A row made again has its own claim, not the old one's.
+  if (!sameRow(incoming, current)) return latest;
   // Whether they're claimed isn't in the author's own row (a claim doesn't change its version), so it's ordered apart:
   // `linkageNewer` says whether the copy that came saw it later than the one shown did.
   const isLinked = linkageNewer ? incoming.is_linked : current.is_linked;
@@ -41,7 +50,8 @@ export function newestEmbedded(kept: Author | null, id: string, items: { author?
 
 /** The author on screen, or the copy a model of theirs in `items` carries if one was written later: a list read after
  *  a save someone else made has it, while the page's own read came before. Only a later copy replaces it, and it keeps
- *  whether they're claimed: a model's copy never says. `arrived`: the items just came, rather than being a copy kept
+ *  whether they're claimed, as a model's copy never says, unless it's of a row made again, which no claim has come to
+ *  yet that the page knows of. `arrived`: the items just came, rather than being a copy kept
  *  from before, so an older backend's copy, which can't say when it was written, is taken. */
 export function withNewerEmbedded(
   current: Author | null,
@@ -53,5 +63,6 @@ export function withNewerEmbedded(
   for (const { author } of items) {
     if (author?.id === current.id && replaces(author, latest, arrived)) latest = author;
   }
-  return latest === current ? current : { ...latest, is_linked: current.is_linked };
+  if (latest === current) return current;
+  return sameRow(latest, current) ? { ...latest, is_linked: current.is_linked } : { ...latest, is_linked: false };
 }

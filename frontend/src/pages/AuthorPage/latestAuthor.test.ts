@@ -57,6 +57,12 @@ describe("an author deleted and imported again", () => {
     expect(latestAuthor(again, before)).toBe(again);
   });
 
+  it("isn't shown claimed for the claim the row from before had: it went with that row", () => {
+    const claimedBefore = { ...before, is_linked: true };
+    expect(latestAuthor(claimedBefore, again, false)).toBe(again);
+    expect(withNewerEmbedded(claimedBefore, [{ author: again }])).toEqual({ ...again, is_linked: false });
+  });
+
   it("comes through a model list's copy too", () => {
     expect(withNewerEmbedded(before, [{ author: again }])).toEqual(again);
     expect(newestEmbedded(before, "a", [{ author: again }])).toBe(again);

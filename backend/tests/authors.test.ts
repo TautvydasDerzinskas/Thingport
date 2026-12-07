@@ -895,11 +895,15 @@ describe("an author's page on the provider", () => {
     expect(after.links).toEqual([]);
   });
 
-  it("isn't a stored page on another site: the migration took an old import's first link, which wasn't always one", async () => {
+  it("isn't a stored link that's no creator's page: the migration took an old import's first link, which wasn't always one", async () => {
     const author = (await upsertAuthorFromImport(printablesAuthor("page-offsite", `off_${stamp}`)))!;
-    await prisma.author.update({ where: { id: author.id }, data: { profileUrl: "https://example.com/shop" } });
-    const read = await request(app).get(`/api/author/${author.id}`).set(auth(memberToken));
-    expect(read.body.profile_url).toBe(printablesPage(`off_${stamp}`));
+    const read = async (stored: string) => {
+      await prisma.author.update({ where: { id: author.id }, data: { profileUrl: stored } });
+      return (await request(app).get(`/api/author/${author.id}`).set(auth(memberToken))).body.profile_url;
+    };
+    // A page on another site, and a model of theirs on this one.
+    expect(await read("https://example.com/shop")).toBe(printablesPage(`off_${stamp}`));
+    expect(await read("https://www.printables.com/model/123456-benchy")).toBe(printablesPage(`off_${stamp}`));
   });
 
   it("is built from the id where the provider does, whatever the links say", async () => {
