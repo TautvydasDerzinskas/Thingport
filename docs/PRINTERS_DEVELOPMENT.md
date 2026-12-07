@@ -60,10 +60,12 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
   `includes` (presets layered over a preset's parent) isn't applied: a preset with it is reported as a problem, so a
   release that starts using one shows in the update's report. A list the slicer refuses stops it reading the rest of
   the file, in its keys' sorted order, and the reader stops there too, applying none of the settings after it, and
-  reports it. A key the slicer doesn't declare, or declares and drops (`handle_legacy`'s ignore list), it passes over
-  before reading its value: not applied, and not where it stops. A filament whose printers are given only in a list
-  the slicer refuses, its own or one it inherits, is left out with a problem rather than read as fitting every
-  printer; a condition whose text is
+  reports it: its `inherits`, `instantiation` and `name` too, so a preset stopped before `inherits` has no parent, one
+  stopped before `instantiation` and `name` is a base listed nowhere, and one stopped between them (which the slicer
+  would list nameless) isn't listed either. A key the slicer doesn't declare, or declares and drops (`handle_legacy`'s
+  ignore list), it passes over before reading its value: not applied, and not where it stops. A filament inheriting
+  its printers in a list the slicer refuses (a preset giving its own is such a base) is left out with a problem rather
+  than read as fitting every printer; a condition whose text is
   empty (an empty JSON list's) restricts nothing, as one not given doesn't: a filament naming no printers then fits
   every one, and an Orca-format process, listed only for the printers it names or, where it names none, its condition
   fits, is listed for none (a PrusaSlicer print naming neither fits every printer). A preset that names its printers

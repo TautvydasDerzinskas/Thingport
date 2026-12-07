@@ -68,13 +68,15 @@ function recordsOf(source, read, brands) {
         brand = brands.brandOf(vendor.dir === "BBL" ? "BBL" : vendor.dir);
         if (brand === vendor.dir && brands.isKnown(nameKey(vendor.name))) brand = brands.known(nameKey(vendor.name));
       }
-      // One whose size is the slicer's default, not its own (nozzleInferred), after those that say theirs: the primary
-      // and the first of its size only where none says it.
+      // One whose size is the slicer's default, not its own (nozzleInferred), after those that say theirs: the first of
+      // its size, and the primary (a 0.4 one where there is, else the first), only where none says it.
       const variants = model.variants.toSorted(
         (a, b) => Number(Boolean(a.nozzleInferred)) - Number(Boolean(b.nozzleInferred)),
       );
+      const stated = variants.filter((v) => !v.nozzleInferred);
+      const candidates = stated.length ? stated : variants;
       const primary =
-        variants.find((v) => numericNozzle(v.nozzle) === 0.4 && !/^HF/.test(v.nozzle ?? "")) ?? variants[0];
+        candidates.find((v) => numericNozzle(v.nozzle) === 0.4 && !/^HF/.test(v.nozzle ?? "")) ?? candidates[0];
       const presets = {};
       for (const v of variants) {
         if (source.format === "cura") continue;

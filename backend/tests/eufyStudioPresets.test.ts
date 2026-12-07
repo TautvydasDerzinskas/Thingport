@@ -521,11 +521,11 @@ describe("eufyMake Studio presets", () => {
       "layer_height = 0.2",
       "perimeters = 3.5",
       "[print:Suffixed]",
-      "layer_height = 0.2",
+      "layer_height = 0.2mm",
       "perimeters = 3mm",
       "[filament:F]",
       "filament_type = PLA",
-      "compatible_prints_condition = perimeters * 2 == 6",
+      "compatible_prints_condition = perimeters * 2 == 6 and layer_height * 2 == 0.4",
       "[filament:G]",
       "filament_type = PLA",
       "compatible_prints_condition = perimeters * 2 == 7",
@@ -538,6 +538,8 @@ describe("eufyMake Studio presets", () => {
       ["Suffixed", ["F", "H"]],
     ]);
     expect(whole.unreadable).toEqual([]);
+    // Its height 0.2mm is 0.2 to a filament's condition on prints, and to the copy.
+    expect(whole.printers[0].prints[1]).toMatchObject({ name: "Suffixed", layerHeight: 0.2 });
     // A text list item by item: `"F";"G"` is F and G.
     const listed = built([
       ...PRINTER,

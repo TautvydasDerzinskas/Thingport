@@ -679,10 +679,11 @@ export function buildPresets(dir) {
           const notes = notesText(print.notes, unreadable);
           // A filament's condition on prints reads the print's settings alone, as PrusaSlicer evaluates it
           // (Preset.cpp): a printer's setting there is one it can't read.
-          // A height it doesn't save is none to a condition, which then can't be read: not NaN, which compares as
-          // false. Decimal, as the slicer reads it: a blank one is none, not the 0 JavaScript would make it.
-          const { layer_height: _height, ...printSettings } = settingsEnv(print);
-          const height = decimal(print.layer_height);
+          // Its height as the slicer types it (settingsEnv: 0.2mm is 0.2, a blank one none, not the 0 JavaScript would
+          // make it), for the condition and the copy alike. One it doesn't save or can't read is none to a condition,
+          // which then can't be read: not NaN, which compares as false.
+          const { layer_height: typed, ...printSettings } = settingsEnv(print);
+          const height = Number.isFinite(typed) ? typed : NaN;
           const printEnv = { ...printSettings, notes, ...(Number.isFinite(height) ? { layer_height: height } : {}) };
           const filamentsFor = filamentNames
             .filter((f) => {

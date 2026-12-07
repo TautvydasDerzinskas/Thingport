@@ -1421,6 +1421,21 @@ describe("the catalogue generator", () => {
           instantiation: "true",
           compatible_printers_condition: condition,
         });
+      // Processes for Acme One 0.4 by a base. Where a refused list stops the slicer before inherits, a child has no
+      // parent, nor an instantiation or name, so it's a base too; between instantiation and name, it would be listed
+      // nameless: neither is listed.
+      write("Acme/process/Base.json", {
+        type: "process",
+        name: "Base",
+        instantiation: "false",
+        compatible_printers: ["Acme One 0.4"],
+      });
+      for (const [name, own] of [
+        ["Linked child", {}],
+        ["Unlinked child", { brim_width: ["5", true] }],
+        ["Nameless child", { line_width: ["0.4", true] }],
+      ] as const)
+        write(`Acme/process/${name}.json`, { type: "process", name, inherits: "Base", instantiation: "true", ...own });
       // Both ways of reading a machine: padded as OrcaSlicer pads each preset, and as Bambu Studio keeps a base.
       for (const id of ["orcaslicer", "bambustudio"]) {
         const read = readOrcaProfiles(dir, { id });
@@ -1431,14 +1446,16 @@ describe("the catalogue generator", () => {
         expect([id, Object.fromEntries(fits)]).toEqual([
           id,
           {
-            "Acme One 0.4": ["Inherited retraction", "Read before"],
+            "Acme One 0.4": ["Inherited retraction", "Linked child", "Read before"],
             "Acme One bare": ["Inherited retraction"],
             "Acme One capital": ["Inherited retraction"],
           },
         ]);
         // Where it stops reading the file, said.
-        expect(read.problems).toEqual([
+        expect(read.problems.toSorted()).toEqual([
           `${path.join("Acme", "machine", "Acme One 0.4.json")}: retraction_length given as a list the slicer refuses, and reads no further`,
+          `${path.join("Acme", "process", "Nameless child.json")}: line_width given as a list the slicer refuses, and reads no further`,
+          `${path.join("Acme", "process", "Unlinked child.json")}: brim_width given as a list the slicer refuses, and reads no further`,
         ]);
       }
     } finally {
@@ -1541,6 +1558,19 @@ describe("the catalogue generator", () => {
         "Acme One Basic",
       ]);
       expect(first.bed).toMatchObject({ shape: "rectangle", x: 220, y: 220 });
+      // One stating another size gives the record's bed over it too, the slicer's 0.4 not counting as stated.
+      fs.rmSync(path.join(dir, "Acme/machine/Acme One Standard.json"));
+      write("Acme/machine/Acme One Big.json", {
+        type: "machine",
+        name: "Acme One Big",
+        instantiation: "true",
+        printer_model: "Acme One",
+        nozzle_diameter: ["0.6"],
+        printable_area: ["0x0", "300x0", "300x300", "0x300"],
+      });
+      const big = catalogue();
+      expect(Object.keys(big.first.slicers.orcaslicer[0].presets).toSorted()).toEqual(["0.4", "0.6"]);
+      expect(big.first.bed).toMatchObject({ shape: "rectangle", x: 300, y: 300 });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -1922,6 +1952,14 @@ describe("the catalogue generator", () => {
         instantiation: "true",
         includes: ["Plain process"],
       });
+      // One the slicer stops reading before its includes doesn't layer them: none said.
+      write("Acme/process/Stopped.json", {
+        type: "process",
+        name: "Stopped",
+        instantiation: "true",
+        brim_width: ["5", true],
+        includes: ["Plain process"],
+      });
       write("Acme/filament/Included.json", {
         type: "filament",
         name: "Included filament",
@@ -1944,24 +1982,20 @@ describe("the catalogue generator", () => {
         instantiation: "true",
         compatible_printers_condition: [],
       });
-      // The slicer reads no further than a list it refuses, which filament_type sorts after: the refused filaments
-      // take their type from a parent.
-      write("Acme/filament/PLA base.json", {
-        type: "filament",
-        name: "PLA base",
-        instantiation: "false",
-        filament_type: ["PLA"],
-      });
-      // Its printers in a list of mixed items, which the slicer refuses, beside a condition of empty text, which
-      // restricts nothing: not one for every printer either.
-      write("Acme/filament/Refused printers.json", {
-        type: "filament",
-        name: "Refused printers",
-        inherits: "PLA base",
-        instantiation: "true",
-        compatible_printers: ["Acme One 0.4", true],
-        compatible_printers_condition: [],
-      });
+      // Its printers in a list of mixed items, which the slicer refuses, and reads no further: not the inherits,
+      // instantiation or name sorting after it, so a base it lists nowhere (found by its name in the vendor's index),
+      // whose printers and condition stay unread for one inheriting it.
+      for (const [kind, name] of [
+        ["filament", "Refused printers"],
+        ["process", "Refused process printers"],
+      ] as const)
+        write(`Acme/${kind}/${name}.json`, {
+          type: kind,
+          name,
+          instantiation: "true",
+          compatible_printers: ["Acme One 0.4", true],
+          compatible_printers_condition: [],
+        });
       // Inheriting that, both given again as empty lists, which restrict nothing: for every printer. Only the
       // condition given again: the printers still unread.
       write("Acme/filament/Cleared.json", {
@@ -1969,6 +2003,7 @@ describe("the catalogue generator", () => {
         name: "Cleared filament",
         inherits: "Refused printers",
         instantiation: "true",
+        filament_type: ["PLA"],
         compatible_printers: [],
         compatible_printers_condition: [],
       });
@@ -1977,27 +2012,27 @@ describe("the catalogue generator", () => {
         name: "Condition cleared",
         inherits: "Refused printers",
         instantiation: "true",
+        filament_type: ["PLA"],
         compatible_printers_condition: [],
       });
-      // Its printers in a list of mixed items, which the slicer refuses: not one for every printer.
+      // Its condition in a list of mixed items, which the slicer refuses: a base too.
       write("Acme/filament/Refused.json", {
         type: "filament",
         name: "Refused filament",
-        inherits: "PLA base",
         instantiation: "true",
+        filament_type: ["PLA"],
         compatible_printers_condition: ["false", true],
       });
-      // Its printers in a list the slicer refuses beside a condition every printer meets: the condition doesn't stand
-      // in for the list, so it's for no printer either, but unread.
+      // Inheriting printers in a list the slicer refuses, with a condition every printer meets: the condition doesn't
+      // stand in for the list, so it's for no printer either, but unread.
       for (const [kind, extra] of [
-        ["process", {}],
-        ["filament", { inherits: "PLA base" }],
+        ["process", { inherits: "Refused process printers" }],
+        ["filament", { inherits: "Refused printers", filament_type: ["PLA"] }],
       ] as const)
         write(`Acme/${kind}/Refused over a condition.json`, {
           type: kind,
           name: `Refused ${kind} over a condition`,
           instantiation: "true",
-          compatible_printers: ["Acme One 0.4", true],
           compatible_printers_condition: "true",
           ...extra,
         });
@@ -2029,16 +2064,17 @@ describe("the catalogue generator", () => {
         "Empty filament",
         "Included filament",
       ]);
-      for (const name of [
-        "Refused filament",
-        "Refused printers",
-        "Condition cleared",
-        "Refused filament over a condition",
-        "Two lists filament",
-      ])
+      for (const name of ["Condition cleared", "Refused filament over a condition", "Two lists filament"])
         expect(orca.problems).toContain(
           `Acme: printers of filament ${name} not read: given in a list the slicer refuses`,
         );
+      // The bases aren't listed, so no printers of theirs are unread; where the slicer stopped is said.
+      expect(
+        orca.problems.filter((p: string) => /Refused (filament|printers|process printers) not read/.test(p)),
+      ).toEqual([]);
+      expect(orca.problems).toContain(
+        `${path.join("Acme", "filament", "Refused.json")}: compatible_printers_condition given as a list the slicer refuses, and reads no further`,
+      );
       for (const name of ["Refused process over a condition", "Two lists process"])
         expect(orca.problems).toContain(
           `Acme: printers of process ${name} not read: given in a list the slicer refuses`,

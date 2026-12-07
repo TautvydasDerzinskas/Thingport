@@ -306,12 +306,20 @@ const stopsAt = (slicer, key, v) =>
   !FACTS.has(key.toLowerCase()) && !passedOver(slicer, key) && Array.isArray(v) && !readableList(v);
 
 /** The keys of a preset file the slicer reads: in its JSON object's order, by key (nlohmann::json holds one in a
- *  std::map), as far as the first that stops it (stopsAt), that one among them. Its facts all, which the reader needs
- *  to place the preset; presetProblems says where it stopped. */
+ *  std::map), as far as the first that stops it (stopsAt), that one among them, its facts too, which load_from_json
+ *  reads in the same pass (loadedPreset). presetProblems says where it stopped. */
 const readKeys = (own, slicer) => {
   const keys = Object.keys(own);
   const stop = keys.filter((k) => stopsAt(slicer, k, own[k])).toSorted()[0];
-  return new Set(stop === undefined ? keys : keys.filter((k) => FACTS.has(k.toLowerCase()) || k <= stop));
+  return new Set(stop === undefined ? keys : keys.filter((k) => k <= stop));
+};
+
+/** A preset file as the slicer loads it: what it reads of it (readKeys). One whose `inherits` comes after where it
+ *  stops has no parent; whose `instantiation` and `name` do, it keeps as a base (instantiated). Its type stays, which
+ *  the reader files it by and the slicer takes from its vendor's index instead. */
+const loadedPreset = (json, slicer) => {
+  const read = readKeys(json, slicer);
+  return Object.fromEntries(Object.entries(json).filter(([k]) => read.has(k) || k === "type"));
 };
 
 /** A preset's settings as the slicer loads them: those it reads (readKeys) from text or a list it reads alone, anything
@@ -355,10 +363,12 @@ const fitUnread = (r, printers, condition) =>
 
 /** Whether the slicer lists a preset rather than keeping it as a base to inherit from, as it compares its
  *  instantiation: anything but "false" ("False" too, with an error logged); none only where its name doesn't say G-code
- *  (an included template). */
+ *  (an included template) and it read one (loadedPreset). One whose name it doesn't read but whose instantiation it
+ *  does it would list nameless, which no copy can name: not listed either. */
 const instantiated = (own) => {
   const value = String(own.instantiation ?? "");
-  return value ? value !== "false" : !String(own.name ?? "").includes("gcode");
+  const name = String(own.name ?? "");
+  return Boolean(name) && (value ? value !== "false" : !name.includes("gcode"));
 };
 
 /** Whether a preset's JSON value holds a nil the slicer refuses, its option not one that may be nil: in the text the
@@ -395,7 +405,7 @@ const READS_INCLUDES = new Set(["orcaslicer"]);
  *  over that setting alone). */
 function presetProblems(file, json, slicer) {
   const problems = [];
-  if (slicer.readsIncludes && json.includes != null)
+  if (slicer.readsIncludes && json.includes != null && readKeys(json, slicer).has("includes"))
     problems.push(`${file}: includes ${JSON.stringify(json.includes)}, which the reader doesn't apply`);
   const refused = Object.entries(json).filter(([k, v]) => stopsAt(slicer, k, v));
   if (refused.length)
@@ -422,7 +432,7 @@ function readFilaments(profiles, bundles, problems, slicer) {
         const json = readJson(file);
         if (!json || typeof json !== "object" || !json.name) continue;
         problems.push(...presetProblems(path.relative(profiles, file), json, slicer));
-        presets.set(json.name, json);
+        presets.set(json.name, loadedPreset(json, slicer));
       } catch (err) {
         problems.push(`${path.relative(profiles, file)}: ${err.message}`);
       }
@@ -555,7 +565,7 @@ export function readOrcaProfiles(sourceDir, source) {
         }
         if (!json || typeof json !== "object" || !json.name || json.type === "machine_model") continue;
         result.problems.push(...presetProblems(path.relative(profiles, file), json, slicer));
-        presets[kind].set(json.name, json);
+        presets[kind].set(json.name, loadedPreset(json, slicer));
       }
     }
 
