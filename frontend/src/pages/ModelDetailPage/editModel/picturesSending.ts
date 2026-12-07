@@ -1,3 +1,5 @@
+import { PrintApiError, printsApi, type Print } from "../../../api/prints";
+
 // The gallery's pictures by name, as the server tells them (photo in files/kinds.ts).
 const PICTURE_NAME = /\.(png|jpe?g|webp|bmp)$/i;
 
@@ -38,4 +40,23 @@ export function afterSending(
  *  else each counted as stored, as nothing tells them apart. */
 export function landedAnswers(ids: readonly (string | null)[] | undefined, count: number): (string | null)[] {
   return ids && ids.length === count ? [...ids] : Array.from({ length: count }, () => "");
+}
+
+/** Removes a saved picture. One already gone (its removal answered meanwhile, its answer lost) is the gallery as the
+ *  server has it now, so trying again never sticks on "not found". */
+export async function removePicture(printId: string, imageId: string): Promise<{ print: Print }> {
+  try {
+    return await printsApi.deletePreviewImage(printId, imageId);
+  } catch (error) {
+    if (!(error instanceof PrintApiError) || error.status !== 404) throw error;
+    return { print: await printsApi.get(printId) };
+  }
+}
+
+/** Lets go of a picture that didn't go up. One whose answer was lost may have been saved all the same: its receipt
+ *  says, and one saved is removed from the gallery too. The model after, or null where the server keeps no receipts. */
+export async function dropUnsent(printId: string, one: Pick<Sending, "uploadId">): Promise<{ print: Print } | null> {
+  const receipt = await printsApi.getPreviewUploadResults(printId, [one.uploadId]);
+  const imageId = receipt?.upload_results.find((saved) => saved.upload_id === one.uploadId)?.image_id;
+  return imageId ? removePicture(printId, imageId) : receipt;
 }

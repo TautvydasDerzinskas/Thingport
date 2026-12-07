@@ -1,9 +1,10 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LastPlateError, UnauthorizedError } from "../../api/client";
 import {
   FilesRefusedError,
   outcomeUnknown,
+  PlateSetChangedError,
   printsApi,
   type AddedFileResult,
   type ContentKind,
@@ -57,6 +58,39 @@ export async function modelAfter(printId: string, answer: { print?: Print }): Pr
   return answer.print ?? (await printsApi.get(printId));
 }
 
+/** An order asked for, put onto the plates there are now: those it names that are still there, in its order, then
+ *  any it didn't name, in their own order at the end. */
+export function orderOnto(asked: readonly string[], plates: readonly { id: string; position: number }[]): string[] {
+  const current = plates.toSorted((a, b) => a.position - b.position).map((plate) => plate.id);
+  const there = new Set(current);
+  const kept = [...new Set(asked.filter((id) => there.has(id)))];
+  const named = new Set(kept);
+  return [...kept, ...current.filter((id) => !named.has(id))];
+}
+
+const REORDER_ATTEMPTS = 3;
+
+/** Sends a plate order. When another editor added or removed a plate since, the model is read again (`onRead` gets
+ *  it, so the page shows the plates there are) and the order asked for goes onto those, a few times at most. */
+export async function sendPlateOrder(
+  printId: string,
+  plateIds: readonly string[],
+  onRead: (print: Print) => void,
+): Promise<Print> {
+  let order = [...plateIds];
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await modelAfter(printId, await printsApi.reorderPlates(printId, order));
+    } catch (error) {
+      if (!(error instanceof PlateSetChangedError)) throw error;
+      const current = await printsApi.get(printId);
+      onRead(current);
+      if (attempt >= REORDER_ATTEMPTS) throw error;
+      order = orderOnto(order, current.plates);
+    }
+  }
+}
+
 const PLATE_KINDS: ReadonlySet<ContentKind> = new Set(["mesh", "laser", "sliced"]);
 
 /** Whether a supporting file can move to the model files, as the server takes one: a mesh, laser or sliced file, or
@@ -104,6 +138,16 @@ const keptFor = new Map<AddKey, Set<object>>();
 
 // Calls that don't say which view they come from count as one.
 const SOME_VIEW = {};
+
+// Views closed since: one can't show the model any more, so its hold lasts only until another view that had an answer
+// under the same key has shown it. The key is still kept across the close, for the same files sent again from another.
+const closedViews = new WeakSet<object>();
+
+/** Tells the additions' keys a view is open or closed (setViewClosed in an effect's cleanup). */
+export function setViewClosed(view: object, closed: boolean): void {
+  if (closed) closedViews.add(view);
+  else closedViews.delete(view);
+}
 
 // Each addition on its way, by model and batch: the same files sent again meanwhile, from any view, wait for its answer
 // rather than go on their own, which could each start again under a new key and save the files twice.
@@ -174,6 +218,8 @@ export async function addUnderKey<T>(
       settled = true;
       const holding = keptFor.get(key);
       holding?.delete(view);
+      // This view has shown the model, which stands for any closed one that couldn't.
+      for (const one of holding ?? []) if (closedViews.has(one)) holding?.delete(one);
       if (!holding?.size) forget(key);
     };
     return { answer: answer as T, settle };
@@ -222,6 +268,12 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
   const confirm = useConfirm();
   const [adding, setAdding] = useState(false);
   const view = useRef({});
+  useEffect(() => {
+    const mine = view.current;
+    // Open again on a remount, as a strict render's second mount is.
+    setViewClosed(mine, false);
+    return () => setViewClosed(mine, true);
+  }, []);
 
   const failed = useCallback(
     (error: unknown) => {
@@ -338,7 +390,7 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
   const reorderPlates = useCallback(
     async (plateIds: string[]) => {
       try {
-        onUpdated(await modelAfter(print.id, await printsApi.reorderPlates(print.id, plateIds)));
+        onUpdated(await sendPlateOrder(print.id, plateIds, onUpdated));
       } catch (error) {
         failed(error);
       }

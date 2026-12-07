@@ -99,6 +99,10 @@ export default function GeneratePicturesDialog({
   const urlsRef = useRef<string[]>([]);
 
   const file = files.find((f) => f.id === fileId) ?? files[0];
+  // Its strings, not the object: a model saved meanwhile (a picture landing) gives a new list, which mustn't load the
+  // model again and reset the colour chosen.
+  const fileUrl = file?.url;
+  const fileName = file?.filename;
   const previewKey = (shot: Shot) => `${fileId}|${plate}|${colour}|${shot.scene}|${shot.angle}`;
 
   // One WebGL context for the dialog's life.
@@ -126,27 +130,27 @@ export default function GeneratePicturesDialog({
 
   // The model, again whenever the file or plate changes.
   useEffect(() => {
-    if (!open || !file) return;
+    if (!open || !fileUrl || !fileName) return;
     let cancelled = false;
     let loaded: SceneModel | null = null;
     setLoadingModel(true);
     setError(null);
     void loadRender()
-      .then(({ loadSceneModel }) => loadSceneModel(file.url, file.filename, plate))
+      .then(({ loadSceneModel }) => loadSceneModel(fileUrl, fileName, plate))
       .then((result) => {
         loaded = result;
         if (cancelled) return result.dispose();
         setModel(result);
         setColour(result.hasColour ? "own" : "white");
       })
-      .catch(() => !cancelled && setError(t("models:scenePictures.loadFailed", { file: file.filename })))
+      .catch(() => !cancelled && setError(t("models:scenePictures.loadFailed", { file: fileName })))
       .finally(() => !cancelled && setLoadingModel(false));
     return () => {
       cancelled = true;
       loaded?.dispose();
       setModel(null);
     };
-  }, [open, file, plate, t]);
+  }, [open, fileUrl, fileName, plate, t]);
 
   // Previews, each rendered once per file, plate, colour, background and angle.
   useEffect(() => {

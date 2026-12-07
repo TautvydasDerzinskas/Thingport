@@ -1,5 +1,14 @@
-import { describe, expect, it } from "vitest";
-import { afterSending, isPictureFile, landedAnswers, uploadingNow, type Sending } from "./picturesSending";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { PrintApiError, printsApi, type Print } from "../../../api/prints";
+import {
+  afterSending,
+  dropUnsent,
+  isPictureFile,
+  landedAnswers,
+  removePicture,
+  uploadingNow,
+  type Sending,
+} from "./picturesSending";
 
 const picture = (n: number): Sending => ({
   localId: `l${n}`,
@@ -67,5 +76,42 @@ describe("whether pictures are being sent", () => {
         { ...picture(2), error: null },
       ]),
     ).toBe(true);
+  });
+});
+
+describe("letting go of a picture", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const after = { print: { id: "p1", title: "After" } as Print };
+  const now = { id: "p1", title: "Read again" } as Print;
+  const receipts = (results: { upload_id: string; image_id: string | null }[]) =>
+    vi.spyOn(printsApi, "getPreviewUploadResults").mockResolvedValue({ print: now, upload_results: results });
+
+  it("removes one already gone as the gallery the server has now, so trying again never sticks", async () => {
+    vi.spyOn(printsApi, "deletePreviewImage").mockRejectedValue(
+      new PrintApiError("Preview image not found", 404, null),
+    );
+    vi.spyOn(printsApi, "get").mockResolvedValue(now);
+    expect(await removePicture("p1", "i1")).toEqual({ print: now });
+    // Any other failure is told.
+    vi.spyOn(printsApi, "deletePreviewImage").mockRejectedValue(new PrintApiError("Down", 503, null));
+    await expect(removePicture("p1", "i1")).rejects.toThrow("Down");
+  });
+
+  it("removes one whose answer was lost from the gallery too, when its receipt says it was saved", async () => {
+    receipts([{ upload_id: "u1", image_id: "i1" }]);
+    const remove = vi.spyOn(printsApi, "deletePreviewImage").mockResolvedValue(after);
+    expect(await dropUnsent("p1", { uploadId: "u1" })).toBe(after);
+    expect(remove).toHaveBeenCalledWith("p1", "i1");
+  });
+
+  it("only lets go of one never saved, and is told when its receipt can't be read", async () => {
+    receipts([]);
+    const remove = vi.spyOn(printsApi, "deletePreviewImage");
+    expect(await dropUnsent("p1", { uploadId: "u1" })).toEqual({ print: now, upload_results: [] });
+    vi.spyOn(printsApi, "getPreviewUploadResults").mockResolvedValue(null);
+    expect(await dropUnsent("p1", { uploadId: "u1" })).toBeNull();
+    expect(remove).not.toHaveBeenCalled();
+    vi.spyOn(printsApi, "getPreviewUploadResults").mockRejectedValue(new Error("offline"));
+    await expect(dropUnsent("p1", { uploadId: "u1" })).rejects.toThrow("offline");
   });
 });

@@ -477,8 +477,40 @@ describe("sending a model's file", () => {
 
     await prepared("second.gcode.3mf");
     expect((await request(app).get(link)).status).toBe(404);
-    // The one shown, once replaced, isn't sent, nor the print that replaced it in its place.
+    // A record left behind once it's no longer the print isn't sent, nor the print that replaced it in its place.
     expect((await send(owner, target.body.id, firstId)).status).toBe(404);
+  });
+
+  it("sends the print shown by its own file's id, kept beside the plates once another takes its place", async () => {
+    onTestFinished(() =>
+      prisma.print.update({ where: { id: printId }, data: { preparedFileId: null } }).then(() => {}),
+    );
+    const upload = (filename: string, body: string) =>
+      request(app)
+        .post(`/api/print/${printId}/files`)
+        .set(auth(owner.token))
+        .attach("file", Buffer.from(body), { filename, contentType: "text/plain" })
+        .expect(200);
+    await upload("job.gcode", "; sliced\nG28\n");
+    await upload("next.gcode", "; sliced\nG28 X\n");
+    const [job, next] = await Promise.all(
+      ["job.gcode", "next.gcode"].map((filename) =>
+        prisma.printFile.findFirstOrThrow({ where: { printId, filename } }),
+      ),
+    );
+    expect([job.role, next.role]).toEqual(["PREPARED", "SUPPORTING"]);
+    await request(app)
+      .patch(`/api/print/${printId}/files/${next.id}`)
+      .set(auth(owner.token))
+      .send({ role: "prepared" })
+      .expect(200);
+    const target = await create(owner, { name: "Hook", how: { type: "request", url: `${base}/hook`, body: "json" } });
+
+    // The one shown is the one sent, as the file it's kept as now; never the print that took its place.
+    expect((await send(owner, target.body.id, job.id)).body).toEqual({ ok: true, status: 200 });
+    expect(JSON.parse(last().body.toString("utf8"))).toMatchObject({ filename: "job.gcode", file_kind: "supporting" });
+    expect((await send(owner, target.body.id, next.id)).body).toEqual({ ok: true, status: 200 });
+    expect(JSON.parse(last().body.toString("utf8"))).toMatchObject({ filename: "next.gcode", file_kind: "prepared" });
   });
 
   it("fills a link in for the browser to open", async () => {

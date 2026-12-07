@@ -8,7 +8,7 @@ import { HttpError, mimeFromContentType } from "../utils/fileUtils";
 import { isJunk, normalizeFileName } from "../files/names";
 import { LEGACY, PACKED_SCENE_EXTENSION } from "../files/kinds";
 import { gltfReferencedFiles } from "../services/gltfPacker";
-import { addModelFiles, outcomeUnknown } from "../services/modelFileEdits";
+import { addModelFiles, failedFile, outcomeUnknown, type FailedFile } from "../services/modelFileEdits";
 import { saveFile } from "../services/printFileService";
 import { addUploadedPreviewImages } from "../services/uploadService";
 import { parseBody } from "../utils/validate";
@@ -124,10 +124,17 @@ router.post(
       });
       const addedPlates = plateInputs.length ? await addPlatesToPrint(req.userId!, print.id, plateInputs) : [];
       const addedFiles = [];
+      // Each on its own, as a scene's files are: one that can't be saved is answered beside those that were, and the
+      // rest still go, so a retry needn't send again what's already in.
+      const filesFailed: FailedFile[] = [];
       for (const f of others) {
-        addedFiles.push(
-          await saveFile(req.userId!, print.id, f.path, f.originalname, f.mimetype, { role: "SUPPORTING" }),
-        );
+        try {
+          addedFiles.push(
+            await saveFile(req.userId!, print.id, f.path, f.originalname, f.mimetype, { role: "SUPPORTING" }),
+          );
+        } catch (error) {
+          filesFailed.push(failedFile(f.originalname, error));
+        }
       }
       const addedImageIds: (string | null)[] = [];
       if (pictures.length) {
@@ -147,13 +154,13 @@ router.post(
           )
         : [];
       const sceneAdded = sceneAnswers.flatMap((result) => (result.ok ? [result] : []));
-      const sceneFailed = sceneAnswers.flatMap((result) => (result.ok ? [] : [result]));
-      // Nothing saved at all, a picture turned down beside it or not: the scene's error, one whose outcome is unknown
-      // first, as it may have gone in.
+      const failed = [...filesFailed, ...sceneAnswers.flatMap((result) => (result.ok ? [] : [result]))];
+      // Nothing saved at all, a picture turned down beside it or not: a failed file's error, one whose outcome is
+      // unknown first, as it may have gone in.
       const saved =
         addedPlates.length || addedFiles.length || addedImageIds.some((id) => id !== null) || sceneAdded.length;
-      if (!saved && sceneFailed.length) {
-        const answer = sceneFailed.find(outcomeUnknown) ?? sceneFailed[0];
+      if (!saved && failed.length) {
+        const answer = failed.find(outcomeUnknown) ?? failed[0];
         throw new HttpError(answer.status, answer.error, answer.code);
       }
       res.json({
@@ -172,8 +179,8 @@ router.post(
           ]),
         ],
         added_image_ids: addedImageIds,
-        // A scene's files that couldn't go in while others did, each with why.
-        failed: sceneFailed.map(({ name, status, error, code }) => ({ name, status, error, code })),
+        // The files that couldn't go in while others did, each with why.
+        failed: failed.map(({ name, status, error, code }) => ({ name, status, error, code })),
       });
     } finally {
       for (const f of files) {

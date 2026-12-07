@@ -46,10 +46,11 @@ const log = createLogger("model-files");
 /** What an added file is asked to be: a plate, or a file kept beside the plates. */
 export type AddAs = "plate" | "supporting";
 
+/** A file that couldn't be added, and why. */
+export type FailedFile = { name: string; ok: false; status: number; error: string; code?: string };
+
 /** One file's answer. */
-export type AddedFile =
-  | { name: string; ok: true; id: string; filename: string; kind: FileRole }
-  | { name: string; ok: false; status: number; error: string; code?: string };
+export type AddedFile = { name: string; ok: true; id: string; filename: string; kind: FileRole } | FailedFile;
 
 /** A file of the model after a change: its id (a new one when it changed between plate and file), name and role. */
 export type ChangedFile = { id: string; filename: string; kind: FileRole };
@@ -123,7 +124,8 @@ function answerRank(answer: AddedFile): number {
   return outcomeUnknown(answer) ? 1 : 0;
 }
 
-function failure(name: string, error: unknown): AddedFile {
+/** A file's failure as it's answered: an HttpError's status and code, anything else a 500 (its outcome unknown). */
+export function failedFile(name: string, error: unknown): FailedFile {
   if (error instanceof HttpError) {
     return { name, ok: false, status: error.status, error: error.message, ...(error.code ? { code: error.code } : {}) };
   }
@@ -256,7 +258,7 @@ export async function addModelFiles(
           answer = { name: sent, ok: true, id: saved.id, filename: saved.filename, kind: roleOf(saved) };
         }
       } catch (error) {
-        answer = failure(sent, error);
+        answer = failedFile(sent, error);
       }
       answers.set(at, answer);
       // The files a scene was packed with are answered as it is.
@@ -340,7 +342,7 @@ async function packEach<T extends UploadedFile>(
         out.push(glb);
       }
     } catch (error) {
-      answers.set(atOf.get(gltf)!, failure(gltf.originalname, error));
+      answers.set(atOf.get(gltf)!, failedFile(gltf.originalname, error));
       const packables = others.map((file) => ({ name: sentFile(file).originalname, path: file.path, file }));
       // Read as packing reads them.
       const named = await gltfReferencedFiles(

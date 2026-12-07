@@ -4,7 +4,7 @@ import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import path from "node:path";
 import request from "supertest";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { STORAGE } from "../src/config";
@@ -460,6 +460,43 @@ describe("adding files as plates", () => {
         .attach("files", Buffer.from(whole), "whole.gltf"),
     );
     expect(res.status).toBeGreaterThanOrEqual(500);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("answers a supporting file that can't be saved beside the files that were, and still saves the rest", async () => {
+    const { print } = await model();
+    const red = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    // The upload's own size picks it out: a look at it fails as a failing disk's would.
+    const failing = Buffer.alloc(7777, "x");
+    const realStat = fsPromises.stat.bind(fsPromises);
+    const stat = vi.spyOn(fsPromises, "stat").mockImplementation((async (...args: Parameters<typeof realStat>) => {
+      const found = await realStat(...args);
+      if (found.size === failing.length) throw Object.assign(new Error("disk failing"), { code: "EIO" });
+      return found;
+    }) as typeof realStat);
+    onTestFinished(() => stat.mockRestore());
+    const res = await request(app)
+      .post(`/api/print/${print.id}/plates`)
+      .set(auth())
+      .attach("files", failing, "broken.txt")
+      .attach("files", Buffer.from("Step 1: print it.\n"), "notes.txt")
+      .attach("files", red, "photo.png")
+      .expect(200);
+    expect(res.body.added_file_ids).toHaveLength(1);
+    expect(res.body.added_image_ids).toEqual([expect.any(String)]);
+    expect(res.body.failed).toEqual([expect.objectContaining({ name: "broken.txt", status: 500 })]);
+    const files = (await request(app).get(`/api/print/${print.id}/files`).set(auth())).body;
+    expect(files.map((file: { filename: string }) => file.filename)).toEqual(["notes.txt"]);
+    // Alone, its error is the answer, as it may have gone in.
+    const alone = await request(app)
+      .post(`/api/print/${print.id}/plates`)
+      .set(auth())
+      .attach("files", failing, "broken.txt");
+    expect(alone.status).toBe(500);
+    stat.mockRestore();
     await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
   });
 

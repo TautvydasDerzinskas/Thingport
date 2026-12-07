@@ -23,7 +23,15 @@ import { useToast } from "../../../components/ToastProvider";
 import GeneratePicturesDialog from "../../../components/media/GeneratePicturesDialog";
 import { newLocalId } from "../../../utils/localId";
 import { canPicture } from "../../../utils/scenePictures/scenes";
-import { afterSending, isPictureFile, landedAnswers, uploadingNow, type Sending } from "./picturesSending";
+import {
+  afterSending,
+  dropUnsent,
+  isPictureFile,
+  landedAnswers,
+  removePicture,
+  uploadingNow,
+  type Sending,
+} from "./picturesSending";
 
 // The buttons over a picture: dark whatever the theme, so they read on any photo.
 const overImageButtonSx = {
@@ -193,6 +201,15 @@ export default function EditModelPictures({
       setBusy(false);
     }
   };
+  const drop = (one: Sending) =>
+    saveWith(
+      async () => {
+        const after = await dropUnsent(print.id, one);
+        setSending((now) => now.filter((x) => x.localId !== one.localId));
+        return after ?? { print };
+      },
+      { readAgain: true },
+    );
   // A move is refused when the gallery changed meanwhile (a picture landed), so it's read again after a failed one.
   const reorder = (ids: string[]) => saveWith(() => printsApi.reorderPreviewImages(print.id, ids), { readAgain: true });
   const order = saved.map((img) => img.id);
@@ -283,7 +300,7 @@ export default function EditModelPictures({
                     size="small"
                     disabled={busy}
                     aria-label={t("models:edit.removeImage")}
-                    onClick={() => void saveWith(() => printsApi.deletePreviewImage(print.id, img.id))}
+                    onClick={() => void saveWith(() => removePicture(print.id, img.id), { readAgain: true })}
                     sx={overImageButtonSx}
                   >
                     <CloseIcon sx={{ fontSize: 14 }} />
@@ -359,7 +376,8 @@ export default function EditModelPictures({
                       <IconButton
                         size="small"
                         aria-label={t("models:edit.removeImage")}
-                        onClick={() => setSending((now) => now.filter((x) => x.localId !== one.localId))}
+                        disabled={busy}
+                        onClick={() => void drop(one)}
                       >
                         <CloseIcon sx={{ fontSize: 16 }} />
                       </IconButton>

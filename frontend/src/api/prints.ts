@@ -856,7 +856,7 @@ export const printsApi = {
   ): Promise<{
     print: Print;
     added_plate_ids?: string[];
-    /** A scene's files that couldn't go in while others did. */
+    /** The files that couldn't go in while others did (a scene's, or a supporting file that couldn't be saved). */
     failed?: { name: string; status: number; error: string; code?: string }[];
   }> => {
     const fd = new FormData();

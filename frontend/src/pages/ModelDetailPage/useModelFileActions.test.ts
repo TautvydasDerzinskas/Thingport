@@ -1,6 +1,6 @@
 import i18next from "i18next";
 import { describe, expect, it, vi } from "vitest";
-import { FilesRefusedError, printsApi, type AddedFileResult, type Print } from "../../api/prints";
+import { FilesRefusedError, PlateSetChangedError, printsApi, type AddedFileResult, type Print } from "../../api/prints";
 import en from "../../i18n/locales/en.json";
 import {
   addKeyFor,
@@ -10,6 +10,9 @@ import {
   canBeSupporting,
   eachOutcomeKnown,
   modelAfter,
+  orderOnto,
+  sendPlateOrder,
+  setViewClosed,
 } from "./useModelFileActions";
 
 const i18n = i18next.createInstance();
@@ -75,6 +78,62 @@ describe("the model after a saved change", () => {
       expect(await modelAfter("p1", {})).toBe(reread);
       expect(get).toHaveBeenCalledWith("p1");
     } finally {
+      get.mockRestore();
+    }
+  });
+});
+
+describe("a plate order sent while another editor changes the plates", () => {
+  const plates = (...ids: string[]) => ids.map((id, position) => ({ id, position }));
+
+  it("goes onto the plates there are now, those it didn't name after it in their own order", () => {
+    expect(orderOnto(["b", "a"], plates("a", "b", "c"))).toEqual(["b", "a", "c"]);
+    expect(orderOnto(["b", "a", "c"], plates("c", "a"))).toEqual(["a", "c"]);
+    expect(
+      orderOnto(
+        ["b", "a"],
+        [
+          { id: "c", position: 0 },
+          { id: "b", position: 2 },
+          { id: "a", position: 1 },
+        ],
+      ),
+    ).toEqual(["b", "a", "c"]);
+  });
+
+  it("reads the model again and sends the order onto its plates, never the stale list again", async () => {
+    const now = { id: "p1", plates: plates("a", "b", "c") } as unknown as Print;
+    const saved = { id: "p1", title: "Saved" } as Print;
+    const reorder = vi
+      .spyOn(printsApi, "reorderPlates")
+      .mockRejectedValueOnce(new PlateSetChangedError("changed"))
+      .mockResolvedValueOnce({ print: saved });
+    const get = vi.spyOn(printsApi, "get").mockResolvedValue(now);
+    const onRead = vi.fn<(print: Print) => void>();
+    try {
+      expect(await sendPlateOrder("p1", ["b", "a"], onRead)).toBe(saved);
+      expect(reorder.mock.calls.map(([, ids]) => ids)).toEqual([
+        ["b", "a"],
+        ["b", "a", "c"],
+      ]);
+      expect(onRead).toHaveBeenCalledWith(now);
+    } finally {
+      reorder.mockRestore();
+      get.mockRestore();
+    }
+  });
+
+  it("gives up after a few tries, the page left with the plates read last", async () => {
+    const now = { id: "p1", plates: plates("a", "b", "c") } as unknown as Print;
+    const reorder = vi.spyOn(printsApi, "reorderPlates").mockRejectedValue(new PlateSetChangedError("changed"));
+    const get = vi.spyOn(printsApi, "get").mockResolvedValue(now);
+    const onRead = vi.fn<(print: Print) => void>();
+    try {
+      await expect(sendPlateOrder("p1", ["b", "a"], onRead)).rejects.toBeInstanceOf(PlateSetChangedError);
+      expect(reorder).toHaveBeenCalledTimes(3);
+      expect(onRead).toHaveBeenLastCalledWith(now);
+    } finally {
+      reorder.mockRestore();
       get.mockRestore();
     }
   });
@@ -273,6 +332,31 @@ describe("the same addition sent twice at once", () => {
     d.settle();
     const again = await addUnderKey("m-views-both", [file("v.pdf")], undefined, send, { newId });
     expect(again.answer).not.toBe(c.answer);
+  });
+
+  it("lets a closed view's hold go once another view has shown the model, keeping its key until then", async () => {
+    const sent: string[] = [];
+    const send = async (opId: string) => {
+      sent.push(opId);
+      return opId;
+    };
+    const closing = {};
+    // It had its answer but couldn't read the model, then closed: the same files from a new view still go under its key.
+    await addUnderKey("m-closed", [file("c.pdf")], undefined, send, { view: closing, newId });
+    setViewClosed(closing, true);
+    const reopened = await addUnderKey("m-closed", [file("c.pdf")], undefined, send, { view: {}, newId });
+    expect(reopened.answer).toBe(sent[0]);
+    // That view showed the model: the closed one's hold goes with its own, so the same files again are a new addition.
+    reopened.settle();
+    const again = await addUnderKey("m-closed", [file("c.pdf")], undefined, send, { newId });
+    expect(again.answer).not.toBe(sent[0]);
+
+    // A view still open keeps its hold, whatever another settles.
+    const open = {};
+    const first = await addUnderKey("m-open", [file("o.pdf")], undefined, send, { view: open, newId });
+    const other = await addUnderKey("m-open", [file("o.pdf")], undefined, send, { view: {}, newId });
+    other.settle();
+    expect((await addUnderKey("m-open", [file("o.pdf")], undefined, send, { newId })).answer).toBe(first.answer);
   });
 
   it("sends other files that only look the same after it, under a key of their own that leaves its key be", async () => {
