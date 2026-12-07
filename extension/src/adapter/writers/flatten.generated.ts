@@ -327,9 +327,13 @@ function resolveTarget(
  *  package's, whose components in two model files can name objects of one id). */
 function partInfo(wrapper: Partial<ObjectSettings>, componentObjectId: string, componentIndex: number): PartSettings {
   const parts = wrapper.parts || [];
+  // The row at its place first where it names that object, as the check finds it (threeMfCheck/layout.ts): two rows
+  // can share an id, the objects being in two model files.
+  const atPlace = parts[componentIndex];
   return (
+    (atPlace && String(atPlace.id) === String(componentObjectId) ? atPlace : undefined) ||
     parts.find((p) => String(p.id) === String(componentObjectId)) ||
-    parts[componentIndex] || {
+    atPlace || {
       name: wrapper.name || "",
       extruder: wrapper.extruder || 1,
       role: "normal_part",
@@ -522,9 +526,10 @@ export function flattenProject({
       sourcePath: item.path ?? null,
     };
     if (resolved.kind === "mesh") {
-      // A single mesh is the object's one part, printed whatever its entry says, in the part's filament if it has one.
+      // A single mesh is the object's one part, printed whatever its entry says, in the object's filament: Bambu Studio
+      // drops a one-volume object's part filament (_BBS_3MF_Importer, "volumes.size() == 1"), as the check does.
       const part = partInfo(wrapper, resolved.objectId, 0);
-      const extruder = part.extruder || wrapper.extruder || 1;
+      const extruder = wrapper.extruder || 1;
       const mesh = ensureMesh(resolved.filePath, resolved.objectId, extruder, own, part.settings);
       if (!mesh) continue;
       buildItems.push({ objectid: mesh.id, transform: resolved.transform, printable, ...source });

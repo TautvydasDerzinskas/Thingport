@@ -735,6 +735,18 @@ describe("eufyMake Studio presets", () => {
     ]);
     expect(bundle.printers[0].nozzle).toBeNull();
     expect(catalogueProblems(bundle)).toContain("P saves no nozzle size");
+    // Nor one whose first size isn't one, which reads as 0.
+    const unread = built([
+      "[printer:P]",
+      "printer_model = M5C",
+      "nozzle_diameter = abc",
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(unread.printers[0].nozzle).toBeNull();
+    expect(catalogueProblems(unread)).toContain("P saves no nozzle size");
   });
 
   it("types the settings PrusaSlicer 2.5 has and its release dropped, as 2.5 does", () => {

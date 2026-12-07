@@ -1128,6 +1128,38 @@ describe("the PrusaSlicer copy's objects", () => {
     expect(volumesOf(await readOut(zip, "Metadata/Slic3r_PE_model.config"))).toEqual([
       expect.objectContaining({ volume_type: "ModelPart", extruder: "2" }),
     ]);
+    // Its one part's row naming another filament doesn't count: Bambu Studio drops a one-volume object's part
+    // filament, as the check does.
+    const parted = await projectZip({
+      root: "",
+      build: `<item p:path="/3D/Objects/object_1.model" objectid="4" printable="1"/>`,
+      meshes: triangleMesh("4", 7),
+      objects: `<object id="4"><metadata key="name" value="Extra"/><metadata key="extruder" value="2"/>
+  <part id="4" subtype="normal_part"><metadata key="name" value="Body"/><metadata key="extruder" value="1"/></part></object>`,
+    });
+    const { zip: partedZip } = await generate(parted, { output: "prusa" });
+    expect(volumesOf(await readOut(partedZip, "Metadata/Slic3r_PE_model.config"))).toEqual([
+      expect.objectContaining({ volume_type: "ModelPart", extruder: "2" }),
+    ]);
+  });
+
+  it("gives each part its row at its place where two rows share an id, its objects in two model files", async () => {
+    const input = await JSZip.loadAsync(
+      await projectZip({
+        root: `<object id="7" type="model"><components>${component("1")}<component p:path="/3D/Objects/object_2.model" objectid="1"/></components></object>`,
+        build: `<item objectid="7" printable="1"/>`,
+        meshes: triangleMesh("1"),
+        objects: `<object id="7"><metadata key="name" value="Pair"/><metadata key="extruder" value="1"/>
+  <part id="1" subtype="normal_part"><metadata key="name" value="A"/><metadata key="extruder" value="1"/></part>
+  <part id="1" subtype="normal_part"><metadata key="name" value="B"/><metadata key="extruder" value="2"/></part></object>`,
+      }),
+    );
+    input.file(
+      "3D/Objects/object_2.model",
+      `<?xml version="1.0"?>\n<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n <resources>\n${triangleMesh("1", 20)}\n </resources>\n <build/>\n</model>`,
+    );
+    const { zip } = await generate(await input.generateAsync({ type: "uint8array" }), { output: "prusa" });
+    expect(volumesOf(await readOut(zip, "Metadata/Slic3r_PE_model.config")).map((v) => v.extruder)).toEqual(["1", "2"]);
   });
 
   it("places parts as the 3MF spec turns and moves them, through every wrapper on the way", async () => {
