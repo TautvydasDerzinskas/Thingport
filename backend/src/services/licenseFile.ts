@@ -10,16 +10,21 @@ import { Prisma, type Author, type Print, type PrintFile } from "@prisma/client"
 import { prisma } from "../db";
 import { createLogger } from "../logger";
 import { isMissingError } from "../modelFiles/storageFs";
-import { withStorageLock } from "../utils/storageLock";
+import { assertLane, withModel, type Lane } from "../modelFiles/lane";
+import { abort, beginOp, bytesAfter, commit, move, place, removeWithRows, type Moved } from "../modelFiles/journal";
+import { stagingPath } from "../modelFiles/staging";
+import { STORAGE } from "../config";
 import { buildImportSourceUrl } from "../sources/sourceUrls";
 import { licenseOut, providerName, storedLicense, type LicenseOut } from "./licenseService";
 import { managedPrintFilePath } from "./printFileService";
-import { printFilePathFree, pruneEmptyStorageDirs, renderPrintFileStoragePath } from "./printService";
+import { printFilePathFree, renderPrintFileStoragePath } from "./printService";
 import { getLicenseFiles } from "./settingsService";
 
 const log = createLogger("license-file");
 
-export const LICENSE_FILENAME = "LICENSE.txt";
+import { LICENSE_FILENAME } from "../files/names";
+
+export { LICENSE_FILENAME };
 
 export type LicensedPrint = Pick<
   Print,
@@ -96,47 +101,39 @@ export function licenseFileText(print: LicensedPrint): string | null {
   return `${lines.join("\n").trimEnd()}\n`;
 }
 
-// One write at a time per model, so a fill and an edit landing together don't both create one.
-const writing = new Map<string, Promise<void>>();
-
-/** Writes, rewrites or removes the model's LICENSE.txt to match its licence and the admin setting. */
+/** Writes, rewrites or removes the model's LICENSE.txt to match its licence and the admin setting, in a turn of the
+ *  model's lane: a fill and an edit landing together don't both create one. */
 export function syncLicenseFile(printId: string): Promise<void> {
-  const next = (writing.get(printId) ?? Promise.resolve()).then(() => syncNow(printId));
-  const settled = next.catch(() => undefined);
-  writing.set(printId, settled);
-  void settled.then(() => {
-    if (writing.get(printId) === settled) writing.delete(printId);
-  });
-  return next;
+  return withModel(printId, "licence", (lane) => syncLicenseFileIn(lane, printId));
 }
 
-// Under the storage lock, rows read inside it: a storage move renames files and saves their new paths under it, so a
-// path read before it could be one the file has just left.
-function syncNow(printId: string): Promise<void> {
-  return withStorageLock(async () => {
-    const print = await prisma.print.findUnique({
-      where: { id: printId },
-      include: { author: { select: { name: true, handle: true } }, files: { where: { role: "LICENSE" } } },
-    });
-    if (!print) return;
-    // The one at LICENSE.txt itself first: a merge brings the other models' along, renamed beside it.
-    const [current, ...extra] = print.files.toSorted(
-      (a, b) => Number(!isCanonical(a)) - Number(!isCanonical(b)) || a.createdAt.getTime() - b.createdAt.getTime(),
-    );
-    const text = (await getLicenseFiles()) ? licenseFileText(print) : null;
-    for (const file of text ? extra : print.files) await removeLicenseFile(file);
-    if (!text) return;
+/** syncLicenseFile, in a turn of the model's lane, which a move of its files takes too: no path read here is one a file
+ *  has just left. */
+export async function syncLicenseFileIn(lane: Lane, printId: string): Promise<void> {
+  assertLane(lane, printId);
 
-    const body = Buffer.from(text, "utf8");
-    if (current) await rewrite(current, body);
-    else await create(print, body);
+  const print = await prisma.print.findUnique({
+    where: { id: printId },
+    include: { author: { select: { name: true, handle: true } }, files: { where: { role: "LICENSE" } } },
   });
+  if (!print) return;
+  // The one at LICENSE.txt itself first: a merge brings the other models' along, renamed beside it.
+  const [current, ...extra] = print.files.toSorted(
+    (a, b) => Number(!isCanonical(a)) - Number(!isCanonical(b)) || a.createdAt.getTime() - b.createdAt.getTime(),
+  );
+  const text = (await getLicenseFiles()) ? licenseFileText(print) : null;
+  for (const file of text ? extra : print.files) await removeLicenseFile(lane, file);
+  if (!text) return;
+
+  const body = Buffer.from(text, "utf8");
+  if (current) await rewrite(lane, current, body);
+  else await create(lane, print, body);
 }
 
 const isCanonical = (file: Pick<PrintFile, "storagePath">) => path.basename(file.storagePath) === LICENSE_FILENAME;
 
-async function rewrite(found: PrintFile, body: Buffer): Promise<void> {
-  const file = isCanonical(found) ? found : await backToCanonical(found);
+async function rewrite(lane: Lane, found: PrintFile, body: Buffer): Promise<void> {
+  const file = isCanonical(found) ? found : await backToCanonical(lane, found);
   const destination = managedPrintFilePath(file);
   // Only a file that isn't there reads as none: one that can't be read stays as it is, rather than written over.
   const existing = await fs.readFile(destination).catch((err: unknown) => {
@@ -155,52 +152,69 @@ async function rewrite(found: PrintFile, body: Buffer): Promise<void> {
   });
 }
 
-/** A LICENSE.txt numbered aside because another file had the name, moved back once the name is free. */
-async function backToCanonical(file: PrintFile): Promise<PrintFile> {
+/** A LICENSE.txt numbered aside because another file had the name, moved back once the name is free: a journal move,
+ *  so the file and its row change together. One that's gone keeps its row where it is, so the rewrite puts the file
+ *  there first and the next sync moves it (Journal 1). */
+async function backToCanonical(lane: Lane, file: PrintFile): Promise<PrintFile> {
   const wanted = path.join(path.dirname(file.storagePath), LICENSE_FILENAME);
   if (!(await printFilePathFree(wanted, file.id))) return file;
-  const from = managedPrintFilePath(file);
-  const to = managedPrintFilePath({ storagePath: wanted });
-  // One that's gone is written at the new place.
-  const moved = await fs.rename(from, to).then(
-    () => true,
-    (err: NodeJS.ErrnoException) => {
-      if (err.code === "ENOENT") return false;
-      throw err;
-    },
-  );
+  const begun = await beginOp(lane, "licence", { printId: file.printId });
+  if ("replay" in begun) throw new Error("A licence move has no key to replay");
+  const { op } = begun;
+  let moved: Moved;
   try {
-    return await prisma.printFile.update({ where: { id: file.id }, data: { storagePath: wanted } });
+    const found = await move(op, managedPrintFilePath(file), managedPrintFilePath({ storagePath: wanted }));
+    if (found === "missing") {
+      await abort(op);
+      return file;
+    }
+    moved = found;
   } catch (err) {
-    if (moved) await fs.rename(to, from).catch(() => undefined);
+    await abort(op);
     throw err;
   }
+  // Written to as it moved: what was known of its old bytes isn't kept.
+  const bytes = moved.rewritten ? { ...bytesAfter(moved, file), reuseIno: null, reuseCtimeNs: null } : {};
+  return commit(op, (tx) => tx.printFile.update({ where: { id: file.id }, data: { storagePath: wanted, ...bytes } }), {
+    reread: () => prisma.printFile.findUniqueOrThrow({ where: { id: file.id } }),
+  });
 }
 
-async function create(print: Print, body: Buffer): Promise<void> {
+/** Written in staging and placed by the journal, its row committed with it (Journal 1). A path another file took in
+ *  the meantime (a 409 or P2002) goes up like any failure: the caller counts it as a LICENSE.txt not written. */
+async function create(lane: Lane, print: Print, body: Buffer): Promise<void> {
   const storagePath = await renderPrintFileStoragePath(print, LICENSE_FILENAME);
-  let created;
+  const staged = await stagingPath("license");
   try {
-    created = await prisma.printFile.create({
-      data: {
-        printId: print.id,
-        role: "LICENSE",
-        filename: LICENSE_FILENAME,
-        mime: "text/plain",
-        size: body.length,
-        storagePath,
-      },
-    });
-  } catch (err) {
-    // Another file took the path in the meantime: the next change writes it.
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return;
-    throw err;
-  }
-  try {
-    await writeAtomically(managedPrintFilePath(created), body);
-  } catch (err) {
-    await prisma.printFile.delete({ where: { id: created.id } }).catch(() => undefined);
-    throw err;
+    await fs.writeFile(staged, body, { flag: "wx" });
+    const begun = await beginOp(lane, "licence", { printId: print.id });
+    if ("replay" in begun) throw new Error("A licence file has no key to replay");
+    const { op } = begun;
+    let placed: string;
+    try {
+      placed = await place(op, staged, [path.join(STORAGE, storagePath)]);
+    } catch (err) {
+      await abort(op);
+      throw err;
+    }
+    const at = path.relative(STORAGE, placed);
+    await commit(
+      op,
+      (tx) =>
+        tx.printFile.create({
+          data: {
+            printId: print.id,
+            role: "LICENSE",
+            filename: LICENSE_FILENAME,
+            mime: "text/plain",
+            size: body.length,
+            storagePath: at,
+          },
+        }),
+      { reread: async () => undefined },
+    );
+  } finally {
+    await fs.rm(staged, { force: true }).catch(() => undefined);
   }
 }
 
@@ -216,24 +230,29 @@ async function writeAtomically(destination: string, body: Buffer): Promise<void>
   }
 }
 
-/** The file first, then its row: either failing throws, and the row left behind is removed by the next sync. */
-async function removeLicenseFile(file: PrintFile): Promise<void> {
-  const filePath = managedPrintFilePath(file);
-  await fs.rm(filePath, { force: true });
-  await prisma.printFile.deleteMany({ where: { id: file.id } });
-  await pruneEmptyStorageDirs(path.dirname(filePath)).catch(() => undefined);
+/** Its row first, in the removal's commit, then the file (Journal 5): a commit that fails leaves both for the next sync,
+ *  and a file that won't go stays journalled for the next start. */
+async function removeLicenseFile(lane: Lane, file: PrintFile): Promise<void> {
+  await removeWithRows(lane, file.printId, "licence", [managedPrintFilePath(file)], (tx) =>
+    tx.printFile.deleteMany({ where: { id: file.id } }),
+  );
 }
 
 /** After an author's name or handle changes, or models are linked to it: LICENSE.txt names it, whoever's models they
- *  are. */
-export async function syncAuthorLicenseFiles(authorId: string): Promise<void> {
+ *  are. Returns how many models' LICENSE.txt couldn't be rewritten. */
+export async function syncAuthorLicenseFiles(authorId: string): Promise<number> {
+  let failed = 0;
   const prints = await prisma.print.findMany({
     where: { authorId, OR: [{ license: { not: Prisma.DbNull } }, { files: { some: { role: "LICENSE" } } }] },
     select: { id: true },
   });
   for (const { id } of prints) {
-    await syncLicenseFile(id).catch((err) => log.warn("couldn't sync LICENSE.txt", { print: id, err }));
+    await syncLicenseFile(id).catch((err) => {
+      log.warn("couldn't sync LICENSE.txt", { print: id, err });
+      failed += 1;
+    });
   }
+  return failed;
 }
 
 let sweeping: Promise<void> | null = null;

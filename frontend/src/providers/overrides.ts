@@ -28,6 +28,8 @@ export const PROVIDER_UI: Partial<Record<ProviderId, ProviderUi>> = {
   },
   // Imports need only the instance's API key; the user's own sign-in adds paid and login-only models.
   myminifactory: { ready: (state) => connected(state, "instance") },
+  // The instance's App Token, else the user's own sign-in, which publishing needs too.
+  thingiverse: { ready: (state) => connected(state, "default") || connected(state, "publish") },
 };
 
 /** The sign-ins its tile connects, one per site with accounts of its own: its main site's ("default"), then each of

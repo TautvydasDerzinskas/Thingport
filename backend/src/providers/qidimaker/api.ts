@@ -106,13 +106,15 @@ function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.flatMap((item) => str(item) ?? []) : [];
 }
 
-async function post(path: string, body: unknown, token: string | null): Promise<Answer> {
+type Method = "GET" | "POST" | "PUT";
+
+async function post(path: string, body: unknown, token: string | null, method: Method = "POST"): Promise<Answer> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
   const xsrf = token ? randomBytes(24).toString("base64url") : null;
   try {
     const res = await credentialRequest("qidimaker-api", `${API_BASE}/${path}`, {
-      method: "POST",
+      method,
       headers: {
         Accept: "application/json, text/plain, */*",
         "Content-Type": "application/json",
@@ -132,7 +134,7 @@ async function post(path: string, body: unknown, token: string | null): Promise<
         "X-Nonce": randomUUID(),
         ...(token && xsrf ? { Cookie: `token=${token}; XSRF-TOKEN=${xsrf}`, "X-XSRF-TOKEN": xsrf } : {}),
       },
-      body: JSON.stringify(body),
+      body: method === "GET" ? undefined : JSON.stringify(body),
       signal: controller.signal,
     });
     const json: unknown = await res.json().catch(() => null);
@@ -150,11 +152,18 @@ async function post(path: string, body: unknown, token: string | null): Promise<
 }
 
 /** One request, a burst past its limit waited out a few times, then a 429. */
-async function postWithinLimit(path: string, body: unknown, token: string | null): Promise<Answer> {
-  let res = await post(path, body, token);
+async function postWithinLimit(
+  path: string,
+  body: unknown,
+  token: string | null,
+  method?: Method,
+  beforeRetry?: () => Promise<void>,
+): Promise<Answer> {
+  let res = await post(path, body, token, method);
   for (let retry = 1; retry <= RATE_LIMIT_RETRIES && res.status === 429; retry++) {
     await sleep(RATE_LIMIT_WAIT_MS * retry);
-    res = await post(path, body, token);
+    await beforeRetry?.();
+    res = await post(path, body, token, method);
   }
   if (res.status === 429) throw new HttpError(429, "QIDI Maker rate-limited this request. Wait a bit and try again.");
   return res;
@@ -162,15 +171,34 @@ async function postWithinLimit(path: string, body: unknown, token: string | null
 
 /** One call's answer. A timestamp it turns down is sent again by its own clock, which every answer gives, and that
  *  request waits out a limit as the first does. */
-async function fetchApi(path: string, body: unknown, token: string | null): Promise<Answer> {
-  let res = await postWithinLimit(path, body, token);
+async function fetchApi(
+  path: string,
+  body: unknown,
+  token: string | null,
+  method?: Method,
+  beforeRetry?: () => Promise<void>,
+): Promise<Answer> {
+  let res = await postWithinLimit(path, body, token, method, beforeRetry);
   if (res.code === CODE_STALE && res.timestamp !== null) {
     clockOffsetMs = res.timestamp - Date.now();
-    res = await postWithinLimit(path, body, token);
+    await beforeRetry?.();
+    res = await postWithinLimit(path, body, token, method, beforeRetry);
   }
   if (token && res.code !== null && AUTH_CODES.has(res.code)) throw new QidimakerAuthError();
   return res;
 }
+
+/** One call to its API as its own pages make it (a POST, or the PUT and GET a few take), with the sign-in: `{ status,
+ *  code, message, data }`, code 200 for done. A sign-in it turns down throws QidimakerAuthError; one it can't reach
+ *  throws as fetch does; a burst past its limit is an HttpError 429. `beforeRetry` comes before it's sent again (a
+ *  burst waited out, a timestamp it turned down), and what it throws stops it. */
+export const qidimakerRequest = (
+  method: Method,
+  path: string,
+  body: unknown,
+  token: string | null,
+  beforeRetry?: () => Promise<void>,
+) => fetchApi(path, body, token, method, beforeRetry);
 
 function failure(what: string, res: Answer): Error {
   return new Error(`Couldn't read ${what} on QIDI Maker${res.message ? `: ${res.message}` : ` (code ${res.code})`}`);

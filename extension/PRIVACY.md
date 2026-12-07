@@ -1,9 +1,9 @@
 # Thingport Grab privacy policy
 
-_Effective 14 November 2026._
+_Effective 4 December 2026._
 
 Thingport Grab is a browser extension that imports 3D-printing models from MakerWorld, Printables,
-Thingiverse and, once you allow them, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, VoxelShare and OwlCAD into **your own self-hosted Thingport instance**, and converts MakerWorld files for
+Thingiverse and, once you allow them, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine, Redpah and OwlCAD into **your own self-hosted Thingport instance**, and converts MakerWorld files for
 other slicers in your browser. It has no servers of its own: the
 extension's developer never receives any of your data, and nothing is shared with anyone else.
 
@@ -53,6 +53,8 @@ instance or account, so the new one has to be told.
   only sent again when they change, and when it last read your Printables collections and likes.
 - **Your MakerWorld sign-in (its `token` cookie),** as last saved to your Thingport account's MakerWorld setting, so
   it's only saved there again when it changes.
+- **Your Printables sign-in for publishing (its `auth.access_token` cookie),** as last sent to your Thingport
+  instance, so it's only sent again when it changes.
 - **Your MyMiniFactory sign-in (its `PHPSESSID` cookie),** as last sent to your Thingport instance, so it's only sent
   again when it changes.
 - **Your Snapmaker Space sign-in (its access token),** and your sign-in to its China site, space.snapmaker.cn, as
@@ -92,6 +94,10 @@ instance or account, so the new one has to be told.
   when it changes.
 - **Your VoxelShare sign-in (its `token` cookie),** and your sign-in to its China site, www.voxelshare.cn, as last
   sent to your Thingport instance, so each is only sent again when it changes.
+- **Your YouMagine sign-in (its `youmagine_com_session_01` cookie),** as last sent to your Thingport instance, so it's
+  only sent again when it changes.
+- **Your Redpah sign-in (the `redpah_auth_token` its site keeps in the page's own storage),** as last sent to your
+  Thingport instance, so it's only sent again when it changes.
 - **Which site each tab is on:** for every open tab showing one of the sites above, that site's name and the
   browser's number for the tab, so the popup can put the site you're looking at first -- it can't read the
   address of your tab itself. No address is kept, only which of the supported sites it is. A tab's entry is
@@ -108,7 +114,9 @@ instance or account, so the new one has to be told.
 The extension only communicates with **your Thingport instance** (the address you entered) and with
 the **provider site you're on**. The one exception: once you've allowed Snapmaker Space, it also renews your
 Snapmaker sign-in at id.snapmaker.com, and your China site sign-in at id.snapmaker.cn, every few hours while the
-browser is open, even with no Snapmaker page open (see below). And when you open the popup's **History** tab, the pictures of your recently viewed models load straight
+browser is open, even with no Snapmaker page open (see below); and while your Thingport instance is waiting to publish
+one of your models to Printables, it renews your Printables sign-in at printables.com, even with no Printables page
+open (see below). And when you open the popup's **History** tab, the pictures of your recently viewed models load straight
 from the image servers of the sites you viewed them on, without saying which page asked for them.
 
 **To your Thingport instance:**
@@ -150,6 +158,11 @@ from the image servers of the sites you viewed them on, without saying which pag
 - If you're logged into MakerWorld in this browser: your MakerWorld session cookie, when you import from MakerWorld or
   open the extension's panel on one of its model pages. MakerWorld requires it to download files. The extension also
   saves it to your Thingport account's MakerWorld setting, so imports made from Thingport's own web app work too.
+- If you're logged into Printables in this browser: your Printables access token (its `auth.access_token` cookie),
+  whenever it changed since last sent. Your Thingport instance uses it only to publish your models to Printables when
+  you ask it to. Every 10 minutes while the browser is open, the extension asks your instance whether a publish run is
+  waiting for a fresh Printables sign-in (the token lasts about two hours); only then does it renew it (see below) and
+  send the new one.
 - If you're logged into MyMiniFactory in this browser, and have allowed the extension there: your MyMiniFactory
   session cookie (`PHPSESSID`), when you open a MyMiniFactory page and it changed since last sent. Your Thingport
   instance uses it to download the models in your MyMiniFactory library, such as ones you bought.
@@ -188,6 +201,13 @@ from the image servers of the sites you viewed them on, without saying which pag
 - If you're signed in to Pinshape in this browser, and have allowed the extension there: your Pinshape sign-in (its
   `remember_token` and `session` cookies), when you open a signed-in Pinshape page and it changed since last sent.
   Your Thingport instance uses it to download Pinshape models; its collections and likes are read without it.
+- When you connect your own Thingiverse account in Thingport (**Configuration → Providers → Your Thingiverse account**):
+  the sign-in Thingiverse puts in the address of the page it sends you back to once you allow your app (its
+  `access_token`), and the `state` your instance gave that sign-in. Only an address whose `state` begins `thingport.`,
+  as every sign-in Thingport starts does, is read and sent to your instance, which keeps the sign-in only for the exact
+  `state` it's waiting for and turns any other away. Once it's kept, the extension closes that tab, unless you've gone
+  on to another page in it. Your instance uses it to publish to Thingiverse as you, and to read Thingiverse while its
+  admin has set no App Token.
 - On OwlCAD, once you've allowed it there: the geometry of a CAD project you import from its page, and of each one
   waiting on your Thingport instance to be imported. OwlCAD stores no file for a project -- its own editor builds one
   in the page -- so the extension opens the project in a tab of its own, exports it there and sends the bytes to your
@@ -237,6 +257,21 @@ from the image servers of the sites you viewed them on, without saying which pag
   way. Your Thingport instance uses it to read your likes and your
   own collections there, and sends it to VoxelShare with every collection it reads, so your own private ones read in
   full; anyone's public collections need no sign-in. Its models and their files are read without it.
+- If you're signed in to YouMagine in this browser, and have allowed the extension there: your YouMagine sign-in (its
+  `youmagine_com_session_01` cookie), when you open a signed-in YouMagine page and it changed since last sent. YouMagine
+  issues a new one with every page, so it's sent on most visits. Your Thingport instance sends it to YouMagine when it
+  imports a design, with the request for the design's page and for each of its files, the free ones' included; when it
+  reads your wishlist there, which only you can see; and when it's sent, to see whose account it is. A design's details,
+  when Thingport looks one up or fills in a model's details, and the site's featured designs are read without it.
+- If you're signed in to Redpah in this browser, and have allowed the extension there: your Redpah sign-in (the
+  `redpah_auth_token` the site keeps in the page's own storage, which the extension reads from an open redpah.com tab
+  the way the site does), when it changed since last sent; when it next finds you signed out there, on a redpah.com
+  page it reads, the extension tells your instance to forget the one it sent (closing the site after signing out
+  doesn't, until a redpah.com page is open again). Your Thingport instance sends it to Redpah to read your likes there;
+  when it imports a model, with the request for the model's details and for each of its files, the free ones' included
+  (a paid model's need it, to show you bought it); and when you connect it in Thingport, to see whose account it is. A
+  model's details, when Thingport looks one up or fills in a model's details, and the site's free models on the
+  dashboard are read without it.
 - On MakerOnline: the download links MakerOnline gives the page for the files of a model you import, or of the models
   waiting on your Thingport instance for the extension (it asks your instance for that list on each MakerOnline page).
   Your instance downloads the files from those links.
@@ -248,7 +283,7 @@ from the image servers of the sites you viewed them on, without saying which pag
   included), the models you liked there, and the models in the private collections you sync. Only
   you can see these on Printables, so this is how Thingport can sync them.
 
-**To MakerWorld, Printables, Thingiverse, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, VoxelShare and OwlCAD:**
+**To MakerWorld, Printables, Thingiverse, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine, Redpah and OwlCAD:**
 
 - On MakerWorld, to find a model's download link, the extension asks MakerWorld's own website for
   it, the same way the page does when you click Download, using your existing MakerWorld session.
@@ -292,6 +327,9 @@ from the image servers of the sites you viewed them on, without saying which pag
   isn't reported to your account there.
 - On a MakerWorld collection import, the extension moves your tab from one model page to the next,
   just as if you were clicking through them.
+- While your Thingport instance has a Printables publish run waiting for a fresh sign-in: one request to
+  printables.com's own sign-in renewal (`/auth/refresh`), with your existing Printables session, as the site renews it
+  itself, even with no Printables page open. Nothing is sent when no run is waiting.
 - On Printables, once per open tab, the extension asks Printables' own API which account you're
   logged in as, the same way the page does, using your existing Printables session. At most once an
   hour it also asks it, the same way, for your collections, your liked models and the models in
@@ -319,6 +357,9 @@ from the image servers of the sites you viewed them on, without saying which pag
 - On CGTrader, once you've allowed it there: when you open the panel on a model page, the extension asks CGTrader for
   the model's details the page itself loads, with your existing CGTrader sign-in, to see whether you've bought a paid
   model. This doesn't download anything.
+- On Redpah, once you've allowed it there: when you open the panel on a model page while signed in there, the
+  extension asks Redpah's own API (api.redpah.com) for the model's details, with the sign-in the page keeps, the same
+  way the page does, to see whether you've bought a paid model. This doesn't download anything.
 - On Meshy, once you've allowed it there: when you open the panel on a post's page, the extension asks Meshy whether
   your account's plan may download the post's model, with the sign-in the page itself keeps, the same way the page
   does before it shows its Download button. This doesn't download anything.
@@ -327,9 +368,9 @@ from the image servers of the sites you viewed them on, without saying which pag
 
 **The extension reads, on supported pages only:** the model's title and main picture, MakerWorld's page data for the
 model, the model links listed on collection pages, on Thingiverse and MyMiniFactory your username from the page's
-header, on Cults3D, Pinshape, Toymakr3D and GrabCAD whether the page shows you signed in, on MyMiniFactory and
-Cults3D whether a paid model's page offers you its download, and on Meshy the sign-in and device id cookies the page
-keeps, for the plan check above. On your Thingport instance, it reads only the address of
+header, on Thingiverse the address it sends you back to once you allow your own app for Thingport, for that sign-in, on Cults3D, Pinshape, Toymakr3D and GrabCAD whether the page shows you signed in, on MyMiniFactory and
+Cults3D whether a paid model's page offers you its download, on Meshy the sign-in and device id cookies the page
+keeps, for the plan check above, and on Redpah the sign-in the page keeps in its own storage, for the purchase check above. On your Thingport instance, it reads only the address of
 the approval page it opens there while you pair it, for the code your instance puts in it. It doesn't read any other
 websites.
 
@@ -343,16 +384,16 @@ websites.
 
 ## Permissions
 
-| Permission                                       | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Storage                                          | Keeps the settings and data listed under "What the extension stores".                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Cookies                                          | Reads MakerWorld's, Printables', MyMiniFactory's, MakerOnline's, Creality Cloud's, NexPrint's, Thangs', Cults3D's, Pinshape's, Toymakr3D's, Makerables', CGTrader's, GrabCAD's, Meshy's, PIXUP's, 3DExport's and QIDI Maker's session cookies (with Cults3D's Cloudflare clearance, CGTrader's bot-check token and Meshy's device id and bot-check token, which are sent to Thingport with those sign-ins, and CGTrader's `user_id` cookie, which is read only to tell whether you're signed in there and is never sent to Thingport), and reads and renews Snapmaker Space's sign-in cookies, only on their sites (see above).                          |
-| Downloads                                        | Reads the link from the MakerWorld download it starts, then cancels and removes that download.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Scripting                                        | Adds the import button to MyMiniFactory's, Snapmaker Space's, MakerOnline's, Creality Cloud's, NexPrint's, Thangs', Cults3D's, eufyMake's, Pinshape's, OwlCAD's, Toymakr3D's, Makerables', CGTrader's, GrabCAD's, Meshy's, PIXUP's, Fab365's, 3DExport's and QIDI Maker's pages, and those of sites added later, once you allow them; on MakerOnline it also asks for file links from within the page, on MakerWorld it opens MakerWorld's own puzzle there when an import you started meets one, on eufyMake and Fab365 it reads the sign-in from the page's own storage, and on OwlCAD it exports a CAD project in an editor tab it opens (see above). |
-| Alarms                                           | Renews the Snapmaker Space sign-in every few hours, once you've allowed Snapmaker Space.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Access to MakerWorld, Printables and Thingiverse | Shows the import button, and the Download adapted button on MakerWorld and Printables, on their pages. On Thingiverse it also applies the dark theme and hides ads, while those Offline features are on.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Access to newer model sites (optional)           | Asked for only when you turn sites on under **Providers** in the popup: one at a time by clicking a site, or all of them with **Enable all** (MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, OwlCAD, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, and sites added in later updates). You can take this access back in your browser's extension settings.                                                                                                                                                                                           |
-| Access to your Thingport instance                | Requested for that one address when you set the extension up, so it can talk to your instance and, while you pair it, read the address of the approval page it opens there.                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Permission                                       | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Storage                                          | Keeps the settings and data listed under "What the extension stores".                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Cookies                                          | Reads MakerWorld's, Printables', MyMiniFactory's, MakerOnline's, Creality Cloud's, NexPrint's, Thangs', Cults3D's, Pinshape's, Toymakr3D's, Makerables', CGTrader's, GrabCAD's, Meshy's, PIXUP's, 3DExport's and QIDI Maker's session cookies (with Cults3D's Cloudflare clearance, CGTrader's bot-check token and Meshy's device id and bot-check token, which are sent to Thingport with those sign-ins, and CGTrader's `user_id` cookie, which is read only to tell whether you're signed in there and is never sent to Thingport), and reads and renews Snapmaker Space's and, while a publish run waits for one, Printables' sign-in cookies, only on their sites (see above). |
+| Downloads                                        | Reads the link from the MakerWorld download it starts, then cancels and removes that download.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Scripting                                        | Adds the import button to MyMiniFactory's, Snapmaker Space's, MakerOnline's, Creality Cloud's, NexPrint's, Thangs', Cults3D's, eufyMake's, Pinshape's, OwlCAD's, Toymakr3D's, Makerables', CGTrader's, GrabCAD's, Meshy's, PIXUP's, Fab365's, 3DExport's and QIDI Maker's pages, and those of sites added later, once you allow them; on MakerOnline it also asks for file links from within the page, on MakerWorld it opens MakerWorld's own puzzle there when an import you started meets one, on eufyMake and Fab365 it reads the sign-in from the page's own storage, and on OwlCAD it exports a CAD project in an editor tab it opens (see above).                            |
+| Alarms                                           | Renews the Snapmaker Space sign-in every few hours, once you've allowed Snapmaker Space.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Access to MakerWorld, Printables and Thingiverse | Shows the import button, and the Download adapted button on MakerWorld and Printables, on their pages. On Thingiverse it also applies the dark theme and hides ads, while those Offline features are on.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Access to newer model sites (optional)           | Asked for only when you turn sites on under **Providers** in the popup: one at a time by clicking a site, or all of them with **Enable all** (MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, OwlCAD, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, and sites added in later updates). You can take this access back in your browser's extension settings.                                                                                                                                                                                                                      |
+| Access to your Thingport instance                | Requested for that one address when you set the extension up, so it can talk to your instance and, while you pair it, read the address of the approval page it opens there.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ## Your control over your data
 

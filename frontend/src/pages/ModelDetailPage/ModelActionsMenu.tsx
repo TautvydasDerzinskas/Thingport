@@ -7,7 +7,7 @@ import MoreVertIcon from "@mui/icons-material/MoreVert";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import LaunchIcon from "@mui/icons-material/Launch";
 import type { SxProps, Theme } from "@mui/material/styles";
-import type { Print } from "../../api/prints";
+import type { Print, SiteLink } from "../../api/prints";
 import type { AuthUser } from "../../api/auth";
 import NestedMenu from "../../components/menus/NestedMenu";
 import TileMenu from "../../components/menus/TileMenu";
@@ -23,6 +23,13 @@ type Props = {
   onUnauthorized?: () => void;
   onDeleted: () => void;
   onUpdated?: (print: Print) => void;
+  /** Adding a site link's answer, which changes its links; onUpdated's otherwise. */
+  onLinksUpdated?: (print: Print) => void;
+  /** Linking its source's answer, which sets the source and can take a page out of its links (their ids given);
+   *  onLinksUpdated's otherwise. */
+  onSourceLinked?: (print: Print, removedSiteLinks?: string[]) => void;
+  /** A publish run's links as it ended, to join to those shown; onLinksUpdated's otherwise. */
+  onLinksAdded?: (printId: string, links: SiteLink[], revision?: number) => void;
   /** Only for a real collection; shows "Remove from collection". */
   collectionId?: string;
   onRemovedFromCollection?: () => void;

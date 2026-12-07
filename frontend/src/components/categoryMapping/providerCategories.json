@@ -12085,5 +12085,429 @@
       "name": "Generative 3D Model",
       "parent": "113"
     }
+  ],
+  "youmagine": [
+    {
+      "id": "1",
+      "name": "RC Cars",
+      "parent": null
+    },
+    {
+      "id": "21",
+      "name": "Trail Truck / Crawler",
+      "parent": "1"
+    },
+    {
+      "id": "110",
+      "name": "Crawler",
+      "parent": "1"
+    },
+    {
+      "id": "111",
+      "name": "Short Course",
+      "parent": "1"
+    },
+    {
+      "id": "26",
+      "name": "Construction",
+      "parent": "1"
+    },
+    {
+      "id": "23",
+      "name": "On-Road / Drift",
+      "parent": "1"
+    },
+    {
+      "id": "71",
+      "name": "Buggy",
+      "parent": "1"
+    },
+    {
+      "id": "22",
+      "name": "Monster Truck",
+      "parent": "1"
+    },
+    {
+      "id": "108",
+      "name": "Truck",
+      "parent": "1"
+    },
+    {
+      "id": "27",
+      "name": "Snow vehicle",
+      "parent": "1"
+    },
+    {
+      "id": "72",
+      "name": "Rally",
+      "parent": "1"
+    },
+    {
+      "id": "28",
+      "name": "Military",
+      "parent": "1"
+    },
+    {
+      "id": "29",
+      "name": "Trailers",
+      "parent": "1"
+    },
+    {
+      "id": "25",
+      "name": "Heavy Hauler",
+      "parent": "1"
+    },
+    {
+      "id": "109",
+      "name": "Drift",
+      "parent": "1"
+    },
+    {
+      "id": "24",
+      "name": "Drag Racing",
+      "parent": "1"
+    },
+    {
+      "id": "95",
+      "name": "Motorcycle",
+      "parent": "1"
+    },
+    {
+      "id": "81",
+      "name": "HotWheels / Slot cars",
+      "parent": "1"
+    },
+    {
+      "id": "157",
+      "name": "Tractors",
+      "parent": "1"
+    },
+    {
+      "id": "30",
+      "name": "Other",
+      "parent": "1"
+    },
+    {
+      "id": "33",
+      "name": "Exterior",
+      "parent": "1"
+    },
+    {
+      "id": "32",
+      "name": "Full bodies",
+      "parent": "1"
+    },
+    {
+      "id": "31",
+      "name": "Chassis & drivetrain",
+      "parent": "1"
+    },
+    {
+      "id": "34",
+      "name": "Interior",
+      "parent": "1"
+    },
+    {
+      "id": "101",
+      "name": "Tools & accessories",
+      "parent": "1"
+    },
+    {
+      "id": "70",
+      "name": "Wheels",
+      "parent": "1"
+    },
+    {
+      "id": "36",
+      "name": "Diorama",
+      "parent": "1"
+    },
+    {
+      "id": "35",
+      "name": "Garages",
+      "parent": "1"
+    },
+    {
+      "id": "37",
+      "name": "Obstacles",
+      "parent": "1"
+    },
+    {
+      "id": "2",
+      "name": "RC Planes",
+      "parent": null
+    },
+    {
+      "id": "55",
+      "name": "Biplanes",
+      "parent": "2"
+    },
+    {
+      "id": "56",
+      "name": "Float Planes",
+      "parent": "2"
+    },
+    {
+      "id": "61",
+      "name": "FPV",
+      "parent": "2"
+    },
+    {
+      "id": "60",
+      "name": "Free Flight",
+      "parent": "2"
+    },
+    {
+      "id": "53",
+      "name": "Jets",
+      "parent": "2"
+    },
+    {
+      "id": "57",
+      "name": "Multi-Engine",
+      "parent": "2"
+    },
+    {
+      "id": "58",
+      "name": "Sailplanes",
+      "parent": "2"
+    },
+    {
+      "id": "52",
+      "name": "Scale Civilian",
+      "parent": "2"
+    },
+    {
+      "id": "51",
+      "name": "Scale Military",
+      "parent": "2"
+    },
+    {
+      "id": "54",
+      "name": "Sport",
+      "parent": "2"
+    },
+    {
+      "id": "59",
+      "name": "STOL",
+      "parent": "2"
+    },
+    {
+      "id": "50",
+      "name": "Trainer",
+      "parent": "2"
+    },
+    {
+      "id": "125",
+      "name": "FPV Wing",
+      "parent": "2"
+    },
+    {
+      "id": "123",
+      "name": "Glider",
+      "parent": "2"
+    },
+    {
+      "id": "124",
+      "name": "Warbird",
+      "parent": "2"
+    },
+    {
+      "id": "131",
+      "name": "Accessories",
+      "parent": "2"
+    },
+    {
+      "id": "128",
+      "name": "Control Surfaces",
+      "parent": "2"
+    },
+    {
+      "id": "126",
+      "name": "Fuselage",
+      "parent": "2"
+    },
+    {
+      "id": "129",
+      "name": "Landing Gear",
+      "parent": "2"
+    },
+    {
+      "id": "130",
+      "name": "Motor Mount",
+      "parent": "2"
+    },
+    {
+      "id": "127",
+      "name": "Wing",
+      "parent": "2"
+    },
+    {
+      "id": "3",
+      "name": "RC Boats",
+      "parent": null
+    },
+    {
+      "id": "68",
+      "name": "Jet boats",
+      "parent": "3"
+    },
+    {
+      "id": "66",
+      "name": "Sail boats",
+      "parent": "3"
+    },
+    {
+      "id": "67",
+      "name": "Scale boats",
+      "parent": "3"
+    },
+    {
+      "id": "69",
+      "name": "Speed boats",
+      "parent": "3"
+    },
+    {
+      "id": "114",
+      "name": "Catamaran",
+      "parent": "3"
+    },
+    {
+      "id": "113",
+      "name": "Sailboat",
+      "parent": "3"
+    },
+    {
+      "id": "112",
+      "name": "Speedboat",
+      "parent": "3"
+    },
+    {
+      "id": "115",
+      "name": "Tugboat",
+      "parent": "3"
+    },
+    {
+      "id": "120",
+      "name": "Accessories",
+      "parent": "3"
+    },
+    {
+      "id": "117",
+      "name": "Deck",
+      "parent": "3"
+    },
+    {
+      "id": "119",
+      "name": "Electronics Mount",
+      "parent": "3"
+    },
+    {
+      "id": "116",
+      "name": "Hull",
+      "parent": "3"
+    },
+    {
+      "id": "118",
+      "name": "Propeller & Drive",
+      "parent": "3"
+    },
+    {
+      "id": "11",
+      "name": "Scale models",
+      "parent": null
+    },
+    {
+      "id": "208",
+      "name": "Rail",
+      "parent": "11"
+    },
+    {
+      "id": "209",
+      "name": "Road",
+      "parent": "11"
+    },
+    {
+      "id": "210",
+      "name": "Air",
+      "parent": "11"
+    },
+    {
+      "id": "211",
+      "name": "Water",
+      "parent": "11"
+    },
+    {
+      "id": "212",
+      "name": "Space",
+      "parent": "11"
+    },
+    {
+      "id": "213",
+      "name": "Buildings and scenery",
+      "parent": "11"
+    },
+    {
+      "id": "214",
+      "name": "People and animals",
+      "parent": "11"
+    },
+    {
+      "id": "215",
+      "name": "Objects",
+      "parent": "11"
+    }
+  ],
+  "redpah": [
+    {
+      "id": "2",
+      "name": "Jewelry",
+      "parent": null
+    },
+    {
+      "id": "3",
+      "name": "Art",
+      "parent": null
+    },
+    {
+      "id": "13",
+      "name": "Household",
+      "parent": null
+    },
+    {
+      "id": "5",
+      "name": "DIY",
+      "parent": null
+    },
+    {
+      "id": "10",
+      "name": "Hobby",
+      "parent": null
+    },
+    {
+      "id": "4",
+      "name": "Tools",
+      "parent": null
+    },
+    {
+      "id": "14",
+      "name": "Automotive",
+      "parent": null
+    },
+    {
+      "id": "15",
+      "name": "Parts",
+      "parent": null
+    },
+    {
+      "id": "16",
+      "name": "Toys",
+      "parent": null
+    },
+    {
+      "id": "11",
+      "name": "Other",
+      "parent": null
+    }
   ]
 }

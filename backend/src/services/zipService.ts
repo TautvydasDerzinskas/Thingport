@@ -1,8 +1,6 @@
 import fs from "node:fs/promises";
 import { kindUnder } from "./categoryService";
-import os from "node:os";
 import path from "node:path";
-import crypto from "node:crypto";
 import { prisma } from "../db";
 import { HttpError, guessMimeFromPath } from "../utils/fileUtils";
 import { isJunk, normalizeFileName } from "../files/names";
@@ -13,6 +11,7 @@ import { attachImportedPreviewImages } from "./importService";
 import { localizeDescriptionImages } from "./descriptionImageService";
 import { createPrint, type PrintMetaInput } from "./printCreation";
 import type { Print, Plate, PreviewImage } from "@prisma/client";
+import { stagingPath } from "../modelFiles/staging";
 
 export type ZipEntrySummary = { path: string; size: number };
 
@@ -102,6 +101,8 @@ export type ZipExtractOptions = {
   authorId?: string | null;
   previewImageUrl?: string | null;
   galleryImages?: { url: string; filename: string }[];
+  /** A job's id: each entry's model saves under `job:<id>:<n>`, so a run of the job again doesn't save it twice. */
+  jobId?: string;
 };
 
 /**
@@ -148,7 +149,7 @@ export async function extractZipEntriesToPrints(
   const categoryCache: CategoryCache = new Map();
   let processedCount = 0;
 
-  for (const entryName of ordered) {
+  for (const [n, entryName] of ordered.entries()) {
     const info = entryMap.get(entryName);
     if (!info || info.isDirectory) {
       failed.push(entryName);
@@ -161,7 +162,7 @@ export async function extractZipEntriesToPrints(
       const buffer = await readZipEntry(zipPath, info.rawName, IMPORT_MAX_BYTES);
       if (!buffer) throw new Error("Extracted file exceeds size limit or could not be read");
 
-      tempPath = path.join(os.tmpdir(), `thingport-zip-${crypto.randomBytes(8).toString("hex")}`);
+      tempPath = await stagingPath("zip");
       await fs.writeFile(tempPath, buffer);
 
       // A resolved page title (e.g. MakerWorld's design name) is the same for every entry in
@@ -180,9 +181,13 @@ export async function extractZipEntriesToPrints(
         authorId: options.authorId ?? null,
       };
       const mime = guessMimeFromPath(filename);
-      const { print, plates } = await createPrint(userId, meta, path.parse(filename).name, [
-        { filename, mime, tempFilePath: tempPath },
-      ]);
+      const { print, plates } = await createPrint(
+        userId,
+        meta,
+        path.parse(filename).name,
+        [{ filename, mime, tempFilePath: tempPath }],
+        options.jobId ? { clientKey: `job:${options.jobId}:${n}` } : {},
+      );
       tempPath = null;
       await attachImportedPreviewImages(print.id, plates[0]?.id, options.previewImageUrl, options.galleryImages ?? []);
       await localizeDescriptionImages(print.id);

@@ -55,6 +55,18 @@ export default {
     categoryIds: "number",
     trending: { kind: "recommended", moreUrl: "https://www.crealitycloud.com/", rank: 8 },
     adapted3mfs: ["bambu"],
+    // Its own limits, found by trying: a longer title, a tenth picture or a 21st tag and it makes no model.
+    publish: {
+      titleMax: 60,
+      tagsMax: 20,
+      content: "profiles",
+      profileTitleMax: 60,
+      minPictures: 1,
+      maxPictures: 9,
+      profilePictures: 1,
+      sources: ["original", "remix", "reupload"],
+      visibilities: ["private", "public"],
+    },
   },
   examples: {
     model: "https://www.crealitycloud.com/model-detail/example-model",

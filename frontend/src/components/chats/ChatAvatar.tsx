@@ -33,25 +33,7 @@ export function PersonAvatar({
           {person.remote.handle ?? person.remote.instance.name}
         </Box>
       )}
-      {person.remote && (
-        <Box
-          sx={{
-            position: "absolute",
-            right: -3,
-            bottom: -3,
-            borderRadius: "5px",
-            border: "2px solid",
-            borderColor: "background.paper",
-            lineHeight: 0,
-          }}
-        >
-          <InstanceAvatar
-            origin={person.remote.instance.origin}
-            name={person.remote.instance.name}
-            size={Math.max(12, Math.round(size * 0.42))}
-          />
-        </Box>
-      )}
+      {person.remote && <InstanceBadge instance={person.remote.instance} size={size} />}
       {person.online && !person.remote && (
         <Box
           sx={{
@@ -71,14 +53,58 @@ export function PersonAvatar({
   );
 }
 
-/** The other person for direct messages; a room's mark, # or a padlock for a private one, on a colour of its own. */
+/** The instance someone or something elsewhere is on, in the corner of their picture. */
+function InstanceBadge({ instance, size }: { instance: { name: string; origin: string }; size: number }) {
+  return (
+    <Box
+      sx={{
+        position: "absolute",
+        right: -3,
+        bottom: -3,
+        borderRadius: "5px",
+        border: "2px solid",
+        borderColor: "background.paper",
+        lineHeight: 0,
+      }}
+    >
+      <InstanceAvatar origin={instance.origin} name={instance.name} size={Math.max(12, Math.round(size * 0.42))} />
+    </Box>
+  );
+}
+
+/** A room's mark, # or a padlock for a private one, on a colour of its own; its host's badge for one on a partner. */
+export function RoomMark({
+  seed,
+  isPublic,
+  host,
+  size = 36,
+}: {
+  seed: string;
+  isPublic: boolean;
+  host?: { name: string; origin: string } | null;
+  size?: number;
+}) {
+  const { background, foreground } = personAvatar(seed);
+  const Icon = isPublic ? TagIcon : LockOutlinedIcon;
+  return (
+    <Box sx={{ position: "relative", flexShrink: 0, width: size, height: size }}>
+      <Avatar variant="rounded" sx={{ width: size, height: size, bgcolor: background, color: foreground }}>
+        <Icon sx={{ fontSize: Math.round(size * 0.55) }} />
+      </Avatar>
+      {host && (
+        // Read out with its name and whole address, so two rooms of the same name on different instances are told apart,
+        // also when those instances share a name, or differ only by scheme or port.
+        <Box component="span" sx={visuallyHiddenSx}>
+          {`${host.name} (${host.origin})`}
+        </Box>
+      )}
+      {host && <InstanceBadge instance={host} size={size} />}
+    </Box>
+  );
+}
+
+/** The other person for direct messages; a room's mark for a room. */
 export default function ChatAvatar({ chat, size = 36 }: { chat: Chat; size?: number }) {
   if (chat.kind === "direct") return <PersonAvatar person={chat.other} size={size} />;
-  const { background, foreground } = personAvatar(chat.id);
-  const Icon = chat.is_public ? TagIcon : LockOutlinedIcon;
-  return (
-    <Avatar variant="rounded" sx={{ width: size, height: size, bgcolor: background, color: foreground, flexShrink: 0 }}>
-      <Icon sx={{ fontSize: Math.round(size * 0.55) }} />
-    </Avatar>
-  );
+  return <RoomMark seed={chat.id} isPublic={chat.is_public} host={chat.hosted_by} size={size} />;
 }

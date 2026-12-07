@@ -8,6 +8,7 @@
     },
     "auth": {
       "subtitle": "Prisijunkite, kad tęstumėte",
+      "oidcOnly": "Prisijungimas el. paštu ir slaptažodžiu išjungtas. Pasirinkite teikėją, kad tęstumėte.",
       "apiOffline": "Atrodo, kad API neveikia. Įsitikinkite, kad API paslauga veikia.",
       "signInTab": "Prisijungti",
       "registerTab": "Registruotis",
@@ -46,6 +47,7 @@
         "verifying": "Patvirtinamas el. paštas…",
         "missingToken": "Šioje patvirtinimo nuorodoje trūksta rakto.",
         "failed": "Ši patvirtinimo nuoroda negalioja arba jos galiojimas baigėsi.",
+        "verified": "El. paštas patvirtintas. Prisijunkite per OIDC teikėją.",
         "backToSignIn": "Grįžti į prisijungimą"
       },
       "forgotPassword": {
@@ -294,7 +296,7 @@
             },
             "add_model_files": {
               "title": "Pridėti failų prie modelio",
-              "description": "Pridėti plokščių ar papildomų failų prie vieno iš jūsų modelių."
+              "description": "Pridėti plokščių, papildomų failų ar paruoštą spaudinį prie vieno iš jūsų modelių."
             },
             "remove_model_file": {
               "title": "Pašalinti modelio failą",
@@ -302,7 +304,11 @@
             },
             "rename_model_file": {
               "title": "Pervadinti modelio failą",
-              "description": "Pervadinti vieną modelio plokštę."
+              "description": "Pervadinti bet kurį modelio failą."
+            },
+            "set_model_file_role": {
+              "title": "Pakeisti, kuo failas yra modeliui",
+              "description": "Padaryti failą plokšte, papildomu failu ar modelio paruoštu spaudiniu."
             },
             "delete_model": {
               "title": "Ištrinti modelį",
@@ -571,6 +577,9 @@
         "migrateDone_few": "Perkėlimas baigtas: perkelti {{count}} modeliai",
         "migrateDone_many": "Perkėlimas baigtas: perkelta {{count}} modelio",
         "migrateDone_other": "Perkėlimas baigtas: perkelta {{count}} modelių",
+        "published": "Paskelbta {{site}}: {{title}}",
+        "publishDrafted": "{{title}} juodraštis yra {{site}}",
+        "publishFailed": "Nepavyko paskelbti {{title}} {{site}}",
         "migrateFailed": "Perkėlimas sustojo",
         "achievementUnlocked": "Pasiekimas atrakintas: {{name}} · {{tier}}",
         "achievementsUnlocked_one": "Atrakintas {{count}} pasiekimas",
@@ -968,6 +977,7 @@
     },
     "dashboard": {
       "loadError": "Nepavyko įkelti valdymo skydo.",
+      "saveFailed": "Nepavyko išsaugoti valdymo skydo. Dabar atlikti pakeitimai dings perkrovus puslapį.",
       "seeMore": "Rodyti daugiau",
       "collectionCount": {
         "label": "Kolekcijos",
@@ -999,7 +1009,7 @@
       },
       "topPrinted": {
         "title": "Dažniausiai spausdinami modeliai",
-        "empty": "Dar nieko neišspausdinta — modeliai, kuriuos atsisiunčiate ar atveriate pjaustyklėje, atsiras čia."
+        "empty": "Dar nieko neatspausdinta — pažymėkite modelį kaip atspausdintą jo puslapyje ir jis atsiras čia."
       },
       "topAuthors": {
         "title": "Populiariausi autoriai",
@@ -1047,7 +1057,7 @@
         "yourArea": "Jūsų vietovė",
         "loadError": "Nepavyko įkelti orų.",
         "highLow": "Aukšč. {{high}}° žem. {{low}}°",
-        "later": "Po {{hours}} val.: {{temperature}}°, {{condition}}",
+        "later": "Po {{hours}} val.: {{temperature}}°, {{condition, lowercase}}",
         "conditions": {
           "clear": "Giedra",
           "partly": "Mažai debesuota",
@@ -1118,7 +1128,9 @@
         "splitHint": "Pasirinkite skydelius su kortelėmis, kad juos išskaidytumėte",
         "splitDone_one": "{{count}} skydelis išskaidytas į korteles",
         "splitDone_few": "{{count}} skydeliai išskaidyti į korteles",
-        "splitDone_other": "{{count}} skydelių išskaidyta į korteles"
+        "splitDone_other": "{{count}} skydelių išskaidyta į korteles",
+        "scrollTabsStart": "Rodyti ankstesnes korteles",
+        "scrollTabsEnd": "Rodyti daugiau kortelių"
       },
       "templates": {
         "open": "Šablonai",
@@ -1275,7 +1287,7 @@
         "paid": "Mokamas",
         "setupTitle": "{{name}} reikia nustatyti",
         "setup": {
-          "thingiverseToken": "Sąrašui reikia šios sistemos Thingiverse App Token, kurį administratorius prideda tiekėjų nustatymuose.",
+          "thingiverseToken": "Sąrašui reikia prisijungimo prie Thingiverse: šios sistemos App Token, kurį prideda administratorius, arba jūsų pačių Thingiverse paskyros.",
           "myminifactoryKey": "Sąrašui reikia šios sistemos MyMiniFactory API rakto, kurį administratorius prideda tiekėjų nustatymuose.",
           "cults3dKey": "Sąrašui reikia jūsų Cults3D slapyvardžio ir API rakto, pridedamų Konfigūracijos skiltyje „Tiekėjai“."
         },
@@ -1677,6 +1689,8 @@
             "problems": {
               "not_writable": "Thingport negali rašyti į saugyklos aplanką. Patikrinkite, ar tomas prijungtas, ar jis ne tik skaitymui ir ar PUID/PGID atitinka aplanko savininką.",
               "low_space": "Saugykloje mažai vietos. Kai ji užsipildys, įkėlimai ir importai nepavyks: atlaisvinkite vietos arba padidinkite tomą.",
+              "unsettled_operations": "Kai kurių modelių failų pakeitimų po paleidimo iš naujo nepavyko užbaigti. Thingport bandys dar kartą kito paleidimo metu, o paliestus failus palieka kaip yra.",
+              "mismatched_files": "Kai kuriuos failus, kuriuos modelio pakeitimas turėjo pašalinti arba nepavykus atšaukti, tuo metu pakeitė kažkas kita, todėl jie palikti vietoje.",
               "timeout": "Saugyklos patikrinimas užtruko per ilgai. Tinklo diskas gali būti lėtas arba nepasiekiamas."
             }
           },
@@ -2320,6 +2334,9 @@
           "model_edited": "Modelis redaguotas",
           "model_reimported": "Gauta trūkstama informacija",
           "model_linked": "Modelis susietas su tiekėju",
+          "site_link_added": "Pridėta nuoroda į kitą svetainę",
+          "site_link_removed": "Pašalinta nuoroda į kitą svetainę",
+          "model_published": "Paskelbta svetainėje",
           "model_deleted": "Modelis ištrintas",
           "models_merged": "Modeliai sujungti",
           "models_repaired": "Modelių taisymas",
@@ -2535,9 +2552,15 @@
       },
       "signIn": {
         "heading": "Prisijungimo būdai",
-        "subtitle": "Kaip žmonės prisijungia prie Thingport. El. paštas ir slaptažodis veikia visada; kiekvienas bendro prisijungimo (OIDC) teikėjas prideda mygtuką prisijungimo puslapyje.",
+        "subtitle": "Kaip žmonės prisijungia prie Thingport. Įjunkite OIDC teikėją, kad žmonės galėtų juo prisijungti; išjunkite el. pašto ir slaptažodžio prisijungimą, jei norite naudoti tik OIDC.",
         "password": "El. paštas ir slaptažodis",
         "passwordDescription": "Prisijungimas ir registracija su el. pašto adresu ir slaptažodžiu.",
+        "passwordDisabledDescription": "Prisijungimas el. paštu ir slaptažodžiu išjungtas. Naudotojai gali prisijungti tik per įjungtą OIDC teikėją.",
+        "passwordNeedsOidc": "Prieš išjungdami prisijungimą el. paštu ir slaptažodžiu, nustatykite viešąjį URL, pridėkite ir įjunkite OIDC teikėją.",
+        "disablePasswordTitle": "Išjungti prisijungimą el. paštu ir slaptažodžiu?",
+        "disablePasswordMessage": "Prisijungti bus galima tik per įjungtus OIDC teikėjus. Pirmiausia patikrinkite, ar teikėjas veikia; jei jis taps nepasiekiamas, negalėsite prisijungti, kol vėl įjungsite prisijungimą el. paštu ir slaptažodžiu.",
+        "disablePasswordConfirm": "Išjungti prisijungimą",
+        "keepOidcEnabled": "Kai prisijungimas el. paštu ir slaptažodžiu išjungtas, palikite bent vieną OIDC teikėją įjungtą.",
         "alwaysOn": "Visada įjungta",
         "userCount_one": "{{count}} žmogus prisijungė per jį",
         "userCount_few": "{{count}} žmonės prisijungė per jį",
@@ -2558,6 +2581,10 @@
         "disableMessage_few": "{{count}} žmonės prisijungė per {{name}}. Tie, kurie nenusistatė slaptažodžio, negalės prisijungti, kol jis vėl bus įjungtas.",
         "disableMessage_many": "{{count}} žmonių prisijungė per {{name}}. Tie, kurie nenusistatė slaptažodžio, negalės prisijungti, kol jis vėl bus įjungtas.",
         "disableMessage_other": "{{count}} žmonių prisijungė per {{name}}. Tie, kurie nenusistatė slaptažodžio, negalės prisijungti, kol jis vėl bus įjungtas.",
+        "disableMessageOidcOnly_one": "{{count}} žmogus prisijungė per {{name}}. Jis negalės prisijungti, kol teikėjas vėl bus įjungtas.",
+        "disableMessageOidcOnly_few": "{{count}} žmonės prisijungė per {{name}}. Jie negalės prisijungti, kol teikėjas vėl bus įjungtas.",
+        "disableMessageOidcOnly_many": "{{count}} žmonių prisijungė per {{name}}. Jie negalės prisijungti, kol teikėjas vėl bus įjungtas.",
+        "disableMessageOidcOnly_other": "{{count}} žmonių prisijungė per {{name}}. Jie negalės prisijungti, kol teikėjas vėl bus įjungtas.",
         "disableConfirm": "Slėpti",
         "deleteTitle": "Ištrinti {{name}}?",
         "deleteMessage": "{{name}} nebebus siūlomas prisijungimo puslapyje.",
@@ -2565,6 +2592,10 @@
         "deleteUsedMessage_few": "{{count}} žmonės prisijungė per {{name}}. Paskyros liks, bet tie, kurie neturi slaptažodžio, negalės prisijungti. Vėl pridėjus teikėją, jie nebus susieti automatiškai.",
         "deleteUsedMessage_many": "{{count}} žmonių prisijungė per {{name}}. Paskyros liks, bet tie, kurie neturi slaptažodžio, negalės prisijungti. Vėl pridėjus teikėją, jie nebus susieti automatiškai.",
         "deleteUsedMessage_other": "{{count}} žmonių prisijungė per {{name}}. Paskyros liks, bet tie, kurie neturi slaptažodžio, negalės prisijungti. Vėl pridėjus teikėją, jie nebus susieti automatiškai.",
+        "deleteUsedMessageOidcOnly_one": "{{count}} žmogus prisijungė per {{name}}. Paskyra liks, bet pašalinus teikėją bus panaikintas ryšys su juo. Prisijungti reikės kitu būdu.",
+        "deleteUsedMessageOidcOnly_few": "{{count}} žmonės prisijungė per {{name}}. Paskyros liks, bet pašalinus teikėją bus panaikinti jų ryšiai su juo. Prisijungti reikės kitu būdu.",
+        "deleteUsedMessageOidcOnly_many": "{{count}} žmonių prisijungė per {{name}}. Paskyros liks, bet pašalinus teikėją bus panaikinti jų ryšiai su juo. Prisijungti reikės kitu būdu.",
+        "deleteUsedMessageOidcOnly_other": "{{count}} žmonių prisijungė per {{name}}. Paskyros liks, bet pašalinus teikėją bus panaikinti jų ryšiai su juo. Prisijungti reikės kitu būdu.",
         "testTitle": "Prisijungimo bandymas: {{name}}",
         "testWaiting": "Prisijunkite per {{name}} atsidariusiame lange. Thingport niekas nepasikeis: tai tik parodys, ką siunčia {{name}}.",
         "testClosed": "Bandymo langas buvo uždarytas nebaigus prisijungimo. Jei jame buvo klaida, ji ir yra priežastis.",
@@ -3340,6 +3371,7 @@
           "background": "Uždarius šį langą, jis tęsiasi fone.",
           "resumeHint": "Pradėkite iš naujo, kad užbaigtumėte: kas jau perkelta, praleidžiama.",
           "phases": {
+            "upgrading": "Atnaujinama iki šio egzemplioriaus versijos",
             "people": "Perkeliami žmonės",
             "models": "Kopijuojami modeliai: {{done}} iš {{total}}",
             "collections": "Perkeliamos kolekcijos",
@@ -3898,6 +3930,9 @@
       "title": "Šaltiniai",
       "subtitle": "Svetainės, iš kurių importuojate modelius. Spustelėkite dešiniuoju pelės mygtuku, kad prijungtumėte, atjungtumėte ar sužinotumėte daugiau.",
       "connected": "Prijungta",
+      "publishOn": "Skelbti galima",
+      "publishGrab": "Skelbimas: atidarykite {{site}} prisijungę su Thingport Grab arba pridėkite prisijungimą per šį meniu",
+      "publishConnect": "Skelbimas: prijunkite savo {{site}} paskyrą",
       "connectedSites": "Prijungta · {{sites}}",
       "notConnected": "Neprijungta",
       "connect": "Prijungti",
@@ -4076,7 +4111,19 @@
       "latest": "Naujausia",
       "topFeature": "Pagrindinė naujovė",
       "thanks": "Ačiū visiems, kurie padėjo kurti {{version}}",
-      "contributor": "{{login}} GitHub paskyra (atsidaro naujame skirtuke)"
+      "contributor": "{{login}} GitHub paskyra (atsidaro naujame skirtuke)",
+      "video": {
+        "title": "Kas naujo Thingport {{version}}",
+        "play": "Paleisti vaizdo įrašą: {{title}}",
+        "openYoutube": "{{title}} YouTube (atsidaro naujame skirtuke)",
+        "watchOnYoutube": "Žiūrėti YouTube"
+      }
+    },
+    "floatingPanel": {
+      "move": "Perkelti: {{panel}}",
+      "moveHint": "Vilkite arba naudokite rodyklių klavišus",
+      "resize": "Keisti dydį: {{panel}}",
+      "resizeHint": "Vilkite arba naudokite rodyklių klavišus. Dukart spustelėkite arba paspauskite Enter – numatytasis dydis."
     },
     "codeBlock": {
       "copy": "Kopijuoti",
@@ -4199,6 +4246,11 @@
         "restore": "Grąžinti dydį",
         "close": "Uždaryti"
       },
+      "bookmark": {
+        "add": "Įsiminti įrankį",
+        "remove": "Pašalinti iš įsimintų",
+        "failed": "Nepavyko atnaujinti įsiminto įrankio. Bandykite dar kartą."
+      },
       "about": {
         "version": "Versija {{version}}",
         "source": "Iš",
@@ -4236,7 +4288,13 @@
         "picked_many": "Bendrinama su {{count}} žmonių",
         "picked_other": "Bendrinama su {{count}} žmonių",
         "onlyYou": "Dar nieko nepasirinkote, todėl matote tik jūs.",
-        "loadFailed": "Nepavyko perskaityti, kas tai mato, todėl kol kas negalima to pakeisti."
+        "loadFailed": "Nepavyko perskaityti, kas tai mato, todėl kol kas negalima to pakeisti.",
+        "can": "Jie gali",
+        "canHelp": "Ar žmonės, kurie mato, kuo čia dalijatės, gali tai ir keisti, pavyzdžiui, kai kas nors spausdina jūsų prašymus. Pašalinti jie niekada negali.",
+        "see": "Matyti",
+        "help": "Matyti ir keisti",
+        "helpHint": "Jie gali keisti, kuo čia dalijatės, bet ne pašalinti.",
+        "helpHintModels": "Jie gali keisti, kuo čia dalijatės, bet ne pašalinti, ir atidaryti modelius, prie kurių jiems suteikta prieiga."
       },
       "picker": {
         "title": "Pasirinkite kolekciją",
@@ -4535,6 +4593,13 @@
         "rename": "Pervadinti",
         "duplicate": "Dubliuoti",
         "delete": "Ištrinti",
+        "deleteTitle": "Pašalinti „{{name}}“?",
+        "deleteManyTitle_one": "Pašalinti {{count}} objektą?",
+        "deleteManyTitle_few": "Pašalinti {{count}} objektus?",
+        "deleteManyTitle_many": "Pašalinti {{count}} objekto?",
+        "deleteManyTitle_other": "Pašalinti {{count}} objektų?",
+        "deleteHint": "Tai galima atšaukti.",
+        "deleteGivesBack": "Tai, iš ko jis sudarytas, lieka kaip atskiri objektai. Tai galima atšaukti.",
         "hide": "Slėpti",
         "show": "Rodyti",
         "add": {
@@ -4692,12 +4757,49 @@
         "tooManySlots": "Ši pjaustyklė palaiko iki {{limit}} filamento lizdų. Prieš eksportuodami sumažinkite spalvų skaičių.",
         "saveSlots": "Išsaugoti priskyrimą"
       },
+      "profiles": {
+        "title": "Profiliai",
+        "label": "Profilis",
+        "defaultName": "Profilis {{number}}",
+        "add": "Pridėti profilį",
+        "actions": "Profilio veiksmai",
+        "drag": "Vilkite profilį",
+        "rename": "Pervadinti profilį",
+        "show": "Rodyti profilį",
+        "hide": "Slėpti profilį",
+        "hiddenTitle": "„{{name}}“ paslėptas",
+        "hiddenHint": "Šis profilis ir visos jo plokštės neįtraukiami išsaugant ir eksportuojant.",
+        "empty": "Šiame profilyje nėra plokščių",
+        "delete": "Ištrinti tuščią profilį",
+        "settings": "Spausdinimo nustatymai",
+        "movePlateTo": "Perkelti į „{{name}}“",
+        "downloadZip": "ZIP archyvas su atskiru 3MF failu kiekvienam matomam profiliui su spausdinamais objektais.",
+        "addedToModel": "Profiliai išsaugoti modelyje „{{name}}“.",
+        "aiTarget": "Nustatyk spausdinimo parametrus profiliui, kurio profile_id yra {{id}}."
+      },
       "plates": {
         "label": "Spausdinimo plokštė",
         "actions": "Plokštės veiksmai",
         "add": "Pridėti plokštę",
         "rename": "Pervadinti plokštę",
-        "delete": "Pašalinti tuščią plokštę",
+        "delete": "Pašalinti plokštę",
+        "deleteTitle": "Pašalinti plokštę „{{name}}“?",
+        "deleteWith_one": "Kartu pašalinamas ir joje esantis {{count}} objektas. Tai galima atšaukti.",
+        "deleteWith_few": "Kartu pašalinami ir joje esantys {{count}} objektai. Tai galima atšaukti.",
+        "deleteWith_many": "Kartu pašalinama ir joje esantys {{count}} objekto. Tai galima atšaukti.",
+        "deleteWith_other": "Kartu pašalinama ir joje esančių {{count}} objektų. Tai galima atšaukti.",
+        "deletePending": "Kartu dingsta ir dar neįkelti jos objektai iš 3MF. Tai galima atšaukti.",
+        "objects_one": "{{count}} objektas",
+        "objects_few": "{{count}} objektai",
+        "objects_many": "{{count}} objekto",
+        "objects_other": "{{count}} objektų",
+        "drag": "Vilkite, kad pakeistumėte tvarką",
+        "moveUp": "Perkelti aukštyn",
+        "moveDown": "Perkelti žemyn",
+        "hide": "Slėpti plokštę",
+        "show": "Rodyti plokštę",
+        "hiddenTitle": "„{{name}}“ paslėpta",
+        "hiddenHint": "Ji neįtraukiama į išsaugojimus ir eksportus.",
         "defaultName": "Plokštė {{count}}",
         "move": "Perkelti į plokštę",
         "color": "Kūno spalva",
@@ -4723,6 +4825,7 @@
           "title": "Eksportuoti",
           "format": "Failo formatas",
           "threeMf": "Atsisiųskite vieną 3MF failą su visomis užpildytomis plokštėmis ir jų spalvomis.",
+          "threeMfZipLabel": "3MF ZIP",
           "stlZip": "Atsisiųskite ZIP archyvą su vienu STL failu kiekvienai užpildytai plokštei."
         },
         "delete": "Ištrinti projektą",
@@ -4732,6 +4835,7 @@
         "emptyTitle": "Kol kas nėra projektų",
         "emptyHint": "Pradėkite naują ir kurkite jį iš formų bei eskizų.",
         "untitled": "Projektas be pavadinimo",
+        "create": "Sukurti",
         "menu": {
           "quickActions": "Greiti veiksmai",
           "new": "Naujas",
@@ -4788,6 +4892,8 @@
         "properties": "Savybės",
         "hide": "Slėpti: {{panel}}",
         "show": "Rodyti: {{panel}}",
+        "resize": "Keisti plotį: {{panel}}",
+        "resizeHint": "Vilkite, kad pakeistumėte plotį. Dukart spustelėkite – numatytasis plotis.",
         "print": "Spausdinimas",
         "rightPanel": "Savybės / Spausdinimas"
       },
@@ -5125,6 +5231,7 @@
         "help": "Pavadinti skaičiai, pagal kuriuos gali keistis dizaino matmenys. Bet kuriame matmens laukelyje įrašykite = ir formulę, pvz., =wall * 2 + 10. Pakeitus parametrą čia, perskaičiuojamos visos jį naudojančios formulės.",
         "follows": "Pagal formulę = {{expression}}",
         "name": "Pavadinimas",
+        "namePlaceholder": "tarpas",
         "value": "Reikšmė",
         "add": "Pridėti parametrą",
         "delete": "Ištrinti {{name}}",
@@ -5138,7 +5245,10 @@
         "uses_other": "Naudoja {{count}} laukelių",
         "noUnit": "Nėra",
         "unit": "Vienetas",
-        "unitOf": "{{name}} vienetas"
+        "unitOf": "{{name}} vienetas",
+        "pin": "Prisegti prie Savybių",
+        "unpin": "Rodyti virš vaizdo",
+        "more": "Daugiau: {{name}}"
       },
       "check": {
         "title": "Patikrinti spausdinimui",
@@ -5270,8 +5380,8 @@
       "printProfile": {
         "title": "Spausdinimo profilis",
         "presets": "Šablonai",
-        "empty": "Spausdinimo profilio dar nėra",
-        "emptyHint": "Pasirinkite šio projekto šabloną arba leiskite DI parinkti pagal paskirtį.",
+        "empty": "Spausdinimo nustatymų dar nėra",
+        "emptyHint": "Pasirink šio profilio ruošinį arba paprašyk DI jį parinkti.",
         "choosePreset": "Pasirinkti šabloną",
         "change": "Keisti",
         "changed": "pakeistas",
@@ -5297,7 +5407,7 @@
         "reset": "Naudoti pjaustyklės reikšmę",
         "nativeName": "{{slicer}}: {{name}}",
         "notCarried": "{{slicer}} šio nustatymo iš 3MF neperskaito: nustatykite jį ten.",
-        "remove": "Pašalinti spausdinimo profilį",
+        "remove": "Išvalyti spausdinimo nustatymus",
         "on": "Įjungta",
         "off": "Išjungta",
         "aiPrompt": "Parink šiam projektui spausdinimo profilį pagal jo paskirtį: ko prašiau ir modelių, iš kurių jis sukurtas, aprašymus. Nustatyk jį spausdinimo profilio įrankiu ir vienu sakiniu paaiškink kodėl.",
@@ -5429,6 +5539,9 @@
       "save": {
         "destination": "Kur išsaugoti",
         "newModel": "Naujas modelis",
+        "picture": "Paveikslėlis",
+        "pictureHelp": "Plokštė, kuria iliustruojamas naujas modelis: jos vaizdas tampa pagrindiniu modelio paveikslėliu ir 3MF miniatiūra.",
+        "inView": "Rodoma",
         "addToModel": "Pridėti prie modelio",
         "pickModel": "Jūsų modeliai",
         "profiles_one": "{{count}} profilis",
@@ -5449,7 +5562,17 @@
         "willHave_many": "„{{name}}“ turės {{count}} profilio",
         "willHave_other": "„{{name}}“ turės {{count}} profilių",
         "addProfile": "Pridėti profilį",
-        "addedProfile": "„{{profile}}“ pridėtas prie „{{name}}“"
+        "addedProfile": "„{{profile}}“ pridėtas prie „{{name}}“",
+        "pictures": "Nuotraukos",
+        "picturesHelp": "Išsaugojus modelį, pridedamos jo atvaizduotos nuotraukos ant tikrų paviršių – po aukščiau esančios nuotraukos.",
+        "addPictures": "Pridėti sugeneruotas nuotraukas",
+        "changePictures": "Keisti",
+        "addingPictures": "Pridedamos nuotraukos modeliui {{name}}…",
+        "addedPictures_one": "Modeliui {{name}} pridėta {{count}} nuotrauka",
+        "addedPictures_few": "Modeliui {{name}} pridėtos {{count}} nuotraukos",
+        "addedPictures_many": "Modeliui {{name}} pridėta {{count}} nuotraukos",
+        "addedPictures_other": "Modeliui {{name}} pridėta {{count}} nuotraukų",
+        "picturesFailed": "Modelis išsaugotas, bet nepavyko sukurti jo nuotraukų: {{error}}"
       }
     },
     "chats": {
@@ -5501,6 +5624,21 @@
       "mute": "Nutildyti",
       "unmute": "Įjungti garsą",
       "join": "Prisijungti",
+      "partnerRooms": "Partnerių kambariai",
+      "partnerRoomsHelp": "Vieši kambariai prijungtuose Thingport serveriuose. Kiekvienas lieka serveryje, kuriame sukurtas; prisijungę matysite naujausias jo žinutes.",
+      "searchRooms": "Ieškoti kambarių",
+      "filterByInstance": "Serveris",
+      "allInstances": "Visi",
+      "joined": "Prisijungta",
+      "joinRoom": "Prisijungti prie {{name}} ({{instance}})",
+      "openRoom": "Atidaryti {{name}} ({{instance}})",
+      "memberCount_one": "{{count}} narys",
+      "memberCount_few": "{{count}} nariai",
+      "memberCount_many": "{{count}} nario",
+      "memberCount_other": "{{count}} narių",
+      "noPartnerRooms": "Prijungti serveriai kol kas neturi viešų kambarių.",
+      "noRoomsFound": "Tokių kambarių nėra.",
+      "partnerRoomsFailed": "Nepavyko įkelti kambarių.",
       "leave": "Palikti kambarį",
       "members": "Nariai",
       "membersOf": "{{name}} nariai",
@@ -5805,6 +5943,100 @@
           "tool": "MakerWorld 3MF normalizatorius"
         }
       }
+    },
+    "season": {
+      "newYear": {
+        "name": "Naujieji metai",
+        "about": "Nauji metai, nauji spaudiniai. Laimingų Naujųjų!"
+      },
+      "lunarNewYear": {
+        "name": "Mėnulio Naujieji metai",
+        "about": "Mėnulio kalendoriaus Naujieji metai, sutinkami su raudonais žibintais."
+      },
+      "valentines": {
+        "name": "Valentino diena",
+        "about": "Tiems, kuriuos mylite, ir tam, ką jiems atspausdinate."
+      },
+      "holi": {
+        "name": "Holi",
+        "about": "Induistų spalvų šventė, pasitinkanti pavasarį."
+      },
+      "womensDay": {
+        "name": "Tarptautinė moters diena",
+        "about": "Švenčiame visas pasaulio moteris, kūrėjas taip pat."
+      },
+      "stPatricks": {
+        "name": "Šv. Patriko diena",
+        "about": "Airijos šventė: dobilai ir viskas žalia."
+      },
+      "spring": {
+        "name": "Kovo lygiadienis",
+        "about": "Diena ir naktis visame pasaulyje beveik vienodo ilgio: šiaurėje prasideda pavasaris, pietuose – ruduo."
+      },
+      "ramadan": {
+        "name": "Ramadanas ir Eid al Fitr",
+        "about": "Pasninko mėnuo ir Eid – jį užbaigianti šventė."
+      },
+      "aprilFools": {
+        "name": "Melagių diena",
+        "about": "Šiandien kažkas ne visai taip…"
+      },
+      "easter": {
+        "name": "Velykos",
+        "about": "Nuo Didžiojo penktadienio iki Antrosios Velykų dienos: margučiai, kiškiai ir pavasaris."
+      },
+      "saltibarsciai": {
+        "name": "Šaltibarščių diena",
+        "about": "Vilniaus šventė šaltibarščiams – šaltai rožinei burokėlių sriubai."
+      },
+      "summer": {
+        "name": "Birželio saulėgrįža",
+        "about": "Ilgiausia diena šiauriniame pusrutulyje, trumpiausia – pietiniame."
+      },
+      "jonines": {
+        "name": "Joninės",
+        "about": "Vidurvasaris: laužai ir paparčio žiedo paieškos."
+      },
+      "birthday": {
+        "name": "Thingport gimtadienis",
+        "about": "Pirmasis Thingport kodo įrašas atsirado 2026 m. rugsėjo 7 d."
+      },
+      "programmersDay": {
+        "name": "Tarptautinė programuotojų diena",
+        "about": "256-oji metų diena, 2⁸, tiems, kurie rašo kodą."
+      },
+      "autumn": {
+        "name": "Rugsėjo lygiadienis",
+        "about": "Diena ir naktis visame pasaulyje beveik vienodo ilgio: šiaurėje prasideda ruduo, pietuose – pavasaris."
+      },
+      "coffee": {
+        "name": "Tarptautinė kavos diena",
+        "about": "Kuras ilgiems spaudiniams ir vėlyvam pjaustymui."
+      },
+      "diwali": {
+        "name": "Divali",
+        "about": "Šviesų šventė: žibintai uždegami šviesos pergalei prieš tamsą."
+      },
+      "halloween": {
+        "name": "Helovinas",
+        "about": "Moliūgai, kostiumai ir baugūs spaudiniai."
+      },
+      "muertos": {
+        "name": "Día de los Muertos",
+        "about": "Meksikos Mirusiųjų diena, kai artimieji prisimenami su serenčiais."
+      },
+      "hanukkah": {
+        "name": "Chanuka",
+        "about": "Žydų šviesų šventė: kiekvieną iš aštuonių vakarų uždegama dar viena žvakė."
+      },
+      "winter": {
+        "name": "Gruodžio saulėgrįža",
+        "about": "Ilgiausia naktis šiauriniame pusrutulyje, trumpiausia – pietiniame."
+      },
+      "christmas": {
+        "name": "Kalėdos",
+        "about": "Linksmų Kalėdų ir gražių švenčių!"
+      }
     }
   },
   "common": {
@@ -5852,7 +6084,8 @@
       "tooLarge": "Ši užklausa per didelė tarpiniam ar žiniatinklio serveriui prieš šį Thingport serverį (HTTP 413). Padidinkite jo užklausos dydžio ribą: žr. {{url}}",
       "noAnswer": "Šis Thingport serveris neatsako (HTTP {{status}}). Galbūt jis dar paleidžiamas ar sustabdytas, arba tarpinis serveris prieš jį jo nepasiekia.",
       "timedOut": "Šis Thingport serveris per ilgai neatsakė, ir tarpinis serveris prieš jį nustojo laukti (HTTP 504). Jo laiko riba gali būti per trumpa: žr. {{url}}"
-    }
+    },
+    "saveFailed": "Nepavyko išsaugoti"
   },
   "library": {
     "grid": {
@@ -6401,11 +6634,11 @@
     "sort": {
       "newest": "Naujausi",
       "popular": "Populiariausi",
-      "downloads": "Atsisiuntimai",
+      "downloads": "Daugiausia spausdinti",
       "relevance": "Tinkamiausi",
       "oldest": "Seniausi",
       "leastPopular": "Mažiausiai populiarūs",
-      "fewestDownloads": "Mažiausiai atsisiuntimų",
+      "fewestDownloads": "Mažiausiai spausdinti",
       "leastRelevant": "Mažiausias atitikimas",
       "fewestModels": "Mažiausiai modelių",
       "reverseAlphabetical": "{{label}} (Ž–A)"
@@ -6446,6 +6679,290 @@
       "failed": "Nepavyko susieti šio modelio. Bandykite dar kartą.",
       "alreadyLinked": "Jau susietas su tiekėju",
       "selectOne": "Pasirinkite vieną modelį, kurį norite susieti"
+    },
+    "siteLinks": {
+      "action": "Pridėti nuorodą į kitą svetainę",
+      "title": "Pridėti nuorodą",
+      "help": "Kur dar yra šis modelis: jo puslapis kitoje svetainėje, rodomas ženkleliu šalia šaltinio ženklelio. Saugoma tik nuoroda, niekas neatsisiunčiama.",
+      "label": "Modelio puslapio nuoroda",
+      "placeholder": "Įklijuokite jo puslapio kitoje svetainėje nuorodą",
+      "add": "Pridėti",
+      "adding": "Pridedama…",
+      "modelId": "Modelis {{id}}",
+      "problem": {
+        "several": "Įklijuokite tik vieną nuorodą.",
+        "list": "Tai modelių sąrašas. Įklijuokite vieno modelio nuorodą.",
+        "notModel": "Tai nėra modelio nuoroda svetainėje, kurią Thingport žino.",
+        "source": "Iš šio puslapio modelis buvo importuotas.",
+        "exists": "Šis modelis jau turi šią nuorodą.",
+        "limit": "Modelis gali turėti iki {{limit}} nuorodų."
+      },
+      "added": "Pridėta nuoroda į „{{provider}}“.",
+      "failed": "Nepavyko pridėti nuorodos. Bandykite dar kartą.",
+      "badge": "„{{provider}}“: atverti modelio puslapį",
+      "addedOn": "Pridėta {{date}}",
+      "publishedOn": "Paskelbta {{date}}",
+      "menu": "„{{provider}}“ nuoroda",
+      "open": "Atverti „{{provider}}“",
+      "copy": "Kopijuoti nuorodą",
+      "copied": "Nuoroda nukopijuota",
+      "copyFailed": "Nepavyko nukopijuoti nuorodos",
+      "remove": "Pašalinti nuorodą",
+      "removeTitle": "Pašalinti šią nuorodą?",
+      "removeMessage": "Modelio puslapis „{{provider}}“ lieka koks yra. Pašalinama tik nuoroda čia.",
+      "removed": "Pašalinta nuoroda į „{{provider}}“.",
+      "removeFailed": "Nepavyko pašalinti nuorodos. Bandykite dar kartą.",
+      "sites_one": "{{count}} svetainėje",
+      "sites_few": "{{count}} svetainėse",
+      "sites_many": "{{count}} svetainės",
+      "sites_other": "{{count}} svetainių",
+      "sitesList_one": "{{count}} svetainėje: {{sites}}",
+      "sitesList_few": "{{count}} svetainėse: {{sites}}",
+      "sitesList_many": "{{count}} svetainės: {{sites}}",
+      "sitesList_other": "{{count}} svetainių: {{sites}}",
+      "showAll": "Rodyti visas svetaines",
+      "openModel": "Atidaryti modelį",
+      "alsoOn": "Taip pat: {{sites}}"
+    },
+    "publish": {
+      "action": "Paskelbti {{site}}",
+      "title": "Paskelbti {{site}}",
+      "help": "Nusiunčia modelį į {{site}}: jo duomenis, nuotraukas ir spausdinimo profilius, kiekvieną 3MF taip, kaip jo reikia svetainei. Modelis čia nesikeičia.",
+      "loadFailed": "Nepavyko įkelti, ko reikia paskelbimui. Bandykite dar kartą.",
+      "connect": "Prijungti",
+      "back": "Atgal",
+      "next": "Toliau",
+      "publish": "Paskelbti",
+      "sendDraft": "Siųsti juodraštį",
+      "steps": {
+        "details": "Duomenys",
+        "pictures": "Nuotraukos",
+        "profiles": "Spausdinimo profiliai",
+        "send": "Siuntimas",
+        "files": "Failai"
+      },
+      "details": {
+        "title": "Pavadinimas",
+        "description": "Aprašymas",
+        "remixNote": "Parašykite, ką pakeitėte: {{site}} pašalina remiksus be to.",
+        "category": "Kategorija {{site}}",
+        "tags": "Žymos",
+        "tagsHint": "Įrašykite ir spauskite Enter",
+        "listedTags": "Paliekamos tik žymos, kurios jau yra svetainėje {{site}}.",
+        "license": "Licencija",
+        "licenseLocked": "Remiksas išlaiko originalo licenciją.",
+        "origin": "Kilmė",
+        "original": "Originalas",
+        "remix": "Remiksas",
+        "originHelp": "Originalas: jį sukūrėte jūs. Remiksas: pakeitėte kito žmogaus modelį ir pateikiate nuorodą į jį.",
+        "fromSourceHelp": "Jis atkeliavo iš kitos svetainės, todėl siunčiamas kaip jo puslapio ten remiksas arba perkėlimas, kaip leidžia licencija.",
+        "originalUrl": "Originalo nuoroda",
+        "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "Skaičiuojama taip, kaip rodo {{site}}: tik tekstas, be Markdown ženklų ir nuorodų adresų.",
+          "markdown": "Skaičiuojama taip, kaip gauna {{site}}: Markdown, be nuotraukų iš šio Thingport serverio.",
+          "text": "Skaičiuojama taip, kaip gauna {{site}}: paprastas tekstas be Markdown ženklų, kiekvienos žiniatinklio ar el. pašto nuorodos adresas išrašytas.",
+          "typed": "Skaičiuojama kaip įvesta: nepavyko išmatuoti taip, kaip skaičiuoja {{site}}, o ten gali išeiti ilgiau.",
+          "pending": "Skaičiuojama kaip įvesta, kol bus išmatuota taip, kaip skaičiuoja {{site}}, – akimirką po to, kai baigiate rašyti."
+        },
+        "summary": "Santrauka",
+        "reupload": "Perkėlimas",
+        "reuploadHelp": "Perkėlimas: kito žmogaus modelis, paskelbtas toks, koks yra, nurodant jo puslapį, jei licencija leidžia.",
+        "changes": "Ką pakeitėte",
+        "aiGenerated": "Sukurta su DI?",
+        "aiYes": "Taip",
+        "aiNo": "Ne",
+        "aiHelp": "{{site}} klausia, ar modelis sukurtas generatyviuoju DI, ir be atsakymo jo neskelbia."
+      },
+      "pictures": {
+        "count": "Pasirinkta {{count}}: nuo {{min}} iki {{max}}, pirmoji yra viršelis",
+        "render": "Thingport atvaizdas",
+        "photo": "Nuotrauka",
+        "picked": "{{label}}, pasirinkta {{n}}",
+        "cover": "Viršelis",
+        "makeCover": "Padaryti viršeliu",
+        "pick": "Pasirinkti",
+        "leaveOut": "Praleisti"
+      },
+      "profiles": {
+        "draftFirstOnly": "Juodraštyje yra tik pirmasis spausdinimo profilis: paskelbkite, kad nusiųstumėte likusius.",
+        "include": "Paskelbti {{name}}",
+        "title": "Profilio pavadinimas",
+        "checking": "Tikrinama…",
+        "ready": "Paruošta",
+        "fixed": "Pataisyta kopijoje: {{fix}}",
+        "slicer": "Pataisykite {{slicer}}: {{problem}}",
+        "cannot": "Negalima paskelbti: {{problem}}",
+        "printer": "Spausdintuvas",
+        "pickPrinter": "Pasirinkite spausdintuvą, kuriam jį skelbti",
+        "printersFailed": "Nepavyko įkelti spausdintuvų",
+        "printerNozzle": "{{model}} · {{nozzle}} mm antgalis"
+      },
+      "issue": {
+        "unreadable": "ne 3MF, kurį Thingport gali perskaityti",
+        "sliced": "supjaustytas spaudinys, ne projektas",
+        "not-a-project": "paprastas 3MF be spausdinimo nustatymų",
+        "other-slicer": "kito pjaustyklės projektas",
+        "other-app": "parašytas kitos programos",
+        "other-printer": "skirtas kitam spausdintuvui",
+        "custom-printer": "su savo spausdintuvo nustatymais",
+        "no-nozzle": "nenurodytas antgalis",
+        "overlapping-objects": "objektai spausdinami vienas į kitą",
+        "no-tower-position": "nenurodyta valymo bokšto vieta",
+        "tower-in-the-way": "valymo bokštas trukdo",
+        "off-bed": "objektai už pagrindo ribų",
+        "several-filaments": "spausdinama keliomis gijomis",
+        "several-plates": "turi kelias plokštes",
+        "no-material-preset": "nėra nustatymų jo medžiagai",
+        "height-ranges": "turi nustatymų aukščių intervalui"
+      },
+      "fix": {
+        "convert": "paversta {{slicer}} projektu",
+        "retag": "pažymėta kaip {{slicer}}",
+        "retarget": "perkelta į {{slicer}} nustatymus",
+        "set-nozzle": "nurodytas antgalis",
+        "merge-objects": "objektai sujungti į vieną",
+        "place-tower": "valymo bokštas perkeltas",
+        "one-filament": "spausdinama viena gija, spalvos prarastos",
+        "split-plates": "kiekviena plokštė siunčiama atskirai",
+        "nearest-preset": "spausdinama artimiausiais nustatymais, medžiagos nustatymai prarasti",
+        "drop-height-ranges": "aukščių intervalų nustatymai prarasti"
+      },
+      "send": {
+        "as": "Siųsti kaip",
+        "draft": "Juodraštis",
+        "private": "Privatus",
+        "public": "Viešas",
+        "draftHelp": "Paliekama {{site}} kaip juodraštis su pirmuoju spausdinimo profiliu, kad užbaigtumėte ten.",
+        "privateHelp": "Paskelbta tik jums, kai {{site}} patikrins. Padarykite viešu ten, kai būsite pasiruošę.",
+        "publicHelp": "{{site}} peržiūri viešus modelius, kol kiti jų nemato: tai užtrunka ilgiau ir reikia tikrų kiekvieno spaudinio nuotraukų.",
+        "measuring": "Tikrinamas aprašymas, skirtas {{site}}…",
+        "summary": "{{title}}: {{profiles}}, {{pictures}}",
+        "profiles_one": "{{count}} spausdinimo profilis",
+        "profiles_other": "{{count}} spausdinimo profilių",
+        "pictures_one": "{{count}} nuotrauka",
+        "pictures_other": "{{count}} nuotraukų",
+        "profiles_few": "{{count}} spausdinimo profiliai",
+        "profiles_many": "{{count}} spausdinimo profilio",
+        "pictures_few": "{{count}} nuotraukos",
+        "pictures_many": "{{count}} nuotraukos"
+      },
+      "missing": {
+        "title": "Įrašykite pavadinimą",
+        "titleLong": "Sutrumpinkite pavadinimą",
+        "tagLong": "Sutrumpinkite ilgesnes nei {{tagMax}} simbolių žymas",
+        "tagCount": "Žymų – ne daugiau kaip {{max}}",
+        "description": "Įrašykite aprašymą",
+        "descriptionLong": "Sutrumpinkite aprašymą iki {{descriptionMax, number}} simbolių",
+        "descriptionPicturesOnly": "Įrašykite aprašymo tekstą: nuotraukos iš šio Thingport serverio ir HTML žymės ten nesiunčiamos",
+        "descriptionLinksLong": "Naudokite mažiau arba trumpesnių nuorodų ir nuotraukų: išrašius kiekvienos adresą, aprašymas viršija {{linksMax, number}} simbolių",
+        "category": "Pasirinkite kategoriją",
+        "source": "Pasirinkite kilmę, kurią priima ši svetainė",
+        "license": "Pasirinkite licenciją",
+        "originalUrl": "Įrašykite originalo nuorodą",
+        "pictures": "Pasirinkite nuotraukas",
+        "profiles": "Pasirinkite spausdinimo profilį",
+        "profileTitle": "Įrašykite kiekvieno spausdinimo profilio pavadinimą",
+        "printer": "Pasirinkite spausdintuvą kiekvienam spausdinimo profiliui",
+        "cantPublish": "Praleiskite 3MF, kurių negalima paskelbti",
+        "checking": "Palaukite, kol bus patikrinti spausdinimo profiliai",
+        "summary": "Įrašykite santrauką",
+        "summaryLong": "Sutrumpinkite santrauką",
+        "remixNote": "Parašykite, ką remiksas pakeitė",
+        "aiGenerated": "Nurodykite, ar sukurta su DI",
+        "files": "Pasirinkite modelio failą arba spaudinį"
+      },
+      "problems": {
+        "not-signed-in": "Pirmiausia prisijunkite prie {{site}}: Konfigūracija → Šaltiniai.",
+        "no-profiles": "{{site}} priima modelius su Bambu Studio 3MF, o šis modelis jų neturi.",
+        "license-forbids": "Jo šaltinio licencija neleidžia skelbti remikso.",
+        "already-there": "Jis atkeliavo iš {{site}}.",
+        "no-files": "Nėra modelio failo ar spaudinio, kurį būtų galima paskelbti."
+      },
+      "refused": {
+        "failed": "Nepavyko pradėti skelbti. Bandykite dar kartą.",
+        "PUBLISH_RUNNING": "Jis ten jau skelbiamas.",
+        "LICENSE_LOCKED": "Remiksas išlaiko originalo licenciją.",
+        "SITE_LINK_LIMIT": "Šis modelis jau turi 30 nuorodų: pašalinkite vieną, kad jį paskelbtumėte.",
+        "DESCRIPTION_PICTURES_ONLY": "Aprašymas ten nieko neparodys: nuotraukos iš šio Thingport serverio ir HTML žymės ten nesiunčiamos. Įrašykite tekstą.",
+        "DESCRIPTION_LINKS_LONG": "Išrašius kiekvienos nuorodos ir nuotraukos adresą, aprašymas viršija 1 000 000 simbolių – daugiau, nei priima bet kuri svetainė. Naudokite mažiau nuorodų ir nuotraukų arba trumpesnius adresus."
+      },
+      "progress": {
+        "queued": "Laukiama pradžios",
+        "uploading": "Įkeliama į {{site}}",
+        "draft": "Kuriamas juodraštis",
+        "reviewing": "{{site}} tikrina",
+        "profile": "Pridedamas spausdinimo profilis {{n}} iš {{total}}",
+        "done": "Paskelbta {{site}}",
+        "doneDraft": "Jūsų juodraštis yra {{site}}",
+        "failed": "Nepavyko paskelbti",
+        "cancelled": "Sustabdyta",
+        "closeNote": "Galite uždaryti: darbas tęsis, o jūs gausite pranešimą.",
+        "reviewNote": "Tai gali užtrukti. Galite uždaryti: gausite pranešimą, kai bus baigta.",
+        "open": "Atidaryti {{site}}",
+        "openDraft": "Užbaigti {{site}}",
+        "stop": "Sustabdyti",
+        "stopped": "Skelbimas sustabdytas. Tai, kas nusiųsta, lieka svetainėje.",
+        "reading": "{{site}} skaito failus",
+        "signIn": "Laukiama jūsų {{site}} prisijungimo: atidarykite {{site}} naršyklėje su Thingport Grab",
+        "stopFailed": "Nepavyko sustabdyti skelbimo. Bandykite dar kartą."
+      },
+      "errors": {
+        "failed": "Kažkas nepavyko.",
+        "not-signed-in": "{{site}} atmetė prisijungimą: prisijunkite iš naujo, Konfigūracija → Šaltiniai.",
+        "site-unreachable": "Nepavyko pasiekti {{site}}.",
+        "site-refused": "{{site}} tai atmetė.",
+        "upload-failed": "Nepavyko įkelti failo.",
+        "needs-printer": "Spausdinimo profiliui reikia pasirinkti spausdintuvą.",
+        "rejected": "{{site}} patikra tai atmetė.",
+        "model-gone": "Modelio nebėra.",
+        "profile-gone": "Spausdinimo profilio failo nebėra.",
+        "not-publishable": "Spausdinimo profilio failo negalima siųsti į {{site}}: jis supjaustytas, neperskaitomas arba neturi spausdinimo nustatymų.",
+        "license-not-offered": "{{site}} nesiūlo šios licencijos.",
+        "no-description": "{{site}} reikia aprašymo su tekstu: nuotraukos iš šio Thingport serverio ten nesiunčiamos.",
+        "made-unknown": "Thingport negalėjo nustatyti, ar {{site}} sukūrė modelį: prieš skelbdami iš naujo, paieškokite neskelbto modelio savo {{site}} paskyroje.",
+        "left-public": "{{site}} sukūrė modelį, bet nepadarė jo privačiu: ten jį gali matyti visi, kol nepadarysite jo privačiu ar neištrinsite.",
+        "description-long": "Aprašymas per ilgas {{site}} kaip paprastas tekstas, su išrašytu kiekvienos nuorodos adresu: sutrumpinkite jį.",
+        "other-account": "Esate prisijungę prie kitos {{site}} paskyros nei ta, kurioje tai pradėta: paskelbkite iš naujo, kad nusiųstumėte ten.",
+        "link-failed": "Jis yra {{site}}, bet jo puslapio nepavyko pridėti prie modelio nuorodų.",
+        "siteSaid": "{{site}} atsakė: {{message}}"
+      },
+      "actionMany": "Paskelbti…",
+      "multi": {
+        "action": "Keliose svetainėse…",
+        "title": "Paskelbti keliose svetainėse",
+        "sites": "Svetainės, kuriose paskelbti",
+        "going": "Jis jau siunčiamas į {{site}}",
+        "checkFailed": "Nepavyko patikrinti spausdinimo profilių",
+        "measuring": "Matuojamas aprašymas…",
+        "checkAgain": "Tikrinti dar kartą",
+        "siteFailed": "Nepavyko įkelti, ko reikia {{site}}. Bandykite dar kartą.",
+        "finding": "Tikrinama, ar pradėta…",
+        "noSites": "Pažymėkite svetaines, kuriose paskelbti.",
+        "noSharedLicense": "Nė vienos licencijos nesiūlo visos pažymėtos svetainės. Nužymėkite vieną arba paskelbkite joje atskirai.",
+        "firstPictures": "{{site}} paima pirmąsias {{count}}.",
+        "ready": "Paruošta",
+        "publishTo_one": "Paskelbti {{count}} svetainėje",
+        "publishTo_few": "Paskelbti {{count}} svetainėse",
+        "publishTo_many": "Paskelbti {{count}} svetainėse",
+        "publishTo_other": "Paskelbti {{count}} svetainėse",
+        "steps": {
+          "details": "Duomenys",
+          "pictures": "Nuotraukos",
+          "profiles": "Profiliai ir failai",
+          "send": "Siuntimas"
+        }
+      },
+      "files": {
+        "count": "{{count}} iš {{total}} failų",
+        "include": "Paskelbti {{name}}",
+        "role": {
+          "MODEL": "Modelis",
+          "SUPPORTING": "Papildomas",
+          "PREPARED": "Spaudinys",
+          "LICENSE": "Licencija"
+        }
+      }
     },
     "aiCategorization": {
       "suggestionPending": "Pirmiausia priimkite arba atmeskite pasiūlymą",
@@ -6615,6 +7132,7 @@
       },
       "openInSlicer": "Atverti su {{slicer}}",
       "openInStudio": "Atidaryti „Thingport Studio“",
+      "openAllInStudio": "Atidaryti visus „Studio“",
       "openAdaptedInSlicer": "Atverti pritaikytą su {{slicer}}",
       "adaptedFor": "pritaikyta {{target}}",
       "adaptedForYourPrinter": "pritaikyta jūsų spausdintuvui",
@@ -6780,7 +7298,34 @@
       "tooLargeToPreview": "Per didelis peržiūrai",
       "previewFailed": "Nepavyko parodyti šio failo",
       "firstRows": "Rodoma pirmųjų {{count}} eilučių",
-      "firstColumns": "Rodoma pirmųjų {{count}} stulpelių"
+      "firstColumns": "Rodoma pirmųjų {{count}} stulpelių",
+      "rename": "Pervadinti…",
+      "renameTitle": "Pervadinti failą",
+      "makePrint": "Padaryti spausdinimo failu",
+      "makePlate": "Perkelti į modelio failus",
+      "makeSupporting": "Perkelti į papildomus failus",
+      "remove": "Pašalinti",
+      "removeTitle": "Pašalinti failą?",
+      "removeConfirm": "{{name}} bus ištrintas iš bibliotekos.",
+      "removed": "Pašalinta: {{name}}",
+      "add": "Pridėkite failų arba numeskite juos čia",
+      "addSupporting": "Pridėti papildomų failų",
+      "empty": "Papildomų failų dar nėra",
+      "dropTitle": "Numeskite, kad pridėtumėte prie „{{title}}“",
+      "dropHint": "Modelio failai tampa plokštėmis, supjaustytas failas – spausdinimo failu, kol jo nėra, kiti – papildomais failais",
+      "addedSupporting": "{{name}} pridėtas prie papildomų failų",
+      "addedPlate": "{{name}} pateko į modelio failus: iš jo gaunama plokštė",
+      "addedPrint": "{{name}} dabar yra paruoštas spausdinimui",
+      "addedMany": "Pridėta failų: {{n}}",
+      "addedManyPlates": "Pridėta failų: {{n}}, iš jų į modelio failus: {{plates}}",
+      "notAdded": "{{name}} nepridėtas: {{error}}",
+      "notAddedMany": "Nepridėta ({{n}}): {{names}}",
+      "undo": "Atšaukti",
+      "madePrint": "{{name}} dabar yra spausdinimo failas",
+      "madePlate": "{{name}} dabar yra modelio failas",
+      "madeSupporting": "{{name}} dabar yra papildomas failas",
+      "printChip": "Spausdinimo failas",
+      "stopPrint": "Nebenaudoti kaip spausdinimo failo"
     },
     "customizer": {
       "title": "Keičiamas {{model}}",
@@ -6873,9 +7418,7 @@
       "removeImage": "Pašalinti nuotrauką",
       "moveImageLeft": "Perkelti kairėn",
       "moveImageRight": "Perkelti dešinėn",
-      "newBadge": "Nauja",
       "modelFiles": "Modelio failai",
-      "addFiles": "Pridėti failų",
       "update": "Atnaujinti",
       "confirmDiscard": "Atmesti visus neišsaugotus šio modelio pakeitimus?",
       "discardConfirmLabel": "Atmesti",
@@ -6901,7 +7444,24 @@
         "linkText": "nuorodos tekstas",
         "image": "Paveikslėlis iš URL",
         "imageText": "paveikslėlis"
-      }
+      },
+      "modelFilesHelp": "Failai, iš kurių sudarytas modelis, ta tvarka, kuria rodomos jo plokštės. Pridėti failai patenka ten, kur nurodo jų rūšis: PDF ar skriptas tampa papildomu failu.",
+      "supportingFilesHelp": "Šalia modelio laikomi failai: instrukcijos, skriptai, CAD ir supjaustyti failai. Supjaustytas failas gali tapti spausdinimo failu.",
+      "moveFileUp": "Aukštyn",
+      "moveFileDown": "Žemyn",
+      "lastPlate": "Modelis turi turėti bent vieną modelio failą",
+      "dropPictures": "Numeskite paveikslėlius, kad juos pridėtumėte",
+      "pictureNotUploaded": "Neįkelta",
+      "pictureRefused": "Nepavyko išsaugoti kaip paveikslėlio: failas gali būti sugadintas arba tokio formato, kurio serveris neperskaito",
+      "notPictures": "Ne paveikslėlis, praleista: {{names}}",
+      "picturesUploading": "Paveikslėliai dar įkeliami",
+      "retryPicture": "Bandyti dar kartą",
+      "savesAsYouGo": "Išsaugoma iš karto",
+      "detailsSection": "Informacija",
+      "filesSection": "Failai",
+      "picturesSection": "Paveikslėliai",
+      "detailsWaiting": "Informacijos pakeitimai laukia „Atnaujinti“",
+      "done": "Baigti"
     },
     "author": {
       "pageTitle": "Autorius",
@@ -6920,6 +7480,7 @@
       "linkConfirmLabel": "Taip, tai aš",
       "linkSuccess": "„{{name}}“ susieta su jūsų paskyra",
       "linkFailed": "Nepavyko susieti šio autoriaus su jūsų paskyra",
+      "refreshFailed": "Nepavyko iš naujo įkelti autoriaus",
       "editProfile": {
         "button": "Redaguoti profilį",
         "title": "Redaguoti profilį",
@@ -6986,6 +7547,18 @@
         "change": "Keisti naudotojo vardą",
         "saved": "Naudotojo vardas pakeistas",
         "saveFailed": "Nepavyko pakeisti naudotojo vardo"
+      },
+      "editAuthor": {
+        "edit": "Redaguoti autorių",
+        "name": "Autoriaus vardas",
+        "nameHelp": "Vardas, rodomas autoriaus puslapyje",
+        "bio": "Biografija",
+        "bioHelp": "Rodoma autoriaus puslapyje.",
+        "bioPlaceholder": "Keli žodžiai apie autorių ir tai, ką jis kuria",
+        "linksHelp": "Iki {{count}} interneto adresų, rodomų po autoriaus biografija: jo puslapiai modelių svetainėse, parduotuvė, portfolio.",
+        "saveFailed": "Nepavyko išsaugoti autoriaus.",
+        "saved": "Autorius išsaugotas",
+        "licenseSyncFailed": "Išsaugota, bet kai kurių šio autoriaus modelių LICENSE.txt vis dar rodo seną vardą"
       }
     },
     "avatar": {
@@ -7864,6 +8437,111 @@
       "showMore_few": "Rodyti dar {{count}}",
       "showMore_other": "Rodyti dar {{count}}",
       "sharedFailed": "Nepavyko įkelti daugiau to, kas bendrinama su jumis. Bandykite dar kartą."
+    },
+    "scenePictures": {
+      "generate": "Sugeneruoti",
+      "generateTooltip": "Sugeneruoti modelio nuotraukas ant tikrų paviršių",
+      "title": "Sugeneruoti nuotraukas",
+      "help": "Atvaizduoja modelį ant nuskenuotų tikrų paviršių, apšviestą kaip tikrame kambaryje. Kiekviena nuotrauka turi savo kampą ir foną. Jos pridedamos po modelio nuotraukų, o jei jų nėra – tampa pirmosiomis.",
+      "file": "Failas",
+      "plate": "Plokštė",
+      "plateNumber": "Plokštė {{number}}",
+      "colour": "Spalva",
+      "ownColour": "Savos spalvos",
+      "colours": {
+        "white": "Balta",
+        "grey": "Pilka",
+        "black": "Juoda",
+        "red": "Raudona",
+        "orange": "Oranžinė",
+        "yellow": "Geltona",
+        "green": "Žalia",
+        "blue": "Mėlyna"
+      },
+      "angle": "Kampas",
+      "angles": {
+        "hero": "Priekis",
+        "side": "Šonas",
+        "top": "Viršus"
+      },
+      "background": "Fonas",
+      "scenes": {
+        "white-oak": "Baltas ąžuolas",
+        "oak-desk": "Ąžuolinis stalas",
+        "walnut": "Riešutmedis",
+        "plywood": "Fanera",
+        "workbench": "Darbastalis",
+        "leather": "Odinis kilimėlis",
+        "wool": "Vilnonis kilimėlis",
+        "studio": "Studija"
+      },
+      "removePicture": "Pašalinti nuotrauką",
+      "addPicture": "Pridėti nuotrauką",
+      "addCount_one": "Pridėti {{count}} nuotrauką",
+      "addCount_few": "Pridėti {{count}} nuotraukas",
+      "addCount_many": "Pridėti {{count}} nuotraukos",
+      "addCount_other": "Pridėti {{count}} nuotraukų",
+      "rendering": "Atvaizduojama {{done}} iš {{total}}…",
+      "afterExisting_one": "Bus pridėtos po esamos nuotraukos",
+      "afterExisting_few": "Bus pridėtos po esamų nuotraukų ({{count}})",
+      "afterExisting_many": "Bus pridėtos po esamų nuotraukų ({{count}})",
+      "afterExisting_other": "Bus pridėtos po esamų nuotraukų ({{count}})",
+      "firstPictures": "Jos taps pirmosiomis modelio nuotraukomis",
+      "loadFailed": "Nepavyko atidaryti {{file}} nuotraukoms",
+      "renderFailed": "Nepavyko atvaizduoti nuotraukų. Jūsų naršyklė gali nepalaikyti WebGL.",
+      "previewAlt": "{{background}}, {{angle}}",
+      "done": "Atlikta"
+    },
+    "printRecord": {
+      "printed": "Atspausdinta",
+      "notPrinted": "Neatspausdinta",
+      "printedCopies_one": "Atspausdinta, {{count}} kopija",
+      "printedCopies_few": "Atspausdinta, {{count}} kopijos",
+      "printedCopies_many": "Atspausdinta, {{count}} kopijos",
+      "printedCopies_other": "Atspausdinta, {{count}} kopijų",
+      "chipTip": "Spausdinimo įrašai",
+      "markPrinted": "Pažymėti kaip atspausdintą",
+      "marked": "Pažymėta kaip atspausdinta.",
+      "add": "Užregistruoti spausdinimą",
+      "history": "Spausdinimo istorija",
+      "date": "Atspausdinta",
+      "copies": "Kopijos",
+      "fewer": "Mažiau kopijų",
+      "more": "Daugiau kopijų",
+      "printer": "Spausdintuvas",
+      "printerSearch": "Ieškoti spausdintuvų",
+      "yourPrinters": "Jūsų spausdintuvai",
+      "nozzle": "{{size}} mm",
+      "filament": "Gija",
+      "fromProfile": "Iš profilio",
+      "recent": "Neseniai naudotos",
+      "notes": "Pastabos",
+      "addNotes": "Pridėti pastabų",
+      "empty": "Spausdinimų dar neužregistruota.",
+      "copyCount_one": "{{count}} kopija",
+      "copyCount_few": "{{count}} kopijos",
+      "copyCount_many": "{{count}} kopijos",
+      "copyCount_other": "{{count}} kopijų",
+      "remove": "Pašalinti",
+      "save": "Išsaugoti",
+      "saving": "Saugoma…",
+      "saved": "Spausdinimas užregistruotas.",
+      "loadFailed": "Nepavyko įkelti spausdinimo istorijos. Uždarykite ir atverkite iš naujo.",
+      "saveFailed": "Nepavyko išsaugoti pakeitimo. Bandykite dar kartą.",
+      "edit": "Redaguoti spausdinimo įrašą",
+      "editOne": "Redaguoti",
+      "updated": "Spausdinimo įrašas išsaugotas.",
+      "askTitle": "Ar atspausdinote?",
+      "askDownloaded": "Atsisiuntėte · {{when}}",
+      "askOpened": "Atidarėte pjaustyklėje · {{when}}",
+      "askNo": "Ne",
+      "askYes": "Taip, atspausdinau",
+      "askLater": "Paklausti vėliau",
+      "askDetails": "Pridėti detales",
+      "detailsFailed": "Nepavyko atidaryti spausdinimo įrašo. Raskite jį spausdinimo istorijoje.",
+      "filamentChip": "{{name}}, spalva {{color}}",
+      "tooLong": "Ne daugiau kaip {{max}} simbolių.",
+      "clearPrinter": "Išvalyti spausdintuvą"
     }
   },
   "providers": {
@@ -7900,12 +8578,25 @@
       }
     },
     "printables": {
+      "connect": {
+        "publish": {
+          "title": "Įklijuokite Printables prisijungimą",
+          "paste": "Įklijuoti prisijungimą skelbimui",
+          "save": "Išsaugoti",
+          "placeholder": "Prisijungusio printables.com užklausos Cookie antraštė",
+          "steps": [
+            "Paprasčiausia: su Thingport Grab tiesiog atidarykite printables.com prisijungę. Jis pats nusiųs prisijungimą.",
+            "Arba rankiniu būdu: prisijungusiame printables.com puslapyje atidarykite naršyklės kūrėjo įrankius (F12) ir perkraukite puslapį.",
+            "Skiltyje Network pasirinkite bet kurią printables.com užklausą, nukopijuokite jos Cookie antraštę (joje yra auth.access_token) ir įklijuokite žemiau."
+          ]
+        }
+      },
       "status": {
         "alwaysConnected": "Printables prijungta iš karto: nereikia paskyros ar rakto."
       },
       "about": {
         "summary": "Nemokama Prusa Research modelių saugykla, anksčiau vadinta PrusaPrinters, su konkursais ir Prusameters apdovanojimais. Jos failai tinka bet kuriam spausdintuvui.",
-        "signIn": "Nieko jungti nereikia.",
+        "signIn": "Importavimui nieko jungti nereikia. Skelbimui naudojamas jūsų prisijungimas, kurį nusiunčia Thingport Grab.",
         "grab": "Reikia tik jūsų privačioms kolekcijoms ir pamėgtiems modeliams, kuriuos Printables rodo tik jums.",
         "setup": [
           "Nieko nustatyti nereikia: įklijuokite Printables nuorodą arba importuokite iš jos puslapio su Thingport Grab.",
@@ -7936,12 +8627,49 @@
       },
       "status": {
         "adminOnly": "Tai nustatyti gali tik šio Thingport serverio administratorius.",
-        "disabledReason": "Thingiverse: administratorius dar nesukonfigūravo API rakto"
+        "disabledReason": "Thingiverse: administratorius dar nesukonfigūravo API rakto",
+        "ownAccount": "Prijungta kaip {{account}}, jūsų paskyra",
+        "notConnected": "Neprijungta: prijunkite savo Thingiverse paskyrą per šį meniu arba paprašykite administratoriaus pridėti App Token"
+      },
+      "account": {
+        "menu": "Jūsų Thingiverse paskyra",
+        "title": "Prijunkite savo Thingiverse paskyrą",
+        "guide": "Nustatymo vadovas",
+        "steps": {
+          "app": "Jūsų programa",
+          "allow": "Leidimas"
+        },
+        "createApp": "Sukurkite programą su šiais nustatymais adresu",
+        "name": "Pavadinimas",
+        "nameValue": "Bet koks, pvz. Thingport",
+        "callback": "Callback URL",
+        "copy": "Kopijuoti Callback URL",
+        "copied": "Callback URL nukopijuotas",
+        "clientId": "Client ID",
+        "clientIdPlaceholder": "Rodomas jūsų programos puslapyje",
+        "next": "Toliau",
+        "allow": "Leisti Thingiverse",
+        "allowHint": "Thingiverse paprašys leisti jūsų programai.",
+        "waiting": "Laukiama Thingport Grab…",
+        "timedOut": "Į šį prisijungimą laiku neatsakyta. Pradėkite jį iš naujo.",
+        "noGrab": "Neturite Grab? Įklijuokite adresą, į kurį pateksite",
+        "pastePlaceholder": "https://www.thingiverse.com/#…access_token=…",
+        "save": "Išsaugoti",
+        "back": "Atgal",
+        "connectedAs": "Prijungta kaip {{account}}",
+        "connectedNote": "Ja naudojamasi skelbiant Thingiverse, o importuojant – kol administratorius nenustatė App Token.",
+        "expired": "Thingiverse atmetė jūsų prisijungimą",
+        "expiredNote": "Vėl leiskite savo programą Thingiverse, kad galėtumėte toliau skelbti ir importuoti.",
+        "reconnect": "Prijungti iš naujo",
+        "disconnect": "Atjungti",
+        "disconnectTitle": "Atjungti jūsų Thingiverse paskyrą?",
+        "disconnectMessage": "Thingport pamirš jūsų Thingiverse prisijungimą. Programos prieigą galite pašalinti ir thingiverse.com.",
+        "done": "Baigta"
       },
       "about": {
         "summary": "Viena seniausių ir didžiausių naudotojų sukurtų 3D spausdinimo dizainų bibliotekų; dauguma jų nemokami ir atvirai licencijuoti.",
-        "signIn": "Vienas programėlės raktas visiems, jį nustato administratorius.",
-        "grab": "Patogu importuoti iš Thingiverse puslapių, bet nebūtina.",
+        "signIn": "Vienas programėlės raktas visiems, jį nustato administratorius, arba jūsų pačių Thingiverse paskyra.",
+        "grab": "Patogu importuoti iš Thingiverse puslapių ir prijungti savo paskyrą, bet nebūtina.",
         "setup": [
           "Prisijunkite prie thingiverse.com ir atverkite thingiverse.com/apps/create.",
           "Sukurkite programėlę, kuriai nereikia peradresavimo adreso, pvz., Desktop app, ir nukopijuokite jos App Token.",
@@ -8674,6 +9402,68 @@
       },
       "sync": {
         "notConnected": "Prijunkite VoxelShare skiltyje Konfigūracija > Šaltiniai arba apsilankykite jame su Thingport Grab, kad čia matytumėte savo kolekcijas ir pamėgtus modelius."
+      }
+    },
+    "youmagine": {
+      "connect": {
+        "steps": [
+          "Paprasčiausia: su Thingport Grab tiesiog atverkite youmagine.com prisijungę. Jis prijungs jūsų paskyrą ir atsiųs naują prisijungimą kaskart, kai jis ten pasikeis.",
+          "Arba rankiniu būdu: prisijunkite prie youmagine.com ir atverkite naršyklės kūrėjo įrankius (F12).",
+          "Skiltyje Network iš naujo įkelkite puslapį, spustelėkite bet kurią youmagine.com užklausą, nukopijuokite jos Cookie antraštę ir įklijuokite ją žemiau. Prisijungimas yra jos slapukas youmagine_com_session_01."
+        ],
+        "placeholder": "Prisijungus siųstos youmagine.com užklausos Cookie antraštė"
+      },
+      "status": {
+        "notConnected": "YouMagine failus duoda tik prisijungusiems naudotojams, įskaitant ir nemokamus modelius. Prijunkite paskyrą, kad galėtumėte juos importuoti ir matyti norų sąrašą.",
+        "expired": "Prisijungimo galiojimas baigėsi. Prisijunkite youmagine.com su Thingport Grab arba vėl prijunkite YouMagine skiltyje Konfigūracija → Šaltiniai.",
+        "expiredStatus": "Prisijungimas nebegalioja",
+        "disabledReason": "YouMagine: prijunkite paskyrą skiltyje Konfigūracija → Šaltiniai"
+      },
+      "about": {
+        "summary": "3D spausdinimo bendruomenė, kurią 2013 m. įkūrė Ultimaker, dabar skirta RC: spausdinamos automobilių, sunkvežimių, valčių ir lėktuvų dalys bei ištisi rinkiniai, kuriuos kūrėjai parduoda arba dovanoja.",
+        "signIn": "Jūsų pačių prisijungimas, failams ir norų sąrašui.",
+        "grab": "Atsiunčia jūsų prisijungimą, kai lankotės youmagine.com, ir pažymi mokamus modelius, kurių nepirkote.",
+        "setup": [
+          "Įdiekite Thingport Grab, įjunkite jį YouMagine ir atverkite youmagine.com prisijungę.",
+          "Rankiniu būdu: nukopijuokite prisijungus siųstos youmagine.com užklausos Cookie antraštę ir įklijuokite ją skiltyje Konfigūracija → Šaltiniai."
+        ]
+      },
+      "admin": {
+        "description": "Modeliai ir kiekvieno naudotojo norų sąrašas. Failams ir norų sąrašui reikia paties naudotojo prisijungimo; modelių puslapiai skaitomi ir be jo. Importuojami nemokami ir dovanojami modeliai, mokamas tik nupirktas."
+      },
+      "sync": {
+        "notConnected": "Prijunkite YouMagine skiltyje Konfigūracija > Šaltiniai arba apsilankykite jame su Thingport Grab, kad čia matytumėte savo norų sąrašą."
+      }
+    },
+    "redpah": {
+      "connect": {
+        "steps": [
+          "Paprasčiausia: su Thingport Grab tiesiog atverkite redpah.com prisijungę. Jis prijungs jūsų paskyrą ir atsiųs naują prisijungimą kaskart, kai ten vėl prisijungsite.",
+          "Arba rankiniu būdu: prisijunkite prie redpah.com ir atverkite naršyklės kūrėjo įrankius (F12).",
+          "Skiltyje Application (Chrome, Edge) arba Storage (Firefox) → Local Storage → redpah.com nukopijuokite redpah_auth_token reikšmę ir įklijuokite ją žemiau: skaičius, | ir ilga raidžių bei skaitmenų eilutė."
+        ],
+        "placeholder": "redpah_auth_token reikšmė"
+      },
+      "status": {
+        "notConnected": "Prijunkite paskyrą, kad Thingport matytų jūsų pamėgtus Redpah modelius ir importuotų nupirktus. Nemokami modeliai importuojami ir be jos.",
+        "expired": "Prisijungimo galiojimas baigėsi. Prisijunkite redpah.com su Thingport Grab arba vėl prijunkite Redpah skiltyje Konfigūracija → Šaltiniai.",
+        "expiredStatus": "Prisijungimas nebegalioja",
+        "disabledReason": "Redpah: prijunkite paskyrą skiltyje Konfigūracija → Šaltiniai"
+      },
+      "about": {
+        "summary": "3D spausdinimo failų prekyvietė su raudonu drambliu logotipe: nemokami ir mokami kūrėjų modeliai – nuo papuošalų ir meno iki buities taisymų ir žaislų.",
+        "signIn": "Nemokamiems modeliams nereikia; prisijungimas prideda pamėgtus ir nupirktus modelius.",
+        "grab": "Atsiunčia jūsų prisijungimą, kai lankotės redpah.com, ir pažymi mokamus modelius, kurių nenupirkote.",
+        "setup": [
+          "Importuokite bet kurio nemokamo modelio nuorodą; prisijungti nereikia.",
+          "Pamėgtiems ir nupirktiems modeliams: įdiekite Thingport Grab, įjunkite jį Redpah ir atverkite redpah.com prisijungę."
+        ]
+      },
+      "admin": {
+        "description": "Modeliai ir kiekvieno naudotojo pamėgti modeliai. Nemokami modeliai importuojami be prisijungimo; pamėgtiems ir nupirktiems reikia naudotojo paties. Mokamas modelis importuojamas tik jį nupirkus."
+      },
+      "sync": {
+        "notConnected": "Prijunkite Redpah skiltyje Konfigūracija > Šaltiniai arba apsilankykite jame su Thingport Grab, kad čia matytumėte pamėgtus modelius."
       }
     }
   }

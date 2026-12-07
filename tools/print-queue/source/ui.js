@@ -1,21 +1,32 @@
 // The window: the household's prints on a board, Queued, Printing, Printed and Failed, each person's own to drag
-// within Queued and between columns, and a card at the end of Queued that adds models. Grid selections can add or
-// remove jobs.
+// within Queued and between columns, and those of people who let the reader print theirs; and a card at the end of
+// Queued that adds models. Grid selections can add or remove jobs.
 
 import {
   JOB,
   STATUSES,
   allJobs,
+  boardSignature,
+  cardDate,
   chipsOf,
+  lendingOn,
   clashes,
   columns,
+  isJob,
+  lends,
   listNames,
   moved,
   newId,
   newJob,
+  notifyFor,
   people,
+  printedBy,
   queueOrderAt,
+  relend,
+  saveOver,
+  socialOn,
   statusDate,
+  theirChange,
   writesInTurn,
 } from "./queue.js";
 
@@ -49,19 +60,28 @@ function avatar(user) {
 // Writes to one entry go one after another, so the last change made is the one stored.
 const inTurn = writesInTurn();
 
-/** Saved with the model it's about, so others' copies of it find it; without, once that model is gone. `job` can be a
- *  function giving it when its turn comes. Gives back what was saved. */
-function saveJob(shared, key, job) {
+// How long the board waits, after matching lending to the user's choice failed, before it tries on a read again.
+const LEND_RETRY_MS = 2 * 60 * 1000;
+
+/** A new job, saved with the model it's about, so others' copies of it find it; without, once that model is gone.
+ *  It opens the model to whoever sees the queue, where `lending`. */
+function saveJob(shared, key, job, lending = false) {
   return inTurn(key, async () => {
-    const value = typeof job === "function" ? job() : job;
     try {
-      await shared.set(key, value, { model: value.modelId });
+      await shared.set(key, job, { model: job.modelId, lend: lending === true && lends(job) });
     } catch (error) {
       if (!/no such model/i.test(error?.message ?? "")) throw error;
-      await shared.set(key, value);
+      await shared.set(key, job);
     }
-    return value;
   });
+}
+
+/** A change to someone else's job, as one they let print theirs: `theirChange`, kept only over what was last read, so
+ *  a change of theirs meanwhile isn't overwritten. False when it was, or the job is gone. */
+function saveTheirs(shared, entry, { previous, next }, notify) {
+  return inTurn(`${entry.user.id}/${entry.key}`, () =>
+    shared.replace(previous, next, { owner: entry.user.id, notify }),
+  );
 }
 
 /** The jobs on a model and its copies, everyone's that reach the user; none for a model deleted since. */
@@ -74,21 +94,57 @@ async function jobsOn(shared, modelId) {
   }
 }
 
-async function addModel({ models, shared, ui, t }, modelId, askAboutDuplicate) {
+/** The note a request goes with, asked in Thingport's dialog: "" for none, null when the user closed it. A Thingport
+ *  instance without the dialog adds it without one. */
+function askNote({ ui, t }, model) {
+  if (typeof ui.prompt !== "function") return "";
+  return ui.prompt({
+    title: t("add.title"),
+    model: model.id,
+    label: t("add.noteLabel"),
+    placeholder: t("add.notePlaceholder"),
+    suggestions: [t("add.colour"), t("add.size"), t("add.filament"), t("add.copies")],
+    confirmLabel: t("add.confirm"),
+    skipLabel: t("add.skip"),
+    maxLength: 2000,
+  });
+}
+
+/** Whether to add `model` alongside the jobs on it waiting or printing, `others`' and the user's own: yes when there are
+ *  none, otherwise the user's answer. */
+async function addAnyway({ ui, t }, model, { others, mine }) {
+  if (!others.length && !mine.length) return true;
+  const printing = others.filter((entry) => entry.value.status === "printing");
+  const title = printing.length
+    ? t("dup.printing", { names: listNames(printing, t("and")) })
+    : others.length
+      ? t("dup.queued", { names: listNames(others, t("and")) })
+      : t("dup.mine");
+  const message = t(others.length ? "dup.message" : "dup.again", { name: model.name });
+  return Boolean(await ui.confirm({ title, message, confirmLabel: t("dup.add") }));
+}
+
+/** Adds a model to the user's queue. `asking`, as for one model: a duplicate is asked about, and so is a note. */
+async function addModel(thingport, modelId, asking) {
+  const { models, shared } = thingport;
   const model = await models.get(modelId);
-  const { others, mine } = clashes(await allJobs(shared, { model: model.id }));
-  if (others.length || mine.length) {
-    if (!askAboutDuplicate) return null;
-    const printing = others.filter((entry) => entry.value.status === "printing");
-    const title = printing.length
-      ? t("dup.printing", { names: listNames(printing, t("and")) })
-      : others.length
-        ? t("dup.queued", { names: listNames(others, t("and")) })
-        : t("dup.mine");
-    const message = t(others.length ? "dup.message" : "dup.again", { name: model.name });
-    if (!(await ui.confirm({ title, message, confirmLabel: t("dup.add") }))) return null;
+  const clashing = async () => clashes(await allJobs(shared, { model: model.id }));
+  // Asked about before the note is written.
+  const before = asking ? await clashing() : { others: [], mine: [] };
+  if (!(await addAnyway(thingport, model, before))) return null;
+  const note = asking ? await askNote(thingport, model) : "";
+  if (note === null) return null;
+  const lending = await lendingOn(thingport);
+  // Looked at again once nothing else is waited for before it's saved: one queued or started meanwhile is asked about,
+  // keeping the note, or skipped where nothing is asked; those asked about once aren't again.
+  const known = new Set([...before.others, ...before.mine].map((entry) => `${entry.user?.id}/${entry.key}`));
+  const now = await clashing();
+  const isNew = (entry) => !known.has(`${entry.user?.id}/${entry.key}`);
+  const fresh = { others: now.others.filter(isNew), mine: now.mine.filter(isNew) };
+  if (fresh.others.length || fresh.mine.length) {
+    if (!asking || !(await addAnyway(thingport, model, fresh))) return null;
   }
-  await saveJob(shared, `${JOB}${newId()}`, newJob(model));
+  await saveJob(shared, `${JOB}${newId()}`, newJob(model, new Date(), note), lending);
   return model;
 }
 
@@ -236,7 +292,7 @@ export function modelInfo(thingport) {
     button.type = "button";
     button.className = "pqp-chip";
     const name = person.mine ? t("board.you") : (person.user?.name ?? t("part.someone"));
-    const status = t(person.summary.label);
+    const status = t(person.summary.label, { name: person.summary.by ?? "" });
     const dot = TONE_COLOURS[person.summary.tone] ?? "var(--tp-text-muted)";
     button.innerHTML = `${avatar(person.user)}<span class="pqp-dot" style="background:${dot}"></span><span>${escapeHtml(status)}</span>`;
     const said = t("part.chip", { name, status, date: when(person.summary.date) });
@@ -289,7 +345,7 @@ export function modelInfo(thingport) {
     }
     if (closed || read !== reads) return;
     shown = true;
-    chips.replaceChildren(...chipsOf(entries).map(chip), addButton());
+    chips.replaceChildren(...chipsOf(entries, thingport.user?.id ?? null).map(chip), addButton());
   }
 
   // Others change their jobs in their own browsers, which tells this page nothing: it reads again on coming back to
@@ -312,6 +368,8 @@ export function modelInfo(thingport) {
 export default function mount(thingport) {
   const { root, shared, models, ui, t, labels, language, context } = thingport;
   const shell = root.querySelector(".pq");
+  // The theme, for what the stylesheet draws apart in the dark one; the script runs again when it changes.
+  shell.dataset.mode = thingport.theme?.mode ?? "light";
   const board = root.querySelector("#pq-board");
   const peopleBar = root.querySelector(".pq-people");
   const shareLabel = root.querySelector("#pq-share-label");
@@ -323,7 +381,16 @@ export default function mount(thingport) {
   // The note being written, kept apart from the textarea so drawing the board again doesn't lose it.
   let draft = "";
   let menu = null;
+  // The card being dragged, by its writer and key: a key is its writer's own, so two people's can match.
   let dragKey = null;
+  let dragWho = null;
+  // Whether social features are on, as the board's last read found: someone else's job going back to the queue lends
+  // its model again only then.
+  let socialNow = false;
+  // Notes whose save wasn't kept while another was being written, kept until opened again.
+  const unsaved = new Map();
+  // The latest note sent for each job: one whose save isn't kept comes back only while it's the latest.
+  const sent = new Map();
   let scrolled = false;
   let closed = false;
   // Changes made here and saves of them still going: a read of the board one of them may postdate is dropped, as
@@ -349,45 +416,54 @@ export default function mount(thingport) {
   const looks = new Map();
   // Models whose look-up failed for a while, as when offline, asked again on the board's next read.
   const missed = new Set();
+  // Models the user couldn't open, as one not lent to them when looked up: asked again once a job lends it.
+  const refused = new Set();
+  // Counted up when a model's look-up is dropped, so one still going then doesn't count it refused or missed after.
+  const dropped = new Map();
   const look = (modelId) => {
-    if (!looks.has(modelId))
+    if (!looks.has(modelId)) {
+      const asked = dropped.get(modelId) ?? 0;
       looks.set(
         modelId,
         models.get(modelId).then(
           (model) => ({ thumbnail: model.thumbnail, readable: true }),
           (error) => {
-            if (!/no such model/i.test(error?.message ?? "")) missed.add(modelId);
+            if ((dropped.get(modelId) ?? 0) === asked) {
+              if (/no such model/i.test(error?.message ?? "")) refused.add(modelId);
+              else missed.add(modelId);
+            }
             return { thumbnail: null, readable: false };
           },
         ),
       );
+    }
     return looks.get(modelId);
   };
+  /** Drops what the board knows of whether the user can open `modelId`, a look-up still going included. */
+  const forgetLook = (modelId) => {
+    looks.delete(modelId);
+    refused.delete(modelId);
+    dropped.set(modelId, (dropped.get(modelId) ?? 0) + 1);
+  };
 
+  // `afterClose`: for what goes on once the board is closed, which the user still hears about.
   const safely =
-    (fn) =>
+    (fn, { afterClose = false } = {}) =>
     async (...args) => {
       try {
         await fn(...args);
       } catch (error) {
-        if (!closed) ui.toast(t("toast.failed", { error: error?.message || String(error) }), "error");
+        if (!closed || afterClose) ui.toast(t("toast.failed", { error: error?.message || String(error) }), "error");
       }
     };
-
-  const dateText = (iso) => {
-    const at = new Date(iso);
-    if (Number.isNaN(at.getTime())) return "";
-    return at.toDateString() === new Date().toDateString()
-      ? at.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" })
-      : at.toLocaleDateString(language, { day: "numeric", month: "short" });
-  };
 
   async function load() {
     const at = changes;
     const read = ++reads;
-    const [all, about] = await Promise.all([
+    const [all, about, social] = await Promise.all([
       allJobs(shared),
       context.modelId ? allJobs(shared, { model: context.modelId }).catch(() => []) : [],
+      socialOn(thingport),
     ]);
     if (closed || read !== reads) return;
     // Not under a drag, nor under the model picker, which hands focus back to the Add model button it opened from.
@@ -401,16 +477,97 @@ export default function mount(thingport) {
       return;
     }
     entries = all;
-    const retry = missed.size > 0;
+    socialNow = social === true;
+    // A note being written on a job gone since closes, as it does where something else is under its key now.
+    if (editing !== null && !all.some((entry) => entry.mine && entry.key === editing && isJob(entry.value)))
+      editing = null;
+    const relent = forgetLent(all);
+    const retry = missed.size > 0 || relent;
     for (const modelId of missed) looks.delete(modelId);
     missed.clear();
     stored.clear();
-    for (const entry of all) if (entry.mine) stored.set(entry.key, entry.value);
+    for (const entry of all)
+      if (entry.mine) stored.set(entry.key, { value: entry.value, lend: entry.lend, model: entry.modelId });
     here = new Set(about.map((entry) => `${entry.user?.id}:${entry.key}`));
-    const found = JSON.stringify([all.map((entry) => [entry.user?.id, entry.key, entry.value]), [...here]]);
+    const found = boardSignature(all, here);
     // Nothing new, and no thumbnail to ask for again: the board stays as it is, focus and all.
     if (found !== lastRead || retry) render();
     lastRead = found;
+    // Lending as the user chose, whichever board chose it, and after a save of that refused.
+    const lending = all.some(
+      (entry) => entry.mine && typeof entry.lend === "boolean" && (entry.lend || lends(entry.value)),
+    );
+    if (lending && Date.now() >= lendPausedUntil) void lendAfterRead(all);
+  }
+
+  // The models others' jobs lent the user at the last read.
+  let lentBefore = new Set();
+  /** Forgets that the user couldn't open the models these jobs now lend, so their thumbnails and Open come back, and
+   *  that they could open those others' jobs no longer lend, which may now be shut to them. True when it forgot any. */
+  function forgetLent(jobs) {
+    let any = false;
+    const lentNow = new Set();
+    for (const entry of jobs) {
+      const modelId = entry.value?.modelId;
+      if (entry.lend !== true) continue;
+      if (!entry.mine) lentNow.add(modelId);
+      if (refused.has(modelId)) {
+        forgetLook(modelId);
+        any = true;
+      }
+    }
+    for (const modelId of lentBefore) {
+      if (lentNow.has(modelId) || !looks.has(modelId)) continue;
+      forgetLook(modelId);
+      any = true;
+    }
+    lentBefore = lentNow;
+    return any;
+  }
+
+  // Until when a read doesn't match lending to the user's choice: while one does, and for a while after one failed,
+  // so a save the server keeps refusing isn't sent again on every read.
+  let lendPausedUntil = 0;
+  async function lendAfterRead(jobs) {
+    lendPausedUntil = Number.POSITIVE_INFINITY;
+    let failed = false;
+    try {
+      await lendAsChosen(jobs, lendingOn(thingport));
+    } catch (error) {
+      failed = true;
+      if (!closed) ui.toast(t("toast.failed", { error: error?.message || String(error) }), "error");
+    } finally {
+      lendPausedUntil = failed ? Date.now() + LEND_RETRY_MS : 0;
+    }
+  }
+
+  /** Saves the user's jobs again where their models aren't lent as `lending`, the user's choice, says: just chosen,
+   *  chosen on another board, or saved before there was one. Nothing when the choice couldn't be read. Each goes over
+   *  the job as `jobs` has it, with the choice as decided; one changed since is left to the read after. `finish`, for a
+   *  choice made here: it goes on once the board is closed. */
+  async function lendAsChosen(jobs, lending, finish = false) {
+    const lend = await lending;
+    if ((closed && !finish) || lend === null) return;
+    const unmatched = relend(jobs, lend).filter((entry) => !removing.has(entry.key));
+    if (!unmatched.length) return;
+    await change(async () => {
+      // Every save ends before the change does, so a refusal after a failure still reads the board again.
+      const results = await Promise.allSettled(
+        unmatched.map((entry) =>
+          inTurn(entry.key, async () => {
+            const read = { value: entry.value, lend: entry.lend, model: entry.modelId };
+            const kept = await saveOver(shared, entry.key, read, read.value, lend);
+            if (!kept) return void (readAgain = true);
+            entry.lend = kept.lend;
+            entry.modelId = kept.model;
+            // What was saved: the job as read, a change made on the board meanwhile still to be saved over it.
+            if (stored.has(entry.key)) stored.set(entry.key, { value: read.value, ...kept });
+          }),
+        ),
+      );
+      const failed = results.find((result) => result.status === "rejected");
+      if (failed) throw failed.reason;
+    });
   }
   const refresh = safely(load);
 
@@ -424,11 +581,21 @@ export default function mount(thingport) {
     ].join("");
   }
 
+  /** Who's printing it or printed it, as its band says; empty when that's whoever asked for it. */
+  function printerLabel(entry) {
+    const job = entry.value;
+    const printer = printedBy(job, entry.user?.id ?? null);
+    return printer
+      ? t(`part.${job.status}By${printer.id === thingport.user?.id ? "You" : ""}`, { name: printer.name })
+      : "";
+  }
+
   function card(entry) {
     const job = entry.value;
     const li = document.createElement("li");
     const place = `${entry.user?.id}:${entry.key}:${job.status}`;
-    li.className = `pq-card${entry.mine ? " pq-mine" : ""}${here.has(`${entry.user?.id}:${entry.key}`) ? " pq-here" : ""}${drawn.has(place) ? "" : " pq-new"}`;
+    const can = canChange(entry);
+    li.className = `pq-card${entry.mine ? " pq-mine" : ""}${can ? " pq-can" : ""}${here.has(`${entry.user?.id}:${entry.key}`) ? " pq-here" : ""}${drawn.has(place) ? "" : " pq-new"}`;
     drawing.add(place);
     // A key is the writer's own, so two people's can match: a card is known by both.
     li.dataset.who = entry.user?.id ?? "";
@@ -436,14 +603,28 @@ export default function mount(thingport) {
     li.dataset.status = job.status;
     const gone = entry.mine && removing.has(entry.key);
     if (gone) li.classList.add("pq-removing");
-    li.draggable = entry.mine && !gone;
+    li.draggable = can && !gone;
     const person = entry.mine ? t("board.you") : (entry.user?.name ?? "");
+    const date = cardDate(statusDate(job), language);
     const editingThis = entry.mine && editing === entry.key;
-    li.innerHTML = `
+    // Who's printing it, or printed it, when that's someone other than whoever asked for it.
+    const printer = printedBy(job, entry.user?.id ?? null);
+    const byLabel = printerLabel(entry);
+    // Cut to fit on a narrow board: the whole of it on hover, and to a screen reader, which reads the text.
+    const band = printer
+      ? `<span class="pq-band" data-status="${job.status}" title="${escapeHtml(byLabel)}">${avatar(printer)}<span>${escapeHtml(byLabel)}</span></span>`
+      : "";
+    if (printer) li.classList.add("pq-banded");
+    // Someone else's waiting request the user may print: one click starts it.
+    const claim =
+      can && !entry.mine && job.status === "queued" && !gone
+        ? `<button type="button" class="pq-claim">${escapeHtml(t("claim"))}</button>`
+        : "";
+    li.innerHTML = `${band}
       <span class="pq-thumb" aria-hidden="true">${escapeHtml(job.name.trim().slice(0, 1).toUpperCase())}</span>
       <span class="pq-body">
         <span class="pq-name" title="${escapeHtml(job.name)}">${escapeHtml(job.name)}</span>
-        <span class="pq-meta">${avatar(entry.user)}<span>${escapeHtml(person)} · ${escapeHtml(dateText(statusDate(job)))}</span></span>
+        <span class="pq-meta">${avatar(entry.user)}<span>${escapeHtml(person)} · <time datetime="${escapeHtml(statusDate(job))}" title="${escapeHtml(date.full)}">${escapeHtml(date.text)}</time></span></span>
         ${
           editingThis
             ? `<span class="pq-edit"><textarea aria-label="${escapeHtml(t("note.label"))}" placeholder="${escapeHtml(t("note.placeholder"))}" maxlength="2000">${escapeHtml(draft)}</textarea><div><button type="button" class="pq-cancel">${escapeHtml(t("note.cancel"))}</button><button type="button" class="pq-save">${escapeHtml(t("note.save"))}</button></div></span>`
@@ -451,6 +632,7 @@ export default function mount(thingport) {
               ? `<span class="pq-note">${escapeHtml(job.note)}</span>`
               : ""
         }
+        ${claim}
       </span>
       <button type="button" class="pq-more" aria-haspopup="menu" aria-label="${escapeHtml(t("card.more", { name: job.name }))}">${MORE_ICON}</button>`;
     void look(job.modelId).then(({ thumbnail }) => {
@@ -466,6 +648,11 @@ export default function mount(thingport) {
   }
 
   function render() {
+    // Not under a drag, which would lose the card being dragged and the end of the drag with it: drawn once it ends.
+    if (dragKey) {
+      due = true;
+      return;
+    }
     renderPeople();
     if (entries === null) {
       for (const list of board.querySelectorAll(".pq-list")) list.innerHTML = '<li class="pq-skeleton"></li>'.repeat(2);
@@ -526,8 +713,19 @@ export default function mount(thingport) {
     }
   });
 
-  /** One of the user's cards, by key, that can still be changed. */
-  const find = (key) => entries?.find((entry) => entry.mine && entry.key === key && !removing.has(key));
+  /** Whether the user may change a job: their own, or one whose writer lets them print theirs. A Thingport instance too
+   *  old to say lets them change only their own. */
+  const canChange = (entry) => entry.mine || entry.editable === true;
+  const whoOf = (entry) => entry.user?.id ?? "";
+
+  /** One of the user's own cards, by key, that can still be changed. */
+  const findMine = (key) => entries?.find((entry) => entry.mine && entry.key === key && !removing.has(key));
+
+  /** A card the user may change, by its writer and key, that can still be changed. */
+  const find = (who, key) =>
+    entries?.find(
+      (entry) => whoOf(entry) === who && entry.key === key && canChange(entry) && !(entry.mine && removing.has(key)),
+    );
 
   /** Once no save is going: the board is read again after a failed one, or a read dropped while they went. */
   function settled() {
@@ -537,12 +735,14 @@ export default function mount(thingport) {
     void refresh();
   }
 
-  /** Counts a change made here while `write` stores it. */
+  /** Counts a change made here while `write` stores it. Gives back what `write` does. */
   async function change(write) {
+    // The board no longer shows what was last read, so the next read draws it, even one that finds the same.
+    lastRead = null;
     changes += 1;
     saving += 1;
     try {
-      await write();
+      return await write();
     } catch (error) {
       saveFailed = true;
       throw error;
@@ -553,55 +753,113 @@ export default function mount(thingport) {
     }
   }
 
-  /** Changes a job on the board at once, and saves `edit` made to what's stored when its turn comes; when that fails,
-   *  the board goes back to what it showed before. */
-  const keep = (entry, edit) => {
+  /** Changes someone else's job on the board at once, and saves it over what was read, telling its writer `notify`;
+   *  when that fails, or they changed it meanwhile, the board goes back and reads again. */
+  const keepTheirs = (entry, edit, notify) => {
+    const before = { value: entry.value, lend: entry.lend };
+    // Letting the reader print theirs is the writer's choice to lend while a job waits or prints.
+    const mayLend = entry.editable === true && Boolean(entry.modelId) && socialNow;
+    const replacing = theirChange(entry.key, before, edit(before.value), mayLend);
+    const after = replacing.next.value;
+    entry.value = after;
+    entry.lend = replacing.next.lend;
+    render();
+    return change(async () => {
+      let saved = false;
+      try {
+        saved = await saveTheirs(shared, entry, replacing, notify);
+      } finally {
+        if (!saved && entry.value === after) {
+          entry.value = before.value;
+          entry.lend = before.lend;
+          render();
+        }
+      }
+      if (saved) {
+        // Lent, as on its way back to the queue, the model the reader couldn't open may open now, even where a
+        // look-up of it was still going; no longer lent, as once printed, it may be shut to them now.
+        if (replacing.next.lend !== Boolean(before.lend)) {
+          forgetLook(after.modelId);
+          render();
+        }
+        return true;
+      }
+      readAgain = true;
+      ui.toast(t("toast.stale"), "info");
+      return false;
+    });
+  };
+
+  /** Changes a job on the board at once, and saves `edit` made to what's stored when its turn comes, kept only over
+   *  that, so a change someone printing it made meanwhile isn't overwritten. When that fails, or it was changed, the
+   *  board goes back to what it showed before, and reads again when it was. Someone else's goes as `keepTheirs`,
+   *  telling them `notify`. True when saved. */
+  const keep = (entry, edit, notify) => {
+    if (!entry.mine) return keepTheirs(entry, edit, notify);
     const before = entry.value;
     const after = edit(before);
     entry.value = after;
     render();
     return change(async () => {
+      let saved = false;
       try {
-        stored.set(entry.key, await saveJob(shared, entry.key, () => edit(stored.get(entry.key) ?? before)));
-      } catch (error) {
+        saved = await inTurn(entry.key, async () => {
+          const from = stored.get(entry.key) ?? { value: before, lend: entry.lend, model: entry.modelId };
+          const value = edit(from.value);
+          // Whether it lends is asked as it's saved, so a choice made since, on any board, is the one followed.
+          const kept = await saveOver(shared, entry.key, from, value, lendingOn(thingport));
+          if (!kept) return false;
+          stored.set(entry.key, { value, ...kept });
+          entry.lend = kept.lend;
+          entry.modelId = kept.model;
+          return true;
+        });
+      } finally {
         // Unless a later change has taken its place, which is saved after it.
-        if (entry.value === after) {
+        if (!saved && entry.value === after) {
           entry.value = before;
           render();
         }
-        throw error;
       }
+      if (saved) return true;
+      readAgain = true;
+      ui.toast(t("toast.stale"), "info");
+      return false;
     });
   };
 
-  const move = safely(async (key, status) => {
-    const entry = find(key);
+  // Whoever moves a job to Printing, Printed or Failed is the one printing it.
+  const me = () => (thingport.user ? { id: thingport.user.id, name: thingport.user.name } : null);
+
+  const move = safely(async (whose, key, status) => {
+    const entry = find(whose, key);
     if (!entry || entry.value.status === status) return;
     const at = new Date();
-    await keep(entry, (job) => moved(job, status, at));
+    const notify = entry.mine ? undefined : notifyFor(entry.value, status);
+    await keep(entry, (job) => moved(job, status, at, me()), notify);
   });
 
   const visibleQueue = () =>
     columns(entries ?? [], who).queued.filter((entry) => !entry.mine || !removing.has(entry.key));
 
   async function placeInQueue(entry, queue, next) {
-    if (entry.value.status !== "queued" && !next) return move(entry.key, "queued");
+    if (entry.value.status !== "queued" && !next) return move(whoOf(entry), entry.key, "queued");
     const queueOrder = queueOrderAt(queue, entry, next);
     if (!queueOrder) return;
     const at = new Date();
     await keep(entry, (job) => ({ ...(job.status === "queued" ? job : moved(job, "queued", at)), queueOrder }));
   }
 
-  const dropInQueue = safely(async (key, nextCard) => {
-    const entry = find(key);
+  const dropInQueue = safely(async (whose, key, nextCard) => {
+    const entry = find(whose, key);
     if (!entry) return;
     const queue = visibleQueue();
     const next = nextCard && queue.find((job) => job.key === nextCard.key && (job.user?.id ?? "") === nextCard.who);
     if (!nextCard || next) await placeInQueue(entry, queue, next);
   });
 
-  const nudge = safely(async (key, direction) => {
-    const entry = find(key);
+  const nudge = safely(async (whose, key, direction) => {
+    const entry = find(whose, key);
     const queue = visibleQueue();
     const index = queue.indexOf(entry);
     if (index < 0 || !queue[index + direction]) return;
@@ -609,8 +867,10 @@ export default function mount(thingport) {
   });
 
   const remove = safely(async (key) => {
-    const entry = find(key);
+    const entry = findMine(key);
     if (!entry) return;
+    // As the card showed it when asked: a save of it going back meanwhile leaves something else, which stays.
+    const shown = entry.value;
     const sure = await ui.confirm({
       title: t("remove.title"),
       message: t("remove.message", { name: entry.value.name }),
@@ -620,14 +880,25 @@ export default function mount(thingport) {
     if (!sure || removing.has(key)) return;
     removing.add(key);
     render();
+    // Only the job asked about: one a helper started, finished or moved while the question was open stays, and the
+    // board reads again to show it.
+    let gone = false;
     try {
-      await change(() => inTurn(key, () => shared.remove(key)));
+      gone = await change(async () => {
+        const done = await inTurn(key, () => shared.replace({ key, store: "shared", value: shown }, null));
+        if (!done) readAgain = true;
+        return done;
+      });
     } catch (error) {
       removing.delete(key);
       render();
       throw error;
     }
     removing.delete(key);
+    if (!gone) {
+      render();
+      return void ui.toast(t("toast.stale"), "info");
+    }
     stored.delete(key);
     // By key: the board may have been read again while the question was open.
     entries = entries.filter((other) => !(other.mine && other.key === key));
@@ -635,13 +906,36 @@ export default function mount(thingport) {
   });
 
   const saveNote = safely(async (key, note) => {
-    const entry = find(key);
+    const entry = findMine(key);
     if (!entry) return endEdit();
     editing = null;
+    const mark = {};
+    sent.set(key, mark);
     const saved = keep(entry, (job) => ({ ...job, note: note.trim() }));
     if (due) refreshWhenIdle();
-    await saved;
+    let kept = false;
+    try {
+      kept = await saved;
+    } finally {
+      if (sent.get(key) === mark) {
+        sent.delete(key);
+        if (!kept) bringBack(key, note);
+      }
+    }
   });
+
+  /** A note whose save wasn't kept opens again as written, on the job as it is now. While another note is open, or
+   *  the board shows someone else's prints, it's kept for when it's next opened; while this one is, what's being
+   *  written there stays. */
+  function bringBack(key, note) {
+    // Not for a job gone since, which has no card to write it on, nor where something else is under its key now.
+    if (editing === key || !isJob(findMine(key)?.value)) return;
+    const hidden = who !== null && who !== thingport.user?.id;
+    if (editing !== null || hidden) return void unsaved.set(key, note);
+    editing = key;
+    draft = note;
+    render();
+  }
 
   function closeMenu({ restore = false } = {}) {
     if (!menu) return;
@@ -658,24 +952,42 @@ export default function mount(thingport) {
     const asked = ++menus;
     const entry = entries?.find((other) => other.key === key && (other.user?.id ?? "") === who);
     if (!entry) return;
-    const { readable } = await look(entry.value.modelId);
-    if (closed || asked !== menus) return;
+    const modelId = entry.value.modelId;
+    // Looked up again while it's dropped as it goes, as when a save lent the model meanwhile: what it says now.
+    let readable;
+    for (;;) {
+      const drops = dropped.get(modelId) ?? 0;
+      ({ readable } = await look(modelId));
+      if (closed || asked !== menus) return;
+      if ((dropped.get(modelId) ?? 0) === drops) break;
+    }
+    // The card's button as it is now: a redraw while the model was looked up replaces it.
+    const button = opener?.isConnected
+      ? opener
+      : board.querySelector(`.pq-card[data-who="${CSS.escape(who)}"][data-key="${CSS.escape(key)}"] .pq-more`);
+    if (!button) return;
     const own = entry.mine && !removing.has(key);
+    // Someone else's the user may print: moved like their own, but its note and whether it stays are its writer's.
+    const helping = !entry.mine && canChange(entry);
     const items = [];
-    if (own) {
+    if (own || helping) {
       if (entry.value.status === "queued") {
         const queue = visibleQueue();
         const at = queue.indexOf(entry);
-        if (at > 0) items.push({ label: t("order.up"), act: () => nudge(key, -1) });
-        if (at >= 0 && at < queue.length - 1) items.push({ label: t("order.down"), act: () => nudge(key, 1) });
+        if (at > 0) items.push({ label: t("order.up"), act: () => nudge(who, key, -1) });
+        if (at >= 0 && at < queue.length - 1) items.push({ label: t("order.down"), act: () => nudge(who, key, 1) });
       }
       for (const status of STATUSES)
-        if (status !== entry.value.status) items.push({ label: t(`move.${status}`), act: () => move(key, status) });
+        if (status !== entry.value.status)
+          items.push({ label: t(`move.${status}`), act: () => move(who, key, status) });
+    }
+    if (own) {
       items.push({
         label: t("note.edit"),
         act: () => {
           editing = key;
-          draft = entry.value.note;
+          draft = unsaved.get(key) ?? entry.value.note;
+          unsaved.delete(key);
           render();
         },
       });
@@ -686,6 +998,15 @@ export default function mount(thingport) {
     const element = document.createElement("div");
     element.className = "pq-menu";
     element.setAttribute("role", "menu");
+    // The band's whole label, which a narrow card cuts, for whoever can't hover it; a screen reader reads the band.
+    const by = printerLabel(entry);
+    if (by) {
+      const head = document.createElement("div");
+      head.className = "pq-menu-head";
+      head.setAttribute("aria-hidden", "true");
+      head.textContent = by;
+      element.append(head, document.createElement("hr"));
+    }
     for (const item of items) {
       if (item === "hr") {
         element.append(document.createElement("hr"));
@@ -703,12 +1024,17 @@ export default function mount(thingport) {
       element.append(button);
     }
     shell.append(element);
-    const box = opener.getBoundingClientRect();
+    const box = button.getBoundingClientRect();
     const frame = shell.getBoundingClientRect();
     const left = Math.min(box.right - frame.left - element.offsetWidth, frame.width - element.offsetWidth - 8);
     element.style.left = `${Math.max(8, left)}px`;
-    element.style.top = `${box.bottom - frame.top + 4}px`;
-    menu = { element, opener };
+    // Below the card, or above it where it fits only there or there's more room; scrolling where it fits neither.
+    const below = frame.bottom - box.bottom - 12;
+    const above = box.top - frame.top - 12;
+    const up = element.offsetHeight > below && above > below;
+    element.style.maxHeight = `${Math.max(96, up ? above : below)}px`;
+    element.style.top = `${up ? box.top - frame.top - 4 - element.offsetHeight : box.bottom - frame.top + 4}px`;
+    menu = { element, opener: button };
     element.querySelector("button")?.focus();
   }
 
@@ -720,19 +1046,43 @@ export default function mount(thingport) {
     render();
   });
 
-  const showAudience = (audience) => {
-    shareLabel.textContent = audience.everyone
-      ? t("share.everyone")
-      : audience.people.length
-        ? t("share.people", { count: audience.people.length })
+  const showAudience = (chosen) => {
+    const helped = chosen.helpers === true;
+    shareLabel.textContent = chosen.everyone
+      ? t(helped ? "share.everyoneHelp" : "share.everyone")
+      : chosen.people.length
+        ? t(helped ? "share.peopleHelp" : "share.people", { count: chosen.people.length })
         : t("share.onlyYou");
   };
   root.querySelector("#pq-share").addEventListener(
     "click",
-    safely(async () => {
-      const audience = await shared.share();
-      if (audience) showAudience(audience);
-    }),
+    safely(
+      async () => {
+        // The dialog's own hint says what helpers may do, models included, from what it reads as it opens.
+        const chosen = await shared.share({ see: t("share.see"), help: t("share.help") });
+        if (!chosen) return;
+        showAudience(chosen);
+        // Letting them print the user's jobs opens the models of those waiting or printing, and seeing only shuts them:
+        // all the user's jobs as stored now, those added on another device since too, read once more when that fails.
+        // Failing again, those the board read go now, and the user is told the rest wait for the board's next read. The
+        // choice is read again once they're in, as another board may have made a newer one; the one made here when that
+        // can't be read. It all goes on, and is told of, if the board is closed meanwhile.
+        const read = await allJobs(shared)
+          .catch(() => allJobs(shared))
+          .catch(() => null);
+        const now = lendingOn(thingport).then((choice) => (choice === null ? lendingOn(thingport, chosen) : choice));
+        try {
+          await lendAsChosen(read ?? entries ?? [], now, true);
+        } finally {
+          if (read === null) {
+            ui.toast(t("toast.unread"), "warning");
+            if (!closed) readAgain = true;
+            if (!saving) settled();
+          }
+        }
+      },
+      { afterClose: true },
+    ),
   );
 
   // The cards: their menus, notes, and dragging the user's own within the queue or between columns.
@@ -740,6 +1090,7 @@ export default function mount(thingport) {
     if (event.target.closest(".pq-add")) return void pickAndAdd();
     const li = event.target.closest(".pq-card");
     if (!li) return;
+    if (event.target.closest(".pq-claim")) return void move(li.dataset.who, li.dataset.key, "printing");
     if (event.target.closest(".pq-more"))
       return void openMenu(li.dataset.who, li.dataset.key, event.target.closest(".pq-more"));
     if (event.target.closest(".pq-save")) return void saveNote(li.dataset.key, li.querySelector("textarea").value);
@@ -749,9 +1100,10 @@ export default function mount(thingport) {
     if (event.target.matches(".pq-edit textarea")) draft = event.target.value;
   });
   board.addEventListener("dragstart", (event) => {
-    const li = event.target.closest(".pq-card.pq-mine");
+    const li = event.target.closest(".pq-card.pq-can");
     if (!li) return;
     dragKey = li.dataset.key;
+    dragWho = li.dataset.who;
     li.classList.add("pq-dragging");
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", dragKey);
@@ -763,6 +1115,7 @@ export default function mount(thingport) {
 
   function finishDrag() {
     dragKey = null;
+    dragWho = null;
     board.querySelector(".pq-dragging")?.classList.remove("pq-dragging");
     clearDrop();
     if (due) refreshWhenIdle();
@@ -799,11 +1152,12 @@ export default function mount(thingport) {
     if (!col || !dragKey) return;
     event.preventDefault();
     const key = dragKey;
+    const whose = dragWho;
     const status = col.dataset.status;
     const target = status === "queued" ? queueDrop(col, event.clientY).next?.dataset : null;
     finishDrag();
-    if (status === "queued") dropInQueue(key, target);
-    else move(key, status);
+    if (status === "queued") dropInQueue(whose, key, target);
+    else move(whose, key, status);
   });
 
   const onOutside = (event) => {

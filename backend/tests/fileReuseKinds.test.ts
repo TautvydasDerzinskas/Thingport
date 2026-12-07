@@ -44,14 +44,21 @@ const realCopyFile = fsp.copyFile;
  *  clone is made through. The temp folder can't clone, so each is simulated with a plain exclusive copy, as a
  *  reflink-capable filesystem would make it. */
 function watchClones() {
-  const clones: { from: string; to: string }[] = [];
+  const clones: { from: string; to: string; ino: number }[] = [];
   vi.spyOn(fsp, "copyFile").mockImplementation(async (src, target, mode) => {
     if (mode === undefined || !(mode & COPYFILE_FICLONE_FORCE)) return realCopyFile(src, target, mode);
     const from = openedPath(src);
     await realCopyFile(src, target, COPYFILE_EXCL);
-    clones.push({ from, to: String(target) });
+    clones.push({ from, to: String(target), ino: fs.statSync(String(target)).ino });
   });
   return clones;
+}
+
+/** The clones that are now the file at `abs`, as {from, to}: one made in staging is renamed into place, which keeps
+ *  its inode. */
+function into(clones: { from: string; ino: number }[], abs: string) {
+  const { ino } = fs.statSync(abs);
+  return clones.filter((clone) => clone.ino === ino).map(({ from }) => ({ from, to: abs }));
 }
 
 beforeAll(async () => {
@@ -82,7 +89,7 @@ describe("supporting files", () => {
     expect(second.contentSha256).toBe(sha(bytes));
     expect(second.size).toBe(bytes.length);
     const [firstPath, secondPath] = [managedPrintFilePath(first), managedPrintFilePath(second)];
-    expect(clones.filter((c) => c.to === secondPath)).toEqual([{ from: firstPath, to: secondPath }]);
+    expect(into(clones, secondPath)).toEqual([{ from: firstPath, to: secondPath }]);
     expect(secondPath).not.toBe(firstPath);
     expect(fs.statSync(secondPath).ino).not.toBe(fs.statSync(firstPath).ino);
     expect(fs.readFileSync(secondPath).equals(bytes)).toBe(true);
@@ -90,6 +97,26 @@ describe("supporting files", () => {
     expect(first.printId).toBe(a.print.id);
     expect(second.printId).toBe(b.print.id);
     expect(second.storagePath).not.toBe(first.storagePath);
+  });
+
+  it("marks a supporting file shared in a new model's create, as one added on its own is", async () => {
+    await setFileReuse("reflink");
+    const clones = watchClones();
+    const bytes = uniqueBytes();
+    const owner = await makePrint(dir, firstUserId, "Kinds");
+    const first = await upload(dir, firstUserId, owner.print.id, "guide.pdf", bytes);
+    const made = await createPrint(
+      secondUserId,
+      { title: `With ${nonce()}` },
+      "With",
+      [{ filename: "model.stl", tempFilePath: tempFile(dir, uniqueBytes()) }],
+      { files: [{ tempFilePath: tempFile(dir, bytes), filename: "guide.pdf" }] },
+    );
+    const row = await prisma.printFile.findFirstOrThrow({ where: { printId: made.print.id } });
+    const at = managedPrintFilePath(row);
+    expect(into(clones, at)).toEqual([{ from: managedPrintFilePath(first), to: at }]);
+    const { ino, ctimeNs } = fs.statSync(at, { bigint: true });
+    expect([row.reuseIno, row.reuseCtimeNs]).toEqual([ino, ctimeNs]);
   });
 
   it("clones from a stored plate file: the kinds look each other up", async () => {
@@ -104,9 +131,7 @@ describe("supporting files", () => {
 
     const other = await makePrint(dir, secondUserId, "Kinds");
     const file = await upload(dir, secondUserId, other.print.id, "same-as-a-plate.stl", bytes);
-    expect(clones.filter((c) => c.to === managedPrintFilePath(file))).toEqual([
-      { from: plateFile, to: managedPrintFilePath(file) },
-    ]);
+    expect(into(clones, managedPrintFilePath(file))).toEqual([{ from: plateFile, to: managedPrintFilePath(file) }]);
     expect(fs.readFileSync(managedPrintFilePath(file)).equals(bytes)).toBe(true);
   });
 
@@ -118,13 +143,13 @@ describe("supporting files", () => {
     const first = await upload(dir, firstUserId, a.print.id, "ready.bgcode", bytes);
     const second = await upload(dir, secondUserId, b.print.id, "ready.bgcode", bytes);
     expect([first.role, second.role]).toEqual(["PREPARED", "PREPARED"]);
-    expect(clones.map((c) => c.to)).toContain(managedPrintFilePath(second));
+    expect(into(clones, managedPrintFilePath(second))).toHaveLength(1);
 
     // A plate imported afterwards finds the prepared file as its source.
     const third = await createPrint(secondUserId, { title: `Later ${nonce()}` }, "Later", [
       { filename: "later.stl", tempFilePath: tempFile(dir, bytes) },
     ]);
-    expect(clones.some((c) => c.to === managedPlatePath(third.plates[0]))).toBe(true);
+    expect(into(clones, managedPlatePath(third.plates[0]))).toHaveLength(1);
     expect(third.plates[0].contentSha256).toBe(sha(bytes));
   });
 
@@ -188,7 +213,8 @@ describe("supporting files", () => {
 
     const second = await upload(dir, secondUserId, b.print.id, "edited.pdf", bytes);
     // The clone was tried and read back, not kept: what's there is the new file, not the edited one.
-    expect(clones.filter((c) => c.to === managedPrintFilePath(second))).toHaveLength(1);
+    expect(clones.filter((c) => c.from === managedPrintFilePath(first))).toHaveLength(1);
+    expect(into(clones, managedPrintFilePath(second))).toEqual([]);
     expect(fs.readFileSync(managedPrintFilePath(second)).equals(bytes)).toBe(true);
     expect((await prisma.printFile.findUnique({ where: { id: first.id } }))?.contentSha256).toBeNull();
     expect(second.contentSha256).toBe(sha(bytes));
@@ -361,7 +387,7 @@ describe("description images", () => {
     const homeOf = async (printId: string) => (await prisma.print.findUnique({ where: { id: printId } }))!.assetsPath;
     const firstPath = descriptionImagePath(first, await homeOf(a.print.id));
     const secondPath = descriptionImagePath(second, await homeOf(b.print.id));
-    expect(clones).toEqual([{ from: firstPath, to: secondPath }]);
+    expect(clones.map(({ from, to }) => ({ from, to }))).toEqual([{ from: firstPath, to: secondPath }]);
     expect(fs.statSync(secondPath).ino).not.toBe(fs.statSync(firstPath).ino);
     expect(fs.readFileSync(secondPath).equals(download)).toBe(true);
 
@@ -411,9 +437,9 @@ describe("across kinds", () => {
 
     const b = await makePrint(dir, secondUserId, "Kinds");
     const file = await upload(dir, secondUserId, b.print.id, "picture.jpg", pictureBytes);
-    expect(
-      clones.some((c) => c.to === managedPrintFilePath(file) && c.from === previewImagePath(picture.id, home)),
-    ).toBe(true);
+    expect(into(clones, managedPrintFilePath(file)).some((c) => c.from === previewImagePath(picture.id, home))).toBe(
+      true,
+    );
     expect(await sha256OfFile(managedPrintFilePath(file))).toBe(picture.contentSha256);
   });
 });

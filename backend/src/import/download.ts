@@ -1,8 +1,6 @@
 import fs from "node:fs/promises";
 import { URLS } from "../providers/index.generated";
-import os from "node:os";
 import path from "node:path";
-import crypto from "node:crypto";
 import {
   IMPORT_BROWSER_USER_AGENT,
   IMPORT_DOWNLOAD_RETRY_DELAY_MS,
@@ -55,6 +53,8 @@ import {
 import { type NewPlateInput } from "../services/printCreation";
 
 import type { ImportRequestBody } from "../services/importService";
+import { assertNoLane } from "../modelFiles/lane";
+import { stagingPath } from "../modelFiles/staging";
 
 function parseCharset(contentType: string | null): string {
   if (!contentType) return "utf-8";
@@ -325,6 +325,7 @@ export async function downloadImportToTemp(
   url: string,
   body: ImportRequestBody,
 ): Promise<{ tempPath: string; filename: string; mime: string; meta: ImportedPageMetadata }> {
+  assertNoLane("A download");
   return saveImportResponseToTemp(await openImportResponse(url, body), body);
 }
 
@@ -341,7 +342,11 @@ export async function saveImportResponseToTemp(
   const filename = buildImportFilename(finalUrl, response.headers, body.filename ?? meta.filename);
   const mime = mimeFromContentType(response.headers.get("content-type"), filename);
   const suffix = path.extname(filename) || "";
-  const tempPath = path.join(os.tmpdir(), `thingport-import-${crypto.randomBytes(8).toString("hex")}${suffix}`);
+  // A staging folder that can't be made lets the response go, rather than hold its connection.
+  const tempPath = await stagingPath("import", suffix).catch(async (err: unknown) => {
+    await response.body?.cancel().catch(() => undefined);
+    throw err;
+  });
   try {
     await streamToFileCapped(response, tempPath, IMPORT_MAX_BYTES);
   } catch (err) {
@@ -375,6 +380,7 @@ function isDownloadBlocked(res: Response): boolean {
 /** Best-effort: null on failure so one bad file doesn't fail the whole import, except a block,
  * which is retried once and then reported so the caller can say why. */
 export async function downloadPlainFileToTemp(url: string, suggestedName: string): Promise<PlainDownloadResult> {
+  assertNoLane("A download");
   let tempFilePath: string | null = null;
   try {
     const headers = { "User-Agent": IMPORT_BROWSER_USER_AGENT, Accept: "*/*" };
@@ -393,10 +399,10 @@ export async function downloadPlainFileToTemp(url: string, suggestedName: string
       return null;
     }
     const filename = normalizeFileName(suggestedName);
-    tempFilePath = path.join(
-      os.tmpdir(),
-      `thingport-thingiverse-${crypto.randomBytes(8).toString("hex")}${path.extname(filename)}`,
-    );
+    tempFilePath = await stagingPath("thingiverse", path.extname(filename)).catch(async (err: unknown) => {
+      await res.body?.cancel().catch(() => undefined);
+      throw err;
+    });
     await streamToFileCapped(res, tempFilePath, IMPORT_MAX_BYTES);
     return { input: { filename, mime: guessMimeFromPath(filename), tempFilePath } };
   } catch {

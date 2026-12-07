@@ -7,6 +7,7 @@ import type { Plate, Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { PROFILE_FILL_AFTER_IMPORT_MS } from "../config";
 import { createLogger } from "../logger";
+import { outsideLanes, withModel } from "../modelFiles/lane";
 import { isProviderId } from "../providers/index.generated";
 import type { ProviderBackend } from "../providers/registry";
 import { resolvePlateFilePath } from "./printCreation";
@@ -295,14 +296,17 @@ async function fillProfiles(printId: string): Promise<void> {
     }
   }
 
-  for (const plate of print.plates) {
-    const stored = next.get(plate.id)!;
-    if (JSON.stringify(stored) === JSON.stringify(storedProfile(plate.profile) ?? {})) continue;
-    // The plate may have gone while this ran.
-    await prisma.plate
-      .update({ where: { id: plate.id }, data: { profile: stored as Prisma.InputJsonValue } })
-      .catch(() => undefined);
-  }
+  // Read outside any turn; kept in a short one of the model's lane.
+  await withModel(printId, "profile-fill", async () => {
+    for (const plate of print.plates) {
+      const stored = next.get(plate.id)!;
+      if (JSON.stringify(stored) === JSON.stringify(storedProfile(plate.profile) ?? {})) continue;
+      // Only while it's still this model's: it may have gone, or a merge taken it to another, while this ran.
+      await prisma.plate
+        .updateMany({ where: { id: plate.id, printId }, data: { profile: stored as Prisma.InputJsonValue } })
+        .catch(() => undefined);
+    }
+  });
 }
 
 // One model at a time, so a page full of older imports doesn't fire every provider request at once.
@@ -316,6 +320,11 @@ const settling = new Map<string, NodeJS.Timeout>();
 /** Fills a model's profiles in the background: once however often it's asked while it waits, and once more when asked
  *  while it runs. */
 export function startProfileFill(printId: string): void {
+  // The fill reads a site: queued with no turn's context, whoever asks (Lane 3).
+  outsideLanes(() => queueProfileFill(printId));
+}
+
+function queueProfileFill(printId: string): void {
   if (waiting.has(printId)) return;
   if (running.has(printId)) {
     again.add(printId);
@@ -344,10 +353,13 @@ export function profileFillRunning(printId: string): boolean {
 export function scheduleProfileFill(printId: string): void {
   if (PROFILE_FILL_AFTER_IMPORT_MS < 0) return;
   clearTimeout(settling.get(printId));
-  const timer = setTimeout(() => {
-    settling.delete(printId);
-    startProfileFill(printId);
-  }, PROFILE_FILL_AFTER_IMPORT_MS);
+  // Timed with no turn's context, whoever asks (Lane 3).
+  const timer = outsideLanes(() =>
+    setTimeout(() => {
+      settling.delete(printId);
+      startProfileFill(printId);
+    }, PROFILE_FILL_AFTER_IMPORT_MS),
+  );
   timer.unref?.();
   settling.set(printId, timer);
 }

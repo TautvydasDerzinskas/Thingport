@@ -126,7 +126,7 @@ export type ToolOut = {
 };
 
 /** The stored labels, ignoring anything that no longer fits the shape rather than refusing the whole tool. */
-function localesOf(tool: Pick<Tool, "locales">): ToolLocales {
+export function localesOf(tool: Pick<Tool, "locales">): ToolLocales {
   if (!tool.locales) return {};
   const parsed = toolLocalesSchema.safeParse(tool.locales);
   return parsed.success ? parsed.data : {};
@@ -1087,10 +1087,13 @@ export async function toolModelsOf(
 
 const LOCKED = "TOOL_OWNED";
 
-/** Refuses a change to models a tool brought: they're kept as the tool needs them, until it's uninstalled. */
-export async function assertNotToolModels(printIds: string[]): Promise<void> {
+/** Refuses a change to models a tool brought: they're kept as the tool needs them, until it's uninstalled. Given a
+ *  `userId`, only that user's models are looked at, so another's isn't named to them (their own check answers it). */
+export async function assertNotToolModels(printIds: string[], userId?: string): Promise<void> {
   if (!printIds.length) return;
-  const locked = await prisma.print.findFirst({ where: { id: { in: printIds }, toolId: { not: null } } });
+  const locked = await prisma.print.findFirst({
+    where: { id: { in: printIds }, toolId: { not: null }, ...(userId ? { userId } : {}) },
+  });
   if (locked)
     throw new HttpError(403, `"${locked.title || locked.name}" belongs to a tool and can't be changed`, LOCKED);
 }

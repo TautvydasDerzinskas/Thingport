@@ -62,9 +62,14 @@ export function assertNotToolModel(print: Pick<Print, "toolId" | "title" | "name
     throw new HttpError(403, `"${print.title || print.name}" belongs to a tool and can't be changed`, "TOOL_OWNED");
 }
 
+/** Moves the model's files where the saved edit puts them. The edit is saved already, so a move that fails is logged
+ *  rather than answered as the edit's failure; the same edit again moves them, as every edit lays the files out anew. */
 async function relocate(print: Print): Promise<void> {
-  const plates = await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
-  await relocatePrint(print, plates);
+  try {
+    await relocatePrint(print);
+  } catch (error) {
+    console.error(`Couldn't move model ${print.id}'s files where its edit puts them; saving it again retries:`, error);
+  }
 }
 
 /** Replaces the model's tags. */

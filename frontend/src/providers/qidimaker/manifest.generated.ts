@@ -49,6 +49,19 @@ export default {
     trending: { kind: "trending", moreUrl: "https://www.qidimaker.com/en/models", rank: 21 },
     // QIDI Studio projects: the site takes no other kind of 3MF for a print profile.
     adapted3mfs: ["bambu"],
+    // Its upload form's limits: a 50-character title, a 60-character profile title, ten pictures, 50 tags of up to 30
+    // characters. It takes original models and remixes, no reuploads.
+    publish: {
+      titleMax: 50,
+      tagsMax: 50,
+      tagMax: 30,
+      content: "profiles",
+      profileTitleMax: 60,
+      minPictures: 1,
+      maxPictures: 10,
+      sources: ["original", "remix"],
+      visibilities: ["draft", "private", "public"],
+    },
   },
   examples: {
     model: "https://www.qidimaker.com/en/models/detail/2077275848848752642",

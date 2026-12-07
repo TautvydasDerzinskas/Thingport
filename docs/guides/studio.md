@@ -11,11 +11,13 @@ ones.
 ## Designing
 
 Use the **⋮** menu next to the design name to create, open, rename, export, or delete a design, or open it in a slicer.
+A new design asks for its name first.
 Its **Recent** list jumps to the three designs you edited last.
 The toolbar's **Save** menu is available in both modes. The **Edit** button (the pencil) shows the editing tools,
 **Properties**, and the status bar. You can turn the view and use the undo and redo shortcuts in either mode.
-The **Objects / Plates** and **Properties** panels fold away with the arrows in their headers. Reopen them from
-their tabs or from the panels button at the right of the status bar, beside the print check and **Studio settings**.
+The **Profiles** and **Properties** panels fold away with the arrows in their headers. Reopen them from
+their tabs or from the panels button at the right of the status bar, beside the print check and **Studio settings**. Drag the pill on the **Profiles** panel's edge to widen it for long names, or focus it and use the arrow keys;
+double-click it for the default width. The width lasts while Studio is open, and a new visit starts at the default.
 
 ### Plates, colors, and export
 
@@ -24,25 +26,40 @@ their tabs or from the panels button at the right of the status bar, beside the 
   <img src="../../frontend/src/assets/screenshots/light/60_studio_plates.png" alt="Studio with a 3MF opened in it: a penguin's parts in their colours on one plate, its connectors on another" width="100%">
 </picture>
 
-The **Objects / Plates** panel lists each plate with its objects nested underneath. Click a plate name to show it in
-the viewport. In Edit mode, use **Add plate** in the panel header or the actions menu on a plate to rename it or
-delete it when empty. Expand an object to see the features it was built from. For multi-plate designs, the panel
+The **Profiles** panel lists each plate with its objects nested underneath, under the print profile it belongs to.
+Click a plate name to show it in the viewport. In Edit mode, use **Add plate** in the panel header or the actions menu on a plate to rename it or
+delete it with everything on it, after a confirmation (undo brings it back). Expand an object to see the features it was built from. For multi-plate designs, the panel
 also lets you switch plates outside Edit mode.
+
+In Edit mode, drag a plate by its grip, or use **Move up** and **Move down** in its menu, to change the order plates
+are saved and exported in. The eye on a plate, or **Hide plate** in its menu, hides it: its bodies aren't drawn, and
+**Save to Thingport**, **Export**, **Open with slicer** and the whole-design check leave it out. It stays in the
+design, and **Export as STL** in its own menu still downloads it.
+
+A design starts with one print profile, and can hold several, as a model on MakerWorld does: each is its own 3MF, with
+its own plates and its own [print settings](#print-profile). In Edit mode, **Add profile** (the folder button in the
+panel header) adds one. Drag a profile to reorder it, or use its menu to rename it, open its **Print settings**, hide it
+(its plates then stay out of saves and exports) or delete it once it's empty. **Move to** in a plate's menu moves the
+plate to another profile. **Save to Thingport** saves each shown profile as one of the model's print profiles, and
+**Export** can download a ZIP with a 3MF per profile. On a model's page, **Open in Thingport Studio → Open all in
+Studio** opens all its files as one design, a profile each.
 
 Select a body and use **Move to plate** in Properties to change its plate while keeping its position and orientation.
 You can select several bodies to move or color them together. Set **Body color** and choose **Apply** to use that
 color in the viewport and the 3MF. Each plate with visible bodies gets a thumbnail in the 3MF. Hidden bodies and
-empty plates are skipped during export.
+empty plates are skipped during export. Bodies that touch, such as an inlay and what it sits in, go into the 3MF as one
+object with a part for each, so a slicer prints them together rather than into each other.
 
 Use **Export** in the design menu to download a single **3MF** for all populated plates, or choose **STL** to
 download a ZIP with one STL per populated plate. From a plate's menu, **Export as STL** downloads that plate's STL directly.
 
 **Save design** downloads STL for one uncolored body on one plate and 3MF for designs with colors, multiple
-bodies, or multiple plates. **Save to Thingport** saves a 3MF in the library. **Open with slicer** prepares a 3MF for your selected
+bodies, or multiple plates. **Save to Thingport** saves a 3MF in the library. With more than one shown plate, pick
+one under **Picture**: its picture becomes the model's main image and the 3MF's thumbnail. **Open with slicer** prepares a 3MF for your selected
 slicer and compatible saved printer and nozzle, without adding a model to your library. For slicers that take one
 plate at a time, choose which plate to open. Studio prepares unopened plates as needed for export, subject to the
-design's export limits. For Bambu-compatible slicers, open all imported plates to see every color under **Filament
-assignments**. Choose the slot and material you loaded and save the assignments before opening or downloading the
+design's export limits. For Bambu-compatible slicers, open all imported plates that aren't hidden to see every color under
+**Filament assignments**. Choose the slot and material you loaded and save the assignments before opening or downloading the
 3MF. Studio marks unassigned colors and assigns those to free slots automatically. This handoff supports up to 16
 colors. When the slicer has a preset for the design's checked printer and nozzle, Studio selects that preset by default.
 
@@ -84,8 +101,9 @@ A design is a list of features, built in order:
   GLB files. **Open** makes a new design from one; **Insert** brings it into the design that's open. **Open in
   Thingport Studio**, on a model's page and on its right-click menu in any grid of models, takes you straight to Studio
   after you choose the file. For a new 3MF design, Studio prepares the first build plate and shows its progress. Click
-  any other plate in **Objects / Plates** to prepare its bodies. Studio keeps its own copy at the source dimensions.
-  Each printable object comes in as a body, keeping its plate placement and any uniform object color. When inserting
+  any other plate in **Profiles** to prepare its bodies. Studio keeps its own copy at the source dimensions.
+  Each printable object comes in as a body, keeping its plate placement and any uniform object color. An object made
+  of several parts, each one color, comes in as a body for each part, in its color. When inserting
   into an existing design, Studio imports all the plates, with the first populated one going into the active plate.
   Studio uses a single color per body, so face painting and slicer modifiers stay in the original file. A mesh with
   gaps can be moved, scaled and exported. Use **Separate** to turn loose pieces within a single body into individual
@@ -99,7 +117,10 @@ boolean was made from are folded under it in the feature list, and deleting the 
 
 **Parameters**, the sliders icon beside **Undo** and **Redo** in the **Edit** toolbar, lets you name the numbers a
 design depends on. A parameter can be a length (mm, cm or in, such as `wall = 2 mm`), an angle (°), or a count
-without a unit. Enter a formula such as `=wall * 2 + 10` in a size field in **Properties**. Studio marks the linked
+without a unit. The panel floats over the view, so you can see the model change while you try values: drag it by its
+header, resize it from its corner, and press **↑** or **↓** in a value to step it (**Shift** ×10, **Alt** ×0.1). Its pin
+puts it beside **Properties** and **Print** as a tab, and the pin on that tab floats it again. On a phone it's always a
+tab. Enter a formula such as `=wall * 2 + 10` in a size field in **Properties**. Studio marks the linked
 field with **ƒx** and updates it whenever the parameter changes. A formula takes `+ - * / % ^`, brackets, `pi`,
 functions such as `min`, `max`, `round` and `sqrt`, and numbers with units (`2 in + 5 mm`, `45°`). A length
 field takes only a length and a count only a plain number, so `wall * wall` in a width is refused. A bare number
@@ -202,13 +223,14 @@ print. Pick one of your saved printers to show its bed outline in the viewport a
 for the check. You can also enter custom dimensions. Select a warning to jump to its object and plate. Overhangs
 and thin walls show markers at the affected areas. Use **Onto bed** to lower a floating body or **Lay flat** to pick
 a face to print on. **Measure** gives the gap or overlap between two bodies. Ask AI and MCP use the same printer setup.
-Open all imported 3MF plates before running the whole-design check.
+Open all imported 3MF plates that aren't hidden before running the whole-design check.
 As in other CAD, a thread is judged as the plain cylinder it's cut on, so its ridges don't count as overhang or thin walls.
 
 **Save to Thingport** saves the design as a **New model**, named after the design unless you change it, or with **Add
 to a model** as one more print profile of a model you already have: search your library and pick it, and you see how
 many profiles it has. A new model gets the design's 3MF, a picture of the view, and what you asked Ask AI about the
-design as its description. If the design has no print profile yet, the dialog asks for one first: **Choose myself**
+design as its description. With **Add generated pictures** on, it also gets pictures of the model rendered on real
+surfaces once it's saved, each with the angle and background you pick under **Change**. If the design has no print profile yet, the dialog asks for one first: **Choose myself**
 (the presets), **Suggest with AI**, or, for a new model, **Save without**. Name the profile as it should read on the
 model's page. An assistant can save it too when you ask.
 

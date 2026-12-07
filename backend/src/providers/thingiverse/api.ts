@@ -129,6 +129,15 @@ export async function verifyThingiverseAccessToken(accessToken: string): Promise
   }
 }
 
+/** Who a token signs in as: their username. Throws ThingiverseAuthError for one it turns down, and the rate-limit
+ *  error or a plain one where it can't tell. */
+export async function fetchThingiverseMe(accessToken: string): Promise<{ username: string }> {
+  const { ok, status, data } = await fetchThingiverseApi("/users/me", accessToken);
+  const username = ok && isRecord(data) ? asText(data.name) : null;
+  if (!username) throw new Error(`Thingiverse answered HTTP ${status}`);
+  return { username };
+}
+
 /** Like verifyThingiverseAccessToken, but tells a rejected token from Cloudflare's block and an unreachable API. */
 export async function checkThingiverseAccessToken(
   accessToken: string,

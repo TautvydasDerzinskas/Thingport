@@ -20,7 +20,23 @@ scripts, or a CSV or TSV as a table, with the model's other files beside it. Bac
 link to the model's page with that file open (never the file's own address). Other files, SVGs and web pages among
 them, download instead. A file's **⋮** menu, or a right-click on it, also downloads it or sends it to one of your
 [Send to](../guides/send-to.md) places that takes its type. The **Download** picker lists them below the model files, and a partner's model shows its
-supporting files in a list of their own. Adding them to a model you already have is on the way.
+supporting files in a list of their own.
+
+Files added to a model you already have go where their kind says, unless you say otherwise: a 3D model you can view
+(STL, 3MF, OBJ and other meshes) becomes a plate, and anything else a supporting file, CAD sources such as F3D and laser
+files included, and the first sliced file becomes the prepared print only when no separate file holds that place (a
+sliced first plate shown as the print doesn't), so one there is never replaced by one you add. A `.gltf` scene is
+packed with the files it names into one `.glb`, so they aren't kept apart; it's a plate like any 3D file. Added as a supporting file, a 3D or sliced file stays one, and so does a packed `.glb`. A name another of the model's files has in the same folder gets a number. Plates, supporting files and the prepared print can be renamed, keeping their extension (Thingport's own `LICENSE.txt` excepted), and
+what it is can change: a plate a supporting file, or the prepared print when it's sliced (neither for the model's only
+plate, a tool's or a print profile's, which stay plates), a 3D, laser or sliced file a plate, a sliced supporting file
+the prepared print, the one before kept beside it. An assistant can do all of this over
+[MCP](../guides/mcp.md) too.
+
+On your own models, the **Supporting files** tab is always there: **Add files, or drop them here** at the end of the
+list adds files, and dropping them anywhere on the tab does the same, with a toast saying where each one went. A file's
+**⋮** menu renames it, makes a sliced file the print, moves a 3D, laser or sliced file to the model files, or removes
+it. **Edit model** has three sections: **Details** wait for **Update**, while **Files** (the model files in their order
+and the supporting files) and **Pictures** save each change as you make it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../frontend/src/assets/screenshots/dark/58_supporting_file_viewer.png">
@@ -35,7 +51,8 @@ that comes with a model is kept beside it, however it arrived: imported from any
 folder as the model, dropped in the consume folder with it, or attached to a model you already have.
 
 A script on its own isn't a model — it describes one but holds no shape until something runs it — so it can't
-be uploaded by itself. Upload it with the model it belongs to, or attach it to one from the model's page.
+be uploaded by itself. Upload it with the model it belongs to, or attach it to a model you already have with MCP's
+`add_model_files` or the REST API.
 
 Such a model leads with **Customize** where it would otherwise lead with **Open**: generating it again is the
 thing to do with it, and what you'd slice or download is only one of the shapes it can make. Opening it in a

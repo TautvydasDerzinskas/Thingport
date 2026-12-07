@@ -10,6 +10,7 @@ import type { CollectionSync } from "../api/collections";
 import type { ImportProvider } from "../api/settings";
 import { hasProviderLogo, ProviderLogo } from "./Layout/ConfigurationDialog/providerLogos";
 import { useDisabledProviders } from "../hooks/useProviders";
+import ProviderRing, { ringFill, type RingFill } from "./ProviderRing";
 import { isSourceOff, MAX_SOURCE_LOGOS, sourceAccent, syncHealth, syncsLabel, type SyncHealth } from "./syncSources";
 
 type Props = {
@@ -20,9 +21,6 @@ type Props = {
   onClick?: () => void;
 };
 
-type Ring = string | ((theme: Theme) => string);
-const ringColor = (ring: Ring, theme: Theme) => (typeof ring === "function" ? ring(theme) : ring);
-
 // The card's footer, for the gap between overlapping tiles.
 const cardBackground = (theme: Theme) =>
   theme.palette.mode === "dark" ? theme.thingport.pageBackground : theme.palette.grey[100];
@@ -30,7 +28,7 @@ const cardBackground = (theme: Theme) =>
 const paperRing = (theme: Theme) => theme.palette.background.paper;
 
 /** The corner bubble: a tick while every source's site is on, "!" when an admin turned some off, a block when all. */
-export function SyncBubble({ health, size, ring = paperRing }: { health: SyncHealth; size: number; ring?: Ring }) {
+export function SyncBubble({ health, size, ring = paperRing }: { health: SyncHealth; size: number; ring?: RingFill }) {
   return (
     <Box
       aria-hidden
@@ -46,7 +44,7 @@ export function SyncBubble({ health, size, ring = paperRing }: { health: SyncHea
         borderRadius: "50%",
         bgcolor: health === "off" ? "error.main" : health === "partial" ? "warning.main" : "primary.main",
         color: "#fff",
-        boxShadow: (theme) => `0 0 0 ${size < 12 ? 1.5 : 2}px ${ringColor(ring, theme)}`,
+        boxShadow: (theme) => `0 0 0 ${size < 12 ? 1.5 : 2}px ${ringFill(ring, theme)}`,
       }}
     >
       {health === "off" ? (
@@ -60,9 +58,8 @@ export function SyncBubble({ health, size, ring = paperRing }: { health: SyncHea
   );
 }
 
-/** A ring with one segment per source in its provider's colour, grey where an admin turned the site off, and how many
- *  there are in the middle. Stands in for the logos past MAX_SOURCE_LOGOS. Its hole is a disc in `hole`, the colour of
- *  what it sits on, rather than a mask, so in dark mode, square everywhere, the hole turns square with the ring. */
+/** The sources as a ring of their providers' colours, grey where an admin turned the site off, with how many there
+ *  are. Stands in for the logos past MAX_SOURCE_LOGOS. */
 export function SourceRing({
   syncs,
   disabled,
@@ -74,43 +71,13 @@ export function SourceRing({
   disabled: ReadonlySet<ImportProvider>;
   size: number;
   countSize: number;
-  hole: Ring;
+  hole: RingFill;
 }) {
   const theme = useTheme();
-  const step = 360 / syncs.length;
-  // A small gap between segments, so neighbours in similar colours stay apart.
-  const gap = syncs.length > 6 ? 5 : 8;
-  const stops = syncs
-    .map((sync, index) => {
-      const colour = isSourceOff(sync, disabled)
-        ? theme.palette.text.disabled
-        : (sourceAccent(sync) ?? theme.palette.text.secondary);
-      const from = index * step + gap / 2;
-      const to = (index + 1) * step - gap / 2;
-      return `transparent ${from - gap / 2}deg ${from}deg, ${colour} ${from}deg ${to}deg, transparent ${to}deg ${to + gap / 2}deg`;
-    })
-    .join(", ");
-  return (
-    <Box aria-hidden sx={{ position: "relative", width: size, height: size }}>
-      <Box sx={{ position: "absolute", inset: 0, borderRadius: "50%", background: `conic-gradient(${stops})` }} />
-      <Box
-        sx={{
-          position: "absolute",
-          inset: Math.max(3, Math.round(size * 0.16)),
-          display: "grid",
-          placeItems: "center",
-          borderRadius: "50%",
-          bgcolor: (t) => ringColor(hole, t),
-          fontSize: countSize,
-          fontWeight: 800,
-          lineHeight: 1,
-          color: (t) => t.thingport.headingText,
-        }}
-      >
-        {syncs.length}
-      </Box>
-    </Box>
+  const colours = syncs.map((sync) =>
+    isSourceOff(sync, disabled) ? theme.palette.text.disabled : (sourceAccent(sync) ?? theme.palette.text.secondary),
   );
+  return <ProviderRing colours={colours} size={size} countSize={countSize} hole={hole} />;
 }
 
 /** What the collection syncs with: its provider's logo, up to three overlapping, or past that a ring of their colours

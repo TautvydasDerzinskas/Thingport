@@ -23,6 +23,8 @@ export type ModelActionId =
   | "studio"
   | "provider"
   | "link"
+  | "siteLink"
+  | "publish"
   | "moreFrom"
   | "fillGaps";
 

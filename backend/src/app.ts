@@ -44,14 +44,18 @@ import dashboardRoutes from "./routes/dashboard";
 import widgetRoutes from "./routes/widgets";
 import toolRoutes from "./routes/tools";
 import studioRoutes from "./routes/studio";
+import publishRoutes from "./routes/publish";
 import { toolLocks } from "./routes/toolLocks";
 import migrateExportRoutes from "./routes/migrateExport";
 import activityRoutes from "./routes/activity";
 import aiCategorizationRoutes from "./routes/aiCategorization";
 import aiDescriptionRoutes from "./routes/aiDescriptions";
+import { runAsApp } from "./modelFiles/context";
 
 export function createApp(): Express {
   const app = express();
+  // A request is the app's own work: its model writes are checked by the write guard.
+  app.use((_req, _res, next) => runAsApp(next));
 
   const origins = resolveCorsOrigins();
   app.use(
@@ -81,6 +85,9 @@ export function createApp(): Express {
   // A Send to destination with every field and header at its longest is past the default on its own, and an import
   // holds up to 50 of them: room for that, escaping included, for someone signed in.
   app.use("/api/me/send-targets", requireAuth, express.json({ limit: "16mb" }));
+  // A model to publish holds a description of up to 100,000 characters, up to four bytes each in UTF-8 and more once
+  // escaped, beside its titles and tags: room for that, for someone signed in. The wizard has the description measured.
+  app.use(["/api/print/:id/publish", "/api/publish/description-length"], requireAuth, express.json({ limit: "2mb" }));
   app.use(express.json());
   app.use("/api", trackClients);
   // Refuses changes to the models and collections tools bring, whichever router would make them.
@@ -107,6 +114,7 @@ export function createApp(): Express {
   app.use("/api", grabRoutes);
   app.use("/api", settingsRoutes);
   app.use("/api", printsRoutes);
+  app.use("/api", publishRoutes);
   app.use("/api", modelRepairRoutes);
   app.use("/api", aiCategorizationRoutes);
   app.use("/api", aiDescriptionRoutes);

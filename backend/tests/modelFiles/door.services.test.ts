@@ -412,7 +412,7 @@ describe("a free path (path.taken)", () => {
 // Every file of a model into a folder named after it: what saving a new structure moves.
 const BY_ID = "{category-or-folder}/{model}/{id}/{filename}";
 
-describe("a move (move.target, move.source)", () => {
+describe("a move (journal.target, journal.move)", () => {
   it("stops when the look at where a file goes fails: nothing renamed or saved, and the model skipped", async () => {
     const owner = await user();
     const {
@@ -420,7 +420,7 @@ describe("a move (move.target, move.source)", () => {
       plates: [plate],
     } = await model(owner);
     const bytes = fs.readFileSync(abs(plate));
-    faults.at("fileState:move.target", 1, "EIO");
+    faults.at("fileState:journal.target", 1, "EIO");
 
     expect(await reorganizeManagedPrints(BY_ID, owner.id)).toEqual({ moved: 0, skipped: 1 });
 
@@ -437,7 +437,7 @@ describe("a move (move.target, move.source)", () => {
       plates: [plate],
     } = await model(owner);
     const bytes = fs.readFileSync(abs(plate));
-    faults.at("fileState:move.source", 1, "EIO");
+    faults.at("fileState:journal.move", 1, "EIO");
 
     expect(await reorganizeManagedPrints(BY_ID, owner.id)).toEqual({ moved: 0, skipped: 1 });
 
@@ -458,7 +458,7 @@ describe("a move (move.target, move.source)", () => {
       data: { printId: print.id, role: "SUPPORTING", filename: "Notes.txt", mime: "text/plain", storagePath: relative },
     });
     try {
-      faults.at("fileState:move.source", 1, "EIO", { path: path.join(STORAGE, relative) });
+      faults.at("fileState:journal.move", 1, "EIO", { path: path.join(STORAGE, relative) });
 
       // Skipped is what keeps the storage move from removing bundles/ once it's done (storageMoveService.ts).
       expect((await reorganizeManagedPrints(undefined, owner.id)).skipped).toBe(1);
@@ -545,7 +545,7 @@ describe("a move (move.target, move.source)", () => {
     } = await model(owner);
     const bytes = fs.readFileSync(abs(plate));
     const target = path.join(path.dirname(abs(plate)), print.id, plate.filename);
-    const gate = pauseAt("fileState:move.target");
+    const gate = pauseAt("fileState:journal.target");
     const moving = track(reorganizeManagedPrints(BY_ID, owner.id));
     await gate.reachedBy(moving);
     // Taken after the place was picked, by another move, say.
@@ -638,6 +638,20 @@ describe("a copy (copy.source)", () => {
 
     expect((await copy()).status).toBe(500);
     expect(await copies()).toBe(0);
+    expect(await checkLibraryInvariants(scope)).toEqual([]);
+  });
+
+  it("gives the copy files of its own, never the original's by another name", async () => {
+    const { plate, notes, copy, scope } = await sharedModel();
+    const res = await copy();
+    expect(res.status).toBe(200);
+    const copied = await prisma.print.findFirstOrThrow({
+      where: { copiedFromId: plate.printId },
+      include: { plates: true, files: true },
+    });
+    const inodes = (rows: { storagePath: string }[]) => rows.map((row) => fs.statSync(abs(row)).ino);
+    expect(inodes(copied.plates)).not.toContain(fs.statSync(abs(plate)).ino);
+    expect(inodes(copied.files)).not.toContain(fs.statSync(abs(notes)).ino);
     expect(await checkLibraryInvariants(scope)).toEqual([]);
   });
 

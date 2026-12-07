@@ -75,7 +75,8 @@ export type ProviderManifest = {
   /** The site's cookies a sign-in is kept in, by what they hold: Grab reads them, the backend picks them out of a
    *  pasted Cookie header. */
   sessionCookies?: Readonly<Record<string, string>>;
-  /** The credentials Thingport keeps for it, connected in Configuration → Providers; none for Printables. */
+  /** The credentials Thingport keeps for it, connected in Configuration → Providers; for Printables, only the one
+   *  publishing needs. */
   auth: readonly AuthSlot[];
   helpers: { grab: Need; flaresolverr: Need };
   /** Browser fallback entry points. Exact HTTPS hosts only; browser redirects/subrequests remain outside
@@ -115,6 +116,9 @@ export type ProviderManifest = {
     /** The kinds of 3MF its models come as, which Grab's Download adapted offers copies of for other slicers and
      *  printers: "bambu" Bambu Studio projects, "prusa" PrusaSlicer projects, "plain" plain 3MFs with colours. */
     adapted3mfs?: readonly ("bambu" | "prusa" | "plain")[];
+    /** Models can be published to it from Thingport, under these rules, which the publish wizard checks before
+     *  anything is sent (docs/PROVIDER_DEVELOPMENT.md, Publishing). */
+    publish?: PublishRules;
   };
   /** The slicers whose users the sync dialog shows this site to first: its printer maker's own, by the ids in the
    *  app's slicer setting (frontend/src/constants/settingsOptions.ts). */
@@ -143,14 +147,58 @@ export type ProviderManifest = {
   };
 };
 
+/** What a site asks of a model published to it. */
+export type PublishRules = {
+  /** Characters a model's title may have. */
+  titleMax: number;
+  /** A short line beside the title, and the characters it may have, on a site that has one. */
+  summaryMax?: number;
+  /** What of the model goes: "profiles" its 3MFs, each a print profile on the site (MakerWorld), or "files" its files
+   *  as they are, in their folders (Printables). */
+  content: "profiles" | "files";
+  /** Characters a print profile's title may have, and pictures each needs (a photo of it printed), for "profiles". */
+  profileTitleMax?: number;
+  profilePictures?: number;
+  /** Tags a model may have, where the site limits them: more and it's refused, none dropped. */
+  tagsMax?: number;
+  /** Characters a tag may have, where the site takes fewer than the 100 Thingport does: a longer one is refused. */
+  tagMax?: number;
+  /** The site keeps only tags it has already, which its form picks from: a model's tags go where one of its has the same
+   *  name, and the rest are left out, as the wizard says. */
+  listedTagsOnly?: true;
+  /** The site won't publish a model without a description. */
+  descriptionRequired?: true;
+  /** Characters a description may have, where the site takes fewer than the 100,000 Thingport does, counted as the site
+   *  gets it (descriptionAs): a longer one is refused. */
+  descriptionMax?: number;
+  /** How the site gets a description, which descriptionMax counts it as: "html" its text as a browser reads it,
+   *  "markdown" or "text" (plain, each link's address written out) as written. Absent, it's counted as typed. */
+  descriptionAs?: "html" | "markdown" | "text";
+  /** Pictures of the model it needs at least and takes at most. */
+  minPictures: number;
+  maxPictures: number;
+  /** Whose the model is: "original" its publisher's own, "remix" changed from another, "reupload" another's posted
+   *  as it is with credit. A remix and a reupload name the page they're of. */
+  sources: readonly ("original" | "remix" | "reupload")[];
+  /** A remix says what it changed in a field of its own, not in its description. */
+  remixNote?: true;
+  /** The site asks whether the model was made with AI, and won't publish it unanswered. */
+  aiGenerated?: true;
+  /** How it's sent: "draft" left on the site to finish there, "private" seen only by its publisher, "public" for
+   *  everyone, which the site may review first. */
+  visibilities: readonly ("draft" | "private" | "public")[];
+};
+
 /** One field of a credential's connect form, by the name the API takes it under. */
 export type AuthField = { name: string; secret?: boolean; multiline?: boolean };
 
 export type AuthSlot = {
   /** "default" is the one its tile connects. Others: Cults3D's "browser" sign-in its downloads need besides its API
    *  key, MyMiniFactory's "instance" API key beside each user's sign-in, and a region's own sign-in, named after it
-   *  (VoxelShare's "cn"), which the tile connects too. */
-  slot: "default" | "browser" | "instance" | RegionId;
+   *  (VoxelShare's "cn"), which the tile connects too. "publish" is one only publishing to the site needs, which
+   *  Thingport Grab sends: its imports need none, so its tile stays connected without it (Printables'). Thingiverse's
+   *  is each user's own app sign-in, which its imports also fall back to while an admin has set no App Token. */
+  slot: "default" | "browser" | "instance" | "publish" | RegionId;
   /** One credential for the whole instance, which only an admin sets, or each user's own. */
   scope: "instance" | "user";
   fields: readonly AuthField[];
@@ -181,6 +229,9 @@ export type ProviderUrls = {
   /** A creator's page by the id Thingport keeps for them, where the links their profile gives can't stand in for it
    *  (MakerWorld's are their bio's). */
   authorUrl?(externalId: string): string;
+  /** A creator's page on the site, where `authorUrl` can't build one: tells it apart from the site's other pages
+   *  (models, collections) among the links a creator has. */
+  isAuthorUrl?(url: string): boolean;
 };
 
 /** What the docs say of a provider beyond what its manifest shows (docs/PROVIDER_SETUP.md and the website, written by

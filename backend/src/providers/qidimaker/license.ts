@@ -38,6 +38,18 @@ function codeFromAnswers(detail: Record<string, unknown>): string | null {
   return ANSWERS[answers.join("")] ?? null;
 }
 
+/** The licences its publish form offers, by Thingport's id: the code it sends (`license`) and the four answers that code
+ *  is, which it sends beside it. */
+export const QIDIMAKER_PUBLISH_LICENSES: Record<
+  string,
+  { code: string; answers: Record<(typeof FIELDS)[number], number> }
+> = Object.fromEntries(
+  Object.entries(ANSWERS).map(([digits, code]) => [
+    LICENSES[code],
+    { code, answers: Object.fromEntries(FIELDS.map((field, i) => [field, Number(digits[i])])) as never },
+  ]),
+);
+
 /** The licence a model's details name, as its page shows it; null for none. A code not mapped yet is kept as one
  *  Thingport doesn't know, which allows nothing until a mapping names it and the model is read again. */
 export function qidimakerLicenseFrom(detail: Record<string, unknown>): ProviderLicense | null {

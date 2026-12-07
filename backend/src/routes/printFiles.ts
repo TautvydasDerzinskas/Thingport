@@ -1,10 +1,12 @@
 import fs from "node:fs";
 import { Router, type Response } from "express";
+import { z } from "zod";
 import type { PrintFile } from "@prisma/client";
 import { prisma } from "../db";
 import { requireAuth } from "../auth";
 import { attachmentDisposition, inlineDisposition, HttpError } from "../utils/fileUtils";
 import { asyncHandler } from "../utils/asyncHandler";
+import { parseBody } from "../utils/validate";
 import { sendStored } from "../utils/sendStored";
 import { modelUpload } from "../uploadMiddleware";
 import {
@@ -13,13 +15,15 @@ import {
   listSupportingFiles,
   managedPrintFilePath,
   printFileStillNames,
-  saveFileFromTemp,
 } from "../services/printFileService";
+import { addModelFiles, changeModelFile, outcomeUnknown } from "../services/modelFileEdits";
 import { toPrintFileOut } from "../dto";
 import { printOutById } from "../services/printLoader";
 import { readablePrintWhere } from "../services/socialService";
 import { inlineTypeOf } from "../files/kinds";
+import { createLogger } from "../logger";
 
+const log = createLogger("print-files");
 const router = Router();
 router.use(requireAuth);
 
@@ -53,20 +57,107 @@ router.get(
   }),
 );
 
+const addSchema = z.object({
+  // The request's own key: the same request again answers with what the first one saved.
+  op_id: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .regex(/^[\w.:-]+$/)
+    .optional(),
+  as: z.enum(["plate", "supporting"]).optional(),
+});
+
+/** Adds files to one of the user's models (`files`, or one as `file`, as earlier versions sent it), each going where its
+ *  kind says (modelFileEdits.addModelFiles) and answered on its own in `results`. A request where every file failed
+ *  answers the first error whose outcome is unknown (a 5xx, 408 or `operation_in_progress`), else the first file's error.
+ *  `print_error` takes the place of `print` when the model can't be read after the files went in. */
 router.post(
   "/print/:id/files",
-  modelUpload.single("file"),
+  modelUpload.fields([
+    { name: "files", maxCount: 50 },
+    { name: "file", maxCount: 1 },
+  ]),
   asyncHandler(async (req, res) => {
-    const file = req.file;
+    const sent = (req.files as Record<string, Express.Multer.File[]> | undefined) ?? {};
+    const files = [...(sent.files ?? []), ...(sent.file ?? [])];
     try {
-      if (!file) throw new HttpError(400, "No file uploaded");
+      if (!files.length) throw new HttpError(400, "No file uploaded");
+      // The two are alternatives, and their order across fields is lost: a request mixing them is refused.
+      if (sent.files?.length && sent.file?.length) throw new HttpError(400, "Send the files as files or one as file");
+      const { op_id, as } = parseBody(addSchema, req.body);
       const print = await prisma.print.findFirst({ where: { id: req.params.id, userId: req.userId } });
       if (!print) throw new HttpError(404, "Print not found");
-      await saveFileFromTemp(req.userId!, print.id, file.path, file.originalname || "supporting-file", file.mimetype);
-      res.json({ print: await printOutById(req.userId!, print.id) });
+      const results = await addModelFiles(
+        req.userId!,
+        print.id,
+        files.map((file) => ({
+          path: file.path,
+          originalname: file.originalname || "supporting-file",
+          mimetype: file.mimetype,
+          as,
+        })),
+        { opId: op_id },
+      );
+      const failed = results.flatMap((result) => (result.ok ? [] : [result]));
+      if (failed.length === results.length) {
+        // One whose outcome is unknown answers for them all: a refusal of another doesn't say none was saved.
+        const answer = failed.find(outcomeUnknown) ?? failed[0];
+        throw new HttpError(answer.status, answer.error, answer.code);
+      }
+      // Saved: a model that can't be read after them never takes the results out of the answer.
+      let after;
+      try {
+        after = await printOutById(req.userId!, print.id);
+      } catch (error) {
+        log.warn("couldn't read a model after adding files to it", { print: print.id, error });
+        res.json({
+          results,
+          print_error: "The files are saved, but the model couldn't be read after them; read it again",
+        });
+        return;
+      }
+      res.json({ print: after, results });
     } finally {
-      if (file && fs.existsSync(file.path)) fs.rmSync(file.path, { force: true });
+      // Each on its own, and never in the answer's place: one that can't go is logged, and the rest still go.
+      for (const file of files) {
+        await fs.promises
+          .rm(file.path, { force: true })
+          .catch((error: unknown) =>
+            log.warn("couldn't remove an uploaded temporary file", { file: file.path, error }),
+          );
+      }
     }
+  }),
+);
+
+const changeSchema = z
+  .object({
+    name: z.string().trim().min(1).max(255).optional(),
+    role: z.enum(["plate", "supporting", "prepared"]).optional(),
+  })
+  .refine((body) => body.name !== undefined || body.role !== undefined, "Give a name, a role or both");
+
+/** Renames one of the model's files, a plate or one beside them, or changes what it is to the model (a plate, a
+ *  supporting file or its prepared print), or both: a role change it would refuse renames nothing. A file that changes
+ *  between plate and file gets a new id, which `file` gives, with `print_error` in place of `print` when the model
+ *  can't be read after the change. */
+router.patch(
+  "/print/:id/files/:fileId",
+  asyncHandler(async (req, res) => {
+    const change = parseBody(changeSchema, req.body);
+    const file = await changeModelFile(req.userId!, req.params.id, req.params.fileId, change);
+    // The change is saved: a model that can't be read after it never takes the new id out of the answer.
+    let print;
+    try {
+      print = await printOutById(req.userId!, req.params.id);
+    } catch (error) {
+      log.warn("couldn't read a model after changing one of its files", { print: req.params.id, error });
+      res.json({ file, print_error: "The change is saved, but the model couldn't be read after it; read it again" });
+      return;
+    }
+    res.json({ print, file });
   }),
 );
 
@@ -78,13 +169,15 @@ router.get(
     });
     if (!print) throw new HttpError(404, "Not found");
     const record = await prisma.printFile.findUnique({ where: { id: req.params.fileId } });
-    if (!record || record.printId !== print.id || record.role !== "SUPPORTING") {
+    // A supporting file or the prepared print, by its own id: a link to one stays that file's whatever takes the slot.
+    if (!record || record.printId !== print.id || (record.role !== "SUPPORTING" && record.role !== "PREPARED")) {
       throw new HttpError(404, "Not found");
     }
+    const prepared = record.role === "PREPARED";
     await sendStored(res, {
       filePath: managedPrintFilePath(record),
-      site: "serve.supporting",
-      stillNames: () => printFileStillNames(record),
+      site: prepared ? "serve.prepared" : "serve.supporting",
+      stillNames: () => printFileStillNames(record, { prepared }),
       headers: () => fileHeaders(res, record, req.query.inline === "1"),
     });
   }),
@@ -93,7 +186,12 @@ router.get(
 router.delete(
   "/print/:id/files/:fileId",
   asyncHandler(async (req, res) => {
-    const print = await deleteSupportingFile(req.userId!, req.params.id, req.params.fileId);
+    // By its own id: the prepared print only while it still is that file, so a remove meant for one never takes another.
+    const record = await prisma.printFile.findFirst({ where: { id: req.params.fileId, printId: req.params.id } });
+    const print =
+      record?.role === "PREPARED"
+        ? await deletePreparedFile(req.userId!, req.params.id, req.params.fileId)
+        : await deleteSupportingFile(req.userId!, req.params.id, req.params.fileId);
     res.json({ print: await printOutById(req.userId!, print.id) });
   }),
 );

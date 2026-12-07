@@ -105,7 +105,8 @@ it.
 
 Everything stays on your instance: messages, models and emoji, with nothing fetched from outside it. With connected
 instances, partners' people can be written to and put in private rooms too, marked with their instance, and what's said
-with them is kept on both instances.
+with them is kept on both instances. Public rooms reach partners as well: their people find them under **Rooms on
+partners** in Chats and join on their own, and yours join theirs the same way.
 
 ## Across instances
 
@@ -113,7 +114,7 @@ with them is kept on both instances.
 
 - Partners' people, public collections and models on **Explore**, with their profiles.
 - Their models to download, open in a slicer or copy, fetched through your instance.
-- Chats with their people, directly or in rooms.
+- Chats with their people, directly or in rooms, and each other's public rooms to join.
 - **Explore → Someone elsewhere**, to ask the admins to connect with an instance where someone you'd like to reach is,
   by their handle, `name@their.instance`.
 

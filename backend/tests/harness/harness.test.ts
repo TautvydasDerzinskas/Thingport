@@ -136,6 +136,31 @@ describe("pauses", () => {
     expect((await op).state).toBe("file");
   });
 
+  it("are each reached when two are due at one call, which waits for both", async () => {
+    const abs = file("both.stl");
+    const any = pauseAt("fileState:scan.plate");
+    const its = pauseAt("fileState:scan.plate", 1, { path: abs });
+    const op = track(fileState(abs, "scan.plate"));
+    await any.reachedBy(op);
+    any.release();
+    await its.reachedBy(op);
+    its.release();
+    expect((await op).state).toBe("file");
+  });
+
+  it("keep the call waiting while one of two due at it is still parked", async () => {
+    const abs = file("held.stl");
+    const any = pauseAt("fileState:scan.plate");
+    const its = pauseAt("fileState:scan.plate", 1, { path: abs });
+    const op = track(fileState(abs, "scan.plate"));
+    await any.reachedBy(op);
+    await its.reachedBy(op);
+    any.release();
+    await expect(endTest()).rejects.toThrow(/left parked: fileState:scan.plate #1/);
+    beginTest();
+    await expect(op).rejects.toThrow(/ended with an operation parked/);
+  });
+
   it("refuse one an operation reaches once the test is ending, which then rejects", async () => {
     const abs = file("late.stl");
     pauseAt("fileState:repair.sweep", 2);

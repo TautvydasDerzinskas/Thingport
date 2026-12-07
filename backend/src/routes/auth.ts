@@ -7,7 +7,12 @@ import { prisma } from "../db";
 import { HttpError } from "../utils/fileUtils";
 import { parseBody } from "../utils/validate";
 import { asyncHandler } from "../utils/asyncHandler";
-import { getAllowRegistrations, isSmtpConfigured, type CaptchaPlace } from "../services/settingsService";
+import {
+  getAllowRegistrations,
+  getEmailPasswordEnabled,
+  isSmtpConfigured,
+  type CaptchaPlace,
+} from "../services/settingsService";
 import { sendPasswordResetEmail, sendVerificationEmail } from "../services/mailer";
 import { findValidInvitation } from "../services/invitationService";
 import { checkCaptcha } from "../services/captchaService";
@@ -22,7 +27,15 @@ import {
   setApiTokenRestScopes,
 } from "../services/apiTokenService";
 import { API_TOKEN_SCOPE_IDS, DEFAULT_API_TOKEN_SCOPE_IDS, apiTokenScopeCatalog } from "../services/apiTokenScopes";
-import { DEFAULT_MCP_TOOL_NAMES, MCP_TOOL_NAMES, mcpToolCatalog, mcpToolsFor } from "../mcp/tools";
+import {
+  DEFAULT_MCP_TOOL_NAMES,
+  grantedMcpTools,
+  MCP_TOOL_NAMES,
+  mcpToolCatalog,
+  mcpToolsFor,
+  mergeMcpTools,
+  storedMcpTools,
+} from "../mcp/tools";
 import { getMcpAccess, type McpAccess } from "../services/settingsService";
 import { toUserOut } from "../dto";
 import { endOtherSessions, endSession, refreshSession, startSession } from "../services/sessionService";
@@ -67,6 +80,9 @@ router.post(
     // The first account becomes admin and may always register, so the instance can be bootstrapped.
     const adminExists = (await prisma.user.count({ where: { role: "ADMIN" } })) > 0;
     const bootstrapping = !adminExists;
+    if (!bootstrapping && !(await getEmailPasswordEnabled())) {
+      throw new HttpError(403, "Email and password sign-in is disabled");
+    }
 
     // The token must match an unexpired invitation for this exact email.
     const invitation = body.invite_token ? await findValidInvitation(body.invite_token) : null;
@@ -130,9 +146,15 @@ router.post(
     if (smtpConfigured && verification) {
       try {
         await sendVerificationEmail(user.email, user.displayName, verification.token);
-      } catch {
-        // Verified meanwhile by a resend, it may have shared something already: told as any account deleted is.
-        await deleteAccountRow(user.id);
+      } catch (err) {
+        console.error("[auth] Failed to send verification email:", err);
+        const deleted = await deleteAccountRow(user.id);
+        if (!deleted) {
+          throw new HttpError(
+            500,
+            "Failed to send verification email. The administrator account was kept to preserve its sign-in path.",
+          );
+        }
         throw new HttpError(500, "Failed to send verification email. Please try again.");
       }
       res.json({ email_verification_required: true, email: user.email });
@@ -147,6 +169,9 @@ router.post(
 router.post(
   "/login",
   asyncHandler(async (req, res) => {
+    if (!(await getEmailPasswordEnabled())) {
+      throw new HttpError(403, "Email and password sign-in is disabled");
+    }
     // Before the password check, so each guess costs a solved captcha.
     await checkCaptcha(req, "login");
     const body = parseBody(loginSchema, req.body);
@@ -212,6 +237,10 @@ router.post(
       });
     }
     // Verifying doubles as signing in.
+    if (!(await getEmailPasswordEnabled())) {
+      res.json({ verified: true });
+      return;
+    }
     const { token, expiresIn } = await startSession(req, res, verified);
     res.json({ token, expires_in: expiresIn, user: toUserOut(verified) });
     void createLog({ userId: verified.id, action: "user_logged_in", details: { email: verified.email } });
@@ -259,6 +288,10 @@ router.post(
   "/forgot-password",
   asyncHandler(async (req, res) => {
     const body = parseBody(forgotPasswordSchema, req.body);
+    if (!(await getEmailPasswordEnabled())) {
+      res.json({ message: "If an account uses that email, we've sent it a link to reset the password." });
+      return;
+    }
     const email = body.email.toLowerCase();
     // Same response in every case, to prevent enumeration.
     const user = await prisma.user.findUnique({ where: { email } });
@@ -289,6 +322,9 @@ router.post(
 router.get(
   "/reset-password/:token",
   asyncHandler(async (req, res) => {
+    if (!(await getEmailPasswordEnabled())) {
+      throw new HttpError(403, "Email and password sign-in is disabled");
+    }
     const user = await findUserByResetToken(req.params.token);
     res.json({ email: user.email });
   }),
@@ -302,6 +338,9 @@ const resetPasswordSchema = z.object({
 router.post(
   "/reset-password",
   asyncHandler(async (req, res) => {
+    if (!(await getEmailPasswordEnabled())) {
+      throw new HttpError(403, "Email and password sign-in is disabled");
+    }
     const body = parseBody(resetPasswordSchema, req.body);
     const user = await findUserByResetToken(body.token);
     const updated = await prisma.user.update({
@@ -325,7 +364,7 @@ router.post(
 
 const updateProfileSchema = z
   .object({
-    // Not for someone without a password: a recent sign-in stands in for it.
+    // Not used when password sign-in is disabled or the account has no password.
     current_password: z.string().optional(),
     email: z.string().trim().email("Enter a valid email address").optional(),
     new_password: z.string().min(8, "Password must be at least 8 characters").optional(),
@@ -338,6 +377,10 @@ router.patch(
   requireAuth,
   asyncHandler(async (req, res) => {
     const body = parseBody(updateProfileSchema, req.body);
+    const emailPasswordEnabled = await getEmailPasswordEnabled();
+    if (body.new_password !== undefined && !emailPasswordEnabled) {
+      throw new HttpError(403, "Email and password sign-in is disabled");
+    }
     // Before the password check, so each guess at the current password costs a solved captcha.
     const captchaPlaces: CaptchaPlace[] = [];
     if (body.email !== undefined) captchaPlaces.push("change_email");
@@ -345,9 +388,9 @@ router.patch(
     await checkCaptcha(req, captchaPlaces);
     const user = await prisma.user.findUnique({ where: { id: req.userId! } });
     if (!user) throw new HttpError(401, "Invalid or expired token");
-    if (!user.passwordHash) {
-      // Without a password to ask for, a session someone walked up to mustn't be able to add one (or move the
-      // account to their email): only a sign-in from the last few minutes counts.
+    if (!emailPasswordEnabled || !user.passwordHash) {
+      // When password sign-in is disabled or the account has no password, only a recent sign-in can move the
+      // account to another email.
       if (!signedInRecently(req)) {
         throw new HttpError(
           403,
@@ -412,10 +455,12 @@ router.patch(
 
 // The API token itself is only in the response that generates it; this shows which one is in use.
 // Generating and revoking can't be done with the token itself: requireAuth lets it only read.
-/** The token with what it can be allowed: the REST scopes, and what the instance's MCP access offers. */
-function withMcpCatalog<T>(token: T, access: McpAccess) {
+/** The token with what it can be allowed: the REST scopes, and what the instance's MCP access offers. Its tools are the
+ *  ones it's given now, Studio's grant as each of Studio's tools, as the profile page ticks them. */
+function withMcpCatalog<T extends { mcp_tools: string[] }>(token: T, access: McpAccess) {
   return {
     ...token,
+    mcp_tools: grantedMcpTools(token.mcp_tools),
     available_rest_scopes: apiTokenScopeCatalog(),
     mcp_access: access,
     available_mcp_tools: mcpToolCatalog(access),
@@ -460,7 +505,7 @@ router.post(
     if (body.mcp_tools) assertMcpToolsOffered(body.mcp_tools, access);
     const token = await generateApiToken(
       req.userId!,
-      body.mcp_tools ?? DEFAULT_MCP_TOOL_NAMES,
+      storedMcpTools(body.mcp_tools ?? DEFAULT_MCP_TOOL_NAMES),
       body.rest_scopes ?? DEFAULT_API_TOKEN_SCOPE_IDS,
     );
     res.json(withMcpCatalog(token, access));
@@ -482,8 +527,8 @@ router.put(
     assertMcpToolsOffered(body.mcp_tools, access);
     // Tools the access hides keep their tick, so turning MCP back to read and change restores them.
     const offered = new Set(mcpToolsFor(access).map((tool) => tool.name));
-    const hidden = (await getApiToken(req.userId!)).mcp_tools.filter((name) => !offered.has(name));
-    const token = await setApiTokenMcpTools(req.userId!, [...body.mcp_tools, ...hidden]);
+    const stored = (await getApiToken(req.userId!)).mcp_tools;
+    const token = await setApiTokenMcpTools(req.userId!, mergeMcpTools(stored, body.mcp_tools, offered));
     res.json(withMcpCatalog(token, access));
     void createLog({
       userId: req.userId!,

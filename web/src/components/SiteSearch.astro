@@ -138,6 +138,22 @@ import Icon from "./Icon.astro";
   site-wide-search .keys kbd {
     font: inherit;
   }
+  /* Until the field has room for it, the shortcut makes way for the label. */
+  @media (min-width: 50rem) and (max-width: 63.99rem) {
+    site-wide-search .keys {
+      display: none;
+    }
+  }
+  /* Squeezed in the header below room for its label: only the magnifier. */
+  @container (max-width: 5.5rem) {
+    site-wide-search .open {
+      justify-content: center;
+      padding: 0;
+    }
+    site-wide-search .open :is(.label, .keys) {
+      display: none;
+    }
+  }
   /* Phones: an icon button, like the docs header's. */
   @media (max-width: 49.99rem) {
     site-wide-search .open {

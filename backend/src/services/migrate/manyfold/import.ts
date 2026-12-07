@@ -13,7 +13,6 @@ import { licenseById, licenseIdFromText, type ProviderLicense } from "../../lice
 import { licenseData } from "../../licenseService";
 import { isPreparedPrintFilename } from "../../preparedPrint";
 import { createPrint, discardPrintOrThrow, type NewPlateInput } from "../../printCreation";
-import { saveFileFromTemp } from "../../printFileService";
 import { addUploadedPreviewImages } from "../../uploadService";
 import { MigrateError } from "../errors";
 import { MIGRATE_FOLDER, PLAIN_ID } from "../merge";
@@ -251,6 +250,14 @@ export class ManyfoldImport {
         return;
       }
       const license = manyfoldLicense(model["spdx:license"]?.licenseId);
+      // Its other files in the same create. A model has one prepared print: any more are kept beside it.
+      let prepared = false;
+      const files = others.map((other) => {
+        const role: "PREPARED" | "SUPPORTING" =
+          !prepared && isPreparedPrintFilename(other.name) ? "PREPARED" : "SUPPORTING";
+        prepared ||= role === "PREPARED";
+        return { tempFilePath: other.file, filename: other.name, mime: other.mime, role, folder: other.folder };
+      });
       const { print } = await createPrint(
         userId,
         {
@@ -263,21 +270,13 @@ export class ManyfoldImport {
         },
         model.name?.trim() || id,
         plates,
-        { describe: false, classify: false },
+        { describe: false, classify: false, files },
       );
-      // Kept before its other files and pictures come, so a run the server stops here discards it when started again
-      // instead of keeping it half-made, or making it twice.
+      // Kept before its pictures come, so a run the server stops here discards it when started again instead of keeping
+      // it half-made, or making it twice.
       this.half = print.id;
       try {
         await this.keep();
-        // A model has one prepared print, which a second would replace: any more are kept beside it.
-        let prepared = false;
-        for (const other of others) {
-          const role: "PREPARED" | "SUPPORTING" =
-            !prepared && isPreparedPrintFilename(other.name) ? "PREPARED" : "SUPPORTING";
-          prepared ||= role === "PREPARED";
-          await saveFileFromTemp(userId, print.id, other.file, other.name, other.mime, { role, folder: other.folder });
-        }
         // Its preview first, as it was there.
         const ordered = images.toSorted((a, b) => Number(b.preview) - Number(a.preview));
         if (ordered.length) await addUploadedPreviewImages(print.id, readEach(ordered.map((image) => image.file)));

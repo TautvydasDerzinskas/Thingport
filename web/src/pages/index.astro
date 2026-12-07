@@ -149,6 +149,7 @@ const jsonLd = [
       "AI that sorts models into your categories and tidies their descriptions",
       "Studio: change models or design new parts with AI, open 3MFs in colour and give them print settings",
       "Send files to OctoPrint, Klipper, PrusaLink or a webhook",
+      "Publish your own models to MakerWorld, Printables, Thingiverse and seven more sites",
       "Tools and an OpenSCAD script customizer that generate models",
       "A print queue and filament shelf the household shares, notes on models and a 3D printing wiki",
       "Connected Thingport instances to share models with friends, over ActivityPub",
@@ -199,6 +200,7 @@ const arrowRight = "M9 5l7 7-7 7";
         </p>
         <div class="hero-ctas">
           <a class="btn btn-primary btn-lg" href={url("docs/install/")}>Install Thingport <Icon name="arrow" /></a>
+          <a class="btn btn-secondary btn-lg" href={LINKS.demo}>Try the demo <Icon name="external" /></a>
           <p class="muted"><code>docker compose up -d</code> on any machine or NAS</p>
         </div>
       </div>
@@ -457,8 +459,12 @@ const arrowRight = "M9 5l7 7-7 7";
           <h2 id="share-title">Share models with friends on their own Thingport instance</h2>
           <p>
             Connect your Thingport instance with a friend's, your makerspace's or the one at work. Their people and
-            models appear on your Explore, you can chat across instances, and Copy to my library keeps a model even if
-            they delete theirs.
+            models appear on your Explore, you can chat across instances and join each other's public rooms, and Copy to
+            my library keeps a model even if they delete theirs.
+          </p>
+          <p>
+            Made something of your own? <a href={url("docs/features/publishing/")}>Publish it</a> to MakerWorld, Printables,
+            Thingiverse and seven more sites, straight from your library.
           </p>
           <p>
             Connected instances talk ActivityPub, the protocol behind the fediverse, but only with Thingport instances
@@ -719,6 +725,7 @@ const arrowRight = "M9 5l7 7-7 7";
             <a class="btn btn-primary btn-lg" href={url("docs/install/")}
               >Read the install guide <Icon name="arrow" /></a
             >
+            <a class="btn btn-secondary btn-lg" href={LINKS.demo}>Try the demo <Icon name="external" /></a>
             <a class="btn btn-secondary btn-lg" href={LINKS.github}><Icon name="github" /> Star on GitHub</a>
           </div>
         </div>

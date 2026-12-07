@@ -6,7 +6,17 @@ import { aiCategoryPaths, aiSuggestionOut, aiSuggestionsShown } from "./aiCatego
 import { aiDescriptionOut } from "./aiDescriptionService";
 import { printProfilesOut, profileFillRunning } from "./printProfileService";
 import { licenseFillRunning, licensePending, licenseReadFailed } from "./licenseService";
-import type { Author, Category, Plate, PreviewImage, Prisma, Print, PrintFile } from "@prisma/client";
+import { siteLinkProvidersOf, siteLinksOf, type SiteLinkOut } from "./siteLinkService";
+import {
+  Prisma,
+  type Author,
+  type Category,
+  type Plate,
+  type PreviewImage,
+  type Print,
+  type PrintFile,
+} from "@prisma/client";
+import { checkpoint } from "../modelFiles/checkpoints";
 
 export type FullPrint = {
   print: Print & { author: Author | null; category: Category | null };
@@ -14,6 +24,8 @@ export type FullPrint = {
   files: PrintFile[];
   preparedFile: PrintFile | null;
   previewImages: PreviewImage[];
+  /** Its site links, read with its revision: a change to them raises it. */
+  siteLinks: SiteLinkOut[];
 };
 
 /** `scope` widens which models may be loaded, from the user's own (as services/socialService.ts readablePrintWhere). */
@@ -22,20 +34,28 @@ export async function loadFullPrint(
   printId: string,
   scope: Prisma.PrintWhereInput = { userId },
 ): Promise<FullPrint> {
-  const print = await prisma.print.findFirst({
-    where: { id: printId, AND: [scope] },
-    include: { author: true, category: true },
-  });
-  if (!print) throw new HttpError(404, "Print not found");
-  const [plates, files, previewImages] = await Promise.all([
-    prisma.plate.findMany({ where: { printId }, orderBy: { position: "asc" } }),
-    prisma.printFile.findMany({ where: { printId } }),
-    prisma.previewImage.findMany({ where: { printId }, orderBy: { position: "asc" } }),
-  ]);
-  const preparedFile = print.preparedFileId
-    ? await prisma.printFile.findUnique({ where: { id: print.preparedFileId } })
-    : null;
-  return { print, plates, files, preparedFile, previewImages };
+  // One snapshot, read-only and short: the row's revision says what the plates, files and pictures read with it are, so
+  // the page can tell this answer from an older or newer one.
+  return prisma.$transaction(
+    async (tx) => {
+      const print = await tx.print.findFirst({
+        where: { id: printId, AND: [scope] },
+        include: { author: true, category: true },
+      });
+      if (!print) throw new HttpError(404, "Print not found");
+      await checkpoint("read:print", { path: printId });
+      const plates = await tx.plate.findMany({ where: { printId }, orderBy: { position: "asc" } });
+      const files = await tx.printFile.findMany({ where: { printId } });
+      const previewImages = await tx.previewImage.findMany({ where: { printId }, orderBy: { position: "asc" } });
+      const preparedFile = print.preparedFileId
+        ? (files.find((file) => file.id === print.preparedFileId) ?? null)
+        : null;
+      const siteLinks = await siteLinksOf(printId, tx);
+      return { print, plates, files, preparedFile, previewImages, siteLinks };
+    },
+    // Waits for a connection as long as a plain read would, rather than failing an action's answer after its commit.
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 10_000 },
+  );
 }
 
 export async function printOutById(
@@ -62,6 +82,7 @@ export async function printOutById(
     await aiDescriptionOut(full.print),
   );
   const profiles = await printProfilesOut(full.print, full.plates, filling);
+  const { siteLinks } = full;
   const withProfiles = Object.keys(profiles.profiles).length
     ? {
         plates: out.plates.map((plate) => ({ ...plate, profile: profiles.profiles[plate.id] ?? null })),
@@ -77,6 +98,8 @@ export async function printOutById(
     license_filling: licenseFillRunning(full.print.id),
     license_failed: !licenseFillRunning(full.print.id) && licenseReadFailed(full.print.id),
     copied_from_remote: await remoteOriginOut(full.print.remoteSource),
+    site_links: siteLinks,
+    site_link_providers: siteLinks.map((link) => link.provider),
   };
 }
 
@@ -98,7 +121,7 @@ export async function printOutsByIds(
 ): Promise<Map<string, PrintOut>> {
   const out = new Map<string, PrintOut>();
   if (!printIds.length) return out;
-  const [prints, plates, files, previewImages, categoryPaths, suggestionsShown] = await Promise.all([
+  const [prints, plates, files, previewImages, categoryPaths, suggestionsShown, sites] = await Promise.all([
     prisma.print.findMany({
       where: { id: { in: printIds }, AND: [scope] },
       include: { author: true, category: true },
@@ -108,6 +131,7 @@ export async function printOutsByIds(
     prisma.previewImage.findMany({ where: { printId: { in: printIds } }, orderBy: { position: "asc" } }),
     aiCategoryPaths(userId),
     aiSuggestionsShown(),
+    siteLinkProvidersOf(printIds),
   ]);
   const platesByPrint = groupByPrintId(plates);
   const filesByPrint = groupByPrintId(files);
@@ -115,9 +139,8 @@ export async function printOutsByIds(
   for (const print of prints) {
     const printFiles = filesByPrint.get(print.id) || [];
     const preparedFile = print.preparedFileId ? (printFiles.find((f) => f.id === print.preparedFileId) ?? null) : null;
-    out.set(
-      print.id,
-      toPrintOut(
+    out.set(print.id, {
+      ...toPrintOut(
         print,
         platesByPrint.get(print.id) || [],
         printFiles,
@@ -128,7 +151,8 @@ export async function printOutsByIds(
         print.category,
         await aiSuggestionOut(userId, print.aiSuggestion, categoryPaths, suggestionsShown),
       ),
-    );
+      site_link_providers: sites.get(print.id) ?? [],
+    });
   }
   return out;
 }

@@ -10,7 +10,7 @@
 
 import { asArray, firstValue, type Settings } from "./settings.generated";
 import { parseTransform, formatTransform } from "./transform.generated";
-import { parseAttrs } from "./xml.generated";
+import { checkXml, parseAttrs, replaceAttr, TAG_ATTRS } from "./xml.generated";
 import type { PlateSettings } from "./readers/bambuProject.generated";
 
 /** A slicer's filament presets for a printer, by filament type ("PLA") and by product ("bambu pla basic"). */
@@ -162,7 +162,9 @@ export function bedBoxOf(area: unknown): BedBox | null {
   }
   if (xs.length < 2) return null;
   const box = { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
-  return box.maxX > box.minX && box.maxY > box.minY ? box : null;
+  // Points a number holds can still be further apart than one does, which no plate's layout can be worked out from.
+  const [width, depth] = [box.maxX - box.minX, box.maxY - box.minY];
+  return width > 0 && depth > 0 && Number.isFinite(width) && Number.isFinite(depth) ? box : null;
 }
 
 // The slicers place plate i of n at column i % cols, row i / cols, one plate size and a fifth apart
@@ -210,25 +212,34 @@ export function plateMoves(plates: PlateSettings[], from: BedBox, to: BedBox): M
 
 /** The build section with each placed item moved; null when nothing moves. */
 export function moveBuildItems(buildXml: string, moves: Map<string, [number, number]>): string | null {
+  // Read as an XML reader would read it, or refused: the pattern below then ends each span and tag where it ends.
+  checkXml(buildXml);
   const seen: Record<string, number> = {};
   let moved = false;
-  const out = buildXml.replace(/<item\b([^>]*?)(\/?)>/gi, (whole, attrStr: string, close: string) => {
-    const attrs = parseAttrs(attrStr);
-    if (!attrs.objectid) return whole;
-    const instance = seen[attrs.objectid] ?? 0;
-    seen[attrs.objectid] = instance + 1;
-    const move = moves.get(`${attrs.objectid}:${instance}`);
-    if (!move || (Math.abs(move[0]) < 1e-9 && Math.abs(move[1]) < 1e-9)) return whole;
-    moved = true;
-    const m = parseTransform(attrs.transform);
-    m[9] += move[0];
-    m[10] += move[1];
-    const transform = `transform="${formatTransform(m)}"`;
-    const rest = /\btransform\s*=\s*"[^"]*"/i.test(attrStr)
-      ? attrStr.replace(/\btransform\s*=\s*"[^"]*"/i, transform)
-      : `${attrStr} ${transform}`;
-    return `<item${rest}${close}>`;
-  });
+  // Comments, processing instructions and CDATA are passed over whole: an item in one isn't one, nor counted among its
+  // object's instances.
+  const out = buildXml.replace(
+    new RegExp(String.raw`<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<item${TAG_ATTRS}(\/?)>`, "gi"),
+    (whole: string, attrStr: string | undefined, close: string | undefined) => {
+      if (attrStr === undefined) return whole;
+      const attrs = parseAttrs(attrStr);
+      // Plates name the root model's items (as the check reads them: threeMfCheck/layout.ts): one placing another
+      // model file's object is neither numbered among them nor moved.
+      if (!attrs.objectid || attrs["p:path"]) return whole;
+      const instance = seen[attrs.objectid] ?? 0;
+      seen[attrs.objectid] = instance + 1;
+      const move = moves.get(`${attrs.objectid}:${instance}`);
+      if (!move || (Math.abs(move[0]) < 1e-9 && Math.abs(move[1]) < 1e-9)) return whole;
+      moved = true;
+      const m = parseTransform(attrs.transform);
+      m[9] += move[0];
+      m[10] += move[1];
+      const transform = `transform="${formatTransform(m)}"`;
+      // The one parseAttrs read: a second transform beside it would be a broken file.
+      const rest = replaceAttr(attrStr, "transform", transform) ?? `${attrStr} ${transform}`;
+      return `<item${rest}${close ?? ""}>`;
+    },
+  );
   return moved ? out : null;
 }
 
@@ -344,6 +355,7 @@ export function retargetSettings(config: Settings, recipe: PrinterRecipe): Retar
 
   out.printer_settings_id = recipe.preset;
   if (recipe.model) out.printer_model = recipe.model;
+  out.printer_variant = String(recipe.nozzle);
   out.inherits_group = Array.from({ length: count + 2 }, () => "");
   diff[count + 1] = "";
   out.different_settings_to_system = diff;

@@ -22,6 +22,12 @@ const remoteDispatcher = new Agent({ connect: { lookup: guardedLookup } });
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
+/** A request connected only to addresses it resolved and found public, for an address another site handed over (an
+ *  upload's). Redirects are the caller's to refuse or check. */
+export function fetchPublic(url: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(url, { ...init, dispatcher: remoteDispatcher } as RequestInit & { dispatcher: Agent });
+}
+
 /** One checked request without following redirects; callers must validate the next hop separately. */
 export async function fetchRemoteHop(url: string, init: RequestInit = {}, browser = false): Promise<Response> {
   await validateRemoteUrl(url);

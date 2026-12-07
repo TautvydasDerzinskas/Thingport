@@ -2,7 +2,7 @@
 
 Everything Thingport does, each with its page in the docs. The [README](../README.md#features) picks out the highlights.
 
-- **[Import from 23 sites](features/importing.md)** — MakerWorld, Printables, Thingiverse, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, OwlCAD, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker and VoxelShare
+- **[Import from 25 sites](features/importing.md)** — MakerWorld, Printables, Thingiverse, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, OwlCAD, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine and Redpah
 - **[Your own import queue, in one line that survives a restart](features/importing.md#the-import-queue)**
 - **[Import bookmarklet](guides/bookmarklet.md)**
 - **[Synced collections](guides/synced-collections.md)**
@@ -15,17 +15,21 @@ Everything Thingport does, each with its page in the docs. The [README](../READM
 - **[Print quality checks](features/print-quality.md)**
 - **[Studio: design parts with an AI, or by hand](guides/studio.md)**
 - **[Open a 3MF in Studio with its plates and colours, and give a design its print settings](guides/studio.md#plates-colors-and-export)**
+- **[Several print profiles in one Studio design, each its own 3MF](guides/studio.md#plates-colors-and-export)**
 - **[AI categorization and descriptions, on a local model or Claude](guides/ai.md)**
 - **[Organize, search and bulk-edit](features/organize-and-search.md)**
 - **[Sort by name, or flip any sort](features/organize-and-search.md#search)**
 - **[Dashboard](features/dashboard.md)**
 - **[Profile, activity and achievements](features/profile-and-activity.md)**
-- **[Author pages](features/authors.md)**
+- **[Author pages, with details an admin can correct](features/authors.md)**
 - **[Open in your slicer](features/slicers.md)**
 - **[Send to your printer or a webhook: OctoPrint, Klipper, PrusaLink, Home Assistant, n8n, Node-RED](guides/send-to.md)**
 - **[Adapted 3MFs: a model opens in your slicer as if it had been made there, for your printer](features/adapted-3mf.md)**
+- **[Publish to ten sites: MakerWorld, Printables, Thingiverse, Creality Cloud, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space, MakerOnline and eufyMake, several at once](features/publishing.md)**
+- **[Pictures of a model on real surfaces, for when there's no photo of a print](features/3d-previews.md#pictures-on-real-surfaces)**
+- **[Printed or not: print records, and "Did you print it?" after a download](guides/tools.md#record-a-completed-print)**
 - **[Print profiles on the model page, with their print time, filament and plates](features/importing.md#what-comes-with-a-model)**
-- **[Everything to print it: instructions and parts lists, opened on the model page](features/supporting-files.md)**
+- **[Everything to print it: instructions and parts lists, opened on the model page, and added to your own models](features/supporting-files.md)**
 - **[Licences: what each model lets you do, filters by it, and LICENSE.txt beside the files](features/licenses.md)**
 - **[Customize models that came with their OpenSCAD script](features/supporting-files.md#models-you-can-generate-again)**
 - **[Download as ZIP](features/downloads.md)**
@@ -34,15 +38,16 @@ Everything Thingport does, each with its page in the docs. The [README](../READM
 - **[Repair models whose files are gone](features/storage.md#when-the-files-are-gone)**
 - **[Multi-user](features/multi-user.md)**
 - **[Social: collections shared with the people you pick or with everyone, public models, Explore, profiles and chats](features/social.md)**
-- **[Connected instances: pair with other Thingport instances, even from a home network](features/connected-instances.md)**
-- **[Single sign-on](guides/single-sign-on.md)**
+- **[Connected instances: pair with other Thingport instances, even from a home network, and share public chat rooms](features/connected-instances.md)**
+- **[Single sign-on, beside email and password or instead of it](guides/single-sign-on.md)**
 - **[Administration](features/administration.md)**
 - **[System Health](guides/system-health.md)**
 - **[API token](guides/api-token.md)**
 - **[Connect an AI assistant (MCP)](guides/mcp.md)**
 - **[Custom dashboard widgets](guides/custom-widgets.md)**
 - **[Tools: planners, generators, calculators and a 3MF normalizer](guides/tools.md)**
-- **[A print queue and a filament shelf the household shares, notes on models and a 3D printing wiki](guides/tools.md#the-tools-in-the-repository)**
+- **[A print queue the household shares, with print requests, a filament shelf, notes on models and a 3D printing wiki](guides/tools.md#the-tools-in-the-repository)**
+- **[Bookmark tools in the sidebar](guides/tools.md)**
 - **[Make your own tools, or have an AI write them](guides/tools.md#have-an-ai-write-one)**
 - **[Light and dark themes, accent colours, the thumbnail you pick, in English, German, Spanish, French, Lithuanian, Russian, Ukrainian, Belarusian and Simplified Chinese](features/appearance.md)**
 - **[Self-hosted](../README.md#installation)**

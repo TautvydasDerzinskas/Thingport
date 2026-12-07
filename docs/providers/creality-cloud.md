@@ -9,6 +9,7 @@ details and collections need nothing; its files and your likes go only to a sign
 | Thingport Grab | **Recommended** -- sends each new sign-in as you sign in on the site                                         |
 | FlareSolverr   | Not used                                                                                                     |
 | Imports        | Models with print profiles, collections (private too), your likes, [synced](../guides/synced-collections.md) |
+| Publishing     | [Your models](../features/publishing.md), private or public, their 3MFs as print profiles                    |
 
 ## What comes in
 
@@ -17,6 +18,14 @@ details and collections need nothing; its files and your likes go only to a sign
 - Collections, private ones included, read with nothing; your likes, through your sign-in.
 - Its 3MFs are Creality Print projects; other slicers open them as [adapted 3MFs](../features/adapted-3mf.md), and Thingport
   Grab downloads them adapted on Creality Cloud itself, once you allow it there.
+
+## Publishing
+
+[Publish your models](../features/publishing.md) to it with the sign-in imports use. Each 3MF goes as a print profile, a
+Creality Print project for one of Creality's printers: a Bambu Studio, OrcaSlicer or PrusaSlicer project is made one for
+the printer you pick, as Creality Cloud slices each on upload and reads only Creality Print's own well. It takes up to 9
+pictures, a title of up to 60 characters and 20 tags. A public model goes through its review first; a private one is
+there at once.
 
 ## Setup
 

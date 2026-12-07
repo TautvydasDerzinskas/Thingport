@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../db";
 import { HttpError } from "../utils/fileUtils";
 import { createLogger } from "../logger";
+import { outsideLanes } from "../modelFiles/lane";
 import { createLog } from "./auditLog";
 import { createNotification } from "./notificationService";
 import { resolveAiProvider, type ResolvedAiProvider } from "./aiConnectionService";
@@ -333,13 +334,17 @@ async function notifyFailure(userId: string, printId: string, error: unknown): P
 
 /** Import creation never waits on a provider. */
 export function enqueueAiDescription(userId: string, printId: string): void {
-  void getAiDescriptionSettings().then(
-    (settings) => {
-      if (!aiDescriptionsEnabled(settings) || !settings.onImport) return;
-      // improvePrintDescription logs its own outcome and failure.
-      return improvePrintDescription(userId, printId, { source: "import" }).catch(() => undefined);
-    },
-    (error) => log.warn("could not read the settings for an imported model", { print: printId, error }),
+  // Asks a provider: with no turn's context, whoever asks (Lane 3).
+  outsideLanes(
+    () =>
+      void getAiDescriptionSettings().then(
+        (settings) => {
+          if (!aiDescriptionsEnabled(settings) || !settings.onImport) return;
+          // improvePrintDescription logs its own outcome and failure.
+          return improvePrintDescription(userId, printId, { source: "import" }).catch(() => undefined);
+        },
+        (error) => log.warn("could not read the settings for an imported model", { print: printId, error }),
+      ),
   );
 }
 

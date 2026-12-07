@@ -12,7 +12,8 @@ collections, find models, read their files, and save the models it makes.
 
 Open **Tools** in the sidebar. Double-click a tool to open it, or press <kbd>Enter</kbd> on it; right-click it, or press
 the context menu key, for **About**, **Its models** and, on your own tools, **Edit** and **Delete** (an admin also gets
-**Uninstall** on an installed one). From anywhere, <kbd>⌘</kbd><kbd>S</kbd> (<kbd>Ctrl</kbd><kbd>S</kbd>) opens search,
+**Uninstall** on an installed one). **Bookmark tool** in that menu, or the bookmark button in a tool's window, pins it
+to the sidebar's **Bookmarks**: clicking it there opens its window over whatever page you're on. From anywhere, <kbd>⌘</kbd><kbd>S</kbd> (<kbd>Ctrl</kbd><kbd>S</kbd>) opens search,
 where `!tool` lists them: every tool you can open is there by name, and picking one opens its window. An admin can open
 an installed tool from **Administration → Tools** as well, with **Open** in its right-click menu or in its details.
 
@@ -69,12 +70,34 @@ An installed tool can show up beside your models, not only in its window:
 - **On the model's page itself**: Print queue's chips in the info box, Filament shelf's **Filaments** tab and the ring
   on the picture, and Notes' sticky note in its corner.
 
+### Record a completed print
+
+On a model you own, the chip beside its views says **Not printed** or **Printed**, with the number of copies once
+there's more than one. Click it:
+
+- **Mark as printed** records one copy printed today, on a printer from Configuration → Printers: the one your most
+  recent record used that's still in that list, or else the first one there.
+- **Add print record** opens a dialog for the date, the number of copies, the printer (yours first, then any other
+  printer, or a name of your own), the filament and notes. The filaments of the model's print profiles and of your
+  latest records are a click away.
+- **Print history** lists the records. Edit one with its pencil; removing one takes its copies off the count, and a
+  model with none left is not printed again.
+
+Downloading a model or opening it in a slicer doesn't count as a print. Instead, a model not printed yet asks
+**Did you print it?** in the bottom right corner of its page. **Yes, printed** marks it as printed, and **Add
+details** then opens that record. **No** puts the question away until the next download or slicer open; **×** only
+until you come back to the page.
+
+Nothing is sent to a printer, and the records are separate from the Print queue tool's board.
+
 ### Print queue
 
 A print queue the household shares. Add a model with **Add to print queue**, from its page or a grid selection, or with
 **Add model** on the board. The board has a column per status: drag a card from **Queued** to **Printing**, **Printed**
 or **Failed**, or put your queued cards in order. The model's page shows who has it queued, is printing it or printed it,
-on everyone's copy of it. **Shared with everyone** picks whom your prints reach. More in its
+on everyone's copy of it. **Shared with everyone** picks whom your prints reach. Pick **See and print them** there to
+let someone print your requests: they get **Print it** on your waiting cards, your models open to them while they wait
+or print, and you get a notification when they mark one printed or failed. More in its
 [README](../../tools/print-queue/README.md).
 
 ### Filament shelf

@@ -11,7 +11,9 @@ import { ASSET_SUBFOLDERS } from "../../src/services/modelAssets";
 // here rather than by modelAssets' ownedAssetFiles, so a bug there isn't also in what judges it.
 
 /** Whose library: tests share one database and one storage folder, so only these users' rows and folders are read. */
-export type Scope = { userIds: readonly string[] };
+/** `everyOperation`: operations of anyone, a removal's (which has no owner) and a deleted user's among them, rather
+ *  than only those of `userIds`, which tests sharing one database keep to. */
+export type Scope = { userIds: readonly string[]; everyOperation?: boolean };
 
 export type Rule =
   /** A plate's or file's row whose file isn't there. */
@@ -33,7 +35,9 @@ export type Rule =
   /** A prepared slot naming a row that isn't the model's own prepared print. */
   | "prepared-slot"
   /** A tool's plate whose file is gone or not its size, or with anything at the path reserved for it. */
-  | "tool-plate";
+  | "tool-plate"
+  /** An operation on a model's files left RUNNING once everything has settled (src/modelFiles/journal.ts). */
+  | "operation-running";
 
 export type Violation = { rule: Rule; path?: string; printId?: string; id?: string; detail?: string };
 
@@ -67,7 +71,7 @@ async function filesBelow(dir: string): Promise<string[]> {
 }
 
 /** Every rule the library of `scope` breaks, one violation each time; empty when it's whole. Read-only. */
-export async function checkLibraryInvariants({ userIds }: Scope): Promise<Violation[]> {
+export async function checkLibraryInvariants({ userIds, everyOperation }: Scope): Promise<Violation[]> {
   const prints = await prisma.print.findMany({
     where: { userId: { in: [...userIds] } },
     include: {
@@ -168,6 +172,14 @@ export async function checkLibraryInvariants({ userIds }: Scope): Promise<Violat
       if (pictureOwners.get(path.dirname(abs))?.has(path.basename(abs).split(".")[0])) continue;
       found.push({ rule: "unowned", path: abs });
     }
+  }
+  // Every operation on a model's files ends committed or aborted: one left RUNNING means a writer neither committed nor
+  // aborted it.
+  for (const op of await prisma.modelOperation.findMany({
+    where: { status: "RUNNING", ...(!everyOperation && { userId: { in: [...userIds] } }) },
+    select: { id: true, printId: true, kind: true },
+  })) {
+    found.push({ rule: "operation-running", id: op.id, printId: op.printId ?? undefined, detail: op.kind });
   }
   return found;
 }

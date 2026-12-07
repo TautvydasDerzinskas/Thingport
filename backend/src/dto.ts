@@ -22,6 +22,7 @@ import type {
 } from "@prisma/client";
 import type { AssetHome } from "./services/modelAssets";
 import type { PrintProfileOut } from "./services/printProfileService";
+import type { SiteLinkOut } from "./services/siteLinkService";
 import { plateThumbPath } from "./services/printService";
 import { previewImageExists, previewImagePath } from "./services/previewImageService";
 import { preparedFilename } from "./services/preparedPrint";
@@ -43,6 +44,7 @@ import type { LineOut, OwnQueue, QueueJobRow, QueueJobView } from "./services/im
 import type { ImportOutcome } from "./services/modelNotifications";
 import { capsOf, kindOfStored, type Caps, type FileRole, type Kind } from "./files/kinds";
 import { withPlace } from "./modelFiles/pending";
+import { authorProfileUrl, storedProfilePage } from "./services/authorProfileUrl";
 
 export type UserOut = {
   id: string;
@@ -81,6 +83,13 @@ export type AuthorOut = {
   background_url: string | null;
   // Whether any account has claimed this author. Only GET /author/:id computes it; false elsewhere.
   is_linked: boolean;
+  /** Their page on the provider: the one the import saved, else built from their id (MakerWorld) or found in `links`. */
+  profile_url: string | null;
+  /** Raised by every write to the author: of two copies, the page keeps the higher, whatever order they came in. */
+  version: number;
+  /** When the row was made. An author deleted with their last model and imported again is a new row whose version
+   *  starts over, so copies are ordered by this first. */
+  created_at: string;
 };
 
 export function toAuthorOut(author: Author, isLinked = false): AuthorOut {
@@ -96,6 +105,14 @@ export function toAuthorOut(author: Author, isLinked = false): AuthorOut {
     avatar_url: author.avatarUrl,
     background_url: author.backgroundUrl,
     is_linked: isLinked,
+    // Never from links an admin edited: those aren't the site's, and the page the provider builds from the id stays.
+    // A stored one only if it's a creator's page on the site: the migration copied an old import's first link, which
+    // wasn't always one.
+    profile_url:
+      storedProfilePage(author.provider, author.profileUrl) ??
+      authorProfileUrl({ ...author, links: author.linksEdited ? [] : author.links }),
+    version: author.version,
+    created_at: author.createdAt.toISOString(),
   };
 }
 
@@ -107,6 +124,12 @@ export type PreparedPrintOut = {
   estimated_seconds?: number | null;
   format?: string | null;
   removable: boolean;
+  /** Its own file's id (renamed or made a supporting file again through `/files/:id`), name, folder and size, when the
+   *  prepared print is a file of its own; absent when the plates themselves are the sliced files. */
+  id?: string;
+  filename?: string;
+  folder?: string | null;
+  size?: number;
   /** As a plate's, when the prepared print is a file of its own; null when the plates themselves are the sliced files. */
   content_kind?: Kind | null;
   caps?: Caps | null;
@@ -172,6 +195,8 @@ export type PreviewImageOut = {
 
 export type PrintOut = {
   id: string;
+  /** Rises with every change to the model (Print.revision): the page shows an answer only when it isn't older. */
+  revision: number;
   /** Set on a model a tool brought: it can be opened and downloaded but not edited or deleted. */
   tool_id: string | null;
   name: string;
@@ -235,6 +260,9 @@ export type PrintOut = {
   slicer_filename: string | null;
   view_count: number;
   print_count: number;
+  /** Set while the model, still unprinted, waits for its owner to say whether a download or slicer open of it got
+   *  printed: `at` is when that was. Null once answered, once printed, and on anyone else's view of it. */
+  print_ask: { at: string; kind: "download" | "slicer" } | null;
   is_favorite: boolean;
   // source_url is the reconstructed original model page.
   source_provider: string | null;
@@ -250,6 +278,10 @@ export type PrintOut = {
   /** Set on a copy of a partner instance's model (federation/remoteCopy.ts), on the detail fetch only: where it
    *  came from. */
   copied_from_remote: RemoteOriginOut | null;
+  /** Its pages on other sites beside its source, oldest first, on the detail fetch only (services/siteLinkService.ts). */
+  site_links?: SiteLinkOut[];
+  /** The sites of its links, one per link in the order they were added: on a list's models, for their cards. */
+  site_link_providers?: string[];
   /** On the detail fetch of a model with print profiles: reading them now would find something new, so its owner's
    *  model page starts that (POST /print/:id/profiles/fill); and one is already waiting or running. */
   profiles_pending?: boolean;
@@ -480,6 +512,10 @@ export function toPrintOut(
       estimated_seconds: (meta.estimated_seconds as number | null) ?? null,
       format: (meta.format as string | null) ?? null,
       removable: true,
+      id: preparedFile.id,
+      filename: preparedFile.filename,
+      folder: preparedFile.folder ?? null,
+      size: preparedFile.size,
       content_kind: kindOfStored(preparedFile.filename),
       caps: capsOf(kindOfStored(preparedFile.filename), preparedFile.filename, "prepared"),
     };
@@ -507,6 +543,7 @@ export function toPrintOut(
 
   return {
     id: print.id,
+    revision: print.revision,
     tool_id: print.toolId ?? null,
     name: print.name,
     title: print.title,
@@ -543,6 +580,10 @@ export function toPrintOut(
     slicer_filename: slicerFilename,
     view_count: print.viewCount,
     print_count: print.printCount,
+    print_ask:
+      print.printCount === 0 && print.printAskAt
+        ? { at: print.printAskAt.toISOString(), kind: print.printAskKind === "slicer" ? "slicer" : "download" }
+        : null,
     is_favorite: print.favoritedAt !== null,
     source_provider: print.sourceProvider,
     source_url: buildImportSourceUrl(print.sourceProvider, print.sourceExternalId),

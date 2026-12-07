@@ -4,12 +4,13 @@ Snapmaker's model platform, built around its U1 printer, with print profiles tun
 [space.snapmaker.cn](https://space.snapmaker.cn) in China. Its files go only to signed-in users, so every import runs as
 you.
 
-| At a glance    |                                                                                                 |
-| -------------- | ----------------------------------------------------------------------------------------------- |
-| Sign-in        | Your own Snapmaker sign-in, per user                                                            |
-| Thingport Grab | **Recommended, close to required** -- the sign-in lasts a day, and only Grab renews it          |
-| FlareSolverr   | Not used                                                                                        |
-| Imports        | Models with print profiles, your likes and bookmarks, [synced](../guides/synced-collections.md) |
+| At a glance    |                                                                                                                               |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Sign-in        | Your own Snapmaker sign-in, per user, for imports and publishing                                                              |
+| Thingport Grab | **Recommended, close to required** -- the sign-in lasts a day, and only Grab renews it                                        |
+| FlareSolverr   | Not used                                                                                                                      |
+| Imports        | Models with print profiles, your likes and bookmarks, [synced](../guides/synced-collections.md)                               |
+| Publishing     | [Your models](../features/publishing.md) to space.snapmaker.com as drafts, private or public, their 3MFs as U1 print profiles |
 
 ## What comes in
 
@@ -36,6 +37,22 @@ bookmarks there, import and sync from it. It has models, featured models and acc
 - Grab asks for the China site when you allow it on Snapmaker Space. If you allowed it before the China site was
   added, Grab keeps working on space.snapmaker.com; to use it on the China site too, allow Grab on space.snapmaker.cn
   and id.snapmaker.cn in your browser's extension settings (site access).
+
+## Publishing
+
+[Publish your models](../features/publishing.md) to space.snapmaker.com with the sign-in imports use. Each 3MF goes as a
+print profile for the Snapmaker U1, the only printer Snapmaker Space takes one for: a Bambu Studio, OrcaSlicer or
+PrusaSlicer project is made a Snapmaker Orca one for the U1, sent with its plates and their pictures. As Snapmaker Space
+does on upload, a profile whose filament, process or printer presets name another printer brand is turned down (its list
+of brands, read as the profile goes, decides). It takes a title of up to 50 characters, a description, which it needs,
+up to 20 tags of two characters or more, and original models and remixes, not reuploads. The first picture is the cover
+and comes first in its gallery, with up to 16 of the model's pictures in all. Each print profile shows the pictures
+picked for it, else its first plate's picture, and its description is its title followed by the model's.
+
+A draft holds only the first print profile picked: add the rest on Snapmaker Space as you finish it. Private and public
+models alike go through its review, with every print profile picked; until it's out, the run's link opens it in Snapmaker
+Space's upload form. Its page is among the model's links once the model is out, and the run waits for each print
+profile's review too, reporting one that's turned down.
 
 ## Setup
 

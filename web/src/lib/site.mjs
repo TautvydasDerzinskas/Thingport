@@ -15,12 +15,14 @@ export const SITE_DESCRIPTION = `Thingport is a free, open-source, self-hosted l
 
 export const LINKS = {
   github: REPO_URL,
+  demo: "https://demo.thingport.net",
   releases: `${REPO_URL}/releases`,
   issues: `${REPO_URL}/issues`,
   discussions: `${REPO_URL}/discussions`,
   license: `${REPO_URL}/blob/${BRANCH}/LICENSE`,
   sponsors: "https://github.com/sponsors/TautvydasDerzinskas",
   coffee: "https://buymeacoffee.com/TautvydasDerzinskas",
+  hosting: "https://www.simafri.com/en/managed-vps/",
 };
 
 /**
@@ -187,7 +189,7 @@ export const DOCS = [
     title: "3D previews",
     nav: "3D previews",
     description:
-      "Preview STL, 3MF, OBJ and STEP files in the browser, in their own colours where a model has them, with plate thumbnails and simplified previews of very detailed models.",
+      "Preview STL, 3MF, OBJ and STEP files in the browser, in their own colours where a model has them, with plate thumbnails, simplified previews of very detailed models and pictures of a model on real surfaces.",
   },
   {
     slug: "features/print-quality",
@@ -231,7 +233,8 @@ export const DOCS = [
     group: "Features",
     title: "Author pages",
     nav: "Author pages",
-    description: "A page for every author whose models you've saved, and your own designs under My models.",
+    description:
+      "A page for every author whose models you've saved, with details an admin can correct, and your own designs under My models.",
   },
   {
     slug: "features/slicers",
@@ -260,13 +263,23 @@ export const DOCS = [
       "Open a 3MF from any site in your slicer as if it had been made there: colours, parts, plates and print settings.",
   },
   {
+    slug: "features/publishing",
+    source: "docs/features/publishing.md",
+    group: "Features",
+    title:
+      "Publish to MakerWorld, Printables, Thingiverse, Creality Cloud, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space, MakerOnline and eufyMake",
+    nav: "Publishing",
+    description:
+      "Send a model from your library to MakerWorld, Printables, Thingiverse, Creality Cloud, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space, MakerOnline or eufyMake, or to several at once: its details, pictures and files. For the sites that take print profiles, each 3MF is checked as the site would, with the fixes Thingport can make.",
+  },
+  {
     slug: "features/supporting-files",
     source: "docs/features/supporting-files.md",
     group: "Features",
     title: "Everything to print it",
     nav: "Supporting files",
     description:
-      "Instructions, parts lists and a ready-to-print sliced file next to each model, opened right on its page, and models that came with their OpenSCAD script customized in your browser.",
+      "Instructions, parts lists and a ready-to-print sliced file next to each model, opened right on its page and added to your own models, and models that came with their OpenSCAD script customized in your browser.",
   },
   {
     slug: "features/file-kinds",
@@ -328,7 +341,7 @@ export const DOCS = [
     title: "Connected instances",
     nav: "Connected instances",
     description:
-      "Thingport instances connected as partners: one Explore, their models to download and copy, chats across instances, even from a home network the internet can't reach.",
+      "Thingport instances connected as partners: one Explore, their models to download and copy, chats and public rooms across instances, even from a home network the internet can't reach.",
   },
   {
     slug: "features/administration",
@@ -373,7 +386,7 @@ export const DOCS = [
     title: "Single sign-on (OIDC)",
     nav: "Single sign-on",
     description:
-      "Let people sign in to Thingport with Authentik, Pocket ID, Keycloak or any other OpenID Connect provider.",
+      "Let people sign in to Thingport with Authentik, Pocket ID, Keycloak or any other OpenID Connect provider, beside email and password or instead of it.",
   },
   {
     slug: "guides/connected-instances",
@@ -435,7 +448,7 @@ export const DOCS = [
     title: "Tools",
     nav: "Tools",
     description:
-      "Small apps that work with your library: planners, generators and calculators, a shared print queue and filament shelf, notes on models and a 3D printing wiki.",
+      "Small apps that work with your library, a click away in the sidebar once bookmarked: planners, generators and calculators, a shared print queue that takes print requests, a filament shelf, notes on models and a 3D printing wiki.",
   },
   {
     slug: "guides/studio",

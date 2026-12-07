@@ -38,13 +38,13 @@ vi.mock("../src/db", async (original) => {
     }),
   };
 });
-vi.mock("../src/utils/storageLock", async (original) => {
-  const actual = await original<typeof import("../src/utils/storageLock")>();
+vi.mock("../src/modelFiles/claim", async (original) => {
+  const actual = await original<typeof import("../src/modelFiles/claim")>();
   return {
     ...actual,
-    withStorageLock: <T>(fn: () => Promise<T>) => {
+    claim: <T>(fn: () => Promise<T>, key?: string) => {
       stage.lockCalls += 1;
-      return actual.withStorageLock(fn);
+      return actual.claim(fn, key);
     },
   };
 });
@@ -62,8 +62,8 @@ vi.mock("../src/services/printService", async (original) => {
   const actual = await original<typeof import("../src/services/printService")>();
   return {
     ...actual,
-    ensureAssetHome: async (printId: string) => {
-      const home = await actual.ensureAssetHome(printId);
+    ensureAssetHome: async (...args: Parameters<typeof actual.ensureAssetHome>) => {
+      const home = await actual.ensureAssetHome(...args);
       await stage.afterRead?.();
       return home;
     },
@@ -95,14 +95,15 @@ import { createApp } from "../src/app";
 import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { assetTarget, galleryImageFile, plateRenderFile, plateThumbFile } from "../src/services/modelAssets";
-import { addPreviewImage, reorderPreviewImages } from "../src/services/previewImageService";
+import { addPreviewImage } from "../src/services/previewImageService";
 import {
   ensureAssetHome,
   relocatePrint,
   renderPlateStoragePath,
   saveThumbFromBytes,
 } from "../src/services/printService";
-import { withStorageLock } from "../src/utils/storageLock";
+import { claim } from "../src/modelFiles/claim";
+import { pauseAt } from "./harness/lifecycle";
 
 const app = createApp();
 const stamp = Date.now();
@@ -228,6 +229,16 @@ const parkedAtLockOn = (table: string) =>
   );
 
 /** Until `count` calls after `since` have asked for the storage lock a test holds, so each has done what comes before it. */
+/** A change of a gallery's order made to its rows: the hooks run in the merge's turn, which a reorder would wait for. */
+async function setOrder(ids: string[]) {
+  await prisma.$transaction(async (tx) => {
+    for (const [index, id] of ids.entries()) {
+      await tx.previewImage.update({ where: { id }, data: { position: -(index + 1) } });
+    }
+    for (const [index, id] of ids.entries()) await tx.previewImage.update({ where: { id }, data: { position: index } });
+  });
+}
+
 const queuedAtLock = (since: number, count: number) =>
   vi.waitFor(() => expect(stage.lockCalls).toBeGreaterThanOrEqual(since + count), { timeout: 4000, interval: 20 });
 
@@ -551,7 +562,11 @@ describe("merging models", () => {
 
   it.each([
     ["a file on a merged model", (other: Model) => addLatePlate(other.id)],
-    ["a picture on a merged model", (other: Model) => addPreviewImage(other.id, ONE_PIXEL_PNG)],
+    // As a row: the hook runs in the merge's turn, which a picture's own save would wait for.
+    [
+      "a picture on a merged model",
+      (other: Model) => prisma.previewImage.create({ data: { printId: other.id, position: 1000 } }),
+    ],
     [
       "a description image on a merged model",
       (other: Model) => prisma.descriptionImage.create({ data: { printId: other.id, mime: "image/png", size: 1 } }),
@@ -633,7 +648,7 @@ describe("merging models", () => {
     const other = await makeModel();
     stage.afterRead = async () => {
       stage.afterRead = null;
-      await reorderPreviewImages(kept.id, [second!.id, first!.id, gone!.id]);
+      await setOrder([second!.id, first!.id, gone!.id]);
       await prisma.previewImage.delete({ where: { id: gone!.id } });
     };
 
@@ -672,7 +687,7 @@ describe("merging models", () => {
     const red = await addPreviewImage(other.id, await solid({ r: 255, g: 0, b: 0 }));
     stage.afterRead = async () => {
       stage.afterRead = null;
-      await reorderPreviewImages(other.id, [red!.id, green!.id]);
+      await setOrder([red!.id, green!.id]);
     };
 
     expect((await merge(kept.id, [other.id])).status).toBe(200);
@@ -718,16 +733,16 @@ describe("merging models", () => {
   it("takes along a picture that arrived while its pictures were waiting to move", async () => {
     const category = await makeCategory("category");
     const model = await makeModel({ files: [] });
-    let release = () => {};
-    const released = new Promise<void>((resolve) => (release = resolve));
-    // As a merge copying into this folder holds it.
-    const holding = withStorageLock(() => released);
-    const since = stage.lockCalls;
+    // The move holds the model's turn while it picks its pictures' new folder; the picture waits for that turn.
+    const picking = pauseAt("fileState:path.taken", 1);
     const assigning = assign([model.id], category.id).then((res) => res);
-    const image = await queuedAtLock(since, 1)
-      .then(() => addPreviewImage(model.id, ONE_PIXEL_PNG))
-      .finally(release);
-    await holding;
+    await picking.reachedBy(assigning);
+    const queued = pauseAt("lock:lane", 1, { path: model.id });
+    const adding = addPreviewImage(model.id, ONE_PIXEL_PNG);
+    await queued.reachedBy(adding);
+    queued.release();
+    picking.release();
+    const image = await adding;
 
     expect((await assigning).status).toBe(200);
     const { assetsPath } = await prisma.print.findUniqueOrThrow({ where: { id: model.id } });
@@ -735,7 +750,7 @@ describe("merging models", () => {
     expect(fs.existsSync(assetTarget(assetsPath!, galleryImageFile(image!.id)))).toBe(true);
   });
 
-  it("leaves every file where its record finds it when two moves of one model overlap", async () => {
+  it("moves one model's files one move at a time, each record finding its file, by the change saved last", async () => {
     const [first, second] = [await makeCategory("category"), await makeCategory("category")];
     const model = await makeModel();
     const image = await addPreviewImage(model.id, ONE_PIXEL_PNG);
@@ -748,12 +763,22 @@ describe("merging models", () => {
     const read = await prisma.print.findUniqueOrThrow({ where: { id: model.id }, include: { plates: true } });
     let release = () => {};
     const released = new Promise<void>((resolve) => (release = resolve));
-    const holding = withStorageLock(() => released);
+    const holding = claim(() => released);
     const since = stage.lockCalls;
-    // Both read the model before either has moved anything, and both wait their turn at the lock.
-    const moves = [first, second].map((category) => relocatePrint({ ...read, categoryId: category.id }, read.plates));
-
-    await queuedAtLock(since, 2).finally(release);
+    // The first move, of the first change, holds the model's turn while it waits for the lock; the second change is
+    // saved meanwhile, and its move waits for that turn.
+    await prisma.print.update({ where: { id: model.id }, data: { categoryId: first.id } });
+    const moves = [relocatePrint(read)];
+    try {
+      await queuedAtLock(since, 1);
+      await prisma.print.update({ where: { id: model.id }, data: { categoryId: second.id } });
+      const queued = pauseAt("lock:lane", 1, { path: model.id });
+      moves.push(relocatePrint(read));
+      await queued.reachedBy(moves[1]);
+      queued.release();
+    } finally {
+      release();
+    }
     await holding;
     await Promise.all(moves);
 
@@ -775,9 +800,14 @@ describe("merging models", () => {
     ];
     let release = () => {};
     const released = new Promise<void>((resolve) => (release = resolve));
-    const holding = withStorageLock(() => released);
+    const holding = claim(() => released);
+    // The change is saved first: a move lays the model out as it's saved.
+    await prisma.print.updateMany({
+      where: { id: { in: models.map((model) => model.id) } },
+      data: { categoryId: category.id },
+    });
     const since = stage.lockCalls;
-    const move = (model: Model) => relocatePrint({ ...model, categoryId: category.id }, model.plates);
+    const move = (model: Model) => relocatePrint(model);
     const moves = models.map(move);
 
     // Each has picked its place, and found it free, by the time it asks for the lock.

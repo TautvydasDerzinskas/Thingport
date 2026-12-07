@@ -3,8 +3,9 @@
 import { licenseIdFromText, licenseIdFromUrl, type ProviderLicense } from "../../services/licenseCatalog";
 import { textOfHtml } from "../../utils/htmlEntities";
 
-// Its licences by id, from its own list (the API's `licenses`). Creative Commons ones link the 4.0 deeds.
-const BY_ID: Record<string, string> = {
+/** Its licences by id, from its own list (the API's `licenses`), as Thingport ids. Creative Commons ones link the 4.0
+ *  deeds. Publishing reads it the other way round. */
+export const PRINTABLES_LICENSE_IDS: Record<string, string> = {
   "7": "CC0-1.0",
   "1": "CC-BY-4.0",
   "2": "CC-BY-SA-4.0",
@@ -61,7 +62,7 @@ export function printablesLicenseFrom(license: unknown): ProviderLicense | null 
         : {}),
     };
   }
-  const known = BY_ID[raw];
+  const known = PRINTABLES_LICENSE_IDS[raw];
   if (known) return OWN_WORDING.has(raw) ? { id: known, raw, terms: wording(content) } : { id: known, raw };
   // One added since: by its link, else its name.
   const href = content?.match(/href="([^"]+)"/)?.[1] ?? null;

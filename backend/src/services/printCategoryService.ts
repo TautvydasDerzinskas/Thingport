@@ -83,8 +83,7 @@ export async function setPrintCategory(
   if (!updated.count) return null;
 
   const next = await prisma.print.findUniqueOrThrow({ where: { id: print.id } });
-  const plates = await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
-  await relocatePrint(next, plates).catch((error: unknown) => {
+  await relocatePrint(next).catch((error: unknown) => {
     if (!options.keepIfFilesStay) throw error;
     log.warn("couldn't move a model's files to its category", { print: print.id, error });
   });

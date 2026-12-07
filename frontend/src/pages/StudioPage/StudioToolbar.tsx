@@ -105,6 +105,8 @@ type Props = {
   /** Saves the design to the library as a model. */
   onSaveToLibrary: () => void;
   onParameters: () => void;
+  /** The Parameters panel is open, floating or as a tab. */
+  parametersShown: boolean;
   /** Whether the measure tool is on, and turns it on or off. */
   measuring: boolean;
   onMeasure: () => void;
@@ -309,7 +311,12 @@ export default function StudioToolbar(props: Props) {
             <RedoIcon />
           </Tool>
           <Gap />
-          <Tool label={t("studio.parameters.title")} disabled={noDesign} onClick={props.onParameters}>
+          <Tool
+            label={t("studio.parameters.title")}
+            disabled={noDesign}
+            active={props.parametersShown}
+            onClick={props.onParameters}
+          >
             <TuneOutlinedIcon />
           </Tool>
           <Gap />

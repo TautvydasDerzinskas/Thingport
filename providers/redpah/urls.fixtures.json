@@ -1,0 +1,56 @@
+[
+  {
+    "url": "https://redpah.com/product/11003/elecrow-esp32-rotary-display-backplate",
+    "expect": {
+      "provider": "redpah",
+      "kind": "model",
+      "externalId": "11003"
+    }
+  },
+  {
+    "url": "https://www.redpah.com/product/0232/?ref=home#comments",
+    "expect": {
+      "provider": "redpah",
+      "kind": "model",
+      "externalId": "232"
+    }
+  },
+  {
+    "url": "https://redpah.com/product/4259",
+    "expect": {
+      "provider": "redpah",
+      "kind": "model",
+      "externalId": "4259"
+    }
+  },
+  {
+    "url": "https://redpah.com/account/favorites",
+    "expect": {
+      "provider": "redpah",
+      "kind": "list",
+      "externalId": "likes",
+      "listKind": "likes"
+    }
+  },
+  {
+    "url": "https://redpah.com/account/products/11003/edit",
+    "expect": {
+      "provider": null,
+      "kind": null
+    }
+  },
+  {
+    "url": "https://redpah.com/profile/236760/dt-test",
+    "expect": {
+      "provider": null,
+      "kind": null
+    }
+  },
+  {
+    "url": "https://redpah.com.example.com/product/11003",
+    "expect": {
+      "provider": null,
+      "kind": null
+    }
+  }
+]

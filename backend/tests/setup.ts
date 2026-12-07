@@ -83,7 +83,7 @@ vi.mock("../src/utils/browserFetch", async (importOriginal) => ({
       redirect,
     }: {
       method?: string;
-      body?: string;
+      body?: string | FormData;
       headers?: Record<string, string>;
       signal?: AbortSignal;
       redirect?: RequestRedirect;

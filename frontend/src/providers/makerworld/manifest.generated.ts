@@ -56,6 +56,16 @@ export default {
     syncsNewOnly: true,
     rawFilesZip: true,
     adapted3mfs: ["bambu"],
+    publish: {
+      titleMax: 50,
+      content: "profiles",
+      profileTitleMax: 60,
+      minPictures: 3,
+      maxPictures: 16,
+      profilePictures: 1,
+      sources: ["original", "remix"],
+      visibilities: ["draft", "private", "public"],
+    },
   },
   examples: {
     model: "https://makerworld.com/en/models/123456-example-model",

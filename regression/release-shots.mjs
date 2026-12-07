@@ -3,16 +3,17 @@
 // thing each one is about and written as WebP into release-notes/screenshots/, named after the version:
 //
 //   THINGPORT_PASSWORD='…' npm --prefix regression run release-shots -- --url https://thingport.example \
-//     --email me@example.com --model <id> --studio-design <id>
+//     --email me@example.com --model <id> --publish-model <id> --printed-model <id>
 //
 // Options, also settable as env vars:
 //   --url                 THINGPORT_URL              instance to capture (required)
 //   --email               THINGPORT_EMAIL            admin account to sign in with (required)
 //   --password            THINGPORT_PASSWORD
-//   --model               SCREENSHOT_MODEL           a model with a few pictures, for its menu, Edit model's thumbnail
-//                                                    and its supporting files (made up in the browser)
-//   --studio-design       SCREENSHOT_STUDIO_DESIGN   a Studio design opened from a 3MF, its plates in colour and a print
-//                                                    profile set, for the Studio shots
+//   --model               SCREENSHOT_MODEL           a model for Edit model's files, its supporting files made up in the
+//                                                    browser
+//   --publish-model       SCREENSHOT_PUBLISH_MODEL   a model of your own design with a description, a 3MF and a picture,
+//                                                    for the publishing wizard and the generated pictures
+//   --printed-model       SCREENSHOT_PRINTED_MODEL   a model with a print record, for its print history
 //   --host-rules          SCREENSHOT_HOST_RULES      Chromium --host-resolver-rules, for names this machine can't resolve
 //   --no-blur                                        leave addresses unblurred, on a demo instance of made-up handles
 //   --version             RELEASE_SHOTS_VERSION      names the files, default the version the notes name
@@ -21,10 +22,10 @@
 //   --out                 RELEASE_SHOTS_OUT          output folder, default release-notes/screenshots
 //   --headed                                         show the browser
 //
-// Shots needing something the instance doesn't have, such as a Studio design, are skipped with a line saying so, and
-// the rest still run. Nothing in the library is changed: dialogs and menus are only opened, and what a shot needs of
-// the account that it may not have -- a model's README, parts list and assembly guide, Send to places -- is answered
-// in the browser. A tool's pictures are its own screenshots, converted. Email addresses are blurred. The account's
+// Shots needing something the instance doesn't have, such as a printed model, are skipped with a line saying so, and
+// the rest still run. Nothing in the library is changed: dialogs and menus are only opened, the publishing wizard is
+// filled in but never sent, and what a shot needs of the account that it may not have -- a model's README, parts list
+// and assembly guide, partners' public rooms -- is answered in the browser. A tool's pictures are its own screenshots, converted. Email addresses are blurred. The account's
 // theme and print profiles layout are switched for the run and restored afterwards.
 //
 // Thingport Grab's own pictures aren't covered: they come from `npm --prefix extension run screenshots`, which loads
@@ -43,7 +44,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
-import { stubSendTargets, stubSupportingFiles } from "./shot-stubs.mjs";
+import { stubPartnerRooms, stubSupportingFiles } from "./shot-stubs.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -63,7 +64,8 @@ const { values: args } = parseArgs({
     email: { type: "string" },
     password: { type: "string" },
     model: { type: "string" },
-    "studio-design": { type: "string" },
+    "publish-model": { type: "string" },
+    "printed-model": { type: "string" },
     "host-rules": { type: "string" },
     "no-blur": { type: "boolean", default: false },
     version: { type: "string" },
@@ -83,7 +85,8 @@ const baseUrl = (args.url || process.env.THINGPORT_URL || "").replace(/\/+$/, ""
 const email = args.email || process.env.THINGPORT_EMAIL;
 const password = args.password || process.env.THINGPORT_PASSWORD;
 const model = args.model || process.env.SCREENSHOT_MODEL;
-const studioDesign = args["studio-design"] || process.env.SCREENSHOT_STUDIO_DESIGN;
+const publishModel = args["publish-model"] || process.env.SCREENSHOT_PUBLISH_MODEL;
+const printedModel = args["printed-model"] || process.env.SCREENSHOT_PRINTED_MODEL;
 const hostRules = args["host-rules"] || process.env.SCREENSHOT_HOST_RULES;
 const theme = args.theme || process.env.RELEASE_SHOTS_THEME || "light";
 const only = list(args.only || process.env.RELEASE_SHOTS_ONLY);
@@ -167,166 +170,185 @@ async function blurEmails(page) {
 /** The nearest card around a locator. */
 const cardOf = (locator) => locator.locator("xpath=ancestor::*[contains(@class, 'MuiPaper-root')][1]");
 
-/** A design opened in Studio, its bodies built: a 3MF's meshes are made in a worker once the design arrives. */
-async function openDesign(page) {
-  await open(page, `/studio?design=${encodeURIComponent(studioDesign)}`);
-  await page.getByRole("button", { name: "Edit design" }).waitFor({ timeout: 60000 });
-  await page.locator("canvas").first().waitFor();
-  await page.waitForTimeout(10000);
-}
-
-/** The camera on the plate, then a little closer, so the bodies fill the view rather than the bed's grid. */
-async function frameDesign(page) {
-  const home = page.getByRole("button", { name: "Home view" });
-  if (await home.isVisible().catch(() => false)) await home.click();
-  await page.waitForTimeout(1200);
-  const canvas = await page.locator("canvas").first().boundingBox();
-  if (!canvas) return;
-  await page.mouse.move(canvas.x + canvas.width * 0.5, canvas.y + canvas.height * 0.55);
-  for (let i = 0; i < 3; i++) {
-    await page.mouse.wheel(0, -120);
-    await page.waitForTimeout(150);
-  }
-  await page.waitForTimeout(1200);
-}
-
-/** The model's page with its ⋯ menu open: in the page's header it lays its actions out as tiles. */
-async function openModelMenu(page) {
-  await open(page, `/models/${encodeURIComponent(model)}`);
+/** The model's page with its ⋯ menu open at **Publish to…**, its sites listed: returns the first, MakerWorld. */
+async function openPublishMenu(page) {
+  await open(page, `/models/${encodeURIComponent(publishModel)}`);
   await page.getByRole("button", { name: "More actions" }).first().click();
-  const download = page.getByRole("menuitem", { name: "Download" }).first();
-  await download.waitFor();
+  await page.getByRole("menuitem", { name: "Publish to…" }).click();
+  const first = page.getByRole("menuitem", { name: "MakerWorld", exact: true });
+  await first.waitFor();
   await settle(page, 500);
-  return download;
+  return first;
+}
+
+/** What the wizard asks that a model doesn't say: a category, tags and a licence. Only the form changes. */
+async function fillPublishDetails(page, dialog) {
+  await dialog.getByRole("combobox", { name: /^Category on/ }).click();
+  const categories = page.getByRole("listbox");
+  await categories.waitFor();
+  let picked = false;
+  for (const name of [/^Fashion/, /Gadget/, /^Hobby/]) {
+    const option = categories.getByRole("option", { name }).first();
+    if (!picked && (await option.count())) {
+      await option.click();
+      picked = true;
+    }
+  }
+  if (!picked) await categories.getByRole("option").nth(1).click();
+  await addTags(dialog);
+  const license = dialog.getByRole("combobox", { name: /^Licen[cs]e/ });
+  if ((await license.textContent())?.trim().replace(/\u200b/g, "") === "") {
+    await license.click();
+    await page
+      .getByRole("option", { name: /Attribution 4\.0/ })
+      .first()
+      .click();
+  }
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.mouse.move(VIEWPORT.width - 1, VIEWPORT.height - 1);
+  await settle(page, 800);
+}
+
+async function addTags(dialog) {
+  const tags = dialog.getByLabel(/^Tags/);
+  for (const tag of ["keychain", "logo", "multicolour"]) {
+    await tags.fill(tag);
+    await tags.press("Enter");
+  }
+}
+
+/** Edit model, from the model's ⋯ menu. */
+async function openEditModel(page, id) {
+  await open(page, `/models/${encodeURIComponent(id)}`);
+  await page.getByRole("button", { name: "More actions" }).first().click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit model" });
+  await dialog.getByRole("button", { name: /^Files/ }).waitFor();
+  return dialog;
 }
 
 const SHOTS = [
   {
-    name: "studio-3mf",
+    name: "publish-menu",
     run: async (page) => {
-      if (!studioDesign) return { skip: "no --studio-design" };
-      await openDesign(page);
-      await frameDesign(page);
-      return { clip: await mainClip(page) };
+      if (!publishModel) return { skip: "no --publish-model" };
+      const sites = await openPublishMenu(page);
+      const menu = page.getByRole("menu").filter({ has: sites });
+      // From the main area's corner, so the model's name is in the picture, down to the last of the sites.
+      const main = await page.locator("main").first().boundingBox();
+      const box = await menu.boundingBox();
+      const several = await menu.getByRole("menuitem", { name: "Several sites…" }).boundingBox();
+      const top = { x: main.x + 8, y: 8, width: 1, height: 1 };
+      return { clip: clipAround([top, { ...box, height: several.y + several.height - box.y }], 24) };
     },
   },
   {
-    name: "studio-print-profile",
+    name: "publish-wizard",
     run: async (page) => {
-      if (!studioDesign) return { skip: "no --studio-design" };
-      await openDesign(page);
-      await page.getByRole("button", { name: "Edit design" }).click();
-      const tab = page.getByRole("tab", { name: "Print" });
-      await tab.click();
-      await page.getByRole("button", { name: "Suggest with AI" }).waitFor();
-      await frameDesign(page);
-      // The panel, and enough of the view beside it to see what the profile is for: below the toolbar, above the
-      // status bar.
-      const tabBox = await tab.boundingBox();
-      const x = Math.max(0, tabBox.x - 520);
-      const y = tabBox.y - 12;
-      return { clip: { x, y, width: VIEWPORT.width - x, height: VIEWPORT.height - 64 - y } };
-    },
-  },
-  {
-    name: "studio-save",
-    run: async (page) => {
-      if (!studioDesign) return { skip: "no --studio-design" };
-      await openDesign(page);
-      await page.getByRole("button", { name: "Save" }).click();
-      await page.getByRole("menuitem", { name: "Save to Thingport" }).click();
-      const dialog = page.getByRole("dialog", { name: "Save to Thingport" });
-      await dialog.getByRole("button", { name: "Add to a model" }).waitFor();
-      await settle(page, 500);
-      return { clip: await clipOf(page, dialog) };
-    },
-  },
-  { name: "print-queue", from: "tools/print-queue/screenshots/board.webp" },
-  { name: "filament-shelf", from: "tools/filament-shelf/screenshots/shelf.webp" },
-  { name: "notes", from: "tools/notes/screenshots/notes.webp" },
-  { name: "wiki", from: "tools/3d-printing-wiki/screenshots/search-light.webp" },
-  {
-    name: "send-to",
-    run: async (page) => {
-      await stubSendTargets(page);
-      await open(page, "/models?configuration=sendTo");
-      const dialog = page.getByRole("dialog", { name: "Configuration" });
-      await dialog.getByText("Workshop OctoPrint").waitFor();
-      await settle(page, 500);
+      if (!publishModel) return { skip: "no --publish-model" };
+      const sites = await openPublishMenu(page);
+      await sites.click();
+      const dialog = page.getByRole("dialog", { name: /Publish to MakerWorld/ });
+      const title = dialog.getByLabel(/^Title/);
+      await title.waitFor({ timeout: 30000 });
+      await fillPublishDetails(page, dialog);
       return { clip: await clipOf(page, dialog) };
     },
   },
   {
-    name: "supporting-files",
+    name: "publish-several",
+    run: async (page) => {
+      if (!publishModel) return { skip: "no --publish-model" };
+      await openPublishMenu(page);
+      await page.getByRole("menuitem", { name: "Several sites…" }).click();
+      const dialog = page.getByRole("dialog", { name: "Publish to several sites" });
+      await dialog.getByLabel(/^Title/).waitFor({ timeout: 60000 });
+      // Four of the ten ticked: the others stay on show, to be ticked too.
+      for (const site of ["Snapmaker Space", "MakerOnline", "NexPrint", "eufyMake", "QIDI Maker", "VoxelShare"]) {
+        await dialog.getByRole("button", { name: site, exact: true }).click();
+      }
+      await addTags(dialog);
+      await page.evaluate(() => document.activeElement?.blur());
+      await settle(page, 800);
+      return { clip: await clipOf(page, dialog) };
+    },
+  },
+  {
+    name: "generated-pictures",
+    run: async (page) => {
+      if (!publishModel) return { skip: "no --publish-model" };
+      const edit = await openEditModel(page, publishModel);
+      await edit.getByRole("button", { name: /^Pictures/ }).click();
+      // Named by its tooltip.
+      await page.getByRole("button", { name: /^Generate pictures/ }).click();
+      const dialog = page.getByRole("dialog", { name: "Generate pictures" });
+      await dialog.getByRole("button", { name: /^Add \d+ pictures?$/ }).waitFor();
+      // Each picture is rendered on the page, on its own surface.
+      await page.waitForTimeout(10000);
+      return { clip: await clipOf(page, dialog) };
+    },
+  },
+  {
+    name: "rooms-on-partners",
+    run: async (page) => {
+      await stubPartnerRooms(page);
+      await open(page, "/chats");
+      await page.getByText("Rooms on partners").first().click();
+      const dialog = page.getByRole("dialog", { name: /Rooms on partners/ });
+      await dialog.getByText("Resin corner").waitFor();
+      await settle(page, 500);
+      return { clip: await clipOf(page, dialog) };
+    },
+  },
+  {
+    name: "supporting-files-add",
     run: async (page) => {
       if (!model) return { skip: "no --model" };
       await stubSupportingFiles(page, model);
-      await open(page, `/models/${encodeURIComponent(model)}?file=shotreadme`);
-      const dialog = page.getByRole("dialog");
-      await dialog.getByText("What you need").waitFor({ timeout: 20000 });
+      const edit = await openEditModel(page, model);
+      await edit.getByRole("button", { name: /^Files/ }).click();
+      const heading = edit.getByText("Supporting files", { exact: true });
+      await edit.getByText("Add supporting files").waitFor();
+      // A model's files come first: scrolled so its supporting files sit under the last few of them.
+      await heading.evaluate((el) => {
+        let box = el.parentElement;
+        while (box && box.scrollHeight <= box.clientHeight + 1) box = box.parentElement;
+        if (box) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 220;
+      });
       await settle(page, 500);
-      return { clip: await clipOf(page, dialog) };
+      return { clip: await clipOf(page, edit) };
     },
   },
   {
-    name: "languages",
-    run: async (page, { displayName }) => {
-      await open(page, "/models");
-      await page.getByRole("button", { name: displayName }).click();
-      await page.getByRole("menuitem", { name: "Configuration" }).click();
-      const dialog = page.getByRole("dialog");
-      const picker = dialog.getByRole("button", { name: /^Language: / });
-      await picker.waitFor();
-      const pickerBox = await picker.boundingBox();
-      await picker.click();
-      const languages = page.getByRole("listbox", { name: "Language" });
-      await languages.waitFor();
-      // From the top: German, the newest, sorts second, just under English.
-      await languages.getByRole("option", { name: /Deutsch/ }).waitFor();
-      await languages.evaluate((list) => (list.scrollTop = 0));
-      await settle(page, 500);
-      const listBox = await cardOf(languages).boundingBox();
-      return { clip: clipAround([pickerBox, listBox ?? (await languages.boundingBox())]) };
-    },
-  },
-  {
-    name: "thumbnail",
+    name: "providers",
     run: async (page) => {
-      if (!model) return { skip: "no --model" };
-      await openModelMenu(page);
-      await page.getByRole("menuitem", { name: "Edit" }).click();
-      const dialog = page.getByRole("dialog", { name: "Edit model" });
-      const use = dialog.getByRole("button", { name: "Use as thumbnail" });
-      await use.first().waitFor();
-      await settle(page, 500);
-      // Pointing at the second picture shows its button and the tooltip saying what it does.
-      await use.first().hover({ force: true });
-      await page.waitForTimeout(800);
-      const label = await dialog.getByText("Preview images", { exact: true }).boundingBox();
-      const add = await dialog.getByRole("button", { name: "Add", exact: true }).boundingBox();
-      const paper = await dialog.boundingBox();
-      return {
-        clip: {
-          x: paper.x,
-          y: label.y - 20,
-          width: paper.width,
-          height: add.y + add.height - label.y + 44,
-        },
-        mouse: false,
-      };
+      await open(page, "/admin-providers");
+      // Newest first: the two sites this release adds lead the grid.
+      await page.getByRole("button", { name: "Oldest", exact: true }).click();
+      await page.getByRole("button", { name: "Newest", exact: true }).waitFor();
+      await settle(page);
+      const main = await mainClip(page);
+      return { clip: { ...main, height: 520 } };
     },
   },
   {
-    name: "model-menu",
+    name: "printed",
     run: async (page) => {
-      if (!model) return { skip: "no --model" };
-      const download = await openModelMenu(page);
-      const menu = page.getByRole("menu").filter({ has: download });
-      // From the main area's corner, so the model's name above the menu is in the picture too. An open menu hides
-      // the page from role queries, so the area is found by its element.
-      const main = await page.locator("main").first().boundingBox();
-      const box = await menu.boundingBox();
-      return { clip: clipAround([box, { x: main.x + 8, y: 8, width: 1, height: 1 }], 24) };
+      if (!printedModel) return { skip: "no --printed-model" };
+      await open(page, `/models/${encodeURIComponent(printedModel)}`);
+      const printed = page.getByRole("button", { name: /^Printed/ }).first();
+      // Measured before the menu opens: an open menu hides the page from role queries.
+      const card = await cardOf(printed).boundingBox();
+      const button = await printed.boundingBox();
+      await printed.click();
+      const history = page.getByRole("menuitem", { name: "Print history" });
+      await history.waitFor();
+      await settle(page, 500);
+      // The side card from its Open button down, and the menu under Printed. A record's own dialog writes its date as
+      // the machine's region does, which reads wrong to half of the readers.
+      const menu = await page.getByRole("menu").filter({ has: history }).boundingBox();
+      const from = { x: card.x, y: button.y - 52, width: card.width, height: 1 };
+      return { clip: clipAround([from, button, menu]) };
     },
   },
 ];

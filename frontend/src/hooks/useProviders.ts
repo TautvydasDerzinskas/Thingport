@@ -14,24 +14,53 @@ function publish(providers: ProviderState[]): void {
   for (const listener of listeners) listener(providers);
 }
 
+// Counts the asks, so an answer that comes in after a newer ask's is dropped rather than going back in time.
+let asked = 0;
+
 function load(): Promise<ProviderState[]> {
-  cached ??= providersApi.list().then(
+  if (cached) return cached;
+  const ask = ++asked;
+  const answer = providersApi.list().then(
     (providers) => {
-      latest = providers;
+      if (ask === asked) latest = providers;
       return providers;
     },
     (error: unknown) => {
-      cached = null;
+      if (ask === asked) cached = null;
       throw error;
     },
   );
-  return cached;
+  cached = answer;
+  return answer;
 }
 
-/** Asks again, after a connection changed, or where it may have changed elsewhere (Thingport Grab sends sign-ins). */
-export async function refreshProviders(): Promise<void> {
-  cached = null;
-  publish(await load());
+let refreshing: Promise<void> | null = null;
+let queued: Promise<void> | null = null;
+
+async function refresh(): Promise<void> {
+  try {
+    cached = null;
+    const answer = load();
+    const ask = asked;
+    const providers = await answer;
+    if (ask === asked) publish(providers);
+  } finally {
+    refreshing = null;
+  }
+}
+
+/** Asks again, after a connection changed, or where it may have changed elsewhere (Thingport Grab sends sign-ins). One
+ *  at a time: asked while one is out, it asks once more after it, for everyone who asked meanwhile, so each gets an
+ *  answer from after their ask and a slow answer isn't cut short by the next. */
+export function refreshProviders(): Promise<void> {
+  if (!refreshing) return (refreshing = refresh());
+  queued ??= refreshing
+    .catch(() => undefined)
+    .then(() => {
+      queued = null;
+      return refreshProviders();
+    });
+  return queued;
 }
 
 /** After an admin turns one on or off: everyone using the hook sees it at once. */
@@ -51,7 +80,8 @@ export function useProviders(): ProviderState[] | null {
     let active = true;
     listeners.add(setProviders);
     load().then(
-      (loaded) => active && setProviders(loaded),
+      // The newest answer, where a newer ask's has come in first.
+      (loaded) => active && setProviders(latest ?? loaded),
       () => undefined,
     );
     return () => {

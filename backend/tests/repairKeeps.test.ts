@@ -11,9 +11,11 @@ import { afterLicenseChange } from "../src/services/licenseService";
 import { scanMissingFiles } from "../src/services/missingFilesService";
 import { currentModelRepairRun, modelRepairRunSettled } from "../src/services/modelRepairService";
 import { removeMissingPrintFiles } from "../src/services/printFileService";
-import { withStorageLock } from "../src/utils/storageLock";
-import { checkLibraryInvariants, faults, useStorageKit, type KitUser } from "./harness";
+import { withModel } from "../src/modelFiles/lane";
+import { mismatchedFiles } from "../src/modelFiles/journal";
+import { checkLibraryInvariants, faults, pauseAt, useStorageKit, type KitUser } from "./harness";
 import { contentOf } from "./intake/files";
+import { disputeTransactions } from "./helpers/transactions";
 import { installFetch } from "./providers/support";
 
 // A site's address, should a repair ask for one: nothing here may reach the network.
@@ -86,6 +88,62 @@ async function stateOf(owner: KitUser, printId: string) {
     disk: filesUnder(path.join(STORAGE, `u-${owner.id}`)),
   };
 }
+
+describe("a repair swaps its files in one step", () => {
+  it("leaves the model as it was when its commit rolls back: never a model with no plates", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Part.stl", "Other.stl"] });
+    lose(...model.plates);
+    const failed = disputeTransactions({ caller: "commit", outcome: "rolled back" });
+    try {
+      await expect(replaceModelFiles(owner.id, model.print.id, await download(["fetched.stl"]))).rejects.toThrow(
+        "rolled back",
+      );
+    } finally {
+      failed.mockRestore();
+    }
+    const plates = await prisma.plate.findMany({ where: { printId: model.print.id }, orderBy: { position: "asc" } });
+    expect(plates.map((plate) => plate.id)).toEqual(model.plates.map((plate) => plate.id));
+    // Nothing it downloaded was left, and the next scan finds it to repair again: only the files it lost are missing.
+    expect(fs.existsSync(path.join(path.dirname(at(model.plates[0].storagePath)), "fetched.stl"))).toBe(false);
+    expect(await prisma.modelOperation.count({ where: { printId: model.print.id } })).toBe(0);
+    const lost = model.plates.map((plate) => at(plate.storagePath));
+    expect(
+      (await libraryOf(owner)).filter((found) => !(found.rule === "file-missing" && lost.includes(found.path))),
+    ).toEqual([]);
+  });
+
+  it("keeps the old plates listed until the swap commits, so a crash meanwhile leaves them", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Part.stl", "Other.stl"] });
+    lose(...model.plates);
+    const committing = pauseAt("commit:journal", 1, { path: model.print.id });
+    const repairing = kit.start(async () =>
+      replaceModelFiles(owner.id, model.print.id, await download(["fetched.stl"])),
+    );
+    await committing.reachedBy(repairing);
+    expect(await prisma.plate.count({ where: { printId: model.print.id } })).toBe(2);
+    committing.release();
+    expect((await repairing)?.plates.map((plate) => plate.filename)).toEqual(["fetched.stl"]);
+    expect(await libraryOf(owner)).toEqual([]);
+  });
+
+  it("puts the new plates in the old ones' places, in one commit", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Part.stl", "Other.stl"] });
+    lose(...model.plates);
+    const mismatchedBefore = mismatchedFiles();
+
+    const replaced = await replaceModelFiles(owner.id, model.print.id, await download(["Part.stl"]));
+
+    expect(replaced?.plates.map((plate) => plate.storagePath)).toEqual([model.plates[0].storagePath]);
+    expect(fs.existsSync(at(model.plates[0].storagePath))).toBe(true);
+    expect(await prisma.modelOperation.count({ where: { printId: model.print.id } })).toBe(0);
+    // The old plates' files were gone already: the new ones in their places aren't a file left alone (System health).
+    expect(mismatchedFiles()).toBe(mismatchedBefore);
+    expect(await libraryOf(owner)).toEqual([]);
+  });
+});
 
 describe("a repair keeps what it didn't lose", () => {
   it("keeps the files still on disk, drops those that went with the plates, and writes LICENSE.txt again", async () => {
@@ -217,7 +275,7 @@ describe("a repair keeps what it didn't lose", () => {
     }
   });
 
-  it("looks at all of the model's files in one turn of the storage lock, so a move waits for the whole look", async () => {
+  it("looks at all of the model's files in its turn, so a move waits for the whole look", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { supporting: ["guide.pdf", "notes.txt"] });
     lose(model.plates[0]);
@@ -226,11 +284,23 @@ describe("a repair keeps what it didn't lose", () => {
     await look.reachedBy(repair);
 
     // Asked for while the look is at the first file: a move's turn comes once the look has seen both.
-    const move = kit.start(() => withStorageLock(async () => kit.hits("fileState:repair.look")));
+    const move = kit.start(() => withModel(model.print.id, "move", async () => kit.hits("fileState:repair.look")));
     look.release();
 
     expect(await move).toBe(2);
     expect(await repair).not.toBeNull();
+  });
+
+  it("raises the model's revision when it drops a gone file's row, and leaves when it was updated", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { supporting: ["gone.txt"] });
+    fs.rmSync(at(model.files[0].storagePath));
+    const before = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
+    await removeMissingPrintFiles(model.print.id);
+    const after = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
+    expect(await prisma.printFile.count({ where: { id: model.files[0].id } })).toBe(0);
+    expect(after.revision).toBeGreaterThan(before.revision);
+    expect(after.updatedAt).toEqual(before.updatedAt);
   });
 
   it("leaves a file a move is carrying, rather than taking it for gone", async () => {
@@ -243,9 +313,9 @@ describe("a repair keeps what it didn't lose", () => {
     await look.reachedBy(sweep);
 
     // The sweep has read the rows and is about to look at the note when a move starts, as a rename of the model makes
-    // one under the storage lock: the file goes first, its row after. The sweep's turn of the lock holds it back.
+    // one in its turn: the file goes first, its row after. The sweep's turn holds it back.
     const move = kit.start(() =>
-      withStorageLock(async () => {
+      withModel(model.print.id, "move", async () => {
         fs.renameSync(at(note.storagePath), at(movedTo));
         await prisma.printFile.update({ where: { id: note.id }, data: { storagePath: movedTo } });
       }),

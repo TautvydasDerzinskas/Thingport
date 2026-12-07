@@ -111,11 +111,14 @@ const listedSharedNext: string[] = [];
 const sharedList = { fails: false };
 const directoryPeople: unknown[] = [];
 const openCollections: unknown[] = [];
-// Whether its directory fails; models Rūta shares openly besides "listed-1".
-const directory = { fails: false };
+// Whether its directory fails, and how often it's been asked for; models Rūta shares openly besides "listed-1".
+const directory = { fails: false, asked: 0 };
 const openModels: unknown[] = [];
 // Collections holding only their first model now.
 const shrunk = new Set<string>();
+// The public rooms it lists, or none at all (an older Thingport, with no room list).
+const listedRooms: unknown[] = [];
+const roomList = { missing: false };
 let peopleAsked = 0;
 
 /** Holds the stand-in's answer for `key`: `reached` once it's asked for it, `open()` to send it. */
@@ -146,6 +149,7 @@ let savedSettings: { key: string; value: Prisma.JsonValue }[];
 let alex: Account;
 let bea: Account;
 let carl: Account;
+let admin: Account;
 let partnerId: string;
 let otherId: string;
 let rutaId: string;
@@ -194,11 +198,24 @@ beforeAll(async () => {
   });
   // It shares nothing openly unless a test lists someone: what it shared with people here is all there is.
   stand.get("/api/ap/directory", (_req, res) => {
+    directory.asked++;
     if (directory.fails) {
       res.status(500).json({ error: "Broken" });
       return;
     }
     afterGate("directory", () => res.json({ type: "OrderedCollectionPage", orderedItems: directoryPeople }));
+  });
+  stand.get("/api/ap/rooms", (_req, res) => {
+    if (roomList.missing) {
+      res.status(404).json({ error: "Not found" });
+      return;
+    }
+    res.json({
+      type: "OrderedCollection",
+      updated: new Date().toISOString(),
+      totalItems: listedRooms.length,
+      orderedItems: listedRooms,
+    });
   });
   // Rūta's models: one page, and the next one gone, so they're read only in part.
   stand.get("/api/ap/actors/ruta/models", (req, res) => {
@@ -256,6 +273,8 @@ beforeAll(async () => {
   alex = await register("Alex");
   bea = await register("Bea");
   carl = await register("Carl");
+  admin = await register("Admin");
+  await prisma.user.update({ where: { id: admin.id }, data: { role: "ADMIN" } });
   await setSocialSettings({ enabled: true });
   await prisma.setting.upsert({
     where: { key: "public_url" },
@@ -429,7 +448,7 @@ describe("sharing with a partner's people", () => {
       .set(auth(erin))
       .send({ visibility: "shared", add_remote_person_ids: [rutaId] });
     await prisma.federationDelivery.deleteMany({ where: { origin: PARTNER } });
-    await deleteUser(alex.id, erin.id);
+    await deleteUser(admin.id, erin.id);
     const sent = await queued(PARTNER);
     expect(sent.map((activity) => [activity.type, objectId(activity)])).toEqual([
       ["Delete", `${ORIGIN}/api/ap/collections/${theirs}`],
@@ -555,7 +574,7 @@ describe("sharing with a partner's people", () => {
     let deleting: Promise<Error | null> | undefined;
     try {
       await Promise.race([changing, held]);
-      deleting = deleteUser(alex.id, account.id).then(
+      deleting = deleteUser(admin.id, account.id).then(
         () => null,
         (err: Error) => err,
       );
@@ -1389,6 +1408,92 @@ describe("a partner's person sharing a collection with people here", () => {
     } finally {
       directory.fails = false;
       listedShared.splice(listedShared.indexOf(apId("c28")), 1);
+      await prisma.peer.update({ where: { id: partnerId }, data: { syncError: null } });
+    }
+  });
+
+  it("reads the rooms the partner lists when what it shares openly can't be read", async () => {
+    const room = `${PARTNER}/api/ap/rooms/r${stamp}`;
+    listedRooms.push({ id: room, type: "Group", name: "Spool swap", "thingport:memberCount": 3 });
+    directory.fails = true;
+    try {
+      await syncPeer(partnerId);
+      expect(await prisma.remoteRoom.findUnique({ where: { apId: room } })).toMatchObject({
+        listed: true,
+        memberCount: 3,
+      });
+      // And what it shares openly couldn't be read: said to its admin.
+      expect((await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } })).syncError).toBeTruthy();
+    } finally {
+      directory.fails = false;
+      listedRooms.length = 0;
+      await prisma.remoteRoom.deleteMany({ where: { apId: room } });
+      await prisma.peer.update({ where: { id: partnerId }, data: { syncError: null } });
+    }
+  });
+
+  it("warns of nothing for a partner with no room list, and keeps the rooms it listed before", async () => {
+    const room = `${PARTNER}/api/ap/rooms/rm${stamp}`;
+    listedRooms.push({ id: room, type: "Group", name: "Old hall", "thingport:memberCount": 4 });
+    const warn = vi.spyOn(console, "warn");
+    try {
+      await syncPeer(partnerId);
+      listedRooms.length = 0;
+      roomList.missing = true;
+      warn.mockClear();
+      await syncPeer(partnerId);
+      expect(warn.mock.calls.some(([text]) => String(text).includes("Couldn't read the rooms"))).toBe(false);
+      expect(await prisma.remoteRoom.findUnique({ where: { apId: room } })).toMatchObject({
+        listed: true,
+        memberCount: 4,
+      });
+    } finally {
+      warn.mockRestore();
+      roomList.missing = false;
+      listedRooms.length = 0;
+      await prisma.remoteRoom.deleteMany({ where: { apId: room } });
+    }
+  });
+
+  it("reads what the partner shares when what reads them couldn't be made for its room list, and its rooms next time", async () => {
+    const room = `${PARTNER}/api/ap/rooms/rt${stamp}`;
+    // A sync under way already (one the partner's pairing started) is joined, not run: let it end first.
+    await syncPeer(partnerId);
+    listedRooms.push({ id: room, type: "Group", name: "Nozzle talk" });
+    // What reads them made afresh, and the Public URL it's made for unreadable the first time it's asked for: the room
+    // list, read first, can't be read. Made again for the directory after it.
+    resetRuntime();
+    const findSetting = prisma.setting.findUnique.bind(prisma.setting);
+    let failing = true;
+    const settings = vi.spyOn(prisma.setting, "findUnique").mockImplementation(((
+      args: Parameters<typeof findSetting>[0],
+    ) => {
+      if (failing && args.where.key === "public_url") {
+        failing = false;
+        return Promise.reject(new Error("Not now"));
+      }
+      return findSetting(args);
+    }) as unknown as typeof prisma.setting.findUnique);
+    const warn = vi.spyOn(console, "warn");
+    try {
+      const asked = directory.asked;
+      await syncPeer(partnerId);
+      expect(failing).toBe(false);
+      expect(
+        warn.mock.calls.some(([text, why]) => String(text).includes("Couldn't read the rooms") && why === "Not now"),
+      ).toBe(true);
+      expect(await prisma.remoteRoom.count({ where: { apId: room } })).toBe(0);
+      // The directory read all the same.
+      expect(directory.asked).toBeGreaterThan(asked);
+      expect((await prisma.peer.findUniqueOrThrow({ where: { id: partnerId } })).syncError).toBeNull();
+      // And the next read lists the room.
+      await syncPeer(partnerId);
+      expect(await prisma.remoteRoom.findUnique({ where: { apId: room } })).toMatchObject({ listed: true });
+    } finally {
+      warn.mockRestore();
+      settings.mockRestore();
+      listedRooms.length = 0;
+      await prisma.remoteRoom.deleteMany({ where: { apId: room } });
       await prisma.peer.update({ where: { id: partnerId }, data: { syncError: null } });
     }
   });

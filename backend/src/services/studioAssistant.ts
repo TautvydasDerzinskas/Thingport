@@ -86,8 +86,9 @@ const COMPACT: Record<string, { description: string; args: string[]; shape?: z.Z
     description:
       "Sets the print profile: a preset (standard, fine, draft, strong, outdoor, water, toy, flexible, heat, vase, " +
       "smooth), the material, a reason for the person, and a few settings.",
-    args: ["profile"],
+    args: ["profile_id", "profile"],
     shape: {
+      profile_id: z.string().optional().describe("Profile ID from studio_get_design."),
       profile: z.object({
         preset: z.enum(PRINT_PRESET_IDS).optional(),
         material: z.enum(STUDIO_FILAMENT_MATERIALS).optional(),
@@ -103,7 +104,7 @@ const COMPACT: Record<string, { description: string; args: string[]; shape?: z.Z
       }),
     },
   },
-  studio_create_plate: { description: "Creates a named build plate and returns its id.", args: ["name"] },
+  studio_create_plate: { description: "Creates a named build plate and returns its id.", args: ["name", "profile_id"] },
   studio_move_to_plate: { description: "Moves bodies to a plate.", args: ["plate_id", "feature_ids"] },
   studio_set_body_color: {
     description: "Sets a body's #RRGGBB color (null clears it).",
@@ -280,6 +281,7 @@ function compactState(state: string): string {
     return JSON.stringify(
       {
         display_units: read.display_units,
+        profiles: read.profiles,
         plates: read.plates,
         top_level: read.top_level,
         features: read.features,
@@ -360,13 +362,16 @@ function messageOut(message: StudioMessage) {
 /** The conversation about a design, and the run going on or just finished. */
 export async function assistantThread(userId: string, designId: string) {
   await getStudioDesign(userId, designId);
+  // The run as it is before the messages are read: one that keeps its answer and ends meanwhile is answered as still
+  // running, and the next look finds both. Read after, it would say finished over messages without its answer.
+  const current = runs.get(designId);
+  const run = current ? runOut(current) : null;
   const messages = await prisma.studioMessage.findMany({
     where: { designId },
     orderBy: { createdAt: "desc" },
     take: 100,
   });
-  const run = runs.get(designId);
-  return { messages: messages.toReversed().map(messageOut), run: run ? runOut(run) : null };
+  return { messages: messages.toReversed().map(messageOut), run };
 }
 
 /** What a run ends with as the conversation's next prompts read it: its answer, and what it did. */

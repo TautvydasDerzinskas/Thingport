@@ -76,6 +76,17 @@ export type Chat = {
 
 export type ChatDetail = Chat & { members: ChatPerson[] };
 
+/** A public room on a partner instance, to join. Its host keeps it. */
+export type PartnerRoom = {
+  id: string;
+  name: string;
+  description: string | null;
+  member_count: number;
+  instance: { name: string; origin: string };
+  /** The user's chat of it, once they're in it. */
+  chat_id: string | null;
+};
+
 export type ChatUnread = {
   /** In every chat the user is in, muted ones left out. */
   unread: number;
@@ -238,6 +249,19 @@ export const chatsApi = {
 
   join: (chatId: string) =>
     send<Chat>("POST", `${chatPath(chatId)}/join`, undefined, "Failed to join the room").then(chatIn),
+
+  /** Public rooms on partner instances, by instance; none while connected instances are off. */
+  partnerRooms: () =>
+    get<{ rooms: PartnerRoom[] }>("/chats/partner-rooms", "Failed to load rooms").then((res) => res.rooms),
+
+  /** Joins a partner's public room: the user is in it at once, and its host is asked to add them. */
+  joinPartnerRoom: (roomId: string) =>
+    send<Chat>(
+      "POST",
+      `/chats/partner-rooms/${encodeURIComponent(roomId)}/join`,
+      undefined,
+      "Failed to join the room",
+    ).then(chatIn),
 
   leave: (chatId: string) =>
     send<{ ok: true }>("POST", `${chatPath(chatId)}/leave`, undefined, "Failed to leave the room"),

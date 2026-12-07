@@ -410,6 +410,23 @@ const pictures: Record<string, () => React.ReactNode> = {
       </Box>
     </>
   ),
+  // A file trading places with the one beside it: a plate becomes a supporting file, or the print.
+  set_model_file_role: () => (
+    <>
+      <Sheet x={14} y={10} faded />
+      <Sheet x={8} y={7} animation={run(swap, 2.4)} />
+      <Box sx={{ ...at(22, 23, 11, 11), borderRadius: "50%", bgcolor: "warning.main" }}>
+        <Box
+          sx={{
+            ...at(2, 2, 7, 7),
+            bgcolor: "background.paper",
+            clipPath:
+              "polygon(50% 0, 63% 35%, 100% 38%, 70% 60%, 80% 100%, 50% 78%, 20% 100%, 30% 60%, 0 38%, 37% 35%)",
+          }}
+        />
+      </Box>
+    </>
+  ),
   delete_model: () => (
     <>
       <Card sx={{ ...at(10, 7, 20, 26), opacity: 0.6 }} />

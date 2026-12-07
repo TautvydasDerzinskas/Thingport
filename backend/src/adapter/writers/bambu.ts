@@ -40,17 +40,58 @@ export function retagModelHead(head: string, tag: string | null, dropOrcaTag: bo
   return out;
 }
 
-const BUILD_TAG = new TextEncoder().encode("<build");
+const ascii = (text: string) => new TextEncoder().encode(text);
+const BUILD_TAG = ascii("<build");
 // After "<build": whitespace, ">" or "/", so "<buildings" isn't taken for it.
 const BUILD_END = new Set([0x09, 0x0a, 0x0d, 0x20, 0x2f, 0x3e]);
+// What an XML reader passes over as no element: a comment, a CDATA section, a processing instruction.
+const SPANS = [
+  [ascii("<!--"), ascii("-->")],
+  [ascii("<![CDATA["), ascii("]]>")],
+  [ascii("<?"), ascii("?>")],
+];
+const [LT, BANG, QUESTION, B] = ascii("<!?b");
 
-/** Where the last `<build` starts, as a byte offset; searched from the end, where it is. */
-function buildOffset(bytes: Uint8Array): number {
-  outer: for (let i = bytes.length - BUILD_TAG.length - 1; i >= 0; i--) {
-    for (let j = 0; j < BUILD_TAG.length; j++) if (bytes[i + j] !== BUILD_TAG[j]) continue outer;
-    if (BUILD_END.has(bytes[i + BUILD_TAG.length])) return i;
-  }
+function bytesAt(bytes: Uint8Array, at: number, word: Uint8Array): boolean {
+  for (let j = 0; j < word.length; j++) if (bytes[at + j] !== word[j]) return false;
+  return true;
+}
+
+function indexOfBytes(bytes: Uint8Array, word: Uint8Array, from: number): number {
+  for (let at = bytes.indexOf(word[0], from); at >= 0; at = bytes.indexOf(word[0], at + 1))
+    if (bytesAt(bytes, at, word)) return at;
   return -1;
+}
+
+/** Where the build element starts, as a byte offset: the last `<build` that no comment, CDATA section or processing
+ *  instruction holds, read forward once as an XML reader reads it. Past a span left open, nothing is one. */
+function buildOffset(bytes: Uint8Array): number {
+  let found = -1;
+  for (let at = bytes.indexOf(LT); at >= 0;) {
+    // The byte after each "<" first, as a model's meshes are millions of tags that are neither.
+    const next = bytes[at + 1];
+    const span = next === BANG || next === QUESTION ? SPANS.find(([open]) => bytesAt(bytes, at, open)) : undefined;
+    if (span) {
+      const end = indexOfBytes(bytes, span[1], at + span[0].length);
+      if (end < 0) break;
+      at = bytes.indexOf(LT, end + span[1].length);
+      continue;
+    }
+    if (next === B && bytesAt(bytes, at, BUILD_TAG) && BUILD_END.has(bytes[at + BUILD_TAG.length])) found = at;
+    at = bytes.indexOf(LT, at + 1);
+  }
+  return found;
+}
+
+/** The parts run together. */
+function joined(parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
 }
 
 /** The model file with its head (before <resources>) and build section (from <build) rewritten, its meshes copied as
@@ -68,10 +109,10 @@ function rewriteModel(
     const text = decoder.decode(bytes.subarray(0, Math.min(bytes.length, HEAD_BYTES)));
     const at = text.search(/<resources[\s>]/i);
     if (at < 0) {
-      const whole = head(decoder.decode(bytes));
-      const buildAt = whole.lastIndexOf("<build");
-      const rebuilt = build && buildAt >= 0 ? build(whole.slice(buildAt)) : null;
-      return encoder.encode(rebuilt === null ? whole : whole.slice(0, buildAt) + rebuilt);
+      const whole = encoder.encode(head(decoder.decode(bytes)));
+      const buildAt = build ? buildOffset(whole) : -1;
+      const rebuilt = build && buildAt >= 0 ? build(decoder.decode(whole.subarray(buildAt))) : null;
+      return rebuilt === null ? whole : joined([whole.subarray(0, buildAt), encoder.encode(rebuilt)]);
     }
     headEnd = encoder.encode(text.slice(0, at)).length;
     newHead = encoder.encode(head(text.slice(0, at)));
@@ -89,18 +130,11 @@ function rewriteModel(
     }
   }
   if (!newHead && !newTail) return bytes;
-  const parts = [
+  return joined([
     newHead ?? bytes.subarray(0, headEnd),
     bytes.subarray(headEnd, tailStart),
     newTail ?? new Uint8Array(),
-  ];
-  const out = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
-  let offset = 0;
-  for (const part of parts) {
-    out.set(part, offset);
-    offset += part.length;
-  }
-  return out;
+  ]);
 }
 
 /** `recipe` is the catalogue's word on `plan.printer`, without which the copy isn't made for a printer. */

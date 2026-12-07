@@ -14,6 +14,7 @@ import { startNotificationCleanup } from "./services/notificationService";
 import { startSystemNotificationSync } from "./services/systemNotificationService";
 import { announceVersionUpdate } from "./services/releaseNotesService";
 import { resumeStorageMove } from "./services/storageMoveService";
+import { resumePublishJobs } from "./services/publish";
 import { holdMigrations, settleMigrations } from "./services/migrate/runs";
 import { resumeFileReuseBackfill } from "./services/fileReuseBackfill";
 import { seedProviderCategoryIds } from "./services/categorySiteIds";
@@ -21,6 +22,13 @@ import { linkUnattributedPrints } from "./services/authorService";
 import { startDeliveryWorker } from "./federation/delivery";
 import { startLinks } from "./federation/links";
 import { getFederationSettings } from "./federation/settings";
+import { installShutdown } from "./lifecycle";
+import { runAsApp } from "./modelFiles/context";
+import { reconcileAtBoot } from "./modelFiles/journal";
+import { disposeOtherBoots } from "./modelFiles/staging";
+import { dropPendingRows } from "./services/printFileService";
+
+const RECONCILE_TRIES = 5;
 
 const app = createApp();
 
@@ -48,6 +56,26 @@ async function boot(): Promise<void> {
   // Before serving: settling them clears the uploads folder, and a run started meanwhile would be taken for one the
   // last process left.
   await settleMigrations();
+  // Before serving, and before the workers start: other boots' staging goes, and what their operations on models' files
+  // left is settled (Journal 4) — a crash mid-save leaves nothing to clean by hand.
+  await disposeOtherBoots().catch((err) => console.error("Failed to clear earlier boots' staging:", err));
+  // A few tries, as nothing else settles them before the next start; each settles what the last left, so a try cut off
+  // part-way is safe to repeat.
+  for (let attempt = 1; attempt <= RECONCILE_TRIES; attempt++) {
+    try {
+      console.log(
+        "Settled earlier operations on models' files:",
+        await reconcileAtBoot({ dropPending: dropPendingRows }),
+      );
+      break;
+    } catch (err) {
+      console.error(
+        `Failed to settle earlier operations on models' files (try ${attempt} of ${RECONCILE_TRIES}):`,
+        err,
+      );
+      if (attempt < RECONCILE_TRIES) await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+    }
+  }
   const server = app.listen(API_PORT, () => {
     console.log(`Thingport API listening on port ${API_PORT}`);
     startConsumeWatcher();
@@ -63,6 +91,7 @@ async function boot(): Promise<void> {
       })
       .catch((err) => console.error("Failed to start connected instances:", err));
     announceVersionUpdate().catch((err) => console.error("Failed to announce the version update:", err));
+    resumePublishJobs().catch((err) => console.error("Failed to resume publishing models:", err));
     resumeStorageMove()
       .catch((err) => console.error("Failed to resume moving model files:", err))
       // After, so it sees a move that's carrying on and waits for it.
@@ -72,8 +101,11 @@ async function boot(): Promise<void> {
   // A whole request may take up to an hour: a partner's file coming up its link, or a big upload, on a slow
   // connection. Headers still have to arrive within a minute (headersTimeout), and nginx in front has its own limits.
   server.requestTimeout = 60 * 60 * 1000;
+  // A stop lets saves under way finish (lifecycle.ts).
+  installShutdown(server);
   if (recovered) startImportWorker();
   else startImportWorkerAfterRecovery(bootedAt);
 }
 
-void boot();
+// Boot work, and the workers and timers it starts, is the app's own: its model writes are checked by the write guard.
+void runAsApp(boot);

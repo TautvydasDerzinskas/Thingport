@@ -73,13 +73,35 @@ export function useStudioAssistant({
     setModelId((models.find((model) => model.is_default) ?? models[0]).id);
   }, [models, modelId]);
 
-  // Another design, another conversation.
+  // Counted up with each prompt sent: a look sent before it answers for the run before, and can't end the new one.
+  const prompts = useRef(0);
+
+  // Another design, another conversation. A prompt sent while it loads keeps its run, after the messages loaded.
   useEffect(() => {
     let active = true;
     setThread(null);
     if (!designId) return;
+    const sentAt = prompts.current;
     studioApi.assistant(designId).then(
-      (loaded) => active && setThread(loaded),
+      (loaded) =>
+        active &&
+        setThread((current) => {
+          if (sentAt === prompts.current || !current) return loaded;
+          // Every message the load lacks, but the prompt shown at once when the load has the server's copy of it: the same
+          // words, kept since its run started.
+          const since = current.run?.started_at;
+          const known = new Set(loaded.messages.map((message) => message.id));
+          const copied = (message: StudioAssistantThread["messages"][number]) =>
+            message.id.startsWith("local-") &&
+            since !== undefined &&
+            loaded.messages.some(
+              (one) => one.role === message.role && one.text === message.text && one.created_at >= since,
+            );
+          return {
+            messages: [...loaded.messages, ...current.messages.filter((m) => !known.has(m.id) && !copied(m))],
+            run: current.run,
+          };
+        }),
       (error: unknown) => active && fail(error),
     );
     return () => {
@@ -93,8 +115,10 @@ export function useStudioAssistant({
     if (!running || !designId) return;
     seenSteps.current = 0;
     const timer = window.setInterval(() => {
+      const sentAt = prompts.current;
       studioApi.assistant(designId).then(
         (next) => {
+          if (sentAt !== prompts.current) return;
           const count = next.run?.steps.length ?? 0;
           if (count !== seenSteps.current || next.run?.status !== "running") onProgress();
           seenSteps.current = count;
@@ -119,6 +143,7 @@ export function useStudioAssistant({
   /** Starts a run, with pictures the design keeps; false when it didn't start. */
   const send = async (prompt: string, pictures: StudioPicture[] = []): Promise<boolean> => {
     if (!designId || !prompt || running || sending) return false;
+    prompts.current += 1;
     setSending(true);
     try {
       const { run } = await studioApi.ask(designId, {

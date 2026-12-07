@@ -12,7 +12,7 @@ test("a single STL opens for editing, named after the file, and gets a rendered 
   const id = page.url().match(/\/models\/([^/?]+)/)![1];
   await expect(page.getByText('Uploaded "Files Bracket"')).toBeVisible();
   const edit = page.getByRole("dialog", { name: "Edit model" });
-  await edit.getByRole("button", { name: "Cancel" }).click();
+  await edit.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { name: "Files Bracket" })).toBeVisible();
 
   const print = await api.print(id);

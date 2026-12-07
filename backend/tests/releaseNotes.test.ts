@@ -306,6 +306,35 @@ describe("release notes", () => {
     expect(parse()?.contributors).toEqual([]);
   });
 
+  it("takes the release's video, and leaves out one that doesn't parse rather than the notes", () => {
+    const parse = (video?: unknown) =>
+      parseCuratedNotes(
+        { version: "1.9.0", video, items: [{ type: "fix", title: "A fix" }] },
+        "https://raw.example.com/repo/main/release-notes/latest-release-notes.json",
+      );
+    expect(
+      parse({ youtube: " 8g-JoWckL2Y ", title: "What's new", length: "2:51", poster: "screenshots/1.9.0-video.webp" })
+        ?.video,
+    ).toEqual({
+      youtube_id: "8g-JoWckL2Y",
+      title: "What's new",
+      length: "2:51",
+      poster_url: "https://raw.example.com/repo/main/release-notes/screenshots/1.9.0-video.webp",
+    });
+    expect(parse({ youtube: "8g-JoWckL2Y", length: "1:02:03", poster: "javascript:alert(1)" })?.video).toEqual({
+      youtube_id: "8g-JoWckL2Y",
+      title: null,
+      length: "1:02:03",
+      poster_url: null,
+    });
+    for (const bad of [{ youtube: "https://youtu.be/8g-JoWckL2Y" }, { youtube: "8g-JoWckL2Y", length: "soon" }, "x"]) {
+      const notes = parse(bad);
+      expect(notes?.video).toBeNull();
+      expect(notes?.items).toHaveLength(1);
+    }
+    expect(parse()?.video).toBeNull();
+  });
+
   it("previews a checkout's latest notes, read afresh at their own version, with its pictures served", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "release-notes-"));
     const write = (file: string, body: string) => {

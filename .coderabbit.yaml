@@ -1,11 +1,16 @@
 # CodeRabbit review settings: https://docs.coderabbit.ai/reference/configuration
 # Formatting (Prettier, gofmt, prisma format) and linting (oxlint) are already enforced by the pre-commit
-# hook and CI, so reviews are steered towards correctness, security and design rather than style.
+# hook and CI, so reviews are steered towards correctness, security and data integrity rather than style.
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 language: en-GB
+tone_instructions: >-
+  Be brief and concrete: say what breaks, for whom and how to trigger it, then the smallest fix. If you can't name a
+  realistic way to trigger it, don't comment.
 
 reviews:
-  profile: chill
+  # Only the most important findings are posted inline; the rest go into collapsed sections of the review. Under
+  # chill, 302 of 328 inline findings on #479, #514 and #516 were Minor, mostly rare input timings.
+  profile: quiet
   request_changes_workflow: false
   high_level_summary: true
   poem: false
@@ -56,6 +61,33 @@ reviews:
   path_instructions:
     - path: "**/*"
       instructions: |
+        Raise a finding only when fixing it has a clear, demonstrable benefit:
+        - a bug or regression that a person or caller can reach through the code as it is. Name the input or the
+          steps that trigger it; if it needs a caller, state or timing the code doesn't produce, leave it out;
+        - a security hole, or data that is lost, corrupted or saved wrong;
+        - a significant performance problem, such as an N+1 query or an unbounded read, on a path that is used;
+        - logic that does something other than what the change sets out to do;
+        - a change that breaks a rule in .claude/CLAUDE.md or storage's "Rules in force". For the UI guidance there,
+          flag a change that goes against it, but don't ask for more polish than the change needs.
+
+        Don't raise:
+        - cosmetic changes, naming preferences, new abstractions, or refactoring the change doesn't need;
+        - speculative edge cases, and races that need an exact interleaving of input (a second pointer mid-drag, a
+          layout breakpoint crossed mid-edit, IME composition during a shortcut, a setting changed while a save is in
+          flight), unless a person could hit one in normal use and lose work or save wrong data;
+        - defensive checks for states the types or the callers already rule out;
+        - extra tests, logging or comments, unless a rule above asks for them or their absence hides a real bug;
+        - problems in code the change doesn't touch, unless the change makes them worse.
+
+        Prefer the smallest fix that works. Don't propose one that adds state or bookkeeping only to cover a rare case:
+        the new code carries more risk than the case does. When unsure whether something is a real problem, leave it
+        out. Label severity honestly: a problem that only shows up in an unusual sequence, or has an easy workaround,
+        is Minor at most, never Major.
+
+        On a later review of the same pull request, check that the fixes since the last review work and broke nothing
+        else. Don't raise new minor findings on lines that were already reviewed and haven't changed since, and don't
+        raise again a finding the author declined with a reason, unless the code it concerns has changed.
+
         Formatting and lint rules are enforced by Prettier, gofmt and oxlint in CI -- don't comment on
         style those tools cover. This codebase uses comments that explain *why* something is the way it
         is, especially around workarounds and non-obvious behaviour: flag comments that have gone stale
@@ -84,7 +116,7 @@ reviews:
         that list doesn't have yet: it isn't in force, and a later pull request brings it in with its tests. Any other
         defect in the change, a regression included, is a finding as usual.
 
-    - path: "backend/src/services/{print*,import*,upload*,consume*,zip*,download*,modelFiles*,missingFiles*,storage*}.ts"
+    - path: "backend/src/services/{print*,import*,upload*,consume*,zip*,download*,modelFiles*,missingFiles*,storage*,license*}.ts"
       instructions: |
         How a model's files are stored, moved, imported and deleted is being rebuilt in small pull requests. Flag a
         change that breaks a rule docs/STORAGE_DEVELOPMENT.md lists under "Rules in force". Don't flag code for a rule

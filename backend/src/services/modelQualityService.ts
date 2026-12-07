@@ -14,6 +14,7 @@ import { checkPlateQuality, READER_VERSION } from "./modelPreviewCache";
 import { resolvePlateFilePath } from "./printCreation";
 import { getQualityChecks, getQualityChecksOff } from "./settingsService";
 import { readablePrintWhere } from "./socialService";
+import { withModel } from "../modelFiles/lane";
 
 // Printability checks run when a model is opened, never on import: each file is checked once, the first time its
 // model is viewed with checks switched on, and again only when the rules change (QUALITY_CHECK_VERSION).
@@ -57,10 +58,21 @@ function storedCheck(plate: Pick<Plate, "qualityCheck">): StoredCheck | null {
 
 const SEVERITY_RANK: Record<QualitySeverity, number> = { critical: 0, major: 1, minor: 2 };
 
+/** Whether the plate's check is running, or was when the plate was read: one that ended since may have saved after the
+ *  read, which then lacks what it found, so the file is "checking" until the next look reads it. */
+function running(plate: Plate, wasChecking: ReadonlySet<string>): boolean {
+  return checking.has(plate.id) || (wasChecking.has(plate.id) && !storedCheck(plate));
+}
+
 /** Checks run in full whatever is switched off; what those find is left out here, so switching one back on needs no
  * new check. */
-function toFileQualityOut(plate: Plate, checksOff: ReadonlySet<QualityCheckKey>): FileQualityOut {
-  const check = checking.has(plate.id) ? null : storedCheck(plate);
+function toFileQualityOut(
+  plate: Plate,
+  checksOff: ReadonlySet<QualityCheckKey>,
+  wasChecking: ReadonlySet<string>,
+): FileQualityOut {
+  const busy = running(plate, wasChecking);
+  const check = busy ? null : storedCheck(plate);
   const report = check && check.status !== "skipped" ? check : null;
   const issues = (report?.issues ?? [])
     .filter((issue) => !checksOff.has(QUALITY_CHECK_OF_ISSUE[issue.code]))
@@ -69,7 +81,7 @@ function toFileQualityOut(plate: Plate, checksOff: ReadonlySet<QualityCheckKey>)
       return count === undefined ? { code, severity } : { code, count, severity };
     })
     .toSorted((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
-  const status: FileQualityStatus = checking.has(plate.id)
+  const status: FileQualityStatus = busy
     ? "checking"
     : report
       ? issues.length
@@ -90,12 +102,13 @@ function toFileQualityOut(plate: Plate, checksOff: ReadonlySet<QualityCheckKey>)
 // The model's state is its most pressing file's: one still running, then one not yet checked, then one with issues.
 const STATUS_ORDER: FileQualityStatus[] = ["checking", "unchecked", "issues", "good", "skipped"];
 
-async function toPrintQualityOut(plates: Plate[]): Promise<PrintQualityOut> {
+/** `wasChecking`: the plates being checked before they were read. */
+async function toPrintQualityOut(plates: Plate[], wasChecking: ReadonlySet<string>): Promise<PrintQualityOut> {
   const checksOff = new Set(await getQualityChecksOff());
   const files = plates
     .filter(isCheckable)
     .toSorted((a, b) => a.position - b.position)
-    .map((plate) => toFileQualityOut(plate, checksOff));
+    .map((plate) => toFileQualityOut(plate, checksOff, wasChecking));
   const status = STATUS_ORDER.find((candidate) => files.some((file) => file.status === candidate)) ?? "none";
   return { enabled: true, status, files };
 }
@@ -111,23 +124,25 @@ async function ownedPlates(userId: string, printId: string): Promise<Plate[] | n
 
 /** Null when the model isn't one the user may read. */
 export async function printQuality(userId: string, printId: string): Promise<PrintQualityOut | null> {
+  const wasChecking = new Set(checking);
   const plates = await ownedPlates(userId, printId);
   if (!plates) return null;
   const enabled = await getQualityChecks();
-  return enabled ? toPrintQualityOut(plates) : { enabled: false, status: "none", files: [] };
+  return enabled ? toPrintQualityOut(plates, wasChecking) : { enabled: false, status: "none", files: [] };
 }
 
 /** Starts checking each of the model's files not checked yet, and returns at once with them "checking". */
 export async function startPrintQualityCheck(userId: string, printId: string): Promise<PrintQualityOut | null> {
+  const wasChecking = new Set(checking);
   const plates = await ownedPlates(userId, printId);
   if (!plates) return null;
   if (!(await getQualityChecks())) return { enabled: false, status: "none", files: [] };
   for (const plate of plates) {
-    if (!isCheckable(plate) || checking.has(plate.id) || storedCheck(plate)) continue;
+    if (!isCheckable(plate) || running(plate, wasChecking) || storedCheck(plate)) continue;
     checking.add(plate.id);
     void checkPlate(plate);
   }
-  return toPrintQualityOut(plates);
+  return toPrintQualityOut(plates, wasChecking);
 }
 
 async function checkPlate(plate: Plate): Promise<void> {
@@ -148,10 +163,11 @@ async function checkPlate(plate: Plate): Promise<void> {
         if (outcome.status === "unsupported") result.reader = READER_VERSION;
       }
     }
-    await prisma.plate.update({
-      where: { id: plate.id },
-      data: { qualityCheck: result as unknown as Prisma.InputJsonValue },
-    });
+    // Read outside any turn; kept in a short one of the model's lane.
+    const qualityCheck = result as unknown as Prisma.InputJsonValue;
+    await withModel(plate.printId, "quality-check", () =>
+      prisma.plate.update({ where: { id: plate.id }, data: { qualityCheck } }),
+    );
   } catch (err) {
     // Most likely the plate was deleted mid-check.
     console.warn(`Quality check for plate ${plate.id} not saved:`, err);

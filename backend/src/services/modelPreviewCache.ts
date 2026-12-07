@@ -23,7 +23,8 @@ import {
 } from "./modelAssets";
 import { isCompressedGltf } from "./glbCompression";
 import { ensureAssetHome } from "./printService";
-import { withStorageLock } from "../utils/storageLock";
+import { claim } from "../modelFiles/claim";
+import { withPlateModel, type Lane } from "../modelFiles/lane";
 import {
   isSmaller,
   packInWorker,
@@ -35,6 +36,7 @@ import {
   UNSUPPORTED_MARKER,
   type RenderOutcome,
 } from "./modelPreviewJobs";
+import { withModel } from "../modelFiles/lane";
 
 export { READER_VERSION, SIMPLIFY_TARGET_TRIANGLES } from "./modelPreviewJobs";
 
@@ -112,10 +114,10 @@ export function modelPreviewState(plateId: string, home: AssetHome = null): Mode
 /** Where a plate's new 3D preview goes: its model's folder, chosen now as the model may have moved while it was
  *  drawn. The shared folder for a plate that can't be looked up (no database, as in some tests; or deleted
  *  meanwhile, where the next clean-up or start-up move takes it away). */
-async function newPreviewHome(plateId: string): Promise<string | null> {
+async function newPreviewHome(plateId: string, lane: Lane): Promise<string | null> {
   try {
     const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } });
-    return plate ? await ensureAssetHome(plate.printId) : null;
+    return plate ? await ensureAssetHome(plate.printId, lane) : null;
   } catch {
     return null;
   }
@@ -155,14 +157,18 @@ async function runGeneration(plateId: string, srcPath: string): Promise<void> {
         // Packed smaller before anyone downloads it, which takes a fraction of the drawing; one that can't be
         // packed (too big for the memory limit, say), or that packing doesn't make smaller, is served as drawn.
         const ready = (await packInWorker(tmp, packedTmp)) && (await isSmaller(packedTmp, tmp)) ? packedTmp : tmp;
-        // Under the lock a move of files takes, so the model can't move between choosing its folder and the rename.
-        const home = await withStorageLock(async () => {
-          const chosen = await newPreviewHome(plateId);
+        // In a short turn of the model, so it can't move between choosing its folder and the rename. A plate with no
+        // row has no folder of its own: its preview goes in the shared one, as before.
+        const into = async (chosen: string | null) => {
           const dest = chosen ? assetTarget(chosen, plateGlbFile(plateId)) : legacyAssetPath(plateGlbFile(plateId));
           await fs.mkdir(path.dirname(dest), { recursive: true });
-          await fs.rename(ready, dest);
+          await claim(() => fs.rename(ready, dest), plateId);
           return chosen;
-        });
+        };
+        const placed = await withPlateModel(plateId, "preview", async (lane) => ({
+          home: await into(await newPreviewHome(plateId, lane)),
+        }));
+        const home = placed ? placed.home : await into(null);
         await fs.rm(errorPath, { force: true });
         await removeOlderPreviews(plateId, home);
         break;
@@ -211,8 +217,8 @@ export function compressPreviewGlb(file: string): Promise<CompressOutcome> {
       if (!(await packInWorker(file, tmp))) return { status: "failed" };
       const after = (await fs.stat(tmp)).size;
       if (after >= before.size) return { status: "skipped" };
-      // Under the lock a move of files takes, so the model can't move between the check and the rename.
-      const replaced = await withStorageLock(async () => {
+      // Under the claim a move's rename takes, so the file can't move between the check and the rename.
+      const replaced = await claim(async () => {
         // Drawn again, moved or deleted while it was packed: what's there now isn't what was packed.
         const now = await fs.stat(file).catch(() => null);
         if (!now || now.mtimeMs !== before.mtimeMs || now.size !== before.size) return false;
@@ -366,23 +372,30 @@ export async function generateModelImage(
         const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } });
         // Deleted while it was drawn.
         if (!plate) return;
-        const assetsPath = await ensureAssetHome(plate.printId);
-        const dest = assetTarget(assetsPath, file);
-        await fs.mkdir(path.dirname(dest), { recursive: true });
-        await fs.rename(tmp, dest);
-        await removeAsset(null, file);
-        let colorDest: string | null = null;
-        if (outcome.colored) {
-          colorDest = assetTarget(assetsPath, colorFile);
-          await fs.rename(colorTmp, colorDest);
-          await removeAsset(null, colorFile);
-        }
-        // Renders of an earlier look, which nothing shows any more.
-        for (const older of olderPlateFiles(plateId).filter((candidate) => candidate.kind === "render")) {
-          await removeAsset(assetsPath, older);
-        }
+        // Placed in a short turn of the model's lane, so the folder chosen is still the model's when the render lands.
+        const placed = await withModel(plate.printId, "render", async (lane) => {
+          // Removed while the render waited for the turn: nothing is placed under its name.
+          if (!(await prisma.plate.count({ where: { id: plateId, printId: plate.printId } }))) return null;
+          const assetsPath = await ensureAssetHome(plate.printId, lane);
+          const placedAt = assetTarget(assetsPath, file);
+          await fs.mkdir(path.dirname(placedAt), { recursive: true });
+          await fs.rename(tmp, placedAt);
+          await removeAsset(null, file);
+          let colored: string | null = null;
+          if (outcome.colored) {
+            colored = assetTarget(assetsPath, colorFile);
+            await fs.rename(colorTmp, colored);
+            await removeAsset(null, colorFile);
+          }
+          // Renders of an earlier look, which nothing shows any more.
+          for (const older of olderPlateFiles(plateId).filter((candidate) => candidate.kind === "render")) {
+            await removeAsset(assetsPath, older);
+          }
+          return { dest: placedAt, colorDest: colored };
+        });
+        if (!placed) return;
         await fs.rm(errorPath, { force: true });
-        await onReady?.(dest, colorDest, true);
+        await onReady?.(placed.dest, placed.colorDest, true);
       } else {
         const reason =
           outcome.status === "error" ? outcome.error : outcome.status === "limit" ? outcome.reason : outcome.status;

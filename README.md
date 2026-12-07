@@ -25,6 +25,12 @@ A self-hosted library that imports, organises, designs, and never loses your fav
   <a href="https://github.com/TautvydasDerzinskas/Thingport/actions/workflows/regression.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FTautvydasDerzinskas%2FThingport%2Frefs%2Fheads%2Fci%2Fstatus-badges%2Fregression.json" alt="Regression: latest build"></a>
 </p>
 
+<p>
+  <a href="https://demo.thingport.net"><img src="https://img.shields.io/badge/Live_demo-008a00" alt="Live demo"></a>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/chip-divider-dark.svg"><img src="docs/assets/readme/chip-divider-light.svg" width="13" height="20" alt=""></picture>
+  Hosted by <a href="https://www.simafri.com/en/managed-vps/" rel="sponsored">Simafri</a> (managed VPS hosting)
+</p>
+
 </div>
 
 ## About
@@ -40,6 +46,10 @@ Beyond that, it’s a proper workshop: AI that can improve descriptions and cate
 Your collection stays yours — offline, organised, and ready whenever you need it.
 
 ## Demo
+
+<p align="center">
+  <a href="https://demo.thingport.net"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/live-demo-compact-dark.webp"><source media="(max-width: 600px)" srcset="docs/assets/readme/live-demo-compact-light.webp"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/live-demo-dark.webp"><img src="docs/assets/readme/live-demo-light.webp" width="810" alt="Live demo: try Thingport in your browser at demo.thingport.net, nothing to install"></picture></a>
+</p>
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=8g-JoWckL2Y"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/demo-video-dark.webp"><img src="docs/assets/readme/demo-video-light.webp" width="400" alt="Watch the demo video on YouTube"></picture></a>
@@ -234,14 +244,15 @@ To have Thingport import whatever you drop into a folder on the server, uncommen
 ## Features
 
 - **[A library that keeps everything](docs/features/organize-and-search.md)**: models, files, print profiles, collections, tags, authors and [licences](docs/features/licenses.md), with 3D previews, search and bulk editing
-- **[Imports from 23 sites](docs/features/importing.md)**: MakerWorld, Printables, Thingiverse, MyMiniFactory and 19 more, with [synced collections](docs/guides/synced-collections.md)
+- **[Imports from 25 sites](docs/features/importing.md)**: MakerWorld, Printables, Thingiverse, MyMiniFactory and 21 more, with [synced collections](docs/guides/synced-collections.md)
 - **[Opens in your slicer as if it were made there](docs/features/adapted-3mf.md)**: a 3MF from any site, adapted to your slicer and the printer you print on
 - **[AI that tidies up](docs/guides/ai.md)**: better descriptions and categories, on a local model or Claude
 - **[Studio, a CAD of its own](docs/guides/studio.md)**: describe a part in one prompt and the AI builds it, or design it by hand; open a 3MF with its plates and colours, and give it the print settings it goes to your slicer with
 - **[Print quality checks](docs/features/print-quality.md)**: problems found before you slice
 - **[Send to your printer](docs/guides/send-to.md)**: a file from the model's page to OctoPrint, Klipper, PrusaLink or a webhook
+- **[Publish to ten sites](docs/features/publishing.md)**: send your own models to MakerWorld, Printables, Thingiverse and seven more, each 3MF checked the way the site will check it
 - **[Tools](docs/guides/tools.md) and [OpenSCAD](docs/features/supporting-files.md#models-you-can-generate-again)**: planners, generators and calculators, a print queue and filament shelf the household shares, notes and a 3D printing wiki, and models that come with an OpenSCAD script, customized in the library
-- **[Share it](docs/features/multi-user.md)**: with your household, or with [other Thingport instances](docs/features/connected-instances.md) you connect to
+- **[Share it](docs/features/multi-user.md)**: with your household, or with [other Thingport instances](docs/features/connected-instances.md) you connect to, chat rooms included
 
 **[More features…](docs/FEATURES.md)**
 
@@ -262,7 +273,7 @@ To have Thingport import whatever you drop into a folder on the server, uncommen
 ## Guides
 
 <p align="center">
-  <a href="docs/PROVIDER_SETUP.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/provider-setup-dark.webp"><img src="docs/assets/readme/provider-setup-light.webp" width="400" alt="Provider setup: what each of the 23 sites needs, side by side"></picture></a>
+  <a href="docs/PROVIDER_SETUP.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/provider-setup-dark.webp"><img src="docs/assets/readme/provider-setup-light.webp" width="400" alt="Provider setup: what each of the 25 sites needs, side by side"></picture></a>
   <a href="docs/features/connected-instances.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/connected-instances-dark.webp"><img src="docs/assets/readme/connected-instances-light.webp" width="400" alt="Connect with other Thingport instances"></picture></a>
 </p>
 

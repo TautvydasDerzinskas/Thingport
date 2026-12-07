@@ -8,6 +8,7 @@ import request from "supertest";
 import { createApp } from "../src/app";
 import { STORAGE } from "../src/config";
 import { register } from "./helpers/fileReuse";
+import { STAGING } from "../src/modelFiles/staging";
 import { createPrint } from "../src/services/printCreation";
 import { managedPlatePath } from "../src/services/printService";
 import { plateContentSha256 } from "../src/services/importService";
@@ -188,8 +189,9 @@ describe("reusing identical plate files", () => {
     fs.writeFileSync(first.file, fs.readFileSync(first.file, "utf8").replace("solid", "SOLID"));
 
     const second = await importAs(secondUserId, source, "Again");
-    // It was cloned, read back, found to differ and dropped; the file was then stored as usual.
-    expect(clones).toEqual([second.file]);
+    // It was cloned into staging, read back, found to differ and dropped; the file was then stored as usual.
+    expect(clones).toHaveLength(1);
+    expect(clones[0].startsWith(STAGING + path.sep)).toBe(true);
     expect(fs.readFileSync(second.file, "utf8")).toBe(fs.readFileSync(source, "utf8"));
     expect((await stored(first.plate.id))?.contentSha256).toBeNull();
     expect(fs.readFileSync(first.file, "utf8")).toContain("SOLID");
@@ -217,26 +219,25 @@ describe("reusing identical plate files", () => {
     expect(attempts).toEqual([]);
   });
 
-  it("leaves a file saved at the destination meanwhile untouched, reporting a conflict", async () => {
+  it("stores as usual when its clone can't be made in staging", async () => {
     const source = uniqueStl();
     await setFileReuse("reflink");
     await importAs(firstUserId, source, "Taken");
     let taken: string | undefined;
     watchClones((target) => {
-      // Someone else's file, there before the clone.
+      // A file at the clone's name, so the clone fails as it would on a disk that can't clone.
       taken = target;
       fs.writeFileSync(target, "someone else's");
     });
     const temp = path.join(dir, `temp-${crypto.randomBytes(6).toString("hex")}.stl`);
     fs.copyFileSync(source, temp);
-    await expect(
-      createPrint(secondUserId, { title: "Taken again" }, "Taken again", [
-        { filename: "shared.stl", tempFilePath: temp },
-      ]),
-    ).rejects.toMatchObject({ status: 409 });
+    const { plates } = await createPrint(secondUserId, { title: "Taken again" }, "Taken again", [
+      { filename: "shared.stl", tempFilePath: temp },
+    ]);
+    expect(fs.readFileSync(managedPlatePath(plates[0]), "utf8")).toBe(fs.readFileSync(source, "utf8"));
+    // The name was its own, in its staging folder, which goes with the save either way.
     expect(taken).toBeDefined();
-    expect(fs.readFileSync(taken!, "utf8")).toBe("someone else's");
-    fs.rmSync(taken!);
+    expect(fs.existsSync(taken!)).toBe(false);
   });
 
   it("stores as usual, hash recorded, when the stored copies can't be looked up", async () => {

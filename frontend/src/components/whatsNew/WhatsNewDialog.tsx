@@ -39,6 +39,7 @@ import CodeBlock from "../CodeBlock";
 import { ListRowSkeletons } from "../ListSkeleton";
 import SupportLink from "../SupportLink";
 import ReleaseContributors from "./ReleaseContributors";
+import ReleaseVideo from "./ReleaseVideo";
 
 export type WhatsNewRequest = {
   /** This instance's version when null. */
@@ -380,8 +381,8 @@ function Section({
   );
 }
 
-/** The notes themselves: the summary, the highlights with the release's top feature in gold, the rest grouped by kind,
- *  and thanks to whoever helped. */
+/** The notes themselves: the release's video, the summary, the highlights with the release's top feature in gold, the
+ *  rest grouped by kind, and thanks to whoever helped. */
 export function WhatsNewContent({
   notes,
   onZoom,
@@ -403,6 +404,14 @@ export function WhatsNewContent({
   );
   return (
     <Stack spacing={2}>
+      {notes.video && (
+        <ReleaseVideo
+          key={`${notes.version}-${notes.video.youtube_id}`}
+          video={notes.video}
+          version={notes.version}
+          sx={enter(0)}
+        />
+      )}
       {notes.summary && (
         <Typography variant="body2" color="text.secondary" sx={enter(0)}>
           {notes.summary}
@@ -487,8 +496,8 @@ export default function WhatsNewDialog({ request, onClose }: Props) {
   const accent = theme.palette.primary.main;
   const loading = !notes && !failed;
   const empty = failed || (notes !== null && notes.items.length === 0);
-  // Screenshots need the room; a plain list of changes reads better narrow.
-  const wide = notes?.items.some((item) => item.images.length > 0) ?? false;
+  // Screenshots and a video need the room; a plain list of changes reads better narrow.
+  const wide = Boolean(notes?.video) || (notes?.items.some((item) => item.images.length > 0) ?? false);
   const releasesUrl = notes?.releases_url ?? "https://github.com/TautvydasDerzinskas/Thingport/releases";
 
   return (

@@ -40,6 +40,12 @@ function brandName(id: string): string {
   return brandNames.get(id) ?? id;
 }
 
+/** "Bambu Lab P1S" for a printer of the catalogue's, null for an id it doesn't have. */
+export function cataloguePrinterName(id: string): string | null {
+  const summary = printerSummary(id);
+  return summary ? `${brandName(summary.brand)} ${summary.model}` : null;
+}
+
 /** The nozzle as the printer has it: `wanted` when it's one of its nozzles, else the nearest, else its first. */
 function fitNozzle(summary: PrinterSummary, wanted: string | number | null | undefined): string {
   const nozzles = summary.nozzles.length ? summary.nozzles : ["0.4"];
@@ -49,6 +55,10 @@ function fitNozzle(summary: PrinterSummary, wanted: string | number | null | und
   if (exact) return exact;
   return nozzles.toSorted((a, b) => Math.abs(Number(a) - n) - Math.abs(Number(b) - n))[0];
 }
+
+/** The printer's own size for a nozzle of the size `size` says, where it takes one. */
+const ownNozzle = (summary: PrinterSummary, size: string) =>
+  summary.nozzles.find((x) => Math.abs(Number(x) - Number(size)) < 1e-6);
 
 function view(summary: PrinterSummary, nozzle: string): UserPrinterView {
   return {
@@ -149,7 +159,8 @@ export async function printerSuggestions(userId: string): Promise<PrinterSuggest
       const entry = found.get(hit.printer.id) ?? { summary: hit.printer, sliced: 0, projects: 0, nozzles: new Map() };
       const n = Number(row.count);
       entry[field] += n;
-      const nozzle = hit.nozzle ?? row.nozzle;
+      // The size the file recorded where the printer takes it, else the one its name gives, else the recorded one.
+      const nozzle = (row.nozzle && ownNozzle(hit.printer, row.nozzle)) || hit.nozzle || row.nozzle;
       if (nozzle) entry.nozzles.set(String(nozzle), (entry.nozzles.get(String(nozzle)) ?? 0) + n);
       found.set(hit.printer.id, entry);
     }

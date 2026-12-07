@@ -146,6 +146,7 @@ model User {
   toolData                 ToolData[]
   toolSharedData           ToolSharedData[]
   toolAudiences            ToolAudience[]
+  toolHelpers              ToolHelpers[]
   sendTargets              SendTarget[]
   icons                    UserIcon[]
   printers                 UserPrinter[]
@@ -173,6 +174,7 @@ model User {
   peerRequests             PeerRequest[]
   achievements             UserAchievement[]
   activeDays               UserActiveDay[]
+  publishJobs              PublishJob[]
   createdAt                DateTime                 @default(now())
   updatedAt                DateTime                 @updatedAt
 }
@@ -226,7 +228,14 @@ model Print {
   creator                  String?
   tags                     String[]                 @default([])
   viewCount                Int                      @default(0)
+  /// Copies printed: the sum of its print records' quantities, kept in step with them. Above 0 means printed.
   printCount               Int                      @default(0)
+  /// When the model was last downloaded or opened in a slicer while unprinted: its page asks whether it was printed
+  /// until the owner answers No or records a print, which clear it.
+  printAskAt               DateTime?
+  /// What printAskAt was: "download" or "slicer".
+  printAskKind             String?
+  printRecords             PrintRecord[]
   // Back the Favourites and Browsing History pseudo-collections.
   favoritedAt              DateTime?
   lastViewedAt             DateTime?
@@ -269,7 +278,9 @@ model Print {
   // storage. Null for a model from before, whose pictures are still in the shared folders keyed by id.
   assetsPath               String?                  @unique
   plates                   Plate[]
+  plateUploadAttempts      PlateUploadAttempt[]
   previewImages            PreviewImage[]
+  previewImageUploads      PreviewImageUpload[]
   descriptionImages        DescriptionImage[]
   files                    PrintFile[]              @relation("PrintFiles")
   preparedFileId           String?                  @unique
@@ -298,6 +309,9 @@ model Print {
   createdWith              String?
   /// Which one: the tool's slug, or the Studio design's id. No relation, so it outlasts the tool or design.
   createdWithRef           String?
+  /// Rises with every change to the model: each commit of a turn (raw SQL, so updatedAt, which partners read as
+  /// "updated", stays), an edit and a favourite. The page shows an answer only when it isn't older than what it shows.
+  revision                 Int                      @default(0)
   createdAt                DateTime                 @default(now())
   updatedAt                DateTime                 @updatedAt
   // Generated column (name A, tags B, notes C, creator D) created with its GIN index in a
@@ -305,6 +319,8 @@ model Print {
   searchVector             Unsupported("tsvector")?
   // Sent in chats: whoever can read one of those chats can open it (socialService's readablePrintWhere).
   chatAttachments          ChatAttachment[]
+  siteLinks                PrintSiteLink[]
+  publishJobs              PublishJob[]
 
   @@unique([userId, categoryId, nameNormalized])
   @@unique([userId, sourceProvider, sourceExternalId])
@@ -318,6 +334,84 @@ model Print {
   @@index([toolId])
   @@index([copiedFromId])
   @@index([userId, createdWith, createdWithRef])
+}
+
+/// The model's page on another site, beside the source it was imported from (services/siteLinkService.ts): added by its
+/// owner, or by publishing it there.
+model PrintSiteLink {
+  id         String   @id @default(cuid())
+  printId    String
+  print      Print    @relation(fields: [printId], references: [id], onDelete: Cascade)
+  /// A provider id, and the model's id there as an import keeps it, so one page is one row however its link is written.
+  provider   String
+  externalId String
+  url        String
+  /// "owner", or "publish" for a page Thingport made.
+  addedBy    String   @default("owner")
+  createdAt  DateTime @default(now())
+
+  @@unique([printId, provider, externalId])
+}
+
+/// A model being published to a provider (services/publish/index.ts): what was asked, how far it got, and what the site
+/// gave back, kept so a run that a restart cut short goes on from there. What the site took after the last of those was
+/// kept can be sent again.
+/// One operation that places, moves or removes a model's files (src/modelFiles/journal.ts). Written before storage
+/// changes: its entries list every place it may put a file and every file it will remove, and its status, flipped in
+/// the transaction that writes the rows, says what a crash or a lost answer left behind.
+model ModelOperation {
+  id        String               @id
+  /// The model; no relation, as the row outlives a delete.
+  printId   String?
+  userId    String?
+  kind      String
+  status    ModelOperationStatus @default(RUNNING)
+  /// The process that began it (staging.ts BOOT_ID): another boot's RUNNING one is settled at start-up.
+  bootId    String
+  /// A caller's own key for a retried request, so a replay answers with what the first one did.
+  clientKey String?              @unique
+  entries   Json                 @default("[]")
+  result    Json?
+  createdAt DateTime             @default(now())
+  settledAt DateTime?
+
+  @@index([status, bootId])
+  @@index([settledAt])
+}
+
+enum ModelOperationStatus {
+  RUNNING
+  COMMITTED
+  ABORTED
+}
+
+model PublishJob {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  printId    String
+  print      Print     @relation(fields: [printId], references: [id], onDelete: Cascade)
+  provider   String
+  /// queued, running, reviewing (the site is checking what was sent), done, failed or cancelled.
+  status     String    @default("queued")
+  /// The step it's on, by the provider's own names ("uploading", "submitted", "profile 2 of 3"), for the app to show.
+  step       String?
+  /// The wizard's answers, as the publish route checked them.
+  input      Json
+  /// What the provider keeps between steps: the site's draft and design ids, the files it has uploaded.
+  state      Json      @default("{}")
+  /// Why it stopped, as { code, message }: a code the app translates, the site's own words where it gave them.
+  error      Json?
+  /// The model's page on the site once it's there, or its draft's.
+  resultUrl  String?
+  /// When a run waiting on the site's review, or on a try to go again, is due.
+  nextRunAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  finishedAt DateTime?
+
+  @@index([printId, createdAt])
+  @@index([status])
 }
 
 /// A user-curated group of models. Collection imports reuse a row by nameNormalized.
@@ -460,11 +554,12 @@ model GrabImport {
 enum BookmarkType {
   TAG
   COLLECTION
+  TOOL
 }
 
-/// A tag or collection pinned to the sidebar. Both kinds share one `order` sequence.
+/// A tag, collection or tool pinned to the sidebar. All kinds share one `order` sequence.
 ///
-/// Exactly one of `tag` / `collectionId` is set, matching `type`. Postgres treats NULLs as
+/// Exactly one of `tag` / `collectionId` / `toolId` is set, matching `type`. Postgres treats NULLs as
 /// distinct, so each @@unique only dedupes its own type's rows.
 model Bookmark {
   id           String       @id @default(cuid())
@@ -474,11 +569,14 @@ model Bookmark {
   tag          String?
   collectionId String?
   collection   Collection?  @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  toolId       String?
+  tool         Tool?        @relation(fields: [toolId], references: [id], onDelete: Cascade)
   order        Int
   createdAt    DateTime     @default(now())
 
   @@unique([userId, type, tag])
   @@unique([userId, collectionId])
+  @@unique([userId, toolId])
   @@index([userId, order])
 }
 
@@ -624,12 +722,24 @@ model Author {
   provider      String
   externalId    String
   name          String?
+  /// The name the site gives them, kept by every import: models that know them only by name still find them once
+  /// `name` is edited.
+  sourceName    String?
   handle        String?
   bio           String?
   bioTranslated String?
   links         String[]    @default([])
+  /// Their page on the provider, as the import found it. Kept apart from `links`, which an admin can edit.
+  profileUrl    String?
   avatarUrl     String?
   backgroundUrl String?
+  /// Set once someone edits it on the author's page: imports keep the edit instead of the site's.
+  nameEdited    Boolean     @default(false)
+  bioEdited     Boolean     @default(false)
+  linksEdited   Boolean     @default(false)
+  /// Raised by every write to the row, as part of it: orders copies of the author by when their writes committed,
+  /// which updatedAt (stamped as a write is prepared) doesn't.
+  version       Int         @default(0)
   prints        Print[]
   link          AuthorLink?
   createdAt     DateTime    @default(now())
@@ -696,6 +806,37 @@ model Plate {
   @@index([printId])
   // Finds a stored copy of a new plate's file to share (services/printCreation.ts).
   @@index([contentSha256])
+}
+
+model PlateUploadAttempt {
+  id             String    @id @default(cuid())
+  printId        String
+  print          Print     @relation(fields: [printId], references: [id], onDelete: Cascade)
+  clientUploadId String
+  status         String    @default("pending")
+  plateId        String?
+  /// SHA-256 of the bytes this upload ID was first sent with: a replay is the same upload only with the same bytes.
+  contentSha256  String
+  /// The name its plate was first saved as: a replay answers with it, though the plate has been renamed since. A
+  /// receipt from before this was kept has none, and its replay answers with the plate's name now.
+  filename       String?
+  claimToken     String?
+  leaseExpiresAt DateTime?
+
+  @@unique([printId, clientUploadId])
+}
+
+/// The outcome of one submitted gallery file. Retained after an image is removed so a replay cannot recreate it.
+model PreviewImageUpload {
+  printId       String
+  print         Print   @relation(fields: [printId], references: [id], onDelete: Cascade)
+  uploadId      String
+  imageId       String?
+  /// SHA-256 of the bytes this upload ID was first sent with: a replay is the same picture only with the same bytes.
+  contentSha256 String
+  coverPending  Boolean @default(false)
+
+  @@id([printId, uploadId])
 }
 
 /// A photo of the finished model, stored as a normalized JPEG keyed by id. Position 0 is the
@@ -832,8 +973,10 @@ model Tool {
   data         ToolData[]
   sharedData   ToolSharedData[]
   audiences    ToolAudience[]
+  helpers      ToolHelpers[]
   collections  Collection[]
   prints       Print[]
+  bookmarks    Bookmark[]
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
 
@@ -937,6 +1080,9 @@ model ToolSharedData {
   /// imported from ("src:<provider>:<id>"), the two ways a copy of it is recognised.
   originKey String?
   sourceKey String?
+  /// Whether it opens its model to the people it reaches: only the writer's own model, only in a repository tool
+  /// whose metadata lends models, and only while social features are on.
+  lends     Boolean  @default(false)
   updatedAt DateTime @updatedAt
 
   @@unique([toolId, userId, key])
@@ -977,6 +1123,19 @@ model ToolAudience {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   userIds   String[]
+  updatedAt DateTime @updatedAt
+
+  @@id([toolId, userId])
+  @@index([userId])
+}
+
+/// A user who lets the people their entries in a tool reach also change those entries (a print queue's requests
+/// someone else prints). Only in a repository tool whose metadata allows helpers.
+model ToolHelpers {
+  toolId    String
+  tool      Tool     @relation(fields: [toolId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   updatedAt DateTime @updatedAt
 
   @@id([toolId, userId])
@@ -1221,6 +1380,27 @@ model Chat {
 }
 
 /// Someone on a partner instance in a chat hosted here.
+/// A public room on a partner, as its host lists it: what this instance's people can join (federation/chats.ts).
+/// Joining makes a copy of it (`Chat.remoteApId`), which goes once nobody here is in it; this stays while it's listed.
+model RemoteRoom {
+  id            String    @id @default(cuid())
+  peerId        String
+  peer          Peer      @relation(fields: [peerId], references: [id], onDelete: Cascade)
+  /// Its Group's id at its host.
+  apId          String    @unique
+  name          String
+  description   String?
+  memberCount   Int       @default(0)
+  /// Listed now. One its host stopped listing is kept a day, so a listing read before can't bring it back.
+  listed        Boolean   @default(true)
+  /// When its host said this: an older listing, come late, is ignored.
+  hostUpdatedAt DateTime
+  /// When its host deleted it, by this instance's clock: no listing brings it back, and it's forgotten a day later.
+  goneAt        DateTime?
+
+  @@index([peerId])
+}
+
 model ChatRemoteMember {
   chatId   String
   chat     Chat         @relation(fields: [chatId], references: [id], onDelete: Cascade)
@@ -1233,20 +1413,22 @@ model ChatRemoteMember {
 }
 
 model ChatMember {
-  chatId     String
-  chat       Chat      @relation(fields: [chatId], references: [id], onDelete: Cascade)
-  userId     String
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chatId      String
+  chat        Chat      @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Pinned to the top of the list.
-  favorite   Boolean   @default(false)
+  favorite    Boolean   @default(false)
   /// Counted, but never notified, and left out of the sidebar's badge.
-  muted      Boolean   @default(false)
+  muted       Boolean   @default(false)
   /// Messages after this are unread: what was said before someone joined isn't news to them.
-  lastReadAt DateTime  @default(now())
+  lastReadAt  DateTime  @default(now())
   /// When the chat was last open in front of them, kept current while it is: a new message finding it so doesn't
   /// notify them.
-  viewedAt   DateTime?
-  joinedAt   DateTime  @default(now())
+  viewedAt    DateTime?
+  joinedAt    DateTime  @default(now())
+  /// A room hosted elsewhere they asked to join, not answered yet: kept in it until its host says (federation/chats.ts).
+  joinAskedAt DateTime?
 
   @@id([chatId, userId])
   @@index([userId])
@@ -1271,10 +1453,15 @@ model ChatMessage {
   remoteSenderCard Json?
   /// Its id across instances: the sender's for one from elsewhere, ours once one written here is sent on.
   apId             String?          @unique
+  /// For one said before it got here (a room's history, from its host): when it got here, for a poll already past
+  /// when it was said.
+  receivedAt       DateTime?
 
   @@index([chatId, createdAt])
   // For polls asking what was deleted since they last looked.
   @@index([chatId, deletedAt])
+  // For polls asking what history got here since they last looked.
+  @@index([chatId, receivedAt])
   @@index([senderId])
 }
 
@@ -1354,6 +1541,7 @@ model Peer {
   collections   RemoteCollection[]
   withdrawn     RemoteGone[]
   rooms         Chat[]
+  listedRooms   RemoteRoom[]
 
   @@index([status])
 }
@@ -1617,4 +1805,24 @@ model UserActiveDay {
 
   @@id([userId, day])
   @@index([day])
+}
+
+/// Manually recorded completed prints. Dates are calendar dates, independent of timezone.
+model PrintRecord {
+  id            String   @id @default(cuid())
+  printId       String
+  print         Print    @relation(fields: [printId], references: [id], onDelete: Cascade)
+  printedOn     DateTime @db.Date
+  quantity      Int      @default(1)
+  /// The printer's name: the catalogue's for `printerId`, else as typed.
+  printer       String   @default("")
+  /// The printer catalogue's id ("bambulab-p1s"), when it's one of the catalogue's.
+  printerId     String?
+  filament      String   @default("")
+  /// "#RRGGBB", when the filament was picked from a print profile or an earlier record.
+  filamentColor String?
+  notes         String   @default("")
+  createdAt     DateTime @default(now())
+
+  @@index([printId, printedOn])
 }

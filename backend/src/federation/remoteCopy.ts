@@ -1,6 +1,5 @@
 import { licenseData } from "../services/licenseService";
 import fsp from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { Prisma, type RemoteModel } from "@prisma/client";
 import { IMPORT_MAX_BYTES, RENDERABLE_MODEL_EXTS } from "../config";
@@ -13,8 +12,7 @@ import { canRenderModelImage } from "../services/modelPreviewCache";
 import { plateAssetHome } from "../services/modelAssets";
 import { isPreparedPrintFilename } from "../services/preparedPrint";
 import { addPreviewImage, preferImageOverRenders } from "../services/previewImageService";
-import { createPrint, discardPrint, isGeneratorScript, type NewPlateInput } from "../services/printCreation";
-import { saveFileFromTemp } from "../services/printFileService";
+import { createPrint, isGeneratorScript, type NewPlateInput } from "../services/printCreation";
 import { PROFILE_PROVIDER_VERSION } from "../services/printProfileService";
 import { plateThumbExists, plateThumbReplaceable, saveThumbFromBytes } from "../services/printService";
 import { getPreviewMode } from "../services/settingsService";
@@ -23,6 +21,8 @@ import { normalizeFileName } from "../files/names";
 import { activeRemoteModel, fetchRemoteFile, filesOf, type RemoteFile, type RemoteModelRow } from "./remoteFiles";
 import type { RemoteModelDetails } from "./remoteIndex";
 import { signedGet } from "./signedFetch";
+import { withModel } from "../modelFiles/lane";
+import { stagingDir } from "../modelFiles/staging";
 
 /** A partner's model copied into a viewer's library: its files, pictures and description fetched through this instance,
  *  made into a model of the viewer's own, and marked with where it came from (`Print.remoteSource`), so it says so and
@@ -181,7 +181,7 @@ async function run(
 ): Promise<void> {
   let dir: string | null = null;
   try {
-    dir = await fsp.mkdtemp(path.join(os.tmpdir(), "thingport-remote-copy-"));
+    dir = await stagingDir("remote-copy");
     const fetched: Fetched[] = [];
     // What the partner says of their sizes isn't taken on trust: what came so far counts against the rest.
     let total = 0;
@@ -261,6 +261,15 @@ async function makeCopy(
     ownerHandle: model.person.username ? `${model.person.username}@${new URL(model.peer.origin).host}` : null,
   };
 
+  // Supporting files and the prepared print, in the same create: what the model is, so a copy without them would be a
+  // different one. A model has one prepared print, so any more a partner lists are kept beside it.
+  let prepared = false;
+  const files = supporting.map(({ file, path: tempPath }) => {
+    const said = file.role ?? (isPreparedPrintFilename(normalizeFileName(file.name)) ? "PREPARED" : "SUPPORTING");
+    const role: typeof said = said === "PREPARED" && prepared ? "SUPPORTING" : said;
+    prepared ||= role === "PREPARED";
+    return { tempFilePath: tempPath, filename: file.name, mime: file.mediaType, role, folder: file.folder };
+  });
   let created: Awaited<ReturnType<typeof createPrint>>;
   try {
     created = await createPrint(
@@ -294,7 +303,7 @@ async function makeCopy(
       path.parse(plateInputs[0].filename).name,
       plateInputs,
       // Its description is rewritten once its images are here, which a check started now would miss.
-      { describe: false },
+      { describe: false, files },
     );
   } catch (err) {
     if (site && err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -304,21 +313,6 @@ async function makeCopy(
     throw err;
   }
   const printId = created.print.id;
-
-  // Supporting files and the prepared print: what the model is, so a copy without them would be a different one. A
-  // model has one prepared print, so any more a partner lists are kept beside it rather than each taking its place.
-  try {
-    let prepared = false;
-    for (const { file, path: tempPath } of supporting) {
-      const said = file.role ?? (isPreparedPrintFilename(normalizeFileName(file.name)) ? "PREPARED" : "SUPPORTING");
-      const role: typeof said = said === "PREPARED" && prepared ? "SUPPORTING" : said;
-      prepared ||= role === "PREPARED";
-      await saveFileFromTemp(userId, printId, tempPath, file.name, file.mediaType, { role, folder: file.folder });
-    }
-  } catch (err) {
-    await discardPrint(printId);
-    throw err;
-  }
 
   // Its pictures only make it look the same: one that doesn't come is left out, not the copy.
   const didNot = (step: string) => (err: unknown) =>
@@ -373,7 +367,12 @@ async function copyPlateThumbs(model: RemoteModelRow, plates: Fetched[], made: {
     const picture = await fetchPicture(model, file.thumb).catch(() => null);
     if (!picture || !(await saveThumbFromBytes(plate.id, picture))) continue;
     // Still a render, which a picture added later takes the place of.
-    if (file.thumbGenerated) await prisma.plate.update({ where: { id: plate.id }, data: { thumbGenerated: true } });
+    if (file.thumbGenerated) {
+      const { printId } = await prisma.plate.findUniqueOrThrow({ where: { id: plate.id }, select: { printId: true } });
+      await withModel(printId, "copy-thumbnail", () =>
+        prisma.plate.update({ where: { id: plate.id }, data: { thumbGenerated: true } }),
+      );
+    }
   }
 }
 

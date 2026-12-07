@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 // A licence read that never ends gives up quickly here. config.ts reads it on load, so it's hoisted.
 vi.hoisted(() => {
@@ -23,6 +23,10 @@ import {
 } from "../src/services/licenseCatalog";
 import { licenseData, licenseOut, licensePending, startLicenseFill } from "../src/services/licenseService";
 import { syncLicenseFile } from "../src/services/licenseFile";
+import { reconcileAtBoot } from "../src/modelFiles/journal";
+import { BOOT_ID } from "../src/modelFiles/staging";
+import { disputeTransactions } from "./helpers/transactions";
+import { faults, pauseAt, track } from "./harness";
 import { upsertAuthorFromImport } from "../src/services/authorService";
 import { buildZipEntries } from "../src/services/downloadZip";
 import { setProviderEnabled } from "../src/services/providerSettingsService";
@@ -316,10 +320,13 @@ describe("a model's licence", () => {
     const admin = { Authorization: `Bearer ${adminToken}` };
     const save = (enabled: boolean) => request(app).post("/api/settings/license-files").set(admin).send({ enabled });
     const written = async () => (await licenseFiles(printId)).length === 1;
+    // Its row goes in the removal's commit, and the file just after it (Journal 5).
+    const removed = async () => !(await written()) && !fs.existsSync(path.join(STORAGE, file.storagePath));
+    // Left off, every later test here would find no LICENSE.txt.
+    onTestFinished(() => setLicenseFiles(true));
 
     expect((await save(false)).body).toEqual({ enabled: false });
-    await until(async () => !(await written()));
-    expect(fs.existsSync(path.join(STORAGE, file.storagePath))).toBe(false);
+    await until(removed);
     // Zips still carry it.
     const print = await prisma.print.findUniqueOrThrow({
       where: { id: printId },
@@ -444,7 +451,11 @@ describe("an older import's licence", () => {
       const res = await request(app).post(`/api/print/${printId}/license/fill`).set(auth()).send({ retry: true });
       expect(res.status).toBe(200);
       expect(res.body.failed).toBe(false);
-      expect(await settled(printId)).toMatchObject({ license: { id: "CC-BY-4.0" }, failed: false });
+      const filled = await settled(printId);
+      expect(filled).toMatchObject({ license: { id: "CC-BY-4.0" }, failed: false });
+      // Read with its row, at or past the licence's write: the page keeps it over an answer below that.
+      expect(filled.revision).toBeGreaterThan(res.body.revision);
+      expect(filled.revision).toBe((await prisma.print.findUniqueOrThrow({ where: { id: printId } })).revision);
     } finally {
       await setProviderEnabled("makerables", true);
       reader.mockRestore();
@@ -663,41 +674,35 @@ describe("LICENSE.txt", () => {
     expect(row.contentSha256).toBeNull();
   });
 
-  it("keeps the row of a file it couldn't remove, for the next sync", async () => {
+  it("removes the row of a file it couldn't remove, and leaves the file for the next start", async () => {
     const printId = await upload(`Stuck ${stamp}`);
     await request(app).post(`/api/print/${printId}/meta`).set(auth()).send({ license: "MIT" });
     await prisma.print.update({ where: { id: printId }, data: { license: Prisma.DbNull, licenseAllows: [] } });
-    const fsp = (await import("node:fs/promises")).default;
-    const realRm = fsp.rm.bind(fsp);
-    // Only LICENSE.txt's removal fails, whatever else runs meanwhile.
-    const rm = vi
-      .spyOn(fsp, "rm")
-      .mockImplementation((target, options) =>
-        String(target).endsWith("LICENSE.txt")
-          ? Promise.reject(Object.assign(new Error("busy"), { code: "EBUSY" }))
-          : realRm(target, options),
-      );
-    try {
-      await expect(syncLicenseFile(printId)).rejects.toThrow("busy");
-    } finally {
-      rm.mockRestore();
-    }
-    expect(await licenseFiles(printId)).toHaveLength(1);
+    const [row] = await licenseFiles(printId);
+    // Only this LICENSE.txt's removal fails, at the door, whatever else runs meanwhile; the test fails if it's never
+    // reached.
+    faults.at("remove:journal.remove", 1, "EBUSY", { path: path.join(STORAGE, row.storagePath) });
+    // The row goes with the removal's commit; the file waits, journalled (Journal 5).
     await syncLicenseFile(printId);
     expect(await licenseFiles(printId)).toHaveLength(0);
+    expect(fs.existsSync(path.join(STORAGE, row.storagePath))).toBe(true);
+    await reconcileAtBoot({ bootIds: [BOOT_ID] });
+    expect(fs.existsSync(path.join(STORAGE, row.storagePath))).toBe(false);
   });
 
-  it("says when its row couldn't be removed, and removes it on the next sync", async () => {
+  it("says when its row couldn't be removed, keeps the file, and removes both on the next sync", async () => {
     const printId = await upload(`Row stuck ${stamp}`);
     await request(app).post(`/api/print/${printId}/meta`).set(auth()).send({ license: "MIT" });
     await prisma.print.update({ where: { id: printId }, data: { license: Prisma.DbNull, licenseAllows: [] } });
-    const remove = vi.spyOn(prisma.printFile, "deleteMany").mockRejectedValueOnce(new Error("database gone"));
+    const [row] = await licenseFiles(printId);
+    const remove = disputeTransactions({ caller: "commit", outcome: "fails" });
     try {
-      await expect(syncLicenseFile(printId)).rejects.toThrow("database gone");
+      await expect(syncLicenseFile(printId)).rejects.toThrow("The database went away");
     } finally {
       remove.mockRestore();
     }
     expect(await licenseFiles(printId)).toHaveLength(1);
+    expect(fs.existsSync(path.join(STORAGE, row.storagePath))).toBe(true);
     await syncLicenseFile(printId);
     expect(await licenseFiles(printId)).toHaveLength(0);
   });
@@ -755,6 +760,63 @@ describe("LICENSE.txt", () => {
     expect(back.storagePath).toBe(canonical);
     expect(read(canonical)).toContain("MIT License");
     expect(fs.existsSync(path.join(STORAGE, aside.storagePath))).toBe(false);
+  });
+
+  it("keeps no size or hash of a licence numbered aside that's written to as it's moved back", async () => {
+    const printId = await upload(`Aside rewritten ${stamp}`);
+    const plate = await prisma.plate.findFirstOrThrow({ where: { printId } });
+    const canonical = path.join(path.dirname(plate.storagePath), "LICENSE.txt");
+    fs.mkdirSync(path.dirname(path.join(STORAGE, canonical)), { recursive: true });
+    fs.writeFileSync(path.join(STORAGE, canonical), "their own");
+    const theirs = await prisma.printFile.create({
+      data: {
+        printId,
+        role: "SUPPORTING",
+        filename: "LICENSE.txt",
+        mime: "text/plain",
+        size: 9,
+        storagePath: canonical,
+      },
+    });
+    await request(app).post(`/api/print/${printId}/meta`).set(auth()).send({ license: "MIT" });
+    const [aside] = await licenseFiles(printId);
+    await prisma.printFile.delete({ where: { id: theirs.id } });
+    fs.rmSync(path.join(STORAGE, canonical));
+
+    const asideAt = path.join(STORAGE, aside.storagePath);
+    // What was read of it, which the move back mustn't keep once it's written to.
+    await prisma.printFile.update({
+      where: { id: aside.id },
+      data: { contentSha256: "f".repeat(64), reuseIno: 1n, reuseCtimeNs: 1n },
+    });
+    // Its own rewrite after fails, so the row shows what the move back left.
+    const rename = fs.promises.rename;
+    const failing = vi.spyOn(fs.promises, "rename").mockImplementation(async (...args) => {
+      if (String(args[0]).endsWith(".tmp")) throw Object.assign(new Error("EIO writing the licence"), { code: "EIO" });
+      return Reflect.apply(rename, fs.promises, args);
+    });
+    try {
+      const renaming = pauseAt("rename:journal.move");
+      // Tracked, so the harness waits for it however the test goes.
+      const syncing = track(syncLicenseFile(printId));
+      await renaming.reachedBy(syncing);
+      try {
+        fs.appendFileSync(asideAt, "\nmore");
+      } finally {
+        renaming.release();
+      }
+      await expect(syncing).rejects.toThrow("EIO writing the licence");
+    } finally {
+      failing.mockRestore();
+    }
+    const [back] = await licenseFiles(printId);
+    expect(back.storagePath).toBe(canonical);
+    expect([back.size, back.contentSha256, back.reuseIno, back.reuseCtimeNs]).toEqual([
+      fs.statSync(path.join(STORAGE, canonical)).size,
+      null,
+      null,
+      null,
+    ]);
   });
 
   it("follows its author's new name, on everyone's models", async () => {

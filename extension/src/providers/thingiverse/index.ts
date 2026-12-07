@@ -1,9 +1,11 @@
 // Thingiverse's Offline features: dark mode and hidden ads. Runs at document_start, apart from the main content
-// script, so the page is restyled before it first paints rather than flashing white or showing the ads first.
+// script, so the page is restyled before it first paints rather than flashing white or showing the ads first. A
+// Thingport sign-in coming back to thingiverse.com is caught here too, before the page can change its address.
 
 import { STORAGE_KEYS, offlineFeatureOn, type OfflineFeature, type StoredConfig } from "../../shared/storage";
 import adsCss from "./ads.scss?inline";
 import darkCss from "./dark.scss?inline";
+import { catchThingportSignIn } from "./signIn";
 
 // Dark mode's selectors hang off this attribute, which outranks the `:root` Thingiverse sets its colors on.
 const DARK_ATTRIBUTE = "data-thingport-dark";
@@ -62,4 +64,5 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && [...FEATURES, STORAGE_KEYS.disabled].some((key) => key in changes)) void load();
 });
 
+catchThingportSignIn(location.href);
 void load();

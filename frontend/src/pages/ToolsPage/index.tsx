@@ -26,6 +26,8 @@ import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
+import BookmarkIcon from "@mui/icons-material/Bookmark";
+import BookmarkBorderIcon from "@mui/icons-material/BookmarkBorder";
 import CheckIcon from "@mui/icons-material/Check";
 import CollectionsOutlinedIcon from "@mui/icons-material/CollectionsOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
@@ -52,6 +54,7 @@ import ToolAboutDialog from "../../components/tools/ToolAboutDialog";
 import ToolEditorDialog from "../../components/tools/ToolEditorDialog";
 import ToolIcon from "../../components/tools/ToolIcon";
 import ToolWindow from "../../components/tools/ToolWindow";
+import { useToolBookmarks } from "../../hooks/useBookmarks";
 import { useTools } from "../../hooks/useTools";
 import { useToolsView } from "../../hooks/useToolsView";
 import { defaultSortDirection } from "../../utils/sortDirection";
@@ -84,30 +87,43 @@ export default function ToolsPage({ isAdmin, onUnauthorized }: Props) {
   const confirm = useConfirm();
   const toast = useToast();
   const state = useTools();
-  const [running, setRunning] = useState<Tool | null>(null);
+  const [running, setRunningTool] = useState<Tool | null>(null);
+  // The model a window was opened on from a link (a tool's notification), kept for that window only.
+  const [runningOn, setRunningOn] = useState<string | null>(null);
+  const setRunning = (tool: Tool | null) => {
+    setRunningTool(tool);
+    setRunningOn(null);
+  };
   const [about, setAbout] = useState<Tool | null>(null);
   const [menu, setMenu] = useState<{ tool: Tool; at: { top: number; left: number } } | null>(null);
   const [editing, setEditing] = useState<Tool | "new" | null>(null);
   const [view, setView] = useToolsView();
   const [dragging, setDragging] = useState<Tool | null>(null);
+  const bookmarks = useToolBookmarks(onUnauthorized);
 
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // ?open=<id>, from "Open <tool>" on a tool's collection: that tool's window, once the tools are in.
+  // ?open=<id>, from "Open <tool>" on a tool's collection: that tool's window, once the tools are in; with &model=<id>,
+  // from a tool's notification, opened on that model.
   const openId = searchParams.get("open");
+  const openOn = searchParams.get("model");
   useEffect(() => {
     if (!openId || !state) return;
     const tool = state.tools.find((candidate) => candidate.id === openId);
-    if (tool) setRunning(tool);
+    if (tool) {
+      setRunningTool(tool);
+      setRunningOn(openOn);
+    }
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
         next.delete("open");
+        next.delete("model");
         return next;
       },
       { replace: true },
     );
-  }, [openId, state, setSearchParams]);
+  }, [openId, openOn, state, setSearchParams]);
 
   const canCreate = state?.access.canCreate ?? false;
   const sort = view?.sort ?? "newest";
@@ -378,6 +394,24 @@ export default function ToolsPage({ isAdmin, onUnauthorized }: Props) {
             <ListItemText>{t("tools.page.open")}</ListItemText>
           </MenuItem>,
           <MenuItem
+            key="bookmark"
+            onClick={() => {
+              closeMenu();
+              void bookmarks.toggle(menuTool.id);
+            }}
+          >
+            <ListItemIcon>
+              {bookmarks.isBookmarked(menuTool.id) ? (
+                <BookmarkIcon fontSize="small" color="primary" />
+              ) : (
+                <BookmarkBorderIcon fontSize="small" />
+              )}
+            </ListItemIcon>
+            <ListItemText>
+              {bookmarks.isBookmarked(menuTool.id) ? t("tools.bookmark.remove") : t("tools.bookmark.add")}
+            </ListItemText>
+          </MenuItem>,
+          <MenuItem
             key="about"
             onClick={() => {
               closeMenu();
@@ -475,6 +509,7 @@ export default function ToolsPage({ isAdmin, onUnauthorized }: Props) {
 
       <ToolWindow
         tool={running}
+        context={runningOn ? { modelId: runningOn } : undefined}
         onClose={() => setRunning(null)}
         onAbout={running ? () => setAbout(running) : undefined}
         onUnauthorized={onUnauthorized}

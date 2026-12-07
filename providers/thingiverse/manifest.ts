@@ -24,6 +24,8 @@ export default {
       fields: [{ name: "access_token" }],
       legacyEndpoint: { path: "thingiverse", method: "POST" },
     },
+    // Each user's own: a token from their own Thingiverse app, which publishing needs and imports fall back to.
+    { slot: "publish", scope: "user", fields: [{ name: "token", secret: true }] },
   ],
   modelNoun: "things",
   helpers: { grab: "optional", flaresolverr: "recommended" },
@@ -51,6 +53,18 @@ export default {
     ownLists: "username",
     categoryIds: "number",
     trending: { kind: "popular", moreUrl: "https://www.thingiverse.com/search?sort=popular&type=things", rank: 5 },
+    // With each user's own sign-in. It cuts a title at 255 characters and kept 100 tags of 100 characters; it won't
+    // publish a Thing without a description. It has no reuploads, and no remix of another site's page: that's credited
+    // in the description. Thingport's own cap on pictures.
+    publish: {
+      titleMax: 255,
+      content: "files",
+      descriptionRequired: true,
+      minPictures: 1,
+      maxPictures: 20,
+      sources: ["original", "remix"],
+      visibilities: ["draft", "public"],
+    },
   },
   examples: {
     model: "https://www.thingiverse.com/thing:1234567",

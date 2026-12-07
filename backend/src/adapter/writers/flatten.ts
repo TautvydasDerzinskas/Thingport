@@ -7,6 +7,8 @@
 
 import { decodePaintState, encodePaintState, stateToMaterialIndex } from "../paint";
 import {
+  canonicalId,
+  fileObjectKey,
   NO_MODEL,
   type ModelMetadata,
   type ModelObject,
@@ -28,7 +30,7 @@ import {
   parseTransform,
   transformPoint,
 } from "../transform";
-import { escapeXml, normalizePath, parseAttrs, pathKey } from "../xml";
+import { escapeXml, normalizePath, parseAttrs, pathKey, TAG_ATTRS } from "../xml";
 
 const CORE_NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
 const MODEL_REL = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel";
@@ -49,8 +51,9 @@ const CHUNK_CHARS = 1 << 20;
 
 export type FlattenMode = "merge" | "group";
 
-/** What each triangle's painting is written as: Bambu's names and PrusaSlicer's, or none (Cura reads neither). */
-export type PaintNames = "prusa" | "none";
+/** What each triangle's painting is written as: Bambu's names and PrusaSlicer's, those without the colours (a copy
+ *  printed in one filament keeps its support, seam and fuzzy skin painting), or none (Cura reads neither). */
+export type PaintNames = "prusa" | "prusa-uncoloured" | "none";
 
 /** One part of an object of the result, by its triangles in the object's mesh. */
 export type Volume = {
@@ -79,6 +82,8 @@ export type OutBuildItem = {
   printable: string;
   sourceObjectId: string;
   sourceInstanceId: number;
+  /** The model file the item names (`p:path`), the root one too: plates name only items naming none. */
+  sourcePath: string | null;
   outInstanceId?: number;
 };
 
@@ -133,7 +138,7 @@ function displayColor(hex: unknown): string {
 function paintAttributes(paint: PaintNames, attrs: Record<string, string>, fallbackColor: string): string {
   if (paint === "none") return "";
   let out = "";
-  const color = attrs.paint_color || attrs["slic3rpe:mmu_segmentation"] || fallbackColor;
+  const color = paint === "prusa" ? attrs.paint_color || attrs["slic3rpe:mmu_segmentation"] || fallbackColor : "";
   if (color) out += ` paint_color="${escapeXml(color)}" slic3rpe:mmu_segmentation="${escapeXml(color)}"`;
   const supports = attrs.paint_supports || attrs["slic3rpe:custom_supports"];
   if (supports) out += ` paint_supports="${escapeXml(supports)}" slic3rpe:custom_supports="${escapeXml(supports)}"`;
@@ -155,8 +160,9 @@ function buildBasematerialsXml(id: number, colors: unknown[], types: unknown[]):
   return `<basematerials id="${id}">\n${bases}\n </basematerials>`;
 }
 
-const VERTEX_RE = /<vertex[\s/>][^>]*>/gi;
-const TRIANGLE_RE = /<triangle[\s/>][^>]*>/gi;
+// A vertex's or triangle's tag, a ">" in a quoted value not its end.
+const VERTEX_RE = new RegExp(String.raw`<vertex${TAG_ATTRS}\/?>`, "gi");
+const TRIANGLE_RE = new RegExp(String.raw`<triangle${TAG_ATTRS}\/?>`, "gi");
 
 function countMatches(body: string, re: RegExp): number {
   const scan = new RegExp(re.source, re.flags);
@@ -191,7 +197,7 @@ function* vertexLines(body: string, transform: string): Generator<string> {
   const re = new RegExp(VERTEX_RE.source, VERTEX_RE.flags);
   let m;
   while ((m = re.exec(body))) {
-    const a = parseAttrs(m[0]);
+    const a = parseAttrs(m[1]);
     const x = Number.parseFloat(a.x) || 0;
     const y = Number.parseFloat(a.y) || 0;
     const z = Number.parseFloat(a.z) || 0;
@@ -226,7 +232,7 @@ function* triangleLines(body: string, offset: number, style: TriangleStyle): Gen
   const re = new RegExp(TRIANGLE_RE.source, TRIANGLE_RE.flags);
   let m;
   while ((m = re.exec(body))) {
-    const a = parseAttrs(m[0]);
+    const a = parseAttrs(m[1]);
     const color = a.paint_color || a["slic3rpe:mmu_segmentation"] || "";
     let idx = defaultIdx;
     const p1 = a.p1 != null && a.p1 !== "" ? Number.parseInt(a.p1, 10) : null;
@@ -277,29 +283,41 @@ type Resolved = {
   transform: string | null;
 };
 
+/** Whether two ids name one object, as the slicers read them (canonicalId). */
+const sameId = (a: string | number | undefined, b: string | number | undefined) => canonicalId(a) === canonicalId(b);
+/** An object's identity: its model file and its id, as the slicers read it. */
+const objectKey = (filePath: string, objectId: string) => `${pathKey(filePath)}::${canonicalId(objectId)}`;
+
 function getObject(parsedModels: Record<string, ParsedModel>, filePath: string, objectId: string): ModelObject | null {
-  return parsedModels[pathKey(filePath)]?.objects.find((o) => String(o.id) === String(objectId)) ?? null;
+  return parsedModels[pathKey(filePath)]?.objects.find((o) => sameId(o.id, objectId)) ?? null;
 }
 
-/** Follows single-component wrappers down to a mesh, composing their transforms on the way. */
+/** Follows single-component wrappers down to a mesh, composing their transforms on the way; null for one that holds
+ *  itself. An object that isn't there throws, a build item's or a part's alike: the slicers refuse a project naming
+ *  one, rather than print it without. */
 function resolveTarget(
   parsedModels: Record<string, ParsedModel>,
+  rootPath: string,
   filePath: string,
   objectId: string,
   transform: string | null,
   seen: Set<string>,
 ): Resolved | null {
-  const mark = `${pathKey(filePath)}::${objectId}`;
+  const mark = objectKey(filePath, objectId);
   if (seen.has(mark)) return null;
   seen.add(mark);
   const obj = getObject(parsedModels, filePath, objectId);
-  if (!obj) return null;
+  if (!obj) {
+    const where = pathKey(filePath) === pathKey(rootPath) ? "" : ` of ${filePath}`;
+    throw new Error(`The project names object ${objectId}${where}, which it hasn't got`);
+  }
   if (obj.hasMesh && obj.components.length === 0) return { kind: "mesh", obj, filePath, objectId, transform };
   if (!obj.hasMesh && obj.components.length === 1) {
     const c = obj.components[0];
     const childPath = c.path ? normalizePath(c.path) : filePath;
     return resolveTarget(
       parsedModels,
+      rootPath,
       childPath,
       c.objectid,
       formatTransform(composeTransform(transform, c.transform)),
@@ -309,11 +327,17 @@ function resolveTarget(
   return { kind: "assembly", obj, filePath, objectId, transform };
 }
 
+/** A component's row among its object's parts: by its object's id, or by its place for rows without one (a plain
+ *  package's, whose components in two model files can name objects of one id). */
 function partInfo(wrapper: Partial<ObjectSettings>, componentObjectId: string, componentIndex: number): PartSettings {
   const parts = wrapper.parts || [];
+  // The row at its place first where it names that object, as the check finds it (threeMfCheck/layout.ts): two rows
+  // can share an id, the objects being in two model files.
+  const atPlace = parts[componentIndex];
   return (
-    parts.find((p) => String(p.id) === String(componentObjectId)) ||
-    parts[componentIndex] || {
+    (atPlace && sameId(atPlace.id, componentObjectId) ? atPlace : undefined) ||
+    parts.find((p) => sameId(p.id, componentObjectId)) ||
+    atPlace || {
       name: wrapper.name || "",
       extruder: wrapper.extruder || 1,
       role: "normal_part",
@@ -329,9 +353,14 @@ function settingsKey(settings: Record<string, string>): string {
 
 function assignInstancesToPlates(sourcePlates: PlateSettings[], emitted: OutBuildItem[]): PlateSettings[] {
   const remaining = emitted.slice();
+  // A plate names the root file's items, by object and instance (as the check reads it: threeMfCheck/layout.ts);
+  // another file's go on the last plate.
   const take = (sourceObjectId: string, sourceInstanceId: number) => {
     const idx = remaining.findIndex(
-      (item) => item.sourceObjectId === String(sourceObjectId) && item.sourceInstanceId === sourceInstanceId,
+      (item) =>
+        item.sourcePath === null &&
+        sameId(item.sourceObjectId, sourceObjectId) &&
+        item.sourceInstanceId === sourceInstanceId,
     );
     return idx < 0 ? null : remaining.splice(idx, 1)[0];
   };
@@ -424,7 +453,7 @@ export function flattenProject({
     own: Record<string, string>,
     partSettings: Record<string, string>,
   ): { id: number; triangles: number } | null {
-    const meshKey = `${pathKey(filePath)}::${objectId}`;
+    const meshKey = objectKey(filePath, objectId);
     const key = `${meshKey}|${extruder}|${settingsKey(own)}|${settingsKey(partSettings)}`;
     const existing = meshObjects.get(key);
     if (existing !== undefined) return existing;
@@ -453,14 +482,14 @@ export function flattenProject({
   // the way down are in it already. `ancestors` stops a file whose assemblies hold each other.
   function gatherParts(
     node: Resolved | null,
-    info: Pick<PartSettings, "name" | "extruder" | "role" | "settings">,
+    info: Pick<PartSettings, "name" | "extruder" | "role" | "settings" | "parts">,
     wrapper: Partial<ObjectSettings>,
     ancestors: Set<string>,
   ): Part[] {
     if (!node) return [];
     const local = node.transform ?? IDENTITY;
     if (node.kind === "mesh") return [{ ...info, body: node.obj.body, localTransform: local }];
-    const mark = `${pathKey(node.filePath)}::${node.objectId}`;
+    const mark = objectKey(node.filePath, node.objectId);
     if (ancestors.has(mark)) return [];
     const inside = new Set(ancestors).add(mark);
     const out: Part[] = [];
@@ -469,8 +498,11 @@ export function flattenProject({
       const part = wrapper.parts?.length ? partInfo(wrapper, c.objectid, index) : info;
       const childPath = c.path ? normalizePath(c.path) : node.filePath;
       const placed = formatTransform(composeTransform(local, c.transform));
-      const child = resolveTarget(parsedModels, childPath, c.objectid, placed, new Set(inside));
-      out.push(...gatherParts(child, part, { name: part.name, extruder: part.extruder, parts: [] }, inside));
+      const child = resolveTarget(parsedModels, rootPath, childPath, c.objectid, placed, new Set(inside));
+      // A part that is an assembly itself takes its own parts' rows where it has them (a plain package's).
+      out.push(
+        ...gatherParts(child, part, { name: part.name, extruder: part.extruder, parts: part.parts ?? [] }, inside),
+      );
     });
     return out;
   }
@@ -480,17 +512,37 @@ export function flattenProject({
     : root.objects.map((o) => ({ objectid: o.id, transform: null, printable: "1", instanceId: 0 }));
   if (!items.length) throw new Error(NO_MODEL);
 
+  // The settings rows by their ids as the slicers read them (`01` is 1), a file's key by its id after the last `#`
+  // (fileObjectKey); the first of two that read as one.
+  const rows = new Map<string, ObjectSettings>();
+  for (const [key, row] of Object.entries(modelSettings)) {
+    const at = key.lastIndexOf("#");
+    const canonical = at < 0 ? canonicalId(key) : `${key.slice(0, at + 1)}${canonicalId(key.slice(at + 1))}`;
+    if (!rows.has(canonical)) rows.set(canonical, row);
+  }
+
   for (const item of items) {
-    const wrapper: Partial<ObjectSettings> = modelSettings[String(item.objectid)] || {};
+    // An item names its object by id in its own model file, the root one unless it says another (one that isn't there
+    // is refused). Its settings row goes by the id alone, as Bambu Studio finds it (and the check:
+    // threeMfCheck/layout.ts), whichever file the object is in; a plain package's for an object in another file goes by
+    // the file too (fileObjectKey), as two files can hold objects of one id.
+    const itemPath = item.path ?? rootPath;
+    const itemId = canonicalId(item.objectid);
+    const wrapper: Partial<ObjectSettings> = rows.get(fileObjectKey(itemPath, itemId)) || rows.get(itemId) || {};
     const own = wrapper.settings ?? {};
-    const resolved = resolveTarget(parsedModels, rootPath, item.objectid, item.transform, new Set());
+    const resolved = resolveTarget(parsedModels, rootPath, itemPath, item.objectid, item.transform, new Set());
     if (!resolved) continue;
     const printable = item.printable ?? "1";
-    const source = { sourceObjectId: String(item.objectid), sourceInstanceId: item.instanceId };
+    const source = {
+      sourceObjectId: String(item.objectid),
+      sourceInstanceId: item.instanceId,
+      sourcePath: item.path ?? null,
+    };
     if (resolved.kind === "mesh") {
-      // A single mesh is the object's one part, printed whatever its entry says, in the part's filament if it has one.
+      // A single mesh is the object's one part, printed whatever its entry says, in the object's filament: Bambu Studio
+      // drops a one-volume object's part filament (_BBS_3MF_Importer, "volumes.size() == 1"), as the check does.
       const part = partInfo(wrapper, resolved.objectId, 0);
-      const extruder = part.extruder || wrapper.extruder || 1;
+      const extruder = wrapper.extruder || 1;
       const mesh = ensureMesh(resolved.filePath, resolved.objectId, extruder, own, part.settings);
       if (!mesh) continue;
       buildItems.push({ objectid: mesh.id, transform: resolved.transform, printable, ...source });

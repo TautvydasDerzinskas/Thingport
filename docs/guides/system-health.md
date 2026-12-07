@@ -54,6 +54,11 @@ pull the AI model on Ollama.
 
 - **File storage not writable**: the storage volume isn't mounted, is read-only, or belongs to another user. Set
   `PUID` and `PGID` in `.env` to the folder's owner and run `docker compose up -d` again.
+- **Changes to model files not settled**: a restart cut changes to some models' files short and Thingport couldn't yet
+  tell how far they got. It tries again at every start and leaves those files as they are; if it stays, check the
+  database is reachable and restart.
+- **Files left alone**: a change to a model was to remove files, or to take back files after it failed, and something
+  else had changed them meanwhile, so they were kept. Nothing is lost; you can remove them yourself from the model's folder if you don't need them.
 - **Memory low**: give the container more memory, or turn on **Simplify previews** under **Administration →
   Rendering** so heavy models need less.
 - **Internet offline**: check the server's network, DNS and any proxy or firewall in front of it; Docker containers

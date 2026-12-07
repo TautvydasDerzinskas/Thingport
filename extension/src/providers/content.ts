@@ -9,6 +9,8 @@ import { isUnboughtCgtraderModel } from "./cgtrader/content";
 import { isUnboughtCults3dModel } from "./cults3d/content";
 import { isUnboughtPixup3dModel } from "./pixup3d/content";
 import { isUnboughtThreedexportModel } from "./threedexport/content";
+import { isUnboughtYoumagineModel } from "./youmagine/content";
+import { isUnboughtRedpahModel } from "./redpah/content";
 import { meshyPlanLock, type MeshyPlanLock } from "./meshy/content";
 import { loadMakeronlineProfiles } from "./makeronline/content";
 import { loadMakerworldDesignForPage, makerworldProfileIds, makerworldScripts } from "./makerworld/pageData";
@@ -211,4 +213,18 @@ export const CONTENT_MODULES: { readonly [K in ProviderId]: ContentModule } = {
   // their private collections their own too, read with their sign-in. Its page keeps the profile it shows to itself, so
   // the panel takes the one picked in its list.
   voxelshare: { loadProfiles: loadVoxelshareProfileIds, shownProfileUrl: shownVoxelshareProfileUrl },
+  // Its only list, the wishlist, is the user's own page (/wishlists), which names no one else. A sold design is
+  // imported once bought, so one their page offers to sell them isn't tried.
+  youmagine: {
+    async blockReason(url) {
+      return isUnboughtYoumagineModel(url) ? { title: t("paidModel"), hint: t("buyOnYoumagine") } : null;
+    },
+  },
+  // Its only list, the likes, is the user's own page (/account/favorites), which names no one else. A paid model is
+  // imported once bought, so one the user hasn't bought isn't tried.
+  redpah: {
+    async blockReason(url) {
+      return (await isUnboughtRedpahModel(url)) ? { title: t("paidModel"), hint: t("buyOnRedpah") } : null;
+    },
+  },
 };

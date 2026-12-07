@@ -9,6 +9,7 @@ import { Prisma, type Plate } from "@prisma/client";
 import { prisma } from "../db";
 import { classify3mf, plainModelScanner, storedFormat, type PlainModelScan, type ThreeMfFormat } from "../adapter";
 import { listZipEntries, readZipEntry, readZipEntryHead, walkZipEntries } from "../utils/zipReader";
+import { assertLane, laneBusy, startDetached, withModel, type Lane } from "../modelFiles/lane";
 
 const SMALL_FILE_LIMIT = 16 * 1024 * 1024;
 // Far more than the Application and OrcaSlicer tags at the top of a model file take.
@@ -102,23 +103,64 @@ async function stampOf(filePath: string): Promise<FileStamp | null> {
   }
 }
 
-/** Reads and keeps the plate's format. Never throws: a format it can't read is left for the next look. */
+/** Reads and keeps the plate's format. Never throws: a format it can't read is left for the next look. Read before
+ *  any turn; kept in the caller's turn of the plate's model (`lane`), else in a short one of its own while the model is
+ *  free, or queued for one while it's busy, so a page asking for it never waits on the model. Kept only while the file
+ *  is still the one read (Fs 3). */
 export async function storePlateFormat(
   plateId: string,
   filename: string,
   filePath: string,
+  lane?: Lane,
 ): Promise<ThreeMfFormat | null> {
   if (!isThreeMfFile(filename)) return null;
+  let format: ThreeMfFormat | null;
+  let file: FileStamp | null;
   try {
-    const file = await stampOf(filePath);
-    const format = await readThreeMfFormat(filePath);
+    file = await stampOf(filePath);
+    format = await readThreeMfFormat(filePath);
     if (!format || !file) return null;
-    const stored = { ...format, file } as unknown as Prisma.InputJsonValue;
-    await prisma.plate.update({ where: { id: plateId }, data: { format: stored } });
-    return format;
   } catch (err) {
     console.warn(`Reading the 3MF format of plate ${plateId} failed:`, err);
     return null;
+  }
+  const keep = { format, file };
+  if (lane) await keepPlateFormat(lane, plateId, filePath, keep);
+  else {
+    // Best-effort like the keep itself: a lookup that fails leaves the format for the next look.
+    const plate = await prisma.plate
+      .findUnique({ where: { id: plateId }, select: { printId: true } })
+      .catch((err: unknown) => {
+        console.warn(`Couldn't queue keeping plate ${plateId}'s 3MF format:`, err);
+        return null;
+      });
+    if (plate) {
+      const keepIt = () =>
+        withModel(plate.printId, "plate-format", (turn) => keepPlateFormat(turn, plateId, filePath, keep));
+      if (laneBusy(plate.printId)) startDetached("plate format", keepIt);
+      else await keepIt().catch((err: unknown) => console.warn(`Keeping plate ${plateId}'s 3MF format failed:`, err));
+    }
+  }
+  return format;
+}
+
+async function keepPlateFormat(
+  lane: Lane,
+  plateId: string,
+  filePath: string,
+  { format, file }: { format: ThreeMfFormat; file: FileStamp },
+): Promise<void> {
+  try {
+    const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } });
+    if (!plate) return;
+    assertLane(lane, plate.printId);
+    // Dropped when the file changed since it was read: the next look reads the new one.
+    const now = await stampOf(filePath);
+    if (!now || now.size !== file.size || now.mtimeMs !== file.mtimeMs) return;
+    const stored = { ...format, file } as unknown as Prisma.InputJsonValue;
+    await prisma.plate.updateMany({ where: { id: plateId }, data: { format: stored } });
+  } catch (err) {
+    console.warn(`Keeping the 3MF format of plate ${plateId} failed:`, err);
   }
 }
 

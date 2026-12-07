@@ -53,6 +53,42 @@ export function thingiverseLikesUrl(username: string): string {
   return `${SITE_ORIGIN}/${encodeURIComponent(username)}/likes`;
 }
 
+/** Where Thingiverse sends the browser once a user allows Thingport: their own app's Callback URL, which has to be
+ *  exactly this. The token comes in the address's fragment, which Grab or the user hands to Thingport. */
+export const THINGIVERSE_CALLBACK_URL = `${SITE_ORIGIN}/`;
+/** Begins the `state` of every sign-in Thingport starts, so Grab takes a token only from one of those. */
+export const THINGIVERSE_STATE_PREFIX = "thingport.";
+
+const TOKEN = /^[\w.~-]{16,512}$/;
+
+/** The page that asks the user to allow their own app (by its Client ID), on its implicit grant. */
+export function thingiverseAuthorizeUrl(clientId: string, state: string): string {
+  const query = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: THINGIVERSE_CALLBACK_URL,
+    response_type: "token",
+    state,
+  });
+  return `${SITE_ORIGIN}/login/oauth/authorize?${query}`;
+}
+
+/** The token, and the sign-in it answers, from the address Thingiverse sent the browser to
+ *  (`…/#redirect_uri=…&state=…&access_token=…`), or a token given alone; null for neither. */
+export function thingiverseSignInFrom(text: string): { token: string; state: string | null } | null {
+  const value = text.trim();
+  if (!value.includes("access_token=")) return TOKEN.test(value) ? { token: value, state: null } : null;
+  const hash = value.indexOf("#");
+  const address = hash >= 0 ? value.slice(0, hash) : value;
+  const query = address.indexOf("?");
+  // The fragment, where Thingiverse puts it, then the query; text that's neither is read whole.
+  const parts = hash < 0 && query < 0 ? [value] : [];
+  if (hash >= 0) parts.push(value.slice(hash + 1));
+  if (query >= 0) parts.push(address.slice(query + 1));
+  const params = parts.map((part) => new URLSearchParams(part)).find((found) => found.has("access_token"));
+  const token = params?.get("access_token") ?? "";
+  return params && TOKEN.test(token) ? { token, state: params.get("state") } : null;
+}
+
 export const urls: ProviderUrls = {
   isHost,
   parseModel(url): ModelLink | null {

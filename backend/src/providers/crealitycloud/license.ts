@@ -2,7 +2,7 @@ import { licenseById, licenseIdFromText, type ProviderLicense } from "../../serv
 
 // Creality Cloud names a model's licence in its details (`license`), as its upload form offers them; "CXY-SL" is its
 // own Standard License, the one the form starts on. Its links put the Creative Commons ones at 4.0.
-const LICENSES: Record<string, string> = {
+export const CREALITYCLOUD_LICENSES: Record<string, string> = {
   "CC BY": "CC-BY-4.0",
   "CC BY-SA": "CC-BY-SA-4.0",
   "CC BY-NC": "CC-BY-NC-4.0",
@@ -24,7 +24,7 @@ function str(value: unknown): string | null {
 export function crealitycloudLicenseFrom(groupItem: Record<string, unknown>): ProviderLicense | null {
   const raw = str(groupItem.license);
   if (!raw) return null;
-  const id = LICENSES[raw.toUpperCase().replace(/\s+/g, " ")] ?? licenseIdFromText(raw);
+  const id = CREALITYCLOUD_LICENSES[raw.toUpperCase().replace(/\s+/g, " ")] ?? licenseIdFromText(raw);
   if (!groupItem.isVip && !groupItem.isExclusive) return { id, raw };
   const allows = licenseById(id)?.allows ?? [];
   return {

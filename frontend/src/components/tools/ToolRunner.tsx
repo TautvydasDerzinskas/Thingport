@@ -11,7 +11,8 @@ import { useToast } from "../ToastProvider";
 import CollectionPickerDialog from "./CollectionPickerDialog";
 import ToolShareDialog from "./ToolShareDialog";
 import ToolModelPicker, { type ModelPickQuestion } from "./ToolModelPicker";
-import type { SdkAudience, SdkModel } from "../../sdk/types";
+import ToolPromptDialog, { type PromptQuestion } from "./ToolPromptDialog";
+import type { SdkAudience, SdkModel, SdkShareLabels } from "../../sdk/types";
 import { sdkTheme, setThemeVariables } from "../../sdk/theme";
 import {
   buildToolSdk,
@@ -87,8 +88,9 @@ export default function ToolRunner({ tool, context, place, preview, onClose, onU
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const picks = useAskQueue<{ title?: string }, ToolCollection | null>();
-  const shares = useAskQueue<object, SdkAudience | null>();
+  const shares = useAskQueue<{ labels?: SdkShareLabels }, SdkAudience | null>();
   const modelPicks = useAskQueue<ModelPickQuestion, SdkModel[]>();
+  const prompts = useAskQueue<PromptQuestion, string | null>();
   const page = useModelPageTools();
   // The one popover the tool has open, kept while it closes so it can fade out.
   const [popover, setPopover] = useState<ShownPopover | null>(null);
@@ -152,6 +154,7 @@ export default function ToolRunner({ tool, context, place, preview, onClose, onU
     const asks = picks.session();
     const shareAsks = shares.session();
     const modelAsks = modelPicks.session();
+    const promptAsks = prompts.session();
     const listeners = new Set<(size: { width: number; height: number }) => void>();
     const measure = () => ({ width: Math.round(frame.offsetWidth), height: Math.round(frame.offsetHeight) });
     let size = measure();
@@ -250,8 +253,9 @@ export default function ToolRunner({ tool, context, place, preview, onClose, onU
           if (!cancelled) latest.current.page?.selectFile(fileId);
         },
         openWindow,
+        prompt: (options) => promptAsks.ask({ ...options }),
       },
-      pickAudience: () => shareAsks.ask({}),
+      pickAudience: (labels) => shareAsks.ask({ labels }),
     });
 
     void (async () => {
@@ -281,6 +285,7 @@ export default function ToolRunner({ tool, context, place, preview, onClose, onU
       asks.end();
       shareAsks.end();
       modelAsks.end();
+      promptAsks.end();
       closePopover();
       observer.disconnect();
       listeners.clear();
@@ -341,12 +346,18 @@ export default function ToolRunner({ tool, context, place, preview, onClose, onU
           key={`share-${shares.shown?.id ?? 0}`}
           open={shares.open}
           tool={tool.id ? { id: tool.id, name: tool.manifest.name } : null}
+          labels={shares.shown?.labels}
           onUnauthorized={onUnauthorized}
           onClose={shares.answer}
         />
         <ToolModelPicker
           question={modelPicks.open ? modelPicks.shown : null}
           onAnswer={modelPicks.answer}
+          onUnauthorized={onUnauthorized}
+        />
+        <ToolPromptDialog
+          question={prompts.open ? prompts.shown : null}
+          onAnswer={prompts.answer}
           onUnauthorized={onUnauthorized}
         />
       </>
@@ -393,12 +404,18 @@ export default function ToolRunner({ tool, context, place, preview, onClose, onU
         key={`share-${shares.shown?.id ?? 0}`}
         open={shares.open}
         tool={tool.id ? { id: tool.id, name: tool.manifest.name } : null}
+        labels={shares.shown?.labels}
         onUnauthorized={onUnauthorized}
         onClose={shares.answer}
       />
       <ToolModelPicker
         question={modelPicks.open ? modelPicks.shown : null}
         onAnswer={modelPicks.answer}
+        onUnauthorized={onUnauthorized}
+      />
+      <ToolPromptDialog
+        question={prompts.open ? prompts.shown : null}
+        onAnswer={prompts.answer}
         onUnauthorized={onUnauthorized}
       />
     </Box>

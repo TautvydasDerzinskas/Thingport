@@ -143,6 +143,29 @@ describe("linking a model to its page on a provider", () => {
     expect(asked.filter((url) => url.includes("/f3mf"))).toEqual([]);
   });
 
+  it("drops the model's link to the page it's now linked to, keeping its others", async () => {
+    const design = newDesign();
+    const other = newDesign();
+    const model = await upload();
+    for (const url of [design.url, other.url]) {
+      expect((await request(app).post(`/api/print/${model.id}/site-links`).set(auth()).send({ url })).status).toBe(200);
+    }
+    const [promoted] = await prisma.printSiteLink.findMany({
+      where: { printId: model.id, url: { contains: design.id } },
+    });
+
+    const res = await link(model.id, design.url);
+
+    expect(res.status).toBe(200);
+    // Named, so the page drops that one and keeps any added while the link was on its way.
+    expect(res.body.removed_site_links).toEqual([promoted.id]);
+    expect(res.body.print.source_url).toContain(design.id);
+    expect(res.body.print.site_links.map((page: { url: string }) => page.url)).toEqual([
+      expect.stringContaining(other.id),
+    ]);
+    expect(await prisma.printSiteLink.count({ where: { printId: model.id } })).toBe(1);
+  });
+
   it("rewrites LICENSE.txt with its new source and creator, under a licence its owner picked", async () => {
     const design = newDesign();
     const model = await upload();

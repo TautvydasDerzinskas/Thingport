@@ -13,26 +13,39 @@ import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
-import { keyframes, type Theme } from "@mui/material/styles";
+import IconButton from "@mui/material/IconButton";
+import Tooltip from "@mui/material/Tooltip";
+import useMediaQuery from "@mui/material/useMediaQuery";
+import { keyframes, useTheme, type Theme } from "@mui/material/styles";
 import AddBoxOutlinedIcon from "@mui/icons-material/AddBoxOutlined";
 import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import DriveFileRenameOutlineOutlinedIcon from "@mui/icons-material/DriveFileRenameOutlineOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import PushPinIcon from "@mui/icons-material/PushPin";
+import PushPinOutlinedIcon from "@mui/icons-material/PushPinOutlined";
 import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import { UnauthorizedError } from "../../api/client";
 import { studioApi, type StudioAiModels, type StudioExport } from "../../api/studio";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { usePageHeader } from "../../components/Layout/PageHeaderContext";
+import FloatingPanel, { type FloatingRect } from "../../components/FloatingPanel";
+import HelpTip from "../../components/HelpTip";
 import PanelTab from "../../components/PanelTab";
 import { useToast } from "../../components/ToastProvider";
 import {
   consumerOf,
   DEFAULT_PLATE_ID,
+  exportableProfiles,
+  picturablePlates,
   plateOf,
+  profileOf,
+  profileSettings,
   studioPlates,
+  studioProfiles,
   featureById,
+  inputsOf,
   isBody,
   topLevel,
   type PartMeasure,
@@ -54,14 +67,18 @@ import StudioSlicerDialog, { studioExportName } from "./StudioSlicerDialog";
 import { saveResponseToDisk } from "../../utils/downloadResponse";
 import { onTopBarHeight } from "../../utils/topBarHeight";
 import ObjectsPanel from "./ObjectsPanel";
-import { featureLabel, plateLabel } from "./labels";
+import { featureLabel, plateLabel, profileLabel } from "./labels";
 import { AssistantPanel } from "./AssistantThread";
 import PromptOverlay from "./PromptOverlay";
 import PropertiesPanel from "./PropertiesPanel";
 import RenameDialog from "../../components/RenameDialog";
 import SidePanel from "./SidePanel";
+import ResizeHandle, { useResizableWidth } from "../../components/ResizeHandle";
 import PrintProfilePanel from "./PrintProfilePanel";
 import StudioSaveDialog, { type StudioSaveDraft, type StudioSaveRequest } from "./StudioSaveDialog";
+import { addScenePictures } from "../../utils/scenePictures/addToModel";
+import { savedPlateLocation } from "../../utils/scenePictures/studioPlate";
+import type { Shot } from "../../utils/scenePictures/scenes";
 import { profileAiPrompt } from "./printProfileUi";
 import { useSlicerSettings } from "../../hooks/useSlicerPreference";
 import { useUserPrinters } from "../../hooks/useUserPrinters";
@@ -81,8 +98,18 @@ import { BoxIcon, ExtrudeIcon, SeparateIcon } from "./studioIcons";
 import { measureBetweenInWorker, measureBoundsInWorker, measurePartsInWorker } from "./geometryClient";
 import { openModelAsDesign, type StudioArrival } from "./openModel";
 import StudioSourcePlate, { useSourcePlate } from "./StudioSourcePlate";
+import HiddenPlateNotice from "./HiddenPlateNotice";
 import OperationPanel from "./OperationPanel";
-import ParametersDialog from "./ParametersDialog";
+import ParametersPanel from "./ParametersPanel";
+import {
+  PARAMETER_WAIT_MS,
+  parameterQueue,
+  savingSend,
+  type ParameterChange,
+  type ParameterQueue,
+} from "./parameterQueue";
+import { parametersAcross, type ParameterDraft, type RightTab } from "./parametersPlace";
+import { typing } from "./typing";
 import StudioSettingsDialog from "./StudioSettingsDialog";
 import PathDialog from "./PathDialog";
 import TraceDialog, { type TraceRequest } from "./TraceDialog";
@@ -121,9 +148,13 @@ type Props = {
 // How far a copy lands from the original, so it isn't hidden inside it.
 const COPY_OFFSET: [number, number, number] = [10, 10, 0];
 const PANELS_KEY = "thingport_studio_panels";
-// Which of the right panel's two the browser last showed.
+// Which of the right panel's tabs the browser last showed.
 const RIGHT_TAB_KEY = "thingport_studio_right_tab";
-type RightTab = "properties" | "print";
+/** Whether the Parameters panel is pinned to the right panel, as a tab, or floats over the view; and where it floats. */
+const PARAMETERS_PINNED_KEY = "thingport_studio_parameters_pinned";
+const PARAMETERS_RECT_KEY = "thingport_studio_parameters_rect";
+/** Clear of the view cube in the view's top-right corner. */
+const PARAMETERS_RECT: FloatingRect = { right: 120, top: 12, width: 300, height: null };
 const BOTH_PANELS: Record<StudioPanel, boolean> = { features: true, properties: true };
 
 // A panel slides in from its side as it's shown again.
@@ -165,21 +196,15 @@ function panelSx(theme: Theme, side: "left" | "right", order: number) {
   };
 }
 
+/** The Objects / Plates panel's width in px, and the most of the window it takes so the view keeps the rest. A changed
+ *  width lasts while Studio stays open. */
+const OBJECTS_WIDTH = { default: 220, min: 180, max: 480, share: 0.4 };
+
 function slideIn(frames: ReturnType<typeof keyframes>) {
   return {
     animation: `${frames} 200ms ease-out`,
     "@media (prefers-reduced-motion: reduce)": { animation: "none" },
   };
-}
-
-/** Typing in a field, or in a dialog or menu: the page's keys stay out of the way. */
-function typing(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return Boolean(
-    target.closest(
-      "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu'], [role='listbox']",
-    ),
-  );
 }
 
 export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
@@ -202,6 +227,10 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
     [onUnauthorized, toast],
   );
   const onError = useCallback((message: string) => toast({ message, severity: "error" }), [toast]);
+  // The Parameters panel's queue, made below once there's a `run`. Its teardown sits here, ahead of the design's own, so
+  // a step still waiting goes to the design it was made for before `run` lets go of it: Studio closing, another opening.
+  const parameterQueueRef = useRef<ParameterQueue | null>(null);
+  useLayoutEffect(() => () => parameterQueueRef.current?.flushAll(), [designId]);
   const { design, loadFailed, run, reload, waitForSaves } = useStudioDesign(designId, { onError, onUnauthorized });
   const openDesignId = design?.id;
   const designName = design?.name;
@@ -239,9 +268,16 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
 
   const [selected, setSelected] = useState<string[]>([]);
   const [pickedPlate, setPickedPlate] = useState(DEFAULT_PLATE_ID);
+  const [printTarget, setPrintTarget] = useState<string | null>(null);
   const activePlate =
     doc && studioPlates(doc).some((plate) => plate.id === pickedPlate) ? pickedPlate : DEFAULT_PLATE_ID;
+  const activePlateRef = useRef(activePlate);
+  activePlateRef.current = activePlate;
   const plateInView = doc ? studioPlates(doc).find((plate) => plate.id === activePlate) : undefined;
+  const profiles = doc ? studioProfiles(doc) : [];
+  const activeProfile = profiles.find((profile) => profile.id === profileOf(plateInView));
+  const printGroup = profiles.find((profile) => profile.id === printTarget) ?? activeProfile;
+  const plateHidden = Boolean(activeProfile?.hidden || plateInView?.hidden);
   const plateSource = plateInView?.source;
   const [slicerOpen, setSlicerOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -259,6 +295,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   });
   const [mode, setMode] = useState<StudioMode>("select");
   const [panels, setPanels] = useState(storedPanels);
+  const objectsWidth = useResizableWidth(OBJECTS_WIDTH.default, OBJECTS_WIDTH);
   const togglePanel = (panel: StudioPanel) =>
     setPanels((prev) => {
       const next = { ...prev, [panel]: !prev[panel] };
@@ -273,7 +310,18 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   const [designsOpen, setDesignsOpen] = useState(false);
   const [tracing, setTracing] = useState(false);
   const [pathing, setPathing] = useState(false);
+  // The Parameters panel: floating over the view, or pinned as a tab beside Properties and Print. A phone's view is too
+  // small to float it over, so there it's always a tab.
   const [parametersOpen, setParametersOpen] = useState(false);
+  const [parametersPinned, setParametersPinnedState] = useState(() => {
+    try {
+      return window.localStorage.getItem(PARAMETERS_PINNED_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const canFloat = useMediaQuery(useTheme().breakpoints.up("md"), { noSsr: true });
+  const parametersDocked = parametersPinned || !canFloat;
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The design's units, which every size on the page reads and is typed in; and each body's size and volume as the view
   // has them.
@@ -299,7 +347,8 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   const [saveDraft, setSaveDraft] = useState<StudioSaveDraft | null>(null);
   const [rightTab, setRightTabState] = useState<RightTab>(() => {
     try {
-      return window.localStorage.getItem(RIGHT_TAB_KEY) === "print" ? "print" : "properties";
+      const stored = window.localStorage.getItem(RIGHT_TAB_KEY);
+      return stored === "print" || stored === "parameters" ? stored : "properties";
     } catch {
       return "properties";
     }
@@ -310,6 +359,74 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
       window.localStorage.setItem(RIGHT_TAB_KEY, tab);
     } catch {}
   };
+  // Parameters is a tab only while it's pinned there.
+  const shownRightTab: RightTab = rightTab === "parameters" && !parametersDocked ? "properties" : rightTab;
+  const parametersShown = parametersDocked ? panels.properties && shownRightTab === "parameters" : parametersOpen;
+  // The pin that moved the panel is there again where it went, and the focus goes back to it when the move took it away,
+  // so the keyboard carries on from the panel rather than the page's start.
+  const floatPin = useRef<HTMLButtonElement>(null);
+  const dockPin = useRef<HTMLButtonElement>(null);
+  const movedByPin = useRef(false);
+  useEffect(() => {
+    if (!movedByPin.current) return;
+    movedByPin.current = false;
+    // What the panel shows can take it first, such as a parameter being added.
+    if (document.activeElement && document.activeElement !== document.body) return;
+    (parametersPinned ? dockPin : floatPin).current?.focus();
+  }, [parametersPinned]);
+  const setParametersPinned = (pinned: boolean) => {
+    movedByPin.current = true;
+    setParametersPinnedState(pinned);
+    try {
+      window.localStorage.setItem(PARAMETERS_PINNED_KEY, String(pinned));
+    } catch {}
+    // It goes where it was asked to, and stays open there.
+    setParametersOpen(!pinned);
+    if (pinned) {
+      if (!panels.properties) togglePanel("properties");
+      setRightTab("parameters");
+    } else if (rightTab === "parameters") setRightTab("properties");
+  };
+  // Parameter values on their way to the server, kept here rather than in the panel so one waiting outlasts the panel
+  // moving between floating and docked. `run` is made again for another design, and so is this.
+  const parameterChanges = useMemo(
+    () =>
+      parameterQueue(
+        savingSend(
+          (change: ParameterChange) => run("set_parameter", change),
+          () => (designId ? waitForSaves(designId) : Promise.resolve()),
+        ),
+        PARAMETER_WAIT_MS,
+      ),
+    [run, designId, waitForSaves],
+  );
+  useLayoutEffect(() => {
+    parameterQueueRef.current = parameterChanges;
+  }, [parameterChanges]);
+  // Told as the design changes, before a step's wait can end: a parameter gone takes what's waiting for it.
+  useLayoutEffect(() => {
+    if (doc) parameterChanges.present((doc.parameters ?? []).map((parameter) => parameter.name));
+  }, [doc, parameterChanges]);
+  // The parameter being added, for the same reason; another design starts without one.
+  const [parameterDraft, setParameterDraft] = useState<ParameterDraft | null>(null);
+  useEffect(() => setParameterDraft(null), [designId]);
+  const toggleParameters = () => {
+    if (!parametersDocked) return setParametersOpen((open) => !open);
+    if (parametersShown) return setRightTab("properties");
+    if (!panels.properties) togglePanel("properties");
+    setRightTab("parameters");
+  };
+  // Crossing the width it floats from takes an open panel between floating and its tab, as pinning does.
+  const floatedBefore = useRef(canFloat);
+  useEffect(() => {
+    if (floatedBefore.current === canFloat) return;
+    floatedBefore.current = canFloat;
+    if (parametersPinned) return;
+    const next = parametersAcross(canFloat, { open: parametersOpen, rightTab, panelOpen: panels.properties });
+    setParametersOpen(next.open);
+    if (next.rightTab !== rightTab) setRightTab(next.rightTab);
+    if (next.panelOpen !== panels.properties) togglePanel("properties");
+  }, [canFloat, parametersPinned, parametersOpen, rightTab, panels.properties]);
   // A tool that takes more than a click, while its panel is open, and what making its preview said.
   const [operation, setOperation] = useState<Operation | null>(null);
   const handModeSuspended = Boolean(operation || sketch || measureTool);
@@ -329,7 +446,8 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   const [partsHint, setPartsHint] = useState<{ design: string; mesh: string } | null>(null);
   const sourcePlate = useSourcePlate(
     designId,
-    plateInView,
+    // A hidden plate isn't drawn, so there's no need to load it.
+    plateHidden ? undefined : plateInView,
     design?.undone_source_plate_ids?.includes(activePlate) ?? false,
     run,
     setPartsHint,
@@ -340,6 +458,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   if (shownDesign !== designId) {
     setShownDesign(designId);
     setPickedPlate(DEFAULT_PLATE_ID);
+    setPrintTarget(null);
     setSlicerOpen(false);
     setExportOpen(false);
     setSaveOpen(false);
@@ -361,10 +480,14 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
       return false;
     };
     setSelected((prev) => (prev.every(onPlate) ? prev : prev.filter(onPlate)));
-    setSketch((prev) => (prev && onPlate(prev.id) && featureById(doc, prev.id)?.type === "sketch" ? prev : null));
-  }, [doc, activePlate]);
+    // Hiding the plate, from here or by an assistant, ends drawing on a sketch the view no longer shows.
+    setSketch((prev) =>
+      prev && !plateHidden && onPlate(prev.id) && featureById(doc, prev.id)?.type === "sketch" ? prev : null,
+    );
+  }, [doc, activePlate, plateHidden]);
 
   const changePlate = (id: string) => {
+    setPrintTarget(null);
     if (id === activePlate) return;
     setPickedPlate(id);
     setSelected([]);
@@ -406,16 +529,22 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partsHint, doc, design?.id]);
 
-  const newDesign = useCallback(async () => {
-    try {
-      const created = await studioApi.create(t("studio.design.untitled"));
-      setNoDesigns(false);
-      setDesignsOpen(false);
-      setSearchParams({ design: created.id });
-    } catch (error) {
-      showError(error);
-    }
-  }, [setSearchParams, showError, t]);
+  // A new design is named first, as designs are found again by name.
+  const [naming, setNaming] = useState(false);
+  const newDesign = useCallback(() => setNaming(true), []);
+  const createDesign = useCallback(
+    async (name: string) => {
+      try {
+        const created = await studioApi.create(name);
+        setNoDesigns(false);
+        setDesignsOpen(false);
+        setSearchParams({ design: created.id });
+      } catch (error) {
+        showError(error);
+      }
+    },
+    [setSearchParams, showError],
+  );
 
   const selectedBodies = useMemo(
     () =>
@@ -722,10 +851,28 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
     if (selectedBodies.length) selectCreated(await run("hull", { feature_ids: selectedBodies }));
   };
 
+  // A person's delete asks first, saying when what a feature is made from stays behind; undo brings it all back.
+  const confirmDelete = (ids: string[]) => {
+    const features = doc ? ids.flatMap((id) => featureById(doc, id) ?? []) : [];
+    if (!features.length) return Promise.resolve(false);
+    return confirm({
+      title:
+        features.length === 1
+          ? t("studio.actions.deleteTitle", { name: featureLabel(features[0], t) })
+          : t("studio.actions.deleteManyTitle", { count: features.length }),
+      message: features.some((feature) => inputsOf(feature).length)
+        ? t("studio.actions.deleteGivesBack")
+        : t("studio.actions.deleteHint"),
+      confirmLabel: t("studio.actions.delete"),
+      destructive: true,
+    });
+  };
+
   const deleteSelected = async () => {
     if (!doc) return;
     // What's part of another feature waits for it: deleting the boolean gives its parts back first.
     const ids = selected.filter((id) => !consumerOf(doc, id));
+    if (!(await confirmDelete(ids))) return;
     for (const id of ids) await run("delete_feature", { feature_id: id });
     setSelected([]);
   };
@@ -740,7 +887,11 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
       const plateId = options?.plate;
       const plate = plateId ? studioPlates(saved.document).find((entry) => entry.id === plateId) : undefined;
       const name = plate ? `${saved.name} - ${plateLabel(plate, t)}` : saved.name;
-      const extension = options?.format === "stl-zip" ? "zip" : options?.format;
+      const extension =
+        options?.format === "stl-zip" ||
+        (!plateId && !options?.profile && exportableProfiles(saved.document).length > 1)
+          ? "zip"
+          : options?.format;
       const filename = studioExportName(name, extension);
       await saveResponseToDisk(await studioApi.export(saved.id, filename, options), filename);
     } catch (error) {
@@ -752,40 +903,78 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
 
   // Saving to the library: the view as it is, kept with the design, is the model's picture.
   const [saving, setSaving] = useState(false);
-  const saveToLibrary = async ({ name, modelId, profileName }: StudioSaveRequest) => {
+  // The view as shown, for the save dialog's picture of the plate in view.
+  const snapshotView = useCallback(() => viewport.current?.snapshot() ?? Promise.resolve(null), []);
+  const saveToLibrary = async ({ name, modelId, profileName, picturePlate, pictures }: StudioSaveRequest) => {
     if (!design || saving) return;
     setSaving(true);
     try {
       const saved = await waitForSaves(design.id);
       if (!saved) return;
-      // A new model is shown by the view as it is; a profile added to a model leaves its pictures alone.
+      const chosenPlate = picturePlate ?? activePlate;
+      // A new model pictured by the plate in view is shown by the view as it is; by another plate, the server
+      // pictures that one. A profile added to a model leaves its pictures alone. A hidden plate draws nothing, so it
+      // gives no picture. The view's snapshot is only used if the chosen plate is still the one displayed.
       const plateHasBodies =
-        !modelId &&
-        topLevel(saved.document).some(
-          (feature) => isBody(feature) && feature.visible && plateOf(feature) === activePlate,
-        );
+        !modelId && chosenPlate === activePlateRef.current && picturablePlates(saved.document).includes(chosenPlate);
       const snapshot = plateHasBodies ? await viewport.current?.snapshot() : null;
+      // The plate the cover shows, which generated pictures show too: the chosen one, else the server's first.
+      const coverPlate = plateHasBodies || picturePlate ? chosenPlate : picturablePlates(saved.document)[0];
       const picture = snapshot ? await studioApi.addPicture(saved.id, snapshot) : null;
       const { model } = await studioApi.saveToLibrary(saved.id, {
         ...(name ? { name } : {}),
         picture_id: picture?.id,
         ...(modelId ? { model_id: modelId } : {}),
         ...(profileName ? { profile_name: profileName } : {}),
+        ...(picturePlate && !modelId ? { picture_plate_id: picturePlate } : {}),
       });
       setSaveOpen(false);
       setSaveDraft(null);
       toast({
         message: modelId
-          ? t("studio.save.addedProfile", { profile: profileName, name: model.title || model.name })
+          ? profileName
+            ? t("studio.save.addedProfile", { profile: profileName, name: model.title || model.name })
+            : t("studio.profiles.addedToModel", { name: model.title || model.name })
           : t("studio.design.saved", { name: model.title || model.name }),
         severity: "success",
         action: { label: t("studio.design.openSaved"), onClick: () => navigate(`/models/${model.id}`) },
         autoHideMs: 8000,
       });
+      // Generated pictures go on after, in the background: the model is saved whether or not they come out.
+      if (pictures?.length && !modelId)
+        void addPicturesToSaved(
+          model.id,
+          model.title || model.name,
+          pictures,
+          coverPlate ? savedPlateLocation(saved.document, coverPlate) : null,
+        );
     } catch (error) {
       showError(error);
     } finally {
       setSaving(false);
+    }
+  };
+  const addPicturesToSaved = async (
+    id: string,
+    modelName: string,
+    pictures: Shot[],
+    at: { file: number; plate: number } | null,
+  ) => {
+    toast({ message: t("studio.save.addingPictures", { name: modelName }), severity: "info", autoHideMs: 4000 });
+    try {
+      const count = await addScenePictures(id, pictures, at);
+      if (count)
+        toast({
+          message: t("studio.save.addedPictures", { count, name: modelName }),
+          severity: "success",
+          action: { label: t("studio.design.openSaved"), onClick: () => navigate(`/models/${id}`) },
+          autoHideMs: 8000,
+        });
+    } catch (error) {
+      toast({
+        message: t("studio.save.picturesFailed", { error: error instanceof Error ? error.message : String(error) }),
+        severity: "error",
+      });
     }
   };
 
@@ -814,7 +1003,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
       <StudioDesignMenu
         key={openDesignId}
         designId={openDesignId ?? null}
-        onNewDesign={() => void newDesign()}
+        onNewDesign={newDesign}
         onBrowseDesigns={() => setDesignsOpen(true)}
         onSwitchDesign={(id) => setSearchParams({ design: id })}
         onRenameDesign={() => setRenaming({ kind: "design" })}
@@ -969,22 +1158,30 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
     .filter(Boolean)
     .join("\n");
   const suggestProfile = () => {
-    if (!design || aiBusy) return;
-    void assistant.send(profileAiPrompt(t, design.document.print_profile, slicerSettings, userPrinters));
+    if (!design || !printGroup || aiBusy) return;
+    const settings = profileSettings(design.document, printGroup.id).print_profile;
+    const prompt = profileAiPrompt(t, settings, slicerSettings, userPrinters);
+    void assistant.send(`${prompt} ${t("studio.profiles.aiTarget", { id: printGroup.id })}`);
   };
   // A profile an AI chose or changed marks the Print tab until it's looked at; nothing opens by itself.
   const [printBadge, setPrintBadge] = useState(false);
-  const printShown = editing && panels.properties && rightTab === "print";
-  const profileStamp = `${design?.id ?? ""}:${doc?.print_profile ? JSON.stringify(doc.print_profile) : ""}`;
-  const seenProfile = useRef(profileStamp);
+  const printShown = editing && panels.properties && shownRightTab === "print";
+  const printSettings = doc && profileSettings(doc, printGroup?.id).print_profile;
+  const profileKey = `${design?.id ?? ""}:${printGroup?.id ?? ""}`;
+  const profileStamp = JSON.stringify(printSettings);
+  const seenProfile = useRef({ key: profileKey, settings: profileStamp });
   useEffect(() => {
-    if (profileStamp === seenProfile.current) return;
-    const sameDesign = seenProfile.current.split(":")[0] === profileStamp.split(":")[0];
-    seenProfile.current = profileStamp;
-    const by = doc?.print_profile?.by;
-    if (sameDesign && by && by !== "person" && !printShown) setPrintBadge(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profileStamp]);
+    const previous = seenProfile.current;
+    seenProfile.current = { key: profileKey, settings: profileStamp };
+    if (
+      previous.key === profileKey &&
+      previous.settings !== profileStamp &&
+      printSettings?.by &&
+      printSettings.by !== "person" &&
+      !printShown
+    )
+      setPrintBadge(true);
+  }, [profileKey, profileStamp, printSettings?.by, printShown]);
   useEffect(() => {
     if (printShown) setPrintBadge(false);
   }, [printShown]);
@@ -995,7 +1192,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   };
 
   const viewportArea = (() => {
-    if (plateInView && plateSource) return <StudioSourcePlate plate={plateInView} {...sourcePlate} />;
+    if (plateInView && plateSource && !plateHidden) return <StudioSourcePlate plate={plateInView} {...sourcePlate} />;
     if (noDesigns && !designId) {
       return (
         <Box sx={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", p: 2 }}>
@@ -1007,12 +1204,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 2 }}>
               {t("studio.design.emptyHint")}
             </Typography>
-            <Button
-              variant="contained"
-              disableElevation
-              startIcon={<AddBoxOutlinedIcon />}
-              onClick={() => void newDesign()}
-            >
+            <Button variant="contained" disableElevation startIcon={<AddBoxOutlinedIcon />} onClick={newDesign}>
               {t("studio.design.new")}
             </Button>
           </Box>
@@ -1079,6 +1271,17 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
           tinted={operation?.kind === "separate" ? own : undefined}
           bottomInset={promptInset}
         />
+        {plateInView && plateHidden && (
+          <HiddenPlateNotice
+            kind={activeProfile?.hidden ? "profiles" : "plates"}
+            name={activeProfile?.hidden ? profileLabel(activeProfile, t) : plateLabel(plateInView, t)}
+            onShow={() => {
+              if (activeProfile?.hidden)
+                void run("set_profile_visibility", { profile_id: activeProfile.id, visible: true });
+              else void run("set_plate_visibility", { plate_id: plateInView.id, visible: true });
+            }}
+          />
+        )}
         {operation && (
           <OperationPanel
             op={operation}
@@ -1157,8 +1360,8 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
     );
   })();
 
-  const showObjectsPanel = editing || (doc !== null && studioPlates(doc).length > 1);
-  const objectsLabel = t("studio.panels.features");
+  const showObjectsPanel = editing || (doc !== null && (studioPlates(doc).length > 1 || Boolean(doc.profiles)));
+  const objectsLabel = t("studio.profiles.title");
 
   return (
     <StudioUnitsContext.Provider value={units}>
@@ -1199,7 +1402,8 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
           saving={saving}
           onSaveDesign={() => void downloadDesign()}
           onSaveToLibrary={() => setSaveOpen(true)}
-          onParameters={() => setParametersOpen(true)}
+          parametersShown={parametersShown}
+          onParameters={toggleParameters}
           measuring={Boolean(measureTool)}
           onMeasure={toggleMeasure}
           onAdd={(kind) => void add(kind)}
@@ -1233,7 +1437,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
               xs: "minmax(0, 1fr)",
               // A hidden panel leaves a strip with its tab.
               md: [
-                showObjectsPanel && (panels.features ? "220px" : "36px"),
+                showObjectsPanel && (panels.features ? `${objectsWidth.width}px` : "36px"),
                 "minmax(0, 1fr)",
                 editing && (panels.properties ? "270px" : "36px"),
                 assistantPanel && "300px",
@@ -1245,7 +1449,29 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
           }}
         >
           {showObjectsPanel && (
-            <Box sx={(theme) => ({ ...panelSx(theme, "right", 2), ...slideIn(fromLeft) })}>
+            <Box
+              sx={(theme) => ({
+                ...panelSx(theme, "right", 2),
+                ...slideIn(fromLeft),
+                // Above the view, which the resize handle reaches over.
+                position: "relative",
+                zIndex: 1,
+              })}
+            >
+              {panels.features && (
+                <Box sx={{ display: { xs: "none", md: "block" } }}>
+                  <ResizeHandle
+                    edge="right"
+                    width={objectsWidth.width}
+                    min={OBJECTS_WIDTH.min}
+                    max={objectsWidth.max}
+                    defaultWidth={OBJECTS_WIDTH.default}
+                    onChange={objectsWidth.setWidth}
+                    label={t("studio.panels.resize", { panel: objectsLabel })}
+                    hint={t("studio.panels.resizeHint")}
+                  />
+                </Box>
+              )}
               {panels.features ? (
                 <ObjectsPanel
                   key={designId}
@@ -1257,6 +1483,11 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
                   errors={errors}
                   onHide={() => togglePanel("features")}
                   onChangePlate={changePlate}
+                  onEditProfile={(profileId, plateId) => {
+                    if (plateId) changePlate(plateId);
+                    setPrintTarget(profileId);
+                    openPrintTab();
+                  }}
                   onExportPlate={(plate) => void downloadDesign({ format: "stl", plate })}
                   onArrange={(plate) => {
                     if (!design) return;
@@ -1293,6 +1524,37 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
             }}
           >
             {viewportArea}
+            {editing && doc && design && parametersOpen && !parametersDocked && (
+              <FloatingPanel
+                title={t("studio.parameters.title")}
+                titleExtra={<HelpTip text={t("studio.parameters.help")} />}
+                storageKey={PARAMETERS_RECT_KEY}
+                defaultRect={PARAMETERS_RECT}
+                onClose={() => setParametersOpen(false)}
+                actions={
+                  <Tooltip title={t("studio.parameters.pin")}>
+                    <IconButton
+                      ref={floatPin}
+                      size="small"
+                      aria-label={t("studio.parameters.pin")}
+                      onClick={() => setParametersPinned(true)}
+                      sx={{ p: 0.25, mr: 0.25 }}
+                    >
+                      <PushPinOutlinedIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                }
+              >
+                <ParametersPanel
+                  key={design.id}
+                  doc={doc}
+                  run={run}
+                  queue={parameterChanges}
+                  draft={parameterDraft}
+                  onDraft={setParameterDraft}
+                />
+              </FloatingPanel>
+            )}
           </Box>
           {editing && (
             <Box sx={(theme) => ({ ...panelSx(theme, "left", 3), ...slideIn(fromRight) })}>
@@ -1303,15 +1565,44 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
                     items: [
                       { id: "properties", label: t("studio.panels.properties") },
                       { id: "print", label: t("studio.panels.print"), badge: printBadge },
+                      ...(parametersDocked ? [{ id: "parameters", label: t("studio.parameters.title") }] : []),
                     ],
-                    value: rightTab,
+                    value: shownRightTab,
                     onChange: (tab) => setRightTab(tab as RightTab),
                   }}
                   side="right"
                   hideLabel={t("studio.panels.hide", { panel: t("studio.panels.rightPanel") })}
                   onHide={() => togglePanel("properties")}
+                  actions={
+                    shownRightTab === "parameters" &&
+                    canFloat && (
+                      <Tooltip title={t("studio.parameters.unpin")}>
+                        <IconButton
+                          ref={dockPin}
+                          size="small"
+                          aria-label={t("studio.parameters.unpin")}
+                          onClick={() => setParametersPinned(false)}
+                          sx={{ p: 0.25, mr: 0.25 }}
+                        >
+                          <PushPinIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    )
+                  }
                 >
-                  {doc && rightTab === "properties" && (
+                  {doc && shownRightTab === "parameters" && (
+                    <Box sx={{ height: "100%", overflowY: "auto" }}>
+                      <ParametersPanel
+                        key={design!.id}
+                        doc={doc}
+                        run={run}
+                        queue={parameterChanges}
+                        draft={parameterDraft}
+                        onDraft={setParameterDraft}
+                      />
+                    </Box>
+                  )}
+                  {doc && shownRightTab === "properties" && (
                     <PropertiesPanel
                       designId={design!.id}
                       document={doc}
@@ -1327,10 +1618,12 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
                       }}
                     />
                   )}
-                  {doc && design && rightTab === "print" && (
+                  {doc && design && printGroup && shownRightTab === "print" && (
                     <Box sx={{ height: "100%", overflowY: "auto" }}>
                       <PrintProfilePanel
+                        key={printGroup.id}
                         design={design}
+                        group={printGroup}
                         run={run}
                         canAskAi={canAskAi}
                         aiBusy={aiBusy}
@@ -1344,8 +1637,11 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
                 <Box
                   sx={{ display: "flex", flexDirection: { xs: "row", md: "column" }, gap: { md: 1 }, height: "100%" }}
                 >
-                  {(["properties", "print"] as const).map((tab) => {
-                    const label = t(`studio.panels.${tab}`);
+                  {(parametersDocked
+                    ? (["properties", "print", "parameters"] as const)
+                    : (["properties", "print"] as const)
+                  ).map((tab) => {
+                    const label = tab === "parameters" ? t("studio.parameters.title") : t(`studio.panels.${tab}`);
                     return (
                       <PanelTab
                         key={tab}
@@ -1398,7 +1694,6 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
             onAdd={(d) => void run("add_sketch_shape", { sketch_id: sketch.id, shape: { type: "path", d } })}
           />
         )}
-        <ParametersDialog open={parametersOpen} doc={doc} run={run} onClose={() => setParametersOpen(false)} />
         <StudioSettingsDialog
           open={settingsOpen}
           onClose={() => setSettingsOpen(false)}
@@ -1412,6 +1707,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
           open={checking}
           designId={design?.id ?? null}
           doc={doc}
+          profileId={profileOf(plateInView)}
           selected={selected}
           run={run}
           onClose={() => setChecking(false)}
@@ -1561,7 +1857,12 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
             <Divider key="divider" />,
             <MenuItem
               key="delete"
-              onClick={menuAction(() => void run("delete_feature", { feature_id: menuFeature.id }))}
+              onClick={menuAction(() => {
+                const id = menuFeature.id;
+                void confirmDelete([id]).then((ok) => {
+                  if (ok) void run("delete_feature", { feature_id: id });
+                });
+              })}
               sx={{ color: "error.main" }}
             >
               <ListItemIcon sx={{ color: "inherit" }}>
@@ -1597,9 +1898,18 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
             setDesignsOpen(false);
             setSearchParams({ design: id });
           }}
-          onNew={() => void newDesign()}
+          onNew={newDesign}
           onImport={importModel}
           onError={showError}
+        />
+        <RenameDialog
+          value={naming ? t("studio.design.untitled") : null}
+          title={t("studio.design.new")}
+          maxLength={120}
+          saveLabel={t("studio.design.create")}
+          selectOnOpen
+          onClose={() => setNaming(false)}
+          onSave={(name) => void createDesign(name)}
         />
         {saveOpen && design && (
           <StudioSaveDialog
@@ -1612,9 +1922,12 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
             about={aboutDesign}
             saving={saving}
             draft={saveDraft}
-            onEditProfile={(left) => {
+            activePlate={activePlate}
+            snapshot={snapshotView}
+            onEditProfile={(left, profileId) => {
               setSaveDraft(left);
               setSaveOpen(false);
+              setPrintTarget(profileId ?? null);
               openPrintTab();
             }}
             onSave={(request) => void saveToLibrary(request)}

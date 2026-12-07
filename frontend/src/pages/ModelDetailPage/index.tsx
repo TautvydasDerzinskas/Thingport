@@ -15,13 +15,14 @@ import ViewInArIcon from "@mui/icons-material/ViewInAr";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import { UnauthorizedError } from "../../api/client";
-import { type License, type Print, printsApi } from "../../api/prints";
+import { type License, printsApi } from "../../api/prints";
 import { collectionsApi } from "../../api/collections";
 import type { AuthUser } from "../../api/auth";
 import { type ResolvedTheme } from "../../constants/settingsOptions";
 import { dividerBorderColor } from "../../theme";
 import { extOf } from "../../utils/fileExtensions";
-import ProviderBadge from "../../components/ProviderBadge";
+import SiteLinkBadges, { siteLinkRevealSx } from "../../components/siteLinks/SiteLinkBadges";
+import { usePageSiteLinks } from "../../components/siteLinks/usePageSiteLinks";
 import { renderPreviewContent } from "../../components/media/renderPreviewContent";
 import { ModelSnapshot } from "../../components/media/ModelViewer/ModelSnapshot";
 import ModelRender from "../../components/media/ModelRender";
@@ -35,6 +36,7 @@ import { matchLanguage } from "../../constants/languages";
 import type { Tool } from "../../api/tools";
 import Model3DPreviewModal from "./Model3DPreviewModal";
 import ModelActionsMenu from "./ModelActionsMenu";
+import { useModelSnapshot } from "./modelSnapshot";
 import FavoriteButton from "./FavoriteButton";
 import ModelSidePanel, { type CollectionCount } from "./ModelSidePanel";
 import MarkdownDescription from "../../components/MarkdownDescription";
@@ -50,9 +52,12 @@ import { usePrintProfiles } from "./PrintProfiles/usePrintProfiles";
 import { profileEntries } from "./PrintProfiles/entries";
 import { plateCaps } from "../../utils/fileCaps";
 import ModelSupportingFiles, { ModelSupportingFileViewer } from "./ModelSupportingFiles";
+import { supportingItems } from "../../components/supportingFiles/supportingItems";
 
 // The description box's tab of the files kept beside the plates; no tool's id starts with "@".
 const SUPPORTING_TAB = "@supporting-files";
+// What a licence read sets: an answer from before it keeps these as shown.
+const LICENSE_FIELDS = ["license", "license_pending", "license_filling", "license_failed"] as const;
 
 type Props = {
   theme: ResolvedTheme;
@@ -65,7 +70,8 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
   const { printId } = useParams<{ printId: string }>();
   const navigate = useNavigate();
   const { t, i18n } = useTranslation(["models", "common", "library"]);
-  const [print, setPrint] = useState<Print | null>(null);
+  // One snapshot at a time: an answer older than the model shown can't put back what a later one changed.
+  const { print, snapshot } = useModelSnapshot();
   const [collectionCount, setCollectionCount] = useState<CollectionCount>("loading");
   // The header shows the last model until the next one loads, and a dialog's write can land after leaving: a count
   // for another model isn't this one's. Stable, so a dialog doesn't take a new callback for a reason to report again.
@@ -121,24 +127,29 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
   );
   const profilesOn = entries.length > 0 && Boolean(profilesView) && profilesView !== "off";
   const { quality, outcome } = useQualityCheck(printId ?? "", onUnauthorized);
-  // The header's menu stays across models, so an answer for the one before (a copy finishing, say) can arrive here
-  // after another has opened: it's dropped rather than shown as this one.
-  const updatePrint = useCallback(
-    (updated: Print) => setPrint((prev) => (prev && prev.id !== updated.id ? prev : updated)),
-    [],
-  );
+  // An answer for the model before is dropped, and only what changes its site links sets them (usePageSiteLinks).
+  const {
+    update: updatePrint,
+    updateLinks: updatePrintLinks,
+    updateSource: updatePrintSource,
+    addLinks: addPrintLinks,
+    remove: removeSiteLink,
+    load: loadPrint,
+  } = usePageSiteLinks(snapshot);
 
   // An older import's licence is read the first time its owner opens it, and lands here once it's there.
   const licenseFill = useLicenseFill(
     print,
     useCallback(
-      (id: string, license: License | null) =>
-        setPrint((prev) =>
-          prev && prev.id === id
-            ? { ...prev, license, license_pending: false, license_filling: false, license_failed: false }
-            : prev,
+      (id: string, license: License | null, revision?: number) =>
+        snapshot.edit(
+          (prev) =>
+            prev && prev.id === id
+              ? { ...prev, license, license_pending: false, license_filling: false, license_failed: false }
+              : prev,
+          { printId: id, fields: LICENSE_FIELDS, revision },
         ),
-      [],
+      [snapshot],
     ),
     onUnauthorized,
   );
@@ -159,6 +170,9 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
           onUnauthorized={onUnauthorized}
           onDeleted={goBack}
           onUpdated={updatePrint}
+          onLinksUpdated={updatePrintLinks}
+          onSourceLinked={updatePrintSource}
+          onLinksAdded={addPrintLinks}
           onCollectionCountChange={onCollectionCountChange}
           viewer={viewer}
           offerLink
@@ -174,9 +188,10 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
     setNotFound(false);
     (async () => {
       try {
+        const sent = snapshot.mark();
         const data = await printsApi.get(printId);
         if (cancelled) return;
-        setPrint(data);
+        loadPrint(data, sent);
         setActiveImageIndex(0);
         setSelectedFileKey(null);
         // The side panel says which plate is picked once it shows this model; until then, none of the last one's.
@@ -198,7 +213,7 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
     return () => {
       cancelled = true;
     };
-  }, [printId, onUnauthorized]);
+  }, [printId, onUnauthorized, snapshot, loadPrint]);
 
   // Apart from the model, which shouldn't wait for it: only the side panel's chip does.
   useEffect(() => {
@@ -303,15 +318,19 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
     const translated = translator(tool.locales ?? {}, language)("modelPage.tab");
     return translated === "modelPage.tab" ? (tool.manifest.modelPage?.tab?.title ?? tool.manifest.name) : translated;
   };
-  // The files kept beside the plates get a tab of their own while the model has any.
-  const supportingCount = print.supporting_files?.length ?? 0;
+  // The files kept beside the plates get a tab of their own while the model has any, and always for its owner, who
+  // adds them there.
+  // Counted as the tab lists them, the prepared print among them when it's a file of its own.
+  const supportingCount = supportingItems(print).length;
+  const ownFiles = !print.owner && !print.tool_id;
+  const filesTab = supportingCount > 0 || ownFiles;
   const shownTab =
-    descriptionTab === SUPPORTING_TAB && supportingCount > 0
+    descriptionTab === SUPPORTING_TAB && filesTab
       ? SUPPORTING_TAB
       : tabTools.some((tool) => tool.id === descriptionTab)
         ? descriptionTab
         : "description";
-  const tabbed = tabTools.length > 0 || supportingCount > 0;
+  const tabbed = tabTools.length > 0 || filesTab;
   const shownTabTool = tabTools.find((tool) => tool.id === shownTab) ?? null;
 
   return (
@@ -329,7 +348,7 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
             with huge intrinsic pixel dimensions could still force this column wider than its "2fr"
             share (and skew the whole two-column layout) even though the image itself is capped
             below. */}
-          <Box sx={{ minWidth: 0, position: "relative" }}>
+          <Box sx={{ minWidth: 0, position: "relative", ...siteLinkRevealSx }}>
             <Box
               sx={{
                 position: "relative",
@@ -491,10 +510,12 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
               )}
               <QualityScanOverlay key={print.id} quality={quality} outcome={outcome} />
             </Box>
-            <ProviderBadge
-              provider={print.source_provider}
-              size={40}
-              sx={{ position: "absolute", top: 12, left: 12, zIndex: 1 }}
+            <SiteLinkBadges
+              print={print}
+              canEdit={!print.owner && !print.tool_id}
+              onUpdated={updatePrintLinks}
+              onLinkRemoved={removeSiteLink}
+              onUnauthorized={onUnauthorized}
             />
 
             {images.length > 1 && (
@@ -578,15 +599,17 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
                       sx={{ minHeight: 42, gap: 0.75 }}
                     />
                   ))}
-                  {supportingCount > 0 && (
+                  {filesTab && (
                     <Tab
                       value={SUPPORTING_TAB}
                       label={
                         <Stack component="span" direction="row" spacing={0.75} alignItems="baseline">
                           <span>{t("models:supporting.title")}</span>
-                          <Box component="span" sx={{ color: "text.secondary", fontWeight: 500 }}>
-                            {supportingCount}
-                          </Box>
+                          {supportingCount > 0 && (
+                            <Box component="span" sx={{ color: "text.secondary", fontWeight: 500 }}>
+                              {supportingCount}
+                            </Box>
+                          )}
                         </Stack>
                       }
                       sx={{ minHeight: 42 }}
@@ -594,9 +617,15 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
                   )}
                 </Tabs>
               )}
-              {supportingCount > 0 && <ModelSupportingFileViewer print={print} onUnauthorized={onUnauthorized} />}
+              {(print.supporting_files?.length ?? 0) > 0 && (
+                <ModelSupportingFileViewer print={print} onUnauthorized={onUnauthorized} />
+              )}
               {shownTab === SUPPORTING_TAB ? (
-                <ModelSupportingFiles print={print} onUnauthorized={onUnauthorized} />
+                <ModelSupportingFiles
+                  print={print}
+                  onUnauthorized={onUnauthorized}
+                  onUpdated={ownFiles ? updatePrint : undefined}
+                />
               ) : shownTabTool ? (
                 <ToolPart
                   key={shownTabTool.id}

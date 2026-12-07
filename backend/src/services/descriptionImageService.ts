@@ -18,6 +18,7 @@ import { mapWithConcurrency } from "../utils/concurrency";
 import { fetchRemoteHop } from "../utils/remoteRequest";
 import { readCapped } from "../utils/readCapped";
 import { imageFormat } from "./imageProcessing";
+import { withModel, type Lane } from "../modelFiles/lane";
 
 const IMAGE_MAX_BYTES = 16 * 1024 * 1024;
 // Step-by-step assembly guides run long; this still bounds a hostile description.
@@ -95,15 +96,19 @@ async function imageMime(buffer: Buffer): Promise<string | null> {
   }
 }
 
-/** Null when the bytes aren't an allowed image. */
+/** Null when the bytes aren't an allowed image. Downloaded before, and saved in a short turn of the model's lane. */
 export async function saveDescriptionImage(printId: string, buffer: Buffer, sourceUrl: string | null) {
   const mime = await imageMime(buffer);
   if (!mime) return null;
+  return withModel(printId, "description-picture", (lane) => saveIn(lane, printId, buffer, sourceUrl, mime));
+}
+
+async function saveIn(lane: Lane, printId: string, buffer: Buffer, sourceUrl: string | null, mime: string) {
   const row = await prisma.descriptionImage.create({ data: { printId, sourceUrl, mime, size: buffer.length } });
   // Set once this call has put the file there (written exclusively, or cloned with EXCL), so it's ours to remove again.
   let placed: string | null = null;
   try {
-    const dest = assetTarget(await ensureAssetHome(printId), descriptionImageFile(row));
+    const dest = assetTarget(await ensureAssetHome(printId, lane), descriptionImageFile(row));
     await fs.mkdir(path.dirname(dest), { recursive: true });
     // Kept byte-for-byte, so the download itself is what's hashed and, when a stored copy of it exists, cloned.
     let shared = false;
@@ -165,8 +170,13 @@ export async function localizeDescriptionImages(printId: string): Promise<void> 
   }
 }
 
-/** Drops the stored images the print's notes no longer reference, e.g. after an edit. */
-export async function pruneDescriptionImages(printId: string): Promise<void> {
+/** Drops the stored images the print's notes no longer reference, e.g. after an edit, in a short turn of the model's
+ *  lane. */
+export function pruneDescriptionImages(printId: string): Promise<void> {
+  return withModel(printId, "prune-description-pictures", () => pruneNow(printId));
+}
+
+async function pruneNow(printId: string): Promise<void> {
   const print = await prisma.print.findUnique({ where: { id: printId }, select: { notes: true } });
   const referenced = new Set([...(print?.notes ?? "").matchAll(LOCAL_REF_RE)].map((match) => match[1]));
   const images = await prisma.descriptionImage.findMany({ where: { printId }, select: { id: true, mime: true } });
@@ -177,7 +187,11 @@ export async function pruneDescriptionImages(printId: string): Promise<void> {
   for (const image of unused) await removeAsset(home, descriptionImageFile(image));
 }
 
-export async function deleteAllDescriptionImages(printId: string): Promise<void> {
+export function deleteAllDescriptionImages(printId: string): Promise<void> {
+  return withModel(printId, "delete-description-pictures", () => deleteAllNow(printId));
+}
+
+async function deleteAllNow(printId: string): Promise<void> {
   const rows = await prisma.descriptionImage.findMany({ where: { printId }, select: { id: true, mime: true } });
   await prisma.descriptionImage.deleteMany({ where: { printId } });
   const home = await printAssetHome(printId);

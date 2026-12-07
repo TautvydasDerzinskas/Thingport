@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useParams } from "react-router-dom";
 import Box from "@mui/material/Box";
@@ -9,6 +9,8 @@ import Link from "@mui/material/Link";
 import Paper from "@mui/material/Paper";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
+import Tab from "@mui/material/Tab";
+import Tabs from "@mui/material/Tabs";
 import Typography from "@mui/material/Typography";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
 import { UnauthorizedError } from "../../../api/client";
@@ -34,6 +36,9 @@ import CircularProgress from "@mui/material/CircularProgress";
 import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
 
 const monoSx = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" } as const;
+
+/** The description box's tabs, as on a model of this instance's: the description, and the files kept beside it. */
+type DescriptionTab = "description" | "supporting";
 
 /** A partner's model, as it said: its pictures, description and files, whose it is and which of their collections
  *  it's in. Laid out like another user's model here: copied to the viewer's library, opened in a slicer or
@@ -122,6 +127,15 @@ export default function ElsewhereModelPage({ onUnauthorized }: { onUnauthorized?
     return { files: box, supporting: beside };
   }, [model]);
   const offered = files.length + supporting.length;
+  const [tab, setTab] = useState<DescriptionTab>("description");
+  const tabbed = supporting.length > 0;
+  const shownTab: DescriptionTab = tabbed ? tab : "description";
+  const detailTabsId = useId().replace(/:/g, "");
+  const descriptionTabId = `${detailTabsId}-description-tab`;
+  const supportingTabId = `${detailTabsId}-supporting-tab`;
+  const descriptionPanelId = `${detailTabsId}-description-panel`;
+  const supportingPanelId = `${detailTabsId}-supporting-panel`;
+  const detailTabsLabel = `${t("models:detail.description")} / ${t("models:supporting.title")}`;
   // The first a slicer opens, until one is picked.
   const selected =
     files.find((file) => file.key === selectedKey) ?? files.find((file) => file.caps.openInSlicer) ?? files[0] ?? null;
@@ -182,6 +196,8 @@ export default function ElsewhereModelPage({ onUnauthorized }: { onUnauthorized?
     display: "grid",
     gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1fr) 360px" },
     gap: 2,
+    // The panel as tall as what's in it, not as the pictures and description beside it.
+    alignItems: "start",
     maxWidth: "1600px",
     mx: "auto",
   };
@@ -197,66 +213,147 @@ export default function ElsewhereModelPage({ onUnauthorized }: { onUnauthorized?
   const picture = model.images[shown] ?? null;
   return (
     <Box sx={layoutSx}>
-      <Paper variant="outlined" sx={{ p: 1.5, borderRadius: "12px", minWidth: 0 }}>
-        <Box
-          sx={{
-            aspectRatio: "4 / 3",
-            borderRadius: "10px",
-            overflow: "hidden",
-            bgcolor: (muiTheme) =>
-              muiTheme.palette.mode === "dark" ? muiTheme.thingport.pageBackground : muiTheme.palette.grey[100],
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          {picture ? (
-            <Box
-              component="img"
-              src={picture}
-              alt={model.title}
-              sx={{ width: "100%", height: "100%", objectFit: "contain" }}
-            />
-          ) : (
-            <ViewInArOutlinedIcon
-              sx={{ fontSize: 96, color: "text.disabled" }}
-              aria-label={t("models:explore.elsewhere.noPictures")}
-            />
+      {/* As on a model of this instance's: the pictures, and the description under them. */}
+      <Stack spacing={2} sx={{ minWidth: 0 }}>
+        <Paper variant="outlined" sx={{ p: 1.5, borderRadius: "12px" }}>
+          <Box
+            sx={{
+              aspectRatio: "4 / 3",
+              borderRadius: "10px",
+              overflow: "hidden",
+              bgcolor: (muiTheme) =>
+                muiTheme.palette.mode === "dark" ? muiTheme.thingport.pageBackground : muiTheme.palette.grey[100],
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            {picture ? (
+              <Box
+                component="img"
+                src={picture}
+                alt={model.title}
+                sx={{ width: "100%", height: "100%", objectFit: "contain" }}
+              />
+            ) : (
+              <ViewInArOutlinedIcon
+                sx={{ fontSize: 96, color: "text.disabled" }}
+                aria-label={t("models:explore.elsewhere.noPictures")}
+              />
+            )}
+          </Box>
+          {model.images.length > 1 && (
+            <Stack direction="row" spacing={1} sx={{ mt: 1.5, overflowX: "auto", pb: 0.5 }}>
+              {model.images.map((url, index) => (
+                <ButtonBase
+                  key={url}
+                  onClick={() => setShown(index)}
+                  aria-label={t("models:explore.elsewhere.picture", { number: index + 1 })}
+                  aria-pressed={index === shown}
+                  sx={{
+                    flexShrink: 0,
+                    width: 72,
+                    height: 54,
+                    borderRadius: "8px",
+                    overflow: "hidden",
+                    outline: "2px solid",
+                    outlineColor: index === shown ? "primary.main" : "transparent",
+                    outlineOffset: -2,
+                    transition: "outline-color .15s ease",
+                    "&.Mui-focusVisible": { outlineColor: "primary.main" },
+                  }}
+                >
+                  <Box
+                    component="img"
+                    src={url}
+                    alt=""
+                    loading="lazy"
+                    sx={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                </ButtonBase>
+              ))}
+            </Stack>
           )}
-        </Box>
-        {model.images.length > 1 && (
-          <Stack direction="row" spacing={1} sx={{ mt: 1.5, overflowX: "auto", pb: 0.5 }}>
-            {model.images.map((url, index) => (
-              <ButtonBase
-                key={url}
-                onClick={() => setShown(index)}
-                aria-label={t("models:explore.elsewhere.picture", { number: index + 1 })}
-                aria-pressed={index === shown}
-                sx={{
-                  flexShrink: 0,
-                  width: 72,
-                  height: 54,
-                  borderRadius: "8px",
-                  overflow: "hidden",
-                  outline: "2px solid",
-                  outlineColor: index === shown ? "primary.main" : "transparent",
-                  outlineOffset: -2,
-                  transition: "outline-color .15s ease",
-                  "&.Mui-focusVisible": { outlineColor: "primary.main" },
+        </Paper>
+
+        <Paper variant="outlined" sx={{ p: 2, borderRadius: "12px" }}>
+          {/* With files kept beside the plates, the box is tabbed: the description, then those files. */}
+          {tabbed && (
+            <Tabs
+              value={shownTab}
+              onChange={(_event, next: DescriptionTab) => setTab(next)}
+              variant="scrollable"
+              allowScrollButtonsMobile
+              aria-label={detailTabsLabel}
+              sx={{ mx: -2, mt: -1, mb: 1.5, px: 1, minHeight: 42, borderBottom: 1, borderColor: "divider" }}
+            >
+              <Tab
+                id={descriptionTabId}
+                aria-controls={descriptionPanelId}
+                value="description"
+                label={t("models:detail.description")}
+                sx={{ minHeight: 42 }}
+              />
+              <Tab
+                id={supportingTabId}
+                aria-controls={supportingPanelId}
+                value="supporting"
+                label={
+                  <Stack component="span" direction="row" spacing={0.75} alignItems="baseline">
+                    <span>{t("models:supporting.title")}</span>
+                    <Box component="span" sx={{ color: "text.secondary", fontWeight: 500 }}>
+                      {supporting.length}
+                    </Box>
+                  </Stack>
+                }
+                sx={{ minHeight: 42 }}
+              />
+            </Tabs>
+          )}
+          {shownTab === "supporting" ? (
+            <Box id={supportingPanelId} role="tabpanel" aria-labelledby={supportingTabId}>
+              <SupportingFilesList
+                items={supporting}
+                onDownload={(item) => {
+                  if (item.url) void download({ url: item.url, filename: item.name });
                 }}
-              >
-                <Box
-                  component="img"
-                  src={url}
-                  alt=""
-                  loading="lazy"
-                  sx={{ width: "100%", height: "100%", objectFit: "cover" }}
+              />
+            </Box>
+          ) : (
+            <Box
+              id={descriptionPanelId}
+              role={tabbed ? "tabpanel" : undefined}
+              aria-labelledby={tabbed ? descriptionTabId : undefined}
+              tabIndex={tabbed ? 0 : undefined}
+            >
+              {!tabbed && (
+                <Typography
+                  variant="subtitle1"
+                  fontWeight={700}
+                  sx={{ mb: 1, color: (muiTheme) => muiTheme.thingport.headingText }}
+                >
+                  {t("models:detail.description")}
+                </Typography>
+              )}
+              {model.description?.trim() ? (
+                <MarkdownDescription markdown={model.description} remote />
+              ) : (
+                <Typography variant="body2" color="text.disabled">
+                  {t("models:detail.noDescription")}
+                </Typography>
+              )}
+              {model.license !== undefined && (
+                <LicenseStrip
+                  license={model.license}
+                  loading={false}
+                  provider={model.source_provider}
+                  credit={{ title: model.title, creator: model.creator, sourceUrl: model.source_url }}
                 />
-              </ButtonBase>
-            ))}
-          </Stack>
-        )}
-      </Paper>
+              )}
+            </Box>
+          )}
+        </Paper>
+      </Stack>
 
       <Paper variant="outlined" sx={{ p: 2.5, borderRadius: "12px", minWidth: 0 }}>
         <Stack spacing={2}>
@@ -321,36 +418,11 @@ export default function ElsewhereModelPage({ onUnauthorized }: { onUnauthorized?
                   {t("models:detail.downloadAllZip", { count: offered })}
                 </Button>
               )}
-              {supporting.length > 0 && (
-                <Box>
-                  <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 0.5 }}>
-                    {t("models:supporting.title")}
-                  </Typography>
-                  <SupportingFilesList
-                    items={supporting}
-                    onDownload={(item) => {
-                      if (item.url) void download({ url: item.url, filename: item.name });
-                    }}
-                  />
-                </Box>
-              )}
             </>
           ) : (
             <Typography variant="body2" color="text.secondary">
               {t("models:explore.elsewhere.filesUnavailable")}
             </Typography>
-          )}
-
-          {model.description && <MarkdownDescription markdown={model.description} remote />}
-
-          {model.license !== undefined && (
-            <LicenseStrip
-              variant="standalone"
-              license={model.license}
-              loading={false}
-              provider={model.source_provider}
-              credit={{ title: model.title, creator: model.creator, sourceUrl: model.source_url }}
-            />
           )}
 
           {model.collections.length > 0 && (

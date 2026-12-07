@@ -9,6 +9,7 @@ import { Accessor, Document, NodeIO } from "@gltf-transform/core";
 import { createApp } from "../src/app";
 import { ADAPTED_3MFS, MODEL_PREVIEWS, STORAGE } from "../src/config";
 import { prisma } from "../src/db";
+import { settleDetached } from "../src/modelFiles/lane";
 import { attachImportedPreviewImages } from "../src/services/importService";
 import { assetTarget, plateGlbFile, PREVIEW_FORMAT_VERSION } from "../src/services/modelAssets";
 import { generateModelPreviewGlb } from "../src/services/modelPreviewCache";
@@ -17,7 +18,7 @@ import { currentStorageCleanup, startStorageCleanup } from "../src/services/stor
 import { currentStorageMove } from "../src/services/storageMoveService";
 import { takeInventory } from "../src/services/storageInventory";
 import { getPhotosPerModel, setPhotosPerModel } from "../src/services/settingsService";
-import { withStorageLock } from "../src/utils/storageLock";
+import { withModel } from "../src/modelFiles/lane";
 import { writeZip } from "../src/utils/zipWriter";
 
 const app = createApp();
@@ -65,8 +66,14 @@ function write(file: string, contents: string | Uint8Array): string {
   return file;
 }
 
+// A run is instance-wide: it measures and compresses every 3D preview the whole suite has made by then, which takes
+// CI over 25 s. Waited for up to 110 s, inside the 120 s the tests running it are given.
+const CLEANUP_WAIT_MS = 110_000;
+vi.setConfig({ testTimeout: 120_000 });
+
 async function waitForCleanup(): Promise<void> {
-  for (let i = 0; i < 300 && currentStorageCleanup()?.running; i++) await new Promise((r) => setTimeout(r, 100));
+  const until = Date.now() + CLEANUP_WAIT_MS;
+  while (currentStorageCleanup()?.running && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
   expect(currentStorageCleanup()?.running).toBe(false);
 }
 
@@ -193,6 +200,8 @@ describe("Free up space", () => {
         .attach("files", await png(red), "photo.png");
       expect(added.status).toBe(200);
     }
+    // The upload's own render lands first: it removes older renders as it does, the one planted below among them.
+    await settleDetached();
     const photos = await prisma.previewImage.findMany({ where: { printId }, orderBy: { position: "asc" } });
     const own = photos.filter((image) => !image.generated);
     expect(own).toHaveLength(3);
@@ -261,7 +270,7 @@ describe("Free up space", () => {
     await request(app).delete(`/api/print/${printId}`).set(auth());
     expect(fs.existsSync(files.current)).toBe(false);
     expect(fs.existsSync(folder())).toBe(false);
-  }, 60_000);
+  }, 120_000);
 
   it("asks how many photos to keep, runs one at a time, and is for admins", async () => {
     const missing = await request(app)
@@ -300,7 +309,7 @@ describe("Free up space", () => {
     const realFindMany = prisma.print.findMany.bind(prisma.print);
     const findMany = vi.spyOn(prisma.print, "findMany").mockImplementation(((args: any) => {
       if (args?.where?.assetsPath) return freeGate.then(() => realFindMany(args));
-      if (args?.include?.plates && args?.orderBy?.id === "asc") listed = true;
+      if (args?.select?.id && !args?.where && args?.orderBy?.id === "asc") listed = true;
       return realFindMany(args);
     }) as any);
     const until = async (done: () => boolean) => {
@@ -523,9 +532,9 @@ describe("A new 3D preview", () => {
     const before = assetTarget(home, plateGlbFile(plateId));
     const packed = () =>
       fs.readdirSync(MODEL_PREVIEWS).some((name) => name.startsWith(`${plateId}.`) && name.endsWith(".packed.tmp"));
-    // Held as a move of the model's files holds it.
+    // The model's turn held, as a move of its files holds it.
     let release!: () => void;
-    const held = withStorageLock(() => new Promise<void>((resolve) => (release = resolve)));
+    const held = withModel(printId, "move", () => new Promise<void>((resolve) => (release = resolve)));
     const drawing = generateModelPreviewGlb(plateId, fixture);
     const moved = `${home}-moved`;
     try {

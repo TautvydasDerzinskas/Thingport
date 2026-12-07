@@ -26,6 +26,8 @@ import fab365Categories from "./fab365/categories.json";
 import threedexportCategories from "./threedexport/categories.json";
 import qidimakerCategories from "./qidimaker/categories.json";
 import voxelshareCategories from "./voxelshare/categories.json";
+import youmagineCategories from "./youmagine/categories.json";
+import redpahCategories from "./redpah/categories.json";
 import { meshyImport, meshyTrending, meshyLists, meshyDetails } from "./meshy";
 import { meshyConnection } from "./meshy/connection";
 import { meshySync } from "./meshy/sync";
@@ -54,6 +56,14 @@ import { voxelshareSync } from "./voxelshare/sync";
 import { voxelshareBrowse } from "./voxelshare/browse";
 import { voxelshareProfileFacts } from "./voxelshare/profileFacts";
 import { readVoxelshareLicense } from "./voxelshare/license";
+import { youmagineImport, youmagineTrending, youmagineLists, youmagineDetails } from "./youmagine";
+import { youmagineConnection } from "./youmagine/connection";
+import { youmagineSync } from "./youmagine/sync";
+import { youmagineBrowse } from "./youmagine/browse";
+import { redpahImport, redpahTrending, redpahLists, redpahDetails } from "./redpah";
+import { redpahConnection } from "./redpah/connection";
+import { redpahSync } from "./redpah/sync";
+import { redpahBrowse } from "./redpah/browse";
 import {
   crealitycloudImport,
   crealitycloudTrending,
@@ -100,6 +110,7 @@ import { cults3dApiConnection, cults3dBrowserConnection } from "./cults3d/connec
 import { eufymakeConnection } from "./eufymake/connection";
 import { makeronlineConnection } from "./makeronline/connection";
 import { makerworldConnection } from "./makerworld/connection";
+import { printablesConnection } from "./printables/connection";
 import { myminifactoryKeyConnection, myminifactorySessionConnection } from "./myminifactory/connection";
 import { nexprintConnection } from "./nexprint/connection";
 import { pinshapeConnection } from "./pinshape/connection";
@@ -110,6 +121,7 @@ import { grabcadConnection } from "./grabcad/connection";
 import { snapmakerChinaConnection, snapmakerConnection } from "./snapmaker/connection";
 import { thangsConnection } from "./thangs/connection";
 import { thingiverseConnection } from "./thingiverse/connection";
+import { thingiverseAccountConnection } from "./thingiverse/account";
 import { makerworldSync } from "./makerworld/sync";
 import { printablesSync } from "./printables/sync";
 import { thingiverseSync } from "./thingiverse/sync";
@@ -172,11 +184,19 @@ import {
 } from "./makerworld/session";
 import { isMakerworldCaptchaFailure, liftCaptchaCooloffByHand } from "./makerworld/captcha";
 import { makerworldProfileFacts } from "./makerworld/profileFacts";
+import { makerworldThreeMfRules } from "./makerworld/threeMfRules";
+import { crealitycloudThreeMfRules } from "./crealitycloud/threeMfRules";
+import { nexprintThreeMfRules } from "./nexprint/threeMfRules";
+import { qidimakerThreeMfRules } from "./qidimaker/threeMfRules";
+import { voxelshareThreeMfRules } from "./voxelshare/threeMfRules";
+import { snapmakerThreeMfRules } from "./snapmaker/threeMfRules";
+import { makeronlineThreeMfRules } from "./makeronline/threeMfRules";
 import { snapmakerProfileFacts } from "./snapmaker/profileFacts";
 import { makeronlineProfileFacts } from "./makeronline/profileFacts";
 import { crealitycloudProfileFacts } from "./crealitycloud/profileFacts";
 import { nexprintProfileFacts } from "./nexprint/profileFacts";
 import { eufymakeProfileFacts } from "./eufymake/profileFacts";
+import { eufymakeThreeMfRules } from "./eufymake/threeMfRules";
 import type { GrabImportOptions } from "./makeronline/grabImports";
 import type { ImportCookies } from "../services/importResolvers";
 import type { ProviderProfileFactsById } from "../services/printProfileFacts";
@@ -191,6 +211,8 @@ import { readToymakr3dLicense } from "./toymakr3d/license";
 import { readCgtraderLicense } from "./cgtrader/license";
 import { readGrabcadLicense } from "./grabcad/license";
 import type { ProviderLicense } from "../services/licenseCatalog";
+import type { ThreeMfRules } from "../services/threeMfCheck/types";
+import type { ProviderPublisher } from "../services/publish/types";
 
 /** A provider's ids for the starter categories, by their path ("Parent/Child"). */
 export type StarterCategories = Readonly<Record<string, readonly (number | string)[]>>;
@@ -259,7 +281,21 @@ export type ProviderBackend = {
   liftHolds?(): void;
   /** Tests the instance's own credential, for a provider with one (an admin's App Token or API key). */
   instanceHealth?(): Promise<InstanceHealth>;
+  /** What a 3MF must be for the site to take it as a print profile: the checks publishing runs on one, and fixes in
+   *  the copy it uploads (services/threeMfCheck/). */
+  publishThreeMf?: ThreeMfRules;
+  /** Sends a model to the site, for one whose manifest has `capabilities.publish` (services/publish/). */
+  publish?: ProviderPublisher;
 };
+
+/** A publisher loaded when it's first used: it reaches services that reach this registry. */
+function lazyPublisher(load: () => Promise<ProviderPublisher>): ProviderPublisher {
+  return {
+    options: async (userId) => (await load()).options(userId),
+    signedIn: async (userId) => (await load()).signedIn(userId),
+    publish: async (run) => (await load()).publish(run),
+  };
+}
 
 /** Imports waiting for Thingport Grab, as GrabQueue's provider keeps them. */
 export type GrabQueue = {
@@ -355,6 +391,8 @@ export const PROVIDERS = {
     license: readMakerworldLicense,
     profileFacts: makerworldProfileFacts,
     profileUrls: listMakerworldProfileUrls,
+    publishThreeMf: makerworldThreeMfRules,
+    publish: lazyPublisher(async () => (await import("./makerworld/publish")).makerworldPublisher),
     // Loaded when it runs: the import runner it shares reaches this registry.
     profilesJob: async (jobId, userId, body) =>
       (await import("./makerworld/jobs")).runMakerworldProfilesJob(jobId, userId, body),
@@ -389,7 +427,8 @@ export const PROVIDERS = {
   },
   printables: {
     starterCategories: printablesCategories,
-    connection: {},
+    connection: { publish: printablesConnection },
+    publish: lazyPublisher(async () => (await import("./printables/publish")).printablesPublisher),
     // Printables has no sign-in; its imports never stop for one.
     authStopText: `${name("printables")} turned the request down — wait a while, then retry`,
     sourcedImport: printablesImport,
@@ -401,8 +440,9 @@ export const PROVIDERS = {
   },
   thingiverse: {
     starterCategories: thingiverseCategories,
-    connection: { default: thingiverseConnection },
-    authStopText: `${name("thingiverse")} turned the instance's App Token down — an admin can check it in Administration, then retry`,
+    connection: { default: thingiverseConnection, publish: thingiverseAccountConnection },
+    publish: lazyPublisher(async () => (await import("./thingiverse/publish")).thingiversePublisher),
+    authStopText: `${name("thingiverse")} turned the sign-in down — reconnect your Thingiverse account, or ask an admin to check the App Token, then retry`,
     sourcedImport: thingiverseImport,
     lists: thingiverseLists,
     sync: thingiverseSync,
@@ -436,6 +476,8 @@ export const PROVIDERS = {
     ownedPrinters: snapmakerPrinters,
     details: snapmakerDetails,
     profileFacts: snapmakerProfileFacts,
+    publishThreeMf: snapmakerThreeMfRules,
+    publish: lazyPublisher(async () => (await import("./snapmaker/publish")).snapmakerPublisher),
   },
   makeronline: {
     starterCategories: makeronlineCategories,
@@ -455,6 +497,8 @@ export const PROVIDERS = {
     ownedPrinters: makeronlinePrinters,
     details: makeronlineDetails,
     profileFacts: makeronlineProfileFacts,
+    publishThreeMf: makeronlineThreeMfRules,
+    publish: lazyPublisher(async () => (await import("./makeronline/publish")).makeronlinePublisher),
   },
   crealitycloud: {
     starterCategories: crealitycloudCategories,
@@ -470,6 +514,8 @@ export const PROVIDERS = {
     license: readCrealitycloudLicense,
     profileFacts: crealitycloudProfileFacts,
     keptId: crealitycloudKeptId,
+    publishThreeMf: crealitycloudThreeMfRules,
+    publish: lazyPublisher(async () => (await import("./crealitycloud/publish")).crealitycloudPublisher),
   },
   nexprint: {
     starterCategories: nexprintCategories,
@@ -482,6 +528,8 @@ export const PROVIDERS = {
     trending: nexprintTrending,
     details: nexprintDetails,
     profileFacts: nexprintProfileFacts,
+    publishThreeMf: nexprintThreeMfRules,
+    publish: lazyPublisher(async () => (await import("./nexprint/publish")).nexprintPublisher),
   },
   thangs: {
     starterCategories: thangsCategories,
@@ -524,6 +572,8 @@ export const PROVIDERS = {
     details: eufymakeDetails,
     license: readEufymakeLicense,
     profileFacts: eufymakeProfileFacts,
+    publishThreeMf: eufymakeThreeMfRules,
+    publish: lazyPublisher(async () => (await import("./eufymake/publish")).eufymakePublisher),
   },
   pinshape: {
     starterCategories: pinshapeCategories,
@@ -680,6 +730,8 @@ export const PROVIDERS = {
     // From the model's details alone, without its print profiles' list.
     license: readQidimakerLicense,
     profileFacts: qidimakerProfileFacts,
+    publishThreeMf: qidimakerThreeMfRules,
+    publish: lazyPublisher(async () => (await import("./qidimaker/publish")).qidimakerPublisher),
   },
   voxelshare: {
     starterCategories: voxelshareCategories,
@@ -696,6 +748,32 @@ export const PROVIDERS = {
     // From the model's details alone, without its print profiles' list.
     license: readVoxelshareLicense,
     profileFacts: voxelshareProfileFacts,
+    publishThreeMf: voxelshareThreeMfRules,
+    publish: lazyPublisher(async () => (await import("./voxelshare/publish")).voxelsharePublisher),
+  },
+  youmagine: {
+    starterCategories: youmagineCategories,
+    connection: { default: youmagineConnection },
+    // Its files and the user's wishlist are read with the sign-in; its design pages read without one.
+    authStopText: grabSignInStop("youmagine"),
+    sourcedImport: youmagineImport,
+    lists: youmagineLists,
+    sync: youmagineSync,
+    browse: youmagineBrowse,
+    trending: youmagineTrending,
+    details: youmagineDetails,
+  },
+  redpah: {
+    starterCategories: redpahCategories,
+    connection: { default: redpahConnection },
+    // Only its likes and bought models are read with the sign-in; its free models import without one.
+    authStopText: grabSignInStop("redpah"),
+    sourcedImport: redpahImport,
+    lists: redpahLists,
+    sync: redpahSync,
+    browse: redpahBrowse,
+    trending: redpahTrending,
+    details: redpahDetails,
   },
 } satisfies { [K in ProviderId]: Entry<K> } as { readonly [K in ProviderId]: ProviderBackend };
 

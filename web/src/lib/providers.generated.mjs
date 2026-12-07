@@ -26,7 +26,7 @@ export const PROVIDER_DOCS = [
     group: "Providers",
     title: "Thingiverse",
     nav: "Thingiverse",
-    description: "Import Thingiverse things, collections and likes with an App Token an admin sets once.",
+    description: "Import Thingiverse things, collections and likes, with an admin's App Token or your own account.",
   },
   {
     slug: "providers/myminifactory",
@@ -200,6 +200,24 @@ export const PROVIDER_DOCS = [
     description:
       "Import models from VoxelShare and its China site with their print profiles for Flashforge printers, anyone's public collections, and your own collections and likes with your sign-in.",
   },
+  {
+    slug: "providers/youmagine",
+    source: "docs/providers/youmagine.md",
+    group: "Providers",
+    title: "YouMagine",
+    nav: "YouMagine",
+    description:
+      "Import YouMagine's free designs and the ones you bought, and your wishlist, with your own sign-in for the files.",
+  },
+  {
+    slug: "providers/redpah",
+    source: "docs/providers/redpah.md",
+    group: "Providers",
+    title: "Redpah",
+    nav: "Redpah",
+    description:
+      "Import Redpah's free models without signing in, and your likes and the models you bought with your own sign-in.",
+  },
 ];
 
 /** What each provider's page shows besides its Markdown and the comparison table, from its manifest and docs.ts: a
@@ -268,9 +286,9 @@ export const PROVIDER_PAGES = [
     docsSlug: "thingiverse",
     accent: "#5575FE",
     highlight: {
-      title: "An admin sets one App Token for everyone",
-      text: "Thingiverse is connected for every user once an admin saves its App Token, so there's nothing for you to connect. If it shows as not connected, ask your admin to set one up.",
-      link: "providers#connecting-a-provider",
+      title: "An admin's App Token, or your own account",
+      text: "Once an admin saves an App Token, Thingiverse is connected for everyone. Without one, connect your own Thingiverse account from its menu in Configuration, Providers. Publishing to Thingiverse needs your own too.",
+      link: "providers/thingiverse#your-own-thingiverse-account",
     },
     facts: {
       signIn: "admin",
@@ -452,8 +470,8 @@ export const PROVIDER_PAGES = [
     docsSlug: "eufymake",
     accent: "#88F387",
     highlight: {
-      title: "Models need no sign-in, only your likes do",
-      text: "Models and their files import with nothing to connect. Only your likes need your sign-in, which Thingport Grab sends as you open makeitreal.eufymake.com signed in.",
+      title: "Models need no sign-in; likes and publishing do",
+      text: "Models and their files import with nothing to connect. Only your likes and publishing need your sign-in, which Thingport Grab sends as you open makeitreal.eufymake.com signed in.",
       link: "providers#thingport-grab",
     },
     facts: {
@@ -742,6 +760,51 @@ export const PROVIDER_PAGES = [
       categories: true,
     },
   },
+  {
+    docsSlug: "youmagine",
+    accent: "#164DB2",
+    highlight: {
+      title: "RC parts sorted the way the site sorts them",
+      text: "YouMagine files its RC designs under cars, planes, boats and scale models, each by type: crawler, buggy, hull, wing. Thingport maps those to your categories, so a library of RC parts sorts itself.",
+    },
+    facts: {
+      signIn: "user",
+      grab: "recommended",
+      grabSite: "optional",
+      flaresolverr: "none",
+      collections: true,
+      likes: false,
+      sync: true,
+      profiles: false,
+      slicers: [],
+      adaptedCopies: false,
+      trending: "featured",
+      categories: true,
+    },
+  },
+  {
+    docsSlug: "redpah",
+    accent: "#B5262D",
+    highlight: {
+      title: "Free models with no sign-in at all",
+      text: "Redpah hands its free models' files to anyone, so a link imports straight away. Connect it only to sync your likes or bring in the models you bought.",
+      link: "providers/redpah#what-needs-a-sign-in",
+    },
+    facts: {
+      signIn: "userOptional",
+      grab: "recommended",
+      grabSite: "optional",
+      flaresolverr: "none",
+      collections: false,
+      likes: true,
+      sync: true,
+      profiles: false,
+      slicers: [],
+      adaptedCopies: false,
+      trending: "popular",
+      categories: true,
+    },
+  },
 ];
 
 /** The comparison table of docs/PROVIDER_SETUP.md, for the foot of each provider's page: the columns' headings, a row
@@ -781,7 +844,7 @@ export const PROVIDER_COMPARISON = {
       docsSlug: "thingiverse",
       name: "Thingiverse",
       cells: [
-        { text: "Admin's App Token" },
+        { text: "Admin's App Token or own account" },
         { need: "optional" },
         { need: "recommended" },
         { yes: true },
@@ -885,7 +948,7 @@ export const PROVIDER_COMPARISON = {
       docsSlug: "eufymake",
       name: "eufyMake",
       cells: [
-        { text: "Yours, for likes only" },
+        { text: "Yours, for likes and publishing" },
         { need: "recommended" },
         { need: "none" },
         { yes: false },
@@ -1048,6 +1111,32 @@ export const PROVIDER_COMPARISON = {
         { yes: true },
         { yes: true },
         { yes: true },
+      ],
+    },
+    {
+      docsSlug: "youmagine",
+      name: "YouMagine",
+      cells: [
+        { text: "Yours, for the files" },
+        { need: "recommended" },
+        { need: "none" },
+        { text: "Wishlist" },
+        { yes: false },
+        { yes: true },
+        { yes: false },
+      ],
+    },
+    {
+      docsSlug: "redpah",
+      name: "Redpah",
+      cells: [
+        { text: "Only for likes and bought models" },
+        { need: "recommended" },
+        { need: "none" },
+        { yes: false },
+        { yes: true },
+        { yes: true },
+        { yes: false },
       ],
     },
   ],

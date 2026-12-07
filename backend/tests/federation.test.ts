@@ -3,12 +3,12 @@ import nodeCrypto from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import type { Prisma } from "@prisma/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PrismaClient, type Prisma } from "@prisma/client";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app";
-import { prisma } from "../src/db";
-import { enqueueActivity, tick } from "../src/federation/delivery";
+import { getActiveDatabaseUrl, prisma, setActiveClient } from "../src/db";
+import { enqueueActivity, resetQueueClock, tick } from "../src/federation/delivery";
 import { canonicalHeaders, keyIdOf } from "../src/federation/edge";
 import { getInstanceKeys } from "../src/federation/keys";
 import { MAX_NEW_INCOMING_PER_HOUR, onAcceptReceived, onDisconnectReceived } from "../src/federation/peers";
@@ -83,6 +83,8 @@ afterAll(async () => {
   clearFederationSettingsCache();
   invalidateAllowlist();
   resetRuntime();
+  // The client the database switch test left in use, once nothing here needs it.
+  await prisma.$disconnect();
 });
 
 describe("connected instances, off", () => {
@@ -629,6 +631,113 @@ describe("connected instances, on", () => {
       await prisma.peer.delete({ where: { id: peer.id } });
       invalidateAllowlist();
       await new Promise((resolve) => partner.close(resolve));
+    }
+  });
+
+  it("dates each activity queued after the one before, though queued in the same millisecond", async () => {
+    const peer = await prisma.peer.create({ data: { origin: "http://203.0.113.25", status: "ACTIVE" } });
+    try {
+      // All in one millisecond, by the clock they're dated by.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date());
+      await prisma.$transaction(async (tx) => {
+        for (let n = 0; n < 20; n++) {
+          await enqueueActivity(
+            {
+              origin: peer.origin,
+              inboxUrl: `${peer.origin}/api/ap/inbox`,
+              peerId: peer.id,
+              activity: { type: "Announce", n },
+              orderKey: `${peer.origin}/api/ap/rooms/r1`,
+            },
+            tx,
+          );
+        }
+      });
+      vi.useRealTimers();
+      const rows = await prisma.federationDelivery.findMany({
+        where: { peerId: peer.id },
+        orderBy: { createdAt: "asc" },
+      });
+      expect(rows.map((row) => (row.activity as { n: number }).n)).toEqual([...Array(20).keys()]);
+      expect(new Set(rows.map((row) => row.createdAt.getTime())).size).toBe(20);
+    } finally {
+      vi.useRealTimers();
+      await prisma.federationDelivery.deleteMany({ where: { peerId: peer.id } });
+      await prisma.peer.delete({ where: { id: peer.id } });
+    }
+  });
+
+  it("dates what's queued after a restart after what's still queued from before, though that ran ahead of the clock", async () => {
+    const peer = await prisma.peer.create({ data: { origin: "http://203.0.113.26", status: "ACTIVE" } });
+    const row = {
+      origin: peer.origin,
+      inboxUrl: `${peer.origin}/api/ap/inbox`,
+      peerId: peer.id,
+      orderKey: `${peer.origin}/api/ap/rooms/r2`,
+    };
+    try {
+      // Queued before the restart, dated ahead of the clock by a burst, and still waiting.
+      await prisma.federationDelivery.create({
+        data: { ...row, actor: "instance", activity: { type: "Update" }, createdAt: new Date(Date.now() + 60_000) },
+      });
+      resetQueueClock();
+      await enqueueActivity({ ...row, activity: { type: "Announce" } });
+      const rows = await prisma.federationDelivery.findMany({
+        where: { peerId: peer.id },
+        orderBy: { createdAt: "asc" },
+      });
+      expect(rows.map((item) => (item.activity as { type: string }).type)).toEqual(["Update", "Announce"]);
+    } finally {
+      await prisma.federationDelivery.deleteMany({ where: { peerId: peer.id } });
+      await prisma.peer.delete({ where: { id: peer.id } });
+      // The next as after another restart: not dated after this one's minute ahead.
+      resetQueueClock();
+    }
+  });
+
+  it("reads the queue clock again once the database client is switched, dating what's queued after what's there", async () => {
+    const peer = await prisma.peer.create({ data: { origin: "http://203.0.113.27", status: "ACTIVE" } });
+    const row = {
+      origin: peer.origin,
+      inboxUrl: `${peer.origin}/api/ap/inbox`,
+      peerId: peer.id,
+      orderKey: `${peer.origin}/api/ap/rooms/r3`,
+    };
+    // The clock standing still, so only the clock read again can date what's queued after the switch past what's there.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date());
+    try {
+      // Its clock read from the database in use.
+      await enqueueActivity({ ...row, activity: { type: "Create" } });
+      const first = await prisma.federationDelivery.findFirstOrThrow({ where: { peerId: peer.id } });
+      // In the one switched to (the same one here: what's tested is the clock read again), something still waiting,
+      // dated just after it. The new client stays the one in use, as after a real switch.
+      await prisma.federationDelivery.create({
+        data: {
+          ...row,
+          actor: "instance",
+          activity: { type: "Update" },
+          createdAt: new Date(first.createdAt.getTime() + 1),
+        },
+      });
+      const url = getActiveDatabaseUrl();
+      setActiveClient(new PrismaClient({ datasources: { db: { url } } }), url);
+      await enqueueActivity({ ...row, activity: { type: "Announce" } });
+      const rows = await prisma.federationDelivery.findMany({
+        where: { peerId: peer.id },
+        orderBy: { createdAt: "asc" },
+      });
+      expect(rows.map((item) => (item.activity as { type: string }).type)).toEqual(["Create", "Update", "Announce"]);
+      // Each strictly after the one before: read again, not tied with what was there.
+      const times = rows.map((item) => item.createdAt.getTime());
+      expect(times[1]).toBeGreaterThan(times[0]);
+      expect(times[2]).toBeGreaterThan(times[1]);
+    } finally {
+      vi.useRealTimers();
+      await prisma.federationDelivery.deleteMany({ where: { peerId: peer.id } });
+      await prisma.peer.delete({ where: { id: peer.id } });
+      resetQueueClock();
     }
   });
 

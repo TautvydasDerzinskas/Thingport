@@ -51,6 +51,10 @@ system's. Click a screenshot to open it full size.
     <td width="33%"><a href="../frontend/src/assets/screenshots/light/58_supporting_file_viewer.png" target="_blank"><picture><source media="(prefers-color-scheme: dark)" srcset="../frontend/src/assets/screenshots/dark/58_supporting_file_viewer.png"><img src="../frontend/src/assets/screenshots/light/58_supporting_file_viewer.png" width="100%" alt="A model's README open in the supporting files viewer, the model's other files beside it"></picture></a><br><sub><b>Supporting File Viewer</b></sub></td>
     <td width="33%"><a href="../frontend/src/assets/screenshots/light/62_model_menu.png" target="_blank"><picture><source media="(prefers-color-scheme: dark)" srcset="../frontend/src/assets/screenshots/dark/62_model_menu.png"><img src="../frontend/src/assets/screenshots/light/62_model_menu.png" width="100%" alt="The model page's menu: Download, Open in Bambu Studio, Add to collection and Edit as tiles, then Open in, AI and Delete"></picture></a><br><sub><b>Model Menu</b></sub></td>
   </tr>
+  <tr>
+    <td width="33%"><a href="../frontend/src/assets/screenshots/light/63_model_publish.png" target="_blank"><picture><source media="(prefers-color-scheme: dark)" srcset="../frontend/src/assets/screenshots/dark/63_model_publish.png"><img src="../frontend/src/assets/screenshots/light/63_model_publish.png" width="100%" alt="Publish to several sites: four of the ten ticked, the model's title, description, tags and licence entered once"></picture></a><br><sub><b>Publish to Several Sites</b></sub></td>
+    <td width="33%"><a href="../frontend/src/assets/screenshots/light/64_model_generate_pictures.png" target="_blank"><picture><source media="(prefers-color-scheme: dark)" srcset="../frontend/src/assets/screenshots/dark/64_model_generate_pictures.png"><img src="../frontend/src/assets/screenshots/light/64_model_generate_pictures.png" width="100%" alt="Generate pictures: a keychain rendered on white oak, a leather pad and a wool mat"></picture></a><br><sub><b>Generate Pictures</b></sub></td>
+  </tr>
 </table>
 
 ## Studio, AI and tools

@@ -9,7 +9,7 @@ how to connect it:
 
 - <img src="assets/providers/makerworld.svg" alt="" width="18" height="18" align="absmiddle"> [MakerWorld](providers/makerworld.md) -- your own session cookie; Thingport Grab connects it for you.
 - <img src="assets/providers/printables.svg" alt="" width="18" height="18" align="absmiddle"> [Printables](providers/printables.md) -- works out of the box.
-- <img src="assets/providers/thingiverse.svg" alt="" width="18" height="18" align="absmiddle"> [Thingiverse](providers/thingiverse.md) -- one App Token, set by an admin.
+- <img src="assets/providers/thingiverse.svg" alt="" width="18" height="18" align="absmiddle"> [Thingiverse](providers/thingiverse.md) -- one App Token, set by an admin, or each user's own account.
 - <img src="assets/providers/myminifactory.svg" alt="" width="18" height="18" align="absmiddle"> [MyMiniFactory](providers/myminifactory.md) -- one API key, set by an admin; your own sign-in for paid models.
 - <img src="assets/providers/snapmaker-space.svg" alt="" width="18" height="18" align="absmiddle"> [Snapmaker Space](providers/snapmaker-space.md) -- your own sign-in, which only Thingport Grab keeps alive.
 - <img src="assets/providers/makeronline.svg" alt="" width="18" height="18" align="absmiddle"> [MakerOnline](providers/makeronline.md) -- its files come only through Thingport Grab.
@@ -17,7 +17,7 @@ how to connect it:
 - <img src="assets/providers/nexprint.svg" alt="" width="18" height="18" align="absmiddle"> [NexPrint](providers/nexprint.md) -- your own sign-in, renewed as you use the site.
 - <img src="assets/providers/thangs.svg" alt="" width="18" height="18" align="absmiddle"> [Thangs](providers/thangs.md) -- your own sign-in, which Thingport renews for about a year.
 - <img src="assets/providers/cults3d.svg" alt="" width="18" height="18" align="absmiddle"> [Cults3D](providers/cults3d.md) -- your own API key, and your browser's sign-in for files.
-- <img src="assets/providers/eufymake.svg" alt="" width="18" height="18" align="absmiddle"> [eufyMake](providers/eufymake.md) -- no sign-in to import; yours adds your likes.
+- <img src="assets/providers/eufymake.svg" alt="" width="18" height="18" align="absmiddle"> [eufyMake](providers/eufymake.md) -- no sign-in to import; yours adds your likes and publishing.
 - <img src="assets/providers/pinshape.svg" alt="" width="18" height="18" align="absmiddle"> [Pinshape](providers/pinshape.md) -- your own sign-in, for the files; collections and likes read without it.
 - <img src="assets/providers/owlcad.svg" alt="" width="18" height="18" align="absmiddle"> [OwlCAD](providers/owlcad.md) -- no sign-in at all; its CAD projects need Thingport Grab.
 - <img src="assets/providers/toymakr3d.svg" alt="" width="18" height="18" align="absmiddle"> [Toymakr3D](providers/toymakr3d.md) -- your own sign-in, for the files and your likes; its models read without one.
@@ -30,6 +30,8 @@ how to connect it:
 - <img src="assets/providers/3dexport.svg" alt="" width="18" height="18" align="absmiddle"> [3DExport](providers/3dexport.md) -- your own sign-in, for the files and your own collections; anyone's public collections read without it.
 - <img src="assets/providers/qidimaker.svg" alt="" width="18" height="18" align="absmiddle"> [QIDI Maker](providers/qidimaker.md) -- no sign-in to import; yours adds your own collections and likes.
 - <img src="assets/providers/voxelshare.svg" alt="" width="18" height="18" align="absmiddle"> [VoxelShare](providers/voxelshare.md) -- no sign-in to import; yours adds your own collections and likes.
+- <img src="assets/providers/youmagine.svg" alt="" width="18" height="18" align="absmiddle"> [YouMagine](providers/youmagine.md) -- your own sign-in, for the files and your wishlist; its designs read without one.
+- <img src="assets/providers/redpah.svg" alt="" width="18" height="18" align="absmiddle"> [Redpah](providers/redpah.md) -- none for free models; your own sign-in for your likes and the models you bought.
 
 <!-- /providers:list -->
 
@@ -45,7 +47,7 @@ badge, shows the same in short.
 | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- | -------------- | ------------ | ---------------------- | ----- | ---- | -------------- |
 | <img src="assets/providers/makerworld.svg" alt="" width="18" height="18" align="absmiddle"> [MakerWorld](providers/makerworld.md)                | Your cookie                           | Recommended    | Optional     | ✓                      |       | ✓    | ✓              |
 | <img src="assets/providers/printables.svg" alt="" width="18" height="18" align="absmiddle"> [Printables](providers/printables.md)                | None                                  | Optional¹      | Recommended  | ✓                      | ✓¹    | ✓    |                |
-| <img src="assets/providers/thingiverse.svg" alt="" width="18" height="18" align="absmiddle"> [Thingiverse](providers/thingiverse.md)             | Admin's App Token                     | Optional       | Recommended  | ✓                      | ✓     | ✓    |                |
+| <img src="assets/providers/thingiverse.svg" alt="" width="18" height="18" align="absmiddle"> [Thingiverse](providers/thingiverse.md)             | Admin's App Token or own account      | Optional       | Recommended  | ✓                      | ✓     | ✓    |                |
 | <img src="assets/providers/myminifactory.svg" alt="" width="18" height="18" align="absmiddle"> [MyMiniFactory](providers/myminifactory.md)       | Admin's API key, yours for paid       | Optional       | Recommended  | ✓                      |       | ✓    |                |
 | <img src="assets/providers/snapmaker-space.svg" alt="" width="18" height="18" align="absmiddle"> [Snapmaker Space](providers/snapmaker-space.md) | Yours, for a day                      | Recommended²   |              | Bookmarks              | ✓     | ✓    | ✓              |
 | <img src="assets/providers/makeronline.svg" alt="" width="18" height="18" align="absmiddle"> [MakerOnline](providers/makeronline.md)             | Yours, for likes only                 | **Required**   |              | ✓                      | ✓     | ✓    | ✓              |
@@ -53,7 +55,7 @@ badge, shows the same in short.
 | <img src="assets/providers/nexprint.svg" alt="" width="18" height="18" align="absmiddle"> [NexPrint](providers/nexprint.md)                      | Yours                                 | Recommended    |              | ✓                      |       | ✓    | ✓              |
 | <img src="assets/providers/thangs.svg" alt="" width="18" height="18" align="absmiddle"> [Thangs](providers/thangs.md)                            | Yours, renewed for a year             | Recommended    | Optional     | ✓                      | ✓     | ✓    |                |
 | <img src="assets/providers/cults3d.svg" alt="" width="18" height="18" align="absmiddle"> [Cults3D](providers/cults3d.md)                         | Your API key + browser sign-in        | Recommended³   |              | Printlists             | ✓     | ✓    |                |
-| <img src="assets/providers/eufymake.svg" alt="" width="18" height="18" align="absmiddle"> [eufyMake](providers/eufymake.md)                      | Yours, for likes only                 | Recommended    |              |                        | ✓     | ✓    | ✓              |
+| <img src="assets/providers/eufymake.svg" alt="" width="18" height="18" align="absmiddle"> [eufyMake](providers/eufymake.md)                      | Yours, for likes and publishing       | Recommended    |              |                        | ✓     | ✓    | ✓              |
 | <img src="assets/providers/pinshape.svg" alt="" width="18" height="18" align="absmiddle"> [Pinshape](providers/pinshape.md)                      | Yours, for the files                  | Recommended    |              | ✓                      | ✓     | ✓    |                |
 | <img src="assets/providers/owlcad.svg" alt="" width="18" height="18" align="absmiddle"> [OwlCAD](providers/owlcad.md)                            | None                                  | Recommended⁴   |              |                        |       |      |                |
 | <img src="assets/providers/toymakr3d.svg" alt="" width="18" height="18" align="absmiddle"> [Toymakr3D](providers/toymakr3d.md)                   | Yours, for the files                  | Recommended    |              |                        | ✓⁵    | ✓    |                |
@@ -66,6 +68,8 @@ badge, shows the same in short.
 | <img src="assets/providers/3dexport.svg" alt="" width="18" height="18" align="absmiddle"> [3DExport](providers/3dexport.md)                      | Yours, for the files                  | Recommended    |              | Bookmark collections   |       | ✓    |                |
 | <img src="assets/providers/qidimaker.svg" alt="" width="18" height="18" align="absmiddle"> [QIDI Maker](providers/qidimaker.md)                  | Yours, for your collections and likes | Recommended    |              | ✓                      | ✓     | ✓    | ✓              |
 | <img src="assets/providers/voxelshare.svg" alt="" width="18" height="18" align="absmiddle"> [VoxelShare](providers/voxelshare.md)                | Yours, for your collections and likes | Recommended    |              | ✓                      | ✓     | ✓    | ✓              |
+| <img src="assets/providers/youmagine.svg" alt="" width="18" height="18" align="absmiddle"> [YouMagine](providers/youmagine.md)                   | Yours, for the files                  | Recommended    |              | Wishlist               |       | ✓    |                |
+| <img src="assets/providers/redpah.svg" alt="" width="18" height="18" align="absmiddle"> [Redpah](providers/redpah.md)                            | Only for likes and bought models      | Recommended    |              |                        | ✓     | ✓    |                |
 
 1. Your private Printables collections and your likes are read by Grab, while you're on Printables.
 2. Snapmaker's sign-in lasts a day and only Grab renews it; without Grab you paste a new one every day.

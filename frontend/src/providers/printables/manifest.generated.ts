@@ -17,7 +17,8 @@ export default {
   },
   signIn: "none",
   sessionCookies: { token: "auth.access_token" },
-  auth: [],
+  // Only for publishing: imports need no sign-in.
+  auth: [{ slot: "publish", scope: "user", fields: [{ name: "token", multiline: true }] }],
   modelNoun: "models",
   helpers: { grab: "optional", flaresolverr: "recommended" },
   solverRoutes: [{ host: "www.printables.com", path: /^(?:\/[a-z]{2})?\/model\/\d+(?:-[\w%-]+)?\/?$/, query: [] }],
@@ -31,6 +32,18 @@ export default {
     categoryIds: "number",
     trending: { kind: "trending", moreUrl: "https://www.printables.com/model?ordering=trending", rank: 1 },
     adapted3mfs: ["prusa", "bambu", "plain"],
+    // Read from its upload page's own checks. It states no cap on pictures; the model's own applies.
+    publish: {
+      titleMax: 60,
+      summaryMax: 120,
+      content: "files",
+      minPictures: 1,
+      maxPictures: 100,
+      sources: ["original", "remix", "reupload"],
+      remixNote: true,
+      aiGenerated: true,
+      visibilities: ["draft", "public"],
+    },
   },
   examples: {
     model: "https://www.printables.com/model/123456-example-model",

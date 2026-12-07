@@ -1,10 +1,12 @@
 // Thingiverse's bundle: this folder, providers/thingiverse/ at the repository's root (its manifest and links, which
 // all three packages share), the app's frontend/src/providers/thingiverse/ and Grab's
 // extension/src/providers/thingiverse/. Wired in by providers/registry.ts and providers/routes.ts here,
-// frontend/src/providers/collectionTiles.ts in the app, and the tables in extension/src/providers/ in Grab.
+// frontend/src/providers/collectionTiles.ts and accountDialogs.ts in the app, and the tables in extension/src/providers/
+// in Grab.
 //
 // Outside them, and why:
-// - settings: its App Token is the Setting row thingiverse_access_token (token.ts), an instance-wide one.
+// - settings: its App Token is the Setting row thingiverse_access_token (token.ts), an instance-wide one. Each user's
+//   own sign-in is the generic connection of its "publish" slot (account.ts).
 // - Grab: its offline features (dark mode, hidden ads) are switched in the popup (popup/dom.ts, popup/index.ts) and
 //   kept in shared/storage.ts with the others; scripts/build.ts builds providers/thingiverse/index.ts as an entry of
 //   its own, run before the page paints.
@@ -21,7 +23,13 @@ import type {
   ProviderDetails,
   InstanceHealth,
 } from "../types";
-import { getThingiverseAccessToken } from "./token";
+import {
+  getThingiverseAccessToken,
+  readingThingiverse,
+  thingiverseReadToken,
+  thingiverseRefusal,
+  type ThingiverseRead,
+} from "./token";
 import { likesCollectionName } from "../names";
 import {
   fetchThingiverseCollectionThings,
@@ -44,23 +52,24 @@ const DOWNLOAD_CONCURRENCY = 2;
 
 type Thing = ResolvedModel & { plateFiles: ThingiversePlateFile[] };
 
-async function requireToken(): Promise<string> {
-  const accessToken = await getThingiverseAccessToken();
-  if (!accessToken) {
+/** The instance's App Token, else the user's own sign-in. */
+async function requireToken(userId: string): Promise<ThingiverseRead> {
+  const found = await thingiverseReadToken(userId);
+  if (!found) {
     throw new HttpError(
       503,
-      "Thingiverse import isn't configured for this instance yet -- ask an admin to add an App Token in Administration > Providers.",
+      "Thingiverse isn't set up for you yet -- connect your Thingiverse account in Configuration > Providers, or ask an admin to add an App Token in Administration > Providers.",
     );
   }
-  return accessToken;
+  return found;
 }
 
 /** Every model file bundled with the Thing becomes its own plate on one print. Read and downloaded with the
- *  instance's App Token, which an admin sets. */
-export const thingiverseImport: SourcedImport<string, Thing> = {
-  requireAuth: () => requireToken(),
-  async resolveModel(thingId, accessToken) {
-    const resolved: ThingiverseThingResolution | null = await resolveThingiverseThing(thingId, accessToken);
+ *  instance's App Token, which an admin sets, else the user's own sign-in. */
+export const thingiverseImport: SourcedImport<ThingiverseRead, Thing> = {
+  requireAuth: (userId) => requireToken(userId),
+  async resolveModel(thingId, { token }) {
+    const resolved: ThingiverseThingResolution | null = await resolveThingiverseThing(thingId, token);
     return (
       resolved && {
         meta: resolved.meta,
@@ -69,13 +78,14 @@ export const thingiverseImport: SourcedImport<string, Thing> = {
       }
     );
   },
-  async mapError(_userId, err) {
+  async mapError(userId, err, auth) {
     if (err instanceof ThingiverseRateLimitError) return new HttpError(429, err.message);
-    // 400, not 401: see tryMakerworldCloudApi.
-    if (err instanceof ThingiverseAuthError) return new HttpError(400, err.message);
+    // What the import was read with, not what's stored now.
+    if (err instanceof ThingiverseAuthError)
+      return auth ? thingiverseRefusal(userId, auth, err) : new HttpError(400, err.message);
     return err;
   },
-  missingMessage: "This Thingiverse Thing could not be found, or isn't accessible with the configured App Token.",
+  missingMessage: "This Thingiverse Thing could not be found, or isn't accessible.",
   noFilesMessage: "None of this Thing's files could be downloaded.",
   nameHint: (thingId) => `thing-${thingId}`,
   async downloadModel(_target, thing, _token, _requested, kit) {
@@ -98,27 +108,34 @@ export const thingiverseImport: SourcedImport<string, Thing> = {
   },
 };
 
-/** Read with the instance's App Token. */
+/** Read with the instance's App Token, else the user's own sign-in. */
 export const thingiverseTrending: ProviderTrending = {
-  async fetch(_userId, limit) {
-    const token = await getThingiverseAccessToken();
-    return token ? fetchThingiversePopular(limit, token) : "thingiverseToken";
+  async fetch(userId, limit) {
+    const found = await thingiverseReadToken(userId);
+    if (!found) return "thingiverseToken";
+    return readingThingiverse(userId, found, (token) => fetchThingiversePopular(limit, token));
   },
+  // Kept for everyone, but a user with neither is asked to connect.
+  setup: async (userId) => ((await thingiverseReadToken(userId)) ? null : "thingiverseToken"),
 };
 
-/** Anyone's Likes, or a collection, read with the instance's App Token. */
+/** Anyone's Likes, or a collection, read with the instance's App Token, else the user's own sign-in. */
 export const thingiverseLists: ProviderLists = {
-  async read(_userId, url) {
+  async read(userId, url) {
     const likes = parseThingiverseLikesUrl(url);
     const collection = likes ? null : parseThingiverseCollectionUrl(url);
     if (!likes && !collection) throw new HttpError(400, "Not a Thingiverse Likes or Collection URL");
-    const accessToken = await requireToken();
-    const [title, listing] = likes
-      ? [`${likes.username}'s Thingiverse Likes`, await fetchThingiverseUserLikes(likes.username, accessToken)]
-      : await Promise.all([
-          fetchThingiverseCollectionTitle(collection!.collectionId, accessToken),
-          fetchThingiverseCollectionThings(collection!.collectionId, accessToken),
-        ]);
+    const [title, listing] = await readingThingiverse(userId, await requireToken(userId), async (accessToken) =>
+      likes
+        ? ([
+            `${likes.username}'s Thingiverse Likes`,
+            await fetchThingiverseUserLikes(likes.username, accessToken),
+          ] as const)
+        : Promise.all([
+            fetchThingiverseCollectionTitle(collection!.collectionId, accessToken),
+            fetchThingiverseCollectionThings(collection!.collectionId, accessToken),
+          ]),
+    );
     if (!listing.entries.length) {
       throw new HttpError(
         400,
@@ -134,12 +151,12 @@ export const thingiverseLists: ProviderLists = {
       entries: listing.entries.map((e) => ({ externalId: e.thingId, title: e.title, cover: e.cover })),
     };
   },
-  async start(_userId, url) {
+  async start(userId, url) {
     const likes = parseThingiverseLikesUrl(url);
     if (likes) {
       return {
         batch: {
-          ready: async () => void (await requireToken()),
+          ready: async () => void (await requireToken(userId)),
           title: async () => likesCollectionName(likes.username, manifest.id),
           label: () => `@${likes.username}'s Likes`,
         },
@@ -150,23 +167,30 @@ export const thingiverseLists: ProviderLists = {
     const { collectionId } = collection;
     return {
       batch: {
-        ready: async () => void (await requireToken()),
+        ready: async () => void (await requireToken(userId)),
         title: async () =>
-          (await fetchThingiverseCollectionTitle(collectionId, await requireToken())) ??
-          `Thingiverse Collection ${collectionId}`,
+          (await readingThingiverse(userId, await requireToken(userId), (token) =>
+            fetchThingiverseCollectionTitle(collectionId, token),
+          )) ?? `Thingiverse Collection ${collectionId}`,
       },
     };
   },
   rateLimitText:
     "blocked by Thingiverse's rate-limit protection (too many requests at once) — wait a while, then retry",
-  authText: "failed because the configured App Token was rejected",
+  authText: "failed because Thingiverse turned down the sign-in it was read with",
 };
 
-/** Read with the instance's App Token, as its imports are. */
+/** Read as its imports are. */
 export const thingiverseDetails: ProviderDetails = {
-  read: async (_userId, thingId) => detailsOf(await thingiverseImport.resolveModel(thingId, await requireToken())),
+  async read(userId, thingId) {
+    const found = await requireToken(userId);
+    try {
+      return detailsOf(await thingiverseImport.resolveModel(thingId, found));
+    } catch (err) {
+      throw await thingiverseImport.mapError(userId, err, found);
+    }
+  },
   missingMessage: thingiverseImport.missingMessage,
-  mapError: thingiverseImport.mapError,
 };
 
 /** The instance's App Token, tested against the API. */

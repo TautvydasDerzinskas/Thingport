@@ -634,6 +634,58 @@ describe("the import worker", () => {
       };
     }
 
+    it("marks a cut-off link done when its model was saved before the stop", async () => {
+      holdImportWorker();
+      const job = await lineJob(alice, base + 990, { status: "RUNNING", queuedAt: new Date(Date.now() - 60_000) }, [
+        { url: modelUrl(base + 990), status: "RUNNING" },
+        { url: modelUrl(base + 991), status: "RUNNING" },
+      ]);
+      const items = await itemsOf(job.id);
+      const saved = items.find((item) => item.url === modelUrl(base + 990))!;
+      // It was to go in a collection, which the stop came before.
+      const shelf = `Recovered ${stamp}`;
+      const collection = await prisma.collection.create({
+        data: { userId: alice, name: shelf, nameNormalized: shelf.toLowerCase() },
+      });
+      await prisma.importJobItem.update({
+        where: { id: saved.id },
+        data: { payload: { collection_id: collection.id } },
+      });
+      const model = await prisma.print.create({
+        data: { userId: alice, name: shelf, nameNormalized: shelf.toLowerCase() },
+      });
+      // Its model's create committed under the link's key just before the stop (Journal 6).
+      await prisma.modelOperation.create({
+        data: {
+          id: `op-recovered-${base}`,
+          printId: model.id,
+          userId: alice,
+          kind: "create",
+          status: "COMMITTED",
+          bootId: "crashed",
+          clientKey: `item:${saved.id}`,
+          result: { printId: model.id },
+        },
+      });
+      try {
+        await recoverImportJobs(new Date());
+        const after = await itemsOf(job.id);
+        expect(after.find((item) => item.id === saved.id)).toMatchObject({ status: "DONE", errorMessage: null });
+        expect(after.find((item) => item.id !== saved.id)).toMatchObject({ status: "FAILED" });
+        expect(await prisma.collectionItem.count({ where: { collectionId: collection.id, printId: model.id } })).toBe(
+          1,
+        );
+        // The job counts it and names its model, once: a recovery tried again changes nothing.
+        expect(await reload(job.id)).toMatchObject({ imported: 1, resultPrintId: model.id });
+        await recoverImportJobs(new Date());
+        expect(await reload(job.id)).toMatchObject({ imported: 1, resultPrintId: model.id });
+      } finally {
+        await prisma.modelOperation.deleteMany({ where: { id: `op-recovered-${base}` } });
+        await prisma.print.deleteMany({ where: { id: model.id } });
+        await prisma.collection.deleteMany({ where: { id: collection.id } });
+      }
+    });
+
     it("settles what a stopped process left, and leaves everything else alone", async () => {
       holdImportWorker();
       const rows = await everyRow();
@@ -648,7 +700,7 @@ describe("the import worker", () => {
       expect(await read(rows.line)).toEqual({ status: "QUEUED", errorMessage: null, queuedAt: rows.line.queuedAt });
       expect((await itemsOf(rows.line.id)).map((i) => [i.status, i.errorMessage])).toEqual([
         ["DONE", null],
-        ["FAILED", "Import interrupted; this model may be incomplete in your library. Delete it before retrying."],
+        ["FAILED", "Import interrupted by a restart before its model was saved; nothing of it was kept. Try again."],
         ["PENDING", null],
       ]);
       const batchInterrupted = {
@@ -795,7 +847,7 @@ describe("the import worker", () => {
       expect(await reload(oneLink.id)).toMatchObject({ status: "DONE", imported: 0, processed: 1, failedCount: 1 });
       const told = await prisma.notification.findFirstOrThrow({ where: { userId: bob } });
       expect(told.title).toBe("Couldn't import a model");
-      expect(told.body).toMatch(/may be incomplete in your library/);
+      expect(told.body).toMatch(/before its model was saved; nothing of it was kept/);
     });
 
     it("leaves a paused job's stuck link for whoever starts it, who gets the rerun it always was", async () => {

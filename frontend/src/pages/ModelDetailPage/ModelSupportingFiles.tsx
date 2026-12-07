@@ -1,34 +1,44 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import Box from "@mui/material/Box";
+import Typography from "@mui/material/Typography";
 import type { Print } from "../../api/prints";
+import FileDropZone from "../../components/FileDropZone";
+import RenameDialog from "../../components/RenameDialog";
+import AddFilesRow from "../../components/supportingFiles/AddFilesRow";
 import SupportingFileViewer from "../../components/supportingFiles/SupportingFileViewer";
 import SupportingFilesList, { type SupportingItem } from "../../components/supportingFiles/SupportingFilesList";
+import { supportingItems } from "../../components/supportingFiles/supportingItems";
 import { useDownloadPrint } from "./useDownloadPrint";
+import { canBePlate, useModelFileActions } from "./useModelFileActions";
 import { useViewedFile } from "./useViewedFile";
 
 type Props = { print: Print; onUnauthorized?: () => void };
 
 const NO_FILES: NonNullable<Print["supporting_files"]> = [];
+const NAME_MAX = 255;
 
-/** The model page's Supporting files tab: the files kept beside its plates, to open, download, link to or send. */
-export default function ModelSupportingFiles({ print, onUnauthorized }: Props) {
+/** The model page's Supporting files tab: the files kept beside its plates, to open, download, link to or send, and
+ *  for the model's owner (`onUpdated`) to add, rename, move or remove, each saved at once. */
+export default function ModelSupportingFiles({
+  print,
+  onUnauthorized,
+  onUpdated,
+}: Props & { onUpdated?: (print: Print) => void }) {
+  const { t } = useTranslation(["models"]);
   const files = print.supporting_files ?? NO_FILES;
   const { downloadSupportingFile } = useDownloadPrint(print, onUnauthorized);
   const viewer = useViewedFile(files);
-  const items = useMemo<SupportingItem[]>(
-    () =>
-      files.map((file) => ({
-        key: file.id,
-        name: file.filename,
-        folder: file.folder ?? null,
-        size: file.size,
-        url: file.url,
-        kind: file.content_kind,
-        caps: file.caps,
-      })),
-    [files],
+  const actions = useModelFileActions(print, onUpdated ?? (() => {}), onUnauthorized);
+  const [renaming, setRenaming] = useState<SupportingItem | null>(null);
+  const items = useMemo(
+    () => supportingItems({ id: print.id, supporting_files: files, prepared_print: print.prepared_print }),
+    [print.id, files, print.prepared_print],
   );
   const sendTo = useMemo(() => ({ printId: print.id, onUnauthorized }), [print.id, onUnauthorized]);
-  return (
+  const target = (item: SupportingItem) => ({ id: item.key, name: item.name });
+
+  const list = (
     <SupportingFilesList
       items={items}
       onOpen={(item) => viewer.open(item.key)}
@@ -37,7 +47,57 @@ export default function ModelSupportingFiles({ print, onUnauthorized }: Props) {
       }}
       onCopyLink={(item) => viewer.copyLink(item.key)}
       sendTo={sendTo}
+      manage={
+        onUpdated
+          ? (item) =>
+              item.print
+                ? {
+                    onRename: () => setRenaming(item),
+                    onStopPrint: () => void actions.makeSupporting(target(item)),
+                    onRemove: () => void actions.remove(target(item)),
+                  }
+                : {
+                    onRename: () => setRenaming(item),
+                    onMakePrint: item.kind === "sliced" ? () => void actions.makePrint(target(item)) : undefined,
+                    onMakePlate: canBePlate(item) ? () => void actions.makePlate(target(item)) : undefined,
+                    onRemove: () => void actions.remove(target(item)),
+                  }
+          : undefined
+      }
     />
+  );
+  if (!onUpdated) return list;
+
+  return (
+    <FileDropZone
+      onFiles={(dropped) => void actions.add(dropped)}
+      title={t("models:supporting.dropTitle", { title: print.title || print.name })}
+      hint={t("models:supporting.dropHint")}
+      disabled={actions.adding}
+    >
+      {items.length > 0 ? (
+        list
+      ) : (
+        <Box sx={{ textAlign: "center", pt: 2, pb: 1 }}>
+          <Typography variant="body2" color="text.secondary">
+            {t("models:supporting.empty")}
+          </Typography>
+        </Box>
+      )}
+      <AddFilesRow
+        label={t("models:supporting.add")}
+        onFiles={(picked) => void actions.add(picked)}
+        busy={actions.adding}
+      />
+      <RenameDialog
+        value={renaming?.name ?? null}
+        title={t("models:supporting.renameTitle")}
+        maxLength={NAME_MAX}
+        selectOnOpen
+        onClose={() => setRenaming(null)}
+        onSave={(name) => (renaming ? actions.rename(target(renaming), name) : undefined)}
+      />
+    </FileDropZone>
   );
 }
 

@@ -7,23 +7,33 @@ import { syncSession } from "../background/sessionSync";
 import { makeronlineHandlers } from "./makeronline/background";
 import { owlcadHandlers } from "./owlcad/background";
 import { advanceJob, dropJobIfForTab, makerworldHandlers } from "./makerworld/job";
-import { printablesHandlers } from "./printables/background";
+import {
+  PRINTABLES_ALARM,
+  printablesHandlers,
+  renewPrintablesIfWanted,
+  schedulePrintablesRenewal,
+} from "./printables/background";
 import { scheduleSnapmakerRenewal, SNAPMAKER_ALARM } from "./snapmaker/session";
+import { thingiverseHandlers } from "./thingiverse/background";
 
 export const PROVIDER_HANDLERS: Partial<Handlers<BackgroundMessages>> = {
   ...makeronlineHandlers,
   ...owlcadHandlers,
   ...makerworldHandlers,
   ...printablesHandlers,
+  ...thingiverseHandlers,
 };
 
 /** On every wake of the background, and whenever site access changes. Snapmaker's sign-in lasts a day: renewed on a
- *  timer too, so syncs keep working on days Snapmaker isn't visited, on each of its sites. */
+ *  timer too, so syncs keep working on days Snapmaker isn't visited, on each of its sites. Printables' is renewed only
+ *  while a run of the instance's waits for it. */
 export function onProvidersWake(): void {
   void scheduleSnapmakerRenewal();
+  void schedulePrintablesRenewal();
 }
 
 export function onProviderAlarm(name: string): void {
+  if (name === PRINTABLES_ALARM) void renewPrintablesIfWanted();
   if (name === SNAPMAKER_ALARM) {
     void syncSession(MANIFESTS.snapmaker.id);
     void syncSession(MANIFESTS.snapmaker.id, MANIFESTS.snapmaker.regions[0].id);

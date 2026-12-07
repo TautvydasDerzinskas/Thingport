@@ -11,6 +11,7 @@ import { modelFilesMissing, scanMissingFiles } from "../src/services/missingFile
 import { replaceModelPlates } from "../src/services/modelFilesReplace";
 import { replaceModelFiles } from "../src/services/importService";
 import { addPreviewImage } from "../src/services/previewImageService";
+import { withModel } from "../src/modelFiles/lane";
 
 // Finding the models whose files are gone, and the repair that deletes them. Re-importing is not covered here: it
 // talks to the providers, which the import suites stand up their own servers for.
@@ -89,11 +90,13 @@ describe("models whose files are gone", () => {
     fs.rmSync(path.join(STORAGE, model.plate.storagePath), { force: true });
 
     await expect(
-      replaceModelPlates(owner.id, model.print.id, [
-        { filename: "first.stl", tempFilePath: tempFile(dir, "solid first\nendsolid\n") },
-        // Nothing at this path, so the second plate throws where the first has already been stored.
-        { filename: "second.stl", tempFilePath: path.join(dir, "not-here.stl") },
-      ]),
+      withModel(model.print.id, "repair", (lane) =>
+        replaceModelPlates(lane, owner.id, model.print.id, [
+          { filename: "first.stl", tempFilePath: tempFile(dir, "solid first\nendsolid\n") },
+          // Nothing at this path, so the second plate throws where the first has already been stored.
+          { filename: "second.stl", tempFilePath: path.join(dir, "not-here.stl") },
+        ]),
+      ),
     ).rejects.toThrow(/ENOENT/);
 
     const plates = await prisma.plate.findMany({ where: { printId: model.print.id } });

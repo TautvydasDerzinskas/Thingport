@@ -1,8 +1,8 @@
 # Connect other apps with an API token
 
 An API token lets another app, script or dashboard read your Thingport library as you, without your password. Over the
-REST API it can't change anything: it only reads. The only way it can change your library is through the MCP tools you
-turn on for it yourself (see [Connect an AI assistant](#connect-an-ai-assistant)).
+REST API it can't change anything: it only reads. It changes your library only through the MCP tools its **Token
+permissions** allow, a few of them on from the start (see [Connect an AI assistant](#connect-an-ai-assistant)).
 
 Each user has their own token, and it sees what that user sees: their own library and, while an admin has social
 features on, the collections and models other users made public, under the Collections permission.
@@ -52,11 +52,11 @@ data to **Allow** or **Deny**:
 | Permission      | What it reads                                                                                                                                                                                                                                                                                                                                                                                       |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Search          | `/api/search`                                                                                                                                                                                                                                                                                                                                                                                       |
-| Models          | `/api/prints`, the sites they came from, the files check, `/api/print/{id}`, its print quality report, print profiles and licence, and `/api/licenses`                                                                                                                                                                                                                                              |
+| Models          | `/api/prints`, the sites they came from, the files check, `/api/print/{id}`, its print quality report, print profiles, licence and print records, the printers and filaments of your latest records, and `/api/licenses`                                                                                                                                                                            |
 | Dashboard       | `/api/dashboard/...`: library totals, most viewed, printed and recently added, top authors, the featured model, and the weather, feeds, monitors and trending models its widgets show                                                                                                                                                                                                               |
 | Activity        | `/api/activity`, `/api/activity/feed` and `/api/me/achievements`                                                                                                                                                                                                                                                                                                                                    |
 | Collections     | `/api/collections`, `/api/collection/{id}`, a model's collections, your bookmarks and Explore (`/api/explore`, with a user's page, their public collections and models, the collections shared with you at `/api/explore/shared`, and partners' people, models, collections and pictures under `/api/explore/elsewhere`), and who your collections are shared with (`/api/collection/{id}/sharing`) |
-| Chats           | `/api/chats`, a chat and its messages, the unread count and finding people. Off for a new token                                                                                                                                                                                                                                                                                                     |
+| Chats           | `/api/chats`, a chat and its messages, the unread count, finding people and partners' public rooms. Off for a new token                                                                                                                                                                                                                                                                             |
 | Tags            | `/api/tags`, `/api/tags/summary` and your bookmarked tags                                                                                                                                                                                                                                                                                                                                           |
 | Categories      | `/api/categories`                                                                                                                                                                                                                                                                                                                                                                                   |
 | Authors         | `/api/author/{id}` and the author profiles linked to you                                                                                                                                                                                                                                                                                                                                            |
@@ -73,7 +73,9 @@ it shows thumbnails.
 
 The same token connects an AI assistant to your library over MCP, with the tools you allow in **Token permissions** (the cog next to the token). The tools that
 read are on for a new token, and so are `save_widget`, `save_tool` and `upload_icon`; the others that change your
-library, such as importing a model, stay off until you turn them on. See [Connect an AI assistant with MCP](mcp.md).
+library, such as importing a model, stay off until you turn them on. A token that could add files to a model when
+`set_model_file_role` arrived got it too, since making a sliced file the model's print moved there from adding files.
+See [Connect an AI assistant with MCP](mcp.md).
 
 ## What a token can and can't do
 

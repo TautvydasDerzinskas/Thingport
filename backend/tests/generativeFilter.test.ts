@@ -1,8 +1,12 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { PENDING_STORAGE_PATH } from "../src/modelFiles/pending";
+import { saveFileFromTemp } from "../src/services/printFileService";
 
 // A model is "generative" when it came with the script it was generated from. The script is kept beside the
 // model, never as one of its plates, so that is what the filter and the listing both go by.
@@ -109,8 +113,12 @@ describe("models that came with a generator script", () => {
 
   it("counts no script whose name starts with a dot, which the kind table calls junk, in the list or the filter", async () => {
     const model = await makeModel(`Dotted ${stamp}`);
-    // As a macOS "._" copy is, kept beside the model like any other file.
-    await attachFile(model, "._generator.scad", "size = 10;\n");
+    // As a macOS "._" copy is, kept beside a model from before, or by a way in that doesn't leave junk out (an addition
+    // through the API does).
+    const { userId } = await prisma.print.findUniqueOrThrow({ where: { id: model } });
+    const temp = path.join(os.tmpdir(), `dotted-${stamp}.scad`);
+    fs.writeFileSync(temp, "size = 10;\n");
+    await saveFileFromTemp(userId, model, temp, "._generator.scad", "text/plain");
 
     const print = (await request(app).get(`/api/print/${model}`).set(auth())).body;
     expect(print.generator_scripts).toEqual([]);

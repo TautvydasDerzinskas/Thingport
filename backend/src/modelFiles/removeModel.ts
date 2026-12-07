@@ -1,4 +1,3 @@
-import path from "node:path";
 import type { Plate, PrintFile } from "@prisma/client";
 import { prisma } from "../db";
 import { createLogger } from "../logger";
@@ -7,17 +6,13 @@ import { descriptionImageFile, removeAsset } from "../services/modelAssets";
 import { removeGalleryFiles } from "../services/previewImageService";
 import { printFilePathOrNull } from "../services/printFileService";
 import { PENDING_STORAGE_PATH } from "./pending";
-import {
-  managedPlatePath,
-  pruneEmptyStorageDirs,
-  removeAssetHome,
-  removePlatePictures,
-} from "../services/printService";
-import { fileState, removeFile } from "./storageFs";
+import { managedPlatePath, removeAssetHome, removePlatePictures } from "../services/printService";
+import { abort, beginOp, commit, intend, removalOf } from "./journal";
+import { withModel, type Lane } from "./lane";
 
 // One way a model goes, for the owner's delete, an admin's, the discard of a model that couldn't be made, and an
-// account's: its rows in one transaction, then every file and picture they named. A tool's plate reads the tool's
-// file, which stays.
+// account's: its files journalled as removals, its rows in one commit, then each file while it's still the one
+// journalled (Journal 5), and every picture the rows named. A tool's plate reads the tool's file, which stays.
 
 const log = createLogger("model-files");
 
@@ -34,44 +29,47 @@ function filesOf(rows: { plates: Plate[]; files: PrintFile[] }): string[] {
   return [...plates, ...files];
 }
 
-/** Removes the model and everything of it, or nothing when a look at one of its files fails first. Null when it was
- *  gone already. A file that can't be removed once the rows are gone is logged and left. */
-export async function removeModel(printId: string): Promise<RemovedModel | null> {
-  const known = await prisma.print.findUnique({ where: { id: printId }, include: { plates: true, files: true } });
-  if (!known) return null;
-  // Looked at first: a disk that can't answer stops the delete before anything goes.
-  const looked = new Set(filesOf(known));
-  for (const abs of looked) await fileState(abs, "delete.look");
-  // The rows read again under the model's lock, so one added since is taken too, and taken down together: a failure
-  // leaves the model whole.
-  const gone = await prisma.$transaction(
+/** Removes the model and everything of it, or nothing when a look at one of its files fails first, in a turn of its
+ *  lane: nothing adds to the model while it goes. Null when it was gone already. A file that isn't the one journalled
+ *  once the rows are gone is left and counted, and one that can't be removed waits for the next start. */
+export function removeModel(printId: string): Promise<RemovedModel | null> {
+  return withModel(printId, "delete", (lane) => removeNow(lane, printId));
+}
+
+async function removeNow(lane: Lane, printId: string): Promise<RemovedModel | null> {
+  const gone = await prisma.print.findUnique({
+    where: { id: printId },
+    include: {
+      plates: true,
+      files: true,
+      previewImages: { select: { id: true } },
+      descriptionImages: { select: { id: true, mime: true } },
+    },
+  });
+  if (!gone) return null;
+  const begun = await beginOp(lane, "delete", { printId, userId: gone.userId });
+  if ("replay" in begun) throw new Error("A delete has no key to replay");
+  const { op } = begun;
+  try {
+    // Looked at first: a disk that can't answer stops the delete before anything goes.
+    const removals = [];
+    for (const abs of filesOf(gone)) removals.push(await removalOf(abs));
+    await intend(op, removals);
+  } catch (err) {
+    await abort(op);
+    throw err;
+  }
+  await commit(
+    op,
     async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Print" WHERE id = ${printId} FOR UPDATE`;
-      const rows = await tx.print.findUnique({
-        where: { id: printId },
-        include: {
-          plates: true,
-          files: true,
-          previewImages: { select: { id: true } },
-          descriptionImages: { select: { id: true, mime: true } },
-        },
-      });
-      if (!rows) return null;
-      // A file added since is looked at here, before any row goes: a disk that can't answer rolls the delete back.
-      for (const abs of filesOf(rows)) if (!looked.has(abs)) await fileState(abs, "delete.look");
       await tx.printFile.deleteMany({ where: { printId } });
       await tx.previewImage.deleteMany({ where: { printId } });
       await tx.descriptionImage.deleteMany({ where: { printId } });
       await tx.print.delete({ where: { id: printId } });
-      return rows;
     },
-    { timeout: 30_000 },
+    { reread: async () => undefined },
   );
-  if (!gone) return null;
 
-  const home = gone.assetsPath;
-  const owners = [...gone.plates, ...gone.previewImages, ...gone.descriptionImages].map((row) => row.id);
-  const folders = new Set<string>();
   const attempt = async (what: string, step: () => Promise<unknown>) => {
     try {
       await step();
@@ -79,10 +77,8 @@ export async function removeModel(printId: string): Promise<RemovedModel | null>
       log.warn(`couldn't remove ${what} of a deleted model`, { print: printId, error });
     }
   };
-  for (const abs of filesOf(gone)) {
-    await attempt("a file", () => removeFile(abs, "delete.unlink"));
-    folders.add(path.dirname(abs));
-  }
+  const home = gone.assetsPath;
+  const owners = [...gone.plates, ...gone.previewImages, ...gone.descriptionImages].map((row) => row.id);
   for (const plate of gone.plates) {
     await attempt("a plate's adapted copies", () => deleteAdapted3mfs(plate.id));
     await attempt("a plate's pictures", () => removePlatePictures(plate.id, home));
@@ -92,6 +88,5 @@ export async function removeModel(printId: string): Promise<RemovedModel | null>
     await attempt("a description image", () => removeAsset(home, descriptionImageFile(image)));
   }
   await attempt("the pictures folder", () => removeAssetHome(home, owners));
-  for (const folder of folders) await attempt("a folder", () => pruneEmptyStorageDirs(folder));
   return { userId: gone.userId, name: gone.name, authorId: gone.authorId, tags: gone.tags };
 }

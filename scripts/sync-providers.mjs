@@ -141,7 +141,7 @@ function regionProblemsOf(manifest) {
     if (!slot || slot.scope !== "user") problems.push(`${at} has no user's sign-in slot named after it`);
   }
   for (const auth of manifest.auth) {
-    if (!["default", "browser", "instance"].includes(auth.slot) && !ids.has(auth.slot)) {
+    if (!["default", "browser", "instance", "publish"].includes(auth.slot) && !ids.has(auth.slot)) {
       problems.push(`${manifest.id}'s ${auth.slot} sign-in is no region of its`);
     }
   }

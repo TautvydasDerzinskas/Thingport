@@ -26,8 +26,9 @@ up, see the [connected instances guide](../guides/connected-instances.md).
   already have the model from that site, it opens yours instead.
 - **Their profiles.** A partner's person has a profile page like anyone here, with their cover, bio, links, shared
   models and public collections.
-- **Chats across instances.** Write to a partner's person directly, or add them to a private room. Messages arrive on
-  both instances, and stay there.
+- **Chats across instances.** Write to a partner's person directly, or add them to a private room. Public rooms are
+  listed to every partner, whose people find them under **Rooms on partners** in Chats and join on their own. Messages
+  arrive on both instances, and stay there.
 - **Ask to reach someone elsewhere.** Anyone can ask to reach a person on an instance that isn't a partner yet, with
   their handle, `name@their.instance`. The request goes to the admins here, who can connect the two instances.
 
@@ -140,10 +141,11 @@ descriptions aren't shown.
 
 A message to a partner's person is queued, signed and sent to their instance, and kept on both. A room an admin makes
 with partners' people in it stays on the instance that made it, and each partner keeps a copy that gets its messages
-and sends theirs back. What's queued for one chat goes in order, so a message never overtakes the change before it,
-such as someone being taken out of the room. What's for a paused partner waits until it's resumed; anything else a
-partner can't take right now (its link is closed, or its admin has connected instances off for a while) is tried
-again for about three days.
+and sends theirs back. A public room is offered to every partner: someone there who joins gets the room's copy, with up
+to its latest 50 messages to catch up on, and the room's admin manages it as any other. What's queued for one chat goes
+in order, so a message never overtakes the change before it, such as someone being taken out of the room. What's for a
+paused partner waits until it's resumed; anything else a partner can't take right now (its link is closed, or its admin
+has connected instances off for a while) is tried again for about three days.
 
 ### Links
 

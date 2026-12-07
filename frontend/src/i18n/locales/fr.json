@@ -8,6 +8,7 @@
     },
     "auth": {
       "subtitle": "Connectez-vous pour continuer",
+      "oidcOnly": "La connexion par e-mail et mot de passe est désactivée. Choisissez un fournisseur pour continuer.",
       "apiOffline": "L’API semble hors ligne. Vérifiez que le service de l’API est en cours d’exécution.",
       "signInTab": "Se connecter",
       "registerTab": "S’inscrire",
@@ -46,6 +47,7 @@
         "verifying": "Confirmation de votre adresse e-mail…",
         "missingToken": "Il manque le jeton à ce lien de vérification.",
         "failed": "Ce lien de vérification n’est pas valide ou a expiré.",
+        "verified": "Votre adresse e-mail est vérifiée. Connectez-vous avec un fournisseur OIDC pour continuer.",
         "backToSignIn": "Retour à la connexion"
       },
       "forgotPassword": {
@@ -296,7 +298,7 @@
             },
             "add_model_files": {
               "title": "Ajouter des fichiers à un modèle",
-              "description": "Ajoute des plateaux ou des fichiers annexes à l'un de vos modèles."
+              "description": "Ajoute des plateaux, des fichiers annexes ou une impression préparée à l'un de vos modèles."
             },
             "remove_model_file": {
               "title": "Supprimer un fichier du modèle",
@@ -304,7 +306,11 @@
             },
             "rename_model_file": {
               "title": "Renommer un fichier du modèle",
-              "description": "Renomme l'un des plateaux d'un modèle."
+              "description": "Renomme n'importe quel fichier d'un modèle."
+            },
+            "set_model_file_role": {
+              "title": "Changer ce qu'est un fichier pour son modèle",
+              "description": "Fait d'un fichier un plateau, un fichier annexe ou l'impression préparée du modèle."
             },
             "delete_model": {
               "title": "Supprimer un modèle",
@@ -563,6 +569,9 @@
         "migrateDone_one": "Migration terminée : {{count}} modèle est venu",
         "migrateDone_many": "Migration terminée : {{count}} de modèles sont venus",
         "migrateDone_other": "Migration terminée : {{count}} modèles sont venus",
+        "published": "Publié sur {{site}} : {{title}}",
+        "publishDrafted": "Votre brouillon de {{title}} est sur {{site}}",
+        "publishFailed": "Impossible de publier {{title}} sur {{site}}",
         "migrateFailed": "Une migration s’est arrêtée",
         "achievementUnlocked": "Succès débloqué : {{name}} · {{tier}}",
         "achievementsUnlocked_one": "{{count}} succès débloqué",
@@ -961,6 +970,7 @@
     },
     "dashboard": {
       "loadError": "Impossible de charger votre tableau de bord.",
+      "saveFailed": "Impossible d’enregistrer votre tableau de bord. Les modifications faites maintenant seront perdues au rechargement de la page.",
       "seeMore": "Voir plus",
       "collectionCount": {
         "label": "Collections",
@@ -992,7 +1002,7 @@
       },
       "topPrinted": {
         "title": "Modèles les plus imprimés",
-        "empty": "Rien n’a encore été imprimé : les modèles que vous téléchargez ou ouvrez dans un slicer apparaîtront ici."
+        "empty": "Rien n’a encore été imprimé : marquez un modèle comme imprimé depuis sa page et il apparaîtra ici."
       },
       "topAuthors": {
         "title": "Principaux auteurs",
@@ -1038,7 +1048,7 @@
         "yourArea": "Votre région",
         "loadError": "Impossible de charger la météo.",
         "highLow": "Max. {{high}}° Min. {{low}}°",
-        "later": "Dans {{hours}} h : {{temperature}}°, {{condition}}",
+        "later": "Dans {{hours}} h : {{temperature}}°, {{condition, lowercase}}",
         "conditions": {
           "clear": "Dégagé",
           "partly": "Partiellement nuageux",
@@ -1109,7 +1119,9 @@
         "splitHint": "Sélectionnez des panneaux à onglets pour les séparer",
         "splitDone_one": "{{count}} panneau séparé en ses onglets",
         "splitDone_many": "{{count}} panneaux séparés en leurs onglets",
-        "splitDone_other": "{{count}} panneaux séparés en leurs onglets"
+        "splitDone_other": "{{count}} panneaux séparés en leurs onglets",
+        "scrollTabsStart": "Afficher les onglets précédents",
+        "scrollTabsEnd": "Afficher plus d’onglets"
       },
       "templates": {
         "open": "Modèles",
@@ -1266,7 +1278,7 @@
         "paid": "Payant",
         "setupTitle": "{{name}} doit être configuré",
         "setup": {
-          "thingiverseToken": "Sa liste a besoin du App Token Thingiverse de l'instance, qu'un administrateur ajoute dans les paramètres des fournisseurs.",
+          "thingiverseToken": "Sa liste a besoin d'une connexion à Thingiverse : le App Token de l'instance, qu'un administrateur ajoute, ou ton propre compte Thingiverse.",
           "myminifactoryKey": "Sa liste a besoin de la clé API MyMiniFactory de l'instance, qu'un administrateur ajoute dans les paramètres des fournisseurs.",
           "cults3dKey": "Sa liste a besoin de votre pseudo et de votre clé API Cults3D, à ajouter dans Fournisseurs de la Configuration."
         },
@@ -1662,6 +1674,8 @@
             "problems": {
               "not_writable": "Thingport ne peut pas écrire dans son dossier de stockage. Vérifiez que le volume est monté, qu’il n’est pas en lecture seule et que PUID/PGID correspondent au propriétaire du dossier.",
               "low_space": "L’espace de stockage est presque épuisé. Les nouveaux téléversements et importations échoueront une fois qu’il sera plein : libérez de l’espace ou agrandissez le volume.",
+              "unsettled_operations": "Certaines modifications de fichiers de modèles n’ont pas pu être menées à terme après un redémarrage. Thingport les reprend au prochain démarrage et laisse les fichiers concernés tels quels.",
+              "mismatched_files": "Certains fichiers qu’une modification d’un modèle devait supprimer, ou retirer après un échec, avaient été modifiés entre-temps par autre chose : ils ont donc été laissés en place.",
               "timeout": "La vérification du dossier de stockage a pris trop de temps. Un partage réseau est peut-être lent ou indisponible."
             }
           },
@@ -2293,6 +2307,9 @@
           "model_edited": "Modèle modifié",
           "model_reimported": "Détails manquants récupérés",
           "model_linked": "Modèle lié à un fournisseur",
+          "site_link_added": "Lien vers un autre site ajouté",
+          "site_link_removed": "Lien vers un autre site retiré",
+          "model_published": "Publié sur un site",
           "model_deleted": "Modèle supprimé",
           "models_merged": "Modèles fusionnés",
           "models_repaired": "Modèles réparés",
@@ -2504,9 +2521,15 @@
       },
       "signIn": {
         "heading": "Méthodes de connexion",
-        "subtitle": "Comment les utilisateurs se connectent à Thingport. L’adresse e-mail et le mot de passe fonctionnent toujours ; chaque fournisseur d’authentification unique (OIDC) ajoute un bouton sur la page de connexion.",
+        "subtitle": "Comment les utilisateurs se connectent à Thingport. Activez un fournisseur OIDC pour permettre la connexion avec celui-ci ; désactivez l’e-mail et le mot de passe pour n’utiliser que l’OIDC.",
         "password": "Adresse e-mail et mot de passe",
         "passwordDescription": "Connexion et inscription avec une adresse e-mail et un mot de passe.",
+        "passwordDisabledDescription": "La connexion par e-mail et mot de passe est désactivée. Les utilisateurs ne peuvent se connecter qu’avec un fournisseur OIDC activé.",
+        "passwordNeedsOidc": "Définissez l’URL publique, puis ajoutez et activez un fournisseur OIDC avant de désactiver la connexion par e-mail et mot de passe.",
+        "disablePasswordTitle": "Désactiver la connexion par e-mail et mot de passe ?",
+        "disablePasswordMessage": "Seuls les fournisseurs OIDC activés seront disponibles. Testez d’abord votre fournisseur ; s’il devient indisponible, vous ne pourrez plus vous connecter avant d’avoir réactivé l’e-mail et le mot de passe.",
+        "disablePasswordConfirm": "Désactiver la connexion",
+        "keepOidcEnabled": "Gardez au moins un fournisseur OIDC activé tant que la connexion par e-mail et mot de passe est désactivée.",
         "alwaysOn": "Toujours activé",
         "userCount_one": "{{count}} personne s’est connectée avec ce moyen",
         "userCount_other": "{{count}} personnes se sont connectées avec ce moyen",
@@ -2523,11 +2546,17 @@
         "disableTitle": "Masquer {{name}} de la page de connexion ?",
         "disableMessage_one": "{{count}} personne s’est connectée avec {{name}}. Sauf si elle a défini un mot de passe, elle ne pourra pas se connecter tant que ce moyen ne sera pas réactivé.",
         "disableMessage_other": "{{count}} personnes se sont connectées avec {{name}}. Celles qui n’ont pas défini de mot de passe ne pourront pas se connecter tant que ce moyen ne sera pas réactivé.",
+        "disableMessageOidcOnly_one": "{{count}} personne s’est connectée avec {{name}}. Elle ne pourra pas se connecter tant que ce fournisseur ne sera pas réactivé.",
+        "disableMessageOidcOnly_other": "{{count}} personnes se sont connectées avec {{name}}. Elles ne pourront pas se connecter tant que ce fournisseur ne sera pas réactivé.",
+        "disableMessageOidcOnly_many": "{{count}} personnes se sont connectées avec {{name}}. Elles ne pourront pas se connecter tant que ce fournisseur ne sera pas réactivé.",
         "disableConfirm": "Masquer",
         "deleteTitle": "Supprimer {{name}} ?",
         "deleteMessage": "{{name}} ne sera plus proposé sur la page de connexion.",
         "deleteUsedMessage_one": "{{count}} personne s’est connectée avec {{name}}. Son compte est conservé, mais sauf si elle a défini un mot de passe, elle ne pourra pas se connecter. Rajouter le fournisseur ne la reconnectera pas automatiquement.",
         "deleteUsedMessage_other": "{{count}} personnes se sont connectées avec {{name}}. Leurs comptes sont conservés, mais celles qui n’ont pas de mot de passe ne pourront pas se connecter. Rajouter le fournisseur ne les reconnectera pas automatiquement.",
+        "deleteUsedMessageOidcOnly_one": "{{count}} personne s’est connectée avec {{name}}. Son compte est conservé, mais la suppression du fournisseur supprime sa connexion. Elle aura besoin d’un autre moyen de connexion.",
+        "deleteUsedMessageOidcOnly_other": "{{count}} personnes se sont connectées avec {{name}}. Leurs comptes sont conservés, mais la suppression du fournisseur supprime leurs connexions. Elles auront besoin d’un autre moyen de connexion.",
+        "deleteUsedMessageOidcOnly_many": "{{count}} personnes se sont connectées avec {{name}}. Leurs comptes sont conservés, mais la suppression du fournisseur supprime leurs connexions. Elles auront besoin d’un autre moyen de connexion.",
         "testTitle": "Tester la connexion : {{name}}",
         "testWaiting": "Connectez-vous avec {{name}} dans la fenêtre qui s’est ouverte. Rien ne change dans Thingport : cela montre seulement ce que {{name}} transmet.",
         "testClosed": "La fenêtre de test a été fermée avant la fin de la connexion. Si elle affichait une erreur, c’est la cause du problème.",
@@ -3278,6 +3307,7 @@
           "background": "Elle continue en arrière-plan si vous fermez ceci.",
           "resumeHint": "Relancez-la pour terminer : ce qui est déjà venu est ignoré.",
           "phases": {
+            "upgrading": "Mise à jour vers la version de cette instance",
             "people": "Transfert des utilisateurs",
             "models": "Copie des modèles : {{done}} sur {{total}}",
             "collections": "Transfert des collections",
@@ -3802,6 +3832,9 @@
       "title": "Fournisseurs",
       "subtitle": "Les sites depuis lesquels vous importez des modèles. Faites un clic droit sur l’un d’eux pour le connecter ou le déconnecter.",
       "connected": "Connecté",
+      "publishOn": "La publication fonctionne",
+      "publishGrab": "Publication : ouvrez {{site}} connecté avec Thingport Grab, ou ajoutez la connexion depuis ce menu",
+      "publishConnect": "Publication : connectez votre compte {{site}}",
       "connectedSites": "Connecté · {{sites}}",
       "notConnected": "Non connecté",
       "connect": "Connecter",
@@ -3980,7 +4013,19 @@
       "latest": "La plus récente",
       "topFeature": "Nouveauté phare",
       "thanks": "Merci à toutes les personnes qui ont contribué à la {{version}}",
-      "contributor": "{{login}} sur GitHub (s’ouvre dans un nouvel onglet)"
+      "contributor": "{{login}} sur GitHub (s’ouvre dans un nouvel onglet)",
+      "video": {
+        "title": "Nouveautés de Thingport {{version}}",
+        "play": "Lire la vidéo : {{title}}",
+        "openYoutube": "{{title}} sur YouTube (s’ouvre dans un nouvel onglet)",
+        "watchOnYoutube": "Regarder sur YouTube"
+      }
+    },
+    "floatingPanel": {
+      "move": "Déplacer {{panel}}",
+      "moveHint": "Faites glisser ou utilisez les flèches du clavier",
+      "resize": "Redimensionner {{panel}}",
+      "resizeHint": "Faites glisser ou utilisez les flèches du clavier. Double-cliquez ou appuyez sur Entrée pour la taille par défaut."
     },
     "codeBlock": {
       "copy": "Copier",
@@ -4103,6 +4148,11 @@
         "restore": "Revenir à sa taille",
         "close": "Fermer"
       },
+      "bookmark": {
+        "add": "Ajouter l’outil aux favoris",
+        "remove": "Retirer des favoris",
+        "failed": "Impossible de mettre à jour le favori. Veuillez réessayer."
+      },
       "about": {
         "version": "Version {{version}}",
         "source": "Provenance",
@@ -4139,7 +4189,13 @@
         "picked_many": "Partagé avec {{count}} personnes",
         "picked_other": "Partagé avec {{count}} personnes",
         "onlyYou": "Personne n’est encore choisi : vous seul le voyez.",
-        "loadFailed": "Impossible de lire qui le voit : il ne peut pas encore être modifié."
+        "loadFailed": "Impossible de lire qui le voit : il ne peut pas encore être modifié.",
+        "can": "Ces personnes peuvent",
+        "canHelp": "Si les personnes qui voient ce que vous partagez ici peuvent aussi le modifier, par exemple quand quelqu'un imprime vos demandes. Elles ne peuvent jamais le supprimer.",
+        "see": "Voir",
+        "help": "Voir et modifier",
+        "helpHint": "Elles peuvent modifier ce que vous partagez ici, mais pas le supprimer.",
+        "helpHintModels": "Elles peuvent modifier ce que vous partagez ici, mais pas le supprimer, et ouvrir les modèles qui leur sont prêtés."
       },
       "picker": {
         "title": "Choisir une collection",
@@ -4437,6 +4493,12 @@
         "rename": "Renommer",
         "duplicate": "Dupliquer",
         "delete": "Supprimer",
+        "deleteTitle": "Supprimer « {{name}} » ?",
+        "deleteManyTitle_one": "Supprimer {{count}} objet ?",
+        "deleteManyTitle_many": "Supprimer {{count}} objets ?",
+        "deleteManyTitle_other": "Supprimer {{count}} objets ?",
+        "deleteHint": "Vous pourrez l’annuler.",
+        "deleteGivesBack": "Ce qui le compose reste, en objets à part. Vous pourrez l’annuler.",
         "hide": "Masquer",
         "show": "Afficher",
         "add": {
@@ -4594,12 +4656,47 @@
         "tooManySlots": "Ce trancheur accepte jusqu’à {{limit}} emplacements de filament. Réduisez le nombre de couleurs avant l’exportation.",
         "saveSlots": "Enregistrer les affectations"
       },
+      "profiles": {
+        "title": "Profils",
+        "label": "Profil",
+        "defaultName": "Profil {{number}}",
+        "add": "Ajouter un profil",
+        "actions": "Actions du profil",
+        "drag": "Faire glisser le profil",
+        "rename": "Renommer le profil",
+        "show": "Afficher le profil",
+        "hide": "Masquer le profil",
+        "hiddenTitle": "{{name}} est masqué",
+        "hiddenHint": "Ce profil et tous ses plateaux sont exclus de l’enregistrement et de l’export.",
+        "empty": "Aucun plateau dans ce profil",
+        "delete": "Supprimer le profil vide",
+        "settings": "Paramètres d’impression",
+        "movePlateTo": "Déplacer vers « {{name}} »",
+        "downloadZip": "Archive ZIP contenant un fichier 3MF par profil visible avec des objets imprimables.",
+        "addedToModel": "Profils enregistrés dans « {{name}} ».",
+        "aiTarget": "Configure les paramètres d’impression pour profile_id {{id}}."
+      },
       "plates": {
         "label": "Plateau d’impression",
         "actions": "Actions du plateau",
         "add": "Ajouter un plateau",
         "rename": "Renommer le plateau",
-        "delete": "Supprimer le plateau vide",
+        "delete": "Supprimer le plateau",
+        "deleteTitle": "Supprimer le plateau « {{name}} » ?",
+        "deleteWith_one": "Son {{count}} objet est supprimé aussi. Vous pourrez l’annuler.",
+        "deleteWith_many": "Ses {{count}} objets sont supprimés aussi. Vous pourrez l’annuler.",
+        "deleteWith_other": "Ses {{count}} objets sont supprimés aussi. Vous pourrez l’annuler.",
+        "deletePending": "Ses objets pas encore chargés depuis le 3MF sont supprimés aussi. Vous pourrez l’annuler.",
+        "objects_one": "{{count}} objet",
+        "objects_many": "{{count}} objets",
+        "objects_other": "{{count}} objets",
+        "drag": "Faire glisser pour réordonner",
+        "moveUp": "Monter",
+        "moveDown": "Descendre",
+        "hide": "Masquer le plateau",
+        "show": "Afficher le plateau",
+        "hiddenTitle": "« {{name}} » est masqué",
+        "hiddenHint": "Il est exclu des enregistrements et des exports.",
         "defaultName": "Plateau {{count}}",
         "move": "Déplacer vers le plateau",
         "color": "Couleur du corps",
@@ -4625,6 +4722,7 @@
           "title": "Exporter",
           "format": "Format de fichier",
           "threeMf": "Téléchargez un fichier 3MF avec tous les plateaux occupés et leurs couleurs.",
+          "threeMfZipLabel": "ZIP de 3MF",
           "stlZip": "Téléchargez une archive ZIP avec un fichier STL par plateau occupé."
         },
         "delete": "Supprimer la conception",
@@ -4634,6 +4732,7 @@
         "emptyTitle": "Aucune conception pour l’instant",
         "emptyHint": "Commencez-en une, puis construisez-la avec des formes et des esquisses.",
         "untitled": "Conception sans titre",
+        "create": "Créer",
         "menu": {
           "quickActions": "Actions rapides",
           "new": "Nouvelle",
@@ -4690,6 +4789,8 @@
         "properties": "Propriétés",
         "hide": "Masquer {{panel}}",
         "show": "Afficher {{panel}}",
+        "resize": "Redimensionner {{panel}}",
+        "resizeHint": "Faites glisser pour redimensionner. Double-cliquez pour la largeur par défaut.",
         "print": "Impression",
         "rightPanel": "Propriétés / Impression"
       },
@@ -5027,6 +5128,7 @@
         "help": "Des nombres nommés que les cotes du design peuvent suivre. Dans n'importe quel champ de cote, tapez = et une formule, comme =wall * 2 + 10. Modifiez un paramètre ici et toutes les formules qui l'utilisent sont recalculées.",
         "follows": "Suit = {{expression}}",
         "name": "Nom",
+        "namePlaceholder": "jeu",
         "value": "Valeur",
         "add": "Ajouter un paramètre",
         "delete": "Supprimer {{name}}",
@@ -5040,7 +5142,10 @@
         "uses_other": "Utilisé par {{count}} champs",
         "noUnit": "Aucune",
         "unit": "Unité",
-        "unitOf": "Unité de {{name}}"
+        "unitOf": "Unité de {{name}}",
+        "pin": "Épingler à côté des Propriétés",
+        "unpin": "Faire flotter au-dessus de la vue",
+        "more": "Plus pour {{name}}"
       },
       "check": {
         "title": "Vérifier pour l'impression",
@@ -5172,8 +5277,8 @@
       "printProfile": {
         "title": "Profil d’impression",
         "presets": "Préréglages",
-        "empty": "Pas encore de profil d’impression",
-        "emptyHint": "Choisissez un préréglage pour cette conception, ou laissez l’IA choisir selon son usage.",
+        "empty": "Aucun paramètre d’impression",
+        "emptyHint": "Choisissez un préréglage pour ce profil ou demandez à l’IA d’en choisir un.",
         "choosePreset": "Choisir un préréglage",
         "change": "Changer",
         "changed": "modifié",
@@ -5198,7 +5303,7 @@
         "reset": "Utiliser la valeur du trancheur",
         "nativeName": "Dans {{slicer}} : {{name}}",
         "notCarried": "{{slicer}} ne lit pas ce réglage dans un 3MF : réglez-le là-bas.",
-        "remove": "Supprimer le profil d’impression",
+        "remove": "Effacer les paramètres d’impression",
         "on": "Activé",
         "off": "Désactivé",
         "aiPrompt": "Choisis un profil d’impression pour cette conception selon son usage : ce que j’ai demandé et les descriptions des modèles dont elle est issue. Applique-le avec l’outil de profil d’impression et dis-moi pourquoi en une phrase.",
@@ -5330,6 +5435,9 @@
       "save": {
         "destination": "Où enregistrer",
         "newModel": "Nouveau modèle",
+        "picture": "Image",
+        "pictureHelp": "Le plateau qui illustre le nouveau modèle : son image devient l’image principale du modèle et la miniature du 3MF.",
+        "inView": "Affiché",
         "addToModel": "Ajouter à un modèle",
         "pickModel": "Vos modèles",
         "profiles_one": "{{count}} profil",
@@ -5348,7 +5456,16 @@
         "willHave_many": "« {{name}} » aura {{count}} profils",
         "willHave_other": "« {{name}} » aura {{count}} profils",
         "addProfile": "Ajouter le profil",
-        "addedProfile": "« {{profile}} » ajouté à « {{name}} »"
+        "addedProfile": "« {{profile}} » ajouté à « {{name}} »",
+        "pictures": "Images",
+        "picturesHelp": "Ajoute des images rendues du modèle sur de vraies surfaces une fois enregistré, après l’image ci-dessus.",
+        "addPictures": "Ajouter des images générées",
+        "changePictures": "Modifier",
+        "addingPictures": "Ajout d’images à {{name}}…",
+        "addedPictures_one": "Une image ajoutée à {{name}}",
+        "addedPictures_many": "{{count}} images ajoutées à {{name}}",
+        "addedPictures_other": "{{count}} images ajoutées à {{name}}",
+        "picturesFailed": "Le modèle est enregistré, mais ses images n’ont pas pu être créées : {{error}}"
       }
     },
     "chats": {
@@ -5396,6 +5513,20 @@
       "mute": "Mettre en sourdine",
       "unmute": "Réactiver le son",
       "join": "Rejoindre",
+      "partnerRooms": "Salons des partenaires",
+      "partnerRoomsHelp": "Salons publics des instances Thingport connectées. Chacun reste sur l'instance qui l'héberge ; en le rejoignant, vous voyez ses derniers messages.",
+      "searchRooms": "Rechercher des salons",
+      "filterByInstance": "Instance",
+      "allInstances": "Toutes",
+      "joined": "Rejoint",
+      "joinRoom": "Rejoindre {{name}} sur {{instance}}",
+      "openRoom": "Ouvrir {{name}} sur {{instance}}",
+      "memberCount_one": "{{count}} membre",
+      "memberCount_many": "{{count}} membres",
+      "memberCount_other": "{{count}} membres",
+      "noPartnerRooms": "Les instances connectées n'ont pas encore de salons publics.",
+      "noRoomsFound": "Aucun salon ne correspond.",
+      "partnerRoomsFailed": "Impossible de charger les salons.",
       "leave": "Quitter le salon",
       "members": "Membres",
       "membersOf": "Membres de {{name}}",
@@ -5687,6 +5818,100 @@
           "tool": "Normaliseur 3MF MakerWorld"
         }
       }
+    },
+    "season": {
+      "newYear": {
+        "name": "Nouvel An",
+        "about": "Une nouvelle année d'impressions. Bonne année !"
+      },
+      "lunarNewYear": {
+        "name": "Nouvel An lunaire",
+        "about": "Le nouvel an du calendrier lunaire, accueilli avec des lanternes rouges."
+      },
+      "valentines": {
+        "name": "Saint-Valentin",
+        "about": "Pour ceux que vous aimez, et ce que vous imprimez pour eux."
+      },
+      "holi": {
+        "name": "Holi",
+        "about": "La fête hindoue des couleurs, qui accueille le printemps."
+      },
+      "womensDay": {
+        "name": "Journée internationale des droits des femmes",
+        "about": "Pour les femmes du monde entier, créatrices comprises."
+      },
+      "stPatricks": {
+        "name": "Saint-Patrick",
+        "about": "La fête de l'Irlande : trèfles et tout en vert."
+      },
+      "spring": {
+        "name": "Équinoxe de mars",
+        "about": "Le jour et la nuit ont presque la même durée partout : printemps au nord, automne au sud."
+      },
+      "ramadan": {
+        "name": "Ramadan et Aïd al-Fitr",
+        "about": "Le mois du jeûne, et l'Aïd, la fête qui le clôt."
+      },
+      "aprilFools": {
+        "name": "Poisson d'avril",
+        "about": "Quelque chose cloche aujourd'hui…"
+      },
+      "easter": {
+        "name": "Pâques",
+        "about": "Du Vendredi saint au lundi de Pâques : œufs, lapins et printemps."
+      },
+      "saltibarsciai": {
+        "name": "Šaltibarščių diena",
+        "about": "La fête vilnoise des šaltibarščiai, la soupe froide et rose à la betterave."
+      },
+      "summer": {
+        "name": "Solstice de juin",
+        "about": "Le jour le plus long au nord, le plus court au sud."
+      },
+      "jonines": {
+        "name": "Joninės",
+        "about": "La Saint-Jean lituanienne : feux de joie et quête de la fleur de fougère."
+      },
+      "birthday": {
+        "name": "Anniversaire de Thingport",
+        "about": "Le premier commit de Thingport date du 7 septembre 2026."
+      },
+      "programmersDay": {
+        "name": "Journée internationale des programmeurs",
+        "about": "Le 256e jour de l'année, 2⁸, pour celles et ceux qui écrivent du code."
+      },
+      "autumn": {
+        "name": "Équinoxe de septembre",
+        "about": "Le jour et la nuit ont presque la même durée partout : automne au nord, printemps au sud."
+      },
+      "coffee": {
+        "name": "Journée internationale du café",
+        "about": "Du carburant pour les longues impressions et le tranchage tardif."
+      },
+      "diwali": {
+        "name": "Diwali",
+        "about": "La fête des lumières : des lampes allumées pour la victoire de la lumière sur l'obscurité."
+      },
+      "halloween": {
+        "name": "Halloween",
+        "about": "Citrouilles, déguisements et impressions qui font peur."
+      },
+      "muertos": {
+        "name": "Día de los Muertos",
+        "about": "Le jour des morts mexicain, où l'on honore ses proches avec des œillets d'Inde."
+      },
+      "hanukkah": {
+        "name": "Hanoucca",
+        "about": "La fête juive des lumières : une bougie de plus à chacune des huit nuits."
+      },
+      "winter": {
+        "name": "Solstice de décembre",
+        "about": "La nuit la plus longue au nord, la plus courte au sud."
+      },
+      "christmas": {
+        "name": "Noël",
+        "about": "Joyeux Noël et bonnes fêtes !"
+      }
     }
   },
   "common": {
@@ -5734,7 +5959,8 @@
       "tooLarge": "Cette requête était trop volumineuse pour un proxy ou un serveur web placé devant cette instance Thingport (HTTP 413). Augmentez sa taille maximale de requête : voir {{url}}",
       "noAnswer": "Cette instance Thingport ne répond pas (HTTP {{status}}). Elle démarre peut-être ou est arrêtée, ou un proxy placé devant elle ne parvient pas à la joindre.",
       "timedOut": "Cette instance Thingport a mis trop de temps à répondre, et un proxy placé devant elle a abandonné (HTTP 504). Son délai est peut-être trop court : voir {{url}}"
-    }
+    },
+    "saveFailed": "Échec de l’enregistrement"
   },
   "library": {
     "grid": {
@@ -6284,11 +6510,11 @@
     "sort": {
       "newest": "Plus récents",
       "popular": "Populaires",
-      "downloads": "Téléchargements",
+      "downloads": "Les plus imprimés",
       "relevance": "Pertinence",
       "oldest": "Plus anciens",
       "leastPopular": "Moins populaires",
-      "fewestDownloads": "Moins de téléchargements",
+      "fewestDownloads": "Les moins imprimés",
       "leastRelevant": "Moins pertinents",
       "fewestModels": "Moins de modèles",
       "reverseAlphabetical": "{{label}} (Z–A)"
@@ -6329,6 +6555,285 @@
       "selectOne": "Sélectionnez un modèle pour le lier",
       "pictures_many": "{{count}} images",
       "tags_many": "{{count}} étiquettes"
+    },
+    "siteLinks": {
+      "action": "Ajouter un lien vers un autre site",
+      "title": "Ajouter un lien",
+      "help": "Où se trouve aussi ce modèle : sa page sur un autre site, affichée en badge à côté de celui de sa source. Seul le lien est gardé, rien n’est téléchargé.",
+      "label": "Lien de la page du modèle",
+      "placeholder": "Collez le lien de sa page sur un autre site",
+      "add": "Ajouter",
+      "adding": "Ajout…",
+      "modelId": "Modèle {{id}}",
+      "problem": {
+        "several": "Collez un seul lien.",
+        "list": "C’est une liste de modèles. Collez le lien d’un seul modèle.",
+        "notModel": "Ce n’est pas le lien d’un modèle sur un site que Thingport connaît.",
+        "source": "C’est la page depuis laquelle ce modèle a été importé.",
+        "exists": "Ce modèle a déjà ce lien.",
+        "limit": "Un modèle peut avoir jusqu’à {{limit}} liens."
+      },
+      "added": "Lien vers {{provider}} ajouté.",
+      "failed": "Impossible d’ajouter le lien. Veuillez réessayer.",
+      "badge": "{{provider}} : ouvrir la page du modèle",
+      "addedOn": "Ajouté le {{date}}",
+      "publishedOn": "Publié le {{date}}",
+      "menu": "Lien {{provider}}",
+      "open": "Ouvrir sur {{provider}}",
+      "copy": "Copier le lien",
+      "copied": "Lien copié",
+      "copyFailed": "Impossible de copier le lien",
+      "remove": "Retirer le lien",
+      "removeTitle": "Retirer ce lien ?",
+      "removeMessage": "La page du modèle sur {{provider}} reste telle quelle. Seul le lien ici est retiré.",
+      "removed": "Lien vers {{provider}} retiré.",
+      "removeFailed": "Impossible de retirer le lien. Veuillez réessayer.",
+      "sites_one": "Sur {{count}} site",
+      "sites_many": "Sur {{count}} sites",
+      "sites_other": "Sur {{count}} sites",
+      "sitesList_one": "Sur {{count}} site : {{sites}}",
+      "sitesList_many": "Sur {{count}} sites : {{sites}}",
+      "sitesList_other": "Sur {{count}} sites : {{sites}}",
+      "showAll": "Afficher tous les sites",
+      "openModel": "Ouvrir le modèle",
+      "alsoOn": "Aussi sur {{sites}}"
+    },
+    "publish": {
+      "action": "Publier sur {{site}}",
+      "title": "Publier sur {{site}}",
+      "help": "Envoie le modèle sur {{site}} : ses informations, images et profils d'impression, chaque 3MF tel que le site en a besoin. Le modèle ici ne change pas.",
+      "loadFailed": "Impossible de charger ce dont la publication a besoin. Veuillez réessayer.",
+      "connect": "Connecter",
+      "back": "Retour",
+      "next": "Suivant",
+      "publish": "Publier",
+      "sendDraft": "Envoyer le brouillon",
+      "steps": {
+        "details": "Informations",
+        "pictures": "Images",
+        "profiles": "Profils d'impression",
+        "send": "Envoi",
+        "files": "Fichiers"
+      },
+      "details": {
+        "title": "Titre",
+        "description": "Description",
+        "remixNote": "Indiquez ce que vous avez changé : {{site}} retire les remix qui ne le disent pas.",
+        "category": "Catégorie sur {{site}}",
+        "tags": "Étiquettes",
+        "tagsHint": "Tapez puis appuyez sur Entrée",
+        "listedTags": "Seules les étiquettes qui existent déjà sur {{site}} sont gardées.",
+        "license": "Licence",
+        "licenseLocked": "Un remix garde la licence de l'original.",
+        "origin": "Origine",
+        "original": "Original",
+        "remix": "Remix",
+        "originHelp": "Original : vous l'avez conçu. Remix : vous avez modifié le modèle de quelqu'un d'autre, dont vous donnez le lien.",
+        "fromSourceHelp": "Il vient d'un autre site : il part donc comme remix ou republication de sa page là-bas, selon ce que permet sa licence.",
+        "originalUrl": "Lien de l'original",
+        "count": "{{count}}/{{max}}",
+        "countedAs": {
+          "html": "Comptée comme {{site}} l'affiche : son texte, sans les marques Markdown ni les adresses des liens.",
+          "markdown": "Comptée comme {{site}} la reçoit : en Markdown, sans les images de cette instance Thingport.",
+          "text": "Comptée comme {{site}} la reçoit : en texte brut sans les marques Markdown, l'adresse de chaque lien web ou e-mail écrite en entier.",
+          "typed": "Comptée telle que saisie : impossible de la mesurer comme {{site}} la compte, où elle peut être plus longue.",
+          "pending": "Comptée telle que saisie jusqu'à ce qu'elle soit mesurée comme {{site}} la compte, peu après la fin de la saisie."
+        },
+        "summary": "Résumé",
+        "reupload": "Republication",
+        "reuploadHelp": "Republication : le modèle de quelqu'un d'autre publié tel quel, en citant sa page, là où sa licence le permet.",
+        "changes": "Ce que vous avez changé",
+        "aiGenerated": "Fait avec l'IA ?",
+        "aiYes": "Oui",
+        "aiNo": "Non",
+        "aiHelp": "{{site}} demande si un modèle a été fait avec l'IA générative, et ne le publie pas sans réponse."
+      },
+      "pictures": {
+        "count": "{{count}} choisies : de {{min}} à {{max}}, la première est la couverture",
+        "render": "Rendu Thingport",
+        "photo": "Image",
+        "picked": "{{label}}, choisie en {{n}}",
+        "cover": "Couverture",
+        "makeCover": "En faire la couverture",
+        "pick": "Choisir",
+        "leaveOut": "Laisser de côté"
+      },
+      "profiles": {
+        "draftFirstOnly": "Un brouillon ne contient que le premier profil d'impression : publiez pour envoyer les autres.",
+        "include": "Publier {{name}}",
+        "title": "Titre du profil",
+        "checking": "Vérification…",
+        "ready": "Prêt",
+        "fixed": "Corrigé dans la copie : {{fix}}",
+        "slicer": "À corriger dans {{slicer}} : {{problem}}",
+        "cannot": "Impossible à publier : {{problem}}",
+        "printer": "Imprimante",
+        "pickPrinter": "Choisissez l'imprimante pour laquelle le publier",
+        "printersFailed": "Impossible de charger les imprimantes",
+        "printerNozzle": "{{model}} · buse de {{nozzle}} mm"
+      },
+      "issue": {
+        "unreadable": "pas un 3MF que Thingport sait lire",
+        "sliced": "une impression tranchée, pas un projet",
+        "not-a-project": "un 3MF simple, sans réglages d'impression",
+        "other-slicer": "projet d'un autre trancheur",
+        "other-app": "écrit par une autre application",
+        "other-printer": "fait pour une autre imprimante",
+        "custom-printer": "sur un profil d'imprimante personnalisé",
+        "no-nozzle": "n'indique pas de buse",
+        "overlapping-objects": "des objets s'impriment les uns dans les autres",
+        "no-tower-position": "pas de position pour la tour de purge",
+        "tower-in-the-way": "la tour de purge gêne",
+        "off-bed": "des objets hors du plateau",
+        "several-filaments": "s'imprime en plusieurs filaments",
+        "several-plates": "a plusieurs plateaux",
+        "no-material-preset": "aucun profil pour son matériau",
+        "height-ranges": "a des réglages pour une plage de hauteurs"
+      },
+      "fix": {
+        "convert": "converti en {{slicer}}",
+        "retag": "marqué comme {{slicer}}",
+        "retarget": "passé sur les profils {{slicer}}",
+        "set-nozzle": "buse indiquée",
+        "merge-objects": "objets réunis en un",
+        "place-tower": "tour de purge déplacée",
+        "one-filament": "imprimé en un seul filament, couleurs perdues",
+        "split-plates": "chaque plateau envoyé séparément",
+        "nearest-preset": "imprimé avec le profil le plus proche, réglages du matériau perdus",
+        "drop-height-ranges": "réglages par plage de hauteurs perdus"
+      },
+      "send": {
+        "as": "Envoyer en",
+        "draft": "Brouillon",
+        "private": "Privé",
+        "public": "Public",
+        "draftHelp": "Reste sur {{site}} en brouillon avec le premier profil d'impression, pour que vous le terminiez là-bas.",
+        "privateHelp": "Publié pour vous seul, une fois vérifié par {{site}}. Rendez-le public là-bas quand vous voulez.",
+        "publicHelp": "{{site}} examine les modèles publics avant que d'autres les voient : c'est plus long, et il faut de vraies photos de chaque impression.",
+        "measuring": "Vérification de la description pour {{site}}…",
+        "summary": "{{title}}: {{profiles}}, {{pictures}}",
+        "profiles_one": "{{count}} profil d'impression",
+        "profiles_other": "{{count}} profils d'impression",
+        "pictures_one": "{{count}} image",
+        "pictures_other": "{{count}} images",
+        "profiles_many": "{{count}} profils d'impression",
+        "pictures_many": "{{count}} images"
+      },
+      "missing": {
+        "title": "Donnez-lui un titre",
+        "titleLong": "Raccourcissez le titre",
+        "tagLong": "Raccourcissez les étiquettes de plus de {{tagMax}} caractères",
+        "tagCount": "{{max}} étiquettes au maximum",
+        "description": "Donnez une description",
+        "descriptionLong": "Raccourcissez la description à {{descriptionMax, number}} caractères",
+        "descriptionPicturesOnly": "Ajoutez du texte à la description : les images de cette instance Thingport et les balises HTML n'y sont pas envoyées",
+        "descriptionLinksLong": "Utilisez moins de liens et d'images, ou des plus courts : avec l'adresse de chacun écrite en entier, la description dépasse {{linksMax, number}} caractères",
+        "category": "Choisissez une catégorie",
+        "source": "Choisissez une origine que ce site accepte",
+        "license": "Choisissez une licence",
+        "originalUrl": "Donnez le lien de l'original",
+        "pictures": "Choisissez les images",
+        "profiles": "Choisissez un profil d'impression",
+        "profileTitle": "Donnez un titre à chaque profil d'impression",
+        "printer": "Choisissez une imprimante pour chaque profil d'impression",
+        "cantPublish": "Retirez les 3MF impossibles à publier",
+        "checking": "Attendez la vérification des profils d'impression",
+        "summary": "Donnez un résumé",
+        "summaryLong": "Raccourcissez le résumé",
+        "remixNote": "Indiquez ce que le remix a changé",
+        "aiGenerated": "Indiquez s'il a été fait avec l'IA",
+        "files": "Choisissez un fichier de modèle ou une impression"
+      },
+      "problems": {
+        "not-signed-in": "Connectez-vous d'abord à {{site}}, dans Configuration → Fournisseurs.",
+        "no-profiles": "{{site}} accepte les modèles avec des 3MF Bambu Studio, et ce modèle n'en a aucun.",
+        "license-forbids": "La licence de sa source ne permet pas de publier un remix.",
+        "already-there": "Il vient de {{site}}.",
+        "no-files": "Il n'y a ni fichier de modèle ni impression à publier."
+      },
+      "refused": {
+        "failed": "Impossible de lancer la publication. Veuillez réessayer.",
+        "PUBLISH_RUNNING": "Il est déjà en cours de publication là-bas.",
+        "LICENSE_LOCKED": "Un remix garde la licence de l'original.",
+        "SITE_LINK_LIMIT": "Ce modèle a déjà 30 liens : retirez-en un pour le publier.",
+        "DESCRIPTION_PICTURES_ONLY": "La description n'y affiche rien : les images de cette instance Thingport et les balises HTML n'y sont pas envoyées. Ajoutez du texte.",
+        "DESCRIPTION_LINKS_LONG": "Avec l'adresse de chaque lien et image écrite en entier, la description dépasse 1 000 000 caractères, plus qu'aucun site n'accepte. Utilisez moins de liens et d'images, ou des adresses plus courtes."
+      },
+      "progress": {
+        "queued": "En attente de démarrage",
+        "uploading": "Envoi sur {{site}}",
+        "draft": "Création du brouillon",
+        "reviewing": "{{site}} le vérifie",
+        "profile": "Ajout du profil d'impression {{n}} sur {{total}}",
+        "done": "Publié sur {{site}}",
+        "doneDraft": "Votre brouillon est sur {{site}}",
+        "failed": "Impossible de le publier",
+        "cancelled": "Arrêté",
+        "closeNote": "Vous pouvez fermer : cela continue, et vous recevrez une notification.",
+        "reviewNote": "Cela peut prendre du temps. Vous pouvez fermer : vous recevrez une notification à la fin.",
+        "open": "Ouvrir sur {{site}}",
+        "openDraft": "Le terminer sur {{site}}",
+        "stop": "Arrêter",
+        "stopped": "Publication arrêtée. Ce qui a été envoyé reste sur le site.",
+        "reading": "{{site}} lit les fichiers",
+        "signIn": "En attente de votre connexion à {{site}} : ouvrez {{site}} dans un navigateur avec Thingport Grab",
+        "stopFailed": "Impossible d'arrêter la publication. Veuillez réessayer."
+      },
+      "errors": {
+        "failed": "Un problème est survenu.",
+        "not-signed-in": "{{site}} a refusé la connexion : reconnectez-vous dans Configuration → Fournisseurs.",
+        "site-unreachable": "Impossible de joindre {{site}}.",
+        "site-refused": "{{site}} l'a refusé.",
+        "upload-failed": "Un fichier n'a pas pu être envoyé.",
+        "needs-printer": "Un profil d'impression demande de choisir une imprimante.",
+        "rejected": "La vérification de {{site}} l'a refusé.",
+        "model-gone": "Le modèle n'existe plus.",
+        "profile-gone": "Le fichier d'un profil d'impression n'existe plus.",
+        "not-publishable": "Le fichier d'un profil d'impression ne peut pas aller sur {{site}} : il est tranché, illisible ou sans réglages d'impression.",
+        "license-not-offered": "{{site}} ne propose pas cette licence.",
+        "no-description": "{{site}} a besoin d'une description avec du texte : les images de cette instance Thingport n'y sont pas envoyées.",
+        "made-unknown": "Thingport n'a pas pu savoir si {{site}} a créé le modèle : cherchez-en un non publié dans votre compte {{site}} avant de le publier à nouveau.",
+        "left-public": "{{site}} a créé le modèle, mais ne l'a pas rendu privé : tout le monde peut le voir là-bas jusqu'à ce que vous le rendiez privé ou le supprimiez.",
+        "description-long": "La description est trop longue pour {{site}} en texte brut, avec l'adresse de chaque lien écrite en entier : raccourcissez-la.",
+        "other-account": "Vous êtes connecté à un autre compte {{site}} que celui sur lequel cela a commencé : publiez-le à nouveau pour l'y envoyer.",
+        "link-failed": "Il est sur {{site}}, mais sa page n'a pas pu être ajoutée aux liens du modèle.",
+        "siteSaid": "{{site}} a répondu : {{message}}"
+      },
+      "actionMany": "Publier sur…",
+      "multi": {
+        "action": "Plusieurs sites…",
+        "title": "Publier sur plusieurs sites",
+        "sites": "Sites où publier",
+        "going": "Il est déjà en route vers {{site}}",
+        "checkFailed": "Impossible de vérifier les profils d'impression",
+        "measuring": "Mesure de la description…",
+        "checkAgain": "Vérifier à nouveau",
+        "siteFailed": "Impossible de charger ce dont {{site}} a besoin. Veuillez réessayer.",
+        "finding": "Vérification du démarrage…",
+        "noSites": "Cochez les sites où publier.",
+        "noSharedLicense": "Aucune licence n'est proposée par tous les sites cochés. Décochez-en un, ou publiez-y à part.",
+        "firstPictures": "{{site}} prend les {{count}} premières.",
+        "ready": "Prêt",
+        "publishTo_one": "Publier sur {{count}} site",
+        "publishTo_many": "Publier sur {{count}} sites",
+        "publishTo_other": "Publier sur {{count}} sites",
+        "steps": {
+          "details": "Informations",
+          "pictures": "Images",
+          "profiles": "Profils et fichiers",
+          "send": "Envoi"
+        }
+      },
+      "files": {
+        "count": "{{count}} fichiers sur {{total}}",
+        "include": "Publier {{name}}",
+        "role": {
+          "MODEL": "Modèle",
+          "SUPPORTING": "Annexe",
+          "PREPARED": "Impression",
+          "LICENSE": "Licence"
+        }
+      }
     },
     "aiCategorization": {
       "suggestionPending": "Acceptez ou refusez d’abord la suggestion",
@@ -6497,6 +7002,7 @@
       },
       "openInSlicer": "Ouvrir dans {{slicer}}",
       "openInStudio": "Ouvrir dans Thingport Studio",
+      "openAllInStudio": "Tout ouvrir dans Studio",
       "openAdaptedInSlicer": "Ouvrir la version adaptée dans {{slicer}}",
       "adaptedFor": "adapté pour {{target}}",
       "adaptedForYourPrinter": "adapté pour votre imprimante",
@@ -6663,7 +7169,34 @@
       "tooLargeToPreview": "Trop volumineux pour l’aperçu",
       "previewFailed": "Impossible d’afficher ce fichier",
       "firstRows": "Affichage des {{count}} premières lignes",
-      "firstColumns": "Affichage des {{count}} premières colonnes"
+      "firstColumns": "Affichage des {{count}} premières colonnes",
+      "rename": "Renommer…",
+      "renameTitle": "Renommer le fichier",
+      "makePrint": "En faire l’impression",
+      "makePlate": "Déplacer vers les fichiers du modèle",
+      "makeSupporting": "Déplacer vers les fichiers annexes",
+      "remove": "Retirer",
+      "removeTitle": "Retirer le fichier ?",
+      "removeConfirm": "{{name}} sera supprimé de la bibliothèque.",
+      "removed": "{{name}} retiré",
+      "add": "Ajoutez des fichiers ou déposez-les ici",
+      "addSupporting": "Ajouter des fichiers annexes",
+      "empty": "Aucun fichier annexe pour l’instant",
+      "dropTitle": "Déposez pour ajouter à {{title}}",
+      "dropHint": "Les fichiers de modèle deviennent des plateaux, un fichier tranché l’impression tant qu’il n’y en a pas, le reste des fichiers annexes",
+      "addedSupporting": "{{name}} ajouté aux fichiers annexes",
+      "addedPlate": "{{name}} est allé dans les fichiers du modèle : il forme un plateau",
+      "addedPrint": "{{name}} est désormais l’impression préparée",
+      "addedMany": "Fichiers ajoutés : {{n}}",
+      "addedManyPlates": "Fichiers ajoutés : {{n}}, dont {{plates}} dans les fichiers du modèle",
+      "notAdded": "{{name}} n’a pas été ajouté : {{error}}",
+      "notAddedMany": "Non ajoutés ({{n}}) : {{names}}",
+      "undo": "Annuler",
+      "madePrint": "{{name}} est désormais l’impression",
+      "madePlate": "{{name}} est désormais un fichier du modèle",
+      "madeSupporting": "{{name}} est désormais un fichier annexe",
+      "printChip": "Impression",
+      "stopPrint": "Ne plus utiliser comme l’impression"
     },
     "customizer": {
       "title": "Personnalisation de {{model}}",
@@ -6756,9 +7289,7 @@
       "removeImage": "Retirer l’image",
       "moveImageLeft": "Déplacer à gauche",
       "moveImageRight": "Déplacer à droite",
-      "newBadge": "Nouveau",
       "modelFiles": "Fichiers du modèle",
-      "addFiles": "Ajouter des fichiers",
       "update": "Mettre à jour",
       "confirmDiscard": "Abandonner toutes les modifications non enregistrées de ce modèle ?",
       "discardConfirmLabel": "Abandonner",
@@ -6784,7 +7315,24 @@
         "linkText": "texte du lien",
         "image": "Image depuis une URL",
         "imageText": "image"
-      }
+      },
+      "modelFilesHelp": "Les fichiers qui forment le modèle, dans l’ordre de ses plateaux. Les fichiers ajoutés vont là où leur type l’indique : un PDF ou un script devient un fichier annexe.",
+      "supportingFilesHelp": "Fichiers gardés à côté du modèle : guides, scripts, CAO et fichiers tranchés. Un fichier tranché peut devenir l’impression.",
+      "moveFileUp": "Monter",
+      "moveFileDown": "Descendre",
+      "lastPlate": "Un modèle garde au moins un fichier de modèle",
+      "dropPictures": "Déposez des images pour les ajouter",
+      "pictureNotUploaded": "Non envoyée",
+      "pictureRefused": "Impossible de l’enregistrer comme image : elle est peut-être endommagée, ou dans un format que le serveur ne sait pas lire",
+      "notPictures": "Pas une image, ignoré : {{names}}",
+      "picturesUploading": "Images encore en cours d’envoi",
+      "retryPicture": "Réessayer",
+      "savesAsYouGo": "Enregistré au fur et à mesure",
+      "detailsSection": "Détails",
+      "filesSection": "Fichiers",
+      "picturesSection": "Images",
+      "detailsWaiting": "Les modifications des détails attendent Mettre à jour",
+      "done": "Terminé"
     },
     "author": {
       "pageTitle": "Auteur",
@@ -6803,6 +7351,7 @@
       "linkConfirmLabel": "Oui, c’est moi",
       "linkSuccess": "« {{name}} » relié à votre compte",
       "linkFailed": "Impossible de relier cet auteur à votre compte",
+      "refreshFailed": "Impossible de recharger l’auteur",
       "editProfile": {
         "button": "Modifier le profil",
         "title": "Modifier le profil",
@@ -6869,6 +7418,18 @@
         "change": "Changer votre nom d'utilisateur",
         "saved": "Nom d'utilisateur changé",
         "saveFailed": "Impossible de changer le nom d'utilisateur"
+      },
+      "editAuthor": {
+        "edit": "Modifier l’auteur",
+        "name": "Nom de l’auteur",
+        "nameHelp": "Le nom affiché sur la page de l’auteur",
+        "bio": "Biographie",
+        "bioHelp": "Affichée sur la page de l’auteur.",
+        "bioPlaceholder": "Quelques mots sur l’auteur et ce qu’il crée",
+        "linksHelp": "Jusqu’à {{count}} adresses web, affichées sous la biographie de l’auteur : ses pages sur des sites de modèles, une boutique, un portfolio.",
+        "saveFailed": "Impossible d’enregistrer l’auteur.",
+        "saved": "Auteur enregistré",
+        "licenseSyncFailed": "Enregistré, mais le LICENSE.txt de certains modèles de cet auteur affiche encore l'ancien nom"
       }
     },
     "avatar": {
@@ -7703,6 +8264,107 @@
       "collectionCount_many": "{{count}} collections",
       "modelCount_many": "{{count}} modèles",
       "showMore_many": "Afficher {{count}} de plus"
+    },
+    "scenePictures": {
+      "generate": "Générer",
+      "generateTooltip": "Générer des images du modèle sur de vraies surfaces",
+      "title": "Générer des images",
+      "help": "Rend le modèle sur des surfaces scannées d’après photo, éclairé comme dans une vraie pièce. Chaque image a son propre angle et son propre fond. Elles s’ajoutent après les images du modèle, ou en premier s’il n’en a pas.",
+      "file": "Fichier",
+      "plate": "Plateau",
+      "plateNumber": "Plateau {{number}}",
+      "colour": "Couleur",
+      "ownColour": "Ses propres couleurs",
+      "colours": {
+        "white": "Blanc",
+        "grey": "Gris",
+        "black": "Noir",
+        "red": "Rouge",
+        "orange": "Orange",
+        "yellow": "Jaune",
+        "green": "Vert",
+        "blue": "Bleu"
+      },
+      "angle": "Angle",
+      "angles": {
+        "hero": "Face",
+        "side": "Côté",
+        "top": "Dessus"
+      },
+      "background": "Fond",
+      "scenes": {
+        "white-oak": "Chêne blanc",
+        "oak-desk": "Bureau en chêne",
+        "walnut": "Noyer",
+        "plywood": "Contreplaqué",
+        "workbench": "Établi",
+        "leather": "Sous-main en cuir",
+        "wool": "Tapis en laine",
+        "studio": "Studio"
+      },
+      "removePicture": "Retirer l’image",
+      "addPicture": "Ajouter une image",
+      "addCount_one": "Ajouter {{count}} image",
+      "addCount_many": "Ajouter {{count}} images",
+      "addCount_other": "Ajouter {{count}} images",
+      "rendering": "Rendu de {{done}} sur {{total}}…",
+      "afterExisting_one": "Ajoutées après l’image du modèle",
+      "afterExisting_many": "Ajoutées après les {{count}} images du modèle",
+      "afterExisting_other": "Ajoutées après les {{count}} images du modèle",
+      "firstPictures": "Ce seront les premières images du modèle",
+      "loadFailed": "Impossible d’ouvrir {{file}} pour en faire des images",
+      "renderFailed": "Impossible de rendre les images. Votre navigateur ne prend peut-être pas en charge WebGL.",
+      "previewAlt": "{{background}}, {{angle}}",
+      "done": "Terminé"
+    },
+    "printRecord": {
+      "printed": "Imprimé",
+      "notPrinted": "Non imprimé",
+      "printedCopies_one": "Imprimé, {{count}} exemplaire",
+      "printedCopies_many": "Imprimé, {{count}} d’exemplaires",
+      "printedCopies_other": "Imprimé, {{count}} exemplaires",
+      "chipTip": "Impressions enregistrées",
+      "markPrinted": "Marquer comme imprimé",
+      "marked": "Marqué comme imprimé.",
+      "add": "Enregistrer une impression",
+      "history": "Historique d’impression",
+      "date": "Imprimé le",
+      "copies": "Exemplaires",
+      "fewer": "Moins d’exemplaires",
+      "more": "Plus d’exemplaires",
+      "printer": "Imprimante",
+      "printerSearch": "Rechercher une imprimante",
+      "yourPrinters": "Vos imprimantes",
+      "nozzle": "{{size}} mm",
+      "filament": "Filament",
+      "fromProfile": "Du profil",
+      "recent": "Récents",
+      "notes": "Notes",
+      "addNotes": "Ajouter des notes",
+      "empty": "Aucune impression enregistrée pour l’instant.",
+      "copyCount_one": "{{count}} exemplaire",
+      "copyCount_many": "{{count}} d’exemplaires",
+      "copyCount_other": "{{count}} exemplaires",
+      "remove": "Supprimer",
+      "save": "Enregistrer",
+      "saving": "Enregistrement…",
+      "saved": "Impression enregistrée.",
+      "loadFailed": "Impossible de charger l’historique d’impression. Fermez et rouvrez pour réessayer.",
+      "saveFailed": "Impossible d’enregistrer la modification. Veuillez réessayer.",
+      "edit": "Modifier l’impression",
+      "editOne": "Modifier",
+      "updated": "Impression enregistrée.",
+      "askTitle": "L’avez-vous imprimé ?",
+      "askDownloaded": "Téléchargé · {{when}}",
+      "askOpened": "Ouvert dans un trancheur · {{when}}",
+      "askNo": "Non",
+      "askYes": "Oui, imprimé",
+      "askLater": "Me demander plus tard",
+      "askDetails": "Ajouter des détails",
+      "detailsFailed": "Impossible d’ouvrir l’impression. Retrouvez-la dans l’historique d’impression.",
+      "filamentChip": "{{name}}, couleur {{color}}",
+      "tooLong": "{{max}} caractères au maximum.",
+      "clearPrinter": "Effacer l’imprimante"
     }
   },
   "providers": {
@@ -7739,12 +8401,25 @@
       }
     },
     "printables": {
+      "connect": {
+        "publish": {
+          "title": "Collez la connexion Printables",
+          "paste": "Coller la connexion pour publier",
+          "save": "Enregistrer",
+          "placeholder": "L'en-tête Cookie d'une requête printables.com connectée",
+          "steps": [
+            "Le plus simple : avec Thingport Grab, ouvrez printables.com en étant connecté. Il envoie la connexion lui-même.",
+            "Ou à la main : ouvrez les outils de développement du navigateur (F12) sur une page printables.com connectée et rechargez-la.",
+            "Sous Réseau, choisissez une requête vers printables.com, copiez son en-tête Cookie (il contient auth.access_token) et collez-le ci-dessous."
+          ]
+        }
+      },
       "status": {
         "alwaysConnected": "Printables est connecté par défaut : il ne nécessite ni compte ni clé."
       },
       "about": {
         "summary": "Le dépôt de modèles gratuit de Prusa Research, anciennement PrusaPrinters, avec des concours et des récompenses Prusameters. Ses fichiers fonctionnent sur toutes les imprimantes.",
-        "signIn": "Rien à connecter.",
+        "signIn": "Rien à connecter pour les imports. La publication utilise votre connexion, que Thingport Grab envoie.",
         "grab": "Nécessaire uniquement pour vos collections privées et vos « J’aime », que Printables ne montre qu’à vous.",
         "setup": [
           "Rien à configurer : collez un lien Printables, ou importez depuis sa page avec Thingport Grab.",
@@ -7775,12 +8450,49 @@
       },
       "status": {
         "adminOnly": "Seul un administrateur de cette instance Thingport peut effectuer cette configuration.",
-        "disabledReason": "Thingiverse : l’administrateur n’a pas encore configuré de clé d’API"
+        "disabledReason": "Thingiverse : l’administrateur n’a pas encore configuré de clé d’API",
+        "ownAccount": "Connecté en tant que {{account}}, avec ton propre compte",
+        "notConnected": "Non connecté : connecte ton propre compte Thingiverse depuis ce menu, ou demande à un administrateur d'ajouter un App Token"
+      },
+      "account": {
+        "menu": "Ton compte Thingiverse",
+        "title": "Connecter ton compte Thingiverse",
+        "guide": "Guide de configuration",
+        "steps": {
+          "app": "Ton app",
+          "allow": "Autoriser"
+        },
+        "createApp": "Crée une app avec ces réglages sur",
+        "name": "Nom",
+        "nameValue": "Ce que tu veux, par exemple Thingport",
+        "callback": "Callback URL",
+        "copy": "Copier la Callback URL",
+        "copied": "Callback URL copiée",
+        "clientId": "Client ID",
+        "clientIdPlaceholder": "Affiché sur la page de ton app",
+        "next": "Suivant",
+        "allow": "Autoriser sur Thingiverse",
+        "allowHint": "Thingiverse te demande d'autoriser ton app.",
+        "waiting": "En attente de Thingport Grab…",
+        "timedOut": "Cette connexion n’a pas reçu de réponse à temps. Recommence-la.",
+        "noGrab": "Pas de Grab ? Colle l'adresse où tu arrives",
+        "pastePlaceholder": "https://www.thingiverse.com/#…access_token=…",
+        "save": "Enregistrer",
+        "back": "Retour",
+        "connectedAs": "Connecté en tant que {{account}}",
+        "connectedNote": "Elle sert à publier sur Thingiverse, et à importer tant qu'aucun administrateur n'a défini d'App Token.",
+        "expired": "Thingiverse a refusé ta connexion",
+        "expiredNote": "Autorise à nouveau ton app sur Thingiverse pour continuer à publier et importer.",
+        "reconnect": "Reconnecter",
+        "disconnect": "Déconnecter",
+        "disconnectTitle": "Déconnecter ton compte Thingiverse ?",
+        "disconnectMessage": "Thingport oublie ta connexion Thingiverse. Tu peux aussi retirer l'accès de ton app sur thingiverse.com.",
+        "done": "Terminé"
       },
       "about": {
         "summary": "L’une des bibliothèques de modèles imprimables en 3D créés par les utilisateurs les plus anciennes et les plus vastes, la plupart gratuits et sous licence libre.",
-        "signIn": "Un seul jeton d’application pour tous, défini par un administrateur.",
-        "grab": "Pratique pour importer depuis les pages de Thingiverse, mais pas nécessaire.",
+        "signIn": "Un seul jeton d’application pour tous, défini par un administrateur, ou ton propre compte Thingiverse.",
+        "grab": "Pratique pour importer depuis les pages de Thingiverse et pour connecter ton propre compte, mais pas nécessaire.",
         "setup": [
           "Connectez-vous à thingiverse.com et ouvrez thingiverse.com/apps/create.",
           "Créez une application d’un type sans URL de redirection, comme Desktop app, et copiez son App Token.",
@@ -8513,6 +9225,68 @@
       },
       "sync": {
         "notConnected": "Connectez VoxelShare dans Configuration > Fournisseurs, ou visitez-le avec Thingport Grab, pour voir vos collections et vos « J’aime » ici."
+      }
+    },
+    "youmagine": {
+      "connect": {
+        "steps": [
+          "Le plus simple : avec Thingport Grab, il suffit d’ouvrir youmagine.com en étant connecté. Votre compte est relié, et une nouvelle connexion est envoyée chaque fois que la vôtre y change.",
+          "Ou manuellement : connectez-vous à youmagine.com et ouvrez les outils de développement de votre navigateur (F12).",
+          "Dans l’onglet Réseau, rechargez la page, cliquez sur n’importe quelle requête vers youmagine.com, copiez son en-tête Cookie et collez-le ci-dessous. Son cookie youmagine_com_session_01 est la connexion."
+        ],
+        "placeholder": "L’en-tête Cookie d’une requête à youmagine.com faite en étant connecté"
+      },
+      "status": {
+        "notConnected": "YouMagine ne remet ses fichiers qu’aux utilisateurs connectés, modèles gratuits compris. Reliez votre compte pour les importer et pour lire votre liste de souhaits.",
+        "expired": "La connexion a expiré. Connectez-vous à youmagine.com avec Thingport Grab, ou reconnectez YouMagine dans Configuration → Fournisseurs.",
+        "expiredStatus": "Connexion expirée",
+        "disabledReason": "YouMagine : connectez votre compte dans Configuration → Fournisseurs"
+      },
+      "about": {
+        "summary": "Une communauté d’impression 3D lancée par Ultimaker en 2013, aujourd’hui tournée vers le RC : pièces imprimables de voitures, camions, bateaux et avions et kits complets, vendus ou offerts par leurs créateurs.",
+        "signIn": "Votre propre connexion, pour les fichiers et votre liste de souhaits.",
+        "grab": "Envoie votre connexion lorsque vous visitez youmagine.com, et signale les modèles payants que vous n’avez pas achetés.",
+        "setup": [
+          "Installez Thingport Grab, activez-le sur YouMagine et ouvrez youmagine.com en étant connecté.",
+          "Manuellement : copiez l’en-tête Cookie d’une requête à youmagine.com faite en étant connecté et collez-le dans Configuration → Fournisseurs."
+        ]
+      },
+      "admin": {
+        "description": "Les modèles et la liste de souhaits de chaque utilisateur. Les fichiers et la liste de souhaits demandent la connexion de l’utilisateur ; les pages des modèles se lisent sans elle. Les modèles gratuits et offerts s’importent, un modèle payant seulement une fois acheté."
+      },
+      "sync": {
+        "notConnected": "Connectez YouMagine dans Configuration > Fournisseurs, ou visitez-le avec Thingport Grab, pour voir ici votre liste de souhaits."
+      }
+    },
+    "redpah": {
+      "connect": {
+        "steps": [
+          "Le plus simple : avec Thingport Grab, il suffit d’ouvrir redpah.com en étant connecté. Votre compte est relié, et une nouvelle connexion est envoyée chaque fois que vous vous y reconnectez.",
+          "Ou manuellement : connectez-vous à redpah.com et ouvrez les outils de développement de votre navigateur (F12).",
+          "Sous Application (Chrome, Edge) ou Stockage (Firefox) → Local Storage → redpah.com, copiez la valeur de redpah_auth_token et collez-la ci-dessous : un nombre, un | et une longue suite de lettres et de chiffres."
+        ],
+        "placeholder": "La valeur de redpah_auth_token"
+      },
+      "status": {
+        "notConnected": "Reliez votre compte pour lire vos « J’aime » Redpah et importer les modèles que vous avez achetés. Ses modèles gratuits s’importent sans lui.",
+        "expired": "La connexion a expiré. Connectez-vous à redpah.com avec Thingport Grab, ou reconnectez Redpah dans Configuration → Fournisseurs.",
+        "expiredStatus": "Connexion expirée",
+        "disabledReason": "Redpah : connectez votre compte dans Configuration → Fournisseurs"
+      },
+      "about": {
+        "summary": "Une place de marché de fichiers d’impression 3D avec un éléphant rouge pour logo : des modèles gratuits et payants de leurs créateurs, des bijoux et de l’art aux réparations pour la maison et aux jouets.",
+        "signIn": "Aucune pour les modèles gratuits ; votre connexion ajoute vos « J’aime » et les modèles achetés.",
+        "grab": "Envoie votre connexion quand vous visitez redpah.com, et signale les modèles payants que vous n’avez pas achetés.",
+        "setup": [
+          "Importez le lien de n’importe quel modèle gratuit ; aucune connexion n’est nécessaire.",
+          "Pour vos « J’aime » et modèles achetés : installez Thingport Grab, activez-le sur Redpah et ouvrez redpah.com en étant connecté."
+        ]
+      },
+      "admin": {
+        "description": "Les modèles et les « J’aime » de chaque utilisateur. Les modèles gratuits s’importent sans connexion ; les « J’aime » et les modèles achetés demandent celle de l’utilisateur. Un modèle payant ne s’importe qu’une fois acheté."
+      },
+      "sync": {
+        "notConnected": "Connectez Redpah dans Configuration > Fournisseurs, ou visitez-le avec Thingport Grab, pour voir vos « J’aime » ici."
       }
     }
   }

@@ -188,8 +188,20 @@ router.patch(
 type Slot = AuthSlot["slot"];
 
 async function slotStatus(provider: ProviderId, slot: Slot, userId: string) {
-  const { status, account = null } = await PROVIDER_BACKENDS[provider].connection[slot]!.status(userId);
-  return { status, account };
+  const {
+    status,
+    account = null,
+    wanted,
+    pending,
+    timedOut,
+  } = await PROVIDER_BACKENDS[provider].connection[slot]!.status(userId);
+  return {
+    status,
+    account,
+    ...(wanted === undefined ? {} : { wanted }),
+    ...(pending === undefined ? {} : { pending }),
+    ...(timedOut === undefined ? {} : { timedOut }),
+  };
 }
 
 /** Each credential's state, by slot. An instance's is shown to every user, never the credential itself. */
@@ -835,8 +847,9 @@ router.post(
     const body = parseBody(databaseSettingsSchema, req.body);
     let info;
     try {
-      info = await testAndSwitchDatabase(body);
+      info = await testAndSwitchDatabase(req.userId!, body);
     } catch (err) {
+      if (err instanceof HttpError) throw err;
       throw new HttpError(422, err instanceof Error ? err.message : "Failed to connect to that database.");
     }
     res.json(info);

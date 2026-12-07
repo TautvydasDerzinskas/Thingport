@@ -126,9 +126,8 @@ describe("extension lists outside the table", () => {
   const EXCEPTIONS: Record<string, [count: number, why: string]> = {
     "src/config.ts": [2, "web-page assets a link import passes over, and the order a page's links are tried in"],
     "src/adapter/format.ts": [1, "what a 3MF holds inside it, for its format"],
-    "src/adapter/readers/bambuProject.ts": [1, "a 3MF's own model parts"],
-    "src/adapter/readers/plainProject.ts": [1, "a 3MF's own model parts"],
     "src/services/modelPreviewRender.ts": [1, "a 3MF's own model parts"],
+    "src/services/threeMfCheck/prusaCopy.ts": [1, "a 3MF's own model parts"],
     "src/dto.ts": [1, "whether a plate can be read as a 3MF, for its print profile"],
     "src/routes/plates.ts": [1, "whether a plate can be read as a 3MF, for its print profile"],
     "src/services/printProfileFile.ts": [1, "whether a plate can be read as a 3MF, for its print profile"],
@@ -199,11 +198,12 @@ describe("what a file can do (capsOf)", () => {
     }
   });
 
-  it("draws a sliced 3MF plate as the 3MF it also is, and offers it to the slicer", () => {
+  it("draws a sliced 3MF plate as the 3MF it also is, and offers it to the slicer but not to Studio", () => {
     expect(caps("Plate 1.gcode.3mf")).toEqual({
       preview3d: true,
       openInSlicer: true,
-      openInStudio: true,
+      // Studio's library leaves it out: a print, not a model to edit.
+      openInStudio: false,
       customize: false,
       view: null,
     });

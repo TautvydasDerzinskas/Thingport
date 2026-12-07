@@ -1,8 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Box from "@mui/material/Box";
 import AddLinkIcon from "@mui/icons-material/AddLink";
+import LinkIcon from "@mui/icons-material/Link";
+import PublishIcon from "@mui/icons-material/Publish";
+import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
 import AutoFixNormalIcon from "@mui/icons-material/AutoFixNormal";
@@ -22,7 +25,7 @@ import PlaylistRemoveIcon from "@mui/icons-material/PlaylistRemove";
 import PrintIcon from "@mui/icons-material/Print";
 import TuneIcon from "@mui/icons-material/Tune";
 import { UnauthorizedError } from "../../api/client";
-import { type Print, PrintApiError, printsApi } from "../../api/prints";
+import { type Print, PrintApiError, printsApi, type SiteLink } from "../../api/prints";
 import { aiCategorizationApi } from "../../api/aiCategorization";
 import { aiDescriptionsApi } from "../../api/aiDescriptions";
 import type { AuthUser } from "../../api/auth";
@@ -30,6 +33,13 @@ import { collectionsApi } from "../../api/collections";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { useToast } from "../../components/ToastProvider";
 import LinkSourceDialog from "../../components/linkSource/LinkSourceDialog";
+import AddSiteLinkDialog from "../../components/siteLinks/AddSiteLinkDialog";
+import PublishDialog from "../../components/publish/PublishDialog";
+import MultiPublishDialog from "../../components/publish/MultiPublishDialog";
+import { MANIFESTS, PROVIDER_IDS, type ProviderId } from "../../providers/index.generated";
+import { ProviderLogo } from "../../components/Layout/ConfigurationDialog/providerLogos";
+import { SITE_LINK_LIMIT } from "../../components/siteLinks/siteLinkProblem";
+import { withLinksAdded } from "../../components/siteLinks/usePageSiteLinks";
 import PlateThumbnail from "../../components/media/PlateThumbnail";
 import type { MenuPick } from "../../components/menus/menuAction";
 import { importProviderInfo } from "../../constants/importProviders";
@@ -55,6 +65,14 @@ export type ModelActionsOptions = {
   onUnauthorized?: () => void;
   onDeleted: () => void;
   onUpdated?: (print: Print) => void;
+  /** Adding a site link's answer, which changes its links; onUpdated's otherwise. */
+  onLinksUpdated?: (print: Print) => void;
+  /** Linking its source's answer, which sets the source and can take a page out of its links; onLinksUpdated's
+   *  otherwise. */
+  onSourceLinked?: (print: Print, removedSiteLinks?: string[]) => void;
+  /** A publish run's links as it ended, with the model's revision they were read at, to join to those shown;
+   *  onLinksUpdated's otherwise. */
+  onLinksAdded?: (printId: string, links: SiteLink[], revision?: number) => void;
   /** Only for a real collection; adds "Remove from collection". */
   collectionId?: string;
   onRemovedFromCollection?: () => void;
@@ -68,7 +86,10 @@ export type ModelActionsOptions = {
 
 const THUMB = 28;
 
-type DialogName = "collection" | "fillGaps" | "link";
+type DialogName = "collection" | "fillGaps" | "link" | "siteLink" | "publish" | "publishMulti";
+
+/** The sites a model can be published to (a manifest's `capabilities.publish`). */
+const PUBLISH_SITES = PROVIDER_IDS.filter((id) => "publish" in MANIFESTS[id].capabilities);
 
 /** Where a pick has no plate of its own (the prepared print file): a glyph the thumbnail's size. */
 function printGlyph() {
@@ -91,6 +112,9 @@ export function useModelActions({
   onUnauthorized,
   onDeleted,
   onUpdated,
+  onLinksUpdated = onUpdated,
+  onSourceLinked = onLinksUpdated,
+  onLinksAdded,
   collectionId,
   onRemovedFromCollection,
   onCollectionCountChange,
@@ -104,6 +128,12 @@ export function useModelActions({
   const owner = print.owner ?? null;
   const disabledProviders = useDisabledProviders();
   const canLink = offerLink && !owner && !print.source_provider && !toolOwned && !allProvidersOff(disabledProviders);
+  // Its links come with the model page's own fetch, which a model in a list doesn't have.
+  const canAddSiteLink =
+    offerLink && !owner && !toolOwned && Boolean(print.site_links) && print.site_links!.length < SITE_LINK_LIMIT;
+  // The user's own model, to a site an admin hasn't turned off; the wizard says what else it needs.
+  const publishSites = !owner && !toolOwned ? PUBLISH_SITES.filter((id) => !disabledProviders.has(id)) : [];
+  const [publishTo, setPublishTo] = useState<ProviderId | null>(null);
   const confirmDialog = useConfirm();
   const showToast = useToast();
   const navigate = useNavigate();
@@ -127,6 +157,38 @@ export function useModelActions({
     const opening = dialogOpen(name) ? dialog : null;
     return () => setDialog((current) => (opening && current === opening ? null : current));
   };
+  // The sites whose publish dialog is kept, closed, while its run goes on: its page joins the links when it's done. Each
+  // run handed over (from several sites') gets a dialog of its own, mounted anew, which reads the site's runs and
+  // follows the newest: one kept already for an earlier run of that site's knows nothing of it.
+  const [publishKept, setPublishKept] = useState<{
+    printId: string;
+    sites: ProviderId[];
+    handovers: Partial<Record<ProviderId, number>>;
+  }>({ printId: print.id, sites: [], handovers: {} });
+  if (publishKept.printId !== print.id) setPublishKept({ printId: print.id, sites: [], handovers: {} });
+  const handOver = (sites: ProviderId[]) =>
+    setPublishKept((kept) => ({
+      ...kept,
+      sites: [...new Set([...kept.sites, ...sites])],
+      handovers: Object.fromEntries(
+        PUBLISH_SITES.map((site) => [site, (kept.handovers[site] ?? 0) + (sites.includes(site) ? 1 : 0)]),
+      ),
+    }));
+  const keepPublish = useMemo(
+    () =>
+      Object.fromEntries(
+        PUBLISH_SITES.map((site) => [
+          site,
+          (running: boolean) =>
+            setPublishKept((kept) =>
+              kept.sites.includes(site) === running
+                ? kept
+                : { ...kept, sites: running ? [...kept.sites, site] : kept.sites.filter((s) => s !== site) },
+            ),
+        ]),
+      ) as Record<ProviderId, (running: boolean) => void>,
+    [],
+  );
   const sourceGaps = print.source_gaps ?? [];
   // Driven by ?edit=<id> so links and the back button open/close it.
   const editOpen = searchParams.get("edit") === print.id;
@@ -476,7 +538,7 @@ export function useModelActions({
           ),
     });
   }
-  // One file opens straight away; several are listed, as the slicer's are.
+  // One file opens straight away. The submenu also offers a design with all the listed files as profiles.
   add(
     studio.files.length > 0 && {
       key: "studio",
@@ -487,17 +549,24 @@ export function useModelActions({
       onSelect: () => studio.open(studio.files[0]),
       picks:
         studio.files.length > 1
-          ? studio.files.map((plate) => {
-              const text = fileRowText(t, plate.filename, plate.position, plate.folder, studioNames.get(plate.id));
-              return {
-                key: plate.id,
-                label: text.primary,
-                secondary: text.secondary,
-                title: plate.filename,
-                media: <PlateThumbnail plate={plate} size={THUMB} />,
-                onSelect: () => studio.open(plate),
-              };
-            })
+          ? [
+              {
+                key: "all",
+                label: t("models:detail.openAllInStudio"),
+                onSelect: studio.openAll,
+              },
+              ...studio.files.map((plate) => {
+                const text = fileRowText(t, plate.filename, plate.position, plate.folder, studioNames.get(plate.id));
+                return {
+                  key: plate.id,
+                  label: text.primary,
+                  secondary: text.secondary,
+                  title: plate.filename,
+                  media: <PlateThumbnail plate={plate} size={THUMB} />,
+                  onSelect: () => studio.open(plate),
+                };
+              }),
+            ]
           : undefined,
     },
   );
@@ -519,6 +588,50 @@ export function useModelActions({
       label: t("models:linkSource.action"),
       icon: <AddLinkIcon />,
       onSelect: () => openDialog("link"),
+    },
+  );
+  add(
+    canAddSiteLink && {
+      key: "siteLink",
+      group: "source",
+      label: t("models:siteLinks.action"),
+      icon: <LinkIcon />,
+      onSelect: () => openDialog("siteLink"),
+    },
+  );
+  // The site whose dialog is open; each kept one stays mounted beside it, closed.
+  const publishShown = dialogOpen("publish") ? publishTo : null;
+  const publishOn = (site: ProviderId) => {
+    setPublishTo(site);
+    openDialog("publish");
+  };
+  add(
+    publishSites.length > 0 && {
+      key: "publish",
+      group: "source",
+      label:
+        publishSites.length === 1
+          ? t("models:publish.action", { site: MANIFESTS[publishSites[0]].name })
+          : t("models:publish.actionMany"),
+      icon: <PublishIcon />,
+      onSelect: publishSites.length === 1 ? () => publishOn(publishSites[0]) : undefined,
+      picks:
+        publishSites.length > 1
+          ? [
+              ...publishSites.map((site) => ({
+                key: site,
+                label: MANIFESTS[site].name,
+                media: <ProviderLogo id={site} size={20} />,
+                onSelect: () => publishOn(site),
+              })),
+              {
+                key: "several",
+                label: t("models:publish.multi.action"),
+                media: <LayersOutlinedIcon fontSize="small" />,
+                onSelect: () => openDialog("publishMulti"),
+              },
+            ]
+          : undefined,
     },
   );
   add(
@@ -550,6 +663,14 @@ export function useModelActions({
         onSelect: () => void remove(),
       },
   );
+
+  // A publish run's links: joined to those shown by the page's own handler, else to the model as shown here, as a look
+  // at a run can answer after a later one, with fewer.
+  const publishLinks = (links: SiteLink[], revision?: number) => {
+    if (onLinksAdded) return onLinksAdded(print.id, links, revision);
+    const next = withLinksAdded(print, links);
+    if (next !== print) onLinksUpdated?.(next);
+  };
 
   const dialogs = (
     <>
@@ -607,7 +728,40 @@ export function useModelActions({
         <LinkSourceDialog
           print={print}
           onClose={closeDialog("link")}
-          onLinked={(updated) => onUpdated?.(updated)}
+          onLinked={(updated, removedSiteLinks) => onSourceLinked?.(updated, removedSiteLinks)}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
+
+      {dialogOpen("publishMulti") && (
+        <MultiPublishDialog
+          print={print}
+          sites={publishSites}
+          onClose={closeDialog("publishMulti")}
+          onLinksChanged={publishLinks}
+          // Its runs still going, each followed on by its own site's dialog, kept closed, for their links.
+          onHandOver={handOver}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
+      {[...new Set([...(publishShown ? [publishShown] : []), ...publishKept.sites])].map((site) => (
+        <PublishDialog
+          key={`${print.id}:${site}:${publishKept.handovers[site] ?? 0}`}
+          print={print}
+          provider={site}
+          open={site === publishShown}
+          onClose={closeDialog("publish")}
+          onRunning={keepPublish[site]}
+          onLinksChanged={publishLinks}
+          onUnauthorized={onUnauthorized}
+        />
+      ))}
+
+      {dialogOpen("siteLink") && (
+        <AddSiteLinkDialog
+          print={print}
+          onClose={closeDialog("siteLink")}
+          onAdded={(updated) => onLinksUpdated?.(updated)}
           onUnauthorized={onUnauthorized}
         />
       )}

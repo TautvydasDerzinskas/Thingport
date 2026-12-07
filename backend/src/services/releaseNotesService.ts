@@ -18,6 +18,8 @@ const LAST_ANNOUNCED_VERSION_KEY = "last_announced_version";
 const SEMVER = /^\d+\.\d+\.\d+$/;
 // GitHub's rule for usernames: letters, digits and single hyphens inside, at most 39 characters.
 const GITHUB_LOGIN = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
+// A YouTube video's id, as in youtube.com/watch?v=<id>.
+const YOUTUBE_ID = /^[\w-]{11}$/;
 
 export const CURATED_NOTES_PATH = "release-notes/latest-release-notes.json";
 // Earlier releases' curated notes, one file per version, moved here as the next release's are written.
@@ -56,6 +58,16 @@ export type ReleaseNoteItem = {
 /** An earlier release with curated notes of its own, which What's new can open in their place. */
 export type EarlierRelease = { version: string; title: string | null };
 
+/** A video of the release, shown above its notes. */
+export type ReleaseVideo = {
+  youtube_id: string;
+  title: string | null;
+  /** How long it runs, as "2:51". */
+  length: string | null;
+  /** A picture of the release's own to show until it plays, so nothing comes from YouTube before then. */
+  poster_url: string | null;
+};
+
 export type ReleaseNotes = {
   version: string;
   /** "curated" from the hand-written file, "changelog" from CHANGELOG.md, "none" when neither could be read. */
@@ -65,6 +77,7 @@ export type ReleaseNotes = {
   items: ReleaseNoteItem[];
   /** GitHub usernames of the people who helped with the release, thanked under its notes. */
   contributors: string[];
+  video: ReleaseVideo | null;
   releases_url: string;
   /** The releases before this one that have curated notes, newest first, leaving out the ones these notes are. */
   earlier: EarlierRelease[];
@@ -222,6 +235,21 @@ const curatedSchema = z.object({
     .max(100),
   // A name that isn't a GitHub username is left out rather than failing the file.
   contributors: z.array(z.string().trim()).max(100).default([]),
+  // Left out rather than failing the file when it doesn't parse, like a contributor.
+  video: z
+    .object({
+      youtube: z.string().trim().regex(YOUTUBE_ID),
+      title: z.string().trim().max(200).nullish(),
+      length: z
+        .string()
+        .trim()
+        .regex(/^(?:\d{1,2}:)?\d{1,2}:\d{2}$/)
+        .nullish(),
+      // Like an item's pictures: relative to the JSON file, or a full https URL.
+      poster: z.string().trim().min(1).max(500).nullish(),
+    })
+    .nullish()
+    .catch(null),
 });
 
 type CuratedNotes = Omit<ReleaseNotes, "releases_url" | "earlier">;
@@ -270,7 +298,7 @@ export function parseCuratedNotes(data: unknown, fileUrl: string): CuratedNotes 
       return null;
     }
   };
-  const { version, title, summary, items, contributors } = parsed.data;
+  const { version, title, summary, items, contributors, video } = parsed.data;
   return {
     version,
     source: "curated",
@@ -292,6 +320,14 @@ export function parseCuratedNotes(data: unknown, fileUrl: string): CuratedNotes 
       })),
     ),
     contributors: githubLogins(contributors),
+    video: video
+      ? {
+          youtube_id: video.youtube,
+          title: video.title || null,
+          length: video.length || null,
+          poster_url: video.poster ? resolve(video.poster) : null,
+        }
+      : null,
   };
 }
 
@@ -502,6 +538,7 @@ export async function getReleaseNotes(
     summary: null,
     items: [],
     contributors: [],
+    video: null,
     releases_url,
     earlier: [],
   });

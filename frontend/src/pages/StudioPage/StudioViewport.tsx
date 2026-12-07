@@ -18,6 +18,9 @@ import {
   inputsOf,
   isBody,
   plateOf,
+  hiddenPlates,
+  profileOfPlate,
+  profileSettings,
   sketchFrame,
   shapeContours,
   shapeOutline,
@@ -37,6 +40,7 @@ import { AdaptiveGrid } from "./grid";
 import type { StudioGridSettings } from "../../api/studio";
 import { evaluateInWorker, type WorkerBody } from "./geometryClient";
 import { createViewCube, type ViewCube, type ViewCubeStyle } from "./viewCube";
+import { typing } from "./typing";
 
 // The design in 3D: Z up, on a bed of 10 mm squares. It only shows the document and reports what the pointer did; the
 // page turns that into commands, so nothing changes here that an assistant couldn't change the same way.
@@ -506,6 +510,7 @@ const StudioViewport = forwardRef<StudioViewportHandle, Props>(function StudioVi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [colorKey, i18n.language]);
 
+  const setup = profileSettings(props.document, profileOfPlate(props.document, props.activePlate)).print_setup;
   // The bed: its grid, and X and Y drawn in their axis colours.
   useEffect(() => {
     const s = stage.current;
@@ -519,7 +524,6 @@ const StudioViewport = forwardRef<StudioViewportHandle, Props>(function StudioVi
         new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.7 }),
       );
     s.bed.add(axis(new THREE.Vector3(BED / 2, 0, 0.01), colors.x), axis(new THREE.Vector3(0, BED / 2, 0.01), colors.y));
-    const setup = props.document.print_setup;
     if (setup) {
       s.bed.add(
         new THREE.LineLoop(
@@ -532,7 +536,7 @@ const StudioViewport = forwardRef<StudioViewportHandle, Props>(function StudioVi
     }
     s.render();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [colorKey, props.document.print_setup]);
+  }, [colorKey, setup]);
   // A grid setting changed, or the design's units: drawn again with them.
   useEffect(() => {
     stage.current?.render();
@@ -548,6 +552,8 @@ const StudioViewport = forwardRef<StudioViewportHandle, Props>(function StudioVi
     const bodies = topLevel(doc)
       .filter((feature) => plateOf(feature) === props.activePlate)
       .filter(isBody);
+    // A hidden plate's bodies are kept, only not drawn, so showing it again doesn't make them again.
+    const plateHidden = hiddenPlates(doc).has(props.activePlate);
     const wanted = new Map(bodies.map((feature) => [feature.id, shapeKey(doc, feature)]));
     const detailed = topologyRequest === "*" ? [...wanted.keys()] : topologyRequest.split(",");
     const needDetails = new Set(detailed);
@@ -558,6 +564,14 @@ const StudioViewport = forwardRef<StudioViewportHandle, Props>(function StudioVi
     );
     for (const [id, body] of outgoing) {
       if (featureById(doc, id) && !wanted.has(id)) body.group.visible = false;
+    }
+    // Hidden at once, not once a body's new shape is made.
+    if (plateHidden) {
+      for (const feature of bodies) {
+        const body = s.bodies.get(feature.id);
+        if (body) body.group.visible = false;
+      }
+      attachGizmo();
     }
     s.render();
     const drop = () => {
@@ -577,7 +591,7 @@ const StudioViewport = forwardRef<StudioViewportHandle, Props>(function StudioVi
         const body = s.bodies.get(feature.id);
         if (!body) continue;
         applyTransform(body.group, feature.transform);
-        body.group.visible = feature.visible;
+        body.group.visible = feature.visible && !plateHidden;
       }
       latest.current.onStats?.(
         bodies.flatMap((feature): BodyStats[] => {
@@ -588,7 +602,7 @@ const StudioViewport = forwardRef<StudioViewportHandle, Props>(function StudioVi
           return [
             {
               id: feature.id,
-              visible: feature.visible,
+              visible: body.group.visible,
               bounds: { min: box.min.toArray(), max: box.max.toArray() },
               volume: body.volume * Math.abs(body.group.matrixWorld.determinant()),
             },
@@ -681,11 +695,15 @@ const StudioViewport = forwardRef<StudioViewportHandle, Props>(function StudioVi
     const s = stage.current;
     if (!s) return;
     clear(s.sketches);
+    const plateHidden = hiddenPlates(props.document).has(props.activePlate);
     const shown = props.document.features.filter(
       (feature): feature is SketchFeature =>
         feature.type === "sketch" &&
         (feature.id === activeSketch ||
-          (feature.visible && plateOf(feature) === props.activePlate && topLevel(props.document).includes(feature))),
+          (feature.visible &&
+            !plateHidden &&
+            plateOf(feature) === props.activePlate &&
+            topLevel(props.document).includes(feature))),
     );
     for (const sketch of shown) {
       const lit = sketch.id === activeSketch || props.selected.includes(sketch.id);
@@ -1475,6 +1493,8 @@ const StudioViewport = forwardRef<StudioViewportHandle, Props>(function StudioVi
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (latest.current.handMode) return;
+      // Keys typed into a field, a menu or a dialog are theirs: Backspace edits a field's text, Enter keeps it.
+      if (typing(event.target)) return;
       if (s.drawing?.tool === "chain") {
         // Enter closes it straight back to its start; Backspace takes back the last click.
         if (event.key === "Enter") {

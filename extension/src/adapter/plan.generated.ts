@@ -3,7 +3,7 @@
 // Whether a slicer opens a file as well as it can as it is, and if not, what copy to make for it. Knows no slicer by
 // name: only what each one's profile (slicers/) says it reads.
 
-import type { ThreeMfFormat } from "./format.generated";
+import { parseGenerator, type ThreeMfFormat } from "./format.generated";
 import type { SettingsDialect } from "./settings.generated";
 import type { SlicerProfile } from "./slicers/types.generated";
 
@@ -30,6 +30,10 @@ export type AdaptPlan =
       printer?: PrinterChoice;
       /** A PrusaSlicer project written in Bambu's layout (writers/bambuFromPrusa.ts), rather than a Bambu one kept. */
       from?: "prusa";
+      /** With `from` "prusa": the copy only stands in for the project as PrusaSlicer reads it (the 3MF check slices it
+       *  for a site whose slicer is PrusaSlicer's), so what's off there stays off rather than taking Bambu's default:
+       *  no brim, and the project's seam. */
+      standIn?: boolean;
     }
   /** `from` "plain": a plain 3MF's colours as filaments (readers/plainProject.ts), rather than a Bambu project. */
   | { output: "prusa"; from?: "plain" }
@@ -105,7 +109,8 @@ export function planAdaptation(
 
   // A slicer with a tag of its own opens another app's project on the printer selected in it, even one naming the
   // user's printer, so only a project under its own tag is left as made for that printer.
-  const ownProject = !slicer.ownTag || format.app === slicer.ownTag.split("-")[0];
+  // Its tag's app, as a file's is read: "QIDIStudio-02.01.00.00", or Creality Print's "Creality_Print V7.3.0.6149 Release".
+  const ownProject = !slicer.ownTag || format.app === parseGenerator(slicer.ownTag).app;
   const forPrinter =
     printer && slicer.targetsPrinter && !(ownProject && madeFor(format.printer, printer)) ? printer : null;
   const dropOrcaTag = !orcaTagQuiet(format, slicer);

@@ -1,5 +1,6 @@
 ---
 // On phones the header has room for the logo and search only; the rest of it lives at the foot of the menu.
+import DemoLink from "../DemoLink.astro";
 import GitHubStars from "../GitHubStars.astro";
 import SiteNav from "../SiteNav.astro";
 import ThemeToggle from "../ThemeToggle.astro";
@@ -8,7 +9,10 @@ import ThemeToggle from "../ThemeToggle.astro";
 <div class="mobile-footer">
   <SiteNav />
   <div class="actions">
-    <GitHubStars />
+    <div class="links">
+      <DemoLink />
+      <GitHubStars />
+    </div>
     <ThemeToggle />
   </div>
 </div>
@@ -22,9 +26,11 @@ import ThemeToggle from "../ThemeToggle.astro";
   }
   /* The links' text lines up with the sidebar's above. */
   .mobile-footer :global(.site-nav) {
+    flex-wrap: wrap;
     margin-inline-start: -0.125rem;
   }
-  .actions {
+  .actions,
+  .links {
     display: flex;
     align-items: center;
     justify-content: space-between;

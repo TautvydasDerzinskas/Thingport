@@ -5,19 +5,16 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { Condition } from "./condition.mjs";
-import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
+import { Condition, holdsNil, optionValue, prusaBool, slicerPoints } from "./condition.mjs";
+import { bedGeometry, nozzleName } from "./geometry.mjs";
+import { PRUSA_EXTRUDER_KEYS, PRUSA_NULLABLE_KEYS, PRUSA_OPTIONS, PRUSA_PRINTER_DEFAULTS } from "./optionTypes.mjs";
 
-// PrusaSlicer's own defaults (PrintConfig.cpp) for keys no preset sets.
-const DEFAULTS = {
-  bed_shape: "0x0,200x0,200x200,0x200",
-  max_print_height: "200",
-  gcode_flavor: "reprap",
-  use_relative_e_distances: "0",
-  nozzle_diameter: "0.4",
-  single_extruder_multi_material: "0",
-  printer_technology: "FFF",
-};
+// How PrusaSlicer reads a condition: its option types, the count of extruders it gives one as a whole number, and its
+// stricter indexing.
+const NULLABLE = new Set(PRUSA_NULLABLE_KEYS);
+/** Whether a setting holds a nil PrusaSlicer refuses, its option not one that may be nil: loading the bundle fails. */
+const refusedNil = (key, raw) => !NULLABLE.has(key) && holdsNil(PRUSA_OPTIONS.get(key), String(raw));
+const RULES = { types: new Map([...PRUSA_OPTIONS, ["num_extruders", "coInt"]]), prusa: true };
 
 function parseIni(text) {
   const sections = [];
@@ -65,7 +62,8 @@ function resolveAll(sections) {
         if (seen.has(parent)) continue;
         Object.assign(merged, resolve(parent, new Set(seen).add(name)) ?? {});
       }
-      for (const [k, v] of Object.entries(own)) if (k !== "inherits") merged[k] = v;
+      // A nil PrusaSlicer refuses, which fails the bundle (said where it's read), passed over: the inherited one left.
+      for (const [k, v] of Object.entries(own)) if (k !== "inherits" && !refusedNil(k, v)) merged[k] = v;
       cache.set(name, merged);
       return merged;
     };
@@ -75,11 +73,6 @@ function resolveAll(sections) {
 }
 
 const isAbstract = (name) => name.startsWith("*") && name.endsWith("*");
-const numbers = (s) =>
-  String(s ?? "")
-    .split(",")
-    .map(Number)
-    .filter((n) => Number.isFinite(n));
 const unquote = (s) => {
   if (!(s.length >= 2 && s.startsWith('"') && s.endsWith('"'))) return s;
   try {
@@ -88,6 +81,21 @@ const unquote = (s) => {
     return s.slice(1, -1);
   }
 };
+/** A printer setting as a condition reads it, by the type PrusaSlicer reads its option as (optionValue); undefined
+ *  where a condition gets nothing it can read. A key PrusaSlicer doesn't know as a condition is likeliest to read it:
+ *  numbers (a list of them item by item) where each is one, its text otherwise. */
+function settingValue(key, raw) {
+  const text = String(raw).trim();
+  const type = PRUSA_OPTIONS.get(key);
+  // As a system bundle loads it: `enabled` is true, `true` isn't (prusaBool).
+  if (type === "coBool" || type === "coBools") return prusaBool(type, text, PRUSA_PRINTER_DEFAULTS[key] === "1");
+  if (type) return optionValue(type, key, text, "prusa");
+  const items = text.split(",").map((item) => item.trim());
+  if (text && items.every((item) => /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(item)))
+    return items.length > 1 ? items.map(Number) : Number(items[0]);
+  return unquote(text);
+}
+
 /** `"a"; "b"` (or a bare `a`) as its names. */
 const quotedList = (s) => {
   const quoted = [...String(s ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
@@ -104,6 +112,14 @@ export function readPrusaProfiles(sourceDir) {
     const sections = parseIni(readFileSync(path.join(profiles, bundle), "utf8"));
     const vendor = sections.find((s) => s.kind === "vendor")?.keys ?? {};
     const resolved = resolveAll(sections);
+    // A nil PrusaSlicer refuses fails the whole bundle there: said, and passed over (the default left) here.
+    for (const s of sections) {
+      const nils = Object.entries(s.keys).filter(([k, v]) => refusedNil(k, v));
+      if (nils.length)
+        result.problems.push(
+          `${bundle}: ${s.kind} ${s.name} gives ${nils.map(([k]) => k).join(", ")} nil, which fails the bundle`,
+        );
+    }
 
     const models = new Map();
     for (const s of sections) {
@@ -121,10 +137,17 @@ export function readPrusaProfiles(sourceDir) {
     const prints = [...(resolved.get("print") ?? new Map())].filter(([name]) => !isAbstract(name));
     const conditions = new Map();
     for (const [name, keys] of prints) {
-      const src = unquote(keys.compatible_printers_condition?.trim() ?? "");
-      if (!src) continue;
+      const raw = keys.compatible_printers_condition?.trim() ?? "";
+      if (!raw) continue;
+      // Read as the slicer reads the setting, as text with its escapes (unescape_string_cstyle), then parsed.
+      const text = optionValue("coString", "compatible_printers_condition", raw, "prusa");
+      if (text === undefined) {
+        result.problems.push(`${bundle}: condition of ${name} not read: it ends in a lone backslash`);
+        continue;
+      }
       try {
-        conditions.set(name, new Condition(src));
+        // Its quotes kept: a condition in quotes is text, not true or false, as the slicer reads it.
+        conditions.set(name, new Condition(text));
       } catch (err) {
         result.problems.push(`${bundle}: condition of ${name} not read: ${err.message}`);
       }
@@ -132,25 +155,39 @@ export function readPrusaProfiles(sourceDir) {
 
     for (const [name, keys] of resolved.get("printer") ?? new Map()) {
       if (isAbstract(name)) continue;
-      const get = (k) => (keys[k] == null || keys[k] === "" ? DEFAULTS[k] : keys[k]);
+      const get = (k) => (keys[k] == null || keys[k] === "" ? PRUSA_PRINTER_DEFAULTS[k] : keys[k]);
       if (get("printer_technology") !== "FFF") continue;
       const model = models.get(keys.printer_model);
       if (!model) continue;
-      const nozzles = numbers(get("nozzle_diameter"));
-      const highFlow = String(keys.nozzle_high_flow ?? "")
-        .split(",")
-        .filter((x) => x.trim())
-        .map((x) => ["1", "true"].includes(x.trim()));
-      const notes = unquote(keys.printer_notes ?? "");
+      // Every setting the printer gives, and the slicer's default for each other one a printer preset holds, as a
+      // condition reads them, so a condition reading one isn't refused; but only those a printer preset holds, as the
+      // slicer removes the others from one (remove_invalid_keys).
+      const settings = Object.fromEntries(
+        Object.entries({ ...PRUSA_PRINTER_DEFAULTS, ...keys })
+          .filter(([k]) => Object.hasOwn(PRUSA_PRINTER_DEFAULTS, k))
+          .map(([k, v]) => [k, settingValue(k, v)])
+          .filter(([, v]) => v !== undefined),
+      );
+      const sizes = settings.nozzle_diameter;
+      // Each per-extruder list one item per nozzle, as the slicer makes it when it loads the preset (Preset::normalize):
+      // cut, or grown with its first item (ConfigOptionVector::resize), or its default's first where it has none. But
+      // default_filament_profile, which set_num_extruders leaves as the printer gives it.
+      for (const key of PRUSA_EXTRUDER_KEYS) {
+        const list = settings[key];
+        if (key === "default_filament_profile" || !Array.isArray(list)) continue;
+        const fill = list.length ? list[0] : settingValue(key, PRUSA_PRINTER_DEFAULTS[key])?.[0];
+        settings[key] = Array.from({ length: sizes.length }, (_, i) => (i < list.length ? list[i] : fill));
+      }
+      // One per nozzle size, as the slicer counts them; never fewer than one.
+      const extruders = Math.max(1, sizes.length);
+      // Its notes, model and variant among the settings, unescaped as the slicer reads them.
       const env = {
-        printer_notes: notes,
-        printer_model: keys.printer_model ?? "",
-        nozzle_diameter: nozzles.length ? nozzles : [0.4],
-        nozzle_high_flow: highFlow.length ? highFlow : Array(Math.max(1, nozzles.length)).fill(false),
-        num_extruders: Math.max(1, nozzles.length),
-        single_extruder_multi_material: ["1", "true"].includes(get("single_extruder_multi_material")),
-        printer_variant: keys.printer_variant ?? "",
+        ...settings,
+        // As many as it has sizes, as the slicer gives a condition (Preset.cpp): none for an empty list.
+        num_extruders: sizes.length,
         printer_technology: "FFF",
+        // The preset's own name, which the slicer gives a condition too (Preset.cpp).
+        printer_preset: name,
       };
       const fits = [];
       for (const [printName, printKeys] of prints) {
@@ -168,31 +205,40 @@ export function readPrusaProfiles(sourceDir) {
           continue;
         }
         try {
-          if (condition.test(env)) fits.push(printName);
+          if (condition.test(env, RULES)) fits.push(printName);
         } catch {
           // An unknown variable: not taken as compatible.
         }
       }
       model.variants.push({
         preset: name,
-        nozzle: keys.printer_variant || nozzleName(nozzles[0]),
-        extruders: nozzles.length || 1,
-        bed: bedGeometry(parsePoints(get("bed_shape"))),
+        // Its variant as its conditions read it (`0\\.6` is 0.6) where that says a size ("0.6", "HF0.4"), else its first
+        // nozzle's ("HS"), where that's a size (-0.4mm and 1e309 aren't: nozzleName).
+        nozzle: (nozzleName(settings.printer_variant) && settings.printer_variant) || nozzleName(sizes[0]),
+        extruders,
+        // Its corners as its conditions read them (`250mmx0` is 250,0), from the same text.
+        bed: bedGeometry(slicerPoints(String(keys.bed_shape ?? PRUSA_PRINTER_DEFAULTS.bed_shape).trim())),
         exclude: null,
         extruderBeds: null,
-        height: Number(get("max_print_height")) || null,
+        // As its conditions read it (`250mm` is 250): the default where it's left out, none where it's blank or
+        // unreadable, as a condition reading it is refused then, or isn't a height (-1mm).
+        height:
+          settings.max_print_height > 0 && Number.isFinite(settings.max_print_height)
+            ? settings.max_print_height
+            : null,
         gcodeFlavor: get("gcode_flavor"),
-        relativeE: ["1", "true"].includes(get("use_relative_e_distances")),
+        // As its conditions read it.
+        relativeE: settings.use_relative_e_distances === true,
         structure: null,
-        defaultProcess: keys.default_print_profile || null,
+        // As the slicer reads the name (`Fine\\ PLA` is Fine PLA), which its prints go by.
+        defaultProcess: settings.default_print_profile || null,
         processes: fits
           .map((p) => ({
             name: p,
             layerHeight: Number(resolved.get("print").get(p).layer_height) || null,
           }))
           .sort((a, b) => (a.layerHeight ?? 0) - (b.layerHeight ?? 0) || a.name.localeCompare(b.name)),
-        multiMaterial:
-          env.single_extruder_multi_material && nozzles.length > 1 ? ["single-extruder multi-material"] : [],
+        multiMaterial: env.single_extruder_multi_material && extruders > 1 ? ["single-extruder multi-material"] : [],
         renamedFrom: quotedList(keys.renamed_from),
       });
     }

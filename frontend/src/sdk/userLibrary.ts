@@ -1,5 +1,12 @@
 import { collectionsApi, type Collection } from "../api/collections";
-import { printsApi, type Plate, type Print, type ProfileFilament } from "../api/prints";
+import {
+  FilesRefusedError,
+  outcomeUnknown,
+  printsApi,
+  type Plate,
+  type Print,
+  type ProfileFilament,
+} from "../api/prints";
 import { searchApi } from "../api/search";
 import type {
   SdkCollection,
@@ -185,18 +192,82 @@ export function buildUserLibrary({
     },
     addFiles: async (id: string, files: SdkFileInput[]) =>
       toModel((await printsApi.addPlates(id, files.map(toFile))).print),
+    addRelatedFiles: async (id: string, files: SdkFileInput[]) => {
+      // Each made a file on its own: one that can't be is told by its place, and the others still go up.
+      const failed: { index: number; name: string; error: string; maybeSaved?: true }[] = [];
+      const sent: { index: number; file: File }[] = [];
+      for (const [index, input] of files.entries()) {
+        try {
+          sent.push({ index, file: toFile(input) });
+        } catch (error) {
+          failed.push({
+            index,
+            name: input?.name ?? "",
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      if (!sent.length) throw new Error(failed[0]?.error ?? "No files to add");
+      const { print, results } = await printsApi
+        .addFiles(
+          id,
+          sent.map((one) => one.file),
+          { as: "supporting" },
+        )
+        .catch((error: unknown) => {
+          // Refused, none added: the first input's error, which may be one that never went up. Anything else (the
+          // network, an answer that couldn't be read) is told as it is, as files may have been saved.
+          const refused = error instanceof FilesRefusedError;
+          if (refused && failed.length && failed[0].index < sent[0].index) throw new Error(failed[0].error);
+          throw error;
+        });
+      // One answer a file, in the order they were sent.
+      for (const [at, result] of results.entries()) {
+        if (result.ok) continue;
+        // A server error, a timeout or a first try still under way doesn't say it wasn't saved: told apart, so it isn't
+        // simply sent again.
+        const unknown = outcomeUnknown(result);
+        failed.push({
+          index: sent[at].index,
+          name: result.name,
+          error: result.error,
+          ...(unknown ? { maybeSaved: true as const } : {}),
+        });
+      }
+      const told = failed.toSorted((a, b) => a.index - b.index);
+      // The files are in: a model the answer couldn't read is read again on its own, so the results are kept. Unread
+      // again, the error says which went in and carries each outcome by its place, so none is simply sent again.
+      let model: SdkModel;
+      try {
+        model = toModel(print ?? (await printsApi.get(id)));
+      } catch (error) {
+        const added = results.flatMap((result, at) =>
+          result.ok ? [{ index: sent[at].index, name: result.name }] : [],
+        );
+        const why = error instanceof Error ? error.message : String(error);
+        const names = added.length ? added.map((one) => one.name).join(", ") : "none of the files";
+        throw Object.assign(
+          new Error(`Added ${names}, but the model couldn't be read after: ${why}`, { cause: error }),
+          {
+            added,
+            failed: told,
+          },
+        );
+      }
+      return { model, failed: told };
+    },
     addImages: async (id: string, images: SdkFileInput[]) =>
       toModel((await printsApi.addPreviewImages(id, images.map(toFile))).print),
     replaceFile: async (id: string, fileId: string, file: SdkFileInput) => {
       const before = await printsApi.get(id);
       const order = before.plates.map((plate) => plate.id);
       if (!order.includes(fileId)) throw new Error("The model has no such file");
-      const added = (await printsApi.addPlates(id, [toFile(file)])).print;
-      const fresh = added.plates.find((plate) => !order.includes(plate.id));
-      if (!fresh) throw new Error("The new file didn't arrive");
+      // Asked for as a plate, a file that can't be one is refused before anything is saved.
+      const [added] = (await printsApi.addFiles(id, [toFile(file)], { as: "plate" })).results;
+      if (!added?.ok) throw new Error(added?.error ?? "The file couldn't be added");
       await printsApi.reorderPlates(
         id,
-        order.map((plateId) => (plateId === fileId ? fresh.id : plateId)).concat(fileId),
+        order.map((plateId) => (plateId === fileId ? added.id : plateId)).concat(fileId),
       );
       return toModel((await printsApi.deletePlate(id, fileId)).print);
     },

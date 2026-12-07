@@ -26,15 +26,16 @@ import {
   type PrinterRecipe,
 } from "../printer.generated";
 import { prusaPaintToBambu } from "../paint.generated";
-import { prusaList, type PrusaObject, type PrusaPackage } from "../readers/prusaProject.generated";
+import type { PrusaObject, PrusaPackage } from "../readers/prusaProject.generated";
 import {
   bambuRegionSettings,
   bambuSettingsFromPrusa,
+  prusaList,
   type Settings,
   type SettingsDialect,
 } from "../settings.generated";
 import { composeTransform, formatTransform, IDENTITY, parseTransform } from "../transform.generated";
-import { escapeXml, parseAttrs } from "../xml.generated";
+import { escapeXml, parseAttrs, plainXml, TAG_ATTRS } from "../xml.generated";
 import { contentTypesXml, relsXml } from "./flatten.generated";
 import type { Written } from "./types.generated";
 
@@ -81,19 +82,58 @@ const DESIGN_KEYS = [
 const SUPPORT_KEYS = ["support_type", "support_style", "support_threshold_angle", "support_on_build_plate_only"];
 
 /** The design's choices among a project's settings. What's off is left to the user's profile: PrusaSlicer's off is
- *  its default (it has no automatic brim, Bambu's default), not a choice. */
-function designChoices(settings: Record<string, string>): Record<string, string> {
-  const out = Object.fromEntries(DESIGN_KEYS.filter((key) => key in settings).map((key) => [key, settings[key]]));
+ *  its default (it has no automatic brim, Bambu's default), not a choice. A stand-in for the project as PrusaSlicer
+ *  reads it keeps its brim off and its seam. */
+function designChoices(settings: Record<string, string>, standIn: boolean): Record<string, string> {
+  const keys = standIn ? [...DESIGN_KEYS, "seam_position"] : DESIGN_KEYS;
+  const out = Object.fromEntries(keys.filter((key) => key in settings).map((key) => [key, settings[key]]));
   if (out.enable_support !== "1") for (const key of ["enable_support", ...SUPPORT_KEYS]) delete out[key];
   // 0 is PrusaSlicer's automatic threshold.
   if (out.support_threshold_angle === "0") delete out.support_threshold_angle;
-  if (out.brim_type === "no_brim") {
+  if (out.brim_type === "no_brim" && !standIn) {
     delete out.brim_type;
     delete out.brim_width;
   }
   if (out.raft_layers === "0") delete out.raft_layers;
   if (out.ironing_type === "no ironing") delete out.ironing_type;
   if (out.fuzzy_skin === "none") delete out.fuzzy_skin;
+  return out;
+}
+
+/** The project's PrusaSlicer settings with its brim as the slicer reads one they leave out: an outer brim, of no
+ *  width. Without them a copy would take its profile's brim, Bambu's automatic one. A stand-in, which reads as
+ *  PrusaSlicer reads the project, takes its seam too: aligned. Other copies take theirs from the user's profile. */
+function withPrusaDefaults(config: Record<string, string>, standIn: boolean): Record<string, string> {
+  const said = (key: string) => (Object.hasOwn(config, key) ? config[key].trim() : "");
+  const out: Record<string, string> = {
+    ...config,
+    brim_type: said("brim_type") || "outer_only",
+    brim_width: said("brim_width") || "0",
+  };
+  if (standIn && !said("seam_position")) out.seam_position = "aligned";
+  return out;
+}
+
+/** An object's own PrusaSlicer settings with its brim read whole: a brim type or width it sets goes with the project's
+ *  other (as withPrusaDefaults reads it), before a brim of no width is taken for none. The project's no brim isn't added,
+ *  as the project's settings already say it where they're kept. Only a stand-in takes the project's width, and only one
+ *  that's a width of a brim the project has on: another copy leaves a width the object doesn't set to the user's
+ *  profile, as it leaves the project's brim off, and so does a copy made from the stand-in for the project's no width or
+ *  brim off, which the stand-in's object reads from the project all the same. */
+function withProjectBrim(
+  own: Record<string, string>,
+  project: Record<string, string>,
+  standIn: boolean,
+): Record<string, string> {
+  // A blank one is none set, as withPrusaDefaults reads the project's: left out, so a blank width isn't read as 0.
+  const set = (key: string) => Object.hasOwn(own, key) && own[key].trim() !== "";
+  const out = Object.fromEntries(
+    Object.entries(own).filter(([key]) => (key !== "brim_type" && key !== "brim_width") || set(key)),
+  );
+  if (!set("brim_type") && !set("brim_width")) return out;
+  if (standIn && !set("brim_width") && Number(project.brim_width) > 0 && project.brim_type !== "no_brim")
+    out.brim_width = project.brim_width;
+  if (!set("brim_type") && project.brim_type !== "no_brim") out.brim_type = project.brim_type;
   return out;
 }
 
@@ -115,7 +155,8 @@ function readMesh(body: string, transcodeColours: boolean): Mesh {
   const x: string[] = [];
   const y: string[] = [];
   const z: string[] = [];
-  const vertexRe = /<vertex\b([^>]*?)\/?>/gi;
+  // Each tag read past a ">" in a quoted value.
+  const vertexRe = new RegExp(String.raw`<vertex${TAG_ATTRS}\/?>`, "gi");
   let m;
   while ((m = vertexRe.exec(body))) {
     const a = parseAttrs(m[1]);
@@ -125,7 +166,7 @@ function readMesh(body: string, transcodeColours: boolean): Mesh {
   }
   const corners: number[] = [];
   const paint = new Map<number, string>();
-  const triangleRe = /<triangle\b([^>]*?)\/?>/gi;
+  const triangleRe = new RegExp(String.raw`<triangle${TAG_ATTRS}\/?>`, "gi");
   while ((m = triangleRe.exec(body))) {
     const a = parseAttrs(m[1]);
     const index = corners.length / 3;
@@ -282,7 +323,8 @@ async function wipeTowersByBed(pkg: PrusaPackage): Promise<Map<number, [string, 
   const towers = new Map<number, [string, string]>();
   const file = pkg.filesByKey["metadata/prusa_slicer_wipe_tower_information.xml"];
   if (!file) return towers;
-  const xml = await file.entry.async("string");
+  // Without its comments, as PrusaSlicer's XML reader leaves them out: a row in one isn't read over the live one.
+  const xml = plainXml(await file.entry.async("string"));
   for (const m of xml.matchAll(/<wipe_tower_information\b([^>]*?)\/?>/gi)) {
     const a = parseAttrs(m[1]);
     const bed = Number.parseInt(a.bed_idx ?? "0", 10);
@@ -326,13 +368,22 @@ export async function writeBambuFromPrusa(
   const dialect: SettingsDialect = plan.dialect ?? "bambu";
   const target = plan.printer && recipe ? recipe : null;
   const config = pkg.config;
+  const projectSettings = withPrusaDefaults(config, plan.standIn === true);
   // PrusaSlicer prints what's set on an extruder the project hasn't with the first (clamp_exturder_to_default). It has
   // one per nozzle diameter, a list of numbers.
   const extruders = String(config.nozzle_diameter ?? "")
     .split(",")
     .filter((d) => d.trim()).length;
   const onExtruder = (n: number) => (extruders && n > extruders ? 1 : n);
-  const globals = withinNozzle(designChoices(bambuSettingsFromPrusa(config, dialect)), target);
+  const globals = withinNozzle(
+    designChoices(bambuSettingsFromPrusa(projectSettings, dialect), plan.standIn === true),
+    target,
+  );
+  // What a stand-in keeps only to read as PrusaSlicer reads the project, its seam and its brim off, isn't a change the
+  // designer made: a copy made from it for that slicer takes its profile's.
+  const standInOnly = new Set(
+    plan.standIn ? ["seam_position", ...(globals.brim_type === "no_brim" ? ["brim_type", "brim_width"] : [])] : [],
+  );
   const transcodeColours = Number(pkg.metadata["slic3rpe:MmPaintingVersion"] ?? "1") >= 2;
   const grid = !/^(PrusaSlicer|Slic3r)/i.test(pkg.metadata.Application ?? "")
     ? false
@@ -414,7 +465,10 @@ export async function writeBambuFromPrusa(
       ].join("\n"),
     );
     // Without project settings, the project's own settings go on each object, under its own.
-    const own = withinNozzle(bambuSettingsFromPrusa(info.settings, dialect), target);
+    const own = withinNozzle(
+      bambuSettingsFromPrusa(withProjectBrim(info.settings, projectSettings, plan.standIn === true), dialect),
+      target,
+    );
     const objectValues = target ? own : { ...globals, ...own };
     objectSettings += Object.keys(objectValues).length;
     const name = info.name || parts[0].volume.name || `Object ${parentId}`;
@@ -551,7 +605,9 @@ export async function writeBambuFromPrusa(
   if (target) {
     const filaments = filamentsOf(config, maxExtruder);
     const diff = Array.from({ length: filaments.count + 2 }, () => "");
-    diff[0] = Object.keys(globals).join(";");
+    diff[0] = Object.keys(globals)
+      .filter((key) => !standInOnly.has(key))
+      .join(";");
     // The same product for the printer, else its preset for that material. Without one, the designer's name stays: the
     // slicer then builds a preset of the file's values, theirs below, rather than another material's.
     const chosen = filaments.names.map((name, i) =>
@@ -568,6 +624,7 @@ export async function writeBambuFromPrusa(
       ...globals,
       printer_settings_id: target.preset,
       ...(target.model ? { printer_model: target.model } : {}),
+      printer_variant: String(target.nozzle),
       ...(process ? { print_settings_id: process } : {}),
       print_compatible_printers: [target.preset],
       filament_settings_id: presets,

@@ -15,9 +15,11 @@ import { createKeyedLock } from "../utils/concurrency";
 import { HttpError } from "../utils/fileUtils";
 import { type ImportActivity, withImportActivity } from "./importActivity";
 import {
+  fileIntoCollection,
   isRunnerLive,
   type LinksImportJobBody,
   markJobFailed,
+  parseQueuedLinkOptions,
   profilesImportJob,
   runLinksImportJob,
   runListImportJob,
@@ -35,7 +37,8 @@ const POLL_RETRY_MIN_MS = 5_000;
 const POLL_RETRY_MAX_MS = 60_000;
 const SAFETY_TICK_MS = 30_000;
 
-const LINK_INTERRUPTED = "Import interrupted; this model may be incomplete in your library. Delete it before retrying.";
+const LINK_INTERRUPTED =
+  "Import interrupted by a restart before its model was saved; nothing of it was kept. Try again.";
 const JOB_INTERRUPTED =
   "Import interrupted. Some models or files may already be in your library; check before retrying.";
 const STALLED = "This import stopped responding, so the line moved on. If Retry isn't offered, restart the server.";
@@ -398,8 +401,9 @@ export function startImportWorker(): void {
 // ---- After a restart ----
 
 /** Settles what a stopped process left RUNNING. `before`, for trying again once work may have started: only what
- *  hasn't been written to since. An interrupted link is never replayed by itself: createPrint commits before its plates,
- *  so a half-made model would read as imported. */
+ *  hasn't been written to since. A link cut off after its model was saved is done (its create saved under the item's
+ *  key, Journal 6); one cut off before saved nothing, as a model is stored whole or not at all, and is failed to try
+ *  again. */
 export async function recoverImportJobs(before?: Date): Promise<void> {
   const untouched = before ? { updatedAt: { lte: before } } : {};
   await prisma.importJob.updateMany({
@@ -408,9 +412,40 @@ export async function recoverImportJobs(before?: Date): Promise<void> {
   });
   const cutOff = await prisma.importJob.findMany({
     where: { status: "RUNNING", type: "LINKS", queuedAt: { not: null }, ...untouched },
-    select: { id: true },
+    select: { id: true, userId: true },
   });
-  for (const { id } of cutOff) {
+  for (const { id, userId } of cutOff) {
+    const running = await prisma.importJobItem.findMany({
+      where: { jobId: id, status: "RUNNING" },
+      select: { id: true, payload: true },
+    });
+    const saved = await prisma.modelOperation.findMany({
+      where: { clientKey: { in: running.map((item) => `item:${item.id}`) }, status: "COMMITTED" },
+      select: { clientKey: true, result: true },
+    });
+    for (const op of saved) {
+      const itemId = op.clientKey!.slice("item:".length);
+      const printId = (op.result as { printId?: string } | null)?.printId;
+      // What the link had left once its model was in: the collection it was to go in, and its count and model on the
+      // job, which the run that resumes it reports. Once: a recovery tried again finds the link done.
+      const collectionId = parseQueuedLinkOptions(running.find((item) => item.id === itemId)?.payload).collection_id;
+      if (printId && collectionId) await fileIntoCollection(userId, collectionId, printId);
+      // Named only while it's in the library. The job's updatedAt stays as it was, so a recovery tried again with the
+      // same cutoff still finds the job to put back in line.
+      const there = printId ? (await prisma.print.count({ where: { id: printId } })) > 0 : false;
+      await prisma.$transaction(async (tx) => {
+        const { count } = await tx.importJobItem.updateMany({
+          where: { id: itemId, status: "RUNNING" },
+          data: { status: "DONE", errorMessage: null },
+        });
+        if (!count) return;
+        const { updatedAt } = await tx.importJob.findUniqueOrThrow({ where: { id }, select: { updatedAt: true } });
+        await tx.importJob.update({
+          where: { id },
+          data: { imported: { increment: 1 }, ...(there ? { resultPrintId: printId } : {}), updatedAt },
+        });
+      });
+    }
     // Its other links finish, in the place it had. A job with none left runs to its end, which is how it reports this.
     await prisma.$transaction([
       prisma.importJobItem.updateMany({

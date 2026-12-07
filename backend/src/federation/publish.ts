@@ -16,7 +16,7 @@ import { PROFILE_PROVIDER_VERSION, storedProfile } from "../services/printProfil
 import { plateStillNames, plateThumbPath } from "../services/printService";
 import { coverOut, coverPath } from "../services/publicProfileService";
 import { achievementsOf } from "../services/achievementService";
-import { getAchievementSettings } from "../services/settingsService";
+import { getAchievementSettings, getSocialSettings } from "../services/settingsService";
 import { sharedAtOf, sharedModelCounts, sharedModelsWhere, sharers } from "../services/socialService";
 import { FOLDER_MAX, folderLevels, folderPath } from "../utils/fileFolder";
 import { HttpError } from "../utils/fileUtils";
@@ -145,6 +145,55 @@ export async function directory(page = 0): Promise<unknown> {
   };
 }
 
+const SNAPSHOT_LAG_MS = 60_000;
+
+/** The public rooms hosted here, for partners' people to join (federation/chats.ts). Null while chats are off: they can't
+ *  be listed for now, which isn't the same as there being none (a partner would take them all as gone). */
+export async function publicRooms(): Promise<unknown | null> {
+  // As of a minute before it's read, in the host's time as its rooms' updates are, and a partner keeps whichever is
+  // newer. A room's update is dated inside its change's transaction (at most 30 s, withPartners in chatService), so one
+  // this read can't see yet is still the newer: a room made public or private meanwhile isn't undone by it.
+  const asOf = new Date(Date.now() - SNAPSHOT_LAG_MS);
+  const runtime = await getRuntime();
+  const { enabled, chats } = await getSocialSettings();
+  if (!enabled || !chats) return null;
+  const { MAX_LISTED_ROOMS, roomUrl } = await import("./chats");
+  const where = { kind: "ROOM" as const, isPublic: true, hostPeerId: null };
+  // Both from one snapshot: a room going between the two can't make a list cut short look whole.
+  const [rooms, total] = await prisma.$transaction(
+    [
+      prisma.chat.findMany({
+        where,
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          _count: { select: { members: true, remoteMembers: true } },
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: MAX_LISTED_ROOMS,
+      }),
+      prisma.chat.count({ where }),
+    ],
+    { isolationLevel: "RepeatableRead" },
+  );
+  return {
+    "@context": CONTEXT,
+    id: `${runtime.origin}${AP_PREFIX}/rooms`,
+    type: "OrderedCollection",
+    updated: asOf.toISOString(),
+    // All of them, when more than are listed: a partner then doesn't take one missing as no longer listed.
+    totalItems: total,
+    orderedItems: rooms.map((room) => ({
+      id: roomUrl(runtime, room.id),
+      type: "Group",
+      name: room.name ?? "Room",
+      summary: room.description ?? undefined,
+      "thingport:memberCount": room._count.members + room._count.remoteMembers,
+    })),
+  };
+}
+
 /** One person here who shares something, at the id the directory gives them; null for anyone else. */
 export async function person(userId: string): Promise<unknown | null> {
   const runtime = await getRuntime();
@@ -224,8 +273,12 @@ async function people(runtime: Runtime, shared: { userId: string; at: Date }[]):
 
 /** Where a partner gets someone's avatar, versioned so a new one gets a new address: a drawn one by what's drawn. Null
  *  for none. */
-export async function avatarIcon(runtime: Pick<Runtime, "origin">, userId: string): Promise<string | null> {
-  const avatar = await resolveAvatar(userId).catch(() => null);
+export async function avatarIcon(
+  runtime: Pick<Runtime, "origin">,
+  userId: string,
+  options: Parameters<typeof resolveAvatar>[1] = {},
+): Promise<string | null> {
+  const avatar = await resolveAvatar(userId, options).catch(() => null);
   const version =
     avatar?.kind === "file"
       ? mtime(avatar.path)

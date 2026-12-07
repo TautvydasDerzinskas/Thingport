@@ -14,6 +14,7 @@ export type NotificationType =
   | "federation"
   | "share"
   | "achievement"
+  | "tool"
   | "general";
 
 /** The tabs. "system" holds announcements from the Thingport repo. */

@@ -62,6 +62,12 @@ function pluralRules(language: string): Intl.PluralRules {
  * `t` for one widget or tool in one language. A key with no words anywhere comes back as itself, so a label that
  * was never written shows up on screen rather than leaving a blank.
  */
+/** A label the words have themselves, as text: never one an object has by default, such as "constructor". */
+function own(words: Record<string, string>, key: string): string | undefined {
+  const text = Object.hasOwn(words, key) ? words[key] : undefined;
+  return typeof text === "string" ? text : undefined;
+}
+
 export function translator(locales: Locales, language: string): Translate {
   // "pt-BR" takes its "pt" where it has no "pt-BR" of its own.
   const chosen = locales[language] ?? locales[language.split("-")[0]] ?? {};
@@ -70,19 +76,27 @@ export function translator(locales: Locales, language: string): Translate {
   const englishRules = pluralRules(FALLBACK);
   // English's forms follow English's rules: a language without the key mustn't get "1 pieces".
   const plural = (words: Record<string, string>, key: string, form: string) =>
-    words[`${key}.${form}`] ?? words[`${key}.other`];
+    own(words, `${key}.${form}`) ?? own(words, `${key}.other`);
   return (key, vars) => {
-    const count = typeof vars?.count === "number" ? vars.count : null;
+    // One rule for every value, `count` included: text, a number or true/false, wherever the object keeps it, so a value
+    // that picks a plural form is the one that fills it in, and a name every object has (a function) fills nothing.
+    const valueOf = (name: string) => {
+      const value = vars?.[name];
+      return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? value : undefined;
+    };
+    const given = valueOf("count");
+    const count = typeof given === "number" ? given : null;
     // The user's own words first, plural or plain, so a translation behind English's plural forms still shows.
     const text =
       (count === null ? undefined : plural(chosen, key, rules.select(count))) ??
-      chosen[key] ??
+      own(chosen, key) ??
       (count === null ? undefined : plural(fallback, key, englishRules.select(count))) ??
-      fallback[key] ??
+      own(fallback, key) ??
       key;
     if (!vars) return text;
-    return text.replace(/\{(\w+)\}/g, (whole, name: string) =>
-      name in vars ? String(vars[name as keyof typeof vars]) : whole,
-    );
+    return text.replace(/\{(\w+)\}/g, (whole, name: string) => {
+      const value = valueOf(name);
+      return value === undefined ? whole : String(value);
+    });
   };
 }
