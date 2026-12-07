@@ -1331,7 +1331,7 @@ describe("the catalogue generator", () => {
     }
   });
 
-  it("sizes a fork's lists as it does, Snapmaker Orca padding none, sizing its own extruder options", () => {
+  it("sizes a fork's lists as it does, Snapmaker Orca padding none, Creality Print by its own sizes", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-fork-lists-"));
     const write = (file: string, json: object) => {
       fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -1378,10 +1378,61 @@ describe("the catalogue generator", () => {
         single_extruder_multi_material: "0",
         extruder_variant_list: ["Direct Drive Standard,Direct Drive High Flow", "Direct Drive Standard"],
       });
+      // Creality Print sizes them with single-extruder multi-material on too: one layer height limit per nozzle.
+      write("Acme/machine/Acme One 1.0.json", {
+        type: "machine",
+        name: "Acme One 1.0",
+        instantiation: "true",
+        printer_model: "Acme One",
+        printer_variant: "1.0",
+        nozzle_diameter: ["1.0"],
+        single_extruder_multi_material: "1",
+        min_layer_height: ["0.08", "0.12"],
+      });
+      // As many nozzle variants as extruder variants: Creality Print keeps a layer height limit for each.
+      write("Acme/machine/Acme One 1.2.json", {
+        type: "machine",
+        name: "Acme One 1.2",
+        instantiation: "true",
+        printer_model: "Acme One",
+        printer_variant: "1.2",
+        nozzle_diameter: ["1.2"],
+        single_extruder_multi_material: "0",
+        printer_extruder_variant: ["Direct Drive Standard", "Direct Drive High Flow"],
+        printer_nozzle_variant: ["0", "1"],
+        min_layer_height: ["0.08", "0.12"],
+      });
+      // No extruder variants: Creality Print gives a variant option one item, the others one per nozzle.
+      write("Acme/machine/Acme One 1.4.json", {
+        type: "machine",
+        name: "Acme One 1.4",
+        instantiation: "true",
+        printer_model: "Acme One",
+        printer_variant: "1.4",
+        nozzle_diameter: ["1.4", "1.4"],
+        single_extruder_multi_material: "0",
+        printer_extruder_variant: [],
+        retraction_length: ["1", "2"],
+      });
+      // Elegoo Slicer pads only its own variant options, which the junction deviation isn't: it keeps all three.
+      write("Acme/machine/Acme One 1.6.json", {
+        type: "machine",
+        name: "Acme One 1.6",
+        instantiation: "true",
+        printer_model: "Acme One",
+        printer_variant: "1.6",
+        nozzle_diameter: ["1.6"],
+        single_extruder_multi_material: "1",
+        machine_max_junction_deviation: ["0.01", "0.02", "0.03"],
+      });
       for (const [name, condition] of [
         ["Third speed", "machine_max_speed_x[2] == 200"],
         ["Prime", "z_hop_when_prime[1]"],
         ["Rebuilt", "printer_extruder_id[2] == 2"],
+        ["Second limit", "min_layer_height[1] == 0.12"],
+        ["Second retraction", "retraction_length[1] == 2"],
+        ["One retraction", "retraction_length[1] == 1"],
+        ["Third deviation", "machine_max_junction_deviation[2] == 0.03"],
       ])
         write(`Acme/process/${name}.json`, {
           type: "process",
@@ -1399,6 +1450,16 @@ describe("the catalogue generator", () => {
       expect(fits("snapmaker-orca", "Acme One 0.6")).toContain("Prime");
       expect(fits("orcaslicer", "Acme One 0.8")).toContain("Rebuilt");
       expect(fits("crealityprintlink", "Acme One 0.8")).not.toContain("Rebuilt");
+      expect(fits("snapmaker-orca", "Acme One 1.0")).toContain("Second limit");
+      expect(fits("crealityprintlink", "Acme One 1.0")).not.toContain("Second limit");
+      expect(fits("orcaslicer", "Acme One 1.2")).not.toContain("Second limit");
+      expect(fits("crealityprintlink", "Acme One 1.2")).toContain("Second limit");
+      expect(fits("snapmaker-orca", "Acme One 1.4")).toContain("Second retraction");
+      expect(fits("crealityprintlink", "Acme One 1.4")).not.toContain("Second retraction");
+      // One item, read past: none would be refused.
+      expect(fits("crealityprintlink", "Acme One 1.4")).toContain("One retraction");
+      expect(fits("orcaslicer", "Acme One 1.6")).not.toContain("Third deviation");
+      expect(fits("elegooslicer", "Acme One 1.6")).toContain("Third deviation");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

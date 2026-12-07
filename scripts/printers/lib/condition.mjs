@@ -63,7 +63,7 @@ const LEADING_INTEGER = /^[+-]?\d+/;
 
 /** The number a C++ stream reads (operator>>) at the start of a text, as text; null where it reads none. As far as
  *  it's a number, but one it reads on into an exponent with no digits ("0.4e", "1E+") fails the read. */
-export function streamNumber(text, integers = false) {
+function streamNumber(text, integers = false) {
   const number = (integers ? LEADING_INTEGER : LEADING_NUMBER).exec(text)?.[0];
   if (number === undefined) return null;
   return !integers && !/e/i.test(number) && /^e/i.test(text.slice(number.length)) ? null : number;
@@ -246,6 +246,13 @@ function numberText(x) {
 // The types whose values the placeholder parser gives as whole numbers (an enum list's item as its number, in
 // OrcaSlicer), and the lists OrcaSlicer reads without an index.
 const INTEGER_TYPES = new Set(["coInt", "coInts", "coEnums"]);
+// The types PrusaSlicer 2.5's parser gives a value of (scalar_ and vector_variable_reference): any other, an enum's,
+// it refuses ("Unknown scalar variable type").
+const PRUSA25_READS = new Set(
+  ["Float", "Int", "String", "Percent", "Point", "Bool"]
+    .flatMap((t) => [`co${t}`, `co${t}s`])
+    .concat("coFloatOrPercent"),
+);
 const UNINDEXED_LISTS = new Set(["coFloats", "coFloatsOrPercents"]);
 
 // Values as the placeholder parser types them: { t: "int" | "double" | "bool" | "string", v }. A number of a setting
@@ -468,6 +475,7 @@ export class Condition {
     const declared = ctx.prusa25 && type ? (type.endsWith("s") ? "list" : "single") : null;
     if (!indexNode && declared === "list") throw new Error(`${name} is a list, read without an index`);
     if (indexNode && declared === "single") throw new Error(`${name} is a single value, not a list to index`);
+    if (declared && !PRUSA25_READS.has(type)) throw new Error(`${name} is of a type PrusaSlicer 2.5 doesn't read`);
     if (!Array.isArray(value)) {
       // PrusaSlicer refuses an index on a single value (store_variable_index), as Bambu Studio does
       // (vector_variable_reference); OrcaSlicer reads past it.

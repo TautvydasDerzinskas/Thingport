@@ -81,7 +81,7 @@ export type OutBuildItem = {
   printable: string;
   sourceObjectId: string;
   sourceInstanceId: number;
-  /** The model file the item placed its object from, where that isn't the root one, whose objects plates don't name. */
+  /** The model file the item names (`p:path`), the root one too: plates name only items naming none. */
   sourcePath: string | null;
   outInstanceId?: number;
 };

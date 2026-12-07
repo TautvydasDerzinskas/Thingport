@@ -14,7 +14,7 @@
 import { readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Condition, streamNumber } from "./lib/condition.mjs";
+import { Condition, optionValue } from "./lib/condition.mjs";
 import { PRUSA_OPTIONS } from "./lib/optionTypes.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -450,6 +450,8 @@ const FLOAT_OR_PERCENT = new Set(
 );
 
 /** Whether text is a number in a form the slicer reads one: decimal, signed or not, `1.5e1` too, but not `0xDC`. */
+// The types PrusaSlicer reads a number of, item by item for a list.
+const NUMBER_TYPES = new Set(["coInt", "coInts", "coFloat", "coFloats", "coPercent", "coPercents"]);
 const isNumber = (text) => /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) && Number.isFinite(Number(text));
 // A setting's number as PrusaSlicer reads it, NaN for one it won't ("0x1").
 const decimal = (value) => (isNumber(String(value ?? "").trim()) ? Number(value) : NaN);
@@ -483,9 +485,16 @@ function settingsEnv(keys) {
       env[key] = flags.length > 1 ? flags : flags[0];
       continue;
     }
-    // A whole number as PrusaSlicer reads one (ConfigOptionInt's `iss >> value`): as far as it's whole, 2.5 being 2.
-    const whole = ["coInt", "coInts"].includes(placeholderType(key));
-    const numbers = items.every(isNumber) ? items.map((item) => Number(whole ? streamNumber(item, true) : item)) : null;
+    // A number as PrusaSlicer reads its type (deserialize's `iss >> value`): a single one as far as it's one (3mm is 3,
+    // 250,300 is 250), a whole one as far as it's whole (3.5 is 3), a list's items at commas; a single one it can't read
+    // is left out, so a condition naming it isn't read.
+    const type = placeholderType(key);
+    if (NUMBER_TYPES.has(type)) {
+      const read = optionValue(type, key, text, "prusa");
+      if (read !== undefined) env[key] = Array.isArray(read) && read.length === 1 ? read[0] : read;
+      continue;
+    }
+    const numbers = items.every(isNumber) ? items.map(Number) : null;
     env[key] = numbers ? (numbers.length > 1 ? numbers : numbers[0]) : value;
   }
   return env;

@@ -47,9 +47,11 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
   per-extruder lists sized as the slicer sizes them when it loads the preset (PrusaSlicer's one item per nozzle;
   OrcaSlicer's padded to one per extruder variant, and without single-extruder multi-material its variants rebuilt one
   list per nozzle and each of its extruder options sized per nozzle or variant; Elegoo Slicer and Orca-Flashforge as
-  OrcaSlicer, each by its own extruder options, and padding each base preset before another inherits it too; Creality
-  Print, Snapmaker Orca and Anycubic Slicer Next padding none and rebuilding no variants, only sizing their own
-  extruder options; Bambu Studio and QIDI Studio doing none of it, keeping a printer's lists as written), and an item
+  OrcaSlicer, each by its own extruder and variant options, and padding each base preset before another inherits it
+  too; Snapmaker Orca and Anycubic Slicer Next padding none and rebuilding no variants, sizing their own extruder options
+  per nozzle; Creality Print as they do but with single-extruder multi-material on too, its variant options per extruder
+  variant (one where there are none) and its layer height limits one per extruder variant where a printer gives as many
+  nozzle variants; Bambu Studio and QIDI Studio doing none of it, keeping a printer's lists as written), and an item
   of an Orca-format slicer's lists of enums as the number its own name stands for. A JSON setting that isn't text or a
   list (null, a number, true), or a list of mixed items, is passed over, as the Orca forks pass it
   over, leaving the inherited one; a JSON list is read from the text the slicers make of it, a list within it set apart
@@ -66,8 +68,8 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
   doesn't let be nil fails the file (PrusaSlicer's bundle) when the slicer loads it: the reader passes that setting
   over, leaving the inherited one, and reports it. `lib/optionTypes.mjs`
   holds those types, defaults, numbers, the options that may be nil and the options sized to a printer's nozzles for
-  PrusaSlicer and each Orca-format source, and the lists OrcaSlicer sizes to its extruder variants (a fork that has
-  variants is sized as OrcaSlicer sizes them);
+  PrusaSlicer and each Orca-format source, and the options each Orca-format source sizes to its extruder variants, where
+  it has them;
   `scripts/printers/option-types.mjs` generates it from their `PrintConfig.cpp`, `Preset.cpp` and `PrintConfig.hpp`.
 
 A copy for a printer (`backend/src/adapter/printer.ts`) names these presets. What it needs for one printer in one slicer

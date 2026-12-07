@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Condition, holdsNil, optionValue } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
-import { ORCA_EXTRUDER_KEYS, ORCA_VARIANT_KEYS, ORCA_VARIANT_PAIR_KEYS, SLICER_TABLES } from "./optionTypes.mjs";
+import { ORCA_EXTRUDER_KEYS, SLICER_TABLES } from "./optionTypes.mjs";
 
 // Template printers, not real ones.
 const SKIP_VENDORS = new Set(["Custom", "OrcaArena"]);
@@ -67,6 +67,10 @@ const KEEPS_LISTS = new Set(["bambustudio", "qidistudio"]);
 // (extend_extruder_variant): the other forks size each list alone.
 const EXTENDS_VARIANTS = new Set(["orcaslicer", "elegooslicer", "orca-flashforge"]);
 
+// The slicers whose Preset::normalize sizes a printer's lists with single-extruder multi-material on too, and whose
+// get_parameter_size gives the layer height limits a row per nozzle variant and the variants one where there are none.
+const NOZZLE_ROWS = new Set(["crealityprintlink"]);
+
 const slicers = new Map();
 /** How a slicer of OrcaSlicer's format reads a preset, by its source id (OrcaSlicer's for one option-types.mjs hasn't
  *  read): the type it reads each option as, the number each name of its lists of enums stands for, its rules for a
@@ -85,8 +89,12 @@ function slicerOf(id) {
     readsIncludes: READS_INCLUDES.has(id),
     keepsLists: KEEPS_LISTS.has(id),
     extendsVariants: EXTENDS_VARIANTS.has(id),
-    // The options it sizes to a printer's nozzles (its extruder option keys).
+    // The options it sizes to a printer's nozzles (its extruder option keys), and to its extruder variants or twice
+    // them, where it has any.
     extruderKeys: tables.extruderKeys ?? ORCA_EXTRUDER_KEYS,
+    variantKeys: new Set(tables.variantKeys),
+    variantPairKeys: tables.variantPairKeys ?? [],
+    nozzleRows: NOZZLE_ROWS.has(id),
   };
   slicer.defaults = Object.fromEntries(
     Object.entries(tables.printerDefaults)
@@ -116,7 +124,6 @@ function conditionOf(src) {
 
 // The list types with a value that may be nil, which one holding no other reads as (is_nil).
 const NIL_LISTS = new Set(["coFloats", "coPercents", "coFloatsOrPercents", "coInts", "coEnums", "coBools"]);
-const VARIANT_KEYS = new Set(ORCA_VARIANT_KEYS);
 
 /** A list cut or grown to `n` items as the slicer resizes one (ConfigOptionVector::resize): grown with its first item,
  *  or with `fill` where it has none, its default's first. */
@@ -128,10 +135,10 @@ const variantCount = (settings) => settings.printer_extruder_variant?.length ?? 
 /** A machine's settings padded as the slicer pads each preset it loads (extend_default_config_length): one item per
  *  extruder variant (printer_extruder_variant), two for a machine limit, a list holding nothing but nil taking the first
  *  of `defaults`' (its parent's, or the slicer's defaults); a list of text or points it can't grow from nothing stays
- *  empty. `types`: the slicer's option types. */
-function padLists(settings, defaults, types) {
-  padKeys(settings, ORCA_VARIANT_KEYS, variantCount(settings), defaults, types);
-  padKeys(settings, ORCA_VARIANT_PAIR_KEYS, variantCount(settings) * 2, defaults, types);
+ *  empty. The keys are the slicer's own (slicerOf). */
+function padLists(settings, defaults, slicer) {
+  padKeys(settings, slicer.variantKeys, variantCount(settings), defaults, slicer.types);
+  padKeys(settings, slicer.variantPairKeys, variantCount(settings) * 2, defaults, slicer.types);
 }
 
 function padKeys(settings, keys, n, defaults, types) {
@@ -144,18 +151,37 @@ function padKeys(settings, keys, n, defaults, types) {
   }
 }
 
+/** The length the slicer sizes one of its extruder options to (get_parameter_size): the printer's extruder variants for
+ *  one it sizes to them, else its nozzles. Creality Print's (NOZZLE_ROWS) gives a layer height limit one item per
+ *  extruder variant where the printer gives as many nozzle variants, and a variant option one item where it gives no
+ *  variants. */
+function parameterSize(settings, slicer, key) {
+  if (!slicer.nozzleRows) return slicer.variantKeys.has(key) ? variantCount(settings) : settings.nozzle_diameter.length;
+  const rows = Array.isArray(settings.printer_extruder_variant) ? settings.printer_extruder_variant.length : 0;
+  const nozzleVariants = settings.printer_nozzle_variant;
+  if (
+    (key === "min_layer_height" || key === "max_layer_height") &&
+    Array.isArray(nozzleVariants) &&
+    nozzleVariants.length &&
+    nozzleVariants.length === rows
+  )
+    return rows;
+  return slicer.variantKeys.has(key) ? rows || 1 : settings.nozzle_diameter.length;
+}
+
 /**
- * A machine's per-extruder lists sized as the slicer sizes them when it loads the machine, without single-extruder
- * multi-material (Preset::normalize, set_num_extruders): where it extends the variants (EXTENDS_VARIANTS), one extruder
- * variant list per nozzle, the variants rebuilt from it and the machine limits two per rebuilt variant; then each of its
- * own extruder options one item per nozzle, or per variant (get_parameter_size), an empty one grown from the slicer's
- * defaults (slicerOf). A list sized to the variants that isn't an extruder option (hotend_cooling_rate) keeps its
- * length, as the slicer resizes neither. Only the slicers that pad each preset (PADS_EACH_PRESET) have padded them first
- * (padLists): no other has extend_default_config_length. A slicer that keeps them as written (KEEPS_LISTS) sizes none
- * either, as its vendor loader calls Preset::normalize alone (load_vendor_configs_from_json).
+ * A machine's per-extruder lists sized as the slicer sizes them when it loads the machine (Preset::normalize,
+ * set_num_extruders), without single-extruder multi-material, or with it too in Creality Print (NOZZLE_ROWS): where it
+ * extends the variants (EXTENDS_VARIANTS), one extruder variant list per nozzle, the variants rebuilt from it and the
+ * machine limits two per rebuilt variant; then each of its own extruder options as long as parameterSize says, an empty
+ * one grown from the slicer's defaults (slicerOf). A list sized to the variants that isn't an extruder option
+ * (hotend_cooling_rate) keeps its length, as the slicer resizes neither. Only the slicers that pad each preset
+ * (PADS_EACH_PRESET) have padded them first (padLists): no other has extend_default_config_length. A slicer that keeps
+ * them as written (KEEPS_LISTS) sizes none either, as its vendor loader calls Preset::normalize alone
+ * (load_vendor_configs_from_json).
  */
 function sizeLists(settings, slicer) {
-  if (slicer.keepsLists || settings.single_extruder_multi_material !== false) return;
+  if (slicer.keepsLists || (!slicer.nozzleRows && settings.single_extruder_multi_material !== false)) return;
   const { defaults, types } = slicer;
   const variants = () => variantCount(settings);
   const nozzles = settings.nozzle_diameter.length;
@@ -168,11 +194,11 @@ function sizeLists(settings, slicer) {
     const split = settings.extruder_variant_list.map((v) => String(v).split(/,+/));
     settings.printer_extruder_variant = split.flat();
     settings.printer_extruder_id = split.flatMap((each, i) => each.map(() => i + 1));
-    padKeys(settings, ORCA_VARIANT_PAIR_KEYS, variants() * 2, defaults, types);
+    padKeys(settings, slicer.variantPairKeys, variants() * 2, defaults, types);
   }
   for (const key of slicer.extruderKeys) {
     if (key === "default_filament_profile" || !Array.isArray(settings[key])) continue;
-    settings[key] = resized(settings[key], VARIANT_KEYS.has(key) ? variants() : nozzles, defaults[key]?.[0]);
+    settings[key] = resized(settings[key], parameterSize(settings, slicer, key), defaults[key]?.[0]);
   }
 }
 
@@ -520,7 +546,7 @@ export function readOrcaProfiles(sourceDir, source) {
         if (value === undefined) delete settings[key];
         else settings[key] = value;
       }
-      padLists(settings, parent, slicer.types);
+      padLists(settings, parent, slicer);
       if (instantiated(own)) sizeLists(settings, slicer);
       padded.set(name, settings);
       return settings;

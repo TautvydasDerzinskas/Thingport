@@ -2,8 +2,7 @@
 // the release sources.json pins: don't edit it, run that again after bumping one. Each option the slicer knows, by key:
 // the type it reads it as; the default of each option a printer preset holds, as a preset file writes it; the options
 // it lets be nil; the number each name of a list of enums stands for, where a condition reads one; the options it sizes
-// to a printer's nozzles; and those OrcaSlicer sizes to its extruder variants, as the other slicers of OrcaSlicer's
-// format that have them are read sizing them.
+// to a printer's nozzles; and those it sizes to its extruder variants, where it has them.
 
 const words = (text) => text.trim().split(/\s+/);
 const table = (groups) =>
@@ -1262,6 +1261,23 @@ export const BAMBUSTUDIO_EXTRUDER_KEYS = words(`
   z_hop_types
 `);
 
+/** The options Bambu Studio v02.09.01.70 sizes to a printer's extruder variants. */
+export const BAMBUSTUDIO_VARIANT_KEYS = words(`
+  deretraction_speed hotend_cooling_rate hotend_cooling_rate_on_rack hotend_heating_rate long_retractions_when_cut
+  nozzle_flush_dataset nozzle_volume printer_extruder_id printer_extruder_variant retract_before_wipe
+  retract_length_toolchange retract_lift_above retract_lift_below retract_restart_extra
+  retract_restart_extra_toolchange retract_when_changing_layer retraction_distances_when_cut retraction_length
+  retraction_minimum_travel retraction_speed wipe wipe_distance z_hop z_hop_types
+`);
+
+/** The options Bambu Studio v02.09.01.70 sizes to twice a printer's extruder variants. */
+export const BAMBUSTUDIO_VARIANT_PAIR_KEYS = words(`
+  machine_max_acceleration_e machine_max_acceleration_extruding machine_max_acceleration_retracting
+  machine_max_acceleration_travel machine_max_acceleration_x machine_max_acceleration_y machine_max_acceleration_z
+  machine_max_jerk_e machine_max_jerk_x machine_max_jerk_y machine_max_jerk_z machine_max_speed_e machine_max_speed_x
+  machine_max_speed_y machine_max_speed_z
+`);
+
 /** Creality Print v7.3.1's 746. */
 export const CREALITYPRINTLINK_OPTIONS = table({
   coBool: `
@@ -1710,6 +1726,23 @@ export const CREALITYPRINTLINK_EXTRUDER_KEYS = words(`
   retraction_minimum_travel retraction_speed travel_slope wipe wipe_distance z_hop z_hop_types
 `);
 
+/** The options Creality Print v7.3.1 sizes to a printer's extruder variants. */
+export const CREALITYPRINTLINK_VARIANT_KEYS = words(`
+  deretraction_speed hotend_cooling_rate hotend_heating_rate long_retractions_when_cut nozzle_flush_dataset
+  nozzle_type nozzle_volume printer_extruder_id printer_extruder_variant printer_nozzle_variant retract_before_wipe
+  retract_length_toolchange retract_lift_above retract_lift_below retract_lift_enforce retract_restart_extra
+  retract_restart_extra_toolchange retract_when_changing_layer retraction_distances_when_cut retraction_length
+  retraction_minimum_travel retraction_speed travel_slope wipe wipe_distance z_hop z_hop_types
+`);
+
+/** The options Creality Print v7.3.1 sizes to twice a printer's extruder variants. */
+export const CREALITYPRINTLINK_VARIANT_PAIR_KEYS = words(`
+  machine_max_acceleration_e machine_max_acceleration_extruding machine_max_acceleration_retracting
+  machine_max_acceleration_travel machine_max_acceleration_x machine_max_acceleration_y machine_max_acceleration_z
+  machine_max_jerk_e machine_max_jerk_x machine_max_jerk_y machine_max_jerk_z machine_max_speed_e machine_max_speed_x
+  machine_max_speed_y machine_max_speed_z
+`);
+
 /** Elegoo Slicer v1.5.3.5's 738. */
 export const ELEGOOSLICER_OPTIONS = table({
   coBool: `
@@ -2138,6 +2171,23 @@ export const ELEGOOSLICER_EXTRUDER_KEYS = words(`
   retract_lift_below retract_lift_enforce retract_restart_extra retract_restart_extra_toolchange
   retract_when_changing_layer retraction_distances_when_cut retraction_length retraction_minimum_travel
   retraction_speed travel_slope wipe wipe_distance z_hop z_hop_types
+`);
+
+/** The options Elegoo Slicer v1.5.3.5 sizes to a printer's extruder variants. */
+export const ELEGOOSLICER_VARIANT_KEYS = words(`
+  deretraction_speed long_retractions_when_cut nozzle_flush_dataset nozzle_type nozzle_volume printer_extruder_id
+  printer_extruder_variant retract_before_wipe retract_length_toolchange retract_lift_above retract_lift_below
+  retract_lift_enforce retract_restart_extra retract_restart_extra_toolchange retract_when_changing_layer
+  retraction_distances_when_cut retraction_length retraction_minimum_travel retraction_speed travel_slope wipe
+  wipe_distance z_hop z_hop_types
+`);
+
+/** The options Elegoo Slicer v1.5.3.5 sizes to twice a printer's extruder variants. */
+export const ELEGOOSLICER_VARIANT_PAIR_KEYS = words(`
+  machine_max_acceleration_e machine_max_acceleration_extruding machine_max_acceleration_retracting
+  machine_max_acceleration_travel machine_max_acceleration_x machine_max_acceleration_y machine_max_acceleration_z
+  machine_max_jerk_e machine_max_jerk_x machine_max_jerk_y machine_max_jerk_z machine_max_speed_e machine_max_speed_x
+  machine_max_speed_y machine_max_speed_z
 `);
 
 /** Snapmaker Orca v2.4.1's 680. */
@@ -3268,6 +3318,23 @@ export const ORCA_FLASHFORGE_EXTRUDER_KEYS = words(`
   retraction_speed travel_slope wipe wipe_distance z_hop z_hop_types
 `);
 
+/** The options Orca-Flashforge 1.7.15 sizes to a printer's extruder variants. */
+export const ORCA_FLASHFORGE_VARIANT_KEYS = words(`
+  deretraction_speed long_retractions_when_cut nozzle_flush_dataset nozzle_type nozzle_volume printer_extruder_id
+  printer_extruder_variant retract_before_wipe retract_length_toolchange retract_lift_above retract_lift_below
+  retract_lift_enforce retract_restart_extra retract_restart_extra_toolchange retract_when_changing_layer
+  retraction_distances_when_cut retraction_length retraction_minimum_travel retraction_speed travel_slope wipe
+  wipe_distance z_hop z_hop_types
+`);
+
+/** The options Orca-Flashforge 1.7.15 sizes to twice a printer's extruder variants. */
+export const ORCA_FLASHFORGE_VARIANT_PAIR_KEYS = words(`
+  machine_max_acceleration_e machine_max_acceleration_extruding machine_max_acceleration_retracting
+  machine_max_acceleration_travel machine_max_acceleration_x machine_max_acceleration_y machine_max_acceleration_z
+  machine_max_jerk_e machine_max_jerk_x machine_max_jerk_y machine_max_jerk_z machine_max_speed_e machine_max_speed_x
+  machine_max_speed_y machine_max_speed_z
+`);
+
 /** QIDI Studio v2.07.02.73's 665. */
 export const QIDISTUDIO_OPTIONS = table({
   coBool: `
@@ -3704,6 +3771,23 @@ export const QIDISTUDIO_EXTRUDER_KEYS = words(`
   retraction_minimum_travel retraction_speed wipe wipe_distance z_hop z_hop_types
 `);
 
+/** The options QIDI Studio v2.07.02.73 sizes to a printer's extruder variants. */
+export const QIDISTUDIO_VARIANT_KEYS = words(`
+  deretraction_speed hotend_cooling_rate hotend_heating_rate long_retractions_when_cut nozzle_flush_dataset
+  nozzle_type nozzle_volume printer_extruder_id printer_extruder_variant retract_before_wipe retract_length_toolchange
+  retract_lift_above retract_lift_below retract_restart_extra retract_restart_extra_toolchange
+  retract_when_changing_layer retraction_distances_when_cut retraction_length retraction_minimum_travel
+  retraction_speed wipe wipe_distance z_hop z_hop_types
+`);
+
+/** The options QIDI Studio v2.07.02.73 sizes to twice a printer's extruder variants. */
+export const QIDISTUDIO_VARIANT_PAIR_KEYS = words(`
+  machine_max_acceleration_e machine_max_acceleration_extruding machine_max_acceleration_retracting
+  machine_max_acceleration_travel machine_max_acceleration_x machine_max_acceleration_y machine_max_acceleration_z
+  machine_max_jerk_e machine_max_jerk_x machine_max_jerk_y machine_max_jerk_z machine_max_speed_e machine_max_speed_x
+  machine_max_speed_y machine_max_speed_z
+`);
+
 /** Each slicer's tables, by its id in sources.json. */
 export const SLICER_TABLES = {
   prusaslicer: {
@@ -3717,6 +3801,8 @@ export const SLICER_TABLES = {
     printerDefaults: ORCA_PRINTER_DEFAULTS,
     nullableKeys: ORCA_NULLABLE_KEYS,
     extruderKeys: ORCA_EXTRUDER_KEYS,
+    variantKeys: ORCA_VARIANT_KEYS,
+    variantPairKeys: ORCA_VARIANT_PAIR_KEYS,
     enumValues: ORCA_ENUM_VALUES,
   },
   bambustudio: {
@@ -3724,6 +3810,8 @@ export const SLICER_TABLES = {
     printerDefaults: BAMBUSTUDIO_PRINTER_DEFAULTS,
     nullableKeys: BAMBUSTUDIO_NULLABLE_KEYS,
     extruderKeys: BAMBUSTUDIO_EXTRUDER_KEYS,
+    variantKeys: BAMBUSTUDIO_VARIANT_KEYS,
+    variantPairKeys: BAMBUSTUDIO_VARIANT_PAIR_KEYS,
     enumValues: BAMBUSTUDIO_ENUM_VALUES,
   },
   crealityprintlink: {
@@ -3731,6 +3819,8 @@ export const SLICER_TABLES = {
     printerDefaults: CREALITYPRINTLINK_PRINTER_DEFAULTS,
     nullableKeys: CREALITYPRINTLINK_NULLABLE_KEYS,
     extruderKeys: CREALITYPRINTLINK_EXTRUDER_KEYS,
+    variantKeys: CREALITYPRINTLINK_VARIANT_KEYS,
+    variantPairKeys: CREALITYPRINTLINK_VARIANT_PAIR_KEYS,
     enumValues: CREALITYPRINTLINK_ENUM_VALUES,
   },
   elegooslicer: {
@@ -3738,6 +3828,8 @@ export const SLICER_TABLES = {
     printerDefaults: ELEGOOSLICER_PRINTER_DEFAULTS,
     nullableKeys: ELEGOOSLICER_NULLABLE_KEYS,
     extruderKeys: ELEGOOSLICER_EXTRUDER_KEYS,
+    variantKeys: ELEGOOSLICER_VARIANT_KEYS,
+    variantPairKeys: ELEGOOSLICER_VARIANT_PAIR_KEYS,
     enumValues: ELEGOOSLICER_ENUM_VALUES,
   },
   "snapmaker-orca": {
@@ -3759,6 +3851,8 @@ export const SLICER_TABLES = {
     printerDefaults: ORCA_FLASHFORGE_PRINTER_DEFAULTS,
     nullableKeys: ORCA_FLASHFORGE_NULLABLE_KEYS,
     extruderKeys: ORCA_FLASHFORGE_EXTRUDER_KEYS,
+    variantKeys: ORCA_FLASHFORGE_VARIANT_KEYS,
+    variantPairKeys: ORCA_FLASHFORGE_VARIANT_PAIR_KEYS,
     enumValues: ORCA_FLASHFORGE_ENUM_VALUES,
   },
   qidistudio: {
@@ -3766,6 +3860,8 @@ export const SLICER_TABLES = {
     printerDefaults: QIDISTUDIO_PRINTER_DEFAULTS,
     nullableKeys: QIDISTUDIO_NULLABLE_KEYS,
     extruderKeys: QIDISTUDIO_EXTRUDER_KEYS,
+    variantKeys: QIDISTUDIO_VARIANT_KEYS,
+    variantPairKeys: QIDISTUDIO_VARIANT_PAIR_KEYS,
     enumValues: QIDISTUDIO_ENUM_VALUES,
   },
 };

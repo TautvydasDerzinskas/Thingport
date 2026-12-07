@@ -23,7 +23,7 @@ const SLICERS = [
 ];
 // Every other source of OrcaSlicer's format (Bambu Studio and the slicers built on either) is read with its own types,
 // enum numbers, printer defaults and options it sizes to a printer's nozzles, written as <PREFIX>_OPTIONS and so on, the
-// prefix from its id; its extruder variants, where it has them, as OrcaSlicer's.
+// prefix from its id; and those it sizes to its extruder variants, where it has them (printer_options_with_variant_1).
 const prefixOf = (id) => id.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
 
 /** The text with its comments blanked out, so a declaration that's commented out isn't read. */
@@ -464,7 +464,7 @@ export function printerDefaults(source, presetSource, headers = []) {
   return { defaults, extruderKeys };
 }
 
-/** OrcaSlicer's printer options it sizes to the extruder variants (printer_options_with_variant_1) and to twice as many
+/** A slicer's printer options it sizes to the extruder variants (printer_options_with_variant_1) and to twice as many
  *  (printer_options_with_variant_2, the machine limits). A printer option it sizes to a print's or a filament's variants
  *  instead, which a printer preset doesn't have, stops it. */
 export function variantKeys(source, printerKeys) {
@@ -532,9 +532,14 @@ async function main() {
     .filter(({ id, format }) => format === "orca" && !SLICERS.some((s) => s.id === id))
     .map(({ id }) => ({ id, prefix: prefixOf(id), lists: "nozzles", enumLists: true }));
   const slicers = [...SLICERS, ...forks];
-  for (const { id, prefix, lists: sizing, enumLists } of slicers) {
+  for (const slicer of slicers) {
+    const { id, prefix, enumLists } = slicer;
     const source = sources.find((s) => s.id === id);
     const config = await read(given[id], source, "PrintConfig.cpp");
+    // A fork sizes some of them to its extruder variants where it has any.
+    if (slicer.lists === "nozzles" && /\bprinter_options_with_variant_1\b/.test(withoutComments(config)))
+      slicer.lists = "variants";
+    const sizing = slicer.lists;
     const preset = await read(given[id], source, "Preset.cpp");
     const header = await read(given[id], source, "PrintConfig.hpp");
     const types = optionTypes(config);
@@ -593,6 +598,9 @@ async function main() {
           `    printerDefaults: ${prefix}_PRINTER_DEFAULTS,`,
           `    nullableKeys: ${prefix}_NULLABLE_KEYS,`,
           ...(lists ? [`    extruderKeys: ${prefix}_EXTRUDER_KEYS,`] : []),
+          ...(lists === "variants"
+            ? [`    variantKeys: ${prefix}_VARIANT_KEYS,`, `    variantPairKeys: ${prefix}_VARIANT_PAIR_KEYS,`]
+            : []),
           ...(enumLists ? [`    enumValues: ${prefix}_ENUM_VALUES,`] : []),
           "  },",
         ].join("\n"),
@@ -603,8 +611,7 @@ async function main() {
 // the release sources.json pins: don't edit it, run that again after bumping one. Each option the slicer knows, by key:
 // the type it reads it as; the default of each option a printer preset holds, as a preset file writes it; the options
 // it lets be nil; the number each name of a list of enums stands for, where a condition reads one; the options it sizes
-// to a printer's nozzles; and those OrcaSlicer sizes to its extruder variants, as the other slicers of OrcaSlicer's
-// format that have them are read sizing them.
+// to a printer's nozzles; and those it sizes to its extruder variants, where it has them.
 
 const words = (text) => text.trim().split(/\\s+/);
 const table = (groups) =>

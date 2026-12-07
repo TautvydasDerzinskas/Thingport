@@ -512,22 +512,32 @@ describe("eufyMake Studio presets", () => {
       ["N", ["F", "G"]],
       ["Thin", ["G"]],
     ]);
-    // A whole number as PrusaSlicer reads one, as far as it's whole: 3.5 perimeters are 3, twice which isn't 7.
+    // A number as PrusaSlicer reads its type: a whole one as far as it's whole, 3.5 perimeters being 3, twice which isn't
+    // 7, and 3mm 3; a list's items at commas, a trailing one ending it.
     const whole = built([
       ...PRINTER,
+      "retract_length = 0.8,",
       "[print:N]",
       "layer_height = 0.2",
       "perimeters = 3.5",
+      "[print:Suffixed]",
+      "layer_height = 0.2",
+      "perimeters = 3mm",
       "[filament:F]",
       "filament_type = PLA",
       "compatible_prints_condition = perimeters * 2 == 6",
       "[filament:G]",
       "filament_type = PLA",
       "compatible_prints_condition = perimeters * 2 == 7",
+      "[filament:H]",
+      "filament_type = PLA",
+      "compatible_printers_condition = retract_length[0] * 2 == 1.6",
     ]);
     expect(whole.printers[0].prints.map((p: { name: string; filaments: string[] }) => [p.name, p.filaments])).toEqual([
-      ["N", ["F"]],
+      ["N", ["F", "H"]],
+      ["Suffixed", ["F", "H"]],
     ]);
+    expect(whole.unreadable).toEqual([]);
     // A text list item by item: `"F";"G"` is F and G.
     const listed = built([
       ...PRINTER,
@@ -672,9 +682,13 @@ describe("eufyMake Studio presets", () => {
       "+nozzle_diameter == 0.4",
       "nozzle_diameter == 0.4",
       'extruder_colour == "#FF0000"',
+      // An enum, which its parser gives no value of ("Unknown scalar variable type").
+      'gcode_flavor == "marlin"',
+      '+gcode_flavor == "marlin"',
     ];
     const bundle = built([
       ...PRINTER,
+      "gcode_flavor = marlin",
       "max_print_height = 250",
       "z_offset = 0",
       'extruder_colour = "#FF0000"',
@@ -701,10 +715,14 @@ describe("eufyMake Studio presets", () => {
       "[print:Other]",
       "layer_height = 0.2",
       'compatible_printers_condition = printer_model == "M5C"',
+      // Read as the single number it is, as far as one is: 250.
+      "[print:Single]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = max_print_height == 250",
       "[filament:F]",
       "filament_type = PLA",
     ]);
-    expect(listed.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["Other"]);
+    expect(listed.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["Other", "Single"]);
     expect(listed.unreadable).toEqual(["max_print_height[1 + 0] == 300"]);
   });
 
