@@ -51,6 +51,12 @@ export function bedGeometry(points) {
 
 /** "0.4" for 0.4, "0.25" for 0.25: how slicers name a nozzle; none for a size of 0, as an unreadable one reads. */
 export function nozzleName(value) {
+  // A number by its value, as its text would read 1.8 in 1.7976931348623157e+308 (what `1e309` reads as) or 0.4 in
+  // -0.4: none for one that isn't a size or rounds past a double's range.
+  if (typeof value === "number") {
+    const size = Math.round(value * 100) / 100;
+    return Number.isFinite(size) && size > 0 ? String(size) : null;
+  }
   const m = /(\d+(?:\.\d+)?)/.exec(String(value ?? ""));
   const size = m ? Math.round(Number(m[1]) * 100) / 100 : 0;
   return size > 0 ? String(size) : null;

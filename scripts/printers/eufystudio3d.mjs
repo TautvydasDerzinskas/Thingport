@@ -703,9 +703,10 @@ export function buildPresets(dir) {
       preset,
       // As the slicer reads it, which the backend looks printers up by; the settings keep it as written.
       model: env.printer_model,
-      // None for a printer whose first size is missing or isn't one (`abc` reads 0), which catalogueProblems reports.
+      // None for a printer whose first size is missing or isn't one (`abc` reads 0, `1e309` a double's range's end),
+      // which catalogueProblems reports.
       nozzle:
-        env.nozzle_diameter[0] > 0 && Number.isFinite(env.nozzle_diameter[0]) ? String(env.nozzle_diameter[0]) : null,
+        env.nozzle_diameter[0] > 0 && env.nozzle_diameter[0] < Number.MAX_VALUE ? String(env.nozzle_diameter[0]) : null,
       bed: keys.bed_shape,
       // As a condition reads it, the slicer's way (`250mm` is 250, `0xFA` is 0): none for one it can't read, or one
       // that isn't a height (0, -1mm).

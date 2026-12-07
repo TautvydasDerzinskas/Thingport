@@ -535,6 +535,18 @@ async function read(given, source, file) {
   return res.text();
 }
 
+/** What a slicer's tables are read from, `readFile` giving each file of its src/libslic3r by name: PrintConfig.cpp,
+ *  Preset.cpp, and PrintConfig.hpp with the headers beside it that it includes, where its enums and the constants
+ *  naming their values are defined, read alike for its defaults and its lists of enums. */
+export async function slicerTables(readFile) {
+  const config = await readFile("PrintConfig.cpp");
+  const preset = await readFile("Preset.cpp");
+  const header = await readFile("PrintConfig.hpp");
+  const included = [...withoutComments(header).matchAll(/^\s*#include\s+"([\w.]+)"/gm)].map((m) => m[1]);
+  const headers = [header, ...(await Promise.all(included.map((file) => readFile(file))))];
+  return { config, headers, types: optionTypes(config), ...printerDefaults(config, preset, headers) };
+}
+
 async function main() {
   const { sources } = JSON.parse(readFileSync(path.join(HERE, "sources.json"), "utf8"));
   const given = Object.fromEntries(process.argv.slice(2).map((arg) => arg.split(/=(.*)/s).slice(0, 2)));
@@ -546,15 +558,13 @@ async function main() {
   for (const slicer of slicers) {
     const { id, prefix, enumLists } = slicer;
     const source = sources.find((s) => s.id === id);
-    const config = await read(given[id], source, "PrintConfig.cpp");
+    const { config, headers, types, defaults, extruderKeys } = await slicerTables((file) =>
+      read(given[id], source, file),
+    );
     // A fork sizes some of them to its extruder variants where it has any.
     if (slicer.lists === "nozzles" && /\bprinter_options_with_variant_1\b/.test(withoutComments(config)))
       slicer.lists = "variants";
     const sizing = slicer.lists;
-    const preset = await read(given[id], source, "Preset.cpp");
-    const header = await read(given[id], source, "PrintConfig.hpp");
-    const types = optionTypes(config);
-    const { defaults, extruderKeys } = printerDefaults(config, preset, [header]);
     const byType = new Map();
     for (const [key, type] of [...types].toSorted(([a], [b]) => a.localeCompare(b)))
       byType.set(type, [...(byType.get(type) ?? []), key]);
@@ -567,9 +577,6 @@ async function main() {
       defaultsBlock(prefix, label, defaults),
     );
     if (enumLists) {
-      // The enums' numbers are in PrintConfig.hpp and the headers beside it that it includes.
-      const included = [...withoutComments(header).matchAll(/^\s*#include\s+"([\w.]+)"/gm)].map((m) => m[1]);
-      const headers = [header, ...(await Promise.all(included.map((file) => read(given[id], source, file))))];
       const lists = [...enumListValues(config, headers)].toSorted(([a], [b]) => a.localeCompare(b));
       const name = (s) => (/^[A-Za-z_$][\w$]*$/.test(s) ? s : JSON.stringify(s));
       blocks.push(

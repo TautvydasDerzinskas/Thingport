@@ -24,6 +24,7 @@ import {
   nullableKeys,
   optionTypes,
   printerDefaults,
+  slicerTables,
   variantKeys,
 } from "../../scripts/printers/option-types.mjs";
 
@@ -518,7 +519,7 @@ describe("the catalogue generator", () => {
     expect([...printerDefaults(config, preset('"gcode_flavor", "bed_shape",')).defaults.keys()]).toContain("bed_shape");
   });
 
-  it("names an enum's default by its number, an alias's as the slicer writes the value they share", () => {
+  it("names an enum's default by its number, an alias's as the slicer writes the value they share", async () => {
     const config = String.raw`
       static t_config_enum_values s_keys_map_Side { { "a", sFirst }, { "z", sAlias } };
       PrintConfigDef::PrintConfigDef() {}
@@ -540,6 +541,15 @@ describe("the catalogue generator", () => {
       side: "z",
       other_side: "z",
     });
+    // So where a header PrintConfig.hpp includes defines the enum, as the tables are read from a slicer's files.
+    const files: Record<string, string> = {
+      "PrintConfig.cpp": config,
+      "Preset.cpp": preset,
+      "PrintConfig.hpp": '#include "Side.hpp"\nnamespace Slic3r {}',
+      "Side.hpp": header,
+    };
+    const tables = await slicerTables(async (file: string) => files[file]);
+    expect(Object.fromEntries(tables.defaults)).toEqual({ side: "z", other_side: "z" });
   });
 
   it("reads a fork's printer defaults: an enum a lambda is given, names and text given as constants, an empty list", () => {
@@ -1896,6 +1906,10 @@ nozzle_diameter = 0.4
 bed_shape = 0x0,200x0,200x200,0x200,1e309x210
 max_print_height = -1mm
 
+[printer:Acme One huge]
+printer_model = ONE
+nozzle_diameter = 1e309
+
 [print:Layer]
 compatible_printers_condition = layer_height == 0.2
 
@@ -1911,6 +1925,8 @@ compatible_printers_condition = true
         ["Acme One HF", "HF0.4", ["Any"]],
         ["Acme One negative", null, ["Any"]],
         ["Acme One overflow", "0.4", ["Any"]],
+        // A size past a double's range, which conditions read as its end, 1.797…e308: no size.
+        ["Acme One huge", null, ["Any"]],
       ]);
       // A bed it can't read, one point at 0,0, of no size: none.
       expect(variants[2].bed).toBeNull();
