@@ -22,6 +22,7 @@ import {
   attrValue,
   readLayout,
   withAttr,
+  withoutComments,
   type Box2,
   type Box3,
   type LayoutItem,
@@ -531,6 +532,24 @@ describe("3MF check for publishing", () => {
       expect((await runThreeMfCheck(copy, rules, printer)).result.issues).toEqual([]);
     },
   );
+
+  it("takes the nozzle a project names over another size its printer preset's name gives", async () => {
+    // A name can be sized from another slicer's preset of it ("Creality Ender-3" is PrusaSlicer's 0.4 and the Orca
+    // slicers' model): what the project's own settings name is its nozzle.
+    const p1s = (nozzle: string | null) =>
+      bambuProject({
+        objects: [coin()],
+        items: [{ object: 0, at: [128, 128] }],
+        settings: {
+          ...P1S_SETTINGS,
+          nozzle_diameter: nozzle === null ? undefined : [nozzle],
+          printer_variant: nozzle ?? undefined,
+        },
+      });
+    expect((await fixed(await p1s("0.6"))).printer).toEqual({ id: "bambulab-p1s", nozzle: "0.6" });
+    // Naming none, it's the name's.
+    expect((await fixed(await p1s(null))).printer).toEqual({ id: "bambulab-p1s", nozzle: "0.4" });
+  });
 
   it("names Bambu Studio as the app of an OrcaSlicer project", async () => {
     const bytes = await bambuProject({
@@ -1552,6 +1571,122 @@ describe("3MF check for publishing", () => {
     expect((await fixed(await shells("close_holes"))).issues.map((issue) => issue.fix)).toEqual([null]);
   });
 
+  it("reads a CDATA section holding a comment's opening as text, and calls a comment left open unreadable", async () => {
+    const zip = await JSZip.loadAsync(
+      await bambuProject({ objects: [coin()], items: [{ object: 0, at: [120, 120] }] }),
+    );
+    const config = await zip.file("Metadata/model_settings.config")!.async("string");
+    const settingsWith = async (text: string) => {
+      zip.file("Metadata/model_settings.config", config.replace("</config>", `${text}\n</config>`));
+      return fixed(await zip.generateAsync({ type: "uint8array" }));
+    };
+    // Valid XML, which the slicer opens: the "<!--" is the CDATA section's text.
+    expect(await settingsWith("<note><![CDATA[<!--]]></note><!-- note -->")).toEqual(await settingsWith(""));
+    // A comment never closed, for which the slicer's XML reader refuses the file.
+    const unreadable = {
+      printer: null,
+      needsPrinter: false,
+      issues: [{ check: "project", problem: "unreadable", plate: null, fix: null }],
+      copy: null,
+    };
+    expect(await settingsWith("<!-- never closed")).toEqual(unreadable);
+    // In the root model or a model file it places, which a file needing no copy has read by the check alone.
+    zip.file("Metadata/model_settings.config", config);
+    for (const name of ["3D/3dmodel.model", "3D/Objects/object_1.model"]) {
+      const model = await zip.file(name)!.async("string");
+      zip.file(name, model.replace("</model>", "<!-- never closed\n</model>"));
+      expect([name, await fixed(await zip.generateAsync({ type: "uint8array" }))]).toEqual([name, unreadable]);
+      zip.file(name, model);
+    }
+    // In a root whose build item names its object in another model part, so places nothing of its own.
+    const root = await zip.file("3D/3dmodel.model")!.async("string");
+    const external = root.replace('<item objectid="2"', '<item p:path="/3D/Objects/object_1.model" objectid="1"');
+    zip.file("3D/3dmodel.model", external);
+    expect((await fixed(await zip.generateAsync({ type: "uint8array" }))).issues).toEqual([]);
+    zip.file("3D/3dmodel.model", external.replace("</model>", "<!-- never closed\n</model>"));
+    expect(await fixed(await zip.generateAsync({ type: "uint8array" }))).toEqual(unreadable);
+  });
+
+  it("reads a vertex and a triangle whose attributes hold a > before their corners", async () => {
+    const bytes = await bambuProject({ objects: [coin()], items: [{ object: 0, at: [120, 120] }] });
+    const zip = await JSZip.loadAsync(bytes);
+    for (const name of Object.keys(zip.files).filter((file) => file.endsWith(".model"))) {
+      const xml = await zip.file(name)!.async("string");
+      zip.file(
+        name,
+        xml.replaceAll("<vertex ", '<vertex note="a>b" ').replaceAll("<triangle ", '<triangle note="a>b" '),
+      );
+    }
+    expect(await fixed(await zip.generateAsync({ type: "uint8array" }))).toEqual(await fixed(bytes));
+  });
+
+  it("reads and merges objects and build items past CDATA sections and instructions, which hold no elements", async () => {
+    const zip = await JSZip.loadAsync(
+      await bambuProject({
+        objects: [coin(), logo(), { name: "Token", mesh: box([-10, -10], [10, 10], 2) }],
+        items: [
+          { object: 0, at: [120, 120] },
+          { object: 1, at: [120, 120] },
+          { object: 2, at: [60, 180] },
+        ],
+      }),
+    );
+    const root = await zip.file("3D/3dmodel.model")!.async("string");
+    const withRoot = async (text: string) => {
+      zip.file("3D/3dmodel.model", text);
+      return fixed(await zip.generateAsync({ type: "uint8array" }));
+    };
+    // An object's tag in a CDATA section before the resources, an item in one in the build, and a build in an
+    // instruction after it: text, not elements, which the copy keeps as it is. An instruction after each object and
+    // item too, kept where the merge takes one away.
+    const odd = root
+      .replace(/(<item\b[^>]*\/>)/g, "$1<?keep item?>")
+      .replaceAll("</object>", "</object><?keep object?>")
+      .replace(" <resources>", ' <metadata name="Note"><![CDATA[<!-- <object id="99"> -->]]></metadata>\n <resources>')
+      .replace(" <build>", ' <build><![CDATA[<item objectid="99"/>]]>')
+      .replace(" </build>", ' </build>\n <?note <!-- <build><item objectid="2"/> --> ?>');
+    expect(odd).not.toBe(root);
+    const plain = await withRoot(root);
+    // And a row in a CDATA section before and after the coin's own in model_settings.config, and a filament in one in
+    // its own row, which the slicer doesn't read: not the merged object's settings, nor where they're written.
+    const settings = await zip.file("Metadata/model_settings.config")!.async("string");
+    const [real, coinId] = settings.match(/<object id="(\d+)">[\s\S]*?<\/object>/)!;
+    const ghost = `<![CDATA[<object id="${coinId}"><metadata key="extruder" value="2"/><metadata key="wall_loops" value="9"/></object>]]>`;
+    const inner = '<![CDATA[<metadata key="extruder" value="2"/>]]>';
+    const realWithInner = real.replace("<part ", `${inner}<part `);
+    expect(realWithInner).not.toBe(real);
+    zip.file("Metadata/model_settings.config", settings.replace(real, ghost + realWithInner + ghost));
+    const read = await withRoot(odd);
+    expect(read.issues).toEqual(plain.issues);
+    expect(read.printer).toEqual(plain.printer);
+    const itemsOf = async (copy: Uint8Array) =>
+      [...(await (await JSZip.loadAsync(copy)).file("3D/3dmodel.model")!.async("string")).matchAll(/<item [^>]*>/g)]
+        .map(([tag]) => tag)
+        .filter((tag) => tag.includes("transform"));
+    expect(await itemsOf(read.copy!)).toEqual(await itemsOf(plain.copy!));
+    const copied = await (await JSZip.loadAsync(read.copy!)).file("3D/3dmodel.model")!.async("string");
+    expect(copied).toContain('<![CDATA[<item objectid="99"/>]]>');
+    expect(copied).toContain('<?note <!-- <build><item objectid="2"/> --> ?>');
+    const configOf = async (copy: Uint8Array) =>
+      (await JSZip.loadAsync(copy)).file("Metadata/model_settings.config")!.async("string");
+    const readSettings = await configOf(read.copy!);
+    expect(readSettings.split(ghost).length - 1).toBe(2);
+    expect(readSettings.replaceAll(ghost, "").replace(inner, "")).toBe(await configOf(plain.copy!));
+    const count = (text: string, what: string) => text.split(what).length - 1;
+    expect([count(copied, "<?keep item?>"), count(copied, "<?keep object?>")]).toEqual([
+      count(odd, "<?keep item?>"),
+      count(odd, "<?keep object?>"),
+    ]);
+    expect(count(odd, "<?keep item?>")).toBe(3);
+  });
+
+  it("blanks comments alone, a CDATA section or instruction holding a comment's opening left as it is", () => {
+    const xml = "<a><![CDATA[<!--]]><?pi <!-- ?><!-- x --><b/></a>";
+    expect(withoutComments(xml)).toBe(`<a><![CDATA[<!--]]><?pi <!-- ?>${" ".repeat(10)}<b/></a>`);
+    // One never closed is left: the text past it is in it.
+    expect(withoutComments("<a><!-- x --><!-- open")).toBe(`<a>${" ".repeat(10)}<!-- open`);
+  });
+
   it("keeps a tower corner that can be written on a bed narrower than a step", () => {
     const flat = towerSettings({
       layer_height: "0.2",
@@ -2149,6 +2284,8 @@ describe("3MF check for publishing", () => {
     expect((await fixed(await one(unplaced, ranges(2)))).issues).toEqual(tower);
     // As the XML reader hands it on, a character reference expanded.
     expect((await fixed(await one(unplaced, ranges("&#50;")))).issues).toEqual(tower);
+    // And a CDATA section's text kept, as text.
+    expect((await fixed(await one(unplaced, ranges("<![CDATA[2]]>")))).issues).toEqual(tower);
     // 0 is the object's own filament.
     expect((await fixed(await one(unplaced, ranges(0)))).issues).toEqual([]);
 
@@ -2709,13 +2846,10 @@ describe("3MF check for publishing", () => {
         ]),
       );
       expect(paintShares("C")).toBeNull();
-      // The same filaments paintStates finds, for every short code, cut-off ones too.
+      // A whole triangle's shares, for every short code, cut-off ones too.
       for (const len of [1, 2, 3])
         for (let n = 0; n < 16 ** len; n++) {
-          const hex = n.toString(16).toUpperCase().padStart(len, "0");
-          const shares = paintShares(hex);
-          const states = paintStates(hex);
-          expect(shares && [...shares.keys()].toSorted()).toEqual(states && states.toSorted());
+          const shares = paintShares(n.toString(16).toUpperCase().padStart(len, "0"));
           expect([...(shares ?? new Map([[0, 1]])).values()].reduce((a, b) => a + b, 0)).toBeCloseTo(1, 9);
         }
       // Six thirds of a triangle in filament 1 are as many as two whole ones in filament 2, though floating point adds
@@ -2946,6 +3080,42 @@ describe("3MF check for publishing", () => {
       }
     });
 
+    it("keeps an object's brim type in a PrusaSlicer project's copy without the project's brim of no width", async () => {
+      const m5 = await copyFor(await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] }), {
+        printer: { id: "ankermake-m5", nozzle: "0.4" },
+      });
+      const prusaBrim = async (own: Record<string, string>) => {
+        const zip = await JSZip.loadAsync(m5.copy!);
+        const config = await zip.file("Metadata/Slic3r_PE.config")!.async("string");
+        zip.file(
+          "Metadata/Slic3r_PE.config",
+          `${config.replace(/\n; brim_(?:type|width) = [^\n]*/g, "").trimEnd()}\n; brim_width = 0\n`,
+        );
+        const objects = await zip.file("Metadata/Slic3r_PE_model.config")!.async("string");
+        const metadata = Object.entries(own)
+          .map(([key, value]) => `\n  <metadata type="object" key="${key}" value="${value}"/>`)
+          .join("");
+        zip.file("Metadata/Slic3r_PE_model.config", objects.replace(/(<object id="\d+"[^>]*>)/, `$1${metadata}`));
+        const { objects: copied } = await filesOf(
+          (await copyFor(await zip.generateAsync({ type: "uint8array" }), { printer: M5C })).copy!,
+        );
+        return Object.fromEntries(
+          [...copied.matchAll(/<metadata type="object" key="(brim_\w+)" value="([^"]*)"\/>/g)].map((m) => [m[1], m[2]]),
+        );
+      };
+      // An object setting its brim type alone keeps it, its width the profile's, not the project's 0, which reads as
+      // no brim; one setting its width keeps that.
+      expect(await prusaBrim({ brim_type: "outer_only" })).toEqual({ brim_type: "outer_only" });
+      expect(await prusaBrim({ brim_type: "outer_only", brim_width: "0" })).toEqual({
+        brim_type: "no_brim",
+        brim_width: "0",
+      });
+      expect(await prusaBrim({ brim_type: "outer_only", brim_width: "3" })).toEqual({
+        brim_type: "outer_only",
+        brim_width: "3",
+      });
+    });
+
     it("makes a copy of the site's slicer's own project whose objects stand beyond its bed, as of any other", async () => {
       const made = await copyFor(await bambuProject({ objects: [coin()], items: [{ object: 0, at: [110, 110] }] }), {
         printer: M5C,
@@ -3026,6 +3196,46 @@ describe("3MF check for publishing", () => {
       expect(token.maxX).toBeLessThanOrEqual(220);
       expect(two.objects).toContain('key="name" value="Token"');
       expect(two.objects).not.toMatch(/Ghost|perimeters/);
+    });
+
+    it("copies a plate's items past a CDATA section and an instruction holding build items", async () => {
+      const bytes = await bambuProject({
+        objects: [coin(), { name: "Token", mesh: box([-10, -10], [10, 10], 2), extruder: 2 }],
+        items: [
+          { object: 0, at: [128, 128] },
+          { object: 1, at: [60, 180], plate: 2 },
+        ],
+        plates: 2,
+      });
+      const zip = await JSZip.loadAsync(bytes);
+      const root = await zip.file("3D/3dmodel.model")!.async("string");
+      zip.file(
+        "3D/3dmodel.model",
+        root
+          .replace(" <build>", ' <build><![CDATA[<item objectid="99"/>]]>')
+          .replace(" </build>", ' </build>\n <?note <!-- <build><item objectid="2"/> --> ?>'),
+      );
+      const odd = await copyFor(await zip.generateAsync({ type: "uint8array" }), { printer: M5C, plate: 2 });
+      const plain = await copyFor(bytes, { printer: M5C, plate: 2 });
+      expect(odd.issues).toEqual(plain.issues);
+      const [oddModel, plainModel] = [(await filesOf(odd.copy!)).model, (await filesOf(plain.copy!)).model];
+      expect(oddModel.match(/<item /g)).toHaveLength(1);
+      expect(itemExtents(oddModel)).toEqual(itemExtents(plainModel));
+    });
+
+    it("copies a project whose model settings hold a comment's opening in a CDATA section", async () => {
+      const bytes = await bambuProject({ objects: [coin()], items: [{ object: 0, at: [128, 128] }] });
+      const zip = await JSZip.loadAsync(bytes);
+      const xml = await zip.file("Metadata/model_settings.config")!.async("string");
+      // Valid XML, which the slicer opens: the "<!--" is the CDATA section's text.
+      zip.file(
+        "Metadata/model_settings.config",
+        xml.replace("</config>", "<note><![CDATA[<!--]]></note><!-- note -->\n</config>"),
+      );
+      const withText = await copyFor(await zip.generateAsync({ type: "uint8array" }), { printer: M5C });
+      const plain = await copyFor(bytes, { printer: M5C });
+      expect(withText.issues).toEqual(plain.issues);
+      expect(withText.copy).not.toBeNull();
     });
 
     it("sends eufyMake Studio's own project as it is only where its nozzle is the printer's too", async () => {

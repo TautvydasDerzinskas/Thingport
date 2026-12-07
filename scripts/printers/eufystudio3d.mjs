@@ -14,7 +14,8 @@
 import { readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Condition } from "./lib/condition.mjs";
+import { Condition, holdsNil, optionValue, prusaBool } from "./lib/condition.mjs";
+import { PRUSA_NULLABLE_KEYS, PRUSA_OPTIONS } from "./lib/optionTypes.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const OUT = path.join(ROOT, "backend/assets/slicers/eufystudio3d.json");
@@ -196,7 +197,8 @@ export function savedValue(key, raw) {
     const items = listItems(value);
     return items ? items.map(listItem).join(";") : unquote(value);
   }
-  if (singleText(key)) return value;
+  // A single text as the slicer types it (`print_host = 0.20`) is written as it is, as conditions read it.
+  if (singleText(key) || placeholderType(key) === "coString") return value;
   const items = value.split(",");
   if (items.every((item) => /^-?\d+\.\d+$/.test(item.trim())))
     return items.map((item) => String(Number(item.trim()))).join(",");
@@ -312,6 +314,56 @@ function savedCondition(src, unreadable) {
   return text ?? "";
 }
 
+// Every printer, print and filament option PrusaSlicer 2.5 types otherwise than the release optionTypes.mjs holds
+// (2.5.0's PrintConfig.cpp): true or false then and enums since, or since dropped. `thumbnails`, a list of points then,
+// is one of POINT_LISTS.
+const PRUSA25_TYPES = {
+  clip_multipart_objects: "coBool",
+  ensure_vertical_shell_thickness: "coBool",
+  gcode_label_objects: "coBool",
+  infill_only_where_needed: "coBool",
+  threads: "coInt",
+  wipe_tower_rotation_angle: "coFloat",
+  wipe_tower_x: "coFloat",
+  wipe_tower_y: "coFloat",
+  wiping_volumes_extruders: "coFloats",
+};
+
+/** Whether a setting holds a nil PrusaSlicer 2.5 refuses in its list ("Deserializing nil into a non-nullable object"),
+ *  which fails the bundle. The options it lets hold one (add_nullable), a filament's overrides of the printer's
+ *  retraction, have no type here, and those the release does (idle_temperature) are ones 2.5 hasn't got: neither is
+ *  refused. */
+const PRUSA_NULLABLE = new Set(PRUSA_NULLABLE_KEYS);
+const refusedNil = (key, text) =>
+  !PRUSA_NULLABLE.has(key) && holdsNil(PRUSA25_TYPES[key] ?? PRUSA_OPTIONS.get(key), text);
+
+/** The type PrusaSlicer 2.5 gives a setting a condition reads, where it's known here: PresetBundle's number of nozzles a
+ *  whole number, which halves to one; the preset's name and a single text a text; and any other PrusaSlicer declares
+ *  its type (PRUSA_OPTIONS, which 2.5 shares but for PRUSA25_TYPES), by which it refuses an index on a single value
+ *  ("Trying to index a scalar variable") and a list read without one. A list read here item by item takes its type
+ *  where PrusaSlicer declares it a list (extruder_colour), so it isn't read without an index either; `inherits`, which
+ *  it declares a single text, the lists of points (fits refuses a condition reading one) and settings eufyMake adds
+ *  stay untyped. */
+function placeholderType(key) {
+  if (key === "num_extruders") return "coInt";
+  if (key === "printer_preset") return "coString";
+  if (READ_AS_LISTS.has(key)) return PRUSA_OPTIONS.get(key)?.endsWith("s") ? PRUSA_OPTIONS.get(key) : undefined;
+  if (POINT_LISTS.has(key)) return undefined;
+  if (singleText(key)) return "coString";
+  return PRUSA25_TYPES[key] ?? PRUSA_OPTIONS.get(key);
+}
+
+/** The types of the settings in `env` placeholderType knows, by key, once for each. */
+const typesOf = new WeakMap();
+function placeholderTypes(env) {
+  if (!typesOf.has(env))
+    typesOf.set(
+      env,
+      new Map(Object.keys(env).flatMap((key) => (placeholderType(key) ? [[key, placeholderType(key)]] : []))),
+    );
+  return typesOf.get(env);
+}
+
 function fits(src, env, unreadable) {
   const text = conditionText(src ?? "");
   // One the slicer won't load.
@@ -342,7 +394,8 @@ function fits(src, env, unreadable) {
     return false;
   }
   try {
-    return condition.test(env);
+    // By the types known here (placeholderTypes); a ternary's two choices both read, as PrusaSlicer 2.5 reads them.
+    return condition.test(env, { types: placeholderTypes(env), prusa25: true });
   } catch {
     // Anything else it can't evaluate.
     unreadable.add(text);
@@ -418,6 +471,9 @@ const FLOAT_OR_PERCENT = new Set(
 );
 
 /** Whether text is a number in a form the slicer reads one: decimal, signed or not, `1.5e1` too, but not `0xDC`. */
+// The types PrusaSlicer reads a number of, item by item for a list; a float-or-percent's a number where it isn't a
+// percent or an extrusion width, which the slicer works out from other settings (optionValue).
+const NUMBER_TYPES = new Set(["coInt", "coInts", "coFloat", "coFloats", "coPercent", "coPercents", "coFloatOrPercent"]);
 const isNumber = (text) => /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) && Number.isFinite(Number(text));
 // A setting's number as PrusaSlicer reads it, NaN for one it won't ("0x1").
 const decimal = (value) => (isNumber(String(value ?? "").trim()) ? Number(value) : NaN);
@@ -439,16 +495,31 @@ function settingsEnv(keys) {
     // A single text quotes kept and escapes decoded (one it can't decode is refused bundle-wide), text even where it
     // reads as a number (`default_print_profile = 0.20` is "0.20").
     const value = settingText(text) ?? text;
-    if (singleText(key)) {
+    // So is any other the slicer types a single text (`print_host = 0.20` is "0.20").
+    if (singleText(key) || placeholderType(key) === "coString") {
       env[key] = value;
       continue;
     }
     // A percent of another setting isn't worked out here: a condition naming it is one it can't read.
     if (FLOAT_OR_PERCENT.has(key) && value.endsWith("%")) continue;
     const items = value.split(",").map((item) => item.trim().replace(/%$/, ""));
-    if (BOOLEANS.has(key)) {
-      const flags = items.map((item) => item === "1" || item === "true");
-      env[key] = flags.length > 1 ? flags : flags[0];
+    // One of the release's true-or-false options too, which the bundle gives beside 2.5's (enable_dynamic_fan_speeds)
+    // and a condition types so (placeholderType).
+    if (BOOLEANS.has(key) || /^coBools?$/.test(placeholderType(key) ?? "")) {
+      // As the slicer loads its bundle (prusaBool): items at commas, none after a trailing one (`1,` is one), `on`
+      // true and `true` not, a printer's or print's list defaulting to false (only a filament's, cooling, defaults to
+      // true, which no condition reads). One it refuses is left out, so a condition naming it isn't read.
+      const flags = prusaBool(placeholderType(key) === "coBools" ? "coBools" : "coBool", text);
+      if (flags !== undefined) env[key] = Array.isArray(flags) && flags.length === 1 ? flags[0] : flags;
+      continue;
+    }
+    // A number as PrusaSlicer reads its type (deserialize's `iss >> value`): a single one as far as it's one (3mm is 3,
+    // 250,300 is 250, a first layer's 0.2mm 0.2), a whole one as far as it's whole (3.5 is 3), a list's items at
+    // commas; a single one it can't read is left out, so a condition naming it isn't read.
+    const type = placeholderType(key);
+    if (NUMBER_TYPES.has(type)) {
+      const read = optionValue(type, key, text, "prusa");
+      if (read !== undefined) env[key] = Array.isArray(read) && read.length === 1 ? read[0] : read;
       continue;
     }
     const numbers = items.every(isNumber) ? items.map(Number) : null;
@@ -460,10 +531,9 @@ function settingsEnv(keys) {
 /** What a printer preset is to conditions: its settings, PresetBundle's placeholders for it, and its name. */
 function printerEnv(keys, preset, unreadable) {
   const env = settingsEnv(keys);
-  const nozzles = String(keys.nozzle_diameter ?? "0.4")
-    .split(",")
-    .map(Number)
-    .filter(Number.isFinite);
+  // The nozzles' sizes as PrusaSlicer reads them (settingsEnv: no item after a trailing comma), which it counts for a
+  // condition (PresetBundle); its default, one of 0.4 mm, where the printer gives none.
+  const nozzles = keys.nozzle_diameter == null ? [0.4] : [env.nozzle_diameter ?? []].flat();
   return {
     ...env,
     printer_preset: preset,
@@ -471,10 +541,11 @@ function printerEnv(keys, preset, unreadable) {
     // Decoded as the slicer reads them, and blank where the printer gives none.
     printer_model: env.printer_model ?? "",
     printer_variant: env.printer_variant ?? "",
-    nozzle_diameter: nozzles.length ? nozzles : [0.4],
-    num_extruders: Math.max(1, nozzles.length),
+    nozzle_diameter: nozzles,
+    num_extruders: nozzles.length,
     printer_technology: "FFF",
-    single_extruder_multi_material: keys.single_extruder_multi_material === "1",
+    // As settingsEnv reads it (`on` is true, one it refuses left out), false, its default, where it's left out.
+    ...(keys.single_extruder_multi_material == null && { single_extruder_multi_material: false }),
   };
 }
 
@@ -552,9 +623,9 @@ export function buildPresets(dir) {
   const { resolve, missing, cycles } = resolver(sections);
   // What it couldn't read: conditions, and the lists of names and notes the slicer won't load.
   const unreadable = { conditions: new Set(), values: new Set() };
-  // A text list the slicer won't load (`"PLA"x`, `"#FFFFFF"x`) or a text ending in a lone backslash, in any preset,
-  // which the copies would carry as it is; or parents it can't read, whose settings would be left out. A condition
-  // that can't be read is noted as one.
+  // A text list the slicer won't load (`"PLA"x`, `"#FFFFFF"x`), a text ending in a lone backslash or a nil in a list
+  // that can't hold one, in any preset, which the copies would carry as it is; or parents it can't read, whose
+  // settings would be left out. A condition that can't be read is noted as one.
   // Only the presets' sections: PrusaSlicer reads the vendor's and the models' as no settings, and skips any other.
   for (const [name, section] of sections)
     if (/^(?:print|filament|printer):/.test(name))
@@ -562,7 +633,7 @@ export function buildPresets(dir) {
         const text = value.trim();
         const unloadable = READ_AS_LISTS.has(key)
           ? text !== "" && !listItems(text)
-          : !key.endsWith("_condition") && settingText(text) === null;
+          : !key.endsWith("_condition") && (settingText(text) === null || refusedNil(key, text));
         if (unloadable) unreadable.values.add(text);
       }
   const vendor = sections.get("vendor") ?? {};
@@ -608,10 +679,11 @@ export function buildPresets(dir) {
           const notes = notesText(print.notes, unreadable);
           // A filament's condition on prints reads the print's settings alone, as PrusaSlicer evaluates it
           // (Preset.cpp): a printer's setting there is one it can't read.
-          // A height it doesn't save is none to a condition, which then can't be read: not NaN, which compares as
-          // false. Decimal, as the slicer reads it: a blank one is none, not the 0 JavaScript would make it.
-          const { layer_height: _height, ...printSettings } = settingsEnv(print);
-          const height = decimal(print.layer_height);
+          // Its height as the slicer types it (settingsEnv: 0.2mm is 0.2, a blank one none, not the 0 JavaScript would
+          // make it), for the condition and the copy alike. One it doesn't save or can't read is none to a condition,
+          // which then can't be read: not NaN, which compares as false.
+          const { layer_height: typed, ...printSettings } = settingsEnv(print);
+          const height = Number.isFinite(typed) ? typed : NaN;
           const printEnv = { ...printSettings, notes, ...(Number.isFinite(height) ? { layer_height: height } : {}) };
           const filamentsFor = filamentNames
             .filter((f) => {
@@ -635,10 +707,14 @@ export function buildPresets(dir) {
       preset,
       // As the slicer reads it, which the backend looks printers up by; the settings keep it as written.
       model: env.printer_model,
-      nozzle: String(env.nozzle_diameter[0]),
+      // None for a printer whose first size is missing or isn't one (`abc` reads 0, `1e309` a double's range's end),
+      // which catalogueProblems reports.
+      nozzle:
+        env.nozzle_diameter[0] > 0 && env.nozzle_diameter[0] < Number.MAX_VALUE ? String(env.nozzle_diameter[0]) : null,
       bed: keys.bed_shape,
-      // A decimal, as the slicer reads it: JavaScript would read `0xFA` as 250.
-      height: isNumber(String(keys.max_print_height ?? "").trim()) ? Number(keys.max_print_height) : null,
+      // As a condition reads it, the slicer's way (`250mm` is 250, `0xFA` is 0): none for one it can't read, or one
+      // that isn't a height (0, -1mm).
+      height: env.max_print_height > 0 && Number.isFinite(env.max_print_height) ? env.max_print_height : null,
       // Its name as the slicer reads it, escapes decoded (`N\-PLA` is N-PLA); one it can't read is refused.
       defaultPrint: keys.default_print_profile === undefined ? null : settingText(keys.default_print_profile.trim()),
       // Its first name, as the presets are named: the setting may quote it.
@@ -761,6 +837,9 @@ export function catalogueProblems(built) {
     if (others.length)
       problems.push(`filament ${name}'s condition on prints reads ${others.join(", ")}, which a copy may change`);
   }
+  // Every printer by its first nozzle's size, which the backend looks it up by.
+  for (const printer of built.printers ?? [])
+    if (printer.nozzle === null) problems.push(`${printer.preset} saves no nozzle size`);
   for (const [model, nozzles] of Object.entries(REQUIRED))
     for (const nozzle of nozzles) {
       // The one the backend picks (eufyPrinter): the first of the model's within a millionth of the nozzle.

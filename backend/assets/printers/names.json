@@ -263,7 +263,8 @@
    "0.4"
   ],
   "anycubic i3 mega s": [
-   "anycubic-i3megas"
+   "anycubic-i3megas",
+   "0.4"
   ],
   "anycubic i3 mega s 0.4 nozzle": [
    "anycubic-i3megas",
@@ -528,7 +529,8 @@
    "srivignan-arjunpro300"
   ],
   "artillery genius": [
-   "artillery-genius"
+   "artillery-genius",
+   "0.4"
   ],
   "artillery genius 0.4 nozzle": [
    "artillery-genius",
@@ -546,7 +548,8 @@
    "0.4"
   ],
   "artillery hornet": [
-   "artillery-hornet"
+   "artillery-hornet",
+   "0.4"
   ],
   "artillery hornet 0.4 nozzle": [
    "artillery-hornet",
@@ -572,7 +575,8 @@
    "0.8"
   ],
   "artillery sidewinder x1": [
-   "artillery-sidewinderx1"
+   "artillery-sidewinderx1",
+   "0.4"
   ],
   "artillery sidewinder x1 0.4 nozzle": [
    "artillery-sidewinderx1",
@@ -590,14 +594,16 @@
    "0.4"
   ],
   "artillery sidewinder x3 plus": [
-   "artillery-sidewinderx3plus"
+   "artillery-sidewinderx3plus",
+   "0.4"
   ],
   "artillery sidewinder x3 plus 0.4 nozzle": [
    "artillery-sidewinderx3plus",
    "0.4"
   ],
   "artillery sidewinder x3 pro": [
-   "artillery-sidewinderx3pro"
+   "artillery-sidewinderx3pro",
+   "0.4"
   ],
   "artillery sidewinder x3 pro 0.4 nozzle": [
    "artillery-sidewinderx3pro",
@@ -608,14 +614,16 @@
    "0.4"
   ],
   "artillery sidewinder x4 plus": [
-   "artillery-sidewinderx4plus"
+   "artillery-sidewinderx4plus",
+   "0.4"
   ],
   "artillery sidewinder x4 plus 0.4 nozzle": [
    "artillery-sidewinderx4plus",
    "0.4"
   ],
   "artillery sidewinder x4 pro": [
-   "artillery-sidewinderx4pro"
+   "artillery-sidewinderx4pro",
+   "0.4"
   ],
   "artillery sidewinder x4 pro 0.4 nozzle": [
    "artillery-sidewinderx4pro",
@@ -1158,7 +1166,8 @@
    "biqu-b2"
   ],
   "biqu bx": [
-   "biqu-bx"
+   "biqu-bx",
+   "0.4"
   ],
   "biqu bx (0.4 nozzle)": [
    "biqu-bx",
@@ -1501,7 +1510,8 @@
    "crazy3dprint-cz300"
   ],
   "creality cr-10": [
-   "creality-cr10"
+   "creality-cr10",
+   "0.4"
   ],
   "creality cr-10 (0.3 mm nozzle)": [
    "creality-cr10",
@@ -1524,7 +1534,8 @@
    "0.4"
   ],
   "creality cr-10 max": [
-   "creality-cr10max"
+   "creality-cr10max",
+   "0.4"
   ],
   "creality cr-10 max (0.3 mm nozzle)": [
    "creality-cr10max",
@@ -1686,7 +1697,8 @@
    "0.8"
   ],
   "creality cr-10 smart": [
-   "creality-cr10smart"
+   "creality-cr10smart",
+   "0.4"
   ],
   "creality cr-10 smart (0.3 mm nozzle)": [
    "creality-cr10smart",
@@ -1732,7 +1744,8 @@
    "0.4"
   ],
   "creality cr-10 v2": [
-   "creality-cr10v2"
+   "creality-cr10v2",
+   "0.4"
   ],
   "creality cr-10 v2 (0.3 mm nozzle)": [
    "creality-cr10v2",
@@ -1755,7 +1768,8 @@
    "0.4"
   ],
   "creality cr-10 v3": [
-   "creality-cr10v3"
+   "creality-cr10v3",
+   "0.4"
   ],
   "creality cr-10 v3 (0.3 mm nozzle)": [
    "creality-cr10v3",
@@ -1812,7 +1826,8 @@
    "0.6"
   ],
   "creality cr-20 pro": [
-   "creality-cr20pro"
+   "creality-cr20pro",
+   "0.4"
   ],
   "creality cr-20 pro (0.3 mm nozzle)": [
    "creality-cr20pro",
@@ -1902,7 +1917,8 @@
    "0.6"
   ],
   "creality cr-6 max": [
-   "creality-cr6max"
+   "creality-cr6max",
+   "0.4"
   ],
   "creality cr-6 max (0.3 mm nozzle)": [
    "creality-cr6max",
@@ -1937,7 +1953,8 @@
    "0.8"
   ],
   "creality cr-6 se": [
-   "creality-cr6se"
+   "creality-cr6se",
+   "0.4"
   ],
   "creality cr-6 se (0.3 mm nozzle)": [
    "creality-cr6se",
@@ -2029,7 +2046,8 @@
    "0.6"
   ],
   "creality ender-2 pro": [
-   "creality-ender2pro"
+   "creality-ender2pro",
+   "0.4"
   ],
   "creality ender-2 pro (0.3 mm nozzle)": [
    "creality-ender2pro",
@@ -2052,7 +2070,8 @@
    "0.4"
   ],
   "creality ender-3": [
-   "creality-ender3"
+   "creality-ender3",
+   "0.4"
   ],
   "creality ender-3 (0.3 mm nozzle)": [
    "creality-ender3",
@@ -2107,7 +2126,8 @@
    "0.6"
   ],
   "creality ender-3 max": [
-   "creality-ender3max"
+   "creality-ender3max",
+   "0.4"
   ],
   "creality ender-3 max (0.3 mm nozzle)": [
    "creality-ender3max",
@@ -2176,7 +2196,8 @@
    "0.4"
   ],
   "creality ender-3 pro": [
-   "creality-ender3pro"
+   "creality-ender3pro",
+   "0.4"
   ],
   "creality ender-3 pro (0.3 mm nozzle)": [
    "creality-ender3pro",
@@ -2211,7 +2232,8 @@
    "0.8"
   ],
   "creality ender-3 s1": [
-   "creality-ender3s1"
+   "creality-ender3s1",
+   "0.4"
   ],
   "creality ender-3 s1 (0.3 mm nozzle)": [
    "creality-ender3s1",
@@ -2269,7 +2291,8 @@
    "0.8"
   ],
   "creality ender-3 s1 pro": [
-   "creality-ender3s1pro"
+   "creality-ender3s1pro",
+   "0.4"
   ],
   "creality ender-3 s1 pro (0.3 mm nozzle)": [
    "creality-ender3s1pro",
@@ -2299,7 +2322,8 @@
    "0.4"
   ],
   "creality ender-3 v2": [
-   "creality-ender3v2"
+   "creality-ender3v2",
+   "0.4"
   ],
   "creality ender-3 v2 (0.3 mm nozzle)": [
    "creality-ender3v2",
@@ -2474,7 +2498,8 @@
    "0.6"
   ],
   "creality ender-5": [
-   "creality-ender5"
+   "creality-ender5",
+   "0.4"
   ],
   "creality ender-5 (0.3 mm nozzle)": [
    "creality-ender5",
@@ -2512,7 +2537,8 @@
    "0.8"
   ],
   "creality ender-5 plus": [
-   "creality-ender5plus"
+   "creality-ender5plus",
+   "0.4"
   ],
   "creality ender-5 plus (0.3 mm nozzle)": [
    "creality-ender5plus",
@@ -2626,7 +2652,8 @@
    "0.4"
   ],
   "creality ender-6": [
-   "creality-ender6"
+   "creality-ender6",
+   "0.4"
   ],
   "creality ender-6 (0.3 mm nozzle)": [
    "creality-ender6",
@@ -4835,7 +4862,8 @@
    "flashforge-dreamernx"
   ],
   "flsun q5": [
-   "flsun-q5"
+   "flsun-q5",
+   "0.4"
   ],
   "flsun q5 0.4 nozzle": [
    "flsun-q5",
@@ -5141,7 +5169,8 @@
    "0.4"
   ],
   "geeetech a20": [
-   "geeetech-a20"
+   "geeetech-a20",
+   "0.4"
   ],
   "geeetech a20 (0.2 mm nozzle)": [
    "geeetech-a20",
@@ -5379,7 +5408,8 @@
    "0.8"
   ],
   "geeetech m1": [
-   "geeetech-m1"
+   "geeetech-m1",
+   "0.4"
   ],
   "geeetech m1 (0.2 mm nozzle)": [
    "geeetech-m1",
@@ -5494,7 +5524,8 @@
    "0.8"
   ],
   "geeetech mizar": [
-   "geeetech-mizar"
+   "geeetech-mizar",
+   "0.4"
   ],
   "geeetech mizar (0.2 mm nozzle)": [
    "geeetech-mizar",
@@ -5673,7 +5704,8 @@
    "0.8"
   ],
   "geeetech thunder": [
-   "geeetech-thunder"
+   "geeetech-thunder",
+   "0.4"
   ],
   "geeetech thunder (0.2 mm nozzle)": [
    "geeetech-thunder",
@@ -11896,7 +11928,8 @@
    "ubuild3d-mrbot280"
   ],
   "ultimaker 2": [
-   "ultimaker-2"
+   "ultimaker-2",
+   "0.4"
   ],
   "ultimaker 2 0.4 nozzle": [
    "ultimaker-2",

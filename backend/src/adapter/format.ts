@@ -1,11 +1,11 @@
 // What kind of 3MF a file is, read from its entry names and a few small files, never its meshes: which slicer
 // family wrote it, which app and version, and the printer it was made for.
 
-import { asArray, firstValue, settingsDialectOf, type Settings, type SettingsDialect } from "./settings";
-import { decodeXml } from "./xml";
+import { asArray, firstValue, prusaList, settingsDialectOf, type Settings, type SettingsDialect } from "./settings";
+import { decodeXml, plainXml } from "./xml";
 
 /** Bumped when classification changes, so stored formats are read again. */
-export const FORMAT_VERSION = 4;
+export const FORMAT_VERSION = 5;
 
 /**
  * - bambu: Bambu Studio's layout (project_settings.config, model_settings.config, parts in 3D/Objects), which Orca
@@ -83,7 +83,6 @@ export function parseGenerator(text: string | null | undefined): { app: string |
 const MODEL_RELATIONSHIP = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel";
 // Under any namespace prefix; a tag inside a comment isn't an element.
 const RELATIONSHIP_RE = /<(?:[\w.-]+:)?Relationship\b[^>]*>/gi;
-const XML_COMMENT_RE = /<!--[\s\S]*?-->/g;
 
 function xmlAttr(tag: string, name: string): string | null {
   const m = new RegExp(String.raw`\b${name}\s*=\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(tag);
@@ -104,7 +103,13 @@ export function partNames(entries: Iterable<string>): (part: string) => string |
  *  Windows' 3D Builder writes 3D/3DModel.model. */
 export function findStartPart(entries: Iterable<string>, rels: string | null): string | null {
   const named = partNames(entries);
-  for (const tag of rels?.replace(XML_COMMENT_RE, "").match(RELATIONSHIP_RE) ?? []) {
+  let plain = "";
+  try {
+    plain = rels ? plainXml(rels) : "";
+  } catch {
+    // Relationships an XML reader refuses name no part: the usual one is read.
+  }
+  for (const tag of plain.match(RELATIONSHIP_RE) ?? []) {
     const target = xmlAttr(tag, "Target");
     if (!target || xmlAttr(tag, "Type")?.toLowerCase() !== MODEL_RELATIONSHIP) continue;
     const found = named(target);
@@ -173,27 +178,6 @@ function filamentsOf(colours: unknown[], types: unknown[], vendors: unknown[], p
   }));
 }
 
-/** A list setting's items: split at each `;` outside quotes, as PrusaSlicer quotes a name with a space in it
- *  (`"Prusament PLA";Generic`), then unquoted and unescaped. */
-function prusaList(config: string | null, key: string): string[] {
-  const value = prusaValue(config, key);
-  if (!value) return [];
-  const items: string[] = [];
-  let item = "";
-  let quoted = false;
-  for (let i = 0; i < value.length; i++) {
-    const char = value[i];
-    if (quoted && char === "\\" && i + 1 < value.length) item += value[++i];
-    else if (char === '"') quoted = !quoted;
-    else if (char === ";" && !quoted) {
-      items.push(item.trim());
-      item = "";
-    } else item += char;
-  }
-  items.push(item.trim());
-  return items;
-}
-
 export function classify3mf(files: ThreeMfFiles): ThreeMfFormat {
   const names = files.entries.map((entry) => entry.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase());
   const has = (name: string) => names.includes(name);
@@ -206,8 +190,11 @@ export function classify3mf(files: ThreeMfFiles): ThreeMfFormat {
 
   const prusaApp = app !== null && PRUSA_APPS.test(app);
   // model_settings.config alone isn't a project: Thingport's own tools write one beside the colour groups and
-  // painting they give every slicer.
-  const bambuLayout = has("metadata/project_settings.config") || names.some((name) => name.startsWith("3d/objects/"));
+  // painting they give every slicer. Parts in 3D/Objects without it aren't either: with no rows to give each part its
+  // filament, the plain reader's colours are what tell them apart.
+  const bambuLayout =
+    has("metadata/project_settings.config") ||
+    (has("metadata/model_settings.config") && names.some((name) => name.startsWith("3d/objects/")));
   if (bambuLayout && !prusaApp) {
     const settings = readJson(files.projectSettings) ?? {};
     const plates = files.modelSettings ? (files.modelSettings.match(/<plate>/gi)?.length ?? 0) : 0;
@@ -230,20 +217,16 @@ export function classify3mf(files: ThreeMfFiles): ThreeMfFormat {
   }
 
   if (prusaApp || has("metadata/slic3r_pe.config") || has("metadata/slic3r_pe_model.config")) {
-    const colours = prusaValue(files.prusaConfig, "filament_colour");
+    const list = (key: string) => prusaList(prusaValue(files.prusaConfig, key));
+    const colours = list("filament_colour");
     return {
       ...base,
       kind: "prusa",
       ...empty,
       printer: prusaValue(files.prusaConfig, "printer_settings_id") ?? prusaValue(files.prusaConfig, "printer_model"),
       nozzle: numberOrNull(prusaValue(files.prusaConfig, "nozzle_diameter")?.split(/[,;]/)[0]),
-      filaments: colours ? colours.split(";").length : null,
-      filamentList: filamentsOf(
-        prusaList(files.prusaConfig, "filament_colour"),
-        prusaList(files.prusaConfig, "filament_type"),
-        prusaList(files.prusaConfig, "filament_vendor"),
-        prusaList(files.prusaConfig, "filament_settings_id"),
-      ),
+      filaments: colours.length || null,
+      filamentList: filamentsOf(colours, list("filament_type"), list("filament_vendor"), list("filament_settings_id")),
     };
   }
 

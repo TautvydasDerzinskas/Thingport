@@ -512,6 +512,34 @@ describe("eufyMake Studio presets", () => {
       ["N", ["F", "G"]],
       ["Thin", ["G"]],
     ]);
+    // A number as PrusaSlicer reads its type: a whole one as far as it's whole, 3.5 perimeters being 3, twice which isn't
+    // 7, and 3mm 3; a list's items at commas, a trailing one ending it.
+    const whole = built([
+      ...PRINTER,
+      "retract_length = 0.8,",
+      "[print:N]",
+      "layer_height = 0.2",
+      "perimeters = 3.5",
+      "[print:Suffixed]",
+      "layer_height = 0.2mm",
+      "perimeters = 3mm",
+      "[filament:F]",
+      "filament_type = PLA",
+      "compatible_prints_condition = perimeters * 2 == 6 and layer_height * 2 == 0.4",
+      "[filament:G]",
+      "filament_type = PLA",
+      "compatible_prints_condition = perimeters * 2 == 7",
+      "[filament:H]",
+      "filament_type = PLA",
+      "compatible_printers_condition = retract_length[0] * 2 == 1.6",
+    ]);
+    expect(whole.printers[0].prints.map((p: { name: string; filaments: string[] }) => [p.name, p.filaments])).toEqual([
+      ["N", ["F", "H"]],
+      ["Suffixed", ["F", "H"]],
+    ]);
+    expect(whole.unreadable).toEqual([]);
+    // Its height 0.2mm is 0.2 to a filament's condition on prints, and to the copy.
+    expect(whole.printers[0].prints[1]).toMatchObject({ name: "Suffixed", layerHeight: 0.2 });
     // A text list item by item: `"F";"G"` is F and G.
     const listed = built([
       ...PRINTER,
@@ -614,6 +642,265 @@ describe("eufyMake Studio presets", () => {
     expect(savedPrinter.default_print_profile).toBe("N-PLA");
   });
 
+  it("reads the number of nozzles as a whole number, as PrusaSlicer types it", () => {
+    // Halved as a whole number: nozzle 0, not 0.5, which isn't one.
+    const bundle = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:Halved]",
+      "filament_type = PLA",
+      "compatible_printers_condition = nozzle_diameter[num_extruders / 2] == 0.4",
+    ]);
+    expect(bundle.unreadable).toEqual([]);
+    expect(bundle.printers[0].prints[0].filaments).toEqual(["Halved"]);
+  });
+
+  it("counts the nozzles PrusaSlicer reads, and reads the height as a condition does", () => {
+    // No nozzle after a trailing comma: one, as PrusaSlicer counts them. 250mm is 250, there and in the catalogue.
+    const bundle = built([
+      "[printer:P]",
+      "printer_model = M5C",
+      "nozzle_diameter = 0.4,",
+      "max_print_height = 250mm",
+      "[print:Two]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = num_extruders == 2 and nozzle_diameter[num_extruders - 2] == 0.4",
+      "[print:One]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = num_extruders == 1 and nozzle_diameter[0] == 0.4 and max_print_height == 250",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["One"]);
+    expect(bundle.printers[0].height).toBe(250);
+    expect(bundle.unreadable).toEqual([]);
+    // A height past a double's range is one PrusaSlicer won't read, so a condition reading it isn't read either.
+    const overflowing = built([
+      ...PRINTER,
+      "max_print_height = 1e309",
+      "[print:High]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = max_print_height > 200",
+      "[print:Other]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = printer_model == "M5C"',
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(overflowing.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["Other"]);
+    expect(overflowing.printers[0].height).toBeNull();
+    expect(overflowing.unreadable).toEqual(["max_print_height > 200"]);
+    // One below nothing, which a condition reads as -1, isn't a height.
+    const below = built([
+      ...PRINTER,
+      "max_print_height = -1mm",
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(below.printers[0].height).toBeNull();
+  });
+
+  it("reads a true-or-false list's items, one eufyMake adds, and a single text as PrusaSlicer types them", () => {
+    // `1,` is one item, which an index past it reads; `0.20` a text where the option is one.
+    const bundle = built([
+      ...PRINTER,
+      "wipe = 1,",
+      "print_host = 0.20",
+      // As a system bundle loads them: on is true, true isn't.
+      "use_relative_e_distances = on",
+      "retract_layer_change = true",
+      // An option 2.5 hasn't got, which the bundle gives as the release types it: true or false.
+      "autoemit_temperature_commands = 1",
+      // A number or a percent of another, read as far as it's a number where it isn't a percent.
+      "first_layer_height = 0.2mm",
+      "[print:Second]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = wipe[1 + 0] == false",
+      "[print:First]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = wipe[1 + 0] == true",
+      "[print:Number]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = print_host + "x" == "0.2x"',
+      "[print:Text]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = print_host + "x" == "0.20x"',
+      "[print:Words]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = use_relative_e_distances and retract_layer_change[0] == false",
+      "[print:Emits]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = autoemit_temperature_commands == true",
+      "[print:First layer]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = first_layer_height == 0.2 and first_layer_height + 0.1 == 0.3",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual([
+      "Emits",
+      "First",
+      "First layer",
+      "Text",
+      "Words",
+    ]);
+    expect(bundle.unreadable).toEqual([]);
+    // Saved as the conditions read it, too.
+    expect(bundle.configs.printer.common.print_host).toBe("0.20");
+  });
+
+  it("reads whether the printer feeds one nozzle several filaments as PrusaSlicer does, on as true", () => {
+    const bundle = built([
+      ...PRINTER,
+      "single_extruder_multi_material = on",
+      "[print:One]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = single_extruder_multi_material",
+      "[print:Several]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = !single_extruder_multi_material",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["One"]);
+    expect(bundle.unreadable).toEqual([]);
+  });
+
+  it("won't write a catalogue with a printer naming no nozzle size", () => {
+    // An empty list of sizes: no nozzle to look it up by, so it isn't published as one.
+    const bundle = built([
+      "[printer:P]",
+      "printer_model = M5C",
+      "nozzle_diameter = ",
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers[0].nozzle).toBeNull();
+    expect(catalogueProblems(bundle)).toContain("P saves no nozzle size");
+    // Nor one whose first size isn't one, which reads as 0.
+    const unread = built([
+      "[printer:P]",
+      "printer_model = M5C",
+      "nozzle_diameter = abc",
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(unread.printers[0].nozzle).toBeNull();
+    expect(catalogueProblems(unread)).toContain("P saves no nozzle size");
+    // Nor one past a double's range, which reads as its end.
+    const huge = built([
+      "[printer:P]",
+      "printer_model = M5C",
+      "nozzle_diameter = 1e309",
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(huge.printers[0].nozzle).toBeNull();
+  });
+
+  it("types the settings PrusaSlicer 2.5 has and its release dropped, as 2.5 does", () => {
+    // True or false, and a number: a single value each, so neither is indexed, and each reads as what it is.
+    const refused = ["infill_only_where_needed[1 + 0] == true", "wipe_tower_x[0] == 170"];
+    const bundle = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "infill_only_where_needed = 1",
+      "wipe_tower_x = 170",
+      ...refused.flatMap((condition, i) => [
+        `[filament:R${i}]`,
+        "filament_type = PLA",
+        `compatible_prints_condition = ${condition}`,
+      ]),
+      "[filament:Read]",
+      "filament_type = PLA",
+      "compatible_prints_condition = infill_only_where_needed == true and wipe_tower_x == 170",
+    ]);
+    expect(bundle.printers[0].prints[0].filaments).toEqual(["Read"]);
+    expect(bundle.unreadable.toSorted()).toEqual(refused.toSorted());
+  });
+
+  it("reads both choices of a ternary, as PrusaSlicer 2.5 does, so one it can't work out isn't taken", () => {
+    const bundle = built([
+      ...PRINTER,
+      "[print:N]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = true ? true : (1 / 0 == 0)",
+      "[print:Other]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = true ? true : (1 / 1 == 0)",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["Other"]);
+    expect(bundle.unreadable).toEqual(["true ? true : (1 / 0 == 0)"]);
+  });
+
+  it("refuses an index on a single value, a list without one, or an index by a fraction, as PrusaSlicer 2.5 does", () => {
+    // The number of nozzles, the printer's model and its height are single values; the nozzles' sizes a list, of one
+    // here, of fractions, which don't index even times 0; the nozzles' colours a list of text, read item by item.
+    const refused = [
+      "num_extruders[0] == 1",
+      'printer_model[1 + 0] == "M5C"',
+      "max_print_height[0 + 0] == 250",
+      "z_offset[0 + 0] == 0",
+      "nozzle_diameter[nozzle_diameter[0] * 0] == 0.4",
+      "+nozzle_diameter == 0.4",
+      "nozzle_diameter == 0.4",
+      'extruder_colour == "#FF0000"',
+      // An enum, which its parser gives no value of ("Unknown scalar variable type").
+      'gcode_flavor == "marlin"',
+      '+gcode_flavor == "marlin"',
+    ];
+    const bundle = built([
+      ...PRINTER,
+      "gcode_flavor = marlin",
+      "max_print_height = 250",
+      "z_offset = 0",
+      'extruder_colour = "#FF0000"',
+      ...refused.flatMap((condition, i) => [
+        `[print:N${i}]`,
+        "layer_height = 0.2",
+        `compatible_printers_condition = ${condition}`,
+      ]),
+      "[print:Other]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = num_extruders == 1 and printer_model == "M5C" and nozzle_diameter[num_extruders - 1] == 0.4 and max_print_height == 250 and extruder_colour[0] == "#FF0000"',
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["Other"]);
+    expect(bundle.unreadable.toSorted()).toEqual(refused.toSorted());
+    // By its type, however the bundle writes it: a single value given as a list isn't indexed either.
+    const listed = built([
+      ...PRINTER,
+      "max_print_height = 250,300",
+      "[print:N]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = max_print_height[1 + 0] == 300",
+      "[print:Other]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = printer_model == "M5C"',
+      // Read as the single number it is, as far as one is: 250.
+      "[print:Single]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = max_print_height == 250",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(listed.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["Other", "Single"]);
+    expect(listed.unreadable).toEqual(["max_print_height[1 + 0] == 300"]);
+  });
+
   it("reads a list of one empty name as naming no printer, and true-or-false settings as true or false", () => {
     const bundle = built([
       ...PRINTER,
@@ -650,14 +937,15 @@ describe("eufyMake Studio presets", () => {
       "z_offset = 0",
       "[print:N]",
       "layer_height = 0.2",
-      "compatible_printers_condition = z_offset >= -0.1",
+      // A pattern without its closing slash.
+      "compatible_printers_condition = z_offset >= -0.1 and printer_notes =~ /MK4",
       "[print:Other]",
       "layer_height = 0.2",
       "[filament:F]",
       "filament_type = PLA",
     ]);
     expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["Other"]);
-    expect(bundle.unreadable).toEqual(["z_offset >= -0.1"]);
+    expect(bundle.unreadable).toEqual(["z_offset >= -0.1 and printer_notes =~ /MK4"]);
     // Nor a pattern that isn't one, which only fails once it's matched.
     const badPattern = built([
       ...PRINTER,
@@ -678,7 +966,9 @@ describe("eufyMake Studio presets", () => {
       "compatible_printers_condition = printer_notes =~ /nothing/",
     ]);
     expect(decided.unreadable).toEqual(['printer_technology == "FFF" or printer_notes =~ /[/']);
-    expect(catalogueProblems(bundle)).toContain("a condition it can't read: z_offset >= -0.1");
+    expect(catalogueProblems(bundle)).toContain(
+      "a condition it can't read: z_offset >= -0.1 and printer_notes =~ /MK4",
+    );
     // Nor one naming a setting the bundle doesn't give, wherever it is in the condition: the slicer would read its
     // default, or take the preset for every printer for a name it doesn't know.
     const unknown = built([
@@ -905,6 +1195,35 @@ describe("eufyMake Studio presets", () => {
       "[filament:G]",
       "filament_type = PLA",
       "filament_colour = #000000",
+    ]);
+    expect(fine.unreadableValues).toEqual([]);
+  });
+
+  it("won't write a catalogue with a nil PrusaSlicer 2.5 refuses, in a list that can't hold one", () => {
+    const bundle = built([
+      ...PRINTER,
+      "retract_length = 0.8,nil",
+      "[print:N]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = retract_length[0] * 2 == 1.6",
+      "[filament:F]",
+      "filament_type = PLA",
+      // A filament's override of the printer's retraction may be nil.
+      "filament_retract_length = nil",
+    ]);
+    expect(bundle.unreadableValues).toEqual(["0.8,nil"]);
+    expect(catalogueProblems(bundle)).toContain("a value it can't read: 0.8,nil");
+    // A trailing comma ends the list, with no nil in it.
+    const fine = built([
+      ...PRINTER,
+      "retract_length = 0.8,",
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+      "filament_retract_length = nil",
+      // One the release lets hold a nil, which 2.5 hasn't got.
+      "idle_temperature = nil",
     ]);
     expect(fine.unreadableValues).toEqual([]);
   });

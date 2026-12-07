@@ -9,8 +9,19 @@
 import { randomUUID } from "node:crypto";
 import type { ObjectSettings } from "../../adapter/readers/bambuProject";
 import { composeTransform, parseTransform } from "../../adapter/transform";
-import { decodeXml, escapeXml } from "../../adapter/xml";
-import { ATTRS, attrValue, buildItems, itemKey, withAttr, withoutComments, type LayoutItem } from "./layout";
+import { decodeXml, escapeXml, plainXml } from "../../adapter/xml";
+import {
+  ATTRS,
+  attrValue,
+  buildAt,
+  buildItems,
+  elementsOnly,
+  itemKey,
+  replaceElements,
+  withAttr,
+  withoutComments,
+  type LayoutItem,
+} from "./layout";
 
 export type ProjectFiles = {
   rootXml: string;
@@ -85,13 +96,17 @@ export function rangeFilaments(files: Record<string, string>): Map<number, numbe
   const out = new Map<number, number[]>();
   for (const [name, file] of Object.entries(files)) {
     if (name.toLowerCase() !== "metadata/layer_config_ranges.xml") continue;
-    for (const m of withoutComments(file).matchAll(SETTINGS_OBJECT_RE)) {
+    for (const m of elementsOnly(file).matchAll(SETTINGS_OBJECT_RE)) {
       const place = Number(attrValue(m[1], "id"));
       if (!Number.isInteger(place) || place <= 0 || out.has(place)) continue;
+      const body = m.index + "<object".length + m[1].length + 1;
       const filaments = [...m[2].matchAll(OPTION_RE)]
         .filter((option) => attrValue(option[1], "opt_key") === "extruder")
-        // Its text as the XML reader hands it on, references expanded (&#50; is 2).
-        .map((option) => Number.parseInt(decodeXml(option[2]).trim(), 10))
+        // Its text as the XML reader hands it on: a CDATA section's text kept, references expanded (&#50; is 2).
+        .map((option) => {
+          const at = body + option.index + "<option".length + option[1].length + 1;
+          return Number.parseInt(decodeXml(plainXml(file.slice(at, at + option[2].length))).trim(), 10);
+        })
         .filter((n) => n > 0);
       out.set(place, filaments);
     }
@@ -109,7 +124,7 @@ export function rangeSettingPlaces(files: Record<string, string>): Set<number> {
   const seen = new Set<number>();
   for (const [name, file] of Object.entries(files)) {
     if (!RANGE_FILES.has(name.toLowerCase())) continue;
-    for (const m of withoutComments(file).matchAll(SETTINGS_OBJECT_RE)) {
+    for (const m of elementsOnly(file).matchAll(SETTINGS_OBJECT_RE)) {
       const place = Number(attrValue(m[1], "id"));
       if (!Number.isInteger(place) || place <= 0 || seen.has(place)) continue;
       seen.add(place);
@@ -131,15 +146,15 @@ export function itemPlaces(rootXml: string): (item: LayoutItem) => number | unde
 export function sideFilePlaces(files: Record<string, string>): Set<number> {
   const places = new Set<number>();
   for (const [name, file] of Object.entries(files)) {
-    // Comments left out, as the slicer's XML reader leaves them: one mustn't swallow an entry after it.
-    const text = withoutComments(file);
+    // Comments left out, as the slicer's XML reader leaves them: one mustn't swallow an entry after it. An XML file's
+    // elements read as it reads them, past CDATA sections and instructions too.
     if (byLines(name)) {
-      for (const line of text.split(/\r?\n/)) {
+      for (const line of withoutComments(file).split(/\r?\n/)) {
         const id = lineObjectId(line);
         if (id !== null) places.add(id);
       }
     } else
-      for (const m of text.matchAll(XML_OBJECT_RE)) {
+      for (const m of elementsOnly(file).matchAll(XML_OBJECT_RE)) {
         const id = Number(attrValue(m[1], "id"));
         if (Number.isInteger(id)) places.add(id);
       }
@@ -156,7 +171,9 @@ export function mainItem(group: LayoutItem[]): LayoutItem {
 /** Whether the main item's object can take the others' parts as it is: it's made of components and has no other
  *  instance, which would get them too. */
 function reusable(main: LayoutItem, rootXml: string): boolean {
-  const object = [...rootXml.matchAll(ROOT_OBJECT_RE)].find((m) => attrValue(m[1], "id") === main.objectId);
+  const object = [...elementsOnly(rootXml).matchAll(ROOT_OBJECT_RE)].find(
+    (m) => attrValue(m[1], "id") === main.objectId,
+  );
   const instances = buildItems(rootXml).filter((item) => !item.path && item.objectId === main.objectId).length;
   const component = referencesIn(rootXml).has(main.objectId);
   return Boolean(object) && !/<mesh[\s>]/.test(object![2]) && instances === 1 && !component;
@@ -165,7 +182,7 @@ function reusable(main: LayoutItem, rootXml: string): boolean {
 /** Which of the main model's objects others have as components, and which those others are. */
 function referencesIn(rootXml: string): Map<string, Set<string>> {
   const references = new Map<string, Set<string>>();
-  for (const m of rootXml.matchAll(ROOT_OBJECT_RE)) {
+  for (const m of elementsOnly(rootXml).matchAll(ROOT_OBJECT_RE)) {
     const id = attrValue(m[1], "id");
     if (!id) continue;
     for (const c of m[2].matchAll(COMPONENT_RE)) {
@@ -193,8 +210,8 @@ export function mergeLoses(
   if (group.some((item) => item.external || item.nested)) return true;
   // Nowhere to write the merged object: no end to the resources a scan of the tags finds, or, in a project with
   // model_settings.config, no plate or end of the config to write its settings before.
-  if (resourcesClose(rootXml.slice(0, Math.max(rootXml.lastIndexOf("<build"), 0))) < 0) return true;
-  if (settingsXml !== null && settingsInsertAt(withoutComments(settingsXml)) < 0) return true;
+  if (resourcesClose(rootXml.slice(0, Math.max(buildAt(rootXml), 0))) < 0) return true;
+  if (settingsXml !== null && settingsInsertAt(elementsOnly(settingsXml)) < 0) return true;
   // Bambu Studio finds an object's settings by its id alone, another model part's too: one of those sharing a
   // member's id would take the merged object's row, or lose the member's.
   const external = new Set(
@@ -224,8 +241,9 @@ function lastClose(xml: string, name: string): number {
   return at;
 }
 
-/** Where the main model's resources end: their closing tag, however spaced or prefixed; -1 without one. */
-export const resourcesClose = (head: string) => lastClose(head, "resources");
+/** Where the main model's resources end: their closing tag, however spaced or prefixed, none in a CDATA section or
+ *  instruction; -1 without one. */
+export const resourcesClose = (head: string) => lastClose(elementsOnly(head), "resources");
 
 /** Where model_settings.config takes new objects: before its first plate, as Bambu Studio writes them, else before
  *  the end of the config, however spaced or prefixed; -1 with neither. */
@@ -273,13 +291,26 @@ const METADATA_TAG_RE = tags(String.raw`<metadata\b${ATTRS}\/?>`);
  *  with that key. */
 function metadataValue(xml: string, key: string): string | null {
   let value: string | null = null;
-  for (const [tag] of xml.matchAll(METADATA_TAG_RE)) if (attrValue(tag, "key") === key) value = attrValue(tag, "value");
+  for (const [tag] of elementsOnly(xml).matchAll(METADATA_TAG_RE))
+    if (attrValue(tag, "key") === key) value = attrValue(tag, "value");
   return value;
 }
 
 /** The entries with that key given `value`. */
 function withMetadata(xml: string, key: string, value: string): string {
-  return xml.replace(METADATA_TAG_RE, (tag) => (attrValue(tag, "key") === key ? withAttr(tag, "value", value) : tag));
+  return replaceElements(xml, elementsOnly(xml), METADATA_TAG_RE, (_m, tag) =>
+    attrValue(tag, "key") === key ? withAttr(tag, "value", value) : null,
+  );
+}
+
+/** What follows an element taken away in the blank space its match ends in: a CDATA section or instruction there,
+ *  which elementsOnly blanked, written as it is. */
+const afterElement = (match: RegExpExecArray, whole: string) => whole.slice(match[0].trimEnd().length).trimStart();
+
+/** An object's settings before its first part, as an XML reader finds that part. */
+function objectHead(entry: string): string {
+  const at = elementsOnly(entry).search(/<part\b/);
+  return at < 0 ? entry : entry.slice(0, at);
 }
 
 /** The project with each group made one object. Groups are of one plate's items, and none loses anything
@@ -289,18 +320,25 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
   const { rootXml } = files;
   const items = buildItems(rootXml);
   const objects = new Map<string, { attrs: string; body: string }>();
-  for (const m of rootXml.matchAll(ROOT_OBJECT_RE)) {
+  // Read as the layout reads them, past CDATA sections and instructions.
+  for (const m of elementsOnly(rootXml).matchAll(ROOT_OBJECT_RE)) {
     const id = attrValue(m[1], "id");
     if (id) objects.set(id, { attrs: m[1], body: m[2] });
   }
-  // Comments left out, as the slicer's XML reader leaves them: an old entry in one mustn't stand for the real one.
+  // Comments left out, as the slicer's XML reader leaves them: an old entry in one mustn't stand for the real one. Its
+  // rows read past CDATA sections and instructions too, each as written.
   const settingsXml = withoutComments(files.modelSettingsXml ?? "");
   const entries = new Map<string, string>();
-  for (const m of settingsXml.matchAll(SETTINGS_OBJECT_RE)) {
+  for (const m of elementsOnly(settingsXml).matchAll(SETTINGS_OBJECT_RE)) {
     const id = attrValue(m[1], "id");
-    if (id) entries.set(id, m[2]);
+    const body = m.index + "<object".length + m[1].length + 1;
+    if (id) entries.set(id, settingsXml.slice(body, body + m[2].length));
   }
-  const taken = [...rootXml.slice(0, Math.max(rootXml.lastIndexOf("<build"), 0)).matchAll(RESOURCE_RE)]
+  const taken = [
+    ...elementsOnly(rootXml)
+      .slice(0, Math.max(buildAt(rootXml), 0))
+      .matchAll(RESOURCE_RE),
+  ]
     .map((m) => Number(attrValue(m[1], "id")))
     .filter(Number.isFinite);
   // Resource ids are positive 32-bit integers: past the largest, the lowest free one.
@@ -348,7 +386,7 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
       const relative = compose(undo, parseTransform(items[member.index].transform));
       const entry = entries.get(member.objectId) ?? "";
       // An object on filament 0 is on the first, as Bambu Studio loads it; written into its parts as that.
-      const objectExtruder = metadataValue(entry.split(/<part\b/)[0], "extruder") ?? "1";
+      const objectExtruder = metadataValue(objectHead(entry), "extruder") ?? "1";
       const extruder = objectExtruder.trim() === "0" ? "1" : objectExtruder;
       const leafIds: string[] = [];
       if (/<mesh[\s>]/.test(object.body)) {
@@ -370,7 +408,8 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
       // Each part keeps the filament it prints in: a part on "the object's" is on its own object's, and so is an
       // object's only volume, whatever it says, as Bambu Studio drops a lone volume's own when it loads it.
       const single = leafIds.length === 1;
-      const rows = [...entry.matchAll(PART_RE)].map(([part]) => {
+      const rows = [...elementsOnly(entry).matchAll(PART_RE)].map((m) => {
+        const part = entry.slice(m.index, m.index + m[0].length);
         const id = attrValue(PART_OPEN_RE.exec(part)?.[0] ?? "", "id");
         const value = metadataValue(part, "extruder");
         if (value && value !== "0" && !single) return { id, xml: part };
@@ -402,10 +441,10 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
       : ` id="${targetId}"${uuid !== null ? ` p:UUID="${randomUUID()}"` : ""} type="model"`;
     newObjects.set(targetId, `<object${attrs}><components>${components.join("")}</components></object>\n`);
     const mainEntry = entries.get(main.objectId);
-    const objectHead = mainEntry
-      ? mainEntry.split(/<part\b/)[0]
+    const head = mainEntry
+      ? objectHead(mainEntry)
       : `<metadata key="name" value="${escapeXml(main.name)}"/><metadata key="extruder" value="1"/>`;
-    newEntries.set(targetId, `<object id="${targetId}">${objectHead}${parts.join("\n")}\n</object>`);
+    newEntries.set(targetId, `<object id="${targetId}">${head}${parts.join("\n")}\n</object>`);
   }
 
   // The build: merged items gone, the main ones on their new objects, other instances renumbered.
@@ -444,21 +483,23 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
   }
 
   let itemIndex = -1;
-  const buildAt = rootXml.lastIndexOf("<build");
-  const head = rootXml.slice(0, buildAt).replace(ROOT_OBJECT_RE, (whole, attrs: string) => {
-    const id = attrValue(attrs, "id") ?? "";
-    if (gone.has(id)) return "";
+  // Its elements read past CDATA sections and instructions too, as the layout reads them; those written as they are,
+  // one after an element taken away too (afterElement).
+  const view = elementsOnly(rootXml);
+  const buildStart = view.lastIndexOf("<build");
+  const head = replaceElements(rootXml.slice(0, buildStart), view.slice(0, buildStart), ROOT_OBJECT_RE, (m, whole) => {
+    const id = attrValue(m[1], "id") ?? "";
     // A rewritten object goes after every resource, as its components may be objects declared after it.
-    if (newObjects.has(id)) return "";
-    return whole;
+    return gone.has(id) || newObjects.has(id) ? afterElement(m, whole) : null;
   });
   const added = [...newObjects.values()].join("");
-  const build = rootXml.slice(buildAt).replace(ITEM_TAG_RE, (whole, attrs: string) => {
-    if (!attrValue(attrs, "objectid")) return whole;
+  const build = replaceElements(rootXml.slice(buildStart), view.slice(buildStart), ITEM_TAG_RE, (m, whole) => {
+    const attrs = m[1];
+    if (!attrValue(attrs, "objectid")) return null;
     itemIndex++;
-    if (dropItems.has(itemIndex)) return "";
+    if (dropItems.has(itemIndex)) return afterElement(m, whole);
     const renamed = renameItem.get(itemIndex);
-    if (!renamed) return whole;
+    if (!renamed) return null;
     // Its opening tag's own attribute: a paired item's children keep theirs.
     const open = whole.indexOf(">", "<item".length + attrs.length) + 1;
     return withAttr(whole.slice(0, open), "objectid", renamed) + whole.slice(open).trimEnd() + "\n";
@@ -479,40 +520,43 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
   // A project without model_settings.config gets one, for the merged objects' names and parts.
   let newSettings: string | null =
     files.modelSettingsXml === null ? '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n</config>' : settingsXml;
+  // Its elements found past CDATA sections and instructions, as an XML reader finds them; those written as they are.
+  const swapped = (xml: string, re: RegExp, swap: (m: RegExpExecArray, whole: string) => string | null) =>
+    replaceElements(xml, elementsOnly(xml), re, swap);
   if (newSettings !== null) {
-    newSettings = newSettings.replace(SETTINGS_OBJECT_RE, (whole, attrs: string) => {
-      const id = attrValue(attrs, "id") ?? "";
+    newSettings = swapped(newSettings, SETTINGS_OBJECT_RE, (m) => {
+      const id = attrValue(m[1], "id") ?? "";
       if (newEntries.has(id)) {
         const entry = newEntries.get(id)!;
         newEntries.delete(id);
         return entry;
       }
-      return unbuilt.has(id) ? "" : whole;
+      return unbuilt.has(id) ? "" : null;
     });
     const extra = [...newEntries.values()].join("\n");
     // mergeLoses refuses a merge with nowhere to write: never one whose settings are dropped.
-    const at = settingsInsertAt(newSettings);
+    const at = settingsInsertAt(elementsOnly(newSettings));
     if (at < 0) throw new Error("model_settings.config has no plate or end of its config");
     newSettings = newSettings.slice(0, at) + extra + "\n" + newSettings.slice(at);
-    newSettings = newSettings
-      .replace(INSTANCE_RE, (whole, body: string) => {
-        const objectId = metadataValue(body, "object_id");
-        if (!objectId) return whole;
-        const to = place(objectId, metadataValue(body, "instance_id"));
-        if (!to) return "";
-        let out = withMetadata(whole, "object_id", to.objectId);
-        if (to.instance !== null) out = withMetadata(out, "instance_id", to.instance);
-        return out;
-      })
-      .replace(ASSEMBLE_RE, (whole, attrs: string) => {
-        const objectId = attrValue(attrs, "object_id");
-        if (!objectId) return whole;
-        const to = place(objectId, attrValue(attrs, "instance_id"));
-        if (!to) return "";
-        let out = withAttr(whole.trimEnd(), "object_id", to.objectId);
-        if (to.instance !== null) out = withAttr(out, "instance_id", to.instance);
-        return out + "\n";
-      });
+    newSettings = swapped(newSettings, INSTANCE_RE, (m, whole) => {
+      const objectId = metadataValue(m[1], "object_id");
+      if (!objectId) return null;
+      const to = place(objectId, metadataValue(m[1], "instance_id"));
+      if (!to) return afterElement(m, whole);
+      let out = withMetadata(whole, "object_id", to.objectId);
+      if (to.instance !== null) out = withMetadata(out, "instance_id", to.instance);
+      return out;
+    });
+    newSettings = swapped(newSettings, ASSEMBLE_RE, (m, whole) => {
+      const objectId = attrValue(m[1], "object_id");
+      if (!objectId) return null;
+      const to = place(objectId, attrValue(m[1], "instance_id"));
+      if (!to) return afterElement(m, whole);
+      let out = withAttr(whole.slice(0, m[0].trimEnd().length), "object_id", to.objectId);
+      if (to.instance !== null) out = withAttr(out, "instance_id", to.instance);
+      const after = afterElement(m, whole);
+      return out + "\n" + (after ? `${after}\n` : "");
+    });
   }
 
   // Side files follow the objects to their new places in the build.
@@ -541,11 +585,11 @@ export function mergeObjects(files: ProjectFiles, groups: LayoutItem[][]): Proje
         ];
       return [
         name,
-        text.replace(XML_OBJECT_RE, (whole, attrs: string) => {
-          const to = moved.get(Number(attrValue(attrs, "id")));
-          if (to === undefined) return "";
+        swapped(text, XML_OBJECT_RE, (m, whole) => {
+          const to = moved.get(Number(attrValue(m[1], "id")));
+          if (to === undefined) return afterElement(m, whole);
           // Only the opening tag's own id: the cut pieces' entries hold ids of their own further in.
-          const open = whole.slice(0, "<object".length + attrs.length + 1);
+          const open = whole.slice(0, "<object".length + m[1].length + 1);
           return withAttr(open, "id", String(to)) + whole.slice(open.length);
         }),
       ];

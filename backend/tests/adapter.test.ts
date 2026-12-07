@@ -13,13 +13,14 @@ import {
   planAdaptation,
   planKey,
   slicerProfile,
+  storedFormat,
   versionAtMost,
   type AdaptPlan,
   type ThreeMfFormat,
 } from "../src/adapter";
 import { findStartPart, partNames } from "../src/adapter/format";
 import { decodePaintState, encodePaintState, stateToMaterialIndex } from "../src/adapter/paint";
-import { parseModelSettings, parsePlates } from "../src/adapter/readers/bambuProject";
+import { parseModelSettings, parseModelXml, parsePlates } from "../src/adapter/readers/bambuProject";
 import {
   curaObjectSettings,
   curaPrintSettings,
@@ -32,7 +33,7 @@ import {
 } from "../src/adapter/settings";
 import { composeTransform, mirrors, transformPoint } from "../src/adapter/transform";
 import { retagModelHead } from "../src/adapter/writers/bambu";
-import { decodeXml, parseAttrs } from "../src/adapter/xml";
+import { decodeXml, parseAttrs, plainXml } from "../src/adapter/xml";
 
 // Pure: no database. The cache test points storage at a temp dir before loading config.
 
@@ -432,6 +433,11 @@ describe("a 3MF's start part", () => {
       `<!-- <Relationship Id="old" Target="/3D/old.model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/> --><Relationship `,
     );
     expect(findStartPart(["3D/old.model", "3D/main.model"], commented)).toBe("3D/main.model");
+    // Relationships an XML reader refuses name none, read in one pass however many comments they leave open.
+    const unclosed = rels("/3D/main.model").replace("<Relationship ", `${"<!--".repeat(100_000)}<Relationship `);
+    const started = performance.now();
+    expect(findStartPart(["3D/3dmodel.model", "3D/main.model"], unclosed)).toBe("3D/3dmodel.model");
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it("reads a target written with character references", () => {
@@ -523,6 +529,18 @@ describe("classify3mf", () => {
       { type: "PLA", color: "#3C3C3C", brand: null },
       { type: "PLA", color: "#FFFFFF", brand: "Bambu Lab" },
     ]);
+    // A colour list PrusaSlicer can't read counts no filaments, and formats stored before lists were read so are read
+    // again.
+    const unreadable = classify3mf({
+      ...base,
+      projectSettings: null,
+      entries: ["3D/3dmodel.model", "Metadata/Slic3r_PE.config"],
+      modelHead: '<model><metadata name="Application">PrusaSlicer-2.9.2</metadata>',
+      prusaConfig: '; filament_colour = "#FF8000;#3C3C3C',
+    });
+    expect(unreadable.filaments).toBeNull();
+    expect(storedFormat(quoted)).not.toBeNull();
+    expect(storedFormat({ ...quoted, v: 4 })).toBeNull();
   });
 
   it("tells PrusaSlicer projects, sliced files, Cura projects and plain 3MFs apart", () => {
@@ -547,6 +565,11 @@ describe("classify3mf", () => {
     // What Thingport's own tools write: colour groups and painting every slicer reads, with part names beside them.
     const tool = classify3mf({ ...base, entries: ["3D/3dmodel.model", "Metadata/model_settings.config"] });
     expect(tool.kind).toBe("plain");
+    // Parts in 3D/Objects are a project's with its rows or its settings beside them, and a plain 3MF's without.
+    const objects = ["3D/3dmodel.model", "3D/Objects/object_1.model"];
+    expect(classify3mf({ ...base, entries: objects }).kind).toBe("plain");
+    expect(classify3mf({ ...base, entries: [...objects, "Metadata/model_settings.config"] }).kind).toBe("bambu");
+    expect(classify3mf({ ...base, entries: [...objects, "Metadata/project_settings.config"] }).kind).toBe("bambu");
   });
 
   it("notes the OrcaSlicer tag Orca 2.5 writes beside a Bambu one", () => {
@@ -899,6 +922,30 @@ describe("XML text", () => {
     expect(decodeXml("Fish &amp; Chips &lt;3 &#38; &#x26; &quot;x&quot; &apos;")).toBe(`Fish & Chips <3 & & "x" '`);
     expect(decodeXml("&amp;amp; &unknown; &#0;")).toBe("&amp; &unknown; &#0;");
     expect(parseAttrs('name="A &amp; B" value="&lt;5"')).toEqual({ name: "A & B", value: "<5" });
+    // XML quotes an attribute either way.
+    expect(parseAttrs(`p:path='/3D/Objects/a.model' objectid="1" name='Say "hi" &amp; go'`)).toEqual({
+      "p:path": "/3D/Objects/a.model",
+      objectid: "1",
+      name: 'Say "hi" & go',
+    });
+    // A name in any letters is read whole, so its value isn't taken for another attribute.
+    expect(parseAttrs(`ext:é="transform='x'" objectid="1"`)).toEqual({ "ext:é": "transform='x'", objectid: "1" });
+  });
+
+  it("passes over only the declaration unread, an instruction named otherwise left out", () => {
+    expect(plainXml('<?xml version="1.0"?><model/>')).toBe('<?xml version="1.0"?><model/>');
+    expect(plainXml('<?xml-note <item objectid="5"?><model/>')).toBe("<model/>");
+  });
+
+  it("is read in one pass, and what an XML reader refuses is refused however many spans it leaves open", () => {
+    expect(plainXml('<a/><!-- <b/> --><![CDATA[<c>]]><?pi x?><d k="1 > 0"/>')).toBe('<a/>&lt;c&gt;<d k="1 > 0"/>');
+    // One left open, a tag without its end, and a < inside a tag.
+    for (const bad of ["<a/><!-- open", "<a/><![CDATA[ open", "<a/><? open", '<a k="1/>', "<a <b/>", `<a k="<"/>`])
+      expect(() => plainXml(bad)).toThrow(/Not XML/);
+    const many = `<model>${"<!--".repeat(100_000)}</model>`;
+    const started = performance.now();
+    expect(() => plainXml(many)).toThrow(/never closed/);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
 
@@ -937,6 +984,211 @@ describe("the PrusaSlicer copy's objects", () => {
       { range: "4-4", name: "Blocker", volume_type: "SupportBlocker" },
     ]);
     expect((await readOut(zip, "3D/3dmodel.model")).match(/paint_color=/g)).toHaveLength(1);
+  });
+
+  it("numbers a build item among its own model file's, and gives a plate the root file's", async () => {
+    // Plate 1 names object 2's first item, plate 2 its second: the root file has one, after another file's.
+    const plate = (id: number, object: string, instance: number) =>
+      `<plate><metadata key="plater_id" value="${id}"/><model_instance><metadata key="object_id" value="${object}"/>` +
+      `<metadata key="instance_id" value="${instance}"/></model_instance></plate>`;
+    const input = await projectZip({
+      root: triangleMesh("2", 100),
+      build: `<item p:path="/3D/Objects/object_1.model" objectid="2" printable="1"/><item objectid="2" printable="1"/>`,
+      meshes: triangleMesh("2", 7),
+      objects: plate(1, "2", 0) + plate(2, "2", 1),
+    });
+    const root = await readOut(await JSZip.loadAsync(input), "3D/3dmodel.model");
+    expect(parseModelXml(root).buildItems.map((item) => [item.path, item.instanceId])).toEqual([
+      ["3D/Objects/object_1.model", 0],
+      [null, 0],
+    ]);
+    // The root file's item on plate 1, the other file's after it on the last: none is plate 2's.
+    const { report } = await generate(input, { output: "prusa" });
+    expect(report).toMatchObject({ stats: { plates: 1 } });
+    // Items naming `2` and `02` are one object's two, as the slicers read the ids: plate 2 keeps the second.
+    const padded = await projectZip({
+      root: triangleMesh("2", 100),
+      build: `<item objectid="2" printable="1"/><item objectid="02" printable="1"/>`,
+      meshes: "",
+      objects: plate(1, "2", 0) + plate(2, "2", 1),
+    });
+    const paddedRoot = await readOut(await JSZip.loadAsync(padded), "3D/3dmodel.model");
+    expect(parseModelXml(paddedRoot).buildItems.map((item) => item.instanceId)).toEqual([0, 1]);
+    expect((await generate(padded, { output: "prusa" })).report).toMatchObject({ stats: { plates: 2 } });
+    // Plate 2 names an object 2, which only another file's item places: not that one, which goes on the last plate.
+    const elsewhere = await projectZip({
+      root: triangleMesh("3", 100),
+      build: `<item objectid="3" printable="1"/><item p:path="/3D/Objects/object_1.model" objectid="2" printable="1"/>`,
+      meshes: triangleMesh("2", 7),
+      objects: plate(1, "3", 0) + plate(2, "2", 0),
+    });
+    expect((await generate(elsewhere, { output: "prusa" })).report).toMatchObject({ stats: { plates: 1 } });
+  });
+
+  it("places a build item's object from the model file it names, and refuses a project placing one it hasn't got", async () => {
+    // The root model has an object 1 of its own, at x 100; the first item names object_1.model's, at x 7.
+    const input = await projectZip({
+      root: triangleMesh("1", 100),
+      build: `<item p:path="/3D/Objects/object_1.model" objectid="1" printable="1"/><item objectid="1" printable="1"/>`,
+      meshes: triangleMesh("1", 7),
+    });
+    const { zip } = await generate(input, { output: "prusa" });
+    expect(vertices(await readOut(zip, "3D/3dmodel.model")).map(([x]) => x)).toEqual([7, 8, 7, 100, 101, 100]);
+    const missing = await projectZip({
+      root: triangleMesh("1"),
+      build: `<item objectid="1" printable="1"/><item objectid="5" printable="1"/>`,
+      meshes: "",
+    });
+    await expect(generate(missing, { output: "prusa" })).rejects.toThrow(/object 5, which it hasn't got/);
+    // An id with a leading zero is the same whole number, as the slicers read it.
+    const padded = await projectZip({
+      root: triangleMesh("1"),
+      build: `<item objectid="01" printable="1"/>`,
+      meshes: "",
+    });
+    const { zip: same } = await generate(padded, { output: "prusa" });
+    expect(vertices(await readOut(same, "3D/3dmodel.model"))).toHaveLength(3);
+    // An item in a comment isn't one: the slicers skip it.
+    const commented = await projectZip({
+      root: triangleMesh("1"),
+      build: `<!-- <item objectid="5" printable="1"/> --><item objectid="1" printable="1"/>`,
+      meshes: "",
+    });
+    const { zip: kept } = await generate(commented, { output: "prusa" });
+    expect(vertices(await readOut(kept, "3D/3dmodel.model"))).toHaveLength(3);
+    // Nor is one in a processing instruction, nor another element whose name begins with item.
+    const instructed = await projectZip({
+      root: triangleMesh("1"),
+      build: `<?note <item objectid="5" printable="1"/> ?><item:note objectid="5"/><item objectid="1" printable="1"/>`,
+      meshes: "",
+    });
+    const { zip: noted } = await generate(instructed, { output: "prusa" });
+    expect(vertices(await readOut(noted, "3D/3dmodel.model"))).toHaveLength(3);
+    // A comment's marks in a CDATA section are text: nothing up to the next comment's end is taken for one.
+    const cdata = await projectZip({
+      head: '<metadata name="Description"><![CDATA[Fits a <!-- marked slot]]></metadata>',
+      root: triangleMesh("1"),
+      build: `<!-- <item objectid="5" printable="1"/> --><item objectid="1" printable="1"/>`,
+      meshes: "",
+    });
+    const { zip: text } = await generate(cdata, { output: "prusa" });
+    expect(vertices(await readOut(text, "3D/3dmodel.model"))).toHaveLength(3);
+    // Nor is a tag in one taken for an element, while its words stay the description's.
+    const tagged = await projectZip({
+      head: '<metadata name="Description"><![CDATA[Fits <item objectid="5" printable="1"/> too]]></metadata>',
+      root: triangleMesh("1"),
+      build: `<item objectid="1" printable="1"/>`,
+      meshes: "",
+    });
+    const { zip: described } = await generate(tagged, { output: "prusa" });
+    const out = await readOut(described, "3D/3dmodel.model");
+    expect(vertices(out)).toHaveLength(3);
+    expect(out).toContain("Fits &lt;item objectid=&quot;5&quot; printable=&quot;1&quot;/&gt; too");
+    // A ">" in a quoted value doesn't end the item: its transform and model file are both read.
+    const quoted = await projectZip({
+      root: "",
+      build: `<item objectid="4" p:path="/3D/Objects/object_1.model" partnumber="A > B" transform="1 0 0 0 1 0 0 0 1 10 20 0" printable="1"/>`,
+      meshes: triangleMesh("4", 7),
+    });
+    const { zip: placed } = await generate(quoted, { output: "prusa" });
+    const placedXml = await readOut(placed, "3D/3dmodel.model");
+    expect(vertices(placedXml)).toHaveLength(3);
+    expect(placedXml).toMatch(/<item objectid="\d+" transform="1 0 0 0 1 0 0 0 1 10 20 0" printable="1"\/>/);
+    // An assembly in another model file is placed whole, and refused with a part it hasn't got, as a build item is.
+    const assembly = (parts: string) =>
+      projectZip({
+        root: "",
+        build: `<item p:path="/3D/Objects/object_1.model" objectid="4" printable="1"/>`,
+        meshes: `${triangleMesh("1", 7)}${triangleMesh("2", 20)}
+  <object id="4" type="model"><components>${parts}</components></object>`,
+      });
+    const { zip: whole } = await generate(await assembly(component("1") + component("2")), { output: "prusa" });
+    expect(vertices(await readOut(whole, "3D/3dmodel.model"))).toHaveLength(6);
+    await expect(generate(await assembly(component("1") + component("3")), { output: "prusa" })).rejects.toThrow(
+      /object 3 of 3D\/Objects\/object_1\.model, which it hasn't got/,
+    );
+  });
+
+  it("reads only the model files the project names, as Bambu Studio leaves an unlisted part unread", async () => {
+    const withPart = async (input: Uint8Array, text: string) => {
+      const zip = await JSZip.loadAsync(input);
+      zip.file("3D/Objects/unused.model", text);
+      return zip.generateAsync({ type: "uint8array" });
+    };
+    const broken = `<?xml version="1.0"?>\n<model><!-- never closed <resources/></model>`;
+    // A part nothing names, which an XML reader refuses, doesn't stop the copy.
+    const unnamed = await withPart(
+      await projectZip({ root: triangleMesh("1"), build: `<item objectid="1" printable="1"/>`, meshes: "" }),
+      broken,
+    );
+    const { zip } = await generate(unnamed, { output: "prusa" });
+    expect(vertices(await readOut(zip, "3D/3dmodel.model"))).toHaveLength(3);
+    // One a build item names is read, and refused as the slicer refuses it.
+    const named = await withPart(
+      await projectZip({
+        root: "",
+        build: `<item p:path="/3D/Objects/unused.model" objectid="1" printable="1"/>`,
+        meshes: "",
+      }),
+      broken,
+    );
+    await expect(generate(named, { output: "prusa" })).rejects.toThrow(/never closed/);
+  });
+
+  it("gives an item from another model file its settings row, as the slicer finds it by id alone", async () => {
+    const input = await projectZip({
+      root: "",
+      build: `<item p:path="/3D/Objects/object_1.model" objectid="4" printable="1"/>`,
+      meshes: triangleMesh("4", 7),
+      objects: `<object id="4"><metadata key="name" value="Extra"/><metadata key="extruder" value="2"/></object>`,
+    });
+    const { zip } = await generate(input, { output: "prusa" });
+    expect(volumesOf(await readOut(zip, "Metadata/Slic3r_PE_model.config"))).toEqual([
+      expect.objectContaining({ volume_type: "ModelPart", extruder: "2" }),
+    ]);
+    // Its one part's row naming another filament doesn't count: Bambu Studio drops a one-volume object's part
+    // filament, as the check does.
+    const parted = await projectZip({
+      root: "",
+      build: `<item p:path="/3D/Objects/object_1.model" objectid="4" printable="1"/>`,
+      meshes: triangleMesh("4", 7),
+      objects: `<object id="4"><metadata key="name" value="Extra"/><metadata key="extruder" value="2"/>
+  <part id="4" subtype="normal_part"><metadata key="name" value="Body"/><metadata key="extruder" value="1"/></part></object>`,
+    });
+    const { zip: partedZip } = await generate(parted, { output: "prusa" });
+    expect(volumesOf(await readOut(partedZip, "Metadata/Slic3r_PE_model.config"))).toEqual([
+      expect.objectContaining({ volume_type: "ModelPart", extruder: "2" }),
+    ]);
+    // Its row by the id as Bambu Studio reads it: `01` is the object an item's `1` names.
+    const padded = await projectZip({
+      root: triangleMesh("01"),
+      build: `<item objectid="1" printable="1"/>`,
+      meshes: "",
+      objects: `<object id="01"><metadata key="name" value="Padded"/><metadata key="extruder" value="2"/></object>`,
+    });
+    const { zip: paddedZip } = await generate(padded, { output: "prusa" });
+    expect(volumesOf(await readOut(paddedZip, "Metadata/Slic3r_PE_model.config"))).toEqual([
+      expect.objectContaining({ volume_type: "ModelPart", extruder: "2" }),
+    ]);
+  });
+
+  it("gives each part its row at its place where two rows share an id, its objects in two model files", async () => {
+    const input = await JSZip.loadAsync(
+      await projectZip({
+        root: `<object id="7" type="model"><components>${component("1")}<component p:path="/3D/Objects/object_2.model" objectid="1"/></components></object>`,
+        build: `<item objectid="7" printable="1"/>`,
+        meshes: triangleMesh("1"),
+        objects: `<object id="7"><metadata key="name" value="Pair"/><metadata key="extruder" value="1"/>
+  <part id="1" subtype="normal_part"><metadata key="name" value="A"/><metadata key="extruder" value="1"/></part>
+  <part id="1" subtype="normal_part"><metadata key="name" value="B"/><metadata key="extruder" value="2"/></part></object>`,
+      }),
+    );
+    input.file(
+      "3D/Objects/object_2.model",
+      `<?xml version="1.0"?>\n<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n <resources>\n${triangleMesh("1", 20)}\n </resources>\n <build/>\n</model>`,
+    );
+    const { zip } = await generate(await input.generateAsync({ type: "uint8array" }), { output: "prusa" });
+    expect(volumesOf(await readOut(zip, "Metadata/Slic3r_PE_model.config")).map((v) => v.extruder)).toEqual(["1", "2"]);
   });
 
   it("places parts as the 3MF spec turns and moves them, through every wrapper on the way", async () => {
@@ -1044,6 +1296,28 @@ describe("the PrusaSlicer copy's objects", () => {
     expect(xml).toMatch(/<metadata name="Title">Fish &amp; Chips<\/metadata>/);
     expect(xml.match(/<item\b/g)).toHaveLength(1);
     expect(volumesOf(await readOut(zip, "Metadata/Slic3r_PE_model.config"))).toHaveLength(1);
+  });
+});
+
+describe("a project's object rows", () => {
+  it("are read from the file's own rows, not one in a comment", () => {
+    const rows = parseModelSettings(`<config><object id="4"><metadata key="extruder" value="2"/></object>
+<!-- <object id='4'><metadata key='extruder' value='1'/></object> --></config>`);
+    expect(rows["4"].extruder).toBe(2);
+  });
+
+  it("read each metadata tag whole: a `>` in a value doesn't end it", () => {
+    const rows = parseModelSettings(`<config><object id="4"><metadata key="extruder" value="1"/>
+<metadata key="name" value="key='extruder' value='2' > note"/></object></config>`);
+    expect(rows["4"]).toMatchObject({ extruder: 1, name: "key='extruder' value='2' > note" });
+  });
+
+  it("put instances on the file's own plates, not one in a comment", () => {
+    const plates = parsePlates(`<config><plate><metadata key="plater_id" value="1"/>
+<model_instance><metadata key="object_id" value="4"/><metadata key="instance_id" value="0"/></model_instance></plate>
+<!-- <plate><metadata key="plater_id" value="2"/><model_instance><metadata key="object_id" value="4"/></model_instance></plate> -->
+</config>`);
+    expect(plates.map((plate) => [plate.id, plate.instances.map((i) => i.objectId)])).toEqual([["1", ["4"]]]);
   });
 });
 

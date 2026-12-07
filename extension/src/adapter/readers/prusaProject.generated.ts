@@ -5,7 +5,7 @@
 // with in Metadata/Slic3r_PE.config.
 
 import JSZip from "jszip";
-import { parseAttrs } from "../xml.generated";
+import { parseAttrs, plainXml, TAG_ATTRS } from "../xml.generated";
 import {
   indexZipFiles,
   NO_MODEL,
@@ -85,21 +85,10 @@ export function parsePrusaConfig(text: string | null): Record<string, string> {
   return out;
 }
 
-/** A list setting's values: `a;b`, or with quoted names `"PLA";"PETG"`. */
-export function prusaList(value: string | null | undefined): string[] {
-  const text = String(value ?? "").trim();
-  if (!text) return [];
-  if (!text.startsWith('"')) return text.split(";").map((v) => v.trim());
-  const out: string[] = [];
-  const re = /"((?:[^"\\]|\\.)*)"/g;
-  let m;
-  while ((m = re.exec(text))) out.push(m[1].replace(/\\(.)/g, "$1"));
-  return out;
-}
-
 function metadataOf(body: string, type: "object" | "volume"): Record<string, string> {
   const out: Record<string, string> = {};
-  const re = /<metadata\b([^>]*?)\/?>/gi;
+  // Each tag read whole (TAG_ATTRS), so a `>` in a value doesn't end it.
+  const re = new RegExp(String.raw`<metadata${TAG_ATTRS}\/?>`, "gi");
   let m;
   while ((m = re.exec(body))) {
     const a = parseAttrs(m[1]);
@@ -116,8 +105,10 @@ const extruderOf = (value: string | undefined) => {
   return Number.isFinite(n) && n > 0 ? n : 0;
 };
 
-/** Slic3r_PE_model.config: each object's name, filament and settings, and its parts as ranges of its triangles. */
-export function parsePrusaModelConfig(xml: string): Record<string, PrusaObject> {
+/** Slic3r_PE_model.config: each object's name, filament and settings, and its parts as ranges of its triangles. Its
+ *  comments are left out, as PrusaSlicer's XML reader leaves them, so a row in one isn't read. */
+export function parsePrusaModelConfig(source: string): Record<string, PrusaObject> {
+  const xml = plainXml(source);
   const objects: Record<string, PrusaObject> = {};
   const objectRe = /<object\b([^>]*)>([\s\S]*?)<\/object>/gi;
   let m;

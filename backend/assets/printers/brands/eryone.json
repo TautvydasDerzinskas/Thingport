@@ -819,7 +819,7 @@
            "layerHeight": 0.1
           }
          ],
-         "defaultFilament": "Eryone PLA @0.2 nozzle;Eryone ABS @0.2 nozzle;Eryone ASA @0.2 nozzle;Eryone PETG @0.2 nozzle;Eryone Silk PLA @0.2 nozzle;Eryone TPU @0.2 nozzle;Eryone ABS-CF @0.2 nozzle;Eryone ASA-CF @0.2 nozzle;Eryone PA @0.2 nozzle;Eryone PA-CF @0.2 nozzle;Eryone PA-GF @0.2 nozzle;Eryone PETG-CF @0.2 nozzle;Eryone PLA-CF @0.2 nozzle;Eryone PP @0.2 nozzle;Eryone PP-CF @0.2 nozzle;",
+         "defaultFilament": "Eryone PLA @0.2 nozzle",
          "filaments": {
           "types": {
            "ABS": "Eryone ABS @0.2 nozzle",
@@ -880,7 +880,7 @@
            "layerHeight": 0.24
           }
          ],
-         "defaultFilament": "Eryone PLA;Eryone ABS;Eryone ASA;Eryone PETG;Eryone Silk PLA;Eryone TPU;Eryone ABS-CF;Eryone ASA-CF;Eryone PA;Eryone PA-CF;Eryone PA-GF;Eryone PETG-CF;Eryone PLA-CF;Eryone PP;Eryone PP-CF;",
+         "defaultFilament": "Eryone PLA",
          "filaments": {
           "types": {
            "ABS": "Eryone ABS",
@@ -949,7 +949,7 @@
            "layerHeight": 0.1
           }
          ],
-         "defaultFilament": "Eryone PLA @0.2 nozzle;Eryone ABS @0.2 nozzle;Eryone ASA @0.2 nozzle;Eryone PETG @0.2 nozzle;Eryone Silk PLA @0.2 nozzle;Eryone TPU @0.2 nozzle;Eryone ABS-CF @0.2 nozzle;Eryone ASA-CF @0.2 nozzle;Eryone PA @0.2 nozzle;Eryone PA-CF @0.2 nozzle;Eryone PA-GF @0.2 nozzle;Eryone PETG-CF @0.2 nozzle;Eryone PLA-CF @0.2 nozzle;Eryone PP @0.2 nozzle;Eryone PP-CF @0.2 nozzle;",
+         "defaultFilament": "Eryone PLA @0.2 nozzle",
          "filaments": {
           "types": {
            "ABS": "Eryone ABS @0.2 nozzle",
@@ -1010,7 +1010,7 @@
            "layerHeight": 0.24
           }
          ],
-         "defaultFilament": "Eryone PLA;Eryone ABS;Eryone ASA;Eryone PETG;Eryone Silk PLA;Eryone TPU;Eryone ABS-CF;Eryone ASA-CF;Eryone PA;Eryone PA-CF;Eryone PA-GF;Eryone PETG-CF;Eryone PLA-CF;Eryone PP;Eryone PP-CF;",
+         "defaultFilament": "Eryone PLA",
          "filaments": {
           "types": {
            "ABS": "Eryone ABS",
@@ -1078,7 +1078,7 @@
            "layerHeight": 0.24
           }
          ],
-         "defaultFilament": "Eryone PLA;Eryone ABS;Eryone ASA;Eryone PETG;Eryone Silk PLA;Eryone TPU;Eryone ABS-CF;Eryone ASA-CF;Eryone PA;Eryone PA-CF;Eryone PA-GF;Eryone PETG-CF;Eryone PLA-CF;Eryone PP;Eryone PP-CF;",
+         "defaultFilament": "Eryone PLA",
          "filaments": {
           "types": {
            "ABS": "Eryone ABS",
@@ -1146,7 +1146,7 @@
            "layerHeight": 0.24
           }
          ],
-         "defaultFilament": "Generic PLA @System;Generic ABS @System;Generic ASA @System;Generic PETG @System;Generic PLA Silk @System;Generic TPU @System"
+         "defaultFilament": "Generic PLA @System"
         }
        ]
       }

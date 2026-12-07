@@ -151,6 +151,13 @@ describe("printer suggestions", () => {
     await printWith({
       projects: [{ printer: "Bambu Lab X1 Carbon 0.4 nozzle" }, { printer: "Bambu Lab P1S 0.4 nozzle" }],
     });
+    // A model name the catalogue gives a size (0.4, from a preset of that name) goes by the size the project recorded.
+    await printWith({
+      projects: [
+        { printer: "Creality Ender-3", nozzle: 0.6 },
+        { printer: "Creality Ender-3", nozzle: 0.6 },
+      ],
+    });
     const { suggestions } = await mine();
     expect(suggestions).toEqual([
       expect.objectContaining({
@@ -159,6 +166,11 @@ describe("printer suggestions", () => {
         declined: false,
       }),
       expect.objectContaining({ printer: expect.objectContaining({ id: "bambulab-h2d" }), projects: 2, nozzle: "0.4" }),
+      expect.objectContaining({
+        printer: expect.objectContaining({ id: "creality-ender3" }),
+        projects: 2,
+        nozzle: "0.6",
+      }),
     ]);
   });
 

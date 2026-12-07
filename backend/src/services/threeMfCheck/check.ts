@@ -3,9 +3,9 @@
 
 import JSZip from "jszip";
 import { adapt3mf, classify3mf, planAdaptation, slicerProfile, type ThreeMfFormat } from "../../adapter";
-import { parseModelSettings, parsePlates, readBambuPackage } from "../../adapter/readers/bambuProject";
-import { prusaList } from "../../adapter/readers/prusaProject";
-import { asArray, extractBambuSettings, firstValue, type Settings } from "../../adapter/settings";
+import { readBambuPackage } from "../../adapter/readers/bambuProject";
+import { asArray, extractBambuSettings, firstValue, prusaList, type Settings } from "../../adapter/settings";
+import { NotXmlError } from "../../adapter/xml";
 import { printerForName, printerSummary } from "../../printers/catalogue";
 import { eufyPrinterOf, isEufyPrinterPreset, prusaTextValue } from "../../printers/eufyStudioPresets";
 import { printerTarget } from "../../printers/targets";
@@ -69,34 +69,6 @@ function prusaSettings(text: string | null): Settings {
   return out;
 }
 
-/** A PrusaSlicer text list's items at their places, as the slicer reads them: a quoted one with its \n and \r read
- *  (any other escaped character as itself), a bare one as written. prusaList keeps only the quoted ones of a list
- *  that mixes them. Null for one it can't read. */
-function prusaItems(value: unknown): string[] | null {
-  const text = String(value ?? "");
-  const items: string[] = [];
-  let i = 0;
-  for (;;) {
-    while (text[i] === " " || text[i] === "\t") i++;
-    let item = "";
-    if (text[i] === '"') {
-      for (i++; i < text.length && text[i] !== '"'; i++) {
-        if (text[i] !== "\\") item += text[i];
-        else if (++i < text.length) item += text[i] === "n" ? "\n" : text[i] === "r" ? "\r" : text[i];
-      }
-      if (i >= text.length) return null;
-      i++;
-    } else {
-      for (; i < text.length && text[i] !== ";"; i++) item += text[i];
-    }
-    items.push(item);
-    while (text[i] === " " || text[i] === "\t") i++;
-    if (i >= text.length) return items;
-    if (text[i] !== ";") return null;
-    if (++i >= text.length) return [...items, ""];
-  }
-}
-
 function projectSettings(text: string | null): Settings {
   try {
     const parsed: unknown = JSON.parse(text ?? "");
@@ -110,6 +82,9 @@ const nozzleOf = (value: unknown) => {
   const n = Number(firstValue(value));
   return Number.isFinite(n) && n > 0 ? String(n) : null;
 };
+
+/** The size a catalogue nozzle stands for: 0.4 of "0.4", and of a high-flow "HF0.4". */
+const keySize = (key: string) => Number(/\d+(?:\.\d+)?/.exec(key)?.[0]);
 
 /** Whether the site takes print profiles for a printer: one of its brand's, and of those it names where it names some. */
 const takes = (rules: ThreeMfRules, printer: { id: string; brand: string }) =>
@@ -125,8 +100,13 @@ function filePrinter(settings: Settings, rules: ThreeMfRules): { printer: ThreeM
   // The nozzle its settings name, the variant where they name no diameter, and the common one where neither does.
   const nozzle = nozzleOf(settings.nozzle_diameter) ?? nozzleOf(settings.printer_variant);
   const preset = printerForName(String(firstValue(settings.printer_settings_id) ?? ""));
-  if (preset && takes(rules, preset.printer))
-    return { printer: { id: preset.printer.id, nozzle: preset.nozzle ?? nozzle ?? "0.4" }, system: true };
+  if (preset && takes(rules, preset.printer)) {
+    // The one its name gives, but not over another size the settings name: a name the catalogue sized from another
+    // slicer's preset of it doesn't say this project's nozzle. One for high flow ("HF0.4") of the size named is kept.
+    const named =
+      preset.nozzle && (nozzle === null || keySize(preset.nozzle) === Number(nozzle)) ? preset.nozzle : null;
+    return { printer: { id: preset.printer.id, nozzle: named ?? nozzle ?? "0.4" }, system: true };
+  }
   const model = printerForName(String(firstValue(settings.printer_model) ?? ""));
   if (model && takes(rules, model.printer))
     return { printer: { id: model.printer.id, nozzle: nozzle ?? "0.4" }, system: false };
@@ -240,6 +220,21 @@ export async function runThreeMfCheck(
   rules: ThreeMfRules,
   options: ThreeMfCheckOptions = {},
 ): Promise<ThreeMfCheckRun> {
+  try {
+    return await checkFile(input, rules, options);
+  } catch (error) {
+    // A file the slicer's XML reader refuses (a comment left open, say) is one it can't open.
+    if (!(error instanceof NotXmlError)) throw error;
+    const issue: ThreeMfIssue = { check: "project", problem: "unreadable", plate: null, fix: null };
+    return { result: { printer: null, needsPrinter: false, issues: [issue] }, zip: null };
+  }
+}
+
+async function checkFile(
+  input: Uint8Array,
+  rules: ThreeMfRules,
+  options: ThreeMfCheckOptions,
+): Promise<ThreeMfCheckRun> {
   // What's read and written is Bambu Studio's layout, which only the slicers reading it can be checked for: a site
   // whose slicer reads PrusaSlicer's is checked as `checkAs`'s, and its copy written from that.
   const prusaSite = slicerProfile(rules.slicer)?.reads === "prusa";
@@ -320,7 +315,11 @@ export async function runThreeMfCheck(
     profile && rules.ownTag
       ? { ...profile, asksForPrinter: false, targetsPrinter: true, ownTag: rules.ownTag }
       : profile;
-  const plan = planAdaptation(format, slicer, target.choice);
+  const planned = planAdaptation(format, slicer, target.choice);
+  // For a site whose slicer is PrusaSlicer's, a Bambu copy of its project only stands in for it, read as that slicer
+  // reads it.
+  const plan =
+    prusaSite && planned?.output === "bambu" && planned.from === "prusa" ? { ...planned, standIn: true } : planned;
   let changed = Boolean(plan);
   // Every file but the site's slicer's own project for the printer goes as one made for it: its preset that printer's
   // with the nozzle, and the nozzle it's set to print with that one too, which a designer can change from its preset's.
@@ -356,13 +355,8 @@ export async function runThreeMfCheck(
     });
   }
   const zip = plan ? (await adapt3mf(source, plan, { printer: target.recipe })).zip : source;
+  // Its model settings read as the slicer reads them, comments left out (parseModelSettings, parsePlates).
   const pkg = await readBambuPackage(zip);
-  // What the slicer reads of model_settings.config, comments left out as its XML reader leaves them.
-  if (pkg.modelSettingsXml?.includes("<!--")) {
-    const xml = withoutComments(pkg.modelSettingsXml);
-    pkg.modelSettings = parseModelSettings(xml);
-    pkg.plates = parsePlates(xml);
-  }
   if (!pkg.config) {
     issues.length = 0;
     issues.push({ check: "project", problem: "not-a-project", plate: null, fix: null });
@@ -574,16 +568,12 @@ export async function runThreeMfCheck(
     const copy = await writePrusaCopy(zip, {
       printer,
       // Each filament's at its own place, a list mixing quoted and bare items too.
-      colours: prusaConfig
-        ? (prusaItems(prusaConfig.filament_colour) ?? prusaList(String(prusaConfig.filament_colour ?? "")))
-        : null,
+      colours: prusaConfig ? prusaList(prusaConfig.filament_colour) : null,
       names: prusaConfig
-        ? (prusaItems(prusaConfig.filament_settings_id) ?? prusaList(String(prusaConfig.filament_settings_id ?? "")))
+        ? prusaList(prusaConfig.filament_settings_id)
         : // As the project's settings have them, an older one's nested process settings over its own.
           asArray(extractBambuSettings(bambuSettings).filament_settings_id).map(String),
-      types: prusaConfig
-        ? (prusaItems(prusaConfig.filament_type) ?? prusaList(String(prusaConfig.filament_type ?? "")))
-        : null,
+      types: prusaConfig ? prusaList(prusaConfig.filament_type) : null,
       plate: {
         index,
         origin: plate.origin,

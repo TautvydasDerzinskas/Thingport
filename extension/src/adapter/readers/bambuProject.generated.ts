@@ -6,7 +6,7 @@
 
 import JSZip from "jszip";
 import { extractBambuSettings, type Settings } from "../settings.generated";
-import { decodeXml, parseAttrs, pathKey, readMetadata } from "../xml.generated";
+import { decodeXml, normalizePath, parseAttrs, pathKey, plainXml, readMetadata, TAG_ATTRS } from "../xml.generated";
 
 export const NO_MODEL = "No valid 3D model found inside the 3MF file.";
 
@@ -45,6 +45,8 @@ const PART_INFO_KEYS = new Set([
 
 export type PartSettings = {
   id?: string;
+  /** A plain package's part that is an assembly itself: its own parts' rows, in its components' order. */
+  parts?: PartSettings[];
   name: string;
   extruder: number;
   role: PartRole;
@@ -73,7 +75,16 @@ export type PlateSettings = { id: string; name: string; instances: PlateInstance
 export type ModelMetadata = { attrs: Record<string, string>; text: string };
 export type Component = { objectid: string; path: string | null; transform: string | null };
 export type ModelObject = { id: string; body: string; hasMesh: boolean; components: Component[] };
-export type SourceBuildItem = { objectid: string; transform: string | null; printable?: string; instanceId: number };
+export type SourceBuildItem = {
+  objectid: string;
+  /** The model file its object is in, where that isn't the root one (the 3MF production extension's p:path). */
+  path?: string | null;
+  transform: string | null;
+  printable?: string;
+  /** Its place among the items placing the same object from the same model file, as Bambu Studio numbers an object's
+   *  instances (by file and id); model_settings.config's plates name the root file's (threeMfCheck/layout.ts too). */
+  instanceId: number;
+};
 export type ParsedModel = { objects: ModelObject[]; buildItems: SourceBuildItem[]; metadata: ModelMetadata[] };
 
 export type BambuPackage = {
@@ -85,9 +96,20 @@ export type BambuPackage = {
   /** Those settings with the legacy nested process block merged in, {} without any. */
   settings: Settings;
   modelSettingsXml: string | null;
+  /** Each object's settings row by its id; a plain package's for an object in another model file by fileObjectKey. */
   modelSettings: Record<string, ObjectSettings>;
   plates: PlateSettings[];
 };
+
+/** Where a plain package keeps the settings row of an object in a model file other than the root one: Bambu's rows go
+ *  by the object's id alone, which two model files can share. */
+export const fileObjectKey = (path: string, id: string): string => `${pathKey(path)}#${id}`;
+
+/** A resource's id as the slicers read it, a whole number (`01` is 1), else as it's written. */
+export function canonicalId(id: string | number | undefined): string {
+  const text = String(id).trim();
+  return /^\d+$/.test(text) ? text.replace(/^0+(?=\d)/, "") : String(id);
+}
 
 export function indexZipFiles(zip: JSZip): Record<string, ZipRecord> {
   const filesByKey: Record<string, ZipRecord> = {};
@@ -97,7 +119,9 @@ export function indexZipFiles(zip: JSZip): Record<string, ZipRecord> {
   return filesByKey;
 }
 
-export function parseModelSettings(xml: string): Record<string, ObjectSettings> {
+export function parseModelSettings(source: string): Record<string, ObjectSettings> {
+  // Without its comments, so an object row in one isn't read.
+  const xml = plainXml(source);
   const objects: Record<string, ObjectSettings> = {};
   const objectRe = /<object\b([^>]*)>([\s\S]*?)<\/object>/gi;
   let m;
@@ -131,7 +155,9 @@ export function parseModelSettings(xml: string): Record<string, ObjectSettings> 
   return objects;
 }
 
-export function parsePlates(xml: string): PlateSettings[] {
+export function parsePlates(source: string): PlateSettings[] {
+  // Without its comments, so a plate in one isn't read.
+  const xml = plainXml(source);
   const plates: PlateSettings[] = [];
   const plateRe = /<plate>([\s\S]*?)<\/plate>/gi;
   let m;
@@ -191,7 +217,7 @@ export function extractModelMetadata(xml: string): ModelMetadata[] {
 
 function extractComponents(body: string): Component[] {
   const comps: Component[] = [];
-  const re = /<component\b([^>]*)\/?>/gi;
+  const re = new RegExp(String.raw`<component${TAG_ATTRS}\/?>`, "gi");
   let m;
   while ((m = re.exec(body))) {
     const attrs = parseAttrs(m[1]);
@@ -206,7 +232,7 @@ function extractComponents(body: string): Component[] {
 
 function extractObjects(xml: string): ModelObject[] {
   const objects: ModelObject[] = [];
-  const re = /<object\b([^>]*)>([\s\S]*?)<\/object>/gi;
+  const re = new RegExp(String.raw`<object${TAG_ATTRS}>([\s\S]*?)<\/object>`, "gi");
   let m;
   while ((m = re.exec(xml))) {
     const body = m[2];
@@ -222,16 +248,21 @@ function extractObjects(xml: string): ModelObject[] {
 
 function extractBuildItems(xml: string): SourceBuildItem[] {
   const items: SourceBuildItem[] = [];
-  const instanceCount: Record<string, number> = {};
-  const re = /<item\b([^>]*)\/?>/gi;
+  const instanceCount = new Map<string, number>();
+  const re = new RegExp(String.raw`<item${TAG_ATTRS}\/?>`, "gi");
   let m;
   while ((m = re.exec(xml))) {
     const attrs = parseAttrs(m[1]);
     if (!attrs.objectid) continue;
-    const n = instanceCount[attrs.objectid] || 0;
-    instanceCount[attrs.objectid] = n + 1;
+    const path = attrs["p:path"] ? normalizePath(attrs["p:path"]) : null;
+    // Another model file's object 2 isn't the root file's; `01` and `1` are one object's items (canonicalId).
+    const id = canonicalId(attrs.objectid);
+    const key = path === null ? id : `${path}#${id}`;
+    const n = instanceCount.get(key) ?? 0;
+    instanceCount.set(key, n + 1);
     items.push({
       objectid: attrs.objectid,
+      path,
       transform: attrs.transform || null,
       printable: attrs.printable,
       instanceId: n,
@@ -272,17 +303,26 @@ export async function readBambuPackage(input: Buffer | Uint8Array | JSZip): Prom
   };
 }
 
-/** A model file's objects, build items and metadata. */
-export function parseModelXml(xml: string): ParsedModel {
+/** A model file's objects, build items and metadata; none from inside a comment, which the slicers don't read, or a
+ *  CDATA section, which they read as text. */
+export function parseModelXml(file: string): ParsedModel {
+  const xml = plainXml(file);
   return { objects: extractObjects(xml), buildItems: extractBuildItems(xml), metadata: extractModelMetadata(xml) };
 }
 
-/** Every model file of the package, parsed, keyed by its lowercased path. */
+/** The root model file and each one its build items and objects name (p:path), parsed, keyed by its lowercased path.
+ *  One nothing names isn't read: Bambu Studio reads only the parts its project lists, so an unused one an XML reader
+ *  refuses doesn't stop it, nor a copy. */
 export async function readBambuModels(pkg: BambuPackage): Promise<Record<string, ParsedModel>> {
   const parsed: Record<string, ParsedModel> = {};
-  for (const [key, rec] of Object.entries(pkg.filesByKey)) {
-    if (!key.endsWith(".model")) continue;
-    parsed[key] = parseModelXml(await rec.entry.async("string"));
+  const named = [pkg.root.relativePath];
+  for (let next; (next = named.pop()) !== undefined;) {
+    const key = pathKey(next);
+    const rec = pkg.filesByKey[key];
+    if (!rec || key in parsed) continue;
+    const model = (parsed[key] = parseModelXml(await rec.entry.async("string")));
+    for (const item of model.buildItems) if (item.path) named.push(item.path);
+    for (const obj of model.objects) for (const c of obj.components) if (c.path) named.push(c.path);
   }
   return parsed;
 }

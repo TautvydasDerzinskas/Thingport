@@ -219,17 +219,37 @@ describe("a copy's plates", () => {
     expect(moves.get("2:0")).toEqual([-85, -70]);
     expect(moves.get("2:1")).toEqual([216 - 420 - 85, -70]);
     const build = `<build>
-  <item objectid="2" transform="1 0 0 0 1 0 0 0 1 175 160 0" printable="1"/>
-  <item objectid="2" transform="1 0 0 0 1 0 0 0 1 600 150 0"/>
-  <item objectid="4" printable="1"/>
+  <!-- <item objectid='2' transform='1 0 0 0 1 0 0 0 1 0 0 0'/> --><?note <item objectid="2"/> ?><item:note objectid="2"/>
+  <item p:path='/3D/Objects/object_1.model' objectid='2' transform='1 0 0 0 1 0 0 0 1 50 50 0'/>
+  <item objectid="2" transform='1 0 0 0 1 0 0 0 1 175 160 0' printable="1"/>
+  <item objectid='2' partnumber="A > B" transform="1 0 0 0 1 0 0 0 1 600 150 0"/>
+  <item objectid="4" partnumber="transform='x'" ext:é="transform='y'" printable="1"/>
   <item objectid="9" transform="1 0 0 0 1 0 0 0 1 5 5 0"/>
  </build>`;
     const out = moveBuildItems(build, moves) ?? "";
+    // A transform in single quotes is replaced too, not left beside a second one.
     expect(out).toContain('<item objectid="2" transform="1 0 0 0 1 0 0 0 1 90 90 0" printable="1"/>');
-    expect(out).toContain('<item objectid="2" transform="1 0 0 0 1 0 0 0 1 311 80 0"/>');
-    expect(out).toContain('<item objectid="4" printable="1" transform="1 0 0 0 1 0 0 0 1 -289 -70 0"/>');
-    // On no plate: left where it was.
+    // A ">" in a quoted value doesn't end the item.
+    expect(out).toContain(`<item objectid='2' partnumber="A > B" transform="1 0 0 0 1 0 0 0 1 311 80 0"/>`);
+    // Another attribute's value holding the word isn't one, whatever letters that attribute's name is in.
+    expect(out).toContain(
+      `<item objectid="4" partnumber="transform='x'" ext:é="transform='y'" printable="1" transform="1 0 0 0 1 0 0 0 1 -289 -70 0"/>`,
+    );
+    // An item in a comment or a processing instruction isn't one, nor is another element whose name begins with
+    // item, and none is counted: the real ones still move.
+    expect(out).toContain(
+      `<!-- <item objectid='2' transform='1 0 0 0 1 0 0 0 1 0 0 0'/> --><?note <item objectid="2"/> ?><item:note objectid="2"/>`,
+    );
+    // On no plate: left where it was, as is an item of another model file's object, which plates don't name or count.
     expect(out).toContain('<item objectid="9" transform="1 0 0 0 1 0 0 0 1 5 5 0"/>');
+    expect(out).toContain(
+      "<item p:path='/3D/Objects/object_1.model' objectid='2' transform='1 0 0 0 1 0 0 0 1 50 50 0'/>",
+    );
+    // A build an XML reader refuses is refused in one read, however many spans it leaves open.
+    const unclosed = `<build>${"<!--".repeat(100_000)}<item objectid="2"/></build>`;
+    const started = performance.now();
+    expect(() => moveBuildItems(unclosed, moves)).toThrow(/never closed/);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
 
@@ -326,9 +346,9 @@ const ROOT = `<?xml version="1.0" encoding="UTF-8"?>
 </model>
 `;
 
-async function project(): Promise<Uint8Array> {
+async function project(root = ROOT): Promise<Uint8Array> {
   const zip = new JSZip();
-  zip.file("3D/3dmodel.model", ROOT);
+  zip.file("3D/3dmodel.model", root);
   zip.file("3D/Objects/object_1.model", '<model><resources><object id="1"><mesh/></object></resources></model>');
   zip.file("Metadata/project_settings.config", JSON.stringify(DESIGNER));
   zip.file(
@@ -371,6 +391,25 @@ describe("the copy for a printer", () => {
       printer: "Bambu Lab A1 mini 0.4 nozzle",
       process: "0.20mm Standard @BBL A1M",
     });
+  });
+
+  it("moves the build's items past a <build in a comment, and keeps the comment", async () => {
+    const target = printerTarget("bambustudio", "bambulab-a1mini", "0.4");
+    if (!target) throw new Error("the catalogue has no A1 mini in Bambu Studio");
+    const plan = planAdaptation(FORMAT, slicerProfile("bambustudio"), target.choice) as AdaptPlan;
+    // In the build, with a "<" in a quoted value, as a comment may hold; after it, where it's the last "<build".
+    for (const comment of ['<!-- an old <build note="<"> -->', "<!-- <build> -->"]) {
+      const root = ROOT.replace(
+        " </build>",
+        comment.includes("old") ? ` ${comment}\n </build>` : ` </build>\n ${comment}`,
+      );
+      const written = await adapt3mf(await project(root), plan, { printer: target.recipe });
+      const zip = await JSZip.loadAsync(await written.zip.generateAsync({ type: "uint8array" }));
+      const out = await zip.file("3D/3dmodel.model")!.async("string");
+      expect(out).toContain('<item objectid="2" transform="1 0 0 0 1 0 0 0 1 90 90 2" printable="1"/>');
+      expect(out).toContain('<item objectid="4" transform="1 0 0 0 1 0 0 0 1 306 90 2" printable="1"/>');
+      expect(out).toContain(comment);
+    }
   });
 
   it("is the plain copy without the catalogue's recipe, or without project settings to name presets in", async () => {
