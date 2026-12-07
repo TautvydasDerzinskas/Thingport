@@ -179,8 +179,9 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     const linkageNewer = order !== null && order >= linkageSeen.current;
     if (linkageNewer) linkageSeen.current = order;
     // Whether they're claimed stays the read's: a model's copy never says.
+    // The model lists' copy is one kept from before: laid over only if it says it was written later.
     setAuthor((current) =>
-      withNewerEmbedded(latestAuthor(current, incoming, linkageNewer), [{ author: embeddedAuthor.current }]),
+      withNewerEmbedded(latestAuthor(current, incoming, linkageNewer), [{ author: embeddedAuthor.current }], false),
     );
   };
 
@@ -325,6 +326,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   // A model's answer (a favourite, an edit) carries its author as the server holds them: a later copy than the page's
   // is taken, as a list's is, rather than hidden under the page's on the cards.
   const takeItems = (updated: Print[]) => {
+    // Sent for an author the page has since left: the copy kept for the one it shows now stays.
+    if (authorId !== shownAuthorId.current) return;
     if (!isSelf && authorId) embeddedAuthor.current = newestEmbedded(embeddedAuthor.current, authorId, updated);
     setAuthor((current) => withNewerEmbedded(current, updated));
   };

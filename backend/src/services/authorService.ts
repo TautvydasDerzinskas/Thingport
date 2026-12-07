@@ -125,9 +125,15 @@ async function refreshFromImport(
   if (!writes.length) return { author, renamed: false };
   return prisma.$transaction(async (tx) => {
     // Locked until the writes are done, so no other import's change lands between this read and them.
-    const [before] = await tx.$queryRaw<Pick<Author, "name" | "handle">[]>`
-      SELECT name, handle FROM "Author" WHERE id = ${id} FOR UPDATE
+    const [before] = await tx.$queryRaw<Pick<Author, "name" | "handle" | "links" | "profileUrl" | "linksEdited">[]>`
+      SELECT name, handle, links, "profileUrl", "linksEdited" FROM "Author" WHERE id = ${id} FOR UPDATE
     `;
+    // The links this import replaces may be all that says where their page on the site is (an author from before
+    // profileUrl whose page the migration passed over): it's kept, unless this import brings one of its own.
+    if (before && info.links.length && !profileUrl && !before.profileUrl && !before.linksEdited) {
+      const kept = authorProfileUrl({ provider: info.provider, externalId: info.externalId, links: before.links });
+      if (kept) await tx.author.updateMany({ where: { id }, data: { profileUrl: kept } });
+    }
     for (const write of writes) await write(tx);
     const after = await tx.author.update({ where: { id }, data: { version: { increment: 1 } } });
     const renamed = Boolean(before) && (before.name !== after.name || before.handle !== after.handle);

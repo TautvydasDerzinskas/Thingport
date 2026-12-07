@@ -11,6 +11,7 @@ import { authorProfileUrl } from "../src/services/authorProfileUrl";
 import {
   authorIdByName,
   editAuthor,
+  isAuthorLinked,
   linkUnattributedPrints,
   upsertAuthorFromImport,
 } from "../src/services/authorService";
@@ -24,6 +25,12 @@ import { HttpError } from "../src/utils/fileUtils";
 vi.mock("../src/modelFiles/journal", async (importOriginal) => {
   const journal = await importOriginal<typeof import("../src/modelFiles/journal")>();
   return { ...journal, place: vi.fn<typeof journal.place>(journal.place) };
+});
+
+// The service as it is, with the claim lookup open to a test that has it fail.
+vi.mock("../src/services/authorService", async (importOriginal) => {
+  const service = await importOriginal<typeof import("../src/services/authorService")>();
+  return { ...service, isAuthorLinked: vi.fn<typeof service.isAuthorLinked>(service.isAuthorLinked) };
 });
 
 const stage = vi.hoisted(() => ({
@@ -221,6 +228,30 @@ describe("two first imports of an author at once", () => {
 
     expect(author).not.toBeNull();
     expect((await prisma.author.findUniqueOrThrow({ where: { id: author!.id } })).bio).toBe("This import's bio");
+  });
+});
+
+describe("an import that replaces an author's links", () => {
+  it("keeps their page on the site that only the old links had, when the import brings none", async () => {
+    const externalId = `legacy-page-${stamp}`;
+    const id = `printables:${externalId}`;
+    // From before profileUrl: the page the site gave without its scheme, which the migration passed over.
+    await prisma.author.create({
+      data: {
+        id,
+        provider: "printables",
+        externalId,
+        name: `Legacy ${stamp}`,
+        links: [`printables.com/@legacy${stamp}`],
+      },
+    });
+    await upsertAuthorFromImport({
+      ...authorInfo("printables", "legacy-page", `Legacy ${stamp}`),
+      links: ["https://shop.example.com/legacy"],
+    });
+    const author = await prisma.author.findUniqueOrThrow({ where: { id } });
+    expect(author.links).toEqual(["https://shop.example.com/legacy"]);
+    expect(author.profileUrl).toBe(`https://printables.com/@legacy${stamp}`);
   });
 });
 
@@ -630,6 +661,17 @@ describe("editing an author", () => {
     const text = fs.readFileSync(licensePath, "utf8");
     expect(text).toContain(`Second import ${stamp}`);
     expect(text).not.toContain(`First import ${stamp}`);
+  });
+
+  it("saves nothing when it can't tell whether the author is claimed", async () => {
+    const author = (await upsertAuthorFromImport(authorInfo("makerworld", "claim-lookup", `Lookup ${stamp}`)))!;
+    vi.mocked(isAuthorLinked).mockRejectedValueOnce(new Error("connection lost"));
+    const res = await request(app)
+      .patch(`/api/author/${author.id}`)
+      .set(auth(adminToken))
+      .send({ name: `Renamed ${stamp}` });
+    expect(res.status).toBe(500);
+    expect((await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).name).toBe(`Lookup ${stamp}`);
   });
 
   it("raises the author's version with every write, so the page can tell the later of two copies", async () => {

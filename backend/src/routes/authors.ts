@@ -49,9 +49,11 @@ router.patch(
   requireAdmin,
   asyncHandler(async (req, res) => {
     const edit = parseBody(authorEditSchema, req.body);
+    // Read first: a lookup that fails then leaves the edit unsaved, not saved behind an error.
+    const linked = await isAuthorLinked(req.params.id);
     const { author, licenseSyncFailed } = await editAuthor(req.params.id, edit);
     res.json({
-      ...toAuthorOut(author, await isAuthorLinked(author.id)),
+      ...toAuthorOut(author, linked),
       license_sync_failed: licenseSyncFailed,
     });
   }),

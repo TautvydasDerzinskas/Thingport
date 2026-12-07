@@ -82,6 +82,12 @@ describe("copies from an older backend, which sends neither version nor created_
     expect(withNewerEmbedded(shown, [{ author: renamed }])).toEqual({ ...renamed, is_linked: true });
     expect(newestEmbedded(shown, "a", [{ author: renamed }])).toBe(renamed);
   });
+
+  it("don't let a model's copy kept from an earlier list take the place of a fresh read", () => {
+    const fresh = older("Read just now");
+    const kept = older("From an earlier list");
+    expect(withNewerEmbedded(fresh, [{ author: kept }], false)).toBe(fresh);
+  });
 });
 
 describe("withNewerEmbedded", () => {
