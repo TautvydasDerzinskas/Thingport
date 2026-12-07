@@ -71,7 +71,8 @@ export function orderOnto(asked: readonly string[], plates: readonly { id: strin
 const REORDER_ATTEMPTS = 3;
 
 /** Sends a plate order. When another editor added or removed a plate since, the model is read again (`onRead` gets
- *  it, so the page shows the plates there are) and the order asked for goes onto those, a few times at most. */
+ *  it, so the page shows the plates there are) and the order asked for goes onto those, a few times at most: the one
+ *  asked for each time, so a plate it didn't name keeps its place among the others whatever came in between. */
 export async function sendPlateOrder(
   printId: string,
   plateIds: readonly string[],
@@ -86,7 +87,7 @@ export async function sendPlateOrder(
       const current = await printsApi.get(printId);
       onRead(current);
       if (attempt >= REORDER_ATTEMPTS) throw error;
-      order = orderOnto(order, current.plates);
+      order = orderOnto(plateIds, current.plates);
     }
   }
 }
@@ -139,8 +140,8 @@ const keptFor = new Map<AddKey, Set<object>>();
 // Calls that don't say which view they come from count as one.
 const SOME_VIEW = {};
 
-// Views closed since: one can't show the model any more, so its hold lasts only until another view that had an answer
-// under the same key has shown it. The key is still kept across the close, for the same files sent again from another.
+// Views closed since: one can't show the model any more, so its hold lasts only until another view that had the latest
+// answer under the same key has shown it. The key is still kept across the close, for the same files sent again.
 const closedViews = new WeakSet<object>();
 
 /** Tells the additions' keys a view is open or closed (setViewClosed in an effect's cleanup). */
@@ -153,6 +154,9 @@ export function setViewClosed(view: object, closed: boolean): void {
 // rather than go on their own, which could each start again under a new key and save the files twice.
 type Sending = { files: readonly File[]; run: Promise<{ answer: unknown; key: AddKey }> };
 const sendingAdds = new Map<string, Sending>();
+
+// The send each unsettled key last had an answer from.
+const lastAnswered = new Map<AddKey, Sending>();
 
 const PIECE = 1 << 20;
 
@@ -202,12 +206,14 @@ export async function addUnderKey<T>(
   };
   const forget = (key: AddKey) => {
     keptFor.delete(key);
+    lastAnswered.delete(key);
     const left = (unsettledAdds.get(printId) ?? []).filter((one) => one !== key);
     if (left.length) unsettledAdds.set(printId, left);
     else unsettledAdds.delete(printId);
   };
   const shared = async (sending: Sending) => {
     const { answer, key } = await sending.run;
+    lastAnswered.set(key, sending);
     // Held from the answer on, and put back should the other views have let go of it meanwhile.
     keptFor.set(key, (keptFor.get(key) ?? new Set()).add(view));
     const pending = unsettledAdds.get(printId) ?? [];
@@ -218,8 +224,11 @@ export async function addUnderKey<T>(
       settled = true;
       const holding = keptFor.get(key);
       holding?.delete(view);
-      // This view has shown the model, which stands for any closed one that couldn't.
-      for (const one of holding ?? []) if (closedViews.has(one)) holding?.delete(one);
+      // Shown the model after the latest answer under the key, this view stands for any closed one that couldn't. Not
+      // after an older one: a closed view may hold a later answer, one whose outcome isn't known.
+      if (lastAnswered.get(key) === sending) {
+        for (const one of holding ?? []) if (closedViews.has(one)) holding?.delete(one);
+      }
       if (!holding?.size) forget(key);
     };
     return { answer: answer as T, settle };

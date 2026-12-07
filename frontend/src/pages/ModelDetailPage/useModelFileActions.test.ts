@@ -1,6 +1,13 @@
 import i18next from "i18next";
 import { describe, expect, it, vi } from "vitest";
-import { FilesRefusedError, PlateSetChangedError, printsApi, type AddedFileResult, type Print } from "../../api/prints";
+import {
+  FilesRefusedError,
+  PlateSetChangedError,
+  printsApi,
+  type AddedFileResult,
+  type Plate,
+  type Print,
+} from "../../api/prints";
 import en from "../../i18n/locales/en.json";
 import {
   addKeyFor,
@@ -85,6 +92,16 @@ describe("the model after a saved change", () => {
 
 describe("a plate order sent while another editor changes the plates", () => {
   const plates = (...ids: string[]) => ids.map((id, position) => ({ id, position }));
+  const plate = (id: string, position: number): Plate => ({
+    id,
+    print_id: "p1",
+    position,
+    filename: `${id}.stl`,
+    mime: "model/stl",
+    size: 1,
+    url: `/print/p1/plate/${id}/file/${id}.stl`,
+  });
+  const model = (...ids: string[]) => ({ id: "p1", plates: ids.map(plate) }) as Print;
 
   it("goes onto the plates there are now, those it didn't name after it in their own order", () => {
     expect(orderOnto(["b", "a"], plates("a", "b", "c"))).toEqual(["b", "a", "c"]);
@@ -102,7 +119,7 @@ describe("a plate order sent while another editor changes the plates", () => {
   });
 
   it("reads the model again and sends the order onto its plates, never the stale list again", async () => {
-    const now = { id: "p1", plates: plates("a", "b", "c") } as unknown as Print;
+    const now = model("a", "b", "c");
     const saved = { id: "p1", title: "Saved" } as Print;
     const reorder = vi
       .spyOn(printsApi, "reorderPlates")
@@ -123,8 +140,31 @@ describe("a plate order sent while another editor changes the plates", () => {
     }
   });
 
+  it("puts the order asked for onto each read, so a plate it didn't name keeps its place among the others", async () => {
+    const reorder = vi
+      .spyOn(printsApi, "reorderPlates")
+      .mockRejectedValueOnce(new PlateSetChangedError("changed"))
+      .mockRejectedValueOnce(new PlateSetChangedError("changed again"))
+      .mockResolvedValueOnce({ print: model("b", "a", "d", "c") });
+    const get = vi
+      .spyOn(printsApi, "get")
+      .mockResolvedValueOnce(model("a", "b", "c"))
+      .mockResolvedValueOnce(model("a", "b", "d", "c"));
+    try {
+      await sendPlateOrder("p1", ["b", "a"], () => undefined);
+      expect(reorder.mock.calls.map(([, ids]) => ids)).toEqual([
+        ["b", "a"],
+        ["b", "a", "c"],
+        ["b", "a", "d", "c"],
+      ]);
+    } finally {
+      reorder.mockRestore();
+      get.mockRestore();
+    }
+  });
+
   it("gives up after a few tries, the page left with the plates read last", async () => {
-    const now = { id: "p1", plates: plates("a", "b", "c") } as unknown as Print;
+    const now = model("a", "b", "c");
     const reorder = vi.spyOn(printsApi, "reorderPlates").mockRejectedValue(new PlateSetChangedError("changed"));
     const get = vi.spyOn(printsApi, "get").mockResolvedValue(now);
     const onRead = vi.fn<(print: Print) => void>();
@@ -357,6 +397,26 @@ describe("the same addition sent twice at once", () => {
     const other = await addUnderKey("m-open", [file("o.pdf")], undefined, send, { view: {}, newId });
     other.settle();
     expect((await addUnderKey("m-open", [file("o.pdf")], undefined, send, { newId })).answer).toBe(first.answer);
+  });
+
+  it("keeps a closed view's hold through a settle of an older answer, as its own later one may not be known", async () => {
+    const sent: string[] = [];
+    const send = async (opId: string) => {
+      sent.push(opId);
+      return opId;
+    };
+    // One view has its answer and is still reading the model when another sends the same files under the key again,
+    // has an answer it can't settle, and closes.
+    const reading = await addUnderKey("m-closed-later", [file("l.pdf")], undefined, send, { view: {}, newId });
+    const closing = {};
+    await addUnderKey("m-closed-later", [file("l.pdf")], undefined, send, { view: closing, newId });
+    setViewClosed(closing, true);
+    reading.settle();
+    const again = await addUnderKey("m-closed-later", [file("l.pdf")], undefined, send, { view: {}, newId });
+    expect(again.answer).toBe(sent[0]);
+    // The latest answer's view settling lets it go.
+    again.settle();
+    expect((await addUnderKey("m-closed-later", [file("l.pdf")], undefined, send, { newId })).answer).not.toBe(sent[0]);
   });
 
   it("sends other files that only look the same after it, under a key of their own that leaves its key be", async () => {

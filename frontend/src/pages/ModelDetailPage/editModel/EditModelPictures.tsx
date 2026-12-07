@@ -187,11 +187,13 @@ export default function EditModelPictures({
     void send(batch);
   };
 
-  const saveWith = async (work: () => Promise<{ print: Print }>, { readAgain = false } = {}) => {
+  // `work` answers null when the gallery is as it was: the model it began with is older than any landed since.
+  const saveWith = async (work: () => Promise<{ print: Print } | null>, { readAgain = false } = {}) => {
     if (busy) return;
     setBusy(true);
     try {
-      onUpdated((await work()).print);
+      const after = await work();
+      if (after) onUpdated(after.print);
     } catch (error) {
       const message = failed(error);
       if (message) showToast({ message, severity: "error" });
@@ -206,7 +208,7 @@ export default function EditModelPictures({
       async () => {
         const after = await dropUnsent(print.id, one);
         setSending((now) => now.filter((x) => x.localId !== one.localId));
-        return after ?? { print };
+        return after;
       },
       { readAgain: true },
     );
@@ -368,6 +370,8 @@ export default function EditModelPictures({
                     <Stack direction="row">
                       <IconButton
                         size="small"
+                        // Not while a removal runs: one sent after its receipt was read would stay in the gallery.
+                        disabled={busy}
                         aria-label={t("models:edit.retryPicture")}
                         onClick={() => void send([one])}
                       >
