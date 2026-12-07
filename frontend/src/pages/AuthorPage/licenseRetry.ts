@@ -1,19 +1,36 @@
 import type { Author, AuthorPatch } from "../../api/authors";
 import { authorOrder } from "./latestAuthor";
 
-/** Per author, whether a save left LICENSE.txt to rewrite, and the copy of the author that outcome came with. */
-export type LicenseRetries = ReadonlyMap<string, { left: boolean; author: Pick<Author, "created_at" | "version"> }>;
+/** Per author, whether a save left LICENSE.txt to rewrite, the copy of the author that outcome came with, and the
+ *  number of the request it answered (nextLicenseRequest). */
+export type LicenseRetries = ReadonlyMap<
+  string,
+  { left: boolean; author: Pick<Author, "created_at" | "version">; request: number }
+>;
+
+let requests = 0;
+
+/** Numbers a save or Retry as it's sent, for withLicenseOutcome to tell which of two with the same copy came later. */
+export const nextLicenseRequest = () => ++requests;
 
 /** After a save or Retry that rewrote the author's LICENSE.txt, or tried to: whether one is left, unless an outcome
  *  that came with a later copy of the author has already said. Answers can come in any order, and a save's success
  *  that comes after a later save's failure doesn't clear it. A Retry writes nothing to the author and comes with the
- *  copy it found, so one after a failed save counts. */
-export function withLicenseOutcome(retries: LicenseRetries, author: Author, left: boolean): LicenseRetries {
+ *  copy it found, so one after a failed save counts; of two outcomes with the same copy, as two Retries have, the
+ *  `request` sent later holds. */
+export function withLicenseOutcome(
+  retries: LicenseRetries,
+  author: Author,
+  left: boolean,
+  request: number,
+): LicenseRetries {
   const known = retries.get(author.id);
-  if (known && authorOrder(author, known.author) < 0) return retries;
-  if (known?.left === left && authorOrder(author, known.author) === 0) return retries;
+  if (known) {
+    const order = authorOrder(author, known.author);
+    if (order < 0 || (order === 0 && request <= known.request)) return retries;
+  }
   const next = new Map(retries);
-  next.set(author.id, { left, author: { created_at: author.created_at, version: author.version } });
+  next.set(author.id, { left, author: { created_at: author.created_at, version: author.version }, request });
   return next;
 }
 

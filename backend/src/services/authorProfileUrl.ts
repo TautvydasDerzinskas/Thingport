@@ -39,10 +39,17 @@ export function isSamePage(link: string, profileUrl: string | null): boolean {
   }
 }
 
+// "example.com:8443/shop" starts like a scheme ("example.com:") but is a host and its port.
+const HOST_WITH_PORT = /^(?:localhost|[a-z0-9-]+(?:\.[a-z0-9-]+)+):\d+(?:[/?#]|$)/i;
+// "https:example.com" is the address it was meant to be.
+const SCHEME_WITHOUT_SLASHES = /^(https?):\/?(?!\/)/i;
+
 // As the web app's withScheme reads one, so the page leaves this address out of the other links.
 function withScheme(link: string): string {
   const trimmed = link.trim();
-  return /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  if (!trimmed) return trimmed;
+  if (SCHEME_WITHOUT_SLASHES.test(trimmed)) return trimmed.replace(SCHEME_WITHOUT_SLASHES, "$1://");
+  return HOST_WITH_PORT.test(trimmed) || !/^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? `https://${trimmed}` : trimmed;
 }
 
 // A link the site's parsers can't read (an admin's "@%") is passed over, not let fail the page.

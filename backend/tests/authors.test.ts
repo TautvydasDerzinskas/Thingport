@@ -266,6 +266,28 @@ describe("an import that replaces an author's links", () => {
     expect(author.links).toEqual(["https://shop.example.com/legacy"]);
     expect(author.profileUrl).toBe(`https://printables.com/@legacy${stamp}`);
   });
+
+  it("keeps it too when the page stored for them is on another site, as the migration copied for some", async () => {
+    const externalId = `offsite-page-${stamp}`;
+    const id = `printables:${externalId}`;
+    await prisma.author.create({
+      data: {
+        id,
+        provider: "printables",
+        externalId,
+        name: `Offsite ${stamp}`,
+        links: ["https://shop.example.com/offsite", `https://www.printables.com/@offsite${stamp}`],
+        profileUrl: "https://shop.example.com/offsite",
+      },
+    });
+    await upsertAuthorFromImport({
+      ...authorInfo("printables", "offsite-page", `Offsite ${stamp}`),
+      links: ["https://shop.example.com/new"],
+    });
+    const author = await prisma.author.findUniqueOrThrow({ where: { id } });
+    expect(author.links).toEqual(["https://shop.example.com/new"]);
+    expect(author.profileUrl).toBe(`https://www.printables.com/@offsite${stamp}`);
+  });
 });
 
 describe("an import whose refresh of the author fails", () => {
@@ -820,6 +842,17 @@ describe("an author's page on the provider", () => {
     expect(stored.profileUrl).toBe(`https://printables.com/@bare_${stamp}`);
   });
 
+  it("is saved from the imported links when an admin first edits them, over a stored page on another site", async () => {
+    const author = (await upsertAuthorFromImport(printablesAuthor("page-offsite-edit", `edit_${stamp}`)))!;
+    await prisma.author.update({ where: { id: author.id }, data: { profileUrl: "https://example.com/shop" } });
+
+    const res = await request(app).patch(`/api/author/${author.id}`).set(auth(adminToken)).send({ links: [] });
+    expect(res.status).toBe(200);
+    expect(res.body.profile_url).toBe(printablesPage(`edit_${stamp}`));
+    const stored = await prisma.author.findUniqueOrThrow({ where: { id: author.id } });
+    expect(stored.profileUrl).toBe(printablesPage(`edit_${stamp}`));
+  });
+
   it("keeps the page an import saved while an admin's first links edit was on its way", async () => {
     // From before the column, as above: profileUrl empty, the page in the links without its scheme.
     const info = printablesAuthor("page-race", `old_${stamp}`);
@@ -934,6 +967,12 @@ describe("an author's page on the provider", () => {
     const links = ["https://cults3d.com/en/users/%E0%A4%A/likes", "https://cults3d.com/en/users/maker_4242"];
     expect(() => URLS.cults3d.parseList(links[0])).toThrow("URI malformed");
     expect(authorProfileUrl({ provider: "cults3d", externalId: "1", links })).toBe(links[1]);
+  });
+
+  it("reads a link with a port, or with its scheme's slashes left out, as the web app's editor does", () => {
+    const found = (link: string) => authorProfileUrl({ provider: "thingiverse", externalId: "1", links: [link] });
+    expect(found("thingiverse.com:443/maker_4242")).toBe("https://thingiverse.com:443/maker_4242");
+    expect(found("https:thingiverse.com/maker_4242")).toBe("https://thingiverse.com/maker_4242");
   });
 
   it("is never an OwlCAD link: it keeps no page for a creator, and their one link is where the part came from", () => {

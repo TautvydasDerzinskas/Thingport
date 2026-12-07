@@ -26,7 +26,7 @@ import CircularProgress from "@mui/material/CircularProgress";
 import HelpTip from "../../components/HelpTip";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { authorFields, authorPatch } from "./authorPatch";
-import { licenseOutcome } from "./licenseRetry";
+import { licenseOutcome, nextLicenseRequest } from "./licenseRetry";
 
 const appear = keyframes`from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; }`;
 const NAME_MAX_LENGTH = 200;
@@ -40,7 +40,14 @@ type Props = {
   /** After each save. `retryLeft`: a LICENSE.txt rewrite is still left to retry, so the dialog stays open with its
    *  warning and Retry. `keepOpen`: that, or a Retry went through while edits made since are still unsaved.
    *  `licenseLeft`: what this save says of LICENSE.txt, null when it didn't rewrite them (no name sent). */
-  onSaved: (author: Author, keepOpen: boolean, retryLeft: boolean, licenseLeft: boolean | null) => void;
+  /** `request`: the save's number from nextLicenseRequest, which orders its LICENSE.txt outcome. */
+  onSaved: (
+    author: Author,
+    keepOpen: boolean,
+    retryLeft: boolean,
+    licenseLeft: boolean | null,
+    request: number,
+  ) => void;
   onUnauthorized?: () => void;
 };
 
@@ -89,6 +96,7 @@ export default function EditAuthorDialog({
   const send = async (sent: AuthorPatch, retry = false) => {
     setSaving(true);
     setError(null);
+    const request = nextLicenseRequest();
     try {
       const { license_sync_failed: failed, ...saved } = retry
         ? await authorsApi.retryLicenseFiles(author.id)
@@ -107,7 +115,7 @@ export default function EditAuthorDialog({
       const keepOpen = retryLeft || unsent;
       // Also when it closes: the page may keep it open, a later save's LICENSE.txt failure having come back first.
       setInitial(next);
-      onSaved(saved, keepOpen, retryLeft, left);
+      onSaved(saved, keepOpen, retryLeft, left, request);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         // One from a save whose editor has closed would ask a session renewed since to renew again.

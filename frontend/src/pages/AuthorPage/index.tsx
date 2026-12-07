@@ -30,7 +30,7 @@ import { useRememberedList } from "../../hooks/useRememberedList";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { useToast } from "../../components/ToastProvider";
 import { importProviderInfo, printProviderInfo, providerChipSx } from "../../constants/importProviders";
-import { otherAuthorLinks } from "../../utils/authorLinks";
+import { authorProfileUrl, otherAuthorLinks } from "../../utils/authorLinks";
 import { SELF_AUTHOR_ID } from "../../constants/selfAuthor";
 import ModelCard from "../ModelsPage/ModelCard";
 import { CardSkeletons } from "../../components/media/CardSkeleton";
@@ -418,7 +418,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   }
 
   const providerInfo = isSelf ? null : importProviderInfo(author?.provider);
-  const profileUrl = isSelf || !author ? null : author.profile_url;
+  const profileUrl = isSelf || !author ? null : authorProfileUrl(author);
   const otherLinks = author ? otherAuthorLinks(author.links, profileUrl) : undefined;
   const bioText = isSelf ? viewer?.bio || null : author?.bio || author?.bio_translated;
   const avatarUrl = isSelf ? viewer?.avatar_url : (author?.avatar_url ?? undefined);
@@ -653,12 +653,12 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
           author={author}
           licenseRetryLeft={licenseRetries.get(author.id)?.left ?? false}
           onClose={() => setEditingAuthor(null)}
-          onSaved={(saved, keepOpen, saveRetryLeft, licenseLeft) => {
+          onSaved={(saved, keepOpen, saveRetryLeft, licenseLeft, request) => {
             // Only a save that rewrote LICENSE.txt, or tried to, says whether one is left: a bio-only one doesn't. What's
             // left after it is what the page keeps, as a later save's failure may have come back first.
             let retryLeft = saveRetryLeft;
             if (licenseLeft !== null) {
-              const next = withLicenseOutcome(licenseRetriesNow.current, saved, licenseLeft);
+              const next = withLicenseOutcome(licenseRetriesNow.current, saved, licenseLeft, request);
               licenseRetriesNow.current = next;
               setLicenseRetries(next);
               retryLeft = next.get(saved.id)?.left ?? false;
