@@ -1,6 +1,6 @@
 ---
 title: "Thingport 1.9.0: Publish to ten sites, straight from your library"
-description: "Thingport 1.9.0 publishes your models to MakerWorld, Printables, Thingiverse and seven more sites. Connected instances share their public chat rooms, you add your own supporting files, and Thingport imports from YouMagine and Redpah. Plus print records, print requests, photo-like pictures and a dashboard that saves."
+description: "Thingport 1.9.0 publishes your models to MakerWorld, Printables, Thingiverse and seven more sites. Connected instances share their public chat rooms, you add your own supporting files, and Thingport imports from YouMagine and Redpah. Plus print records, print requests, generated preview pictures and a dashboard that saves."
 pubDate: 2026-12-07
 tags: ["release", "publishing", "chats", "connected-instances", "supporting-files", "providers"]
 video:
@@ -13,10 +13,27 @@ video:
 Until now, models only came into your Thingport instance. You imported them, sorted them, printed them. But the models
 you design yourself had nowhere to go from there, except by hand, one site and one form at a time.
 
-**Not any more.** Thingport 1.9.0 publishes your models to ten sites, straight from your library. Connected instances
-now share their public chat rooms, you can add your own supporting files to any model, and Thingport imports from two
-more sites. And there's a record of what you've printed, print requests between the people you print with, pictures
-that look like photos, and a fix that makes your dashboard changes stick.
+**Not any more.** Thingport 1.9.0 publishes your models to ten sites, straight from your library: MakerWorld,
+Printables, Thingiverse and seven more. The title, description, tags and pictures come from the model, each 3MF is
+checked the way the site will check it, and one short wizard sends it to one site or to several at once. Then Thingport
+waits for each site's review and tells you when your model is out.
+
+There's more in 1.9.0. You can also:
+
+- **Join public chat rooms** on the Thingport instances you're connected to.
+- **Add your own supporting files** to your models: instructions, parts lists, READMEs and CAD sources.
+- **Import from two more sites**, YouMagine and Redpah.
+- **Mark what you've printed**, with a record of each print, and spot printed models at a glance.
+- **Print for each other**: the people you share your print queue with can print your requests.
+- **Generate preview pictures** of a model on real surfaces, when there's no photo of a print yet.
+- **Customize your dashboard and keep it**: a fix makes every change stick.
+
+## Try it on our demo, hosted by Simafri
+
+Want to see all this before you install anything? The [live demo](https://demo.thingport.net) runs on a managed VPS
+from <a href="https://www.simafri.com/en/managed-vps/" rel="sponsored">Simafri</a>, who sponsor its hosting. Thank you,
+Simafri! And if you'd like a Thingport instance of your own on a server someone else keeps running, their
+<a href="https://www.simafri.com/en/managed-vps/" rel="sponsored">managed VPS hosting</a> is a great place to start.
 
 ## Publish to ten sites, straight from your library
 
@@ -48,7 +65,7 @@ on each site says whether publishing is ready. Thingiverse now takes your own ac
 extension keeps your Printables and Snapmaker Space sign-ins fresh. Once it's out, the model's page shows its new home
 beside its source. More in [Publishing](/docs/features/publishing/).
 
-## Photos of your model, before you print it
+## Generate preview pictures of your prints
 
 Most sites want photos before a model goes up, and most models in a library have none. The new **Generate** button
 under Pictures in the Edit model dialog puts your model on real wood, a workbench, a leather pad or a wool mat, lit like
@@ -198,13 +215,6 @@ And thanks to everyone whose reports and requests made it into 1.9.0:
 
 Keep them coming: the [issues](https://github.com/TautvydasDerzinskas/Thingport/issues) are where the next release
 starts.
-
-## Try it on our demo, hosted by Simafri
-
-Want to see all this before you install anything? The [live demo](https://demo.thingport.net) runs on a managed VPS
-from <a href="https://www.simafri.com/en/managed-vps/" rel="sponsored">Simafri</a>, who sponsor its hosting. Thank you,
-Simafri! And if you'd like a Thingport instance of your own on a server someone else keeps running, their
-<a href="https://www.simafri.com/en/managed-vps/" rel="sponsored">managed VPS hosting</a> is a great place to start.
 
 ## Get it
 

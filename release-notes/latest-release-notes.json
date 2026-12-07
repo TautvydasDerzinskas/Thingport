@@ -44,7 +44,7 @@
     {
       "type": "feature",
       "highlight": true,
-      "title": "Photos of your model, before you print it",
+      "title": "Generate preview pictures of your prints",
       "description": "Most sites want photos before a model goes up. The new Generate button under Pictures in the Edit model dialog puts your model on real wood, a workbench or a leather mat, lit like a real room, so it looks like a photo, not a screenshot. Studio can add them when it saves a design too.",
       "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/features/3d-previews.md#pictures-on-real-surfaces",
       "images": [
