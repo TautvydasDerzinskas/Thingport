@@ -518,6 +518,30 @@ describe("the catalogue generator", () => {
     expect([...printerDefaults(config, preset('"gcode_flavor", "bed_shape",')).defaults.keys()]).toContain("bed_shape");
   });
 
+  it("names an enum's default by its number, an alias's as the slicer writes the value they share", () => {
+    const config = String.raw`
+      static t_config_enum_values s_keys_map_Side { { "a", sFirst }, { "z", sAlias } };
+      PrintConfigDef::PrintConfigDef() {}
+      void PrintConfigDef::init_fff_params() {
+        def = this->add("side", coEnum);
+        def->set_default_value(new ConfigOptionEnum<Side>(sFirst));
+        def = this->add("other_side", coEnum);
+        def->set_default_value(new ConfigOptionEnum<Side>(sUnnamed));
+      }
+      void PrintConfigDef::init_extruder_option_keys() { m_extruder_option_keys = {}; }
+      void PrintConfigDef::handle_legacy(t_config_option_key &opt_key, std::string &value) {}`;
+    const preset = `
+      static std::vector<std::string> s_Preset_machine_limits_options { };
+      static std::vector<std::string> s_Preset_printer_options { "side", "other_side" };`;
+    // sAlias and sUnnamed are sFirst's number, which the slicer writes as "z", its name that sorts last; one the keys
+    // map doesn't name takes it too.
+    const header = "enum Side { sFirst, sAlias = sFirst, sUnnamed = 0 };";
+    expect(Object.fromEntries(printerDefaults(config, preset, [header]).defaults)).toEqual({
+      side: "z",
+      other_side: "z",
+    });
+  });
+
   it("reads a fork's printer defaults: an enum a lambda is given, names and text given as constants, an empty list", () => {
     const header = `
       constexpr const char* FLOW_MODE_STANDARD  = "standard";
@@ -1864,6 +1888,7 @@ nozzle_diameter = 0.4
 [printer:Acme One negative]
 printer_model = ONE
 nozzle_diameter = -0.4mm
+bed_shape = garbage
 
 [print:Layer]
 compatible_printers_condition = layer_height == 0.2
@@ -1880,6 +1905,8 @@ compatible_printers_condition = true
         ["Acme One HF", "HF0.4", ["Any"]],
         ["Acme One negative", null, ["Any"]],
       ]);
+      // A bed it can't read, one point at 0,0, of no size: none.
+      expect(variants[2].bed).toBeNull();
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

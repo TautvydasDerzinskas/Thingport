@@ -229,16 +229,27 @@ function enumKeys(text, constants = new Map()) {
 }
 
 /** Each enum's names by the value each stands for: where two share one, the one sorting last, as
- *  enum_names_from_keys_map leaves it, iterating a std::map. An unread keys map's is null. */
-function enumNames(text, constants) {
+ *  enum_names_from_keys_map leaves it, iterating a std::map. Values are compared by their numbers where `numbers`
+ *  (enumConstants) has them, so an alias (`alias = first`) shares its value's name, else by the enumerator. An unread
+ *  keys map's is null. */
+function enumNames(text, constants, numbers = new Map()) {
   const enums = new Map();
   for (const [type, keys] of enumKeys(text, constants)) {
     if (!keys) {
       enums.set(type, null);
       continue;
     }
-    const names = new Map();
-    for (const [name, value] of keys) if (!names.has(value) || names.get(value) < name) names.set(value, name);
+    const known = numbers.get(type);
+    const valueOf = (value) => (typeof known?.get(value) === "number" ? known.get(value) : value);
+    const last = new Map();
+    for (const [name, value] of keys) {
+      const at = valueOf(value);
+      if (!last.has(at) || last.get(at) < name) last.set(at, name);
+    }
+    const names = new Map(keys.map(([, value]) => [value, last.get(valueOf(value))]));
+    // An enumerator the keys map doesn't name, of a value it does.
+    for (const [value] of known ?? [])
+      if (!names.has(value) && last.has(valueOf(value))) names.set(value, last.get(valueOf(value)));
     enums.set(type, names);
   }
   return enums;
@@ -444,7 +455,7 @@ export function printerDefaults(source, presetSource, headers = []) {
     ...extruderKeys,
   ]);
   const constants = stringConstants([source, ...headers]);
-  const enums = enumNames(text, constants);
+  const enums = enumNames(text, constants, enumConstants(headers));
   const defaults = new Map();
   for (const declaration of declarations(source))
     for (const { key, bind } of declaration.keys) {

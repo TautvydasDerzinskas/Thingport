@@ -28,6 +28,8 @@ export function bedGeometry(points) {
   const minY = Math.min(...ys);
   const width = Math.max(...xs) - minX;
   const depth = Math.max(...ys) - minY;
+  // A bed of no width or depth is none (`garbage` reads as one point, 0,0), though a condition reads its points.
+  if (!(width > 0 && depth > 0)) return null;
   let shape = "polygon";
   if (unique.length === 4 && new Set(xs).size === 2 && new Set(ys).size === 2) shape = "rectangle";
   else if (unique.length >= 8) {

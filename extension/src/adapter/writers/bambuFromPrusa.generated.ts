@@ -125,11 +125,13 @@ function withProjectBrim(
   project: Record<string, string>,
   standIn: boolean,
 ): Record<string, string> {
-  if (!Object.hasOwn(own, "brim_type") && !Object.hasOwn(own, "brim_width")) return own;
+  // A blank one is none set, as withPrusaDefaults reads the project's.
+  const set = (key: string) => Object.hasOwn(own, key) && own[key].trim() !== "";
+  if (!set("brim_type") && !set("brim_width")) return own;
   const out = { ...own };
-  if (standIn && !Object.hasOwn(out, "brim_width") && Number(project.brim_width) > 0 && project.brim_type !== "no_brim")
+  if (standIn && !set("brim_width") && Number(project.brim_width) > 0 && project.brim_type !== "no_brim")
     out.brim_width = project.brim_width;
-  if (!Object.hasOwn(out, "brim_type") && project.brim_type !== "no_brim") out.brim_type = project.brim_type;
+  if (!set("brim_type") && project.brim_type !== "no_brim") out.brim_type = project.brim_type;
   return out;
 }
 
