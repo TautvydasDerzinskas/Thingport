@@ -1,6 +1,7 @@
 ---
 import { DOCS, LINKS, TAGLINE } from "../lib/site.mjs";
 import { url } from "../lib/url";
+import Icon from "./Icon.astro";
 import Logo from "./Logo.astro";
 
 type Props = {
@@ -16,6 +17,7 @@ const COLUMNS = [
     title: "Product",
     links: [
       { label: "Features", href: url("features/") },
+      { label: "Demo", href: LINKS.demo },
       { label: "Thingport Grab", href: url("docs/grab/") },
       { label: "Thingport Bridge", href: url("docs/bridge/") },
       { label: "Blog", href: url("blog/") },
@@ -48,7 +50,11 @@ const COLUMNS = [
       <Logo height={26} />
       <p>{TAGLINE}. Free, open source and self-hosted.</p>
       <p class="small">
-        © 2026 Tautvydas Deržinskas · <a href={LINKS.license}>AGPL-3.0</a> · <a href={LINKS.coffee}>Buy me a coffee</a>
+        © 2026 Tautvydas Deržinskas · <a href={LINKS.license}>AGPL-3.0</a> ·{" "}
+        <a class="coffee" href={LINKS.coffee} aria-label="Buy me a coffee">Buy me <Icon name="coffee" size={16} /></a>
+      </p>
+      <p class="small">
+        Hosting sponsored by <a class="sponsor" href={LINKS.hosting} rel="sponsored">Simafri</a> (managed VPS)
       </p>
     </div>
     <nav class="columns" aria-label="Footer">
@@ -109,6 +115,16 @@ const COLUMNS = [
   }
   .about a:hover {
     text-decoration-thickness: 2px;
+  }
+  /* Kept on one line, so the cup never ends up alone. */
+  .coffee {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25em;
+    white-space: nowrap;
+  }
+  .about .sponsor {
+    color: var(--sponsor);
   }
   .small {
     font-size: 0.875rem;

@@ -346,6 +346,76 @@
         white-space: nowrap;
       }
 
+      /* live-demo: the demo instance's dashboard in a browser window, its address in the bar */
+      .browser {
+        position: absolute;
+        overflow: hidden;
+        border-radius: 10px;
+        background: var(--panel);
+        box-shadow:
+          0 14px 32px var(--shadow),
+          0 0 0 1px var(--border);
+        transform-origin: left center;
+      }
+      .browser .bar {
+        position: absolute;
+        inset: 0 0 auto 0;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        height: 24px;
+        padding: 0 9px;
+        background: var(--bg);
+        border-bottom: 1px solid var(--border);
+      }
+      .browser .bar i {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--line);
+      }
+      .browser .url {
+        display: flex;
+        flex: 1;
+        align-items: center;
+        gap: 6px;
+        height: 15px;
+        margin-left: 10px;
+        padding: 0 9px;
+        border-radius: 8px;
+        background: var(--panel);
+        box-shadow: inset 0 0 0 1px var(--border);
+        font-size: 9px;
+        font-weight: 700;
+        color: var(--heading);
+      }
+      .browser .url::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+      .browser .screen {
+        inset: 24px 0 0 0;
+        border-radius: 0;
+        box-shadow: none;
+      }
+      .live .browser {
+        left: 372px;
+        top: 26px;
+        width: 440px;
+        height: 200px;
+        transform: perspective(1000px) rotateY(-10deg) rotateX(4deg);
+      }
+      .live.tile .browser {
+        left: 206px;
+        top: 24px;
+        width: 300px;
+        transform: perspective(900px) rotateY(-16deg) rotateX(5deg);
+      }
+
       /* bridge-compact: the banner as a tile, for phones, where the banner's text would shrink past reading */
       .stack {
         display: flex;
@@ -436,6 +506,8 @@
         `<span class="logo" style="background-image:url('${asset(file)}');${style}"></span>`;
       const thingport = (theme) =>
         logo(`frontend/src/assets/logos/thingport-icon-${theme === "dark" ? "on-dark" : "color"}.svg`);
+      const browser = (theme) =>
+        `<div class="browser"><div class="bar"><i></i><i></i><i></i><span class="url">demo.thingport.net</span></div>${screen(theme, "01_dashboard")}</div>`;
       const copy = ({ eyebrow, title, text, button }) =>
         `<div class="copy"><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><p>${text}</p><span class="button">${button}</span></div>`;
       // A small button: a logo, a line saying what it does and the name under it (the store buttons, the install ones).
@@ -485,6 +557,20 @@
             text: "Makes “Open in slicer” work from a self-hosted instance",
             button: "How it works",
           })}<div class="picture stack" style="top:20px">${thingport(theme)}<span class="arrow-line"></span>${SLICERS}</div></div>`,
+        "live-demo": (theme) =>
+          `<div class="art banner live">${copy({
+            eyebrow: "Live demo",
+            title: "Try Thingport <em>in your browser</em>",
+            text: "A real instance to click around in, nothing to install",
+            button: "Open the demo",
+          })}${browser(theme)}</div>`,
+        "live-demo-compact": (theme) =>
+          `<div class="art tile live">${copy({
+            eyebrow: "Live demo",
+            title: "Try Thingport <em>in your browser</em>",
+            text: "Nothing to install",
+            button: "Open the demo",
+          })}${browser(theme)}</div>`,
         ...Object.fromEntries(
           Object.entries(BROWSERS).map(([id, name]) => [
             `grab-${id}`,

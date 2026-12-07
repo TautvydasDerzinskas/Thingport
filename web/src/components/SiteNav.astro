@@ -7,6 +7,7 @@ const NAV = [
   { label: "Features", route: "features/" },
   { label: "Docs", route: "docs/" },
   { label: "Community", route: "community/" },
+  { label: "Merch", route: "merch/" },
   { label: "Blog", route: "blog/" },
 ];
 const current = Astro.url.pathname;
@@ -23,14 +24,16 @@ const current = Astro.url.pathname;
 </nav>
 
 <style>
+  /* A header short of room narrows the links with --site-nav-pad. */
   .site-nav {
     display: flex;
-    gap: 0.25rem;
+    gap: var(--site-nav-gap, 0.25rem);
   }
   .site-nav a {
     display: inline-flex;
     align-items: center;
-    padding: 0.45rem 0.75rem;
+    flex: none;
+    padding: 0.45rem var(--site-nav-pad, 0.75rem);
     border-radius: var(--radius-sm);
     color: var(--text);
     font-family: var(--font-body);

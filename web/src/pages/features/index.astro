@@ -3,7 +3,7 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import Icon from "../../components/Icon.astro";
 import FeatureJump from "../../components/FeatureJump.astro";
 import FeatureSections, { type FeatureSection } from "../../components/FeatureSections.astro";
-import { PROVIDER_NAMES } from "../../lib/site.mjs";
+import { LINKS, PROVIDER_NAMES } from "../../lib/site.mjs";
 import { url } from "../../lib/url";
 import models from "../../../../frontend/src/assets/screenshots/light/04_models.png";
 import modelsDark from "../../../../frontend/src/assets/screenshots/dark/04_models.png";
@@ -416,7 +416,10 @@ const SECTIONS: FeatureSection[] = [
     <div class="container final">
       <h2>Ready to give it a try?</h2>
       <p class="muted">It takes about five minutes on any machine that runs Docker.</p>
-      <a class="btn btn-primary" href={url("docs/install/")}>Install Thingport <Icon name="arrow" /></a>
+      <div class="final-ctas">
+        <a class="btn btn-primary" href={url("docs/install/")}>Install Thingport <Icon name="arrow" /></a>
+        <a class="btn btn-secondary" href={LINKS.demo}>Try the demo <Icon name="external" /></a>
+      </div>
     </div>
   </section>
 </BaseLayout>
@@ -427,5 +430,11 @@ const SECTIONS: FeatureSection[] = [
   }
   .final h2 {
     margin-top: 0;
+  }
+  .final-ctas {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.75rem;
   }
 </style>

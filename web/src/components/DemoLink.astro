@@ -1,0 +1,31 @@
+---
+// The live demo instance, beside GitHub in the headers and in the docs' phone menu.
+import { LINKS } from "../lib/site.mjs";
+import Icon from "./Icon.astro";
+---
+
+<a class="demo-link" href={LINKS.demo} title="Try Thingport in a live demo">Demo <Icon name="external" size={14} /></a>
+
+<style>
+  .demo-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    height: 2.4rem;
+    padding: 0 0.8rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    color: var(--link);
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+    font-weight: 600;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: border-color 0.15s;
+  }
+  .demo-link:hover {
+    border-color: var(--accent);
+  }
+</style>

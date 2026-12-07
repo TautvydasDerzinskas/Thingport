@@ -1,6 +1,7 @@
 ---
 // The same bar as the docs' (starlight/Header.astro): full width, so the logo, nav and buttons stay put between them.
 import { url } from "../lib/url";
+import DemoLink from "./DemoLink.astro";
 import GitHubStars from "./GitHubStars.astro";
 import Logo from "./Logo.astro";
 import SiteNav from "./SiteNav.astro";
@@ -14,6 +15,7 @@ import ThemeToggle from "./ThemeToggle.astro";
     <SiteNav class="nav" />
     <div class="search"><SiteSearch /></div>
     <div class="actions">
+      <DemoLink />
       <GitHubStars />
       <ThemeToggle />
     </div>
@@ -56,7 +58,16 @@ import ThemeToggle from "./ThemeToggle.astro";
     gap: 0.5rem;
   }
   /* As in the docs' header: until there's room for it, GitHub shows its icon and stars without its name. */
+  /* The field turns into its icon when squeezed (SiteSearch.astro). */
+  @media (min-width: 50rem) {
+    .search {
+      container-type: inline-size;
+    }
+  }
   @media (min-width: 50rem) and (max-width: 63.99rem) {
+    .bar {
+      --site-nav-pad: 0.5rem;
+    }
     .actions :global(.github-stars .name) {
       display: none;
     }
@@ -73,15 +84,20 @@ import ThemeToggle from "./ThemeToggle.astro";
       min-height: calc(var(--header-height) - 1px);
     }
     .bar :global(.nav) {
+      --site-nav-pad: 0.4rem;
+      --site-nav-gap: 0;
       order: 3;
-      width: 100%;
-      margin-left: -0.75rem;
+      width: calc(100% + 0.8rem);
+      margin-left: -0.4rem;
       padding-bottom: 0.5rem;
+      overflow-x: auto;
+      scrollbar-width: none;
     }
     .search {
       flex: none;
     }
-    .actions :global(.github-stars .name) {
+    .actions :global(.github-stars .name),
+    .actions :global(.demo-link) {
       display: none;
     }
   }

@@ -1,0 +1,190 @@
+---
+import { Image } from "astro:assets";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import Icon from "../../components/Icon.astro";
+import { PRINT_SLOTS, WALLPAPERS } from "../../lib/merch";
+---
+
+<BaseLayout
+  title="Merch"
+  description="Free Thingport wallpapers in 4K for your desktop, with 3D-printable models on the way."
+  search
+>
+  <div class="container page-head">
+    <span class="eyebrow" data-pagefind-ignore>Merch</span>
+    <h1>Prints & wallpapers</h1>
+    <p>Things to print and wallpapers for your screens, free to download.</p>
+  </div>
+
+  <div class="container">
+    <section class="shelf" aria-labelledby="prints">
+      <div class="head">
+        <h2 id="prints">3D prints</h2>
+        <span class="pill">Coming soon</span>
+      </div>
+      <ul class="grid" role="list">
+        {
+          Array.from({ length: PRINT_SLOTS }, (_, i) => (
+            <li class="card">
+              <div class="ph" aria-hidden="true">
+                <Icon name="cube" size={44} />
+              </div>
+              <div class="meta">
+                <strong>Model {i + 1}</strong>
+                <span class="muted">Coming soon</span>
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section class="shelf" aria-labelledby="wallpapers">
+      <div class="head">
+        <h2 id="wallpapers">Wallpapers</h2>
+        <span class="muted">3840 × 2160</span>
+      </div>
+      <ul class="grid" role="list">
+        {
+          WALLPAPERS.map((w) => (
+            <li class="card">
+              <a class="thumb-link" href={w.img.src} target="_blank" rel="noopener" title={`Open ${w.name} full size`}>
+                <Image
+                  src={w.img}
+                  alt={w.alt}
+                  width={800}
+                  widths={[400, 800, 1200]}
+                  sizes="(max-width: 36rem) 100vw, (max-width: 60rem) 50vw, 23rem"
+                  class="thumb"
+                />
+              </a>
+              <div class="meta">
+                <strong>{w.name}</strong>
+                <a
+                  class="btn btn-secondary dl"
+                  href={w.img.src}
+                  download={`thingport-${w.file}-4k.jpg`}
+                  aria-label={`Download ${w.name}, 3840 × 2160 JPEG`}
+                >
+                  <Icon name="download" size={16} />
+                  4K
+                </a>
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+  </div>
+</BaseLayout>
+
+<style>
+  .shelf {
+    margin-block: 1.5rem 3rem;
+  }
+  .head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+  }
+  .head h2 {
+    font-size: 1.5rem;
+    margin: 0;
+  }
+  .pill {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--link);
+    background: var(--accent-soft);
+    padding: 0.2rem 0.6rem;
+    border-radius: 99px;
+  }
+  .grid {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1.25rem;
+  }
+  @media (max-width: 60rem) {
+    .grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+  @media (max-width: 36rem) {
+    .grid {
+      grid-template-columns: 1fr;
+    }
+  }
+  .card {
+    overflow: hidden;
+  }
+  .ph {
+    aspect-ratio: 4 / 3;
+    display: grid;
+    place-items: center;
+    color: var(--text-muted);
+    background: repeating-linear-gradient(
+      45deg,
+      var(--panel-alt),
+      var(--panel-alt) 12px,
+      var(--bg) 12px,
+      var(--bg) 24px
+    );
+    border-bottom: 1px dashed var(--border);
+  }
+  .meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.8rem 1rem;
+  }
+  .meta .muted {
+    font-size: 0.85rem;
+  }
+  .thumb-link {
+    position: relative;
+    display: block;
+    overflow: hidden;
+  }
+  /* The card clips an outside outline, and the zoomed picture covers an inset one: a ring drawn above it instead. */
+  .thumb-link:focus-visible {
+    outline: none;
+  }
+  .thumb-link:focus-visible::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 2px solid var(--link);
+    border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
+    pointer-events: none;
+  }
+  .thumb {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    transition: transform 0.25s ease;
+  }
+  .thumb-link:hover .thumb,
+  .thumb-link:focus-visible .thumb {
+    transform: scale(1.04);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .thumb {
+      transition: none;
+    }
+    .thumb-link:hover .thumb,
+    .thumb-link:focus-visible .thumb {
+      transform: none;
+    }
+  }
+  .dl {
+    padding: 0.4rem 0.75rem;
+    font-size: 0.875rem;
+  }
+</style>
