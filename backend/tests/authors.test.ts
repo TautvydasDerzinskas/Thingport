@@ -17,6 +17,14 @@ import {
 import { createPrint } from "../src/services/printCreation";
 import type { ImportedAuthorInfo } from "../src/services/importResolvers";
 import { getLicenseFiles, setLicenseFiles } from "../src/services/settingsService";
+import { place } from "../src/modelFiles/journal";
+import { HttpError } from "../src/utils/fileUtils";
+
+// The journal as it is, with `place` open to a test that has another file take a path as it's placed.
+vi.mock("../src/modelFiles/journal", async (importOriginal) => {
+  const journal = await importOriginal<typeof import("../src/modelFiles/journal")>();
+  return { ...journal, place: vi.fn<typeof journal.place>(journal.place) };
+});
 
 // Name-only models link to an author record, but only when the match is unambiguous.
 
@@ -445,6 +453,33 @@ describe("editing an author", () => {
     const text = fs.readFileSync(licensePath, "utf8");
     expect(text).toContain(`Later ${stamp}`);
     expect(text).not.toContain(`Licensed ${stamp}`);
+  });
+
+  it("counts a LICENSE.txt another file's path kept from being placed as one left to retry", async () => {
+    const author = (await upsertAuthorFromImport(authorInfo("makerworld", "license-taken", `Taken ${stamp}`)))!;
+    const upload = await request(app)
+      .post("/api/upload")
+      .set(auth(memberToken))
+      .attach("files", Buffer.from(STL), `taken-${stamp}.stl`);
+    const printId = upload.body.prints[0].id as string;
+    await prisma.print.update({ where: { id: printId }, data: { authorId: author.id, creator: null } });
+    const real = vi.mocked(place).getMockImplementation()!;
+    // Each LICENSE.txt finds its path taken as it's placed; every other file goes in as usual.
+    vi.mocked(place).mockImplementation(async (op, staged, candidates) => {
+      if (candidates.some((candidate) => path.basename(candidate) === "LICENSE.txt")) throw new HttpError(409, "Taken");
+      return real(op, staged, candidates);
+    });
+    try {
+      await request(app).post(`/api/print/${printId}/meta`).set(auth(memberToken)).send({ license: "MIT" }).expect(200);
+      expect(await prisma.printFile.count({ where: { printId, role: "LICENSE" } })).toBe(0);
+      const res = await request(app)
+        .patch(`/api/author/${author.id}`)
+        .set(auth(adminToken))
+        .send({ name: `Renamed ${stamp}` });
+      expect(res.body).toMatchObject({ name: `Renamed ${stamp}`, license_sync_failed: true });
+    } finally {
+      vi.mocked(place).mockImplementation(real);
+    }
   });
 
   it("still finds an author by the site's name once an admin renames them, for models that know only the name", async () => {

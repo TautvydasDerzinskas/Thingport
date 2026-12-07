@@ -40,6 +40,14 @@ describe("authorFields", () => {
   });
 });
 
+describe("authorPatch's links", () => {
+  it("sees an imported link with a line break, split in two, as a change", () => {
+    const joined = { ...stored, links: ["https://example.com/a\nhttps://example.com/b"] };
+    const split = { ...joined, links: ["https://example.com/a", "https://example.com/b"] };
+    expect(authorPatch(joined, split)).toEqual({ patch: { links: split.links }, savable: true });
+  });
+});
+
 describe("withAuthor", () => {
   const author = (id: string, name: string): Author => ({
     id,
