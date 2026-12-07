@@ -8,7 +8,6 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { Prisma, type Author, type Print, type PrintFile } from "@prisma/client";
 import { prisma } from "../db";
-import { HttpError } from "../utils/fileUtils";
 import { createLogger } from "../logger";
 import { isMissingError } from "../modelFiles/storageFs";
 import { assertLane, withModel, type Lane } from "../modelFiles/lane";
@@ -181,7 +180,8 @@ async function backToCanonical(lane: Lane, file: PrintFile): Promise<PrintFile> 
   });
 }
 
-/** Written in staging and placed by the journal, its row committed with it (Journal 1). */
+/** Written in staging and placed by the journal, its row committed with it (Journal 1). A path another file took in
+ *  the meantime (a 409 or P2002) goes up like any failure: the caller counts it as a LICENSE.txt not written. */
 async function create(lane: Lane, print: Print, body: Buffer): Promise<void> {
   const storagePath = await renderPrintFileStoragePath(print, LICENSE_FILENAME);
   const staged = await stagingPath("license");
@@ -213,11 +213,6 @@ async function create(lane: Lane, print: Print, body: Buffer): Promise<void> {
         }),
       { reread: async () => undefined },
     );
-  } catch (err) {
-    // Another file took the path in the meantime: the next change writes it.
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return;
-    if (err instanceof HttpError && err.status === 409) return;
-    throw err;
   } finally {
     await fs.rm(staged, { force: true }).catch(() => undefined);
   }
@@ -244,15 +239,20 @@ async function removeLicenseFile(lane: Lane, file: PrintFile): Promise<void> {
 }
 
 /** After an author's name or handle changes, or models are linked to it: LICENSE.txt names it, whoever's models they
- *  are. */
-export async function syncAuthorLicenseFiles(authorId: string): Promise<void> {
+ *  are. Returns how many models' LICENSE.txt couldn't be rewritten. */
+export async function syncAuthorLicenseFiles(authorId: string): Promise<number> {
+  let failed = 0;
   const prints = await prisma.print.findMany({
     where: { authorId, OR: [{ license: { not: Prisma.DbNull } }, { files: { some: { role: "LICENSE" } } }] },
     select: { id: true },
   });
   for (const { id } of prints) {
-    await syncLicenseFile(id).catch((err) => log.warn("couldn't sync LICENSE.txt", { print: id, err }));
+    await syncLicenseFile(id).catch((err) => {
+      log.warn("couldn't sync LICENSE.txt", { print: id, err });
+      failed += 1;
+    });
   }
+  return failed;
 }
 
 let sweeping: Promise<void> | null = null;

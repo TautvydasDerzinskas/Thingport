@@ -422,6 +422,42 @@ describe("the tools", () => {
     expect(crossed.text).not.toContain("solid");
   });
 
+  it("get_author gives the author's page on the site, also once it's out of their links", async () => {
+    const externalId = `mcp-page-${Date.now()}`;
+    const author = await prisma.author.create({
+      data: {
+        id: `printables:${externalId}`,
+        provider: "printables",
+        externalId,
+        name: "Page Maker",
+        links: ["https://example.com/shop"],
+        profileUrl: "https://www.printables.com/@page_maker",
+      },
+    });
+    try {
+      const result = await callTool(alice.token, "get_author", { id: author.id });
+      expect(result.data).toMatchObject({
+        profile_url: "https://www.printables.com/@page_maker",
+        links: ["https://example.com/shop"],
+      });
+      // An import's links lead with that page, as the site wrote it: it's given once, in profile_url.
+      await prisma.author.update({
+        where: { id: author.id },
+        data: {
+          links: [
+            "www.printables.com/@page_maker",
+            "https://WWW.printables.com/@page_maker",
+            "https://example.com/shop",
+          ],
+        },
+      });
+      const imported = await callTool(alice.token, "get_author", { id: author.id });
+      expect((imported.data as { links: string[] }).links).toEqual(["https://example.com/shop"]);
+    } finally {
+      await prisma.author.delete({ where: { id: author.id } });
+    }
+  });
+
   it("get_author says not found for an unknown author", async () => {
     const result = await callTool(alice.token, "get_author", { id: "no-such-author" });
     expect(result.isError).toBe(true);

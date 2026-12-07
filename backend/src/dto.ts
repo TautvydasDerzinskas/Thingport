@@ -44,6 +44,7 @@ import type { LineOut, OwnQueue, QueueJobRow, QueueJobView } from "./services/im
 import type { ImportOutcome } from "./services/modelNotifications";
 import { capsOf, kindOfStored, type Caps, type FileRole, type Kind } from "./files/kinds";
 import { withPlace } from "./modelFiles/pending";
+import { authorProfileUrl, storedProfilePage } from "./services/authorProfileUrl";
 
 export type UserOut = {
   id: string;
@@ -82,6 +83,13 @@ export type AuthorOut = {
   background_url: string | null;
   // Whether any account has claimed this author. Only GET /author/:id computes it; false elsewhere.
   is_linked: boolean;
+  /** Their page on the provider: the one the import saved, else built from their id (MakerWorld) or found in `links`. */
+  profile_url: string | null;
+  /** Raised by every write to the author: of two copies, the page keeps the higher, whatever order they came in. */
+  version: number;
+  /** When the row was made. An author deleted with their last model and imported again is a new row whose version
+   *  starts over, so copies are ordered by this first. */
+  created_at: string;
 };
 
 export function toAuthorOut(author: Author, isLinked = false): AuthorOut {
@@ -97,6 +105,14 @@ export function toAuthorOut(author: Author, isLinked = false): AuthorOut {
     avatar_url: author.avatarUrl,
     background_url: author.backgroundUrl,
     is_linked: isLinked,
+    // Never from links an admin edited: those aren't the site's, and the page the provider builds from the id stays.
+    // A stored one only if it's a creator's page on the site: the migration copied an old import's first link, which
+    // wasn't always one.
+    profile_url:
+      storedProfilePage(author.provider, author.profileUrl) ??
+      authorProfileUrl({ ...author, links: author.linksEdited ? [] : author.links }),
+    version: author.version,
+    created_at: author.createdAt.toISOString(),
   };
 }
 

@@ -172,6 +172,15 @@ export type Author = {
   background_url: string | null;
   // Always false on an Author embedded in a Print; only the author endpoints compute it.
   is_linked: boolean;
+  /** Their page on the site they were imported from, or null when the server found none. Absent from an older
+   *  backend, which leaves it to authorProfileUrl to work out. */
+  profile_url?: string | null;
+  /** Raised by every write to the author on the server: of two copies, the higher is the one to show. Absent from an
+   *  older backend, whose copies are taken in the order they come. */
+  version?: number;
+  /** When the server made the row: an author made again after being deleted starts their version over. Absent from
+   *  an older backend. */
+  created_at?: string;
 };
 
 /** An addition the server refused: this try saved none of its files (printsApi.addFiles). With an `op_id`, what an

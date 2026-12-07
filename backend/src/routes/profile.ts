@@ -122,11 +122,14 @@ router.get(
 const positionY = z.number().int().min(0).max(100);
 
 // Only web addresses: a profile's links are opened by the other users, and a javascript: one would run in their browser.
-const webAddress = z
+export const webAddress = z
   .string()
   .trim()
   .max(PROFILE_LINK_MAX_LENGTH, `Keep each link to ${PROFILE_LINK_MAX_LENGTH} characters`)
   .refine((value) => {
+    // A URL parser takes a space in the path; the web app refuses one, and links are one rule on both sides. It takes
+    // "https:example.com" too, which a page served over https would open as a path on this instance.
+    if (/\s/.test(value) || !/^https?:\/\//i.test(value)) return false;
     try {
       return ["http:", "https:"].includes(new URL(value).protocol);
     } catch {

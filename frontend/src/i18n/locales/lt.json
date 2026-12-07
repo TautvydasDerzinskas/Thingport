@@ -7474,6 +7474,7 @@
       "linkConfirmLabel": "Taip, tai aš",
       "linkSuccess": "„{{name}}“ susieta su jūsų paskyra",
       "linkFailed": "Nepavyko susieti šio autoriaus su jūsų paskyra",
+      "refreshFailed": "Nepavyko iš naujo įkelti autoriaus",
       "editProfile": {
         "button": "Redaguoti profilį",
         "title": "Redaguoti profilį",
@@ -7540,6 +7541,18 @@
         "change": "Keisti naudotojo vardą",
         "saved": "Naudotojo vardas pakeistas",
         "saveFailed": "Nepavyko pakeisti naudotojo vardo"
+      },
+      "editAuthor": {
+        "edit": "Redaguoti autorių",
+        "name": "Autoriaus vardas",
+        "nameHelp": "Vardas, rodomas autoriaus puslapyje",
+        "bio": "Biografija",
+        "bioHelp": "Rodoma autoriaus puslapyje.",
+        "bioPlaceholder": "Keli žodžiai apie autorių ir tai, ką jis kuria",
+        "linksHelp": "Iki {{count}} interneto adresų, rodomų po autoriaus biografija: jo puslapiai modelių svetainėse, parduotuvė, portfolio.",
+        "saveFailed": "Nepavyko išsaugoti autoriaus.",
+        "saved": "Autorius išsaugotas",
+        "licenseSyncFailed": "Išsaugota, bet kai kurių šio autoriaus modelių LICENSE.txt vis dar rodo seną vardą"
       }
     },
     "avatar": {

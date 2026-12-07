@@ -56,6 +56,11 @@ export function printablesUserUrl(handle: string): string {
   return `${SITE_ORIGIN}/@${encodeURIComponent(handle)}`;
 }
 
+/** A creator's profile: `/@handle`, with or without a language prefix (`/de/@handle`), and nothing after it. */
+export function isPrintablesUserUrl(url: string): boolean {
+  return /^\/(?:[a-z]{2}\/)?@[^/]+\/?$/i.test(parseUrl(url)?.pathname ?? "");
+}
+
 export const urls: ProviderUrls = {
   isHost,
   parseModel(url): ModelLink | null {
@@ -79,4 +84,5 @@ export const urls: ProviderUrls = {
     };
   },
   modelUrl: printablesModelUrl,
+  isAuthorUrl: isPrintablesUserUrl,
 };

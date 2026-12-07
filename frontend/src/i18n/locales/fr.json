@@ -7345,6 +7345,7 @@
       "linkConfirmLabel": "Oui, c’est moi",
       "linkSuccess": "« {{name}} » relié à votre compte",
       "linkFailed": "Impossible de relier cet auteur à votre compte",
+      "refreshFailed": "Impossible de recharger l’auteur",
       "editProfile": {
         "button": "Modifier le profil",
         "title": "Modifier le profil",
@@ -7411,6 +7412,18 @@
         "change": "Changer votre nom d'utilisateur",
         "saved": "Nom d'utilisateur changé",
         "saveFailed": "Impossible de changer le nom d'utilisateur"
+      },
+      "editAuthor": {
+        "edit": "Modifier l’auteur",
+        "name": "Nom de l’auteur",
+        "nameHelp": "Le nom affiché sur la page de l’auteur",
+        "bio": "Biographie",
+        "bioHelp": "Affichée sur la page de l’auteur.",
+        "bioPlaceholder": "Quelques mots sur l’auteur et ce qu’il crée",
+        "linksHelp": "Jusqu’à {{count}} adresses web, affichées sous la biographie de l’auteur : ses pages sur des sites de modèles, une boutique, un portfolio.",
+        "saveFailed": "Impossible d’enregistrer l’auteur.",
+        "saved": "Auteur enregistré",
+        "licenseSyncFailed": "Enregistré, mais le LICENSE.txt de certains modèles de cet auteur affiche encore l'ancien nom"
       }
     },
     "avatar": {

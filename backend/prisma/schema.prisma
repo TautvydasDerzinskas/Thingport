@@ -722,12 +722,24 @@ model Author {
   provider      String
   externalId    String
   name          String?
+  /// The name the site gives them, kept by every import: models that know them only by name still find them once
+  /// `name` is edited.
+  sourceName    String?
   handle        String?
   bio           String?
   bioTranslated String?
   links         String[]    @default([])
+  /// Their page on the provider, as the import found it. Kept apart from `links`, which an admin can edit.
+  profileUrl    String?
   avatarUrl     String?
   backgroundUrl String?
+  /// Set once someone edits it on the author's page: imports keep the edit instead of the site's.
+  nameEdited    Boolean     @default(false)
+  bioEdited     Boolean     @default(false)
+  linksEdited   Boolean     @default(false)
+  /// Raised by every write to the row, as part of it: orders copies of the author by when their writes committed,
+  /// which updatedAt (stamped as a write is prepared) doesn't.
+  version       Int         @default(0)
   prints        Print[]
   link          AuthorLink?
   createdAt     DateTime    @default(now())

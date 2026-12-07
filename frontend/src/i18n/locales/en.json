@@ -7081,6 +7081,7 @@
       "linkConfirmLabel": "Yes, it's me",
       "linkSuccess": "Linked \"{{name}}\" to your account",
       "linkFailed": "Failed to link this author to your account",
+      "refreshFailed": "Couldn't reload the author",
       "editProfile": {
         "button": "Edit profile",
         "title": "Edit profile",
@@ -7145,6 +7146,18 @@
         "change": "Change your username",
         "saved": "Username changed",
         "saveFailed": "Couldn't change the username"
+      },
+      "editAuthor": {
+        "edit": "Edit author",
+        "name": "Author name",
+        "nameHelp": "The name shown on the author's page",
+        "bio": "Bio",
+        "bioHelp": "Shown on the author's page.",
+        "bioPlaceholder": "A few words about the author and what they make",
+        "linksHelp": "Up to {{count}} web addresses, shown under the author's bio: their pages on model sites, a shop, a portfolio",
+        "saveFailed": "Couldn't save the author",
+        "saved": "Author saved",
+        "licenseSyncFailed": "Saved, but some of this author's models still show the old name in LICENSE.txt"
       }
     },
     "avatar": {

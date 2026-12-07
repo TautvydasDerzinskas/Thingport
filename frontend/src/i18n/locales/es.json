@@ -7332,6 +7332,7 @@
       "linkConfirmLabel": "Sí, soy yo",
       "linkSuccess": "«{{name}}» vinculado a tu cuenta",
       "linkFailed": "No se pudo vincular este autor a tu cuenta",
+      "refreshFailed": "No se pudo volver a cargar el autor",
       "editProfile": {
         "button": "Editar perfil",
         "title": "Editar perfil",
@@ -7398,6 +7399,18 @@
         "change": "Cambiar tu nombre de usuario",
         "saved": "Nombre de usuario cambiado",
         "saveFailed": "No se pudo cambiar el nombre de usuario"
+      },
+      "editAuthor": {
+        "edit": "Editar autor",
+        "name": "Nombre del autor",
+        "nameHelp": "El nombre que se muestra en la página del autor",
+        "bio": "Biografía",
+        "bioHelp": "Se muestra en la página del autor.",
+        "bioPlaceholder": "Unas palabras sobre el autor y lo que crea",
+        "linksHelp": "Hasta {{count}} direcciones web, mostradas bajo la biografía del autor: sus páginas en sitios de modelos, una tienda, un portafolio.",
+        "saveFailed": "No se pudo guardar el autor.",
+        "saved": "Autor guardado",
+        "licenseSyncFailed": "Guardado, pero el LICENSE.txt de algunos modelos de este autor aún muestra el nombre anterior"
       }
     },
     "avatar": {

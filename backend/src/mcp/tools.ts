@@ -9,6 +9,7 @@ import { MANIFESTS } from "../providers/index.generated";
 import { providerNames } from "../providers/names";
 import { prisma } from "../db";
 import { toAuthorOut, type PrintOut } from "../dto";
+import { isSamePage } from "../services/authorProfileUrl";
 import { HttpError } from "../utils/fileUtils";
 import { openRowFile } from "../utils/sendStored";
 import type { OpenedFile } from "../modelFiles/storageFs";
@@ -452,7 +453,9 @@ const listCategories: McpToolDefinition = {
 const getAuthor: McpToolDefinition = {
   name: "get_author",
   title: "Get an author",
-  description: "A designer the library has models from: who they are, where to find them, and their models here.",
+  description:
+    "A designer the library has models from: who they are, where to find them (profile_url, their page on the site " +
+    "they were imported from; links, their other pages), and their models here.",
   readOnly: true,
   inputSchema: {
     id: z.string().min(1).describe("The author's id, from a model's author."),
@@ -475,7 +478,9 @@ const getAuthor: McpToolDefinition = {
       handle: out.handle,
       provider: out.provider,
       bio: out.bio_translated ?? out.bio,
-      links: out.links,
+      profile_url: out.profile_url,
+      // Their other pages, as the author page shows them: the profile page is given once, above.
+      links: out.links.filter((link) => !isSamePage(link, out.profile_url)),
       ...page(ctx, result),
     };
   },
