@@ -19,6 +19,8 @@
 //                                                            plates and a print profile set (60, 61)
 //   --profiles-model        SCREENSHOT_PROFILES_MODEL        a model with print profiles and a licence, both read already
 //   --license-model         SCREENSHOT_LICENSE_MODEL         a model whose licence was read, default --profiles-model
+//   --publish-model         SCREENSHOT_PUBLISH_MODEL         a model of your own design with a description and a 3MF, for
+//                                                            the publishing wizard and its generated pictures (63, 64)
 //   --connect-to            SCREENSHOT_CONNECT_TO            an instance's address for the Connect dialog (48), looked up only
 //   --host-rules            SCREENSHOT_HOST_RULES            Chromium --host-resolver-rules, for names this machine can't resolve
 //   --shared-collection     SCREENSHOT_SHARED_COLLECTION     a collection of the account's to show the sharing form on
@@ -67,6 +69,7 @@ const { values: args } = parseArgs({
     "studio-plates-design": { type: "string" },
     "profiles-model": { type: "string" },
     "license-model": { type: "string" },
+    "publish-model": { type: "string" },
     "shared-collection": { type: "string" },
     "connect-to": { type: "string" },
     "host-rules": { type: "string" },
@@ -96,6 +99,7 @@ const optionalIds = {
   studioPlatesDesign: args["studio-plates-design"] || process.env.SCREENSHOT_STUDIO_PLATES_DESIGN,
   profilesModel: args["profiles-model"] || process.env.SCREENSHOT_PROFILES_MODEL,
   sharedCollection: args["shared-collection"] || process.env.SCREENSHOT_SHARED_COLLECTION,
+  publishModel: args["publish-model"] || process.env.SCREENSHOT_PUBLISH_MODEL,
 };
 optionalIds.connectTo = args["connect-to"] || process.env.SCREENSHOT_CONNECT_TO;
 const hostRules = args["host-rules"] || process.env.SCREENSHOT_HOST_RULES;
@@ -909,6 +913,45 @@ const SHOTS = [
       await open(page, `/models/${modelId}`);
       await page.getByRole("button", { name: "More actions" }).first().click();
       await page.getByRole("menuitem", { name: "Download" }).first().waitFor();
+    },
+  },
+  {
+    name: "63_model_publish",
+    optional: "publishModel",
+    run: async (page, { publishModel }) => {
+      await open(page, `/models/${publishModel}`);
+      await page.getByRole("button", { name: "More actions" }).first().click();
+      await page.getByRole("menuitem", { name: "Publish to…" }).click();
+      await page.getByRole("menuitem", { name: "Several sites…" }).click();
+      const dialog = page.getByRole("dialog", { name: "Publish to several sites" });
+      await dialog.getByLabel(/^Title/).waitFor({ timeout: 60000 });
+      // Four of the ten ticked, and the tags they share: only the form changes, and nothing is sent.
+      for (const site of ["Snapmaker Space", "MakerOnline", "NexPrint", "eufyMake", "QIDI Maker", "VoxelShare"]) {
+        await dialog.getByRole("button", { name: site, exact: true }).click();
+      }
+      const tags = dialog.getByLabel(/^Tags/);
+      for (const tag of ["keychain", "logo", "multicolour"]) {
+        await tags.fill(tag);
+        await tags.press("Enter");
+      }
+      await page.evaluate(() => document.activeElement?.blur());
+    },
+  },
+  {
+    name: "64_model_generate_pictures",
+    optional: "publishModel",
+    run: async (page, { publishModel }) => {
+      await open(page, `/models/${publishModel}`);
+      await page.getByRole("button", { name: "More actions" }).first().click();
+      await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+      const edit = page.getByRole("dialog", { name: "Edit model" });
+      await edit.getByRole("button", { name: /^Pictures/ }).click();
+      // The tile is named by its tooltip.
+      await page.getByRole("button", { name: /^Generate pictures/ }).click();
+      const dialog = page.getByRole("dialog", { name: "Generate pictures" });
+      await dialog.getByRole("button", { name: /^Add \d+ pictures?$/ }).waitFor();
+      // Each picture is rendered on the page, on its own surface.
+      await page.waitForTimeout(10000);
     },
   },
   {

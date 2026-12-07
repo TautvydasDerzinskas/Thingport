@@ -1,5 +1,6 @@
 // What the README, site and What's new screenshots show that a library seldom has, answered in the browser so nothing
-// is saved on the instance: a model's README, parts list and assembly guide, and a household's Send to places.
+// is saved on the instance: a model's README, parts list and assembly guide, a household's Send to places, and the public
+// rooms on connected instances.
 
 // A model's supporting files: few libraries have a README, a parts list and an assembly guide beside the same model,
 // and the shots want all of them. The README and the parts list open in the viewer; the others are only listed. They're
@@ -101,4 +102,26 @@ export async function stubSendTargets(page) {
   await page.route(/\/api\/me\/send-targets(\?.*)?$/, (route) =>
     route.request().method() === "GET" ? route.fulfill({ json: { targets: SEND_TARGETS } }) : route.fallback(),
   );
+}
+
+// Public rooms on two partner instances, as an instance connected to a makerspace's and a friend's lists them.
+const PARTNER_ROOMS = [
+  ["shot-resin", "Resin corner", "Settings, wash and cure, and what went wrong", 14, 0],
+  ["shot-cosplay", "Cosplay builds", "Armour, props and helmets in progress", 23, 0],
+  ["shot-bambu", "Bambu owners", "AMS tips, profiles and firmware news", 9, 1],
+  ["shot-garden", "Garden and outdoors", "Planters, hose fittings and bird feeders", 6, 1],
+].map(([id, name, description, members, host]) => ({
+  id,
+  name,
+  description,
+  member_count: members,
+  instance: [
+    { name: "Makerspace Vilnius", origin: "https://makers.example.org" },
+    { name: "Ruta's Thingport", origin: "https://thingport.ruta.example" },
+  ][host],
+  chat_id: null,
+}));
+
+export async function stubPartnerRooms(page) {
+  await page.route(/\/api\/chats\/partner-rooms(\?.*)?$/, (route) => route.fulfill({ json: { rooms: PARTNER_ROOMS } }));
 }
