@@ -1470,6 +1470,9 @@ describe("the catalogue generator", () => {
       expect(fits("crealityprintlink", "Acme One 1.4")).toContain("One retraction");
       expect(fits("orcaslicer", "Acme One 1.6")).not.toContain("Third deviation");
       expect(fits("elegooslicer", "Acme One 1.6")).toContain("Third deviation");
+      // A source with no tables of its own is read as OrcaSlicer, its loading too.
+      expect(fits("newfork", "Acme One 0.4")).not.toContain("Third speed");
+      expect(fits("newfork", "Acme One 0.8")).toContain("Rebuilt");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -1771,6 +1774,41 @@ compatible_printers_condition = retract_lift_above[0] == 0
       ]);
       // One ending in a lone backslash, which the slicer won't load, is reported.
       expect(read.problems).toEqual([expect.stringMatching(/condition of Lone backslash not read/)]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("gives a PrusaSlicer printer the height its conditions read, none for a blank one", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prusa-heights-"));
+    try {
+      fs.mkdirSync(path.join(dir, "resources", "profiles"), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, "resources", "profiles", "Acme.ini"),
+        `[vendor]
+name = Acme
+
+[printer_model:ONE]
+name = Acme One
+technology = FFF
+
+[printer:Acme One blank]
+printer_model = ONE
+max_print_height =
+
+[printer:Acme One left out]
+printer_model = ONE
+
+[print:Default height]
+compatible_printers_condition = max_print_height == 200
+`,
+      );
+      const { variants } = readPrusaProfiles(dir).vendors[0].models[0];
+      // Left out, the default, which its conditions read; blank, none, as a condition reading it is refused.
+      expect(variants.map((v: any) => [v.preset, v.height, v.processes.map((p: any) => p.name)])).toEqual([
+        ["Acme One blank", null, []],
+        ["Acme One left out", 200, ["Default height"]],
+      ]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

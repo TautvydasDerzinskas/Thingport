@@ -1083,6 +1083,33 @@ describe("eufyMake Studio presets", () => {
     expect(fine.unreadableValues).toEqual([]);
   });
 
+  it("won't write a catalogue with a nil PrusaSlicer 2.5 refuses, in a list that can't hold one", () => {
+    const bundle = built([
+      ...PRINTER,
+      "retract_length = 0.8,nil",
+      "[print:N]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = retract_length[0] * 2 == 1.6",
+      "[filament:F]",
+      "filament_type = PLA",
+      // A filament's override of the printer's retraction may be nil.
+      "filament_retract_length = nil",
+    ]);
+    expect(bundle.unreadableValues).toEqual(["0.8,nil"]);
+    expect(catalogueProblems(bundle)).toContain("a value it can't read: 0.8,nil");
+    // A trailing comma ends the list, with no nil in it.
+    const fine = built([
+      ...PRINTER,
+      "retract_length = 0.8,",
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+      "filament_retract_length = nil",
+    ]);
+    expect(fine.unreadableValues).toEqual([]);
+  });
+
   it("won't write a catalogue with parents it can't read, a printer's setting in a print condition, or a broken condition a list overrules", () => {
     const parents = built([...PRINTER, 'inherits = "*Base*"x', "[print:N]", "layer_height = 0.2"]);
     expect(parents.unreadableValues).toEqual(['"*Base*"x']);

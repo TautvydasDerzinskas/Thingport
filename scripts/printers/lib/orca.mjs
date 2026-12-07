@@ -72,29 +72,31 @@ const EXTENDS_VARIANTS = new Set(["orcaslicer", "elegooslicer", "orca-flashforge
 const NOZZLE_ROWS = new Set(["crealityprintlink"]);
 
 const slicers = new Map();
-/** How a slicer of OrcaSlicer's format reads a preset, by its source id (OrcaSlicer's for one option-types.mjs hasn't
- *  read): the type it reads each option as, the number each name of its lists of enums stands for, its rules for a
+/** How a slicer of OrcaSlicer's format reads a preset, by its source id (OrcaSlicer's, its tables and its loading alike,
+ *  for one option-types.mjs hasn't read): the type it reads each option as, the number each name of its lists of enums stands for, its rules for a
  *  condition (those types, the count of extruders as a whole number, and its parser's), and its own defaults for a printer preset as
  *  a condition reads them, each it can't read left out and an empty list (which a preset file can't write) empty.
  *  Never changed. */
 function slicerOf(id) {
   if (slicers.has(id)) return slicers.get(id);
-  const tables = SLICER_TABLES[id]?.enumValues ? SLICER_TABLES[id] : SLICER_TABLES.orcaslicer;
+  const own = SLICER_TABLES[id]?.enumValues ? id : "orcaslicer";
+  const tables = SLICER_TABLES[own];
   const slicer = {
     types: tables.options,
     enums: tables.enumValues,
-    rules: { types: new Map([...tables.options, ["num_extruders", "coInt"]]), bambu: BAMBU_PARSER.has(id) },
+    rules: { types: new Map([...tables.options, ["num_extruders", "coInt"]]), bambu: BAMBU_PARSER.has(own) },
     printerKeys: new Set(Object.keys(tables.printerDefaults)),
     nullable: new Set(tables.nullableKeys),
-    readsIncludes: READS_INCLUDES.has(id),
-    keepsLists: KEEPS_LISTS.has(id),
-    extendsVariants: EXTENDS_VARIANTS.has(id),
+    readsIncludes: READS_INCLUDES.has(own),
+    keepsLists: KEEPS_LISTS.has(own),
+    extendsVariants: EXTENDS_VARIANTS.has(own),
+    padsEachPreset: PADS_EACH_PRESET.has(own),
     // The options it sizes to a printer's nozzles (its extruder option keys), and to its extruder variants or twice
     // them, where it has any.
     extruderKeys: tables.extruderKeys ?? ORCA_EXTRUDER_KEYS,
     variantKeys: new Set(tables.variantKeys),
     variantPairKeys: tables.variantPairKeys ?? [],
-    nozzleRows: NOZZLE_ROWS.has(id),
+    nozzleRows: NOZZLE_ROWS.has(own),
   };
   slicer.defaults = Object.fromEntries(
     Object.entries(tables.printerDefaults)
@@ -606,7 +608,7 @@ export function readOrcaProfiles(sourceDir, source) {
       // Every setting the machine gives, and the slicer's own default for each other one a printer preset holds, as a
       // condition reads them, so a condition reading one isn't refused; its lists sized as the slicer sizes them.
       let settings;
-      if (PADS_EACH_PRESET.has(source.id)) settings = { ...paddedSettings(name) };
+      if (slicer.padsEachPreset) settings = { ...paddedSettings(name) };
       else {
         settings = setOver({ ...slicer.defaults }, r, slicer);
         sizeLists(settings, slicer);

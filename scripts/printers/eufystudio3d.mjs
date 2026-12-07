@@ -14,7 +14,7 @@
 import { readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Condition, optionValue } from "./lib/condition.mjs";
+import { Condition, holdsNil, optionValue } from "./lib/condition.mjs";
 import { PRUSA_OPTIONS } from "./lib/optionTypes.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -328,6 +328,11 @@ const PRUSA25_TYPES = {
   wiping_volumes_extruders: "coFloats",
 };
 
+/** Whether a setting holds a nil PrusaSlicer 2.5 refuses in its list ("Deserializing nil into a non-nullable object"),
+ *  which fails the bundle. The only options it lets hold one (add_nullable), a filament's overrides of the printer's
+ *  retraction, have no type here, so they're never refused. */
+const refusedNil = (key, text) => holdsNil(PRUSA25_TYPES[key] ?? PRUSA_OPTIONS.get(key), text);
+
 /** The type PrusaSlicer 2.5 gives a setting a condition reads, where it's known here: PresetBundle's number of nozzles a
  *  whole number, which halves to one; the preset's name and a single text a text; and any other PrusaSlicer declares
  *  its type (PRUSA_OPTIONS, which 2.5 shares but for PRUSA25_TYPES), by which it refuses an index on a single value
@@ -606,9 +611,9 @@ export function buildPresets(dir) {
   const { resolve, missing, cycles } = resolver(sections);
   // What it couldn't read: conditions, and the lists of names and notes the slicer won't load.
   const unreadable = { conditions: new Set(), values: new Set() };
-  // A text list the slicer won't load (`"PLA"x`, `"#FFFFFF"x`) or a text ending in a lone backslash, in any preset,
-  // which the copies would carry as it is; or parents it can't read, whose settings would be left out. A condition
-  // that can't be read is noted as one.
+  // A text list the slicer won't load (`"PLA"x`, `"#FFFFFF"x`), a text ending in a lone backslash or a nil in a list
+  // that can't hold one, in any preset, which the copies would carry as it is; or parents it can't read, whose
+  // settings would be left out. A condition that can't be read is noted as one.
   // Only the presets' sections: PrusaSlicer reads the vendor's and the models' as no settings, and skips any other.
   for (const [name, section] of sections)
     if (/^(?:print|filament|printer):/.test(name))
@@ -616,7 +621,7 @@ export function buildPresets(dir) {
         const text = value.trim();
         const unloadable = READ_AS_LISTS.has(key)
           ? text !== "" && !listItems(text)
-          : !key.endsWith("_condition") && settingText(text) === null;
+          : !key.endsWith("_condition") && (settingText(text) === null || refusedNil(key, text));
         if (unloadable) unreadable.values.add(text);
       }
   const vendor = sections.get("vendor") ?? {};
