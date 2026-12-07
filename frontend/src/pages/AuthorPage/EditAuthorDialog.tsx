@@ -25,7 +25,7 @@ import { keyframes } from "@emotion/react";
 import CircularProgress from "@mui/material/CircularProgress";
 import HelpTip from "../../components/HelpTip";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import { authorFields, authorPatch } from "./authorPatch";
+import { authorFields, authorPatch, savedFields } from "./authorPatch";
 import { licenseOutcome, nextLicenseRequest } from "./licenseRetry";
 
 const appear = keyframes`from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; }`;
@@ -104,14 +104,10 @@ export default function EditAuthorDialog({
       // A save without the name doesn't rewrite the files, so one that failed before is still left to retry.
       const { left, retryLeft } = licenseOutcome(retry, sent, failed, licenseRetryNow.current);
       // What was sent is saved, so the form counts from it.
-      const next = {
-        name: sent.name !== undefined ? (sent.name ?? "") : initial.name,
-        bio: sent.bio !== undefined ? (sent.bio ?? "") : initial.bio,
-        links: sent.links ?? initial.links,
-      };
+      const draft = { name, bio, links: links.map((link) => link.value) };
+      const next = savedFields(initial, sent, draft);
       // Retry saves nothing, so drafts changed since the failed save are still unsaved.
-      const unsent =
-        Object.keys(authorPatch(next, { name, bio, links: links.map((link) => link.value) }).patch).length > 0;
+      const unsent = Object.keys(authorPatch(next, draft).patch).length > 0;
       const keepOpen = retryLeft || unsent;
       // Also when it closes: the page may keep it open, a later save's LICENSE.txt failure having come back first.
       setInitial(next);

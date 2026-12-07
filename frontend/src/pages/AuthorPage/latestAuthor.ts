@@ -23,6 +23,13 @@ export function laterRow(a: string | undefined, b: string | undefined): string |
   return Date.parse(b) > Date.parse(a) ? b : a;
 }
 
+/** The row whose claim the page knows after a copy from the author's own endpoints comes: the copy's, if it's the one
+ *  whose claim is taken (`linkageNewer`, as latestAuthor has it). A save's answer can't say a claim came after it, so
+ *  the claim shown stays the one before, which for a row a model's copy just brought is no one's yet. */
+export function claimSeenRow(row: string | undefined, incoming: Written, linkageNewer: boolean): string | undefined {
+  return linkageNewer ? laterRow(row, incoming.created_at) : row;
+}
+
 /** Whether the page knows if `shown` is claimed: it's of the row last read from the author's own endpoints, made at
  *  `read`, or none has been yet. A model's copy can bring a row made again, and it never says whether that's claimed. */
 export function claimKnown(shown: Written, read: string | undefined): boolean {

@@ -53,7 +53,7 @@ import ModelsVisibilityToggle from "./ModelsVisibilityToggle";
 import AvatarDialog from "../../components/profile/AvatarDialog";
 import EditableAvatar from "../../components/profile/EditableAvatar";
 import AuthorActionsMenu from "./AuthorActionsMenu";
-import { claimKnown, laterRow, latestAuthor, newestEmbedded, withNewerEmbedded } from "./latestAuthor";
+import { claimKnown, claimSeenRow, latestAuthor, newestEmbedded, withNewerEmbedded } from "./latestAuthor";
 import { keptLicenseRetries, recordLicenseOutcome, subscribeLicenseRetries } from "./licenseRetry";
 
 const PAGE_SIZE = 24;
@@ -185,8 +185,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   // A save's answer passes null: it can't say whether a claim made while it was on its way came before it.
   const showAuthor = (incoming: Author, order: number | null) => {
     if (incoming.id !== shownAuthorId.current) return;
-    setClaimReadRow((row) => laterRow(row, incoming.created_at));
     const linkageNewer = order !== null && order >= linkageSeen.current;
+    setClaimReadRow((row) => claimSeenRow(row, incoming, linkageNewer));
     if (linkageNewer) linkageSeen.current = order;
     // Whether they're claimed stays the read's: a model's copy never says.
     // The model lists' copy is one kept from before: laid over only if it says it was written later.

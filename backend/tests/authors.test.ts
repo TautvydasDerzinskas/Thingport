@@ -718,9 +718,9 @@ describe("editing an author", () => {
     return { author, real };
   }
 
-  it("answers a Retry with the author as the rewrite left them, not as they were before it", async () => {
+  it("answers a Retry with the author as the rewrite left them, and keeps it offered after a write meanwhile", async () => {
     const { author, real } = await withLicenceToWrite("retry-after");
-    // Another save lands while the Retry writes it.
+    // Another save lands while the Retry writes it: it may have renamed them and back, and the names alone can't say.
     let saved = 0;
     vi.mocked(place).mockImplementation(async (op, staged, candidates) => {
       if (isLicence(candidates)) {
@@ -731,7 +731,7 @@ describe("editing an author", () => {
     try {
       const res = await request(app).post(`/api/author/${author.id}/license-files`).set(auth(adminToken)).expect(200);
       expect(saved).toBeGreaterThan(author.version);
-      expect(res.body).toMatchObject({ version: saved, license_sync_failed: false });
+      expect(res.body).toMatchObject({ version: saved, license_sync_failed: true });
     } finally {
       vi.mocked(place).mockImplementation(real);
     }

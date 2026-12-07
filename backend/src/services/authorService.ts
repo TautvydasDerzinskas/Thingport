@@ -283,15 +283,19 @@ export async function editAuthor(
 export async function retryAuthorLicenseFiles(
   authorId: string,
 ): Promise<{ author: Author; licenseSyncFailed: boolean }> {
-  const before = await prisma.author.findUnique({ where: { id: authorId }, select: { name: true, handle: true } });
+  const before = await prisma.author.findUnique({
+    where: { id: authorId },
+    select: { name: true, handle: true, version: true },
+  });
   if (!before) throw new HttpError(404, "Author not found");
   const written = await rewriteLicenseFiles(authorId);
-  // Read after the rewrite, so the copy it answers with is no older than the name the files were written from. A
-  // rename meanwhile may have left some naming the old one, so success is only claimed for a name that held throughout.
+  // Read after the rewrite, so the copy it answers with is no older than the name the files were written from. Any
+  // write meanwhile may have renamed them, and back, leaving some files naming the name between: success is only claimed
+  // for an author no write touched throughout. One that didn't rename them just leaves Retry to be pressed again.
   const author = await prisma.author.findUnique({ where: { id: authorId } });
   if (!author) throw new HttpError(404, "Author not found");
-  const renamed = author.name !== before.name || author.handle !== before.handle;
-  return { author, licenseSyncFailed: !written || renamed };
+  const touched = author.version !== before.version || author.name !== before.name || author.handle !== before.handle;
+  return { author, licenseSyncFailed: !written || touched };
 }
 
 /** Whether every one of the author's LICENSE.txt now names them as stored. */

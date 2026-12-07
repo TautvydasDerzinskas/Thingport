@@ -29,6 +29,17 @@ export function authorPatch(initial: AuthorFields, draft: AuthorFields): { patch
   return { patch, savable };
 }
 
+/** The form's fields once `sent` is saved, counted from to tell what's still unsaved: what was sent, with the links as
+ *  `draft` (the fields it was made from) showed them. Links are compared as typed, so saved read with withScheme a
+ *  field left as "example.com/shop" would count as changed. Fields not sent stay as they were. */
+export function savedFields(initial: AuthorFields, sent: AuthorPatch, draft: AuthorFields): AuthorFields {
+  return {
+    name: sent.name !== undefined ? (sent.name ?? "") : initial.name,
+    bio: sent.bio !== undefined ? (sent.bio ?? "") : initial.bio,
+    links: sent.links !== undefined ? draft.links : initial.links,
+  };
+}
+
 /** The models on the page, each one's own copy of `author` swapped for this newer one, as just saved or read: a card
  *  shows the name from it. An embedded author is never marked claimed, so that stays as it was. */
 export function withAuthor<T extends { author?: Author | null }>(items: T[], author: Author): T[] {

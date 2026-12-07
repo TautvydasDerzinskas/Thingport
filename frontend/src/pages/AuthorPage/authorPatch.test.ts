@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Author } from "../../api/authors";
-import { authorFields, authorPatch, withAuthor } from "./authorPatch";
+import { authorFields, authorPatch, savedFields, withAuthor } from "./authorPatch";
 
 const stored = { name: "Site name", bio: "Site bio", links: ["https://example.com/a b"] };
 
@@ -32,6 +32,21 @@ describe("authorPatch", () => {
       patch: {},
       savable: false,
     });
+  });
+});
+
+describe("savedFields", () => {
+  it("counts the links saved as the fields showed them, so a link left without its scheme isn't unsaved after", () => {
+    const initial = { ...stored, links: ["example.com/shop"] };
+    const draft = { ...initial, links: ["example.com/shop", "example.org"] };
+    const { patch } = authorPatch(initial, draft);
+    expect(patch.links).toEqual(["https://example.com/shop", "https://example.org"]);
+    expect(authorPatch(savedFields(initial, patch, draft), draft).patch).toEqual({});
+  });
+
+  it("keeps what wasn't sent, as after a Retry, which sends nothing", () => {
+    const draft = { ...stored, name: "Typed since" };
+    expect(savedFields(stored, {}, draft)).toEqual(stored);
   });
 });
 

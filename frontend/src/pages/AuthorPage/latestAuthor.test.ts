@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Author } from "../../api/authors";
-import { claimKnown, laterRow, latestAuthor, newestEmbedded, withNewerEmbedded } from "./latestAuthor";
+import { claimKnown, claimSeenRow, laterRow, latestAuthor, newestEmbedded, withNewerEmbedded } from "./latestAuthor";
 
 const author = (id: string, name: string, version: number, createdAt = "2026-12-01T00:00:00.000Z"): Author => ({
   id,
@@ -70,6 +70,12 @@ describe("an author deleted and imported again", () => {
     const read = laterRow(before.created_at, again.created_at);
     expect(claimKnown(shown, read)).toBe(true);
     expect(laterRow(again.created_at, before.created_at)).toBe(again.created_at);
+  });
+
+  it("stays unknown after a save's answer for the new row, whose claim the page doesn't take", () => {
+    const row = claimSeenRow(before.created_at, again, false);
+    expect(claimKnown(again, row)).toBe(false);
+    expect(claimKnown(again, claimSeenRow(row, again, true))).toBe(true);
   });
 
   it("counts as known before any read, and for an older backend's copies, which can't say their row", () => {
