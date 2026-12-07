@@ -689,6 +689,16 @@ describe("eufyMake Studio presets", () => {
     expect(overflowing.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["Other"]);
     expect(overflowing.printers[0].height).toBeNull();
     expect(overflowing.unreadable).toEqual(["max_print_height > 200"]);
+    // One below nothing, which a condition reads as -1, isn't a height.
+    const below = built([
+      ...PRINTER,
+      "max_print_height = -1mm",
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(below.printers[0].height).toBeNull();
   });
 
   it("reads a true-or-false list's items and a single text as PrusaSlicer types them", () => {
@@ -720,6 +730,8 @@ describe("eufyMake Studio presets", () => {
     ]);
     expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["First", "Text", "Words"]);
     expect(bundle.unreadable).toEqual([]);
+    // Saved as the conditions read it, too.
+    expect(bundle.configs.printer.common.print_host).toBe("0.20");
   });
 
   it("reads whether the printer feeds one nozzle several filaments as PrusaSlicer does, on as true", () => {

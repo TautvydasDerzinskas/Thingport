@@ -123,10 +123,12 @@ function withProjectBrim(
   project: Record<string, string>,
   standIn: boolean,
 ): Record<string, string> {
-  // A blank one is none set, as withPrusaDefaults reads the project's.
+  // A blank one is none set, as withPrusaDefaults reads the project's: left out, so a blank width isn't read as 0.
   const set = (key: string) => Object.hasOwn(own, key) && own[key].trim() !== "";
-  if (!set("brim_type") && !set("brim_width")) return own;
-  const out = { ...own };
+  const out = Object.fromEntries(
+    Object.entries(own).filter(([key]) => (key !== "brim_type" && key !== "brim_width") || set(key)),
+  );
+  if (!set("brim_type") && !set("brim_width")) return out;
   if (standIn && !set("brim_width") && Number(project.brim_width) > 0 && project.brim_type !== "no_brim")
     out.brim_width = project.brim_width;
   if (!set("brim_type") && project.brim_type !== "no_brim") out.brim_type = project.brim_type;

@@ -197,7 +197,8 @@ export function savedValue(key, raw) {
     const items = listItems(value);
     return items ? items.map(listItem).join(";") : unquote(value);
   }
-  if (singleText(key)) return value;
+  // A single text as the slicer types it (`print_host = 0.20`) is written as it is, as conditions read it.
+  if (singleText(key) || placeholderType(key) === "coString") return value;
   const items = value.split(",");
   if (items.every((item) => /^-?\d+\.\d+$/.test(item.trim())))
     return items.map((item) => String(Number(item.trim()))).join(",");
@@ -706,8 +707,9 @@ export function buildPresets(dir) {
       nozzle:
         env.nozzle_diameter[0] > 0 && Number.isFinite(env.nozzle_diameter[0]) ? String(env.nozzle_diameter[0]) : null,
       bed: keys.bed_shape,
-      // As a condition reads it, the slicer's way (`250mm` is 250, `0xFA` is 0): none for one it can't read, or 0.
-      height: env.max_print_height || null,
+      // As a condition reads it, the slicer's way (`250mm` is 250, `0xFA` is 0): none for one it can't read, or one
+      // that isn't a height (0, -1mm).
+      height: env.max_print_height > 0 && Number.isFinite(env.max_print_height) ? env.max_print_height : null,
       // Its name as the slicer reads it, escapes decoded (`N\-PLA` is N-PLA); one it can't read is refused.
       defaultPrint: keys.default_print_profile === undefined ? null : settingText(keys.default_print_profile.trim()),
       // Its first name, as the presets are named: the setting may quote it.

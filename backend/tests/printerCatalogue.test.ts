@@ -1890,6 +1890,12 @@ printer_model = ONE
 nozzle_diameter = -0.4mm
 bed_shape = garbage
 
+[printer:Acme One overflow]
+printer_model = ONE
+nozzle_diameter = 0.4
+bed_shape = 0x0,200x0,200x200,0x200,1e309x210
+max_print_height = -1mm
+
 [print:Layer]
 compatible_printers_condition = layer_height == 0.2
 
@@ -1904,9 +1910,14 @@ compatible_printers_condition = true
         ["Acme One HS", "0.6", ["Any"]],
         ["Acme One HF", "HF0.4", ["Any"]],
         ["Acme One negative", null, ["Any"]],
+        ["Acme One overflow", "0.4", ["Any"]],
       ]);
       // A bed it can't read, one point at 0,0, of no size: none.
       expect(variants[2].bed).toBeNull();
+      // A corner past a double's range, which conditions read as its end, isn't one of the bed; a height below
+      // nothing isn't one.
+      expect(variants[3].bed).toEqual({ shape: "rectangle", x: 200, y: 200, origin: [0, 0] });
+      expect(variants[3].height).toBeNull();
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

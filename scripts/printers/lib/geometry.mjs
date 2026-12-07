@@ -20,6 +20,8 @@ export function parsePoints(value) {
 
 /** The bed's bounding box and shape: a rectangle, a circle (a delta's) or another polygon, whose points are kept. */
 export function bedGeometry(points) {
+  // A coordinate past a double's range, which a slicer reads as the range's end (`1e309`), is no corner of it.
+  points = points.filter((p) => p.every((n) => Number.isFinite(n) && Math.abs(n) < Number.MAX_VALUE));
   if (!points.length) return null;
   const unique = [...new Map(points.map((p) => [p.join(","), p])).values()];
   const xs = unique.map((p) => p[0]);
@@ -42,7 +44,9 @@ export function bedGeometry(points) {
   const bed = { shape, x: round(width), y: round(depth), origin: [round(minX), round(minY)] };
   if (shape === "circle") bed.diameter = round(Math.max(width, depth));
   if (shape === "polygon") bed.points = unique.map(([x, y]) => [round(x), round(y)]);
-  return bed;
+  // Nor is one too big to write (its rounding overflows).
+  const numbers = [bed.x, bed.y, ...bed.origin, bed.diameter ?? 0, ...(bed.points ?? []).flat()];
+  return numbers.every(Number.isFinite) ? bed : null;
 }
 
 /** "0.4" for 0.4, "0.25" for 0.25: how slicers name a nozzle; none for a size of 0, as an unreadable one reads. */

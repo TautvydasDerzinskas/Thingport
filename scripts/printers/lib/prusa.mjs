@@ -223,8 +223,11 @@ export function readPrusaProfiles(sourceDir) {
         exclude: null,
         extruderBeds: null,
         // As its conditions read it (`250mm` is 250): the default where it's left out, none where it's blank or
-        // unreadable, as a condition reading it is refused then.
-        height: settings.max_print_height || null,
+        // unreadable, as a condition reading it is refused then, or isn't a height (-1mm).
+        height:
+          settings.max_print_height > 0 && Number.isFinite(settings.max_print_height)
+            ? settings.max_print_height
+            : null,
         gcodeFlavor: get("gcode_flavor"),
         // As its conditions read it.
         relativeE: settings.use_relative_e_distances === true,
