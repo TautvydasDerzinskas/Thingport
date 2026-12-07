@@ -1,5 +1,12 @@
 # Thingport Bridge changelog
 
+# [thingport-bridge-v1.2.1](https://github.com/TautvydasDerzinskas/Thingport/compare/thingport-bridge-v1.2.0...thingport-bridge-v1.2.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **bridge:** sign macOS app bundle on install ([#458](https://github.com/TautvydasDerzinskas/Thingport/issues/458)) ([1507b48](https://github.com/TautvydasDerzinskas/Thingport/commit/1507b48448f4bfc18eef3380b98c9e17c49153b5))
+
 # [thingport-bridge-v1.2.0](https://github.com/TautvydasDerzinskas/Thingport/compare/thingport-bridge-v1.1.0...thingport-bridge-v1.2.0) (2026-11-23)
 
 

@@ -1,5 +1,61 @@
 # Thingport frontend changelog
 
+# [thingport-frontend-v1.9.0](https://github.com/TautvydasDerzinskas/Thingport/compare/thingport-frontend-v1.8.0...thingport-frontend-v1.9.0) (2026-12-07)
+
+
+### Bug Fixes
+
+* **adapter:** read conditions, lists, quotes and build items as the slicers do ([#508](https://github.com/TautvydasDerzinskas/Thingport/issues/508)) ([235a7da](https://github.com/TautvydasDerzinskas/Thingport/commit/235a7da4429fc1182792615b18044a9227c9d73b))
+* an older answer never undoes a newer change ([#492](https://github.com/TautvydasDerzinskas/Thingport/issues/492)) ([a03541f](https://github.com/TautvydasDerzinskas/Thingport/commit/a03541ffffb16b397213343ef9216d2876ab7e3e))
+* **frontend:** paint the saved theme on load instead of light first ([#515](https://github.com/TautvydasDerzinskas/Thingport/issues/515)) ([878f4bd](https://github.com/TautvydasDerzinskas/Thingport/commit/878f4bd11e74b07b642779eb70388ca4dde0bf3e))
+* give the Homepage template the same "Thingport Blog" title as the others ([#449](https://github.com/TautvydasDerzinskas/Thingport/issues/449)) ([e920837](https://github.com/TautvydasDerzinskas/Thingport/commit/e92083767d83902993df1f98ec6226fb5bb4cd4a))
+* **i18n:** polish newer German strings ([#450](https://github.com/TautvydasDerzinskas/Thingport/issues/450)) ([a70eb47](https://github.com/TautvydasDerzinskas/Thingport/commit/a70eb473b822cbf28d423cf95f10e510190ecb66))
+* **publish:** count a description as the site gets it; keep the words of raw HTML blocks ([#507](https://github.com/TautvydasDerzinskas/Thingport/issues/507)) ([f2bb085](https://github.com/TautvydasDerzinskas/Thingport/commit/f2bb08522dd75d6938d5976d168b026f5493fe56))
+* **publish:** read each file where it is as it's sent; refuse a description of only pictures ([#498](https://github.com/TautvydasDerzinskas/Thingport/issues/498)) ([f35835a](https://github.com/TautvydasDerzinskas/Thingport/commit/f35835a31259ded356499ebc29faeb217f15b687))
+* show a partner's model description under its pictures, supporting files in a tab, as on a local model ([#477](https://github.com/TautvydasDerzinskas/Thingport/issues/477)) ([d50cdee](https://github.com/TautvydasDerzinskas/Thingport/commit/d50cdee9d11db4e4fd69e78cc8f4dfe86fffcf5b))
+* show scroll arrows on dashboard tabs that don't fit their panel ([#447](https://github.com/TautvydasDerzinskas/Thingport/issues/447)) ([ec4b6ca](https://github.com/TautvydasDerzinskas/Thingport/commit/ec4b6ca75e8ff5d68d97bf15df73bd8899ca9b2b))
+* stage uploads on the storage disk, and store supporting files before their rows ([#476](https://github.com/TautvydasDerzinskas/Thingport/issues/476)) ([134833b](https://github.com/TautvydasDerzinskas/Thingport/commit/134833b04b0104af16377b8ba47f80ce56ada48e))
+* **studio:** address review of plate hiding and the panel resize ([877ad51](https://github.com/TautvydasDerzinskas/Thingport/commit/877ad5140a502286d83977bc439e7a666477c043))
+* **studio:** write touching bodies as one multi-part object in 3MFs ([#463](https://github.com/TautvydasDerzinskas/Thingport/issues/463)) ([a0745b4](https://github.com/TautvydasDerzinskas/Thingport/commit/a0745b4e2f55140d1138a3db46bbc1b8751208a0)), closes [#50](https://github.com/TautvydasDerzinskas/Thingport/issues/50)
+* tell the user when their dashboard couldn't be saved ([#453](https://github.com/TautvydasDerzinskas/Thingport/issues/453)) ([514cc6c](https://github.com/TautvydasDerzinskas/Thingport/commit/514cc6c91b11616782096b991281e8708a464d1b))
+* **tools:** a lent model shuts the moment its writer stops letting people print theirs ([#517](https://github.com/TautvydasDerzinskas/Thingport/issues/517)) ([438c227](https://github.com/TautvydasDerzinskas/Thingport/commit/438c227c0f07be7670f323040daa20d1582bfc32))
+
+
+### Features
+
+* add, rename and change the role of a model's files, one request each ([#499](https://github.com/TautvydasDerzinskas/Thingport/issues/499)) ([2eb4504](https://github.com/TautvydasDerzinskas/Thingport/commit/2eb45043ffb132b145d67fb3420ccf2d415a4738))
+* allow admins to disable email/password auth ([#459](https://github.com/TautvydasDerzinskas/Thingport/issues/459)) ([087fb20](https://github.com/TautvydasDerzinskas/Thingport/commit/087fb2027a317cf7171cea8fd5c6fbdf6d1651df))
+* **authors:** let an admin edit an author's name, bio and links    ([#506](https://github.com/TautvydasDerzinskas/Thingport/issues/506)) ([aa43bcd](https://github.com/TautvydasDerzinskas/Thingport/commit/aa43bcd5255b895557949f6efabeafaf7932f6a7))
+* **chats:** join public rooms on connected instances ([#479](https://github.com/TautvydasDerzinskas/Thingport/issues/479)) ([d3b980d](https://github.com/TautvydasDerzinskas/Thingport/commit/d3b980d9a2ead5a11f30807ceb8d26eaa002129e))
+* explain the seasonal logo in a card on hover, in the app and Grab's popup ([#518](https://github.com/TautvydasDerzinskas/Thingport/issues/518)) ([43f85ea](https://github.com/TautvydasDerzinskas/Thingport/commit/43f85ea9f14d5685e3fca4a9b687546cdd8ea610))
+* generate pictures of a model on real surfaces ([#462](https://github.com/TautvydasDerzinskas/Thingport/issues/462)) ([5dc9339](https://github.com/TautvydasDerzinskas/Thingport/commit/5dc9339a806973bf110fa80b57a2bc0efd22fc51))
+* import from Redpah, its free models and the ones you bought, and your likes ([#503](https://github.com/TautvydasDerzinskas/Thingport/issues/503)) ([cd60217](https://github.com/TautvydasDerzinskas/Thingport/commit/cd60217cbf25a981a7191f9d405c6c107e7f74e1))
+* import from YouMagine, its free, giveaway and bought designs, and your wishlist ([#502](https://github.com/TautvydasDerzinskas/Thingport/issues/502)) ([fe505a0](https://github.com/TautvydasDerzinskas/Thingport/commit/fe505a0629ee51a19098f848416f5b0e4b5e8f76))
+* manage supporting files on the model page and in Edit model ([#516](https://github.com/TautvydasDerzinskas/Thingport/issues/516)) ([3a53bec](https://github.com/TautvydasDerzinskas/Thingport/commit/3a53beccc9c28240cf6e200c9b7604a877ba0606))
+* **models:** allow renaming model files ([#457](https://github.com/TautvydasDerzinskas/Thingport/issues/457)) ([989e491](https://github.com/TautvydasDerzinskas/Thingport/commit/989e49106d8a3096913661d454325115c5388879))
+* **models:** record completed prints from the model page ([#504](https://github.com/TautvydasDerzinskas/Thingport/issues/504)) ([3f63e4a](https://github.com/TautvydasDerzinskas/Thingport/commit/3f63e4a17644e2c56854dc91c4142ae30aa07755))
+* **models:** show whether a model is printed, and ask after a download ([#509](https://github.com/TautvydasDerzinskas/Thingport/issues/509)) ([1787fe9](https://github.com/TautvydasDerzinskas/Thingport/commit/1787fe9d13004329d6c19bac71ea88228bb2daba))
+* **publish:** make eufyMake Studio projects in the 3MF check ([#486](https://github.com/TautvydasDerzinskas/Thingport/issues/486)) ([841fe1e](https://github.com/TautvydasDerzinskas/Thingport/commit/841fe1e9eb8a78639e8c0a29fad8c1e28ffe39b0))
+* **publish:** publish models to Creality Cloud ([#467](https://github.com/TautvydasDerzinskas/Thingport/issues/467)) ([3a672a2](https://github.com/TautvydasDerzinskas/Thingport/commit/3a672a2f445df548f362a153b428324b078fb18d)), closes [#50](https://github.com/TautvydasDerzinskas/Thingport/issues/50) [#468](https://github.com/TautvydasDerzinskas/Thingport/issues/468)
+* **publish:** publish models to eufyMake ([#488](https://github.com/TautvydasDerzinskas/Thingport/issues/488)) ([01e255b](https://github.com/TautvydasDerzinskas/Thingport/commit/01e255b88a1ecb366b0fb08a70e5417f9f92e43f)), closes [#498](https://github.com/TautvydasDerzinskas/Thingport/issues/498)
+* **publish:** publish models to MakerOnline ([#491](https://github.com/TautvydasDerzinskas/Thingport/issues/491)) ([b8bb378](https://github.com/TautvydasDerzinskas/Thingport/commit/b8bb378e226920c8055d9dc4ad8b52b9ab0ea4a6))
+* **publish:** publish models to MakerWorld ([#465](https://github.com/TautvydasDerzinskas/Thingport/issues/465)) ([3611ce1](https://github.com/TautvydasDerzinskas/Thingport/commit/3611ce1b758c10c8482fbfb21eb03642d757fbe3)), closes [#50](https://github.com/TautvydasDerzinskas/Thingport/issues/50)
+* **publish:** publish models to NexPrint ([#469](https://github.com/TautvydasDerzinskas/Thingport/issues/469)) ([636881a](https://github.com/TautvydasDerzinskas/Thingport/commit/636881a0faddca6cf09dc0009cd4c761d816c70d)), closes [#50](https://github.com/TautvydasDerzinskas/Thingport/issues/50) [#468](https://github.com/TautvydasDerzinskas/Thingport/issues/468)
+* **publish:** publish models to Printables ([#466](https://github.com/TautvydasDerzinskas/Thingport/issues/466)) ([2d01de2](https://github.com/TautvydasDerzinskas/Thingport/commit/2d01de2502ff389b67da5fb633e6029a6bb56de3)), closes [#50](https://github.com/TautvydasDerzinskas/Thingport/issues/50)
+* **publish:** publish models to QIDI Maker ([#473](https://github.com/TautvydasDerzinskas/Thingport/issues/473)) ([1d6e3ca](https://github.com/TautvydasDerzinskas/Thingport/commit/1d6e3ca015154200e30e94e6545d99d590bc110a))
+* **publish:** publish models to Snapmaker Space ([#480](https://github.com/TautvydasDerzinskas/Thingport/issues/480)) ([316ea38](https://github.com/TautvydasDerzinskas/Thingport/commit/316ea388c1c4fe66776eddfc3e26f3166028f9f2))
+* **publish:** publish models to Thingiverse ([#496](https://github.com/TautvydasDerzinskas/Thingport/issues/496)) ([35c3738](https://github.com/TautvydasDerzinskas/Thingport/commit/35c3738db9934f7ce821bf3cf396bbf51cb93dbd))
+* **publish:** publish models to VoxelShare ([#475](https://github.com/TautvydasDerzinskas/Thingport/issues/475)) ([971a7ba](https://github.com/TautvydasDerzinskas/Thingport/commit/971a7ba9faf77d6714053bb20d98142890f5e98c))
+* **publish:** show a model's pages on other sites, beside its source ([#464](https://github.com/TautvydasDerzinskas/Thingport/issues/464)) ([6189c10](https://github.com/TautvydasDerzinskas/Thingport/commit/6189c1086537809915dc6afab617f9e9b3b1c584)), closes [#50](https://github.com/TautvydasDerzinskas/Thingport/issues/50)
+* **studio:** float the Parameters panel over the view, with a pin to dock it as a tab ([#514](https://github.com/TautvydasDerzinskas/Thingport/issues/514)) ([abce93f](https://github.com/TautvydasDerzinskas/Thingport/commit/abce93f88b7bb099f060a5394c7bd564bc2c9933)), closes [#511](https://github.com/TautvydasDerzinskas/Thingport/issues/511) [#511](https://github.com/TautvydasDerzinskas/Thingport/issues/511)
+* **studio:** name new designs, pick the plate a saved model is pictured by, delete full plates ([3074af7](https://github.com/TautvydasDerzinskas/Thingport/commit/3074af732ccc55a26bdec19fe11402ccef61e9d4))
+* **studio:** organize designs into print profiles ([#460](https://github.com/TautvydasDerzinskas/Thingport/issues/460)) ([7864811](https://github.com/TautvydasDerzinskas/Thingport/commit/786481164eaa03b60c13cf3721da0c4fff57084e))
+* **studio:** reorder build plates and hide them from saves and exports ([5d8b120](https://github.com/TautvydasDerzinskas/Thingport/commit/5d8b1202f53e6f11d0634047c6a922a8559c0f95))
+* **studio:** widen the Objects / Plates panel by dragging its edge ([427d17a](https://github.com/TautvydasDerzinskas/Thingport/commit/427d17abae1f345a14c0426485dbf02b32a79579))
+* **thingiverse:** each user can connect their own Thingiverse account ([#495](https://github.com/TautvydasDerzinskas/Thingport/issues/495)) ([1f60324](https://github.com/TautvydasDerzinskas/Thingport/commit/1f603241d4abdd3036bd6a2f211499b494a48752))
+* **tools:** bookmark tools in the sidebar ([#478](https://github.com/TautvydasDerzinskas/Thingport/issues/478)) ([028245e](https://github.com/TautvydasDerzinskas/Thingport/commit/028245e3411bdbb0b6fbdb26fc608ad514a32da8))
+* **tools:** let people help with each other's shared tool entries and lend their models ([#512](https://github.com/TautvydasDerzinskas/Thingport/issues/512)) ([1c213a9](https://github.com/TautvydasDerzinskas/Thingport/commit/1c213a9d00dc96e5e120c530b268160facabeb38))
+
 # [thingport-frontend-v1.8.0](https://github.com/TautvydasDerzinskas/Thingport/compare/thingport-frontend-v1.7.0...thingport-frontend-v1.8.0) (2026-11-23)
 
 
