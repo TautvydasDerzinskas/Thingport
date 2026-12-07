@@ -5,12 +5,18 @@ import { z } from "zod";
 import { prisma } from "../db";
 import { requireAuth } from "../auth";
 import { HttpError, mimeFromContentType } from "../utils/fileUtils";
-import { normalizeFileName } from "../files/names";
+import { isJunk, normalizeFileName } from "../files/names";
+import { LEGACY, PACKED_SCENE_EXTENSION } from "../files/kinds";
+import { gltfReferencedFiles } from "../services/gltfPacker";
+import { addModelFiles, failedFile, outcomeUnknown, type FailedFile } from "../services/modelFileEdits";
+import { saveFile } from "../services/printFileService";
+import { addUploadedPreviewImages } from "../services/uploadService";
 import { parseBody } from "../utils/validate";
 import { asyncHandler } from "../utils/asyncHandler";
-import { modelUpload, thumbnailUpload } from "../uploadMiddleware";
+import { modelUpload, PICTURE_MAX_BYTES, thumbnailUpload } from "../uploadMiddleware";
 import {
   addPlatesToPrint,
+  canBePlate,
   removePlate,
   renamePlate,
   renamePlates,
@@ -86,7 +92,26 @@ router.post(
       const print = await prisma.print.findFirst({ where: { id: req.params.id, userId: req.userId } });
       if (!print) throw new HttpError(404, "Print not found");
 
-      const plateInputs: NewPlateInput[] = files.map((f) => {
+      // Each where its kind says (D4-M): a file that makes a plate on its own is a plate, a raster picture up to the
+      // gallery's limit a picture, and anything else a supporting file. Junk goes nowhere.
+      const kept = files.filter((f) => !isJunk(normalizeFileName(f.originalname)));
+      // A scene's files go together: each .gltf is added as the files request adds it, packed with the files it names
+      // (its textures among them). Every other file goes where its kind says here, as it would without a scene.
+      const extOf = (f: Express.Multer.File) => path.extname(normalizeFileName(f.originalname)).toLowerCase();
+      const scenes = kept.filter((f) => extOf(f) === PACKED_SCENE_EXTENSION);
+      const sceneFiles = new Set(scenes);
+      const packables = kept.map((f) => ({ name: f.originalname, path: f.path, file: f }));
+      for (const scene of packables.filter((one) => scenes.includes(one.file))) {
+        for (const named of await gltfReferencedFiles(packables, scene, { looseNames: true }))
+          sceneFiles.add(named.file);
+      }
+      const rest = kept.filter((f) => !sceneFiles.has(f));
+      const isPicture = (f: Express.Multer.File) => LEGACY.photo.has(extOf(f)) && f.size <= PICTURE_MAX_BYTES;
+      const pictures = rest.filter(isPicture);
+      const plates = rest.filter((f) => !isPicture(f) && canBePlate(normalizeFileName(f.originalname)));
+      const others = rest.filter((f) => !isPicture(f) && !plates.includes(f));
+
+      const plateInputs: NewPlateInput[] = plates.map((f) => {
         const safeName = normalizeFileName(f.originalname);
         // Read from the name as sent: the marker is the app's, and the name's cut can take its last character.
         const uploadId = (CLIENT_UPLOAD_ID_PREFIX.exec(f.originalname) ?? CLIENT_UPLOAD_ID_PREFIX.exec(safeName))?.[1];
@@ -97,10 +122,65 @@ router.post(
           tempFilePath: f.path,
         };
       });
-      const addedPlates = await addPlatesToPrint(req.userId!, print.id, plateInputs);
+      const addedPlates = plateInputs.length ? await addPlatesToPrint(req.userId!, print.id, plateInputs) : [];
+      const addedFiles = [];
+      // Each on its own, as a scene's files are: one that can't be saved is answered beside those that were, and the
+      // rest still go, so a retry needn't send again what's already in.
+      const filesFailed: FailedFile[] = [];
+      for (const f of others) {
+        try {
+          addedFiles.push(
+            await saveFile(req.userId!, print.id, f.path, f.originalname, f.mimetype, { role: "SUPPORTING" }),
+          );
+        } catch (error) {
+          filesFailed.push(failedFile(f.originalname, error));
+        }
+      }
+      const addedImageIds: (string | null)[] = [];
+      if (pictures.length) {
+        // Each read as it's stored, so a batch never holds every picture at once.
+        const each = async function* () {
+          for (const f of pictures) yield await fs.promises.readFile(f.path);
+        };
+        await addUploadedPreviewImages(print.id, each(), { onImageResult: (id) => addedImageIds.push(id) });
+      }
+      // Last, so nothing above is left half done by a scene: each answered on its own, one that can't go in is left out
+      // while the rest stay, and alone it answers its error.
+      const sceneAnswers = sceneFiles.size
+        ? await addModelFiles(
+            req.userId!,
+            print.id,
+            [...sceneFiles].map((f) => ({ path: f.path, originalname: f.originalname, mimetype: f.mimetype })),
+          )
+        : [];
+      const sceneAdded = sceneAnswers.flatMap((result) => (result.ok ? [result] : []));
+      const failed = [...filesFailed, ...sceneAnswers.flatMap((result) => (result.ok ? [] : [result]))];
+      // Nothing saved at all, a picture turned down beside it or not: a failed file's error, one whose outcome is
+      // unknown first, as it may have gone in.
+      const saved =
+        addedPlates.length || addedFiles.length || addedImageIds.some((id) => id !== null) || sceneAdded.length;
+      if (!saved && failed.length) {
+        const answer = failed.find(outcomeUnknown) ?? failed[0];
+        throw new HttpError(answer.status, answer.error, answer.code);
+      }
       res.json({
         print: await printOutById(req.userId!, print.id),
-        added_plate_ids: addedPlates.map((plate) => plate.id),
+        // Each once: a scene's files are each answered with the plate or file they went into.
+        added_plate_ids: [
+          ...new Set([
+            ...addedPlates.map((plate) => plate.id),
+            ...sceneAdded.filter((file) => file.kind === "plate").map((file) => file.id),
+          ]),
+        ],
+        added_file_ids: [
+          ...new Set([
+            ...addedFiles.map((file) => file.id),
+            ...sceneAdded.filter((file) => file.kind !== "plate").map((file) => file.id),
+          ]),
+        ],
+        added_image_ids: addedImageIds,
+        // The files that couldn't go in while others did, each with why.
+        failed: failed.map(({ name, status, error, code }) => ({ name, status, error, code })),
       });
     } finally {
       for (const f of files) {

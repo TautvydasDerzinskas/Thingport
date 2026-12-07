@@ -53,6 +53,13 @@ export type PreparedPrint = {
   estimated_seconds?: number | null;
   format?: string | null; // "gcode" | "bgcode" | "gcode_3mf"
   removable: boolean;
+  /** Its own file's id (renamed or made a supporting file again through the files endpoint), name, folder and size, when
+   *  the prepared print is a file of its own; absent when the plates themselves are the sliced files, or from an older
+   *  backend. */
+  id?: string;
+  filename?: string;
+  folder?: string | null;
+  size?: number;
   /** As a plate's, when the prepared print is a file of its own; null when the plates themselves are the sliced files. */
   content_kind?: ContentKind | null;
   caps?: FileCaps | null;
@@ -170,7 +177,14 @@ export type Author = {
 /** An addition the server refused: this try saved none of its files (printsApi.addFiles). With an `op_id`, what an
  *  earlier try with it saved stays saved, a scene among it though this try can't pack it, so look among the model's
  *  files before adding any under another key. */
-export class FilesRefusedError extends Error {}
+export class FilesRefusedError extends Error {
+  /** The server's code for the refusal: `operation_key_reused` for files other than the ones the key saved. */
+  readonly code: string | null;
+  constructor(message: string, code: string | null = null) {
+    super(message);
+    this.code = code;
+  }
+}
 
 /** A zip the server won't make: more files, or more bytes, than a zip holds. */
 export class ZipTooLargeError extends Error {
@@ -364,8 +378,8 @@ function isUploadPrint(value: unknown, printId: string): value is Print {
       (image: unknown) =>
         isRecord(image) && isUploadId(image.id) && Number.isFinite(image.position) && typeof image.url === "string",
     ) &&
+    // None when only supporting files went in, to a model with no plates.
     Array.isArray(value.plates) &&
-    value.plates.length > 0 &&
     value.plates.every(
       (plate: unknown) =>
         isRecord(plate) &&
@@ -836,7 +850,15 @@ export const printsApi = {
     return res.json();
   },
 
-  addPlates: async (printId: string, files: File[]): Promise<{ print: Print; added_plate_ids?: string[] }> => {
+  addPlates: async (
+    printId: string,
+    files: File[],
+  ): Promise<{
+    print: Print;
+    added_plate_ids?: string[];
+    /** The files that couldn't go in while others did (a scene's, or a supporting file that couldn't be saved). */
+    failed?: { name: string; status: number; error: string; code?: string }[];
+  }> => {
     const fd = new FormData();
     for (const file of files) {
       fd.append("files", file);
@@ -872,7 +894,32 @@ export const printsApi = {
       if (ids !== undefined && (!Array.isArray(ids) || !ids.every(isUploadId))) {
         throw new Error("The server returned invalid plate upload IDs");
       }
-      return ids === undefined ? { print: body.print } : { print: body.print, added_plate_ids: ids };
+      const failed = body.failed;
+      type Failure = { name: string; status: number; error: string; code?: string | null };
+      const isFailure = (one: unknown): one is Failure =>
+        isRecord(one) &&
+        typeof one.name === "string" &&
+        typeof one.status === "number" &&
+        typeof one.error === "string" &&
+        (one.code === undefined || one.code === null || typeof one.code === "string");
+      if (failed !== undefined && (!Array.isArray(failed) || !failed.every(isFailure))) {
+        throw new Error("The server returned invalid failed files");
+      }
+      return {
+        print: body.print,
+        ...(ids === undefined ? {} : { added_plate_ids: ids }),
+        // A code the server sent as null is left out, as one it didn't send.
+        ...(failed?.length
+          ? {
+              failed: failed.map(({ name, status, error, code }) => ({
+                name,
+                status,
+                error,
+                ...(typeof code === "string" ? { code } : {}),
+              })),
+            }
+          : {}),
+      };
     } catch (error) {
       throw new PlateUploadOutcomeUnknownError(error);
     }
@@ -1071,7 +1118,7 @@ export const printsApi = {
         );
       const { message, code } = await readCodedError(res, "Failed to add files");
       const unknown = outcomeUnknown({ status: res.status, code }) || (res.status === 409 && !readable);
-      throw unknown ? new Error(message) : new FilesRefusedError(message);
+      throw unknown ? new Error(message) : new FilesRefusedError(message, code);
     }
     return res.json();
   },
@@ -1102,21 +1149,25 @@ export const printsApi = {
     return res.json();
   },
 
-  deleteFile: async (printId: string, fileId: string): Promise<Print> => {
+  /** Removes one of a model's supporting files. */
+  deleteFile: async (printId: string, fileId: string): Promise<{ print: Print }> => {
     const res = await fetch(`${apiBase()}/print/${printId}/files/${fileId}`, {
       method: "DELETE",
       headers: authHeaders(),
     });
-    assertOk(res, "Failed to remove supporting file");
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to remove the file"));
     return res.json();
   },
 
-  deletePreparedPrint: async (printId: string): Promise<Print> => {
+  /** Removes the model's prepared print, when it's a file of its own. */
+  deletePreparedPrint: async (printId: string): Promise<{ print: Print }> => {
     const res = await fetch(`${apiBase()}/print/${printId}/prepared-print`, {
       method: "DELETE",
       headers: authHeaders(),
     });
-    assertOk(res, "Failed to clear prepared print");
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to remove the file"));
     return res.json();
   },
 
@@ -1343,19 +1394,35 @@ export const printsApi = {
     id: string,
     files: File[],
     uploadIds?: string[],
-    onBatchStored?: (storedFiles: number) => void,
+    /** After each batch: how many files are stored by then, and that batch's answer. */
+    onBatchStored?: (storedFiles: number, landed: { print: Print; added_image_ids?: (string | null)[] }) => void,
   ): Promise<{ print: Print; added_image_ids?: (string | null)[] }> => {
     // In batches the server holds in memory; ids come back in the files' order, and a batch that fails stops the rest.
     let last: { print: Print; added_image_ids?: (string | null)[] } | undefined;
     const added: (string | null)[] = [];
     let aligned = true;
+    let keyed = Boolean(uploadIds);
     for (let at = 0; at < files.length || !last; at += PICTURE_UPLOAD_BATCH) {
-      last = await addPictureBatch(
-        id,
-        files.slice(at, at + PICTURE_UPLOAD_BATCH),
-        uploadIds?.slice(at, at + PICTURE_UPLOAD_BATCH),
-      );
-      onBatchStored?.(Math.min(at + PICTURE_UPLOAD_BATCH, files.length));
+      const batch = files.slice(at, at + PICTURE_UPLOAD_BATCH);
+      try {
+        last = await addPictureBatch(id, batch, keyed ? uploadIds?.slice(at, at + PICTURE_UPLOAD_BATCH) : undefined);
+      } catch (error) {
+        // A server from before keyed pictures (1.8.0 and older) has no such route: a 404 while the model is still
+        // there. Nothing went in, so these and the rest go to the plain route, never their keys with them; there a
+        // retry can't be told from a new picture, so one whose answer was lost may be stored twice.
+        const routeMissing =
+          keyed &&
+          error instanceof PrintApiError &&
+          error.status === 404 &&
+          (await printsApi.get(id).then(
+            () => true,
+            () => false,
+          ));
+        if (!routeMissing) throw error;
+        keyed = false;
+        last = await addPictureBatch(id, batch);
+      }
+      onBatchStored?.(Math.min(at + PICTURE_UPLOAD_BATCH, files.length), last);
       if (last.added_image_ids) added.push(...last.added_image_ids);
       else aligned = false;
     }

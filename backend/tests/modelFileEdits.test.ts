@@ -375,6 +375,156 @@ describe("adding files", () => {
   });
 });
 
+describe("adding files as plates", () => {
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+
+  it("makes plates of model files only: a picture goes to the gallery and anything else beside the plates", async () => {
+    const { print } = await model();
+    const res = await request(app)
+      .post(`/api/print/${print.id}/plates`)
+      .set(auth())
+      .attach("files", Buffer.from("solid p\nendsolid p\n"), "part.stl")
+      .attach("files", Buffer.from("%PDF-1.4\n"), "guide.pdf")
+      .attach("files", png, "photo.png")
+      .attach("files", Buffer.from("junk"), ".DS_Store")
+      .expect(200);
+    expect(res.body.added_plate_ids).toHaveLength(1);
+    expect(res.body.added_file_ids).toHaveLength(1);
+    expect(res.body.added_image_ids).toHaveLength(1);
+    const plates = await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
+    expect(plates.map((plate) => plate.filename)).toEqual(["own.stl", "part.stl"]);
+    const files = await prisma.printFile.findMany({ where: { printId: print.id } });
+    expect(files.map((file) => [file.filename, file.role])).toEqual([["guide.pdf", "SUPPORTING"]]);
+    expect(await prisma.previewImage.count({ where: { printId: print.id } })).toBe(1);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("answers a scene's files with the one plate they make", async () => {
+    const { print } = await model();
+    const gltf = JSON.stringify({
+      asset: { version: "2.0" },
+      buffers: [{ uri: "scene.bin", byteLength: 4 }],
+      images: [{ uri: "wood.png" }],
+    });
+    const res = await request(app)
+      .post(`/api/print/${print.id}/plates`)
+      .set(auth())
+      .attach("files", Buffer.from(gltf), "scene.gltf")
+      .attach("files", Buffer.from([1, 2, 3, 4]), "scene.bin")
+      .attach("files", png, "wood.png")
+      .expect(200);
+    expect(res.body.added_plate_ids).toHaveLength(1);
+    expect([res.body.added_file_ids, res.body.added_image_ids]).toEqual([[], []]);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("answers a scene that can't go in beside the files that did, and with its error when nothing else did", async () => {
+    const { print } = await model();
+    const gltf = Buffer.from(
+      JSON.stringify({ asset: { version: "2.0" }, buffers: [{ uri: "gone.bin", byteLength: 4 }] }),
+    );
+    const res = await request(app)
+      .post(`/api/print/${print.id}/plates`)
+      .set(auth())
+      .attach("files", Buffer.from("solid g\nendsolid g\n"), "good.stl")
+      .attach("files", gltf, "scene.gltf")
+      .expect(200);
+    expect(res.body.added_plate_ids).toHaveLength(1);
+    expect(res.body.failed).toEqual([expect.objectContaining({ name: "scene.gltf", error: expect.any(String) })]);
+    // A picture the gallery turns down beside it saves nothing either: the scene's error, not a 200.
+    const none = await request(app)
+      .post(`/api/print/${print.id}/plates`)
+      .set(auth())
+      .attach("files", gltf, "scene.gltf")
+      .attach("files", Buffer.from("not a picture"), "photo.png");
+    expect(none.status).toBeGreaterThanOrEqual(400);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("answers the scene whose outcome is unknown when none of them went in, not the first refusal", async () => {
+    const { print } = await model();
+    const broken = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ uri: "gone.bin", byteLength: 4 }] });
+    // Its buffer inside it, so nothing of it goes in beside it when it can't be written.
+    const whole = JSON.stringify({
+      asset: { version: "2.0" },
+      buffers: [{ uri: "data:application/octet-stream;base64,AAAAAA==", byteLength: 4 }],
+    });
+    const res = await withGlbWritesFailing(() =>
+      request(app)
+        .post(`/api/print/${print.id}/plates`)
+        .set(auth())
+        .attach("files", Buffer.from(broken), "broken.gltf")
+        .attach("files", Buffer.from(whole), "whole.gltf"),
+    );
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("answers a supporting file that can't be saved beside the files that were, and still saves the rest", async () => {
+    const { print } = await model();
+    const red = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    // The first file placed, the first sent, meets a failing disk.
+    faults.at("fileState:journal.place", 1, "EIO");
+    const res = await request(app)
+      .post(`/api/print/${print.id}/plates`)
+      .set(auth())
+      .attach("files", Buffer.from("Broken by the disk.\n"), "broken.txt")
+      .attach("files", Buffer.from("Step 1: print it.\n"), "notes.txt")
+      .attach("files", red, "photo.png")
+      .expect(200);
+    expect(res.body.added_file_ids).toHaveLength(1);
+    expect(res.body.added_image_ids).toEqual([expect.any(String)]);
+    expect(res.body.failed).toEqual([expect.objectContaining({ name: "broken.txt", status: 500 })]);
+    const files = (await request(app).get(`/api/print/${print.id}/files`).set(auth())).body;
+    expect(files.map((file: { filename: string }) => file.filename)).toEqual(["notes.txt"]);
+    // Alone, its error is the answer, as it may have gone in.
+    faults.at("fileState:journal.place", 1, "EIO");
+    const alone = await request(app)
+      .post(`/api/print/${print.id}/plates`)
+      .set(auth())
+      .attach("files", Buffer.from("Broken by the disk.\n"), "broken.txt");
+    expect(alone.status).toBe(500);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+
+  it("reads each picture it's sent once the one before is stored, never all of them at once", async () => {
+    const { print } = await model();
+    const red = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const readFile = fs.promises.readFile;
+    const storedAtRead: number[] = [];
+    const reading = vi.spyOn(fs.promises, "readFile").mockImplementation((async (...args: unknown[]) => {
+      if (String(args[0]).endsWith(".png")) {
+        storedAtRead.push(await prisma.previewImage.count({ where: { printId: print.id } }));
+      }
+      return Reflect.apply(readFile, fs.promises, args);
+    }) as never);
+    try {
+      const res = await request(app)
+        .post(`/api/print/${print.id}/plates`)
+        .set(auth())
+        .attach("files", png, "one.png")
+        .attach("files", red, "two.png")
+        .expect(200);
+      expect(res.body.added_image_ids.filter(Boolean)).toHaveLength(2);
+    } finally {
+      reading.mockRestore();
+    }
+    // The second read once the first picture is in.
+    expect(storedAtRead).toHaveLength(2);
+    expect(storedAtRead[1]).toBe(storedAtRead[0] + 1);
+    await request(app).delete(`/api/print/${print.id}`).set(auth()).expect(200);
+  });
+});
+
 describe("renaming a file", () => {
   it("renames a file sent with the role it has, though it couldn't be given that role now", async () => {
     const made = await kit.model(owner, { plates: ["own.stl"], supporting: ["notes.txt"] });
@@ -561,6 +711,52 @@ describe("changing what a file is", () => {
     expect((await prisma.print.findUniqueOrThrow({ where: { id: print.id } })).preparedFileId).toBeNull();
     expect((await patch(print.id, sliced.id, { role: "prepared" })).body.file.kind).toBe("prepared");
     expect((await prisma.print.findUniqueOrThrow({ where: { id: print.id } })).preparedFileId).toBe(sliced.id);
+  });
+
+  it("answers the print with its own file, by whose id it's renamed and kept beside the plates again", async () => {
+    const { print } = await model();
+    const [job] = (await add(print.id, [["job.gcode", "; sliced\nG28\n"]])).body.results;
+    const read = async () => (await request(app).get(`/api/print/${print.id}`).set(auth()).expect(200)).body;
+    expect((await read()).prepared_print).toMatchObject({ id: job.id, filename: "job.gcode", folder: null, size: 13 });
+    await patch(print.id, job.id, { name: "Base_PLA.gcode" }).expect(200);
+    expect((await read()).prepared_print.filename).toBe("Base_PLA.gcode");
+    await patch(print.id, job.id, { role: "supporting" }).expect(200);
+    const after = await read();
+    expect(after.prepared_print).toBeNull();
+    expect(after.supporting_files.map((file: { id: string }) => file.id)).toEqual([job.id]);
+  });
+
+  it("serves and removes the print by its own file's id, which stays that file's whatever takes the slot", async () => {
+    const { print } = await model();
+    const [job, next] = (
+      await add(print.id, [
+        ["job.gcode", "; sliced\nG28\n"],
+        ["next.gcode", "; sliced\nG28 X\n"],
+      ])
+    ).body.results;
+    expect([job.kind, next.kind]).toEqual(["prepared", "supporting"]);
+    const get = async (id: string) => {
+      const res = await request(app)
+        .get(`/api/print/${print.id}/files/${id}`)
+        .set(auth())
+        .buffer(true)
+        .parse((r, cb) => {
+          const chunks: Buffer[] = [];
+          r.on("data", (c: Buffer) => chunks.push(c));
+          r.on("end", () => cb(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      return (res.body as Buffer).toString("utf8");
+    };
+    expect(await get(job.id)).toBe("; sliced\nG28\n");
+    // Another file takes the slot: the first one's link is still the first one's.
+    await patch(print.id, next.id, { role: "prepared" }).expect(200);
+    expect(await get(job.id)).toBe("; sliced\nG28\n");
+    // Removed by its id, the print goes, and only it.
+    await request(app).delete(`/api/print/${print.id}/files/${next.id}`).set(auth()).expect(200);
+    const after = await prisma.print.findUniqueOrThrow({ where: { id: print.id } });
+    expect(after.preparedFileId).toBeNull();
+    expect(await prisma.printFile.count({ where: { id: { in: [job.id, next.id] } } })).toBe(1);
   });
 
   it("renames nothing when the role change in the same request is refused", async () => {

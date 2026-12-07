@@ -108,6 +108,12 @@ export type PreparedPrintOut = {
   estimated_seconds?: number | null;
   format?: string | null;
   removable: boolean;
+  /** Its own file's id (renamed or made a supporting file again through `/files/:id`), name, folder and size, when the
+   *  prepared print is a file of its own; absent when the plates themselves are the sliced files. */
+  id?: string;
+  filename?: string;
+  folder?: string | null;
+  size?: number;
   /** As a plate's, when the prepared print is a file of its own; null when the plates themselves are the sliced files. */
   content_kind?: Kind | null;
   caps?: Caps | null;
@@ -490,6 +496,10 @@ export function toPrintOut(
       estimated_seconds: (meta.estimated_seconds as number | null) ?? null,
       format: (meta.format as string | null) ?? null,
       removable: true,
+      id: preparedFile.id,
+      filename: preparedFile.filename,
+      folder: preparedFile.folder ?? null,
+      size: preparedFile.size,
       content_kind: kindOfStored(preparedFile.filename),
       caps: capsOf(kindOfStored(preparedFile.filename), preparedFile.filename, "prepared"),
     };

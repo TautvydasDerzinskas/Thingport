@@ -262,12 +262,12 @@ export function buildUserLibrary({
       const before = await printsApi.get(id);
       const order = before.plates.map((plate) => plate.id);
       if (!order.includes(fileId)) throw new Error("The model has no such file");
-      const added = (await printsApi.addPlates(id, [toFile(file)])).print;
-      const fresh = added.plates.find((plate) => !order.includes(plate.id));
-      if (!fresh) throw new Error("The new file didn't arrive");
+      // Asked for as a plate, a file that can't be one is refused before anything is saved.
+      const [added] = (await printsApi.addFiles(id, [toFile(file)], { as: "plate" })).results;
+      if (!added?.ok) throw new Error(added?.error ?? "The file couldn't be added");
       await printsApi.reorderPlates(
         id,
-        order.map((plateId) => (plateId === fileId ? fresh.id : plateId)).concat(fileId),
+        order.map((plateId) => (plateId === fileId ? added.id : plateId)).concat(fileId),
       );
       return toModel((await printsApi.deletePlate(id, fileId)).print);
     },

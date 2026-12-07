@@ -182,6 +182,10 @@ type Props<T extends string> = {
   phoneNav?: "tabs" | "grid";
   /** On top of the dialog's own styles, as for how it opens. */
   paperSx?: SxProps<Theme>;
+  /** Under every section, as a dialog's actions are. */
+  footer?: React.ReactNode;
+  /** The dialog's paper, e.g. for useToastHost. */
+  paperRef?: React.Ref<HTMLDivElement>;
   children: React.ReactNode;
 };
 
@@ -203,6 +207,8 @@ export default function SectionedDialog<T extends string>({
   phoneRailFooter,
   phoneNav = "tabs",
   paperSx,
+  footer,
+  paperRef,
   children,
 }: Props<T>) {
   const { t } = useTranslation("common");
@@ -248,6 +254,7 @@ export default function SectionedDialog<T extends string>({
       aria-labelledby={titleId}
       slotProps={{
         paper: {
+          ref: paperRef,
           sx: [
             {
               width,
@@ -342,6 +349,23 @@ export default function SectionedDialog<T extends string>({
           {children}
         </Box>
       </Box>
+      {footer && (
+        <Box
+          sx={{
+            flexShrink: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            gap: 1,
+            px: 2,
+            py: 1.25,
+            borderTop: 1,
+            borderColor: "divider",
+          }}
+        >
+          {footer}
+        </Box>
+      )}
     </Dialog>
   );
 }

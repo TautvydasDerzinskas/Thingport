@@ -141,6 +141,38 @@ describe("plate uploads", () => {
     await expect(printsApi.addPlates("print", [])).rejects.toBeInstanceOf(PlateUploadOutcomeUnknownError);
   });
 
+  it("passes on the files that couldn't go in beside the ones that did", async () => {
+    const failed = [{ name: "scene.gltf", status: 400, error: "It names gone.bin, which wasn't sent" }];
+    respond(200, JSON.stringify({ print: uploadPrint, added_plate_ids: [], failed }));
+    await expect(printsApi.addPlates("print", [])).resolves.toEqual({
+      print: uploadPrint,
+      added_plate_ids: [],
+      failed,
+    });
+  });
+
+  it("leaves out a failure's code the server sent as null, as one it didn't send", async () => {
+    const failed = [
+      { name: "a.gltf", status: 400, error: "It names gone.bin, which wasn't sent", code: null },
+      { name: "b.gltf", status: 503, error: "Try again", code: "operation_in_progress" },
+    ];
+    respond(200, JSON.stringify({ print: uploadPrint, added_plate_ids: [], failed }));
+    await expect(printsApi.addPlates("print", [])).resolves.toStrictEqual({
+      print: uploadPrint,
+      added_plate_ids: [],
+      failed: [
+        { name: "a.gltf", status: 400, error: "It names gone.bin, which wasn't sent" },
+        { name: "b.gltf", status: 503, error: "Try again", code: "operation_in_progress" },
+      ],
+    });
+  });
+
+  it("takes a model with no plates, when only supporting files went in", async () => {
+    const print = { ...uploadPrint, supporting_file_count: 1, plates: [] };
+    respond(200, JSON.stringify({ print, added_plate_ids: [] }));
+    await expect(printsApi.addPlates("print", [])).resolves.toStrictEqual({ print, added_plate_ids: [] });
+  });
+
   it("keeps the upload outcome unknown when a successful response cannot be decoded", async () => {
     respond(200, "Invalid JSON");
     await expect(printsApi.addPlates("print", [])).rejects.toBeInstanceOf(PlateUploadOutcomeUnknownError);
@@ -369,6 +401,41 @@ describe("printsApi.addPreviewImages", () => {
     expect(result).toEqual({ print: uploadPrint });
   });
 
+  it("sends them to the plain route, without keys, to a server from before the keyed one", async () => {
+    const posts: { url: string; ids: string[] }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (!init?.method) return new Response(JSON.stringify(uploadPrint), { status: 200 });
+        posts.push({ url, ids: (init.body as FormData).getAll("upload_ids").map(String) });
+        return url.endsWith("/idempotent")
+          ? new Response(JSON.stringify({ detail: "Not found" }), { status: 404 })
+          : new Response(JSON.stringify({ print: uploadPrint, added_image_ids: ["image-1"] }), { status: 200 });
+      }),
+    );
+    const result = await printsApi.addPreviewImages("print", [new File(["x"], "a.png")], ["key-1"]);
+    expect(posts).toEqual([
+      { url: expect.stringMatching(/\/preview-images\/idempotent$/), ids: ["key-1"] },
+      { url: expect.stringMatching(/\/preview-images$/), ids: [] },
+    ]);
+    expect(result.added_image_ids).toEqual(["image-1"]);
+  });
+
+  it("keeps a keyed 404 when the model itself is gone, sending nothing more", async () => {
+    const posts: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method) posts.push(url);
+        return new Response(JSON.stringify({ detail: "Print not found" }), { status: 404 });
+      }),
+    );
+    await expect(printsApi.addPreviewImages("print", [new File(["x"], "a.png")], ["key-1"])).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(posts).toHaveLength(1);
+  });
+
   it("says when each batch is stored", async () => {
     let batch = 0;
     vi.stubGlobal(
@@ -380,10 +447,11 @@ describe("printsApi.addPreviewImages", () => {
       ),
     );
     const files = Array.from({ length: 21 }, (_, at) => new File(["x"], `${at}.png`));
-    const stored = vi.fn<(storedFiles: number) => void>();
+    const stored = vi.fn<(storedFiles: number, landed: { print: unknown }) => void>();
 
     await expect(printsApi.addPreviewImages("print", files, undefined, stored)).rejects.toMatchObject({ status: 413 });
-    expect(stored).toHaveBeenCalledExactlyOnceWith(20);
+    // With that batch's answer: its model, the slots left out as they don't match its files.
+    expect(stored).toHaveBeenCalledExactlyOnceWith(20, { print: uploadPrint });
   });
 });
 
@@ -483,13 +551,16 @@ describe("printsApi.addFiles", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  const respond = (status: number) =>
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "No" }), { status })));
+  const respond = (status: number, code?: string) =>
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "No", code }), { status })));
   const file = () => new File(["x"], "notes.txt");
 
   it("calls a 4xx a refusal, but not a timeout or a server error, which may have saved them", async () => {
     respond(400);
     await expect(printsApi.addFiles("print", [file()])).rejects.toBeInstanceOf(FilesRefusedError);
+    // With the server's code, so a key used for other files can be told apart.
+    respond(409, "operation_key_reused");
+    await expect(printsApi.addFiles("print", [file()])).rejects.toMatchObject({ code: "operation_key_reused" });
     for (const status of [408, 500, 502]) {
       respond(status);
       const sent = printsApi.addFiles("print", [file()]);

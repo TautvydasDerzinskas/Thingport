@@ -169,13 +169,15 @@ router.get(
     });
     if (!print) throw new HttpError(404, "Not found");
     const record = await prisma.printFile.findUnique({ where: { id: req.params.fileId } });
-    if (!record || record.printId !== print.id || record.role !== "SUPPORTING") {
+    // A supporting file or the prepared print, by its own id: a link to one stays that file's whatever takes the slot.
+    if (!record || record.printId !== print.id || (record.role !== "SUPPORTING" && record.role !== "PREPARED")) {
       throw new HttpError(404, "Not found");
     }
+    const prepared = record.role === "PREPARED";
     await sendStored(res, {
       filePath: managedPrintFilePath(record),
-      site: "serve.supporting",
-      stillNames: () => printFileStillNames(record),
+      site: prepared ? "serve.prepared" : "serve.supporting",
+      stillNames: () => printFileStillNames(record, { prepared }),
       headers: () => fileHeaders(res, record, req.query.inline === "1"),
     });
   }),
@@ -184,7 +186,12 @@ router.get(
 router.delete(
   "/print/:id/files/:fileId",
   asyncHandler(async (req, res) => {
-    const print = await deleteSupportingFile(req.userId!, req.params.id, req.params.fileId);
+    // By its own id: the prepared print only while it still is that file, so a remove meant for one never takes another.
+    const record = await prisma.printFile.findFirst({ where: { id: req.params.fileId, printId: req.params.id } });
+    const print =
+      record?.role === "PREPARED"
+        ? await deletePreparedFile(req.userId!, req.params.id, req.params.fileId)
+        : await deleteSupportingFile(req.userId!, req.params.id, req.params.fileId);
     res.json({ print: await printOutById(req.userId!, print.id) });
   }),
 );

@@ -5,6 +5,11 @@ import ListItemText from "@mui/material/ListItemText";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
+import DriveFileRenameOutlineIcon from "@mui/icons-material/DriveFileRenameOutline";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import PrintDisabledOutlinedIcon from "@mui/icons-material/PrintDisabledOutlined";
+import PrintOutlinedIcon from "@mui/icons-material/PrintOutlined";
+import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
 import LinkIcon from "@mui/icons-material/Link";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import { useTranslation } from "react-i18next";
@@ -16,8 +21,20 @@ export type FileMenuAnchor = { element: HTMLElement } | { top: number; left: num
 
 const NO_TARGETS: SendTargetSummary[] = [];
 
+/** What the model's owner may do to the file, each left out where it doesn't apply. */
+export type FileManageActions = {
+  onRename?: () => void;
+  /** Makes a sliced file the model's prepared print. */
+  onMakePrint?: () => void;
+  /** Keeps the prepared print as a supporting file, leaving the model without one. */
+  onStopPrint?: () => void;
+  /** Moves a file that makes a plate on its own to the model files. */
+  onMakePlate?: () => void;
+  onRemove?: () => void;
+};
+
 /** A supporting file's actions: opening, downloading and linking to it, then each of the user's Send to places that
- *  takes it. */
+ *  takes it, then what its owner may change. */
 export default function SupportingFileMenu({
   anchor,
   onClose,
@@ -27,6 +44,7 @@ export default function SupportingFileMenu({
   sendTargets = NO_TARGETS,
   sending,
   onSend,
+  manage,
 }: {
   anchor: FileMenuAnchor | null;
   onClose: () => void;
@@ -39,6 +57,7 @@ export default function SupportingFileMenu({
   sendTargets?: SendTargetSummary[];
   sending?: ReadonlySet<string>;
   onSend?: (target: SendTargetSummary) => void;
+  manage?: FileManageActions;
 }) {
   const { t } = useTranslation(["common", "models"]);
   const run = (action: () => void) => () => {
@@ -96,6 +115,48 @@ export default function SupportingFileMenu({
           <ListItemText primaryTypographyProps={{ variant: "body2" }}>{target.name}</ListItemText>
         </MenuItem>
       ))}
+      {manage?.onRename || manage?.onMakePrint || manage?.onStopPrint || manage?.onMakePlate ? <Divider /> : null}
+      {manage?.onRename && (
+        <MenuItem onClick={run(manage.onRename)}>
+          <ListItemIcon>
+            <DriveFileRenameOutlineIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t("models:supporting.rename")}</ListItemText>
+        </MenuItem>
+      )}
+      {manage?.onMakePrint && (
+        <MenuItem onClick={run(manage.onMakePrint)}>
+          <ListItemIcon>
+            <PrintOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t("models:supporting.makePrint")}</ListItemText>
+        </MenuItem>
+      )}
+      {manage?.onStopPrint && (
+        <MenuItem onClick={run(manage.onStopPrint)}>
+          <ListItemIcon>
+            <PrintDisabledOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t("models:supporting.stopPrint")}</ListItemText>
+        </MenuItem>
+      )}
+      {manage?.onMakePlate && (
+        <MenuItem onClick={run(manage.onMakePlate)}>
+          <ListItemIcon>
+            <ViewInArOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t("models:supporting.makePlate")}</ListItemText>
+        </MenuItem>
+      )}
+      {manage?.onRemove && <Divider />}
+      {manage?.onRemove && (
+        <MenuItem onClick={run(manage.onRemove)} sx={{ color: "error.main" }}>
+          <ListItemIcon sx={{ color: "inherit" }}>
+            <DeleteOutlineIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t("models:supporting.remove")}</ListItemText>
+        </MenuItem>
+      )}
     </Menu>
   );
 }

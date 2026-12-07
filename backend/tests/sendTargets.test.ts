@@ -458,8 +458,9 @@ describe("sending a model's file", () => {
         data: { printId, role: "PREPARED", filename, mime: "application/octet-stream", storagePath },
       });
       await prisma.print.update({ where: { id: printId }, data: { preparedFileId: record.id } });
+      return record.id;
     };
-    await prepared("first.gcode.3mf");
+    const firstId = await prepared("first.gcode.3mf");
     const target = await create(owner, { name: "Hook", how: { type: "request", url: `${base}/hook`, body: "json" } });
     expect((await send(owner, target.body.id, "prepared")).body).toEqual({ ok: true, status: 200 });
     const link = new URL(JSON.parse(last().body.toString("utf8")).file_url).pathname;
@@ -467,8 +468,49 @@ describe("sending a model's file", () => {
     expect(first.status).toBe(200);
     expect(Buffer.from(first.body as Buffer).toString("utf8") || first.text).toBe("first.gcode.3mf");
 
+    // By its own file's id, it's that file while it's still the print.
+    expect((await send(owner, target.body.id, firstId)).body).toEqual({ ok: true, status: 200 });
+    expect(JSON.parse(last().body.toString("utf8"))).toMatchObject({
+      filename: "first.gcode.3mf",
+      file_kind: "prepared",
+    });
+
     await prepared("second.gcode.3mf");
     expect((await request(app).get(link)).status).toBe(404);
+    // A record left behind once it's no longer the print isn't sent, nor the print that replaced it in its place.
+    expect((await send(owner, target.body.id, firstId)).status).toBe(404);
+  });
+
+  it("sends the print shown by its own file's id, kept beside the plates once another takes its place", async () => {
+    onTestFinished(() =>
+      prisma.print.update({ where: { id: printId }, data: { preparedFileId: null } }).then(() => {}),
+    );
+    const upload = (filename: string, body: string) =>
+      request(app)
+        .post(`/api/print/${printId}/files`)
+        .set(auth(owner.token))
+        .attach("file", Buffer.from(body), { filename, contentType: "text/plain" })
+        .expect(200);
+    await upload("job.gcode", "; sliced\nG28\n");
+    await upload("next.gcode", "; sliced\nG28 X\n");
+    const [job, next] = await Promise.all(
+      ["job.gcode", "next.gcode"].map((filename) =>
+        prisma.printFile.findFirstOrThrow({ where: { printId, filename } }),
+      ),
+    );
+    expect([job.role, next.role]).toEqual(["PREPARED", "SUPPORTING"]);
+    await request(app)
+      .patch(`/api/print/${printId}/files/${next.id}`)
+      .set(auth(owner.token))
+      .send({ role: "prepared" })
+      .expect(200);
+    const target = await create(owner, { name: "Hook", how: { type: "request", url: `${base}/hook`, body: "json" } });
+
+    // The one shown is the one sent, as the file it's kept as now; never the print that took its place.
+    expect((await send(owner, target.body.id, job.id)).body).toEqual({ ok: true, status: 200 });
+    expect(JSON.parse(last().body.toString("utf8"))).toMatchObject({ filename: "job.gcode", file_kind: "supporting" });
+    expect((await send(owner, target.body.id, next.id)).body).toEqual({ ok: true, status: 200 });
+    expect(JSON.parse(last().body.toString("utf8"))).toMatchObject({ filename: "next.gcode", file_kind: "prepared" });
   });
 
   it("fills a link in for the browser to open", async () => {

@@ -4,7 +4,7 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
-import type { Prisma } from "@prisma/client";
+import type { Prisma, PrintFile } from "@prisma/client";
 import { AUTH_SECRET } from "../config";
 import { prisma } from "../db";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
@@ -239,11 +239,10 @@ async function fileToSend(userId: string, printId: string, fileKey: string): Pro
     name: print.title || print.name,
     sourceUrl: buildImportSourceUrl(print.sourceProvider, print.sourceExternalId),
   };
-  if (fileKey === PREPARED_FILE) {
-    const record = print.preparedFileId
-      ? await prisma.printFile.findUnique({ where: { id: print.preparedFileId } })
-      : null;
-    if (!record || record.printId !== print.id || record.role !== "PREPARED") throw new HttpError(404, "No such file");
+  const preparedFrom = async (record: PrintFile | null): Promise<FileToSend> => {
+    if (!record || record.printId !== print.id || record.role !== "PREPARED" || record.id !== print.preparedFileId) {
+      throw new HttpError(404, "No such file");
+    }
     const filePath = managedPrintFilePath(record);
     if ((await fileState(filePath, "send.file")).state !== "file") throw new HttpError(404, "No such file");
     const mime = record.mime || "application/octet-stream";
@@ -258,13 +257,25 @@ async function fileToSend(userId: string, printId: string, fileKey: string): Pro
       print: model,
       stillNames: () => printFileStillNames(record, { prepared: true }),
     };
+  };
+  if (fileKey === PREPARED_FILE) {
+    return preparedFrom(
+      print.preparedFileId ? await prisma.printFile.findUnique({ where: { id: print.preparedFileId } }) : null,
+    );
   }
   const plate = await prisma.plate.findFirst({ where: { id: fileKey, printId: print.id } });
   if (!plate) {
-    // A file kept beside the plates, by its own id; none still being saved.
+    // A file kept beside the plates, by its own id; none still being saved. The print by its own file's id is that file
+    // only while it's still the print, so what's sent is the one shown, not one that replaced it.
     const record = await prisma.printFile.findFirst({
-      where: { id: fileKey, printId: print.id, role: "SUPPORTING", storagePath: { not: PENDING_STORAGE_PATH } },
+      where: {
+        id: fileKey,
+        printId: print.id,
+        role: { in: ["SUPPORTING", "PREPARED"] },
+        storagePath: { not: PENDING_STORAGE_PATH },
+      },
     });
+    if (record?.role === "PREPARED") return preparedFrom(record);
     if (!record) throw new HttpError(404, "No such file");
     const filePath = managedPrintFilePath(record);
     if ((await fileState(filePath, "send.file")).state !== "file") throw new HttpError(404, "No such file");
