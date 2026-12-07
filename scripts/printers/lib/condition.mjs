@@ -106,6 +106,23 @@ export function slicerFloats(text, { emptyIsZero = false, integers = false } = {
   });
 }
 
+/** A true-or-false setting as PrusaSlicer reads it loading a system bundle, substitutions on (set_deserialize_raw):
+ *  1 or 0, nil for a list's item (refused elsewhere where the option can't hold one), and a word (looks_like_enum_value)
+ *  true where it's enabled or on. Any other word is false, or for a list's item true where the option's default is one
+ *  true item (`defaultTrue`): `true` isn't true. Undefined for text it refuses, which fails the bundle. */
+export function prusaBool(type, text, defaultTrue = false) {
+  const read = (raw, item) => {
+    const flag = raw.trim();
+    if (flag === "1" || flag === "0") return flag === "1";
+    if (item && flag === "nil") return null;
+    if (!/^[A-Za-z][\w-]{0,63}$/.test(flag)) return undefined;
+    return /^(?:enabled|on)$/i.test(flag) || (item && defaultTrue);
+  };
+  if (type === "coBool") return read(text, false);
+  const flags = listItems(text).map((item) => read(item, true));
+  return flags.includes(undefined) ? undefined : flags;
+}
+
 /** A list of points as the slicers read one (ConfigOptionPoints::deserialize): points at commas, none after a trailing
  *  one, each "XxY", a coordinate read as far as it's a number (streamValue) and 0 where it isn't one or is left out. */
 export function slicerPoints(text) {

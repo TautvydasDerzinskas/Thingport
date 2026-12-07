@@ -155,6 +155,20 @@ describe("a plain 3MF's colours", () => {
     expect(root).not.toMatch(/<triangle [^>]*\bp1=/);
   });
 
+  it("are read only from the model files the build names, as an unused one may not be XML", async () => {
+    const broken = `<?xml version="1.0"?>\n<model><!-- never closed <resources/></model>`;
+    const zip = await JSZip.loadAsync(await plainZip());
+    zip.file("3D/Objects/unused.model", broken);
+    const pkg = await readPlainPackage(zip);
+    expect(pkg.settings.filament_colour).toEqual(["#77916A", "#F0EEDF", "#000000", "#C52C18"]);
+    // Named by a build item, it's read, and refused as a slicer refuses it.
+    const named = await JSZip.loadAsync(
+      await plainZip(plainModel().replace("<build>", '<build><item p:path="/3D/Objects/unused.model" objectid="1"/>')),
+    );
+    named.file("3D/Objects/unused.model", broken);
+    await expect(readPlainPackage(named)).rejects.toThrow(/never closed/);
+  });
+
   it("keep the filaments a file numbers them with itself", async () => {
     const zip = await JSZip.loadAsync(await plainZip());
     // A file that numbers its filaments itself, as Thingport's keyring generator does: here the base on the third,

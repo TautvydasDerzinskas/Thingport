@@ -12,7 +12,7 @@ import {
   printersForBambuCode,
 } from "../src/printers/catalogue";
 // The generator's own parts (scripts/printers), which the committed catalogue is made with.
-import { Condition, optionValue, slicerFloats } from "../../scripts/printers/lib/condition.mjs";
+import { Condition, optionValue, prusaBool, slicerFloats } from "../../scripts/printers/lib/condition.mjs";
 import { alternatives, nameKey, splitConfig, stripBrand } from "../../scripts/printers/lib/identity.mjs";
 import { mergeCatalogue } from "../../scripts/printers/lib/merge.mjs";
 import { readOrcaProfiles } from "../../scripts/printers/lib/orca.mjs";
@@ -315,6 +315,16 @@ describe("the catalogue generator", () => {
     expect(read("coBool", "0, 1", "orca")).toBe(false);
     expect(read("coBools", "1,0,nil,")).toEqual([true, false, null]);
     expect(read("coBools", "1,yes")).toBeUndefined();
+    // As PrusaSlicer loads a system bundle, substitutions on: a word is true where it's enabled or on, else false, or a
+    // list's item its option's default where that's true; anything else is refused.
+    expect([prusaBool("coBool", "On"), prusaBool("coBool", "true"), prusaBool("coBool", "")]).toEqual([
+      true,
+      false,
+      undefined,
+    ]);
+    expect(prusaBool("coBools", "enabled,true,0,1,")).toEqual([true, false, false, true]);
+    expect(prusaBool("coBools", "enabled,true,nil", true)).toEqual([true, true, null]);
+    expect([prusaBool("coBools", "1,2"), prusaBool("coBools", "")]).toEqual([undefined, []]);
     // Numbers as far as they go; a scalar that isn't one is refused.
     expect([read("coInt", " 7.5"), read("coFloat", "0.2mm"), read("coPercent", "70%")]).toEqual([7, 0.2, 70]);
     expect(read("coFloat", "abc")).toBeUndefined();
@@ -1795,25 +1805,32 @@ technology = FFF
 [printer:Acme One blank]
 printer_model = ONE
 max_print_height =
+use_relative_e_distances = enabled
 
 [printer:Acme One left out]
 printer_model = ONE
 bed_shape = 0x0,250mmx0,250mmx210,0x210
+use_relative_e_distances = true
 
 [print:Default height]
 compatible_printers_condition = max_print_height == 200
 
 [print:Wide bed]
 compatible_printers_condition = bed_shape[1] == "[250, 0]"
+
+[print:Relative]
+compatible_printers_condition = printer_technology == "FFF" and use_relative_e_distances
 `,
       );
       const { variants } = readPrusaProfiles(dir).vendors[0].models[0];
       // Left out, the default, which its conditions read; blank, none, as a condition reading it is refused. The bed's
       // corners as they read them too (250mm is 250).
+      // A true-or-false word as a system bundle loads it: enabled is true, true isn't, in the catalogue too.
       expect(variants.map((v: any) => [v.preset, v.height, v.processes.map((p: any) => p.name)])).toEqual([
-        ["Acme One blank", null, []],
+        ["Acme One blank", null, ["Relative"]],
         ["Acme One left out", 200, ["Default height", "Wide bed"]],
       ]);
+      expect(variants.map((v: any) => v.relativeE)).toEqual([true, false]);
       expect(variants[1].bed).toMatchObject({ shape: "rectangle", x: 250, y: 210 });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

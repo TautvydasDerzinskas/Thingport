@@ -697,6 +697,9 @@ describe("eufyMake Studio presets", () => {
       ...PRINTER,
       "wipe = 1,",
       "print_host = 0.20",
+      // As a system bundle loads them: on is true, true isn't.
+      "use_relative_e_distances = on",
+      "retract_layer_change = true",
       "[print:Second]",
       "layer_height = 0.2",
       "compatible_printers_condition = wipe[1 + 0] == false",
@@ -709,11 +712,29 @@ describe("eufyMake Studio presets", () => {
       "[print:Text]",
       "layer_height = 0.2",
       'compatible_printers_condition = print_host + "x" == "0.20x"',
+      "[print:Words]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = use_relative_e_distances and retract_layer_change[0] == false",
       "[filament:F]",
       "filament_type = PLA",
     ]);
-    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["First", "Text"]);
+    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["First", "Text", "Words"]);
     expect(bundle.unreadable).toEqual([]);
+  });
+
+  it("won't write a catalogue with a printer naming no nozzle size", () => {
+    // An empty list of sizes: no nozzle to look it up by, so it isn't published as one.
+    const bundle = built([
+      "[printer:P]",
+      "printer_model = M5C",
+      "nozzle_diameter = ",
+      "[print:N]",
+      "layer_height = 0.2",
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers[0].nozzle).toBeNull();
+    expect(catalogueProblems(bundle)).toContain("P saves no nozzle size");
   });
 
   it("types the settings PrusaSlicer 2.5 has and its release dropped, as 2.5 does", () => {

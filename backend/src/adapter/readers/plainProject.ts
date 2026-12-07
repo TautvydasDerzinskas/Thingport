@@ -161,20 +161,28 @@ export async function readPlainPackage(input: Uint8Array | JSZip): Promise<Bambu
   const zip = input instanceof JSZip ? input : await JSZip.loadAsync(input);
   const source = indexZipFiles(zip);
   if (!source["3d/3dmodel.model"]) throw new Error(NO_MODEL);
+  // The root model file and each one its build items and objects name (p:path), as readBambuModels reads them: one
+  // nothing names isn't read, so an unused one an XML reader refuses doesn't stop the copy.
   const files = new Map<string, ModelFile>();
-  for (const [key, rec] of Object.entries(source)) {
-    if (!key.endsWith(".model")) continue;
+  const named = ["3d/3dmodel.model"];
+  for (let next; (next = named.pop()) !== undefined;) {
+    const key = pathKey(next);
+    const rec = source[key];
+    if (!rec || files.has(key)) continue;
     const xml = inMillimetres(await rec.entry.async("string"));
     // Read without its comments, so a tag in one isn't taken for an element.
     const plain = plainXml(xml);
+    const parsed = parseModelXml(xml);
     files.set(key, {
       relativePath: rec.relativePath,
       xml,
-      parsed: parseModelXml(xml),
+      parsed,
       colours: readColours(plain),
       attrs: objectAttrs(plain),
       triangleColours: new Map(),
     });
+    for (const item of parsed.buildItems) if (item.path) named.push(item.path);
+    for (const obj of parsed.objects) for (const c of obj.components) if (c.path) named.push(c.path);
   }
   const rootFile = files.get("3d/3dmodel.model") as ModelFile;
 

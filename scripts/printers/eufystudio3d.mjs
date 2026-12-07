@@ -14,7 +14,7 @@
 import { readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Condition, holdsNil, optionValue } from "./lib/condition.mjs";
+import { Condition, holdsNil, optionValue, prusaBool } from "./lib/condition.mjs";
 import { PRUSA_NULLABLE_KEYS, PRUSA_OPTIONS } from "./lib/optionTypes.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -502,9 +502,11 @@ function settingsEnv(keys) {
     if (FLOAT_OR_PERCENT.has(key) && value.endsWith("%")) continue;
     const items = value.split(",").map((item) => item.trim().replace(/%$/, ""));
     if (BOOLEANS.has(key)) {
-      // Items at commas, none after a trailing one (`1,` is one), as the slicer reads a list.
-      const flags = (items.at(-1) === "" ? items.slice(0, -1) : items).map((item) => item === "1" || item === "true");
-      env[key] = flags.length > 1 ? flags : flags[0];
+      // As the slicer loads its bundle (prusaBool): items at commas, none after a trailing one (`1,` is one), `on`
+      // true and `true` not, a printer's or print's list defaulting to false (only a filament's, cooling, defaults to
+      // true, which no condition reads). One it refuses is left out, so a condition naming it isn't read.
+      const flags = prusaBool(placeholderType(key) === "coBools" ? "coBools" : "coBool", text);
+      if (flags !== undefined) env[key] = Array.isArray(flags) && flags.length === 1 ? flags[0] : flags;
       continue;
     }
     // A number as PrusaSlicer reads its type (deserialize's `iss >> value`): a single one as far as it's one (3mm is 3,
@@ -699,7 +701,8 @@ export function buildPresets(dir) {
       preset,
       // As the slicer reads it, which the backend looks printers up by; the settings keep it as written.
       model: env.printer_model,
-      nozzle: String(env.nozzle_diameter[0]),
+      // None for a printer giving an empty list, which catalogueProblems reports.
+      nozzle: env.nozzle_diameter.length ? String(env.nozzle_diameter[0]) : null,
       bed: keys.bed_shape,
       // As a condition reads it, the slicer's way (`250mm` is 250, `0xFA` is 0): none for one it can't read, or 0.
       height: env.max_print_height || null,
@@ -825,6 +828,9 @@ export function catalogueProblems(built) {
     if (others.length)
       problems.push(`filament ${name}'s condition on prints reads ${others.join(", ")}, which a copy may change`);
   }
+  // Every printer by its first nozzle's size, which the backend looks it up by.
+  for (const printer of built.printers ?? [])
+    if (printer.nozzle === null) problems.push(`${printer.preset} saves no nozzle size`);
   for (const [model, nozzles] of Object.entries(REQUIRED))
     for (const nozzle of nozzles) {
       // The one the backend picks (eufyPrinter): the first of the model's within a millionth of the nozzle.

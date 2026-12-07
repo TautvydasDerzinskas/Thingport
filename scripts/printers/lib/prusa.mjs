@@ -5,7 +5,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { Condition, holdsNil, optionValue, slicerPoints } from "./condition.mjs";
+import { Condition, holdsNil, optionValue, prusaBool, slicerPoints } from "./condition.mjs";
 import { bedGeometry, nozzleName } from "./geometry.mjs";
 import { PRUSA_EXTRUDER_KEYS, PRUSA_NULLABLE_KEYS, PRUSA_OPTIONS, PRUSA_PRINTER_DEFAULTS } from "./optionTypes.mjs";
 
@@ -87,6 +87,8 @@ const unquote = (s) => {
 function settingValue(key, raw) {
   const text = String(raw).trim();
   const type = PRUSA_OPTIONS.get(key);
+  // As a system bundle loads it: `enabled` is true, `true` isn't (prusaBool).
+  if (type === "coBool" || type === "coBools") return prusaBool(type, text, PRUSA_PRINTER_DEFAULTS[key] === "1");
   if (type) return optionValue(type, key, text, "prusa");
   const items = text.split(",").map((item) => item.trim());
   if (text && items.every((item) => /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(item)))
@@ -221,7 +223,8 @@ export function readPrusaProfiles(sourceDir) {
         // unreadable, as a condition reading it is refused then.
         height: settings.max_print_height || null,
         gcodeFlavor: get("gcode_flavor"),
-        relativeE: ["1", "true"].includes(get("use_relative_e_distances")),
+        // As its conditions read it.
+        relativeE: settings.use_relative_e_distances === true,
         structure: null,
         defaultProcess: keys.default_print_profile || null,
         processes: fits
