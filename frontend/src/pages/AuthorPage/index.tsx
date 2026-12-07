@@ -53,7 +53,7 @@ import ModelsVisibilityToggle from "./ModelsVisibilityToggle";
 import AvatarDialog from "../../components/profile/AvatarDialog";
 import EditableAvatar from "../../components/profile/EditableAvatar";
 import AuthorActionsMenu from "./AuthorActionsMenu";
-import { latestAuthor, withNewerEmbedded } from "./latestAuthor";
+import { latestAuthor, newestEmbedded, withNewerEmbedded } from "./latestAuthor";
 
 const PAGE_SIZE = 24;
 // What the page shows beside the grid, put back with it on the way back.
@@ -95,6 +95,9 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const linkageSeen = useRef(0);
   // The author on screen, for a save that comes back after the page has moved on to another.
   const shownAuthorId = useRef(authorId);
+  // The newest copy of the page's author the model lists carried: one that came before the author's own read is laid
+  // over that read's copy when it comes, as the read may have been answered before the write the list's copy has.
+  const embeddedAuthor = useRef<Author | null>(null);
   const { items, setItems, hasMore, setHasMore, loading, setLoading, returning, restored } = useRememberedList<
     Print,
     AuthorAlongside
@@ -117,6 +120,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   // Which opening of the editor is up, if any: a save closes the one that sent it, not one opened since.
   const [editingAuthor, setEditingAuthor] = useState<number | null>(null);
   const authorEditors = useRef(0);
+  // The author whose LICENSE.txt a save left to rewrite: the editor, opened again, offers its Retry until one goes through.
+  const [licenseRetryFor, setLicenseRetryFor] = useState<string | null>(null);
   const [changingAvatar, setChangingAvatar] = useState(false);
   const [changingVisibility, setChangingVisibility] = useState(false);
   // Whether their models can be public at all: there's no Explore to show them on while social features are off.
@@ -168,7 +173,10 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     if (incoming.id !== shownAuthorId.current) return;
     const linkageNewer = order !== null && order >= linkageSeen.current;
     if (linkageNewer) linkageSeen.current = order;
-    setAuthor((current) => latestAuthor(current, incoming, linkageNewer));
+    // Whether they're claimed stays the read's: a model's copy never says.
+    setAuthor((current) =>
+      withNewerEmbedded(latestAuthor(current, incoming, linkageNewer), [{ author: embeddedAuthor.current }]),
+    );
   };
 
   const authorReadDone = (read: number, fresh: Author) => {
@@ -244,6 +252,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
       })
       .then((result) => {
         if (cancelled) return;
+        if (!isSelf) embeddedAuthor.current = newestEmbedded(embeddedAuthor.current, authorId, result.items);
         setAuthor((current) => withNewerEmbedded(current, result.items));
         setItems(result.items);
         setOffset(result.items.length);
@@ -292,6 +301,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         offset,
       });
       if (run !== listRun.current) return;
+      if (!isSelf) embeddedAuthor.current = newestEmbedded(embeddedAuthor.current, authorId, result.items);
       setAuthor((current) => withNewerEmbedded(current, result.items));
       setItems((prev) => [...prev, ...result.items]);
       setOffset(offset + result.items.length);
@@ -604,8 +614,10 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
       {editingAuthor !== null && author && (
         <EditAuthorDialog
           author={author}
+          licenseRetryLeft={licenseRetryFor === author.id}
           onClose={() => setEditingAuthor(null)}
           onSaved={(saved, keepOpen, retryLeft) => {
+            setLicenseRetryFor((pending) => (retryLeft ? saved.id : pending === saved.id ? null : pending));
             // A LICENSE.txt left to rewrite keeps the dialog open, with its warning and Retry. A Retry that went through
             // is saved even when edits made since keep the dialog open.
             if (!retryLeft) showToast({ message: t("models:author.editAuthor.saved") });

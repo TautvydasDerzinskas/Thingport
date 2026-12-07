@@ -32,6 +32,8 @@ const NAME_MAX_LENGTH = 200;
 
 type Props = {
   author: Author;
+  /** A save made in an earlier opening left LICENSE.txt to rewrite: its warning and Retry show from the start. */
+  licenseRetryLeft?: boolean;
   onClose: () => void;
   /** After each save. `retryLeft`: a LICENSE.txt rewrite is still left to retry, so the dialog stays open with its
    *  warning and Retry. `keepOpen`: that, or a Retry went through while edits made since are still unsaved. */
@@ -40,7 +42,13 @@ type Props = {
 };
 
 /** An imported author's name, bio and links. Nothing is kept until Save. */
-export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthorized }: Props) {
+export default function EditAuthorDialog({
+  author,
+  licenseRetryLeft = false,
+  onClose,
+  onSaved,
+  onUnauthorized,
+}: Props) {
   const { t } = useTranslation(["models", "common"]);
   // What the author looked like when the dialog opened, or at its last save: drafts are compared to this, not to a later
   // `author`.
@@ -52,7 +60,7 @@ export default function EditAuthorDialog({ author, onClose, onSaved, onUnauthori
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)", { noSsr: true });
   const [error, setError] = useState<string | null>(null);
   // Some LICENSE.txt still name the author as before a save: Retry rewrites them.
-  const [licenseRetry, setLicenseRetry] = useState(false);
+  const [licenseRetry, setLicenseRetry] = useState(licenseRetryLeft);
 
   const { patch, savable } = authorPatch(initial, { name, bio, links: links.map((link) => link.value) });
 

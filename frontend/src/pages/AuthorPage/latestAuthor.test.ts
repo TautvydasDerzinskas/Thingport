@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Author } from "../../api/authors";
-import { latestAuthor, withNewerEmbedded } from "./latestAuthor";
+import { latestAuthor, newestEmbedded, withNewerEmbedded } from "./latestAuthor";
 
 const author = (id: string, name: string, version: number): Author => ({
   id,
@@ -61,5 +61,20 @@ describe("withNewerEmbedded", () => {
     const other = author("b", "Other", 9);
     expect(withNewerEmbedded(shown, [{ author: older }, { author: same }, { author: other }])).toBe(shown);
     expect(withNewerEmbedded(null, [{ author: older }])).toBeNull();
+  });
+});
+
+describe("newestEmbedded", () => {
+  it("keeps the newest copy of the author the models carry, for a read that comes after them", () => {
+    const kept = author("a", "Kept", 2);
+    const newer = author("a", "Newer", 4);
+    expect(newestEmbedded(kept, "a", [{ author: author("a", "Older", 1) }, { author: newer }, { author: null }])).toBe(
+      newer,
+    );
+    expect(newestEmbedded(kept, "a", [{ author: author("b", "Other", 9) }])).toBe(kept);
+  });
+
+  it("drops a copy kept for another author", () => {
+    expect(newestEmbedded(author("b", "Other", 9), "a", [])).toBeNull();
   });
 });
