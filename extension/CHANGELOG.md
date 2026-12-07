@@ -1,5 +1,37 @@
 # Thingport Grab changelog
 
+# [thingport-grab-v1.14.0](https://github.com/TautvydasDerzinskas/Thingport/compare/thingport-grab-v1.13.0...thingport-grab-v1.14.0) (2026-12-07)
+
+
+### Bug Fixes
+
+* **adapter:** read conditions, lists, quotes and build items as the slicers do ([#508](https://github.com/TautvydasDerzinskas/Thingport/issues/508)) ([235a7da](https://github.com/TautvydasDerzinskas/Thingport/commit/235a7da4429fc1182792615b18044a9227c9d73b))
+* **extension:** a More button in the popup's site card opens the whole description ([#500](https://github.com/TautvydasDerzinskas/Thingport/issues/500)) ([5790eb8](https://github.com/TautvydasDerzinskas/Thingport/commit/5790eb895a594f2079d05aa08d5927df084cd143))
+* **publish:** count a description as the site gets it; keep the words of raw HTML blocks ([#507](https://github.com/TautvydasDerzinskas/Thingport/issues/507)) ([f2bb085](https://github.com/TautvydasDerzinskas/Thingport/commit/f2bb08522dd75d6938d5976d168b026f5493fe56))
+* **studio:** name the nozzle variant in 3MFs made for a Bambu printer ([#461](https://github.com/TautvydasDerzinskas/Thingport/issues/461)) ([799f10a](https://github.com/TautvydasDerzinskas/Thingport/commit/799f10aeeb8b31b7a4fc56c08816ec28cc0dbf1f))
+* **studio:** write touching bodies as one multi-part object in 3MFs ([#463](https://github.com/TautvydasDerzinskas/Thingport/issues/463)) ([a0745b4](https://github.com/TautvydasDerzinskas/Thingport/commit/a0745b4e2f55140d1138a3db46bbc1b8751208a0)), closes [#50](https://github.com/TautvydasDerzinskas/Thingport/issues/50)
+
+
+### Features
+
+* **authors:** let an admin edit an author's name, bio and links    ([#506](https://github.com/TautvydasDerzinskas/Thingport/issues/506)) ([aa43bcd](https://github.com/TautvydasDerzinskas/Thingport/commit/aa43bcd5255b895557949f6efabeafaf7932f6a7))
+* explain the seasonal logo in a card on hover, in the app and Grab's popup ([#518](https://github.com/TautvydasDerzinskas/Thingport/issues/518)) ([43f85ea](https://github.com/TautvydasDerzinskas/Thingport/commit/43f85ea9f14d5685e3fca4a9b687546cdd8ea610))
+* import from Redpah, its free models and the ones you bought, and your likes ([#503](https://github.com/TautvydasDerzinskas/Thingport/issues/503)) ([cd60217](https://github.com/TautvydasDerzinskas/Thingport/commit/cd60217cbf25a981a7191f9d405c6c107e7f74e1))
+* import from YouMagine, its free, giveaway and bought designs, and your wishlist ([#502](https://github.com/TautvydasDerzinskas/Thingport/issues/502)) ([fe505a0](https://github.com/TautvydasDerzinskas/Thingport/commit/fe505a0629ee51a19098f848416f5b0e4b5e8f76))
+* **publish:** make eufyMake Studio projects in the 3MF check ([#486](https://github.com/TautvydasDerzinskas/Thingport/issues/486)) ([841fe1e](https://github.com/TautvydasDerzinskas/Thingport/commit/841fe1e9eb8a78639e8c0a29fad8c1e28ffe39b0))
+* **publish:** publish models to Creality Cloud ([#467](https://github.com/TautvydasDerzinskas/Thingport/issues/467)) ([3a672a2](https://github.com/TautvydasDerzinskas/Thingport/commit/3a672a2f445df548f362a153b428324b078fb18d)), closes [#50](https://github.com/TautvydasDerzinskas/Thingport/issues/50) [#468](https://github.com/TautvydasDerzinskas/Thingport/issues/468)
+* **publish:** publish models to eufyMake ([#488](https://github.com/TautvydasDerzinskas/Thingport/issues/488)) ([01e255b](https://github.com/TautvydasDerzinskas/Thingport/commit/01e255b88a1ecb366b0fb08a70e5417f9f92e43f)), closes [#498](https://github.com/TautvydasDerzinskas/Thingport/issues/498)
+* **publish:** publish models to MakerOnline ([#491](https://github.com/TautvydasDerzinskas/Thingport/issues/491)) ([b8bb378](https://github.com/TautvydasDerzinskas/Thingport/commit/b8bb378e226920c8055d9dc4ad8b52b9ab0ea4a6))
+* **publish:** publish models to MakerWorld ([#465](https://github.com/TautvydasDerzinskas/Thingport/issues/465)) ([3611ce1](https://github.com/TautvydasDerzinskas/Thingport/commit/3611ce1b758c10c8482fbfb21eb03642d757fbe3)), closes [#50](https://github.com/TautvydasDerzinskas/Thingport/issues/50)
+* **publish:** publish models to NexPrint ([#469](https://github.com/TautvydasDerzinskas/Thingport/issues/469)) ([636881a](https://github.com/TautvydasDerzinskas/Thingport/commit/636881a0faddca6cf09dc0009cd4c761d816c70d)), closes [#50](https://github.com/TautvydasDerzinskas/Thingport/issues/50) [#468](https://github.com/TautvydasDerzinskas/Thingport/issues/468)
+* **publish:** publish models to Printables ([#466](https://github.com/TautvydasDerzinskas/Thingport/issues/466)) ([2d01de2](https://github.com/TautvydasDerzinskas/Thingport/commit/2d01de2502ff389b67da5fb633e6029a6bb56de3)), closes [#50](https://github.com/TautvydasDerzinskas/Thingport/issues/50)
+* **publish:** publish models to QIDI Maker ([#473](https://github.com/TautvydasDerzinskas/Thingport/issues/473)) ([1d6e3ca](https://github.com/TautvydasDerzinskas/Thingport/commit/1d6e3ca015154200e30e94e6545d99d590bc110a))
+* **publish:** publish models to Snapmaker Space ([#480](https://github.com/TautvydasDerzinskas/Thingport/issues/480)) ([316ea38](https://github.com/TautvydasDerzinskas/Thingport/commit/316ea388c1c4fe66776eddfc3e26f3166028f9f2))
+* **publish:** publish models to Thingiverse ([#496](https://github.com/TautvydasDerzinskas/Thingport/issues/496)) ([35c3738](https://github.com/TautvydasDerzinskas/Thingport/commit/35c3738db9934f7ce821bf3cf396bbf51cb93dbd))
+* **publish:** publish models to VoxelShare ([#475](https://github.com/TautvydasDerzinskas/Thingport/issues/475)) ([971a7ba](https://github.com/TautvydasDerzinskas/Thingport/commit/971a7ba9faf77d6714053bb20d98142890f5e98c))
+* **publish:** show a model's pages on other sites, beside its source ([#464](https://github.com/TautvydasDerzinskas/Thingport/issues/464)) ([6189c10](https://github.com/TautvydasDerzinskas/Thingport/commit/6189c1086537809915dc6afab617f9e9b3b1c584)), closes [#50](https://github.com/TautvydasDerzinskas/Thingport/issues/50)
+* **thingiverse:** each user can connect their own Thingiverse account ([#495](https://github.com/TautvydasDerzinskas/Thingport/issues/495)) ([1f60324](https://github.com/TautvydasDerzinskas/Thingport/commit/1f603241d4abdd3036bd6a2f211499b494a48752))
+
 # [thingport-grab-v1.13.0](https://github.com/TautvydasDerzinskas/Thingport/compare/thingport-grab-v1.12.0...thingport-grab-v1.13.0) (2026-11-23)
 
 
