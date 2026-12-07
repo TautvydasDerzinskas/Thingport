@@ -153,7 +153,8 @@ async function refreshFromImport(
     }
     for (const write of writes) await write(tx);
     const after = await tx.author.update({ where: { id }, data: { version: { increment: 1 } } });
-    const renamed = Boolean(before) && (before.name !== after.name || before.handle !== after.handle);
+    // A row that wasn't there to lock, and is now, is one another import made meanwhile: its files follow these names.
+    const renamed = !before || before.name !== after.name || before.handle !== after.handle;
     return { author: after, renamed };
   });
 }

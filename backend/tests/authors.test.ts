@@ -38,6 +38,8 @@ const stage = vi.hoisted(() => ({
   transactionFails: false,
   // Run as it fails: what happened meanwhile.
   beforeFailing: null as (() => Promise<unknown>) | null,
+  // The next interactive transaction's client, as its callback is to see it.
+  transactionClient: null as ((tx: Record<string, unknown>) => Record<string, unknown>) | null,
 }));
 vi.mock("../src/db", async (original) => {
   const actual = await original<typeof import("../src/db")>();
@@ -46,6 +48,14 @@ vi.mock("../src/db", async (original) => {
     prisma: new Proxy(actual.prisma, {
       get(target, prop) {
         const value = Reflect.get(target, prop);
+        if (prop === "$transaction" && stage.transactionClient) {
+          const client = stage.transactionClient;
+          stage.transactionClient = null;
+          return (run: (tx: Record<string, unknown>) => Promise<unknown>) =>
+            (value as (run: (tx: Record<string, unknown>) => Promise<unknown>) => Promise<unknown>).call(target, (tx) =>
+              run(client(tx)),
+            );
+        }
         if (prop !== "$transaction" || !stage.transactionFails) return value;
         stage.transactionFails = false;
         const meanwhile = stage.beforeFailing;
@@ -290,6 +300,33 @@ describe("an import that replaces an author's links", () => {
   });
 });
 
+describe("an import that finds the author made again meanwhile", () => {
+  it("has their LICENSE.txt files follow its names, as after a rename", async () => {
+    const info = authorInfo("makerworld", "made-again", `Made again ${stamp}`);
+    const { id } = (await upsertAuthorFromImport(info))!;
+    // The row isn't there when the refresh locks it (deleted with its last model) and is by its writes (another import
+    // made it again). Same names: only the missing row says the files may name someone else.
+    stage.transactionClient = (tx) =>
+      new Proxy(tx, {
+        get: (target, prop) =>
+          prop === "$queryRaw"
+            ? (...args: unknown[]) =>
+                (target.$queryRaw as (...a: unknown[]) => Promise<unknown>)(...args).then(() => [])
+            : Reflect.get(target, prop),
+      });
+    const findMany = vi.spyOn(prisma.print, "findMany");
+    let calls: unknown[][];
+    try {
+      await upsertAuthorFromImport(info);
+      calls = [...findMany.mock.calls];
+    } finally {
+      stage.transactionClient = null;
+      findMany.mockRestore();
+    }
+    expect(calls).toContainEqual([expect.objectContaining({ where: expect.objectContaining({ authorId: id }) })]);
+  });
+});
+
 describe("an import whose refresh of the author fails", () => {
   it("makes the author again when they were deleted before the refresh, rather than hand back a row that's gone", async () => {
     const id = `makerworld:refresh-gone-${stamp}`;
@@ -438,6 +475,41 @@ describe("editing an author", () => {
       .send({ links: ["https:example.com/shop"] });
     expect(noSlashes.status).toBe(400);
     expect((await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).linksEdited).toBe(false);
+  });
+
+  it("refuses a save with nothing it knows to change, as a misspelt field, and counts no write", async () => {
+    const author = (await upsertAuthorFromImport(authorInfo("makerworld", "edit-empty", `Empty ${stamp}`)))!;
+    for (const body of [{}, { display_name: "New name" }]) {
+      const res = await request(app).patch(`/api/author/${author.id}`).set(auth(adminToken)).send(body);
+      expect(res.status).toBe(400);
+    }
+    expect(await prisma.author.findUniqueOrThrow({ where: { id: author.id } })).toMatchObject({
+      name: `Empty ${stamp}`,
+      version: author.version,
+    });
+  });
+
+  it("keeps as many links as an import stored, but adds none past the limit", async () => {
+    const links = Array.from({ length: 7 }, (_, i) => `https://example.com/link-${i}`);
+    const author = (await upsertAuthorFromImport({
+      ...authorInfo("makerworld", "edit-many", `Many ${stamp}`),
+      links,
+    }))!;
+    const send = (sent: string[]) =>
+      request(app).patch(`/api/author/${author.id}`).set(auth(adminToken)).send({ links: sent });
+    const more = await send([...links, "https://example.com/link-7"]);
+    expect(more.status).toBe(400);
+    expect(more.body.detail).toBe("Up to 7 links");
+    expect((await send(links.slice(1))).status).toBe(200);
+
+    // An author with fewer keeps to the limit.
+    const few = (await upsertAuthorFromImport(authorInfo("makerworld", "edit-few", `Few ${stamp}`)))!;
+    const res = await request(app)
+      .patch(`/api/author/${few.id}`)
+      .set(auth(adminToken))
+      .send({ links: links.slice(0, 6) });
+    expect(res.status).toBe(400);
+    expect(res.body.detail).toBe("Up to 5 links");
   });
 
   it("keeps an edited field through the next import, and updates the rest", async () => {

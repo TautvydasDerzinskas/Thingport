@@ -360,10 +360,11 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   // A model's copy brought their row made again (deleted, then imported anew): whether it's claimed is read before
   // "It's me!" shows.
   const claimUnknown = !isSelf && Boolean(author) && !claimKnown(author!, claimReadRow);
+  // Again for each row: one made again while the read of the one before was on its way is read too.
   useEffect(() => {
     if (claimUnknown && author) refreshAuthor(author.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [claimUnknown]);
+  }, [claimUnknown, author?.created_at]);
   const canClaim =
     !isSelf &&
     myLinksReadFor === authorId &&

@@ -31,7 +31,8 @@ router.get(
   }),
 );
 
-// Each field is optional: only the ones sent change. An empty name or bio clears it.
+// Each field is optional: only the ones sent change. An empty name or bio clears it. The links' count is checked
+// against the author's own below.
 const authorEditSchema = z
   .object({
     name: z
@@ -40,7 +41,7 @@ const authorEditSchema = z
       .max(AUTHOR_NAME_MAX_LENGTH, `Keep the name to ${AUTHOR_NAME_MAX_LENGTH} characters`)
       .nullable(),
     bio: z.string().trim().max(BIO_MAX_LENGTH, `Keep the bio to ${BIO_MAX_LENGTH} characters`).nullable(),
-    links: z.array(webAddress).max(PROFILE_LINKS_MAX, `Up to ${PROFILE_LINKS_MAX} links`),
+    links: z.array(webAddress),
   })
   .partial();
 
@@ -49,6 +50,17 @@ router.patch(
   requireAdmin,
   asyncHandler(async (req, res) => {
     const edit = parseBody(authorEditSchema, req.body);
+    // A body with none of them, as with a misspelt field the schema drops, would save nothing and still count a write.
+    if (edit.name === undefined && edit.bio === undefined && edit.links === undefined) {
+      throw new HttpError(400, "Send a name, bio or links to change");
+    }
+    if (edit.links) {
+      // Up to PROFILE_LINKS_MAX, or as many as are stored: an import keeps every link the site lists, and an edit that
+      // takes one out keeps the rest. It adds none past the limit.
+      const stored = await prisma.author.findUnique({ where: { id: req.params.id }, select: { links: true } });
+      const max = Math.max(PROFILE_LINKS_MAX, stored?.links.length ?? 0);
+      if (edit.links.length > max) throw new HttpError(400, `Up to ${max} links`);
+    }
     // Read first: a lookup that fails then leaves the edit unsaved, not saved behind an error.
     const linked = await isAuthorLinked(req.params.id);
     const { author, licenseSyncFailed } = await editAuthor(req.params.id, edit);
