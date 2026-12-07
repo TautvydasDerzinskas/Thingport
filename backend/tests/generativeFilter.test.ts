@@ -209,14 +209,18 @@ describe("models that came with a generator script", () => {
     expect(print.generator_scripts).toEqual([{ id: expect.any(String), filename: "part.scad", folder: null }]);
   });
 
-  it("turns down a script with nothing to go with, rather than making a model of it", async () => {
+  it("makes a model with no plates of a script on its own, standing on the script", async () => {
     const res = await request(app)
       .post("/api/upload")
       .set(auth())
       .field("title", `Script only ${stamp}`)
       .attach("files", Buffer.from("size = 10;\n"), { filename: "lonely.scad", contentType: "text/plain" });
 
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200);
+    const print = (await request(app).get(`/api/print/${res.body.prints[0].id}`).set(auth())).body;
+    expect(print.plates).toEqual([]);
+    expect(print.primary_file).toMatchObject({ role: "supporting", filename: "lonely.scad", content_kind: "script" });
+    expect(print.generator_scripts).toEqual([{ id: expect.any(String), filename: "lonely.scad", folder: null }]);
   });
 
   it("goes by the file beside the model, not by its plates", async () => {
