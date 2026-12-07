@@ -407,6 +407,14 @@ describe("what a deleted model leaves behind", () => {
   });
 });
 
+describe("reading an author", () => {
+  it("says one that isn't there is gone, with a code the page can tell from a proxy's 404", async () => {
+    const res = await request(app).get(`/api/author/makerworld:gone-${stamp}`).set(auth(memberToken));
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ code: "AUTHOR_NOT_FOUND" });
+  });
+});
+
 describe("editing an author", () => {
   let previousLicenseFiles = true;
 

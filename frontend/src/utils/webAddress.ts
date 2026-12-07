@@ -29,10 +29,12 @@ export const isHttpAddress = (value: string) => {
 /** What the backend takes in an edit: a web address no longer than it keeps. */
 export const isWebAddress = (value: string) => value.trim().length <= LINK_MAX_LENGTH && isHttpAddress(value);
 
-/** The links a form would save, each as withScheme reads it, blanks left out, and whether they differ from the stored
- *  ones read the same way: a stored "https:example.com" the form shows mended is no change to save. */
+/** The links a form would save, each as withScheme reads it, blanks left out, and whether the fields differ from the
+ *  stored ones: a stored "https:example.com" left as it is is no change, even if it would be saved mended, while one the
+ *  form mended (as it does on leaving the field) is, and is saved as shown. */
 export function editedLinks(draft: string[], stored: string[]): { links: string[]; changed: boolean } {
-  const links = draft.map(withScheme).filter(Boolean);
-  const before = stored.map(withScheme).filter(Boolean);
-  return { links, changed: links.length !== before.length || links.some((link, i) => link !== before[i]) };
+  const typed = draft.map((link) => link.trim()).filter(Boolean);
+  const before = stored.map((link) => link.trim()).filter(Boolean);
+  const changed = typed.length !== before.length || typed.some((link, i) => link !== before[i]);
+  return { links: typed.map(withScheme), changed };
 }

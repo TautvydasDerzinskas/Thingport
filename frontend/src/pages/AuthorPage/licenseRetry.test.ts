@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Author } from "../../api/authors";
 import {
-  keepLicenseRetries,
   keptLicenseRetries,
   licenseOutcome,
   nextLicenseRequest,
+  recordLicenseOutcome,
+  subscribeLicenseRetries,
   withLicenseOutcome,
   type LicenseRetries,
 } from "./licenseRetry";
@@ -65,12 +66,25 @@ describe("withLicenseOutcome", () => {
   });
 });
 
-describe("keptLicenseRetries", () => {
-  it("hands the page what was kept, for when it's come back to after a model's page", () => {
-    const failed = withLicenseOutcome(none, author(5), true, nextLicenseRequest());
-    keepLicenseRetries(failed);
-    expect(left(keptLicenseRetries())).toBe(true);
-    keepLicenseRetries(none);
+describe("recordLicenseOutcome", () => {
+  // Authors of their own: the session's map is shared by every test here.
+  const of = (id: string, version: number) => ({ ...author(version), id });
+
+  it("weighs an answer against what's kept when it comes, for every page open on the author", () => {
+    const heard = vi.fn<() => void>();
+    const unsubscribe = subscribeLicenseRetries(heard);
+    // A newer page's save failed; the old page's earlier save comes back afterwards, with an older copy.
+    recordLicenseOutcome(of("kept-a", 6), true, nextLicenseRequest());
+    recordLicenseOutcome(of("kept-b", 1), true, nextLicenseRequest());
+    const after = recordLicenseOutcome(of("kept-a", 5), false, nextLicenseRequest());
+    expect(after.get("kept-a")?.left).toBe(true);
+    expect(after.get("kept-b")?.left).toBe(true);
+    expect(keptLicenseRetries()).toBe(after);
+    // Told of the two that changed it, not of the one that didn't.
+    expect(heard).toHaveBeenCalledTimes(2);
+    unsubscribe();
+    recordLicenseOutcome(of("kept-a", 7), false, nextLicenseRequest());
+    expect(heard).toHaveBeenCalledTimes(2);
   });
 });
 

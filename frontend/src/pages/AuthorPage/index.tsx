@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import Box from "@mui/material/Box";
@@ -54,7 +54,7 @@ import AvatarDialog from "../../components/profile/AvatarDialog";
 import EditableAvatar from "../../components/profile/EditableAvatar";
 import AuthorActionsMenu from "./AuthorActionsMenu";
 import { claimKnown, laterRow, latestAuthor, newestEmbedded, withNewerEmbedded } from "./latestAuthor";
-import { keepLicenseRetries, keptLicenseRetries, withLicenseOutcome, type LicenseRetries } from "./licenseRetry";
+import { keptLicenseRetries, recordLicenseOutcome, subscribeLicenseRetries } from "./licenseRetry";
 
 const PAGE_SIZE = 24;
 // What the page shows beside the grid, put back with it on the way back.
@@ -88,6 +88,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   // Counts reads of the author started. Which copy shows is settled by its own version (latestAuthor), in whatever order
   // they come; this only says whose failure speaks for the page: the latest one started, as a later one may yet come.
   const authorReads = useRef(0);
+  // The read that found the author gone: reads sent before it captured them as they were.
+  const goneAtRead = useRef(0);
   // Set as a save's or claim's answer goes on screen, to the reads started by then: a read started after it confirms
   // what's shown, or fails and offers a Retry, as someone else may have changed the author since. Null once confirmed.
   const unconfirmedSince = useRef<number | null>(null);
@@ -131,10 +133,9 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const [editingAuthor, setEditingAuthor] = useState<number | null>(null);
   const authorEditors = useRef(0);
   // The authors whose LICENSE.txt a save left to rewrite: the editor, opened again, offers their Retry until one goes
-  // through. Kept with the copy of the author each outcome came with, so an older save's answer can't clear a newer one.
-  const [licenseRetries, setLicenseRetries] = useState<LicenseRetries>(keptLicenseRetries);
-  // As last set, for a save's answer to weigh its outcome against whatever came back while it was on its way.
-  const licenseRetriesNow = useRef(licenseRetries);
+  // through. Kept for the session with the copy of the author each outcome came with, so an older save's answer can't
+  // clear a newer one, and shared by every opening of the page.
+  const licenseRetries = useSyncExternalStore(subscribeLicenseRetries, keptLicenseRetries);
   const [changingAvatar, setChangingAvatar] = useState(false);
   const [changingVisibility, setChangingVisibility] = useState(false);
   // Whether their models can be public at all: there's no Explore to show them on while social features are off.
@@ -195,7 +196,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   };
 
   const authorReadDone = (read: number, fresh: Author) => {
-    if (read <= readsBeforeVisit.current || fresh.id !== shownAuthorId.current) return;
+    // Not a read sent before one that found them gone: a later one shows them made again.
+    if (read <= readsBeforeVisit.current || read < goneAtRead.current || fresh.id !== shownAuthorId.current) return;
     showAuthor(fresh, read);
     if (unconfirmedSince.current !== null && read > unconfirmedSince.current) unconfirmedSince.current = null;
   };
@@ -207,6 +209,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     // Gone, as when their last model was deleted: the page says so, and an editor open on them closes. Any other
     // failure keeps what's shown, and the editor's draft.
     if (err instanceof AuthorNotFoundError) {
+      goneAtRead.current = read;
       setAuthor(null);
       setEditingAuthor(null);
       setFailedAuthorId(id);
@@ -684,10 +687,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
             // left after it is what the page keeps, as a later save's failure may have come back first.
             let retryLeft = saveRetryLeft;
             if (licenseLeft !== null) {
-              const next = withLicenseOutcome(licenseRetriesNow.current, saved, licenseLeft, request);
-              licenseRetriesNow.current = next;
-              keepLicenseRetries(next);
-              setLicenseRetries(next);
+              const next = recordLicenseOutcome(saved, licenseLeft, request);
               retryLeft = next.get(saved.id)?.left ?? false;
             }
             // A LICENSE.txt left to rewrite keeps the dialog open, with its warning and Retry. A Retry that went through

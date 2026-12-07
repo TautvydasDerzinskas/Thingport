@@ -73,12 +73,17 @@ describe("isHttpAddress", () => {
 });
 
 describe("editedLinks", () => {
-  it("counts a stored link the form shows mended as no change, so a bio-only edit isn't held up", () => {
-    const stored = ["https:example.com/shop", "https://example.net/a b"];
-    expect(editedLinks(["https://example.com/shop", "https://example.net/a b", " "], stored)).toEqual({
+  const stored = ["https:example.com/shop", "https://example.net/a b"];
+
+  it("counts stored links left as they are as no change, so a bio-only edit isn't held up", () => {
+    expect(editedLinks([...stored, " "], stored).changed).toBe(false);
+  });
+
+  it("counts a stored link the form mended as a change, and saves it as shown", () => {
+    expect(editedLinks(["https://example.com/shop", "https://example.net/a b"], stored)).toEqual({
       links: ["https://example.com/shop", "https://example.net/a b"],
-      changed: false,
+      changed: true,
     });
-    expect(editedLinks(["https://example.com/shop"], stored).changed).toBe(true);
+    expect(editedLinks(["example.org"], []).links).toEqual(["https://example.org"]);
   });
 });

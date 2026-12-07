@@ -26,7 +26,8 @@ router.get(
   "/author/:id",
   asyncHandler(async (req, res) => {
     const author = await prisma.author.findUnique({ where: { id: req.params.id } });
-    if (!author) throw new HttpError(404, "Author not found");
+    // Coded, so the page can tell the author is gone from a 404 a proxy answered with.
+    if (!author) throw new HttpError(404, "Author not found", "AUTHOR_NOT_FOUND");
     res.json(toAuthorOut(author, await isAuthorLinked(author.id)));
   }),
 );

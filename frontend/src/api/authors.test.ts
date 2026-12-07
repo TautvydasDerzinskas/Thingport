@@ -40,11 +40,20 @@ describe("authorsApi.retryLicenseFiles", () => {
 });
 
 describe("authorsApi.get", () => {
-  it("says an author that isn't there is gone, apart from a read that failed", async () => {
+  it("says an author is gone only when the server does, not for any 404", async () => {
     vi.stubGlobal("window", { localStorage: { getItem: () => null } });
-    vi.stubGlobal("fetch", () => Promise.resolve(new Response('{"detail":"Author not found"}', { status: 404 })));
+    const answer = (body: string, status = 404) =>
+      vi.stubGlobal("fetch", () => Promise.resolve(new Response(body, { status })));
+    answer('{"detail":"Author not found","code":"AUTHOR_NOT_FOUND"}');
     await expect(authorsApi.get("makerworld:1")).rejects.toBeInstanceOf(AuthorNotFoundError);
-    vi.stubGlobal("fetch", () => Promise.resolve(new Response("", { status: 500 })));
-    await expect(authorsApi.get("makerworld:1")).rejects.not.toBeInstanceOf(AuthorNotFoundError);
+    // A proxy's page, another 404 of the server's, and a failure that isn't a 404.
+    for (const [body, status] of [
+      ["<html>Not Found</html>", 404],
+      ['{"detail":"Not found"}', 404],
+      ["", 500],
+    ] as const) {
+      answer(body, status);
+      await expect(authorsApi.get("makerworld:1")).rejects.not.toBeInstanceOf(AuthorNotFoundError);
+    }
   });
 });

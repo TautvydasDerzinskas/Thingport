@@ -16,7 +16,7 @@ export type AuthorPatch = {
  *  them as before; `retryLicenseFiles` retries those. */
 export type SavedAuthor = Author & { license_sync_failed: boolean };
 
-/** The author isn't there: deleted with their last model, as one nobody edited is. */
+/** The author isn't there, as the server says: deleted with their last model, as one nobody edited is. */
 export class AuthorNotFoundError extends Error {
   constructor() {
     super("Author not found");
@@ -39,7 +39,14 @@ const saveRefused = async (res: Response) =>
 export const authorsApi = {
   get: async (id: string): Promise<Author> => {
     const res = await fetch(`${apiBase()}/author/${id}`, { headers: authHeaders() });
-    if (res.status === 404) throw new AuthorNotFoundError();
+    // Only the server's own answer: a 404 a proxy gave is a read that failed, like any other.
+    if (res.status === 404) {
+      const body: unknown = await res
+        .clone()
+        .json()
+        .catch(() => null);
+      if ((body as { code?: unknown } | null)?.code === "AUTHOR_NOT_FOUND") throw new AuthorNotFoundError();
+    }
     assertOk(res, "Failed to load author");
     return res.json();
   },

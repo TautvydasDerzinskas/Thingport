@@ -10,13 +10,30 @@ export type LicenseRetries = ReadonlyMap<
 
 let requests = 0;
 let kept: LicenseRetries = new Map();
+const listeners = new Set<() => void>();
 
-/** What saves and Retries have said of LICENSE.txt this session, for the page to start from when it's come back to:
- *  the server keeps no flag saying a rewrite is still owed, and a save of the same name sends no name to redo it. */
+/** What saves and Retries have said of LICENSE.txt this session, which every author page shows: the server keeps no
+ *  flag saying a rewrite is still owed, and a save of the same name sends no name to redo it. */
 export const keptLicenseRetries = (): LicenseRetries => kept;
-export const keepLicenseRetries = (retries: LicenseRetries) => {
-  kept = retries;
-};
+
+/** For useSyncExternalStore: a page open now hears of an outcome a save sent from an earlier one brings. */
+export function subscribeLicenseRetries(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Weighs a save's or Retry's outcome against the session's, as withLicenseOutcome does, when it comes: an answer that
+ *  comes after its page was left still counts, against what other pages have recorded since. */
+export function recordLicenseOutcome(author: Author, left: boolean, request: number): LicenseRetries {
+  const next = withLicenseOutcome(kept, author, left, request);
+  if (next !== kept) {
+    kept = next;
+    for (const listener of listeners) listener();
+  }
+  return kept;
+}
 
 /** Numbers a save or Retry as it's sent, for withLicenseOutcome to tell which of two with the same copy came later. */
 export const nextLicenseRequest = () => ++requests;
