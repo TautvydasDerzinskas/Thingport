@@ -119,8 +119,9 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const shownItems = useMemo(() => (author ? withAuthor(items, author) : items), [items, author]);
   // Authors the viewer has claimed: self-mode provider chips, and whether "It's me!" shows.
   const [myLinks, setMyLinks] = useState<Author[]>(restored?.myLinks ?? []);
-  // "It's me!" waits for them: an author of a provider the viewer already claimed one of can't be claimed.
-  const [myLinksRead, setMyLinksRead] = useState(Boolean(restored));
+  // "It's me!" waits for them: an author of a provider the viewer already claimed one of can't be claimed. Which
+  // author's visit read them: one read for another author may have come before a claim made there was saved.
+  const [myLinksReadFor, setMyLinksReadFor] = useState(restored ? authorId : undefined);
   const [linking, setLinking] = useState(false);
   const [editing, setEditing] = useState(false);
   // Which opening of the editor is up, if any: a save closes the one that sent it, not one opened since.
@@ -294,7 +295,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
       .then((linked) => {
         if (cancelled) return;
         setMyLinks(linked);
-        setMyLinksRead(true);
+        setMyLinksReadFor(authorId);
       })
       .catch((err: unknown) => {
         if (!cancelled) handleError(err);
@@ -351,7 +352,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
 
   const linkedToMe = Boolean(author && myLinks.some((a) => a.id === author.id));
   const viewerHasProviderLinked = Boolean(author && myLinks.some((a) => a.provider === author.provider));
-  const canClaim = !isSelf && myLinksRead && Boolean(author) && !author!.is_linked && !viewerHasProviderLinked;
+  const canClaim =
+    !isSelf && myLinksReadFor === authorId && Boolean(author) && !author!.is_linked && !viewerHasProviderLinked;
 
   const handleClaim = async () => {
     if (!author) return;

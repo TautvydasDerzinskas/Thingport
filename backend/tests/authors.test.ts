@@ -592,17 +592,18 @@ describe("editing an author", () => {
     }
   });
 
-  it("answers a Retry with the author as the rewrite left them, not as they were before it", async () => {
-    const author = (await upsertAuthorFromImport(authorInfo("makerworld", "retry-after", `Retry ${stamp}`)))!;
+  const isLicence = (candidates: string[]) => candidates.some((c) => path.basename(c) === "LICENSE.txt");
+
+  /** An author with a model whose LICENSE.txt couldn't be placed when its licence was saved: one for a Retry to write. */
+  async function withLicenceToWrite(externalId: string) {
+    const author = (await upsertAuthorFromImport(authorInfo("makerworld", externalId, `Retry ${stamp}`)))!;
     const upload = await request(app)
       .post("/api/upload")
       .set(auth(memberToken))
-      .attach("files", Buffer.from(STL), `retry-after-${stamp}.stl`);
+      .attach("files", Buffer.from(STL), `${externalId}-${stamp}.stl`);
     const printId = upload.body.prints[0].id as string;
     await prisma.print.update({ where: { id: printId }, data: { authorId: author.id, creator: null } });
     const real = vi.mocked(place).getMockImplementation()!;
-    const isLicence = (candidates: string[]) => candidates.some((c) => path.basename(c) === "LICENSE.txt");
-    // Its LICENSE.txt can't be placed when the licence is saved, so the Retry has one to write.
     vi.mocked(place).mockImplementation(async (op, staged, candidates) => {
       if (isLicence(candidates)) throw new HttpError(409, "Taken");
       return real(op, staged, candidates);
@@ -612,6 +613,11 @@ describe("editing an author", () => {
     } finally {
       vi.mocked(place).mockImplementation(real);
     }
+    return { author, real };
+  }
+
+  it("answers a Retry with the author as the rewrite left them, not as they were before it", async () => {
+    const { author, real } = await withLicenceToWrite("retry-after");
     // Another save lands while the Retry writes it.
     let saved = 0;
     vi.mocked(place).mockImplementation(async (op, staged, candidates) => {
@@ -624,6 +630,22 @@ describe("editing an author", () => {
       const res = await request(app).post(`/api/author/${author.id}/license-files`).set(auth(adminToken)).expect(200);
       expect(saved).toBeGreaterThan(author.version);
       expect(res.body).toMatchObject({ version: saved, license_sync_failed: false });
+    } finally {
+      vi.mocked(place).mockImplementation(real);
+    }
+  });
+
+  it("doesn't call a Retry done when the author was renamed while it wrote: the files may name them as before", async () => {
+    const { author, real } = await withLicenceToWrite("retry-renamed");
+    vi.mocked(place).mockImplementation(async (op, staged, candidates) => {
+      // The text placed was made from the name before this one.
+      if (isLicence(candidates))
+        await prisma.author.update({ where: { id: author.id }, data: { name: `Midway ${stamp}` } });
+      return real(op, staged, candidates);
+    });
+    try {
+      const res = await request(app).post(`/api/author/${author.id}/license-files`).set(auth(adminToken)).expect(200);
+      expect(res.body).toMatchObject({ name: `Midway ${stamp}`, license_sync_failed: true });
     } finally {
       vi.mocked(place).mockImplementation(real);
     }
@@ -840,6 +862,13 @@ describe("an author's page on the provider", () => {
     expect(after.links).toEqual([]);
   });
 
+  it("isn't a stored page on another site: the migration took an old import's first link, which wasn't always one", async () => {
+    const author = (await upsertAuthorFromImport(printablesAuthor("page-offsite", `off_${stamp}`)))!;
+    await prisma.author.update({ where: { id: author.id }, data: { profileUrl: "https://example.com/shop" } });
+    const read = await request(app).get(`/api/author/${author.id}`).set(auth(memberToken));
+    expect(read.body.profile_url).toBe(printablesPage(`off_${stamp}`));
+  });
+
   it("is built from the id where the provider does, whatever the links say", async () => {
     // MakerWorld's links are the creator's bio's.
     const author = (await upsertAuthorFromImport({
@@ -905,6 +934,11 @@ describe("an author's page on the provider", () => {
     const links = ["https://cults3d.com/en/users/%E0%A4%A/likes", "https://cults3d.com/en/users/maker_4242"];
     expect(() => URLS.cults3d.parseList(links[0])).toThrow("URI malformed");
     expect(authorProfileUrl({ provider: "cults3d", externalId: "1", links })).toBe(links[1]);
+  });
+
+  it("is never an OwlCAD link: it keeps no page for a creator, and their one link is where the part came from", () => {
+    const links = ["https://owlcad.com/library/brick-kit"];
+    expect(authorProfileUrl({ provider: "owlcad", externalId: "brick maker", links })).toBeNull();
   });
 
   it("isn't built from an id that isn't one plain segment of the page's path", () => {

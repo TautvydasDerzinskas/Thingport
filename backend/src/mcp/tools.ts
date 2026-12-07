@@ -9,6 +9,7 @@ import { MANIFESTS } from "../providers/index.generated";
 import { providerNames } from "../providers/names";
 import { prisma } from "../db";
 import { toAuthorOut, type PrintOut } from "../dto";
+import { isSamePage } from "../services/authorProfileUrl";
 import { HttpError } from "../utils/fileUtils";
 import { openRowFile } from "../utils/sendStored";
 import type { OpenedFile } from "../modelFiles/storageFs";
@@ -472,7 +473,8 @@ const getAuthor: McpToolDefinition = {
       provider: out.provider,
       bio: out.bio_translated ?? out.bio,
       profile_url: out.profile_url,
-      links: out.links,
+      // Their other pages, as the author page shows them: the profile page is given once, above.
+      links: out.links.filter((link) => !isSamePage(link, out.profile_url)),
       ...page(ctx, result),
     };
   },

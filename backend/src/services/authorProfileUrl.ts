@@ -9,11 +9,34 @@ const PLAIN_SEGMENT = /^[A-Za-z0-9_-]+$/;
  *  taken for it, nor are pages the site's links say are a model or a list (a collection, liked models). A link a site
  *  gave without its scheme is read, and returned, as the https address the page shows it as. */
 export function authorProfileUrl(author: { provider: string; externalId: string; links: string[] }): string | null {
-  if (!isProviderId(author.provider)) return null;
+  // OwlCAD keeps no page for a creator: its one link is where the part came from.
+  if (!isProviderId(author.provider) || author.provider === "owlcad") return null;
   const urls = URLS[author.provider];
   const fromId = PLAIN_SEGMENT.test(author.externalId) ? urls.authorUrl?.(author.externalId) : undefined;
   if (fromId) return fromId;
   return author.links.map(withScheme).find((link) => isProfilePage(link, urls)) ?? null;
+}
+
+/** A page stored as theirs on the site, if it is on that site: the migration copied the first link an old import saved,
+ *  which wasn't always one. */
+export function onProviderSite(provider: string, url: string | null): string | null {
+  if (!url || !isProviderId(provider) || provider === "owlcad") return null;
+  try {
+    return /^https?:\/\//i.test(url) && URLS[provider].isHost(new URL(url).hostname) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `link` is the page `profileUrl` itself, however it's written: without its scheme, or its host cased
+ *  otherwise. */
+export function isSamePage(link: string, profileUrl: string | null): boolean {
+  if (!profileUrl) return false;
+  try {
+    return new URL(withScheme(link)).href === new URL(profileUrl).href;
+  } catch {
+    return false;
+  }
 }
 
 // As the web app's withScheme reads one, so the page leaves this address out of the other links.

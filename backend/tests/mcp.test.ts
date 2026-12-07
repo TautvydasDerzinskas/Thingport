@@ -438,6 +438,19 @@ describe("the tools", () => {
         profile_url: "https://www.printables.com/@page_maker",
         links: ["https://example.com/shop"],
       });
+      // An import's links lead with that page, as the site wrote it: it's given once, in profile_url.
+      await prisma.author.update({
+        where: { id: author.id },
+        data: {
+          links: [
+            "www.printables.com/@page_maker",
+            "https://WWW.printables.com/@page_maker",
+            "https://example.com/shop",
+          ],
+        },
+      });
+      const imported = await callTool(alice.token, "get_author", { id: author.id });
+      expect((imported.data as { links: string[] }).links).toEqual(["https://example.com/shop"]);
     } finally {
       await prisma.author.delete({ where: { id: author.id } });
     }
