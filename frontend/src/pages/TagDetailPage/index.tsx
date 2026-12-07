@@ -68,7 +68,7 @@ export default function TagDetailPage({ theme, previewMode, onUnauthorized, onBo
   const { sortMode, direction, setSortMode, setDirection } = usePrintSort();
 
   const filters = useModelFilters();
-  const { generative, hiddenProviders, licenseAllows, licensed } = filters;
+  const { generative, hiddenProviders, licenseAllows, licensed, printed } = filters;
   const sources = useLibrarySources(null);
 
   const navigate = useNavigate();
@@ -131,6 +131,7 @@ export default function TagDetailPage({ theme, previewMode, onUnauthorized, onBo
           hide_providers: hiddenProviders,
           license_allows: licenseAllows,
           licensed: licensed || undefined,
+          printed,
           order_by: sortMode,
           order_direction: direction,
           limit: background ? keepLoaded(PAGE_SIZE, kept ?? offset) : PAGE_SIZE,
@@ -154,7 +155,7 @@ export default function TagDetailPage({ theme, previewMode, onUnauthorized, onBo
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tag, sortMode, direction, generative, hiddenProviders, licenseAllows, licensed, finishedVersion]);
+  }, [tag, sortMode, direction, generative, hiddenProviders, licenseAllows, licensed, printed, finishedVersion]);
 
   useEffect(() => {
     if (!tag) return;
@@ -205,6 +206,7 @@ export default function TagDetailPage({ theme, previewMode, onUnauthorized, onBo
         hide_providers: hiddenProviders,
         license_allows: licenseAllows,
         licensed: licensed || undefined,
+        printed,
         order_by: sortMode,
         order_direction: direction,
         limit: PAGE_SIZE,

@@ -2,7 +2,7 @@ import { useSearchParams } from "react-router-dom";
 import type { PrintSortMode } from "../api/prints";
 import { defaultSortDirection, type SortDirection } from "../utils/sortDirection";
 
-export const PRINT_SORT_MODES = ["newest", "popular", "downloads", "name"] as const;
+export const PRINT_SORT_MODES = ["newest", "popular", "name"] as const;
 export const SEARCH_SORT_MODES = ["relevance", ...PRINT_SORT_MODES] as const;
 
 /** Keep the sort in the address alongside the filters and the remembered model grid. */

@@ -11,7 +11,7 @@
   {
     "name": "list_models",
     "title": "List models",
-    "description": "List models, optionally filtered by tags, category, collection, author or what their licence allows, newest first unless sorted otherwise. Filters combine: a model must match every one given. A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them.",
+    "description": "List models, optionally filtered by tags, category, collection, author, what their licence allows or whether they were printed, newest first unless sorted otherwise. Filters combine: a model must match every one given. A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them.",
     "inputs": {
       "query": "Only models matching these words, as in search_models.",
       "tags": "Only models that have every one of these tags.",
@@ -19,7 +19,8 @@
       "collection_id": "Only models in this collection (an id from list_collections, or 'favorites' or 'history').",
       "author_id": "Only models by this author (an id from a model's author), or 'self' for the user's own.",
       "license_allows": "Only models whose licence allows every one of these: share (pass the files on unchanged), remix (change it), commercial (commercial use, selling prints included). A model with no known licence never matches.",
-      "sort": "newest (default), popular (most viewed), downloads (most printed), relevance (needs query), or name (A–Z).",
+      "printed": "true: only models the user recorded a print of; false: only those never printed. Left out, both.",
+      "sort": "newest (default), popular (most viewed), relevance (needs query) or name (A–Z).",
       "sort_direction": "Defaults to ascending for name, descending otherwise.",
       "limit": "How many to return, up to 50.",
       "offset": "How many to skip, for the next page."

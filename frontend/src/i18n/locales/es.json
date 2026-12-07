@@ -6497,11 +6497,9 @@
     "sort": {
       "newest": "Más recientes",
       "popular": "Populares",
-      "downloads": "Más impresos",
       "relevance": "Relevancia",
       "oldest": "Más antiguos",
       "leastPopular": "Menos populares",
-      "fewestDownloads": "Menos impresos",
       "leastRelevant": "Menos relevantes",
       "fewestModels": "Menos modelos",
       "reverseAlphabetical": "{{label}} (Z–A)"
@@ -8086,7 +8084,12 @@
       "allowsRemix": "Remezclas",
       "allowsRemixHint": "Solo modelos cuya licencia permite modificarlos.",
       "licensed": "Solo con licencia",
-      "licensedHint": "Omitir los modelos cuyo origen no indica su licencia."
+      "licensedHint": "Omitir los modelos cuyo origen no indica su licencia.",
+      "printed": "Estado de impresión",
+      "printedHint": "Impreso significa que hay al menos una impresión registrada. Marca un modelo como impreso desde su página.",
+      "printedAll": "Todos",
+      "printedYes": "Impresos",
+      "printedNo": "Sin imprimir"
     },
     "license": {
       "title": "Licencia",

@@ -6265,11 +6265,9 @@
     "sort": {
       "newest": "Newest",
       "popular": "Popular",
-      "downloads": "Most printed",
       "relevance": "Relevance",
       "oldest": "Oldest",
       "leastPopular": "Least popular",
-      "fewestDownloads": "Least printed",
       "leastRelevant": "Least relevant",
       "fewestModels": "Fewest models",
       "reverseAlphabetical": "{{label}} (Z–A)"
@@ -7754,7 +7752,12 @@
       "allowsRemix": "Remixing",
       "allowsRemixHint": "Only models whose licence lets you change them.",
       "licensed": "Only with a licence",
-      "licensedHint": "Leave out models whose source doesn't say what licence they have."
+      "licensedHint": "Leave out models whose source doesn't say what licence they have.",
+      "printed": "Print status",
+      "printedHint": "Printed means at least one print is recorded. Mark a model as printed from its page.",
+      "printedAll": "All",
+      "printedYes": "Printed",
+      "printedNo": "Not printed"
     },
     "license": {
       "title": "Licence",

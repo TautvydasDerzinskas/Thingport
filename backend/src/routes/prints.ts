@@ -75,7 +75,15 @@ function printFiltersFromQuery(req: Request): PrintFilters {
     excludeProviders: splitList(req.query.hide_providers),
     licenseAllows: licenseAllowsFromQuery(splitList(req.query.license_allows)),
     licensed: req.query.licensed === "1" || req.query.licensed === "true",
+    printed: yesNo(req.query.printed),
   };
+}
+
+/** A query flag that has three states: on, off, or not given. */
+function yesNo(value: unknown): boolean | undefined {
+  if (value === "1" || value === "true") return true;
+  if (value === "0" || value === "false") return false;
+  return undefined;
 }
 
 /** The tool a model came from, as the SDK names it for a tool's `models.create` (Print.createdWith): one the user has,

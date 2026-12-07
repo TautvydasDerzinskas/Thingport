@@ -87,13 +87,6 @@ describe("GET /prints -- orderBy", () => {
     expect(ids.indexOf(middleId)).toBeLessThan(ids.indexOf(newestId));
   });
 
-  it("orderBy=downloads sorts by print count desc", async () => {
-    const res = await request(app).get("/api/prints").set(auth()).query({ orderBy: "downloads" });
-    const ids = res.body.map((p: { id: string }) => p.id);
-    expect(ids.indexOf(newestId)).toBeLessThan(ids.indexOf(middleId));
-    expect(ids.indexOf(middleId)).toBeLessThan(ids.indexOf(oldestId));
-  });
-
   it("sorts filtered model names naturally in either direction before paginating", async () => {
     const category = await prisma.category.create({ data: { userId, name: "Name sort category" } });
     const prints = await Promise.all(
@@ -148,7 +141,6 @@ describe("GET /prints -- orderBy", () => {
     for (const [orderBy, firstId, lastId] of [
       ["newest", oldestId, newestId],
       ["popular", newestId, oldestId],
-      ["downloads", oldestId, newestId],
     ]) {
       const { body } = await request(app)
         .get("/api/prints")
@@ -161,10 +153,44 @@ describe("GET /prints -- orderBy", () => {
     }
   });
 
-  it("falls back to newest for an unrecognized orderBy value", async () => {
-    const res = await request(app).get("/api/prints").set(auth()).query({ orderBy: "bogus" });
+  // "downloads" was the print-count sort, now the Printed filter: links saved with it list newest first.
+  it.each(["bogus", "downloads"])("falls back to newest for orderBy=%s", async (orderBy) => {
+    const res = await request(app).get("/api/prints").set(auth()).query({ orderBy });
     const ids = res.body.map((p: { id: string }) => p.id);
     expect(ids.indexOf(newestId)).toBeLessThan(ids.indexOf(middleId));
     expect(ids.indexOf(middleId)).toBeLessThan(ids.indexOf(oldestId));
+  });
+});
+
+describe("GET /prints -- printed", () => {
+  let categoryId: string;
+  let printedId: string;
+  let unprintedId: string;
+
+  beforeAll(async () => {
+    categoryId = (await prisma.category.create({ data: { userId, name: "Printed filter category" } })).id;
+    const make = (name: string, printCount: number) =>
+      prisma.print.create({ data: { userId, name, nameNormalized: name.toLowerCase(), categoryId, printCount } });
+    printedId = (await make("Printed twice", 2)).id;
+    unprintedId = (await make("Never printed", 0)).id;
+  });
+
+  const ids = async (printed?: string) => {
+    const query = printed === undefined ? { category_id: categoryId } : { category_id: categoryId, printed };
+    const { body } = await request(app).get("/api/prints").set(auth()).query(query).expect(200);
+    return body.map((p: { id: string }) => p.id).toSorted();
+  };
+
+  it("lists only the printed models for printed=1 and only the others for printed=0", async () => {
+    expect(await ids("1")).toEqual([printedId]);
+    expect(await ids("true")).toEqual([printedId]);
+    expect(await ids("0")).toEqual([unprintedId]);
+    expect(await ids("false")).toEqual([unprintedId]);
+  });
+
+  it("lists both without it, or with a value it doesn't know", async () => {
+    const both = [printedId, unprintedId].toSorted();
+    expect(await ids()).toEqual(both);
+    expect(await ids("maybe")).toEqual(both);
   });
 });

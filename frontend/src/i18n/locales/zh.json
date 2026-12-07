@@ -6037,11 +6037,9 @@
     "sort": {
       "newest": "最新",
       "popular": "最受欢迎",
-      "downloads": "打印最多",
       "relevance": "相关度",
       "oldest": "最早",
       "leastPopular": "热度最低",
-      "fewestDownloads": "打印最少",
       "leastRelevant": "相关性最低",
       "fewestModels": "模型最少",
       "reverseAlphabetical": "{{label}}（倒序）"
@@ -7428,7 +7426,12 @@
       "allowsRemix": "可改编",
       "allowsRemixHint": "只显示许可协议允许你修改的模型。",
       "licensed": "仅显示有许可协议的",
-      "licensedHint": "排除来源未注明许可协议的模型。"
+      "licensedHint": "排除来源未注明许可协议的模型。",
+      "printed": "打印状态",
+      "printedHint": "已打印表示至少有一条打印记录。可在模型页面将其标记为已打印。",
+      "printedAll": "全部",
+      "printedYes": "已打印",
+      "printedNo": "未打印"
     },
     "license": {
       "title": "许可协议",

@@ -157,8 +157,8 @@ const listModels: McpToolDefinition = {
   name: "list_models",
   title: "List models",
   description:
-    "List models, optionally filtered by tags, category, collection, author or what their licence allows, newest " +
-    "first unless sorted otherwise. Filters combine: a model must match every one given. " +
+    "List models, optionally filtered by tags, category, collection, author, what their licence allows or whether " +
+    "they were printed, newest first unless sorted otherwise. Filters combine: a model must match every one given. " +
     "A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them.",
   readOnly: true,
   inputSchema: {
@@ -180,13 +180,14 @@ const listModels: McpToolDefinition = {
         "Only models whose licence allows every one of these: share (pass the files on unchanged), remix (change it), " +
           "commercial (commercial use, selling prints included). A model with no known licence never matches.",
       ),
+    printed: z
+      .boolean()
+      .optional()
+      .describe("true: only models the user recorded a print of; false: only those never printed. Left out, both."),
     sort: z
       .enum(PRINT_SORT_MODES)
       .optional()
-      .describe(
-        "newest (default), popular (most viewed), downloads (most printed), relevance (needs query), " +
-          "or name (A–Z).",
-      ),
+      .describe("newest (default), popular (most viewed), relevance (needs query) or name (A–Z)."),
     sort_direction: z
       .enum(SORT_DIRECTIONS)
       .optional()
@@ -204,6 +205,7 @@ const listModels: McpToolDefinition = {
         collectionId: args.collection_id as string | undefined,
         authorId: args.author_id as string | undefined,
         licenseAllows: args.license_allows as LicenseAction[] | undefined,
+        printed: args.printed as boolean | undefined,
       },
       {
         sort: args.sort as (typeof PRINT_SORT_MODES)[number] | undefined,

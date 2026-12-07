@@ -6634,11 +6634,9 @@
     "sort": {
       "newest": "Naujausi",
       "popular": "Populiariausi",
-      "downloads": "Daugiausia spausdinti",
       "relevance": "Tinkamiausi",
       "oldest": "Seniausi",
       "leastPopular": "Mažiausiai populiarūs",
-      "fewestDownloads": "Mažiausiai spausdinti",
       "leastRelevant": "Mažiausias atitikimas",
       "fewestModels": "Mažiausiai modelių",
       "reverseAlphabetical": "{{label}} (Ž–A)"
@@ -8271,7 +8269,12 @@
       "allowsRemix": "Perdirbimas",
       "allowsRemixHint": "Tik modeliai, kurių licencija leidžia juos keisti.",
       "licensed": "Tik su licencija",
-      "licensedHint": "Praleisti modelius, kurių šaltinis nenurodo licencijos."
+      "licensedHint": "Praleisti modelius, kurių šaltinis nenurodo licencijos.",
+      "printed": "Spausdinimo būsena",
+      "printedHint": "Atspausdintas – modelis, kuriam įrašytas bent vienas spausdinimas. Modelį kaip atspausdintą pažymėkite jo puslapyje.",
+      "printedAll": "Visi",
+      "printedYes": "Atspausdinti",
+      "printedNo": "Neatspausdinti"
     },
     "license": {
       "title": "Licencija",
