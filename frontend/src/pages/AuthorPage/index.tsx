@@ -120,8 +120,9 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   // Which opening of the editor is up, if any: a save closes the one that sent it, not one opened since.
   const [editingAuthor, setEditingAuthor] = useState<number | null>(null);
   const authorEditors = useRef(0);
-  // The author whose LICENSE.txt a save left to rewrite: the editor, opened again, offers its Retry until one goes through.
-  const [licenseRetryFor, setLicenseRetryFor] = useState<string | null>(null);
+  // The authors whose LICENSE.txt a save left to rewrite: the editor, opened again, offers their Retry until one goes
+  // through.
+  const [licenseRetryFor, setLicenseRetryFor] = useState<ReadonlySet<string>>(() => new Set());
   const [changingAvatar, setChangingAvatar] = useState(false);
   const [changingVisibility, setChangingVisibility] = useState(false);
   // Whether their models can be public at all: there's no Explore to show them on while social features are off.
@@ -614,10 +615,16 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
       {editingAuthor !== null && author && (
         <EditAuthorDialog
           author={author}
-          licenseRetryLeft={licenseRetryFor === author.id}
+          licenseRetryLeft={licenseRetryFor.has(author.id)}
           onClose={() => setEditingAuthor(null)}
           onSaved={(saved, keepOpen, retryLeft) => {
-            setLicenseRetryFor((pending) => (retryLeft ? saved.id : pending === saved.id ? null : pending));
+            setLicenseRetryFor((pending) => {
+              if (retryLeft === pending.has(saved.id)) return pending;
+              const next = new Set(pending);
+              if (retryLeft) next.add(saved.id);
+              else next.delete(saved.id);
+              return next;
+            });
             // A LICENSE.txt left to rewrite keeps the dialog open, with its warning and Retry. A Retry that went through
             // is saved even when edits made since keep the dialog open.
             if (!retryLeft) showToast({ message: t("models:author.editAuthor.saved") });
