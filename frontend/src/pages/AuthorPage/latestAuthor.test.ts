@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Author } from "../../api/authors";
-import { latestAuthor, newestEmbedded, withNewerEmbedded } from "./latestAuthor";
+import { claimKnown, laterRow, latestAuthor, newestEmbedded, withNewerEmbedded } from "./latestAuthor";
 
 const author = (id: string, name: string, version: number, createdAt = "2026-12-01T00:00:00.000Z"): Author => ({
   id,
@@ -61,6 +61,21 @@ describe("an author deleted and imported again", () => {
     const claimedBefore = { ...before, is_linked: true };
     expect(latestAuthor(claimedBefore, again, false)).toBe(again);
     expect(withNewerEmbedded(claimedBefore, [{ author: again }])).toEqual({ ...again, is_linked: false });
+  });
+
+  it("has a claim the page doesn't know until the new row is read from the author's own endpoints", () => {
+    const shown = withNewerEmbedded({ ...before, is_linked: true }, [{ author: again }])!;
+    expect(claimKnown(shown, before.created_at)).toBe(false);
+    // The read that follows is of the new row; one answered before it, of the row from before, doesn't count.
+    const read = laterRow(before.created_at, again.created_at);
+    expect(claimKnown(shown, read)).toBe(true);
+    expect(laterRow(again.created_at, before.created_at)).toBe(again.created_at);
+  });
+
+  it("counts as known before any read, and for an older backend's copies, which can't say their row", () => {
+    expect(claimKnown(again, undefined)).toBe(true);
+    expect(claimKnown({ version: 1 }, before.created_at)).toBe(true);
+    expect(laterRow(undefined, again.created_at)).toBe(again.created_at);
   });
 
   it("comes through a model list's copy too", () => {

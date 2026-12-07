@@ -53,7 +53,7 @@ import ModelsVisibilityToggle from "./ModelsVisibilityToggle";
 import AvatarDialog from "../../components/profile/AvatarDialog";
 import EditableAvatar from "../../components/profile/EditableAvatar";
 import AuthorActionsMenu from "./AuthorActionsMenu";
-import { latestAuthor, newestEmbedded, withNewerEmbedded } from "./latestAuthor";
+import { claimKnown, laterRow, latestAuthor, newestEmbedded, withNewerEmbedded } from "./latestAuthor";
 import { withLicenseOutcome, type LicenseRetries } from "./licenseRetry";
 
 const PAGE_SIZE = 24;
@@ -122,6 +122,9 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   // "It's me!" waits for them: an author of a provider the viewer already claimed one of can't be claimed. Which
   // author's visit read them: one read for another author may have come before a claim made there was saved.
   const [myLinksReadFor, setMyLinksReadFor] = useState(restored ? authorId : undefined);
+  // When the author's row the page last read from their own endpoints (a read, a save, a claim) was made: whether
+  // they're claimed is known for that row only.
+  const [claimReadRow, setClaimReadRow] = useState<string>();
   const [linking, setLinking] = useState(false);
   const [editing, setEditing] = useState(false);
   // Which opening of the editor is up, if any: a save closes the one that sent it, not one opened since.
@@ -181,6 +184,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   // A save's answer passes null: it can't say whether a claim made while it was on its way came before it.
   const showAuthor = (incoming: Author, order: number | null) => {
     if (incoming.id !== shownAuthorId.current) return;
+    setClaimReadRow((row) => laterRow(row, incoming.created_at));
     const linkageNewer = order !== null && order >= linkageSeen.current;
     if (linkageNewer) linkageSeen.current = order;
     // Whether they're claimed stays the read's: a model's copy never says.
@@ -231,6 +235,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     // Before the list's effect below starts this visit's read.
     readsBeforeVisit.current = authorReads.current;
     unconfirmedSince.current = null;
+    setClaimReadRow(undefined);
     // Its draft and Save are the author it was opened for.
     setEditingAuthor(null);
   }, [authorId]);
@@ -352,8 +357,20 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
 
   const linkedToMe = Boolean(author && myLinks.some((a) => a.id === author.id));
   const viewerHasProviderLinked = Boolean(author && myLinks.some((a) => a.provider === author.provider));
+  // A model's copy brought their row made again (deleted, then imported anew): whether it's claimed is read before
+  // "It's me!" shows.
+  const claimUnknown = !isSelf && Boolean(author) && !claimKnown(author!, claimReadRow);
+  useEffect(() => {
+    if (claimUnknown && author) refreshAuthor(author.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [claimUnknown]);
   const canClaim =
-    !isSelf && myLinksReadFor === authorId && Boolean(author) && !author!.is_linked && !viewerHasProviderLinked;
+    !isSelf &&
+    myLinksReadFor === authorId &&
+    Boolean(author) &&
+    !author!.is_linked &&
+    !claimUnknown &&
+    !viewerHasProviderLinked;
 
   const handleClaim = async () => {
     if (!author) return;

@@ -17,6 +17,18 @@ function sameRow(a: Written, b: Written): boolean {
   return Number.isNaN(made) || made === 0;
 }
 
+/** Of two times the author's row was made, the later, or whichever is known: a row is only ever made again later. */
+export function laterRow(a: string | undefined, b: string | undefined): string | undefined {
+  if (a === undefined || b === undefined) return a ?? b;
+  return Date.parse(b) > Date.parse(a) ? b : a;
+}
+
+/** Whether the page knows if `shown` is claimed: it's of the row last read from the author's own endpoints, made at
+ *  `read`, or none has been yet. A model's copy can bring a row made again, and it never says whether that's claimed. */
+export function claimKnown(shown: Written, read: string | undefined): boolean {
+  return read === undefined || sameRow(shown, { created_at: read });
+}
+
 /** Whether copy `a` replaces `b`: a later write, or a copy from an older backend, which can't say, if it `arrived` just
  *  now and so came later. One kept from before and laid over again can't say it did. */
 const replaces = (a: Written, b: Written, arrived: boolean) =>
