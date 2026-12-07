@@ -5,7 +5,7 @@
 // with in Metadata/Slic3r_PE.config.
 
 import JSZip from "jszip";
-import { parseAttrs, plainXml } from "../xml.generated";
+import { parseAttrs, plainXml, TAG_ATTRS } from "../xml.generated";
 import {
   indexZipFiles,
   NO_MODEL,
@@ -87,7 +87,8 @@ export function parsePrusaConfig(text: string | null): Record<string, string> {
 
 function metadataOf(body: string, type: "object" | "volume"): Record<string, string> {
   const out: Record<string, string> = {};
-  const re = /<metadata\b([^>]*?)\/?>/gi;
+  // Each tag read whole (TAG_ATTRS), so a `>` in a value doesn't end it.
+  const re = new RegExp(String.raw`<metadata${TAG_ATTRS}\/?>`, "gi");
   let m;
   while ((m = re.exec(body))) {
     const a = parseAttrs(m[1]);

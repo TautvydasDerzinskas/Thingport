@@ -117,10 +117,11 @@ export function replaceAttr(attrStr: string, name: string, replacement: string):
   return replaced ? out : null;
 }
 
-/** `<metadata key=".." value=".."/>` pairs, as Bambu's model_settings.config writes them. */
+/** `<metadata key=".." value=".."/>` pairs, as Bambu's model_settings.config writes them: each tag read whole
+ *  (TAG_ATTRS), so a `>` in a value doesn't end it. */
 export function readMetadata(xml: string): Record<string, string> {
   const meta: Record<string, string> = {};
-  const re = /<metadata\b([^>]*)\/?>/gi;
+  const re = new RegExp(String.raw`<metadata${TAG_ATTRS}\/?>`, "gi");
   let m;
   while ((m = re.exec(xml))) {
     const attrs = parseAttrs(m[1]);

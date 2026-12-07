@@ -57,19 +57,22 @@ in a cache outside the repo (`PRINTER_SOURCES`, the OS temp folder by default), 
   over, leaving the inherited one; a JSON list is read from the text the slicers make of it, a list within it set apart
   by `#`. A preset is listed unless its `instantiation` is `false` exactly, as the slicers compare it, or, stating none,
   its name says G-code (`Acme One gcode`, a template only there to be included). OrcaSlicer's
-  `includes` (presets layered over a preset's parent) isn't applied, and a list the slicer refuses stops it reading the
-  rest of the file, which the reader doesn't do: a preset with either is reported as a problem, so a release that
-  starts using one shows in the update's report. A filament whose printers are given only in such a list, its own or
-  one it inherits, is left out with a problem rather than read as fitting every printer; a condition whose text is
+  `includes` (presets layered over a preset's parent) isn't applied: a preset with it is reported as a problem, so a
+  release that starts using one shows in the update's report. A list the slicer refuses stops it reading the rest of
+  the file, in its keys' sorted order, and the reader stops there too, applying none of the settings after it, and
+  reports it. A key the slicer doesn't declare, or declares and drops (`handle_legacy`'s ignore list), it passes over
+  before reading its value: not applied, and not where it stops. A filament whose printers are given only in a list
+  the slicer refuses, its own or one it inherits, is left out with a problem rather than read as fitting every
+  printer; a condition whose text is
   empty (an empty JSON list's) restricts nothing, as one not given doesn't: a filament naming no printers then fits
   every one, and an Orca-format process, listed only for the printers it names or, where it names none, its condition
   fits, is listed for none (a PrusaSlicer print naming neither fits every printer). A preset that names its printers
   goes with those alone, its condition unread, as in the slicers. A `nil` in a list of an option the slicer
   doesn't let be nil fails the file (PrusaSlicer's bundle) when the slicer loads it: the reader passes that setting
   over, leaving the inherited one, and reports it. `lib/optionTypes.mjs`
-  holds those types, defaults, numbers, the options that may be nil and the options sized to a printer's nozzles for
-  PrusaSlicer and each Orca-format source, and the options each Orca-format source sizes to its extruder variants, where
-  it has them;
+  holds those types, defaults, numbers, the options that may be nil, those dropped and the options sized to a printer's
+  nozzles for PrusaSlicer and each Orca-format source, and the options each Orca-format source sizes to its extruder
+  variants, where it has them;
   `scripts/printers/option-types.mjs` generates it from their `PrintConfig.cpp`, `Preset.cpp` and `PrintConfig.hpp`.
 
 A copy for a printer (`backend/src/adapter/printer.ts`) names these presets. What it needs for one printer in one slicer

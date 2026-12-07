@@ -1306,6 +1306,12 @@ describe("a project's object rows", () => {
     expect(rows["4"].extruder).toBe(2);
   });
 
+  it("read each metadata tag whole: a `>` in a value doesn't end it", () => {
+    const rows = parseModelSettings(`<config><object id="4"><metadata key="extruder" value="1"/>
+<metadata key="name" value="key='extruder' value='2' > note"/></object></config>`);
+    expect(rows["4"]).toMatchObject({ extruder: 1, name: "key='extruder' value='2' > note" });
+  });
+
   it("put instances on the file's own plates, not one in a comment", () => {
     const plates = parsePlates(`<config><plate><metadata key="plater_id" value="1"/>
 <model_instance><metadata key="object_id" value="4"/><metadata key="instance_id" value="0"/></model_instance></plate>

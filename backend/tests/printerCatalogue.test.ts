@@ -20,6 +20,7 @@ import { SLICER_TABLES } from "../../scripts/printers/lib/optionTypes.mjs";
 import { readPrusaProfiles } from "../../scripts/printers/lib/prusa.mjs";
 import { writeCatalogue } from "../../scripts/printers/lib/write.mjs";
 import {
+  droppedKeys,
   enumListValues,
   nullableKeys,
   optionTypes,
@@ -449,6 +450,18 @@ describe("the catalogue generator", () => {
     });
     // Declared by add_nullable or marked so; the generated overrides aren't read at all.
     expect(nullableKeys(source).toSorted()).toEqual(["marked", "nullable"]);
+    // The declared ones handle_legacy drops all the same, from the set it looks keys up in, in it (OrcaSlicer's) or
+    // beside it (PrusaSlicer's); one it doesn't declare it drops anyway.
+    const dropping = (body: string, outside = "") =>
+      `PrintConfigDef::PrintConfigDef() { def = this->add("plain", coBool); def = this->add("kept", coBool); }
+      ${outside}
+      void PrintConfigDef::handle_legacy(t_config_option_key &opt_key, std::string &value) {
+        ${body}
+        if (gone.find(opt_key) != gone.end()) { opt_key = ""; return; }
+      }`;
+    expect(droppedKeys(dropping('static std::set<std::string> gone = { "plain", "undeclared" };'))).toEqual(["plain"]);
+    expect(droppedKeys(dropping("", 'static std::set<std::string> gone = {\n "plain" };'))).toEqual(["plain"]);
+    expect(() => droppedKeys(dropping(""))).toThrow(/ignore list not found/);
     // A declaration it can't read stops it, so a release's new kind isn't left out unnoticed.
     expect(() =>
       optionTypes("PrintConfigDef::PrintConfigDef() { add(key_for(1), coBool); } void PrintConfigDef::handle_legacy("),
@@ -1091,6 +1104,7 @@ describe("the catalogue generator", () => {
       t.enumValues !== undefined &&
       enumLists(t).every((key) => Object.keys(t.enumValues[key] ?? {}).length > 0) &&
       Array.isArray(t.nullableKeys) &&
+      Array.isArray(t.droppedKeys) &&
       t.extruderKeys?.length > 0;
     expect(orcaFormat.filter((id: string) => !whole(tables[id]))).toEqual([]);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-defaults-"));
@@ -1369,11 +1383,12 @@ describe("the catalogue generator", () => {
       for (const [name, own] of [
         // A process's layer height, which a printer preset can't hold, and a list of text and a number, which the slicer
         // refuses, so the inherited one stays. It reads the file by key and stops there: a setting before it is read,
-        // one after it isn't.
+        // one after it isn't. A key it doesn't declare it passes over first, its list unread, so not where it stops.
         [
           "Acme One 0.4",
           {
             instantiation: "true",
+            a_future_option: [1, "x"],
             layer_height: "0.2",
             retraction_length: ["0.8", 1.2],
             deretraction_speed: ["33"],
@@ -1425,6 +1440,53 @@ describe("the catalogue generator", () => {
         expect(read.problems).toEqual([
           `${path.join("Acme", "machine", "Acme One 0.4.json")}: retraction_length given as a list the slicer refuses, and reads no further`,
         ]);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("passes over an Orca setting the slicer declares and drops, as it does: not applied, nor where it stops", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-dropped-"));
+    const write = (file: string, json: object) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), JSON.stringify(json));
+    };
+    try {
+      write("Acme.json", {
+        name: "Acme",
+        machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
+      });
+      write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
+      // Elegoo Slicer declares silent_mode and tree_support_with_infill and drops both (handle_legacy's ignore list):
+      // the one isn't applied, the other's refused list doesn't stop it. Bambu Studio applies silent_mode and doesn't
+      // declare tree_support_with_infill, which it passes over too.
+      write("Acme/machine/Acme One 0.4.json", {
+        type: "machine",
+        name: "Acme One 0.4",
+        instantiation: "true",
+        printer_model: "Acme One",
+        silent_mode: "1",
+        tree_support_with_infill: ["0", 1],
+        z_hop: ["0.66"],
+      });
+      for (const [name, condition] of [
+        ["Hop", "z_hop[0] == 0.66"],
+        ["Quiet", "silent_mode"],
+      ])
+        write(`Acme/process/${name}.json`, {
+          type: "process",
+          name,
+          instantiation: "true",
+          compatible_printers_condition: condition,
+        });
+      for (const [id, processes] of [
+        ["bambustudio", ["Hop", "Quiet"]],
+        ["elegooslicer", ["Hop"]],
+      ] as const) {
+        const read = readOrcaProfiles(dir, { id });
+        expect([id, read.vendors[0].models[0].variants[0].processes.map((p: any) => p.name)]).toEqual([id, processes]);
+        expect([id, read.problems]).toEqual([id, []]);
       }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

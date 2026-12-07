@@ -106,6 +106,7 @@ function slicerOf(id) {
     rules: { types: new Map([...tables.options, ["num_extruders", "coInt"]]), bambu: BAMBU_PARSER.has(own) },
     printerKeys: new Set(Object.keys(tables.printerDefaults)),
     nullable: new Set(tables.nullableKeys),
+    dropped: new Set(tables.droppedKeys),
     readsIncludes: READS_INCLUDES.has(own),
     keepsLists: KEEPS_LISTS.has(own),
     emptyIsZero: EMPTY_IS_ZERO.has(own),
@@ -295,27 +296,35 @@ const readableList = (list) =>
   new Set(list.map((v) => (Array.isArray(v) ? "array" : typeof v))).size <= 1 &&
   list.every((v) => (Array.isArray(v) ? readableList(v) : typeof v === "string"));
 
+/** Whether the slicer passes over a preset file's setting before it reads the value (handle_legacy): one it doesn't
+ *  declare, or one it drops all the same (tree_support_with_infill). */
+const passedOver = (slicer, key) => !slicer.types.has(key) || slicer.dropped.has(key);
+
+/** Whether a preset file's setting stops the slicer reading the file: a list it refuses (readableList) of one it reads,
+ *  load_from_json breaking there. */
+const stopsAt = (slicer, key, v) =>
+  !FACTS.has(key.toLowerCase()) && !passedOver(slicer, key) && Array.isArray(v) && !readableList(v);
+
 /** The keys of a preset file the slicer reads: in its JSON object's order, by key (nlohmann::json holds one in a
- *  std::map), as far as the first setting given as a list it refuses (readableList), that one among them, where
- *  load_from_json stops reading the file. Its facts all, which the reader needs to place the preset; presetProblems
- *  says where it stopped. */
-const readKeys = (own) => {
+ *  std::map), as far as the first that stops it (stopsAt), that one among them. Its facts all, which the reader needs
+ *  to place the preset; presetProblems says where it stopped. */
+const readKeys = (own, slicer) => {
   const keys = Object.keys(own);
-  const stop = keys
-    .filter((k) => !FACTS.has(k.toLowerCase()) && Array.isArray(own[k]) && !readableList(own[k]))
-    .toSorted()[0];
+  const stop = keys.filter((k) => stopsAt(slicer, k, own[k])).toSorted()[0];
   return new Set(stop === undefined ? keys : keys.filter((k) => FACTS.has(k.toLowerCase()) || k <= stop));
 };
 
 /** A preset's settings as the slicer loads them: those it reads (readKeys) from text or a list it reads alone, anything
  *  else (null, a number, true, a list of mixed items) passed over as an invalid JSON type, so the inherited one, or
- *  its default, stays. Its facts as given. */
-const given = (own) => {
-  const read = readKeys(own);
+ *  its default, stays, as for one it drops (passedOver). Its facts as given. */
+const given = (own, slicer) => {
+  const read = readKeys(own, slicer);
   return Object.fromEntries(
     Object.entries(own).filter(
       ([k, v]) =>
-        read.has(k) && (FACTS.has(k.toLowerCase()) || typeof v === "string" || (Array.isArray(v) && readableList(v))),
+        read.has(k) &&
+        (FACTS.has(k.toLowerCase()) ||
+          (!slicer.dropped.has(k) && (typeof v === "string" || (Array.isArray(v) && readableList(v))))),
     ),
   );
 };
@@ -325,9 +334,9 @@ const given = (own) => {
 // that one as the slicer reads it, an empty list too. One past where the slicer stops reading the file (readKeys)
 // neither.
 const REFUSED_FIT = Symbol("refused fit");
-const refusedFit = (own, inherited) => {
+const refusedFit = (own, inherited, slicer) => {
   const refused = new Set(inherited);
-  const read = readKeys(own);
+  const read = readKeys(own, slicer);
   for (const key of ["compatible_printers", "compatible_printers_condition"]) {
     const v = read.has(key) ? own[key] : undefined;
     const unread =
@@ -388,9 +397,7 @@ function presetProblems(file, json, slicer) {
   const problems = [];
   if (slicer.readsIncludes && json.includes != null)
     problems.push(`${file}: includes ${JSON.stringify(json.includes)}, which the reader doesn't apply`);
-  const refused = Object.entries(json).filter(
-    ([k, v]) => !FACTS.has(k.toLowerCase()) && Array.isArray(v) && !readableList(v),
-  );
+  const refused = Object.entries(json).filter(([k, v]) => stopsAt(slicer, k, v));
   if (refused.length)
     problems.push(
       `${file}: ${refused.map(([k]) => k).join(", ")} given as a list the slicer refuses, and reads no further`,
@@ -431,7 +438,7 @@ function readFilaments(profiles, bundles, problems, slicer) {
       const own = presets.get(name) ?? library.get(name);
       if (!own || seen.has(name)) return null;
       const base = own.inherits ? (resolve(own.inherits, new Set(seen).add(name)) ?? {}) : {};
-      const merged = { ...base, ...given(own), [REFUSED_FIT]: refusedFit(own, base[REFUSED_FIT]) };
+      const merged = { ...base, ...given(own, slicer), [REFUSED_FIT]: refusedFit(own, base[REFUSED_FIT], slicer) };
       resolved.set(name, merged);
       return merged;
     };
@@ -567,9 +574,9 @@ export function readOrcaProfiles(sourceDir, source) {
           else result.problems.push(`${vendorDir}: ${name} inherits missing ${parent}`);
         }
       }
-      const merged = { ...base, [REFUSED_FIT]: refusedFit(own, base[REFUSED_FIT]) };
+      const merged = { ...base, [REFUSED_FIT]: refusedFit(own, base[REFUSED_FIT], slicer) };
       // A nil the slicer refuses, which fails the file (presetProblems), passed over: the inherited one left.
-      for (const [k, v] of Object.entries(given(own)))
+      for (const [k, v] of Object.entries(given(own, slicer)))
         if (k !== "inherits" && k !== "instantiation" && !refusedNil(slicer, k, v)) merged[k] = v;
       merged.instantiation = own.instantiation;
       resolved[kind].set(name, merged);
@@ -588,7 +595,7 @@ export function readOrcaProfiles(sourceDir, source) {
           ? paddedSettings(own.inherits, new Set(seen).add(name))
           : slicer.defaults;
       const settings = { ...parent };
-      for (const [key, v] of Object.entries(given(own))) {
+      for (const [key, v] of Object.entries(given(own, slicer))) {
         if (key === "inherits" || key === "instantiation" || refusedNil(slicer, key, v)) continue;
         const value = settingValue(slicer, key, v);
         if (value === undefined) delete settings[key];

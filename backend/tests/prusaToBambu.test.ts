@@ -230,6 +230,10 @@ describe("a PrusaSlicer project's files", () => {
       "<config><object id='3'><metadata type='object' key='extruder' value='2'/></object></config>",
     );
     expect(quoted["3"]).toMatchObject({ extruder: 2 });
+    // A `>` in a value doesn't end its tag, so the text after it isn't read as attributes.
+    const angled = parsePrusaModelConfig(`<config><object id="3"><metadata type="object" key="extruder" value="1"/>
+  <metadata type="object" key="name" value="type='object' key='extruder' value='2' > x"/></object></config>`);
+    expect(angled["3"]).toMatchObject({ name: "type='object' key='extruder' value='2' > x", extruder: 1 });
     // Before PrusaSlicer 2.4 a modifier said only that; text is decoded once.
     const older = parsePrusaModelConfig(`<config><object id="7">
   <metadata type="object" key="name" value="Tom &amp;amp; Jerry"/>
