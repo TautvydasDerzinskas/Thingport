@@ -75,7 +75,6 @@ function callArguments(text, open) {
   throw new Error(`unclosed call at ${open}`);
 }
 
-const literals = (text) => [...text.matchAll(/"([A-Za-z0-9_]+)"/g)].map((m) => m[1]);
 const lastMatch = (text, re) => [...text.matchAll(re)].at(-1);
 const lastWord = (text) => /(\w+)\W*$/.exec(text)?.[1];
 
@@ -133,7 +132,16 @@ function keysOf(expr, code, plain, at) {
         return { key: key[1], bind };
       });
     }
-    if (loop) return literals(loop[1]).map((key) => ({ key, bind: {} }));
+    if (loop) {
+      // Each entry a key's literal, as keyList reads a list: one that isn't stops it, rather than leave that key out.
+      const entries = loop[1].split(",").map((entry) => entry.trim());
+      if (entries.at(-1) === "") entries.pop();
+      return entries.map((entry) => {
+        const key = /^"([A-Za-z0-9_]+)"$/.exec(entry)?.[1];
+        if (!key) throw new Error(`for (… ${expr} : {…}): can't read the entry ${entry || "(empty)"}`);
+        return { key, bind: {} };
+      });
+    }
   }
   throw new Error(`can't read the key of add(${expr}, …): teach option-types.mjs this declaration`);
 }

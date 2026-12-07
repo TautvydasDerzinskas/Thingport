@@ -436,6 +436,12 @@ describe("the catalogue generator", () => {
     expect(() =>
       optionTypes("PrintConfigDef::PrintConfigDef() { add(key_for(1), coBool); } void PrintConfigDef::handle_legacy("),
     ).toThrow(/can't read the key/);
+    // So does a loop over keys with an entry that isn't a key's literal, rather than leave that key out.
+    expect(() =>
+      optionTypes(
+        'PrintConfigDef::PrintConfigDef() { for (const char* key : {"first_option", second_key}) { def = this->add(key, coBool); } } void PrintConfigDef::handle_legacy(',
+      ),
+    ).toThrow(/can't read the entry second_key/);
   });
 
   it("reads each printer option's default from the slicer's own declarations, as a preset file writes it", () => {
@@ -1079,6 +1085,56 @@ describe("the catalogue generator", () => {
       expect(fits("qidistudio")).toEqual(["One material"]);
       expect(fits("orcaslicer")).toEqual([]);
       expect(fits("crealityprintlink")).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads an empty list of nozzle sizes as each fork's own reader does, and a variant's escapes as the slicer does", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-empty-"));
+    const write = (file: string, json: object) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), JSON.stringify(json));
+    };
+    try {
+      write("Acme.json", {
+        name: "Acme",
+        machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
+      });
+      write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
+      const machine = (name: string, own: object) =>
+        write(`Acme/machine/${name}.json`, {
+          type: "machine",
+          name,
+          instantiation: "true",
+          printer_model: "Acme One",
+          ...own,
+        });
+      machine("Acme One empty", { nozzle_diameter: [] });
+      machine("Acme One escaped", { printer_variant: "0\\.6", nozzle_diameter: ["0.4"] });
+      for (const [name, condition] of [
+        ["None", "num_extruders == 0"],
+        ["One zero", "num_extruders == 1 and nozzle_diameter[0] == 0"],
+      ])
+        write(`Acme/process/${name}.json`, {
+          type: "process",
+          name,
+          instantiation: "true",
+          compatible_printers_condition: condition,
+        });
+      const variants = (id: string) => readOrcaProfiles(dir, { id }).vendors[0].models[0].variants;
+      const empty = (id: string) => {
+        const variant = variants(id).find((v: any) => v.preset === "Acme One empty");
+        return [variant.processes.map((p: any) => p.name), variant.extruders];
+      };
+      // Bambu Studio's, QIDI Studio's, Creality Print's and Anycubic's readers leave it empty, no extruders to a
+      // condition; OrcaSlicer's and the other forks' read it as one 0. The catalogue lists one either way.
+      for (const id of ["bambustudio", "qidistudio", "crealityprintlink", "anycubicslicernext"])
+        expect([id, ...empty(id)]).toEqual([id, ["None"], 1]);
+      for (const id of ["orcaslicer", "elegooslicer", "orca-flashforge", "snapmaker-orca"])
+        expect([id, ...empty(id)]).toEqual([id, ["One zero"], 1]);
+      // 0\\.6 is 0.6 to the slicer, which names the nozzle, not the 0 before its backslash.
+      expect(variants("orcaslicer").find((v: any) => v.preset === "Acme One escaped").nozzle).toBe("0.6");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

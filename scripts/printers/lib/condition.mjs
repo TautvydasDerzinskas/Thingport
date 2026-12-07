@@ -189,11 +189,12 @@ export const holdsNil = (type, text) =>
  * A setting's value as a condition reads it, from its text: read as the slicer reads its option's type (`type`, from
  * optionTypes.mjs; each type's deserialize in Config.hpp), then given to the condition as its placeholder parser gives
  * that type. `slicer` is "prusa" or "orca", where they differ; `enums`, the number each name of a list of enums stands
- * for (optionTypes.mjs). Undefined where a condition gets no value it can read: text the type refuses, PrusaSlicer's
+ * for (optionTypes.mjs); `emptyIsZero`, whether its list of numbers reads an empty text as a single 0 (OrcaSlicer's,
+ * the default for "orca": slicerFloats). Undefined where a condition gets no value it can read: text the type refuses, PrusaSlicer's
  * lists of enums, and a float-or-percent given as a percent or naming a line width, which the slicer works out from
  * other settings.
  */
-export function optionValue(type, key, text, slicer, enums) {
+export function optionValue(type, key, text, slicer, enums, { emptyIsZero = slicer === "orca" } = {}) {
   const orca = slicer === "orca";
   // A single number, unread where the stream fails: none, or one past the type's range (1e309).
   const scalar = (integers = false) => {
@@ -224,7 +225,7 @@ export function optionValue(type, key, text, slicer, enums) {
       return slicerFloats(text, { integers: true });
     case "coFloats":
     case "coPercents":
-      return slicerFloats(text, { emptyIsZero: orca });
+      return slicerFloats(text, { emptyIsZero });
     case "coFloatsOrPercents":
       // Only OrcaSlicer's placeholder parser reads these; an item given as a percent is unreadable, as above.
       if (!orca || key.endsWith("line_width")) return undefined;

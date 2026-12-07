@@ -282,8 +282,17 @@ type Resolved = {
   transform: string | null;
 };
 
+/** An object's id as the slicers read it, a whole number (`01` is 1), else as it's written. */
+function canonicalId(id: string | number | undefined): string {
+  const text = String(id).trim();
+  return /^\d+$/.test(text) ? text.replace(/^0+(?=\d)/, "") : String(id);
+}
+const sameId = (a: string | number | undefined, b: string | number | undefined) => canonicalId(a) === canonicalId(b);
+/** An object's identity: its model file and its id, as the slicers read it. */
+const objectKey = (filePath: string, objectId: string) => `${pathKey(filePath)}::${canonicalId(objectId)}`;
+
 function getObject(parsedModels: Record<string, ParsedModel>, filePath: string, objectId: string): ModelObject | null {
-  return parsedModels[pathKey(filePath)]?.objects.find((o) => String(o.id) === String(objectId)) ?? null;
+  return parsedModels[pathKey(filePath)]?.objects.find((o) => sameId(o.id, objectId)) ?? null;
 }
 
 /** Follows single-component wrappers down to a mesh, composing their transforms on the way; null for one that holds
@@ -297,7 +306,7 @@ function resolveTarget(
   transform: string | null,
   seen: Set<string>,
 ): Resolved | null {
-  const mark = `${pathKey(filePath)}::${objectId}`;
+  const mark = objectKey(filePath, objectId);
   if (seen.has(mark)) return null;
   seen.add(mark);
   const obj = getObject(parsedModels, filePath, objectId);
@@ -329,8 +338,8 @@ function partInfo(wrapper: Partial<ObjectSettings>, componentObjectId: string, c
   // can share an id, the objects being in two model files.
   const atPlace = parts[componentIndex];
   return (
-    (atPlace && String(atPlace.id) === String(componentObjectId) ? atPlace : undefined) ||
-    parts.find((p) => String(p.id) === String(componentObjectId)) ||
+    (atPlace && sameId(atPlace.id, componentObjectId) ? atPlace : undefined) ||
+    parts.find((p) => sameId(p.id, componentObjectId)) ||
     atPlace || {
       name: wrapper.name || "",
       extruder: wrapper.extruder || 1,
@@ -447,7 +456,7 @@ export function flattenProject({
     own: Record<string, string>,
     partSettings: Record<string, string>,
   ): { id: number; triangles: number } | null {
-    const meshKey = `${pathKey(filePath)}::${objectId}`;
+    const meshKey = objectKey(filePath, objectId);
     const key = `${meshKey}|${extruder}|${settingsKey(own)}|${settingsKey(partSettings)}`;
     const existing = meshObjects.get(key);
     if (existing !== undefined) return existing;
@@ -483,7 +492,7 @@ export function flattenProject({
     if (!node) return [];
     const local = node.transform ?? IDENTITY;
     if (node.kind === "mesh") return [{ ...info, body: node.obj.body, localTransform: local }];
-    const mark = `${pathKey(node.filePath)}::${node.objectId}`;
+    const mark = objectKey(node.filePath, node.objectId);
     if (ancestors.has(mark)) return [];
     const inside = new Set(ancestors).add(mark);
     const out: Part[] = [];

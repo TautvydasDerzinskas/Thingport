@@ -51,7 +51,7 @@ const settingValue = (slicer, key, v) => {
   const nested = Array.isArray(v) && v.some(Array.isArray);
   if (type === "coStrings" && Array.isArray(v) && !nested) return v.map(String);
   const text = Array.isArray(v) ? jsonListText(v, SEPARATORS[type] ?? ",", type === "coStrings") : String(v);
-  return optionValue(type, key, text, "orca", slicer.enums[key]);
+  return optionValue(type, key, text, "orca", slicer.enums[key], { emptyIsZero: slicer.emptyIsZero });
 };
 
 // The slicers whose placeholder parser is Bambu Studio's (PlaceholderParser.cpp): it refuses an index on a single value
@@ -62,6 +62,10 @@ const BAMBU_PARSER = new Set(["bambustudio", "crealityprintlink", "qidistudio"])
 // The slicers that neither pad a printer preset's lists (extend_default_config_length) nor size them to its nozzles
 // (set_num_extruders) as they load their vendors' presets, calling Preset::normalize alone: they keep them as written.
 const KEEPS_LISTS = new Set(["bambustudio", "qidistudio"]);
+
+// The slicers whose ConfigOptionFloats::deserialize reads an empty text as a single 0 (OrcaSlicer's): the others'
+// (Bambu Studio's, QIDI Studio's, Creality Print's, Anycubic's) leave the list empty.
+const EMPTY_IS_ZERO = new Set(["orcaslicer", "elegooslicer", "orca-flashforge", "snapmaker-orca"]);
 
 // The slicers whose set_num_extruders first makes one extruder variant list per nozzle and rebuilds the variants from it
 // (extend_extruder_variant): the other forks size each list alone.
@@ -89,6 +93,7 @@ function slicerOf(id) {
     nullable: new Set(tables.nullableKeys),
     readsIncludes: READS_INCLUDES.has(own),
     keepsLists: KEEPS_LISTS.has(own),
+    emptyIsZero: EMPTY_IS_ZERO.has(own),
     extendsVariants: EXTENDS_VARIANTS.has(own),
     padsEachPreset: PADS_EACH_PRESET.has(own),
     // The options it sizes to a printer's nozzles (its extruder option keys), and to its extruder variants or twice
@@ -613,12 +618,14 @@ export function readOrcaProfiles(sourceDir, source) {
         settings = setOver({ ...slicer.defaults }, r, slicer);
         sizeLists(settings, slicer);
       }
-      // One per nozzle size, as the slicer counts them; never fewer than one, as an empty list reads as one 0.
-      const extruders = settings.nozzle_diameter.length;
+      // One per nozzle size, as the slicer counts them for a condition: none for an empty list where it stays empty
+      // (EMPTY_IS_ZERO). The catalogue lists the printer with one all the same.
+      const nozzles = settings.nozzle_diameter.length;
+      const extruders = Math.max(1, nozzles);
       // Its notes, model and variant among the settings, unescaped as the slicer reads them.
       const env = {
         ...settings,
-        num_extruders: extruders,
+        num_extruders: nozzles,
         printer_technology: "FFF",
         // The preset's own name, which the slicer gives a condition too (Preset.cpp).
         printer_preset: name,
@@ -638,8 +645,9 @@ export function readOrcaProfiles(sourceDir, source) {
       const fits = processes.filter(goesWith);
       model.variants.push({
         preset: name,
-        // A variant that names no size ("HS") leaves it to the nozzle's.
-        nozzle: nozzleName(r.printer_variant) ?? nozzleName(settings.nozzle_diameter[0]),
+        // Its variant as the slicer reads it (`0\\.6` is 0.6), where it names a size; one that names none ("HS")
+        // leaves it to the nozzle's.
+        nozzle: nozzleName(settings.printer_variant ?? r.printer_variant) ?? nozzleName(settings.nozzle_diameter[0]),
         extruders,
         bed: bedGeometry(parsePoints(r.printable_area)),
         exclude: exclude.length ? exclude : null,

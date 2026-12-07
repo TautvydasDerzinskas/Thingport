@@ -1030,6 +1030,14 @@ describe("the PrusaSlicer copy's objects", () => {
       meshes: "",
     });
     await expect(generate(missing, { output: "prusa" })).rejects.toThrow(/object 5, which it hasn't got/);
+    // An id with a leading zero is the same whole number, as the slicers read it.
+    const padded = await projectZip({
+      root: triangleMesh("1"),
+      build: `<item objectid="01" printable="1"/>`,
+      meshes: "",
+    });
+    const { zip: same } = await generate(padded, { output: "prusa" });
+    expect(vertices(await readOut(same, "3D/3dmodel.model"))).toHaveLength(3);
     // An item in a comment isn't one: the slicers skip it.
     const commented = await projectZip({
       root: triangleMesh("1"),
