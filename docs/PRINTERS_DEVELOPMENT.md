@@ -120,7 +120,15 @@ Thingport's slicer id when Thingport opens files in it, and `brand` when it's th
 their printers comes first. Use a release of the slicer's own repository, and check its licence: profiles are taken
 from the slicers' AGPL and LGPL releases, never from a settings repository without a licence. For an `orca` source, run
 `node scripts/printers/option-types.mjs` for its option types, enum numbers, printer defaults and options that may be
-nil too; `tests/printerCatalogue.test.ts` checks each has them, none of the first three empty.
+nil too; `tests/printerCatalogue.test.ts` checks each has them: option types and printer defaults not empty, and the
+numbers of each list of enums it declares.
+
+Those tables say how the slicer reads a value, not how it loads its presets, which forks change. Read the pinned
+release's placeholder parser, `ConfigOptionFloats::deserialize`, `Preset::normalize` and its vendor loader
+(`load_vendor_configs_from_json`), then add the source's id to each set in `lib/orca.mjs` whose rule it shares with
+the slicer the set names: `BAMBU_PARSER`, `KEEPS_LISTS`, `EMPTY_IS_ZERO`, `EXTENDS_VARIANTS`, `NOZZLE_ROWS`,
+`PADS_EACH_PRESET` and `READS_INCLUDES`. Each set's comment says what to look for. Add a profile fixture to the
+catalogue test for each rule it differs from OrcaSlicer in: the tests pass whichever sets a new id is in.
 
 When records of one printer don't come together, prefer a rule in `lib/identity.mjs` that explains the difference;
 `ALIAS_OVERLAY` is for renames no rule can infer, and should stay short.

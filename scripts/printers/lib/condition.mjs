@@ -22,6 +22,32 @@ function literalText(quoted) {
   });
 }
 
+// The largest whole number Boost Spirit's real parser gathers a double's digits in (an unsigned 64-bit one).
+const ACCUMULATOR_MAX = 2n ** 64n - 1n;
+
+/** Whether the parsers' Boost Spirit (1.83, 1.84) reads a fraction literal (strict_double): its digits gathered into a
+ *  whole number as far as it holds them, the whole part's others counted and the fraction's dropped, then scaled by
+ *  ten to the exponent, plus those counted, less the fraction digits gathered; a scale past 308, or under -614, it
+ *  refuses (real_impl.hpp's scale). One that overflows within that reads as infinity, as it does in C++. */
+function fractionReads(literal) {
+  const [, whole, fraction = "", exponent = "0"] = /^(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(literal);
+  let digits = 0n;
+  let excess = 0;
+  for (const d of whole) {
+    if (excess || digits * 10n + BigInt(d) > ACCUMULATOR_MAX) excess++;
+    else digits = digits * 10n + BigInt(d);
+  }
+  let gathered = 0;
+  if (!excess)
+    for (const d of fraction) {
+      if (digits * 10n + BigInt(d) > ACCUMULATOR_MAX) break;
+      digits = digits * 10n + BigInt(d);
+      gathered++;
+    }
+  const scale = Number(exponent) + excess - gathered;
+  return scale <= 308 && scale >= -614;
+}
+
 function tokenize(src) {
   const out = [];
   let i = 0;
@@ -43,9 +69,13 @@ function tokenize(src) {
     const m = TOKEN.exec(src);
     if (!m || TOKEN.lastIndex === i) throw new Error(`bad token at ${JSON.stringify(src.slice(i, i + 20))}`);
     const [, num, string, ident, op] = m;
-    // A number with neither a point nor an exponent is a whole one (int_), any other a fraction (strict_double).
-    if (num !== undefined) out.push({ kind: "num", value: Number(num), integer: /^\d+$/.test(num) });
-    else if (string !== undefined) out.push({ kind: "str", value: string });
+    // A number with neither a point nor an exponent is a whole one (int_), any other a fraction (strict_double). One
+    // past an int, or a fraction scaled past what Spirit reads, the parsers refuse.
+    if (num !== undefined) {
+      const integer = /^\d+$/.test(num);
+      if (integer ? Number(num) > INT_RANGE[1] : !fractionReads(num)) throw new Error(`number out of range: ${num}`);
+      out.push({ kind: "num", value: Number(num), integer });
+    } else if (string !== undefined) out.push({ kind: "str", value: string });
     else if (ident !== undefined) {
       // Keywords are lower case, as the parsers spell them.
       if (WORDS.has(ident)) out.push({ kind: "op", value: ident });

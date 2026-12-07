@@ -5,7 +5,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { Condition, holdsNil, optionValue, slicerStrings } from "./condition.mjs";
+import { Condition, holdsNil, optionValue, slicerPoints, slicerStrings } from "./condition.mjs";
 import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
 import { ORCA_EXTRUDER_KEYS, SLICER_TABLES } from "./optionTypes.mjs";
 
@@ -51,6 +51,11 @@ function jsonListText(list, separator, quoted) {
     })
     .join("");
 }
+/** The points a printer preset gives (printable_area, bed_exclude_area) as its conditions read them (slicerPoints),
+ *  from the text the slicer makes of a JSON list: none where it gives none, or where `read`, the setting it was read
+ *  as, is none, refused (an OrcaSlicer exclusion's `|`) or passed over. */
+const givenPoints = (v, read) =>
+  v == null || read === undefined ? [] : slicerPoints(Array.isArray(v) ? jsonListText(v, ",", false) : String(v));
 /** A machine setting as a condition reads it, by the type the slicer reads its option as (optionValue), from the text
  *  the slicer makes of a JSON list; a flat list of strings is its strings. Undefined where a condition gets nothing it
  *  can read: a key the slicer doesn't declare, which it passes over (handle_legacy), and one a printer preset doesn't
@@ -632,8 +637,6 @@ export function readOrcaProfiles(sourceDir, source) {
         result.problems.push(`${vendorDir}: ${name} names printer model ${JSON.stringify(modelName)}, not listed`);
         continue;
       }
-      let exclude = parsePoints(r.bed_exclude_area);
-      if (exclude.every(([x, y]) => x === 0 && y === 0)) exclude = [];
       // Every setting the machine gives, and the slicer's own default for each other one a printer preset holds, as a
       // condition reads them, so a condition reading one isn't refused; its lists sized as the slicer sizes them.
       let settings;
@@ -642,6 +645,9 @@ export function readOrcaProfiles(sourceDir, source) {
         settings = setOver({ ...slicer.defaults }, r, slicer);
         sizeLists(settings, slicer);
       }
+      // Its bed and the areas off it as the conditions it's matched by read them (`250mm` is 250).
+      let exclude = givenPoints(r.bed_exclude_area, settings.bed_exclude_area);
+      if (exclude.every(([x, y]) => x === 0 && y === 0)) exclude = [];
       // One per nozzle size, as the slicer counts them for a condition: none for an empty list where it stays empty
       // (EMPTY_IS_ZERO). The catalogue lists the printer with one all the same.
       const nozzles = settings.nozzle_diameter.length;
@@ -673,7 +679,7 @@ export function readOrcaProfiles(sourceDir, source) {
         // leaves it to the nozzle's.
         nozzle: nozzleName(settings.printer_variant ?? r.printer_variant) ?? nozzleName(settings.nozzle_diameter[0]),
         extruders,
-        bed: bedGeometry(parsePoints(r.printable_area)),
+        bed: bedGeometry(givenPoints(r.printable_area, settings.printable_area)),
         exclude: exclude.length ? exclude : null,
         extruderBeds: extruderBeds.length ? extruderBeds : null,
         // As the conditions it was matched by read it (`250mm` is 250): none where it gives none, or one that can't be

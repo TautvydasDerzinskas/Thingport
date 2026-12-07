@@ -154,6 +154,18 @@ describe("the catalogue generator", () => {
     expect(test("num_extruders == 1.0000001")).toBe(false);
     expect(test("num_extruders < 1.000000001 and num_extruders > 0.999999999")).toBe(true);
     expect(test("num_extruders <= 1 and num_extruders >= 1 and !(num_extruders < 1)")).toBe(true);
+    // A number literal as the parsers' Boost Spirit reads one: a fraction scaled by at most 10^308 (`0.1e309` is
+    // 1e308) and at least 10^-614, a whole number an int.
+    expect(test("nozzle_diameter[0] <= 1e308 and 0.1e309 > 1 and num_extruders > 1e-614")).toBe(true);
+    expect(test("nozzle_diameter[2147483647] == 0.4")).toBe(true);
+    // Digits past 64 bits in the whole part are counted into the scale: 1 followed by 20 zeros, then e308, is past.
+    for (const src of [
+      "nozzle_diameter[0] <= 1e309",
+      "num_extruders > 1e-615",
+      "nozzle_diameter[2147483648] == 0.4",
+      `num_extruders < 1${"0".repeat(20)}e308`,
+    ])
+      expect(() => test(src)).toThrow(/number out of range/);
     // And, or and not only take true or false values; a condition holds only where it comes to true.
     expect(() => test("num_extruders == 2 and -num_extruders")).toThrow(/isn't true or false/);
     expect(() => test("num_extruders == 1 or nozzle_diameter[0]")).toThrow(/isn't true or false/);
@@ -1146,7 +1158,7 @@ describe("the catalogue generator", () => {
     }
   });
 
-  it("reads a printer list of empty text as naming none, and an Orca printer's extrusion mode and height as its conditions do", () => {
+  it("reads a printer list of empty text as naming none, and an Orca printer's extrusion mode, height and bed as its conditions do", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-blank-"));
     const write = (file: string, json: object) => {
       fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -1158,11 +1170,12 @@ describe("the catalogue generator", () => {
         machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
       });
       write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
-      for (const [name, relative, height] of [
-        ["Acme One 0.4", "1,0", "250mm"],
-        ["Acme One absolute", "0", "high"],
-        ["Acme One words", "true", "-5"],
-      ])
+      for (const [name, relative, height, bed] of [
+        ["Acme One 0.4", "1,0", "250mm", { printable_area: "0x0,250mmx0,250mmx210,0x210" }],
+        // An exclusion holding a `;`, which OrcaSlicer refuses.
+        ["Acme One absolute", "0", "high", { bed_exclude_area: "0x0,20x0,20x20;0x20" }],
+        ["Acme One words", "true", "-5", { bed_exclude_area: ["0x0", "20mmx0", "20mmx20", "0x20"] }],
+      ] as const)
         write(`Acme/machine/${name}.json`, {
           type: "machine",
           name,
@@ -1170,6 +1183,7 @@ describe("the catalogue generator", () => {
           printer_model: "Acme One",
           use_relative_e_distances: relative,
           printable_height: height,
+          ...bed,
         });
       // A list of printers given as empty text names none, as the slicer reads a list of text: its condition runs.
       const blank = { compatible_printers: "", compatible_printers_condition: "true" };
@@ -1200,6 +1214,18 @@ describe("the catalogue generator", () => {
         ["Acme One 0.4", ["Blank list", "Relative", "Tall"], true, 250],
         ["Acme One absolute", ["Blank list"], false, null],
         ["Acme One words", ["Blank list"], null, null],
+      ]);
+      // Its corners as the slicer reads them, `250mm` 250, not dropped; an exclusion it refuses is none.
+      expect(variants[0].bed).toMatchObject({ shape: "rectangle", x: 250, y: 210 });
+      expect(variants.map((v: any) => v.exclude)).toEqual([
+        null,
+        null,
+        [
+          [0, 0],
+          [20, 0],
+          [20, 20],
+          [0, 20],
+        ],
       ]);
       expect(Object.values(variants[0].filaments.products)).toContain("Blank filament");
     } finally {
