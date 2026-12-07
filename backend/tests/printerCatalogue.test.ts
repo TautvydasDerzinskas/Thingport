@@ -1779,7 +1779,7 @@ compatible_printers_condition = retract_lift_above[0] == 0
     }
   });
 
-  it("gives a PrusaSlicer printer the height its conditions read, none for a blank one", () => {
+  it("gives a PrusaSlicer printer the height and bed its conditions read, no height for a blank one", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prusa-heights-"));
     try {
       fs.mkdirSync(path.join(dir, "resources", "profiles"), { recursive: true });
@@ -1798,17 +1798,23 @@ max_print_height =
 
 [printer:Acme One left out]
 printer_model = ONE
+bed_shape = 0x0,250mmx0,250mmx210,0x210
 
 [print:Default height]
 compatible_printers_condition = max_print_height == 200
+
+[print:Wide bed]
+compatible_printers_condition = bed_shape[1] == "[250, 0]"
 `,
       );
       const { variants } = readPrusaProfiles(dir).vendors[0].models[0];
-      // Left out, the default, which its conditions read; blank, none, as a condition reading it is refused.
+      // Left out, the default, which its conditions read; blank, none, as a condition reading it is refused. The bed's
+      // corners as they read them too (250mm is 250).
       expect(variants.map((v: any) => [v.preset, v.height, v.processes.map((p: any) => p.name)])).toEqual([
         ["Acme One blank", null, []],
-        ["Acme One left out", 200, ["Default height"]],
+        ["Acme One left out", 200, ["Default height", "Wide bed"]],
       ]);
+      expect(variants[1].bed).toMatchObject({ shape: "rectangle", x: 250, y: 210 });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

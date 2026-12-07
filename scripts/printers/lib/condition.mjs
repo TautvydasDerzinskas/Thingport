@@ -106,6 +106,16 @@ export function slicerFloats(text, { emptyIsZero = false, integers = false } = {
   });
 }
 
+/** A list of points as the slicers read one (ConfigOptionPoints::deserialize): points at commas, none after a trailing
+ *  one, each "XxY", a coordinate read as far as it's a number (streamValue) and 0 where it isn't one or is left out. */
+export function slicerPoints(text) {
+  const coordinate = (part = "") => streamValue(part.trimStart()).value ?? 0;
+  return listItems(text).map((item) => {
+    const [x, y] = item.split("x");
+    return [coordinate(x), coordinate(y)];
+  });
+}
+
 /** One string as the slicers read it (unescape_string_cstyle): \n and \r unescaped, any other escaped character kept;
  *  undefined for a text ending in a lone backslash, which they refuse. */
 function slicerString(text) {
@@ -220,16 +230,11 @@ export function optionValue(type, key, text, slicer, enums) {
       const m = new RegExp(String.raw`^\s*(${NUMBER})\s*[,x]\s*(${NUMBER})\s*$`).exec(text);
       return m ? `${numberText(Number(m[1]))},${numberText(Number(m[2]))}` : undefined;
     }
-    case "coPoints": {
-      // Points at commas, each "XxY", a coordinate read as far as it's a number and 0 where it isn't one
-      // (deserialize); an item given as "[x, y]" (to_string). OrcaSlicer refuses one holding |, ; or .., a bed exclusion's.
+    case "coPoints":
+      // As slicerPoints reads them, an item given as "[x, y]" (to_string). OrcaSlicer refuses one holding |, ; or .., a
+      // bed exclusion's.
       if (orca && /[|;]|\.\./.test(text)) return undefined;
-      const coordinate = (part = "") => Number(streamNumber(part.trimStart()) ?? 0);
-      return listItems(text).map((item) => {
-        const [x, y] = item.split("x");
-        return `[${numberText(coordinate(x))}, ${numberText(coordinate(y))}]`;
-      });
-    }
+      return slicerPoints(text).map(([x, y]) => `[${numberText(x)}, ${numberText(y)}]`);
     case "coEnums": {
       // Only OrcaSlicer's placeholder parser reads one, an item as the number its name stands for; a name the enum
       // doesn't have is text the slicer refuses.

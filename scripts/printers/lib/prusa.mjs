@@ -5,8 +5,8 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { Condition, holdsNil, optionValue } from "./condition.mjs";
-import { bedGeometry, nozzleName, parsePoints } from "./geometry.mjs";
+import { Condition, holdsNil, optionValue, slicerPoints } from "./condition.mjs";
+import { bedGeometry, nozzleName } from "./geometry.mjs";
 import { PRUSA_EXTRUDER_KEYS, PRUSA_NULLABLE_KEYS, PRUSA_OPTIONS, PRUSA_PRINTER_DEFAULTS } from "./optionTypes.mjs";
 
 // How PrusaSlicer reads a condition: its option types, the count of extruders it gives one as a whole number, and its
@@ -168,7 +168,8 @@ export function readPrusaProfiles(sourceDir) {
       );
       const sizes = settings.nozzle_diameter;
       // Each per-extruder list one item per nozzle, as the slicer makes it when it loads the preset (Preset::normalize):
-      // cut, or grown with its first item (ConfigOptionVector::resize), or its default's first where it has none.
+      // cut, or grown with its first item (ConfigOptionVector::resize), or its default's first where it has none. But
+      // default_filament_profile, which set_num_extruders leaves as the printer gives it.
       for (const key of PRUSA_EXTRUDER_KEYS) {
         const list = settings[key];
         if (key === "default_filament_profile" || !Array.isArray(list)) continue;
@@ -212,7 +213,8 @@ export function readPrusaProfiles(sourceDir) {
         // Its variant as it names it where that says a size ("0.6", "HF0.4"), else its first nozzle's ("HS").
         nozzle: (nozzleName(keys.printer_variant) && keys.printer_variant) || nozzleName(sizes[0]),
         extruders,
-        bed: bedGeometry(parsePoints(get("bed_shape"))),
+        // Its corners as its conditions read them (`250mmx0` is 250,0), from the same text.
+        bed: bedGeometry(slicerPoints(String(keys.bed_shape ?? PRUSA_PRINTER_DEFAULTS.bed_shape).trim())),
         exclude: null,
         extruderBeds: null,
         // As its conditions read it (`250mm` is 250): the default where it's left out, none where it's blank or

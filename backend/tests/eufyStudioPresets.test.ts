@@ -691,6 +691,31 @@ describe("eufyMake Studio presets", () => {
     expect(overflowing.unreadable).toEqual(["max_print_height > 200"]);
   });
 
+  it("reads a true-or-false list's items and a single text as PrusaSlicer types them", () => {
+    // `1,` is one item, which an index past it reads; `0.20` a text where the option is one.
+    const bundle = built([
+      ...PRINTER,
+      "wipe = 1,",
+      "print_host = 0.20",
+      "[print:Second]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = wipe[1 + 0] == false",
+      "[print:First]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = wipe[1 + 0] == true",
+      "[print:Number]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = print_host + "x" == "0.2x"',
+      "[print:Text]",
+      "layer_height = 0.2",
+      'compatible_printers_condition = print_host + "x" == "0.20x"',
+      "[filament:F]",
+      "filament_type = PLA",
+    ]);
+    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["First", "Text"]);
+    expect(bundle.unreadable).toEqual([]);
+  });
+
   it("types the settings PrusaSlicer 2.5 has and its release dropped, as 2.5 does", () => {
     // True or false, and a number: a single value each, so neither is indexed, and each reads as what it is.
     const refused = ["infill_only_where_needed[1 + 0] == true", "wipe_tower_x[0] == 170"];
@@ -1106,6 +1131,8 @@ describe("eufyMake Studio presets", () => {
       "[filament:F]",
       "filament_type = PLA",
       "filament_retract_length = nil",
+      // One the release lets hold a nil, which 2.5 hasn't got.
+      "idle_temperature = nil",
     ]);
     expect(fine.unreadableValues).toEqual([]);
   });

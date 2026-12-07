@@ -15,7 +15,7 @@ import { readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Condition, holdsNil, optionValue } from "./lib/condition.mjs";
-import { PRUSA_OPTIONS } from "./lib/optionTypes.mjs";
+import { PRUSA_NULLABLE_KEYS, PRUSA_OPTIONS } from "./lib/optionTypes.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const OUT = path.join(ROOT, "backend/assets/slicers/eufystudio3d.json");
@@ -329,9 +329,12 @@ const PRUSA25_TYPES = {
 };
 
 /** Whether a setting holds a nil PrusaSlicer 2.5 refuses in its list ("Deserializing nil into a non-nullable object"),
- *  which fails the bundle. The only options it lets hold one (add_nullable), a filament's overrides of the printer's
- *  retraction, have no type here, so they're never refused. */
-const refusedNil = (key, text) => holdsNil(PRUSA25_TYPES[key] ?? PRUSA_OPTIONS.get(key), text);
+ *  which fails the bundle. The options it lets hold one (add_nullable), a filament's overrides of the printer's
+ *  retraction, have no type here, and those the release does (idle_temperature) are ones 2.5 hasn't got: neither is
+ *  refused. */
+const PRUSA_NULLABLE = new Set(PRUSA_NULLABLE_KEYS);
+const refusedNil = (key, text) =>
+  !PRUSA_NULLABLE.has(key) && holdsNil(PRUSA25_TYPES[key] ?? PRUSA_OPTIONS.get(key), text);
 
 /** The type PrusaSlicer 2.5 gives a setting a condition reads, where it's known here: PresetBundle's number of nozzles a
  *  whole number, which halves to one; the preset's name and a single text a text; and any other PrusaSlicer declares
@@ -490,7 +493,8 @@ function settingsEnv(keys) {
     // A single text quotes kept and escapes decoded (one it can't decode is refused bundle-wide), text even where it
     // reads as a number (`default_print_profile = 0.20` is "0.20").
     const value = settingText(text) ?? text;
-    if (singleText(key)) {
+    // So is any other the slicer types a single text (`print_host = 0.20` is "0.20").
+    if (singleText(key) || placeholderType(key) === "coString") {
       env[key] = value;
       continue;
     }
@@ -498,7 +502,8 @@ function settingsEnv(keys) {
     if (FLOAT_OR_PERCENT.has(key) && value.endsWith("%")) continue;
     const items = value.split(",").map((item) => item.trim().replace(/%$/, ""));
     if (BOOLEANS.has(key)) {
-      const flags = items.map((item) => item === "1" || item === "true");
+      // Items at commas, none after a trailing one (`1,` is one), as the slicer reads a list.
+      const flags = (items.at(-1) === "" ? items.slice(0, -1) : items).map((item) => item === "1" || item === "true");
       env[key] = flags.length > 1 ? flags : flags[0];
       continue;
     }
