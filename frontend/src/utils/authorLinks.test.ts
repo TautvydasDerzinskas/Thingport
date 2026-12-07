@@ -9,6 +9,11 @@ describe("otherAuthorLinks", () => {
     expect(otherAuthorLinks(links, profile)).toEqual(["https://example.com/shop", "https://example.org/portfolio"]);
   });
 
+  it("shows an imported link longer than an edit may save", () => {
+    const long = `https://shop.example.com/item?${"q".repeat(600)}`;
+    expect(otherAuthorLinks([long], null)).toEqual([long]);
+  });
+
   it("leaves the profile out however its host is cased, but keeps it over http", () => {
     const profile = "https://www.printables.com/@maker_4242";
     const links = ["HTTPS://WWW.Printables.com/@maker_4242", "http://www.printables.com/@maker_4242"];

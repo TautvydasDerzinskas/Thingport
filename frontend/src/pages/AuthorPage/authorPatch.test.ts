@@ -27,7 +27,11 @@ describe("authorPatch", () => {
 
   it("clears an emptied field, and has nothing to save when nothing changed", () => {
     expect(authorPatch(stored, { ...stored, bio: "  " }).patch).toEqual({ bio: null });
-    expect(authorPatch(stored, { ...stored, links: ["https://example.com/a b", " "] }).savable).toBe(false);
+    // A blank slot added is no change: there's nothing to send.
+    expect(authorPatch(stored, { ...stored, links: ["https://example.com/a b", " "] })).toEqual({
+      patch: {},
+      savable: false,
+    });
   });
 });
 

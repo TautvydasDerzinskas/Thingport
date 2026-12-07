@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isWebAddress, LINK_MAX_LENGTH, withScheme } from "./webAddress";
+import { editedLinks, isHttpAddress, isWebAddress, LINK_MAX_LENGTH, withScheme } from "./webAddress";
 
 describe("withScheme", () => {
   it("adds https:// to an address pasted without one", () => {
@@ -60,5 +60,25 @@ describe("isWebAddress", () => {
     expect(typed.length).toBeLessThanOrEqual(LINK_MAX_LENGTH);
     expect(isWebAddress(withScheme(typed))).toBe(false);
     expect(isWebAddress(withScheme(typed.slice(0, -1)))).toBe(true);
+  });
+});
+
+describe("isHttpAddress", () => {
+  it("takes an address of any length to open, as an import's, but no other scheme", () => {
+    const long = `https://shop.example.com/item?${"q".repeat(LINK_MAX_LENGTH)}`;
+    expect(isHttpAddress(long)).toBe(true);
+    expect(isWebAddress(long)).toBe(false);
+    expect(isHttpAddress("javascript:alert(1)")).toBe(false);
+  });
+});
+
+describe("editedLinks", () => {
+  it("counts a stored link the form shows mended as no change, so a bio-only edit isn't held up", () => {
+    const stored = ["https:example.com/shop", "https://example.net/a b"];
+    expect(editedLinks(["https://example.com/shop", "https://example.net/a b", " "], stored)).toEqual({
+      links: ["https://example.com/shop", "https://example.net/a b"],
+      changed: false,
+    });
+    expect(editedLinks(["https://example.com/shop"], stored).changed).toBe(true);
   });
 });

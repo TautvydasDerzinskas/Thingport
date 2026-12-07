@@ -19,7 +19,7 @@ import PersonIcon from "@mui/icons-material/Person";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import PhotoCameraOutlinedIcon from "@mui/icons-material/PhotoCameraOutlined";
 import { UnauthorizedError } from "../../api/client";
-import { authorsApi, type Author } from "../../api/authors";
+import { AuthorNotFoundError, authorsApi, type Author } from "../../api/authors";
 import { type Print, printsApi } from "../../api/prints";
 import { type PreviewMode } from "../../api/settings";
 import type { AuthUser } from "../../api/auth";
@@ -54,7 +54,7 @@ import AvatarDialog from "../../components/profile/AvatarDialog";
 import EditableAvatar from "../../components/profile/EditableAvatar";
 import AuthorActionsMenu from "./AuthorActionsMenu";
 import { claimKnown, laterRow, latestAuthor, newestEmbedded, withNewerEmbedded } from "./latestAuthor";
-import { withLicenseOutcome, type LicenseRetries } from "./licenseRetry";
+import { keepLicenseRetries, keptLicenseRetries, withLicenseOutcome, type LicenseRetries } from "./licenseRetry";
 
 const PAGE_SIZE = 24;
 // What the page shows beside the grid, put back with it on the way back.
@@ -132,7 +132,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const authorEditors = useRef(0);
   // The authors whose LICENSE.txt a save left to rewrite: the editor, opened again, offers their Retry until one goes
   // through. Kept with the copy of the author each outcome came with, so an older save's answer can't clear a newer one.
-  const [licenseRetries, setLicenseRetries] = useState<LicenseRetries>(() => new Map());
+  const [licenseRetries, setLicenseRetries] = useState<LicenseRetries>(keptLicenseRetries);
   // As last set, for a save's answer to weigh its outcome against whatever came back while it was on its way.
   const licenseRetriesNow = useRef(licenseRetries);
   const [changingAvatar, setChangingAvatar] = useState(false);
@@ -204,6 +204,14 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   // Asked before a 401 is passed on: one from a page a renewed session replaced would ask to renew it again.
   const authorReadFailed = (read: number, id: string, err: unknown) => {
     if (!mounted.current || read !== authorReads.current || id !== shownAuthorId.current) return false;
+    // Gone, as when their last model was deleted: the page says so, and an editor open on them closes. Any other
+    // failure keeps what's shown, and the editor's draft.
+    if (err instanceof AuthorNotFoundError) {
+      setAuthor(null);
+      setEditingAuthor(null);
+      setFailedAuthorId(id);
+      return true;
+    }
     if (handleError(err)) return false;
     if (unconfirmedSince.current !== null && read > unconfirmedSince.current) offerRefreshRetry(id);
     return true;
@@ -678,6 +686,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
             if (licenseLeft !== null) {
               const next = withLicenseOutcome(licenseRetriesNow.current, saved, licenseLeft, request);
               licenseRetriesNow.current = next;
+              keepLicenseRetries(next);
               setLicenseRetries(next);
               retryLeft = next.get(saved.id)?.left ?? false;
             }

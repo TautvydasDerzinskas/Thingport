@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Author } from "../../api/authors";
-import { licenseOutcome, nextLicenseRequest, withLicenseOutcome, type LicenseRetries } from "./licenseRetry";
+import {
+  keepLicenseRetries,
+  keptLicenseRetries,
+  licenseOutcome,
+  nextLicenseRequest,
+  withLicenseOutcome,
+  type LicenseRetries,
+} from "./licenseRetry";
 
 const author = (version: number, createdAt = "2026-12-01T00:00:00.000Z"): Author => ({
   id: "a",
@@ -55,6 +62,15 @@ describe("withLicenseOutcome", () => {
   it("numbers requests in the order they're sent", () => {
     const first = nextLicenseRequest();
     expect(nextLicenseRequest()).toBeGreaterThan(first);
+  });
+});
+
+describe("keptLicenseRetries", () => {
+  it("hands the page what was kept, for when it's come back to after a model's page", () => {
+    const failed = withLicenseOutcome(none, author(5), true, nextLicenseRequest());
+    keepLicenseRetries(failed);
+    expect(left(keptLicenseRetries())).toBe(true);
+    keepLicenseRetries(none);
   });
 });
 

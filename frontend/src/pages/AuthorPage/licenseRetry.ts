@@ -9,6 +9,14 @@ export type LicenseRetries = ReadonlyMap<
 >;
 
 let requests = 0;
+let kept: LicenseRetries = new Map();
+
+/** What saves and Retries have said of LICENSE.txt this session, for the page to start from when it's come back to:
+ *  the server keeps no flag saying a rewrite is still owed, and a save of the same name sends no name to redo it. */
+export const keptLicenseRetries = (): LicenseRetries => kept;
+export const keepLicenseRetries = (retries: LicenseRetries) => {
+  kept = retries;
+};
 
 /** Numbers a save or Retry as it's sent, for withLicenseOutcome to tell which of two with the same copy came later. */
 export const nextLicenseRequest = () => ++requests;

@@ -33,7 +33,7 @@ import ProfileCover from "../../components/profile/ProfileCover";
 import UsernameField, { usernameSavable, type UsernameState } from "../../components/profile/UsernameField";
 import { useSocialStatus } from "../../hooks/useSocialStatus";
 import { newLocalId } from "../../utils/localId";
-import { isWebAddress, withScheme } from "../../utils/webAddress";
+import { editedLinks, isWebAddress, withScheme } from "../../utils/webAddress";
 import { printProviderInfo } from "../../constants/importProviders";
 import {
   BIO_MAX_LENGTH,
@@ -195,8 +195,11 @@ export default function EditProfileDialog({ user, linkedAuthors, onClose, onSave
   const coverChanged = !sameChoice(choice, initial);
   const positionChanged = Math.round(positionY) !== initialPosition;
   const bioChanged = trimmedBio !== (user.bio ?? "").trim();
-  const cleanLinks = links.map((link) => withScheme(link.value)).filter(Boolean);
-  const linksChanged = cleanLinks.join("\n") !== (user.links ?? []).join("\n");
+  // Both sides as withScheme reads them: a stored link the form shows mended is no change.
+  const { links: cleanLinks, changed: linksChanged } = editedLinks(
+    links.map((link) => link.value),
+    user.links ?? [],
+  );
   // Only links being saved are checked: a stored one the server now refuses (a space in it) doesn't block a bio edit,
   // which doesn't send the links.
   const linksValid = !linksChanged || cleanLinks.every(isWebAddress);

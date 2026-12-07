@@ -1,5 +1,5 @@
 import type { Author, AuthorPatch } from "../../api/authors";
-import { isWebAddress, withScheme } from "../../utils/webAddress";
+import { editedLinks, isWebAddress } from "../../utils/webAddress";
 import { isProfileLink } from "../../utils/authorLinks";
 
 export type AuthorFields = { name: string; bio: string; links: string[] };
@@ -23,9 +23,7 @@ export function authorPatch(initial: AuthorFields, draft: AuthorFields): { patch
   const bio = draft.bio.trim();
   if (bio !== initial.bio.trim()) patch.bio = bio || null;
   // Both sides as the form keeps them, so a stored "example.com/shop" isn't taken for a change on a name-only edit.
-  const links = draft.links.map(withScheme).filter(Boolean);
-  const stored = initial.links.map(withScheme).filter(Boolean);
-  const linksChanged = links.length !== stored.length || links.some((link, i) => link !== stored[i]);
+  const { links, changed: linksChanged } = editedLinks(draft.links, initial.links);
   if (linksChanged) patch.links = links;
   const savable = Object.keys(patch).length > 0 && (!linksChanged || links.every(isWebAddress));
   return { patch, savable };

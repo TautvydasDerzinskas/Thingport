@@ -16,6 +16,14 @@ export type AuthorPatch = {
  *  them as before; `retryLicenseFiles` retries those. */
 export type SavedAuthor = Author & { license_sync_failed: boolean };
 
+/** The author isn't there: deleted with their last model, as one nobody edited is. */
+export class AuthorNotFoundError extends Error {
+  constructor() {
+    super("Author not found");
+    this.name = "AuthorNotFoundError";
+  }
+}
+
 /** The server answered a save with a refusal: its message says why. Anything else thrown on a save (the request never
  *  reaching it) is the browser's, in the browser's words, and is better shown as the translated "couldn't save". */
 export class AuthorSaveError extends Error {
@@ -31,6 +39,7 @@ const saveRefused = async (res: Response) =>
 export const authorsApi = {
   get: async (id: string): Promise<Author> => {
     const res = await fetch(`${apiBase()}/author/${id}`, { headers: authHeaders() });
+    if (res.status === 404) throw new AuthorNotFoundError();
     assertOk(res, "Failed to load author");
     return res.json();
   },

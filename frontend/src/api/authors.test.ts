@@ -1,7 +1,7 @@
 import i18next from "i18next";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import lt from "../i18n/locales/lt.json";
-import { authorsApi } from "./authors";
+import { AuthorNotFoundError, authorsApi } from "./authors";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -36,5 +36,15 @@ describe("authorsApi.retryLicenseFiles", () => {
     expect(url).toMatch(/\/author\/makerworld:1\/license-files$/);
     expect(init.method).toBe("POST");
     expect(init.body).toBeUndefined();
+  });
+});
+
+describe("authorsApi.get", () => {
+  it("says an author that isn't there is gone, apart from a read that failed", async () => {
+    vi.stubGlobal("window", { localStorage: { getItem: () => null } });
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response('{"detail":"Author not found"}', { status: 404 })));
+    await expect(authorsApi.get("makerworld:1")).rejects.toBeInstanceOf(AuthorNotFoundError);
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response("", { status: 500 })));
+    await expect(authorsApi.get("makerworld:1")).rejects.not.toBeInstanceOf(AuthorNotFoundError);
   });
 });

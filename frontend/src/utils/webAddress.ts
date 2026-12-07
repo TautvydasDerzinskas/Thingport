@@ -14,13 +14,25 @@ export const withScheme = (value: string) => {
 /** The longest link the server keeps (PROFILE_LINK_MAX_LENGTH), counted with the scheme withScheme adds. */
 export const LINK_MAX_LENGTH = 500;
 
-/** What the backend takes: a web address, http or https -- never a javascript: one, which would run when opened. */
-export const isWebAddress = (value: string) => {
+/** A web address to open, http or https, whatever its length: an import's links aren't held to an edit's limit. Never
+ *  a javascript: one, which would run when opened. */
+export const isHttpAddress = (value: string) => {
   // The server's webAddress (routes/profile.ts) refuses, as here, a space and a missing "//", which URL parsers let by.
-  if (/\s/.test(value) || !/^https?:\/\//i.test(value) || value.trim().length > LINK_MAX_LENGTH) return false;
+  if (/\s/.test(value) || !/^https?:\/\//i.test(value)) return false;
   try {
     return ["http:", "https:"].includes(new URL(value).protocol);
   } catch {
     return false;
   }
 };
+
+/** What the backend takes in an edit: a web address no longer than it keeps. */
+export const isWebAddress = (value: string) => value.trim().length <= LINK_MAX_LENGTH && isHttpAddress(value);
+
+/** The links a form would save, each as withScheme reads it, blanks left out, and whether they differ from the stored
+ *  ones read the same way: a stored "https:example.com" the form shows mended is no change to save. */
+export function editedLinks(draft: string[], stored: string[]): { links: string[]; changed: boolean } {
+  const links = draft.map(withScheme).filter(Boolean);
+  const before = stored.map(withScheme).filter(Boolean);
+  return { links, changed: links.length !== before.length || links.some((link, i) => link !== before[i]) };
+}
