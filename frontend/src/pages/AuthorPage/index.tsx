@@ -96,6 +96,9 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const linkageSeen = useRef(0);
   // The author on screen, for a save that comes back after the page has moved on to another.
   const shownAuthorId = useRef(authorId);
+  // The reads started before the page came to its author this time. One of those that comes back now is dropped: the
+  // copy on screen may be another author's then, with nothing from this visit to weigh it against.
+  const readsBeforeVisit = useRef(0);
   // The newest copy of the page's author the model lists carried: one that came before the author's own read is laid
   // over that read's copy when it comes, as the read may have been answered before the write the list's copy has.
   const embeddedAuthor = useRef<Author | null>(null);
@@ -182,7 +185,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   };
 
   const authorReadDone = (read: number, fresh: Author) => {
-    if (fresh.id !== shownAuthorId.current) return;
+    if (read <= readsBeforeVisit.current || fresh.id !== shownAuthorId.current) return;
     showAuthor(fresh, read);
     if (unconfirmedSince.current !== null && read > unconfirmedSince.current) unconfirmedSince.current = null;
   };
@@ -210,6 +213,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
 
   useEffect(() => {
     shownAuthorId.current = authorId;
+    // Before the list's effect below starts this visit's read.
+    readsBeforeVisit.current = authorReads.current;
     unconfirmedSince.current = null;
     // Its draft and Save are the author it was opened for.
     setEditingAuthor(null);

@@ -29,7 +29,7 @@ describe("latestAuthor", () => {
   });
 
   it("takes a copy as new as the one shown, and any copy of another author", () => {
-    const same = author("a", "Renamed", saved.version);
+    const same = author("a", "Renamed", 2);
     expect(latestAuthor(saved, same)).toBe(same);
     const other = author("b", "Someone else", 0);
     expect(latestAuthor(saved, other)).toBe(other);
@@ -38,7 +38,7 @@ describe("latestAuthor", () => {
 
   it("takes whether they're claimed only from a copy that saw it later, whatever the author's version", () => {
     const claimed = { ...saved, is_linked: true };
-    const staleRead = author("a", "Renamed", saved.version);
+    const staleRead = author("a", "Renamed", 2);
     expect(latestAuthor(claimed, staleRead, false)).toEqual(claimed);
     expect(latestAuthor(claimed, staleRead, true)).toBe(staleRead);
     const newerProfile = author("a", "Renamed again", 5);
@@ -64,6 +64,20 @@ describe("an author deleted and imported again", () => {
   });
 });
 
+describe("copies from an older backend, which sends neither version nor created_at", () => {
+  const older = (name: string): Author => {
+    const { version: _version, created_at: _createdAt, ...rest } = author("a", name, 0);
+    return rest;
+  };
+
+  it("are shown in the order they come, so a later read still replaces the one shown", () => {
+    const first = older("First");
+    const second = older("Second");
+    expect(latestAuthor(first, second)).toBe(second);
+    expect(newestEmbedded(first, "a", [{ author: second }])).toBe(first);
+  });
+});
+
 describe("withNewerEmbedded", () => {
   const shown = { ...author("a", "Read name", 1), is_linked: true };
 
@@ -75,7 +89,7 @@ describe("withNewerEmbedded", () => {
 
   it("keeps the author shown over an older or same-version copy, and over other authors' copies", () => {
     const older = author("a", "Old", 0);
-    const same = author("a", "Read name", shown.version);
+    const same = author("a", "Read name", 1);
     const other = author("b", "Other", 9);
     expect(withNewerEmbedded(shown, [{ author: older }, { author: same }, { author: other }])).toBe(shown);
     expect(withNewerEmbedded(null, [{ author: older }])).toBeNull();

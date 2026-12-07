@@ -3,9 +3,11 @@ import type { Author } from "../../api/authors";
 type Written = Pick<Author, "created_at" | "version">;
 
 /** Which of two copies of an author the server wrote later: above 0 when `a` is, 0 for the same write. A row made
- *  later wins whatever its version, as an author deleted with their last model and imported again starts over. */
+ *  later wins whatever its version, as an author deleted with their last model and imported again starts over. An
+ *  older backend sends neither, and its copies count as the same write: the one that comes last is shown. */
 export function authorOrder(a: Written, b: Written): number {
-  return Date.parse(a.created_at) - Date.parse(b.created_at) || a.version - b.version;
+  const made = Date.parse(a.created_at ?? "") - Date.parse(b.created_at ?? "");
+  return (Number.isNaN(made) ? 0 : made) || (a.version ?? 0) - (b.version ?? 0);
 }
 
 /** Of the author on screen and a copy that just came (from a read, a save or a claim), the one the server wrote last.

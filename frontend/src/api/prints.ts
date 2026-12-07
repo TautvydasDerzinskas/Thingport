@@ -166,10 +166,12 @@ export type Author = {
   // Always false on an Author embedded in a Print; only the author endpoints compute it.
   is_linked: boolean;
   profile_url: string | null;
-  /** Raised by every write to the author on the server: of two copies, the higher is the one to show. */
-  version: number;
-  /** When the server made the row: an author made again after being deleted starts their version over. */
-  created_at: string;
+  /** Raised by every write to the author on the server: of two copies, the higher is the one to show. Absent from an
+   *  older backend, whose copies are taken in the order they come. */
+  version?: number;
+  /** When the server made the row: an author made again after being deleted starts their version over. Absent from
+   *  an older backend. */
+  created_at?: string;
 };
 
 /** A zip the server won't make: more files, or more bytes, than a zip holds. */
