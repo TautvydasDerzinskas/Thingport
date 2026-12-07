@@ -74,7 +74,13 @@ describe("copies from an older backend, which sends neither version nor created_
     const first = older("First");
     const second = older("Second");
     expect(latestAuthor(first, second)).toBe(second);
-    expect(newestEmbedded(first, "a", [{ author: second }])).toBe(first);
+  });
+
+  it("replace it from a model's copy that comes later too, a favourite's answer after a rename included", () => {
+    const shown = { ...older("Before the rename"), is_linked: true };
+    const renamed = older("Renamed");
+    expect(withNewerEmbedded(shown, [{ author: renamed }])).toEqual({ ...renamed, is_linked: true });
+    expect(newestEmbedded(shown, "a", [{ author: renamed }])).toBe(renamed);
   });
 });
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@mui/material/Button";
 import Dialog from "@mui/material/Dialog";
@@ -64,6 +64,11 @@ export default function EditAuthorDialog({
   const [error, setError] = useState<string | null>(null);
   // Some LICENSE.txt still name the author as before a save: Retry rewrites them.
   const licenseRetry = licenseRetryLeft;
+  // As it is when a save comes back: an earlier save's failure may have come back while this one was on its way.
+  const licenseRetryNow = useRef(licenseRetry);
+  useEffect(() => {
+    licenseRetryNow.current = licenseRetry;
+  }, [licenseRetry]);
 
   const { patch, savable } = authorPatch(initial, { name, bio, links: links.map((link) => link.value) });
 
@@ -81,7 +86,7 @@ export default function EditAuthorDialog({
         ? await authorsApi.retryLicenseFiles(author.id)
         : await authorsApi.update(author.id, sent);
       // A save without the name doesn't rewrite the files, so one that failed before is still left to retry.
-      const { left, retryLeft } = licenseOutcome(retry, sent, failed, licenseRetry);
+      const { left, retryLeft } = licenseOutcome(retry, sent, failed, licenseRetryNow.current);
       // What was sent is saved, so the form counts from it.
       const next = {
         name: sent.name !== undefined ? (sent.name ?? "") : initial.name,

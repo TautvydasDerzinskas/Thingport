@@ -10,6 +10,10 @@ export function authorOrder(a: Written, b: Written): number {
   return (Number.isNaN(made) ? 0 : made) || (a.version ?? 0) - (b.version ?? 0);
 }
 
+/** Whether copy `a`, coming now, replaces `b`: a later write, or a copy from an older backend, which can't say and is
+ *  taken for having come later. */
+const replaces = (a: Written, b: Written) => a.version === undefined || authorOrder(a, b) > 0;
+
 /** Of the author on screen and a copy that just came (from a read, a save or a claim), the one the server wrote last.
  *  Answers can arrive in any order, so it's the copy's own time that counts, not when it came. A copy as new as the one
  *  on screen replaces it, and one of another author always does. Whether they're claimed comes from the copy that saw
@@ -29,7 +33,7 @@ export function latestAuthor(current: Author | null, incoming: Author, linkageNe
 export function newestEmbedded(kept: Author | null, id: string, items: { author?: Author | null }[]): Author | null {
   let newest = kept?.id === id ? kept : null;
   for (const { author } of items) {
-    if (author?.id === id && (!newest || authorOrder(author, newest) > 0)) newest = author;
+    if (author?.id === id && (!newest || replaces(author, newest))) newest = author;
   }
   return newest;
 }
@@ -41,7 +45,7 @@ export function withNewerEmbedded(current: Author | null, items: { author?: Auth
   if (!current) return current;
   let latest = current;
   for (const { author } of items) {
-    if (author?.id === current.id && authorOrder(author, latest) > 0) latest = author;
+    if (author?.id === current.id && replaces(author, latest)) latest = author;
   }
   return latest === current ? current : { ...latest, is_linked: current.is_linked };
 }
