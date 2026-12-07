@@ -129,6 +129,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   // The authors whose LICENSE.txt a save left to rewrite: the editor, opened again, offers their Retry until one goes
   // through. Kept with the copy of the author each outcome came with, so an older save's answer can't clear a newer one.
   const [licenseRetries, setLicenseRetries] = useState<LicenseRetries>(() => new Map());
+  // As last set, for a save's answer to weigh its outcome against whatever came back while it was on its way.
+  const licenseRetriesNow = useRef(licenseRetries);
   const [changingAvatar, setChangingAvatar] = useState(false);
   const [changingVisibility, setChangingVisibility] = useState(false);
   // Whether their models can be public at all: there's no Explore to show them on while social features are off.
@@ -649,15 +651,22 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
           author={author}
           licenseRetryLeft={licenseRetries.get(author.id)?.left ?? false}
           onClose={() => setEditingAuthor(null)}
-          onSaved={(saved, keepOpen, retryLeft, licenseLeft) => {
-            // Only a save that rewrote LICENSE.txt, or tried to, says whether one is left: a bio-only one doesn't.
-            if (licenseLeft !== null) setLicenseRetries((retries) => withLicenseOutcome(retries, saved, licenseLeft));
+          onSaved={(saved, keepOpen, saveRetryLeft, licenseLeft) => {
+            // Only a save that rewrote LICENSE.txt, or tried to, says whether one is left: a bio-only one doesn't. What's
+            // left after it is what the page keeps, as a later save's failure may have come back first.
+            let retryLeft = saveRetryLeft;
+            if (licenseLeft !== null) {
+              const next = withLicenseOutcome(licenseRetriesNow.current, saved, licenseLeft);
+              licenseRetriesNow.current = next;
+              setLicenseRetries(next);
+              retryLeft = next.get(saved.id)?.left ?? false;
+            }
             // A LICENSE.txt left to rewrite keeps the dialog open, with its warning and Retry. A Retry that went through
             // is saved even when edits made since keep the dialog open.
             if (!retryLeft) showToast({ message: t("models:author.editAuthor.saved") });
             // Saved after the page moved on to another author: that one's editor and read stand.
             if (saved.id !== shownAuthorId.current) return;
-            if (!keepOpen) setEditingAuthor((open) => (open === editingAuthor ? null : open));
+            if (!keepOpen && !retryLeft) setEditingAuthor((open) => (open === editingAuthor ? null : open));
             // Shown at once, unless a copy written after it is already on screen. Another save, or an import, may have
             // crossed this one: the server's copy, read after it, is what stays.
             showAuthor(saved, null);

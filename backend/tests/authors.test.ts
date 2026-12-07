@@ -36,6 +36,8 @@ vi.mock("../src/services/authorService", async (importOriginal) => {
 const stage = vi.hoisted(() => ({
   // The next transaction fails before it starts, as when the database drops the connection.
   transactionFails: false,
+  // Run as it fails: what happened meanwhile.
+  beforeFailing: null as (() => Promise<unknown>) | null,
 }));
 vi.mock("../src/db", async (original) => {
   const actual = await original<typeof import("../src/db")>();
@@ -46,7 +48,12 @@ vi.mock("../src/db", async (original) => {
         const value = Reflect.get(target, prop);
         if (prop !== "$transaction" || !stage.transactionFails) return value;
         stage.transactionFails = false;
-        return () => Promise.reject(new Error("connection lost"));
+        const meanwhile = stage.beforeFailing;
+        stage.beforeFailing = null;
+        return async () => {
+          await meanwhile?.();
+          throw new Error("connection lost");
+        };
       },
     }),
   };
@@ -61,6 +68,18 @@ let memberToken: string;
 let adminToken: string;
 
 beforeAll(async () => {
+  // The admin first, as admin.test.ts does: on an empty database the first account is made the owner, and a member
+  // registered first and then demoted would leave a second owner behind.
+  const email = `author-admin-${stamp}@example.com`;
+  const admin = await request(app)
+    .post("/api/register")
+    .send({ displayName: "Author Admin", email, password: "password123" });
+  if (!admin.body.user?.id)
+    throw new Error(`Couldn't register the admin: ${admin.status} ${JSON.stringify(admin.body)}`);
+  await prisma.user.update({ where: { id: admin.body.user.id }, data: { role: "ADMIN" } });
+  // Logged in again after the role changes, as admin.test.ts does.
+  adminToken = (await request(app).post("/api/login").send({ email, password: "password123" })).body.token;
+
   const res = await request(app)
     .post("/api/register")
     .send({
@@ -68,22 +87,16 @@ beforeAll(async () => {
       email: `author-linking-${stamp}@example.com`,
       password: "password123",
     });
+  if (res.body.user?.role !== "MEMBER") {
+    throw new Error(`Couldn't register the member: ${res.status} ${JSON.stringify(res.body)}`);
+  }
   userId = res.body.user.id;
-  // The first account on an empty database is made an admin: this one is a member whichever file runs first.
-  await prisma.user.update({ where: { id: userId }, data: { role: "MEMBER" } });
   memberToken = (
     await request(app)
       .post("/api/login")
       .send({ email: `author-linking-${stamp}@example.com`, password: "password123" })
   ).body.token;
-
-  const email = `author-admin-${stamp}@example.com`;
-  const admin = await request(app)
-    .post("/api/register")
-    .send({ displayName: "Author Admin", email, password: "password123" });
-  await prisma.user.update({ where: { id: admin.body.user.id }, data: { role: "ADMIN" } });
-  // Logged in again after the role changes, as admin.test.ts does.
-  adminToken = (await request(app).post("/api/login").send({ email, password: "password123" })).body.token;
+  if (!adminToken || !memberToken) throw new Error("Couldn't sign in the admin and the member");
 });
 
 async function unattributedPrint(label: string, provider: string, creator: string | null) {
@@ -256,6 +269,22 @@ describe("an import that replaces an author's links", () => {
 });
 
 describe("an import whose refresh of the author fails", () => {
+  it("makes the author again when they were deleted before the refresh, rather than hand back a row that's gone", async () => {
+    const id = `makerworld:refresh-gone-${stamp}`;
+    stage.transactionFails = true;
+    // Their last model is deleted between the upsert and the refresh.
+    stage.beforeFailing = () => prisma.author.delete({ where: { id } });
+    let author;
+    try {
+      author = await upsertAuthorFromImport(authorInfo("makerworld", "refresh-gone", `Gone ${stamp}`));
+    } finally {
+      stage.transactionFails = false;
+      stage.beforeFailing = null;
+    }
+    expect(author?.id).toBe(id);
+    expect(await prisma.author.findUnique({ where: { id } })).toMatchObject({ name: `Gone ${stamp}` });
+  });
+
   it("still hands back the author it made, so its model is linked to them", async () => {
     stage.transactionFails = true;
     let author;
@@ -558,6 +587,43 @@ describe("editing an author", () => {
         .set(auth(adminToken))
         .send({ name: `Renamed ${stamp}` });
       expect(res.body).toMatchObject({ name: `Renamed ${stamp}`, license_sync_failed: true });
+    } finally {
+      vi.mocked(place).mockImplementation(real);
+    }
+  });
+
+  it("answers a Retry with the author as the rewrite left them, not as they were before it", async () => {
+    const author = (await upsertAuthorFromImport(authorInfo("makerworld", "retry-after", `Retry ${stamp}`)))!;
+    const upload = await request(app)
+      .post("/api/upload")
+      .set(auth(memberToken))
+      .attach("files", Buffer.from(STL), `retry-after-${stamp}.stl`);
+    const printId = upload.body.prints[0].id as string;
+    await prisma.print.update({ where: { id: printId }, data: { authorId: author.id, creator: null } });
+    const real = vi.mocked(place).getMockImplementation()!;
+    const isLicence = (candidates: string[]) => candidates.some((c) => path.basename(c) === "LICENSE.txt");
+    // Its LICENSE.txt can't be placed when the licence is saved, so the Retry has one to write.
+    vi.mocked(place).mockImplementation(async (op, staged, candidates) => {
+      if (isLicence(candidates)) throw new HttpError(409, "Taken");
+      return real(op, staged, candidates);
+    });
+    try {
+      await request(app).post(`/api/print/${printId}/meta`).set(auth(memberToken)).send({ license: "MIT" }).expect(200);
+    } finally {
+      vi.mocked(place).mockImplementation(real);
+    }
+    // Another save lands while the Retry writes it.
+    let saved = 0;
+    vi.mocked(place).mockImplementation(async (op, staged, candidates) => {
+      if (isLicence(candidates)) {
+        saved = (await prisma.author.update({ where: { id: author.id }, data: { version: { increment: 1 } } })).version;
+      }
+      return real(op, staged, candidates);
+    });
+    try {
+      const res = await request(app).post(`/api/author/${author.id}/license-files`).set(auth(adminToken)).expect(200);
+      expect(saved).toBeGreaterThan(author.version);
+      expect(res.body).toMatchObject({ version: saved, license_sync_failed: false });
     } finally {
       vi.mocked(place).mockImplementation(real);
     }

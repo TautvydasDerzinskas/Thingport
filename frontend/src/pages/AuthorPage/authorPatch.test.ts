@@ -38,6 +38,18 @@ describe("authorFields", () => {
     expect(authorFields({ ...author, bio: "Own bio" }).bio).toBe("Own bio");
     expect(authorFields({ ...author, bio_translated: null }).bio).toBe("");
   });
+
+  it("leaves their page on the site out of the links, however the import wrote it, and keeps the others", () => {
+    const author = {
+      name: null,
+      bio: null,
+      bio_translated: null,
+      links: ["printables.com/@maker", "https://shop.example.com/maker", "https://PRINTABLES.com/@maker"],
+      profile_url: "https://printables.com/@maker",
+    };
+    expect(authorFields(author).links).toEqual(["https://shop.example.com/maker"]);
+    expect(authorFields({ ...author, profile_url: null }).links).toEqual(author.links);
+  });
 });
 
 describe("authorPatch's links", () => {

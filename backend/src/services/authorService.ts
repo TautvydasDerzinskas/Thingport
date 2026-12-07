@@ -19,41 +19,56 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
   let profileUrl: string | null;
   try {
     profileUrl = authorProfileUrl(info);
-    const upsert = () =>
-      prisma.author.upsert({
-        where: { id },
-        create: {
-          id,
-          provider: info.provider,
-          externalId: info.externalId,
-          name: info.name,
-          sourceName: info.name,
-          handle: info.handle,
-          bio: info.bio,
-          bioTranslated: info.bioTranslated,
-          links: info.links,
-          profileUrl,
-          avatarUrl: info.avatarUrl,
-          backgroundUrl: info.backgroundUrl,
-        },
-        // An existing author is refreshed below, in one transaction.
-        update: {},
-      });
-    // With nothing to update, Prisma upserts by reading then creating: two first imports of an author can both miss
-    // the row, and the later create fails (P2002). Going again finds the row the other one made.
-    author = await upsert().catch((err) => {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return upsert();
-      throw err;
-    });
   } catch {
     return null;
   }
-  // A refresh that fails leaves the author as the upsert found or made them: the import still links its model to them.
-  if (!info.unverified) {
+  const upsert = () =>
+    prisma.author.upsert({
+      where: { id },
+      create: {
+        id,
+        provider: info.provider,
+        externalId: info.externalId,
+        name: info.name,
+        sourceName: info.name,
+        handle: info.handle,
+        bio: info.bio,
+        bioTranslated: info.bioTranslated,
+        links: info.links,
+        profileUrl,
+        avatarUrl: info.avatarUrl,
+        backgroundUrl: info.backgroundUrl,
+      },
+      // An existing author is refreshed below, in one transaction.
+      update: {},
+    });
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      // With nothing to update, Prisma upserts by reading then creating: two first imports of an author can both miss
+      // the row, and the later create fails (P2002). Going again finds the row the other one made.
+      author = await upsert().catch((err) => {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return upsert();
+        throw err;
+      });
+    } catch {
+      return null;
+    }
+    if (info.unverified) break;
     try {
       ({ author, renamed } = await refreshFromImport(id, info, profileUrl, author));
+      break;
     } catch (err) {
+      // Gone since the upsert, as when their last model was deleted meanwhile: made again once, else the model is
+      // imported without them rather than linked to a row that isn't there.
+      const kept = await prisma.author.findUnique({ where: { id }, select: { id: true } }).catch(() => null);
+      if (!kept) {
+        if (attempt < 2) continue;
+        return null;
+      }
+      // A refresh that fails otherwise leaves the author as the upsert found or made them: the import still links its
+      // model to them.
       console.error("Couldn't refresh the author from the import", err);
+      break;
     }
   }
   const linked = await linkUnattributedPrints(author.id).catch((err) => {
@@ -262,9 +277,14 @@ export async function editAuthor(
 export async function retryAuthorLicenseFiles(
   authorId: string,
 ): Promise<{ author: Author; licenseSyncFailed: boolean }> {
+  if (!(await prisma.author.findUnique({ where: { id: authorId }, select: { id: true } }))) {
+    throw new HttpError(404, "Author not found");
+  }
+  const licenseSyncFailed = !(await rewriteLicenseFiles(authorId));
+  // Read after the rewrite, so the copy it answers with is no older than the name the files were written from.
   const author = await prisma.author.findUnique({ where: { id: authorId } });
   if (!author) throw new HttpError(404, "Author not found");
-  return { author, licenseSyncFailed: !(await rewriteLicenseFiles(author.id)) };
+  return { author, licenseSyncFailed };
 }
 
 /** Whether every one of the author's LICENSE.txt now names them as stored. */

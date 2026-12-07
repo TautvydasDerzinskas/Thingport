@@ -66,6 +66,14 @@ export default function EditAuthorDialog({
   const licenseRetry = licenseRetryLeft;
   // As it is when a save comes back: an earlier save's failure may have come back while this one was on its way.
   const licenseRetryNow = useRef(licenseRetry);
+  // False once the editor is gone: a save's 401 that comes back after it closed isn't passed on.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useEffect(() => {
     licenseRetryNow.current = licenseRetry;
   }, [licenseRetry]);
@@ -97,11 +105,13 @@ export default function EditAuthorDialog({
       const unsent =
         Object.keys(authorPatch(next, { name, bio, links: links.map((link) => link.value) }).patch).length > 0;
       const keepOpen = retryLeft || unsent;
-      if (keepOpen) setInitial(next);
+      // Also when it closes: the page may keep it open, a later save's LICENSE.txt failure having come back first.
+      setInitial(next);
       onSaved(saved, keepOpen, retryLeft, left);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
-        onUnauthorized?.();
+        // One from a save whose editor has closed would ask a session renewed since to renew again.
+        if (mounted.current) onUnauthorized?.();
         return;
       }
       // The server's reason when it refused; when the request never reached it, the browser's words aren't shown.

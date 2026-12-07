@@ -1,12 +1,17 @@
 import type { Author, AuthorPatch } from "../../api/authors";
 import { isWebAddress, withScheme } from "../../utils/webAddress";
+import { isProfileLink } from "../../utils/authorLinks";
 
 export type AuthorFields = { name: string; bio: string; links: string[] };
 
 /** The editor's starting values. The bio is the one the page shows: the site's translation where there's no bio of its
- *  own, so it can be cleared or reworded like any other. */
-export function authorFields(author: Pick<Author, "name" | "bio" | "bio_translated" | "links">): AuthorFields {
-  return { name: author.name ?? "", bio: author.bio || author.bio_translated || "", links: author.links ?? [] };
+ *  own, so it can be cleared or reworded like any other. Their page on the site isn't one of the links: it's shown,
+ *  and kept, apart from them, so it takes no slot and removing it would change nothing. */
+export function authorFields(
+  author: Pick<Author, "name" | "bio" | "bio_translated" | "links"> & { profile_url?: string | null },
+): AuthorFields {
+  const links = (author.links ?? []).filter((link) => !isProfileLink(link, author.profile_url ?? null));
+  return { name: author.name ?? "", bio: author.bio || author.bio_translated || "", links };
 }
 
 /** What Save sends: the fields that changed, an emptied one as null. Links have to be valid only when they changed: an
