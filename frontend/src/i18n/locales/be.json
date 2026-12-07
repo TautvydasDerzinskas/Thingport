@@ -3328,7 +3328,13 @@
       "latest": "Апошні",
       "topFeature": "Галоўная навінка",
       "thanks": "Дзякуй усім, хто дапамагаў з выпускам {{version}}",
-      "contributor": "{{login}} на GitHub (адкрыецца ў новай укладцы)"
+      "contributor": "{{login}} на GitHub (адкрыецца ў новай укладцы)",
+      "video": {
+        "title": "Што новага ў Thingport {{version}}",
+        "play": "Прайграць відэа: {{title}}",
+        "openYoutube": "{{title}} на YouTube (адкрыецца ў новай укладцы)",
+        "watchOnYoutube": "Глядзець на YouTube"
+      }
     },
     "grab": {
       "connect": {

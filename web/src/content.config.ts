@@ -9,15 +9,26 @@ import { repoDocsLoader } from "./lib/repoDocsLoader";
 
 const blog = defineCollection({
   loader: glob({ base: "./src/content/blog", pattern: "**/*.md" }),
-  schema: z.object({
-    title: z.string(),
-    description: z.string(),
-    pubDate: z.coerce.date(),
-    updatedDate: z.coerce.date().optional(),
-    author: z.string().default("Tautvydas Derzinskas"),
-    tags: z.array(z.string()).default([]),
-    draft: z.boolean().default(false),
-  }),
+  schema: ({ image }) =>
+    z.object({
+      title: z.string(),
+      description: z.string(),
+      pubDate: z.coerce.date(),
+      updatedDate: z.coerce.date().optional(),
+      author: z.string().default("Tautvydas Derzinskas"),
+      tags: z.array(z.string()).default([]),
+      draft: z.boolean().default(false),
+      // A release's video, shown above the post: its YouTube id, as in youtube.com/watch?v=<id>, and a poster of the
+      // post's own (relative to it), so nothing loads from YouTube until it's played.
+      video: z
+        .object({
+          youtube: z.string().regex(/^[\w-]{11}$/),
+          title: z.string(),
+          length: z.string().optional(),
+          poster: image().optional(),
+        })
+        .optional(),
+    }),
 });
 
 const docs = defineCollection({ loader: repoDocsLoader(), schema: docsSchema() });

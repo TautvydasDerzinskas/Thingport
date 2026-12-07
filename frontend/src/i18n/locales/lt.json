@@ -4111,7 +4111,13 @@
       "latest": "Naujausia",
       "topFeature": "Pagrindinė naujovė",
       "thanks": "Ačiū visiems, kurie padėjo kurti {{version}}",
-      "contributor": "{{login}} GitHub paskyra (atsidaro naujame skirtuke)"
+      "contributor": "{{login}} GitHub paskyra (atsidaro naujame skirtuke)",
+      "video": {
+        "title": "Kas naujo Thingport {{version}}",
+        "play": "Paleisti vaizdo įrašą: {{title}}",
+        "openYoutube": "{{title}} YouTube (atsidaro naujame skirtuke)",
+        "watchOnYoutube": "Žiūrėti YouTube"
+      }
     },
     "floatingPanel": {
       "move": "Perkelti: {{panel}}",

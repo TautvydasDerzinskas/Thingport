@@ -4000,7 +4000,13 @@
       "latest": "La más reciente",
       "topFeature": "Novedad estrella",
       "thanks": "Gracias a quienes ayudaron con la {{version}}",
-      "contributor": "{{login}} en GitHub (se abre en una pestaña nueva)"
+      "contributor": "{{login}} en GitHub (se abre en una pestaña nueva)",
+      "video": {
+        "title": "Novedades de Thingport {{version}}",
+        "play": "Reproducir el vídeo: {{title}}",
+        "openYoutube": "{{title}} en YouTube (se abre en una pestaña nueva)",
+        "watchOnYoutube": "Ver en YouTube"
+      }
     },
     "floatingPanel": {
       "move": "Mover {{panel}}",

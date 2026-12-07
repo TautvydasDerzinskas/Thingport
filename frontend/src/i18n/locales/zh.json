@@ -3665,7 +3665,13 @@
       "latest": "最新",
       "topFeature": "重磅功能",
       "thanks": "感谢所有为 {{version}} 做出贡献的人",
-      "contributor": "{{login}} 的 GitHub 主页（在新标签页中打开）"
+      "contributor": "{{login}} 的 GitHub 主页（在新标签页中打开）",
+      "video": {
+        "title": "Thingport {{version}} 更新内容",
+        "play": "播放视频：{{title}}",
+        "openYoutube": "YouTube 上的 {{title}}（在新标签页中打开）",
+        "watchOnYoutube": "在 YouTube 上观看"
+      }
     },
     "floatingPanel": {
       "move": "移动{{panel}}",
