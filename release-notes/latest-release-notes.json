@@ -1,237 +1,226 @@
 {
-  "version": "1.8.0",
-  "title": "Studio opens your 3MFs, in colour and ready to print",
-  "summary": "Thingport 1.8.0 opens any 3MF in Studio with its plates and colours, and a design now carries its own print settings into your slicer. Most of the rest is what you asked for: a shared print queue and filament shelf, notes on your models, a 3D printing wiki, a \"Send to your printer\" feature, the thumbnail you pick, sorting by name, and Thingport in German.",
+  "version": "1.9.0",
+  "title": "Publish to ten sites, straight from your library",
+  "summary": "Thingport 1.9.0 brings a new Publishing feature: send a model from your library to MakerWorld, Printables, Thingiverse and seven more sites, without leaving your Thingport instance. Connected instances now share their public chat rooms, you can add your own supporting files to any model, and Thingport imports from two more sites, YouMagine and Redpah. Plus a record of what you've printed, print requests in the Print queue tool, photo-like pictures of your models, and a fix that makes your dashboard changes stick.",
+  "video": {
+    "youtube": "gQFdMiqJbfM",
+    "title": "What's new in Thingport 1.9.0",
+    "length": "3:37",
+    "poster": "screenshots/1.9.0-video.webp"
+  },
   "contributors": [
     "CandidB",
+    "DarkCeltic",
     "gearaddict",
     "joriswill",
-    "pleasantone",
-    "roadkingvrod",
-    "SeoliteQ",
-    "slewantoski",
-    "tecbeat"
+    "lars-solberg",
+    "michaelfox",
+    "parkerreno",
+    "popy2k14",
+    "SeoliteQ"
   ],
   "items": [
     {
       "type": "feature",
       "highlight": true,
-      "title": "Studio: open a 3MF, colour it, set how it prints",
-      "description": "Open any 3MF from your library in Studio and it comes in whole: every plate, every part where the designer put it, in its colours. Colour parts, move them between plates and arrange each plate on your printer's bed. Then give the design a print profile in the new Print tab: start from a preset such as Strong, Outdoor or Vase, and change what you like. It travels in every 3MF Studio makes, opens straight in your slicer with your printer picked, and shows on the model's page once you save the design to your library.",
+      "title": "Publish to ten sites, straight from your library",
+      "description": "Made something worth sharing? The new Publishing feature sends a model from your library to MakerWorld, Printables, Thingiverse, Creality Cloud, NexPrint, QIDI Maker, VoxelShare, Snapmaker Space, MakerOnline or eufyMake. Pick Publish to… in the model's ⋮ menu: a short wizard brings its details, pictures and files, checks each 3MF the way the site will, and fixes what it can. Send it to several sites at once, close the wizard, and you get a notification when it's out.",
+      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/features/publishing.md",
       "images": [
         {
-          "src": "screenshots/1.8.0-studio-3mf.webp",
-          "caption": "A 3MF opened in Studio: its parts in their colours, its plates under Objects / Plates"
+          "src": "screenshots/1.9.0-publish-menu.webp",
+          "caption": "Publish to… in a model's ⋮ menu: ten sites, or several at once"
         },
         {
-          "src": "screenshots/1.8.0-studio-print-profile.webp",
-          "caption": "The Print tab: the Toy preset for Bambu Studio and a P1S, every setting a click away"
+          "src": "screenshots/1.9.0-publish-wizard.webp",
+          "caption": "Publishing to MakerWorld: the details, filled in from the model"
         },
         {
-          "src": "screenshots/1.8.0-studio-save.webp",
-          "caption": "Save to Thingport as a new model, or as one more print profile of a model you have"
-        }
-      ],
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/guides/studio.md#plates-colors-and-export"
-    },
-    {
-      "type": "feature",
-      "highlight": true,
-      "title": "Print together: a shared queue and a filament shelf",
-      "description": "Two new tools for a household that prints together. Print queue: add a model from its page, or a whole selection at once, and everyone sees who has what queued, printing or printed on one shared board. Filament shelf: everyone's spools on one shelf, and on each model's page the filaments it needs and who has them. An admin installs them on the Administration → Tools page.",
-      "images": [
-        {
-          "src": "screenshots/1.8.0-print-queue.webp",
-          "caption": "Print queue: the household's prints on one board"
-        },
-        {
-          "src": "screenshots/1.8.0-filament-shelf.webp",
-          "caption": "Filament shelf: everyone's spools, and the filaments a model needs"
-        }
-      ],
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/guides/tools.md#the-tools-in-the-repository"
-    },
-    {
-      "type": "feature",
-      "highlight": true,
-      "title": "Notes on your models",
-      "description": "Pin a note to any model's picture, as a speech bubble or a sticky note, just for you or for everyone. The Notes window keeps them all together, to search by model or by what they say.",
-      "images": [
-        {
-          "src": "screenshots/1.8.0-notes.webp",
-          "caption": "Sticky notes and bubbles on a model's picture"
-        }
-      ],
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/guides/tools.md#notes"
-    },
-    {
-      "type": "feature",
-      "highlight": true,
-      "title": "The 3D Printing Wiki, with a quiz",
-      "description": "Print came out wrong? The new 3D Printing Wiki tool walks you through 46 problems to a fix, explains the slicer settings that matter, and names each one as Bambu Studio, OrcaSlicer, PrusaSlicer and Cura call it. Then try its quiz: pass the exam to earn the FDM Fundamentals badge.",
-      "images": [
-        {
-          "src": "screenshots/1.8.0-wiki.webp",
-          "caption": "Searching the 3D Printing Wiki for stringing"
-        }
-      ],
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/tools/3d-printing-wiki/README.md"
-    },
-    {
-      "type": "feature",
-      "highlight": true,
-      "title": "Send it to your printer",
-      "description": "Send a model's file from its page straight to OctoPrint, Klipper or PrusaLink, to a Home Assistant, n8n or Node-RED webhook, or to an address of your own. Set your places up in the Configuration dialog under Send to: each person has their own.",
-      "images": [
-        {
-          "src": "screenshots/1.8.0-send-to.webp",
-          "caption": "Send to places in the Configuration dialog: printers and webhooks"
-        }
-      ],
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/guides/send-to.md"
-    },
-    {
-      "type": "feature",
-      "highlight": true,
-      "title": "Instructions and parts lists, open on the model page",
-      "description": "A model's supporting files get a tab of their own on its page, and open right there: PDFs, pictures, READMEs, scripts and parts lists. It's the first half of a bigger feature: adding them to your own models, and bringing every one in with your imports, comes in the next release.",
-      "images": [
-        {
-          "src": "screenshots/1.8.0-supporting-files.webp",
-          "caption": "A model's README, open on its page beside its other files"
-        }
-      ],
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/features/supporting-files.md"
-    },
-    {
-      "type": "feature",
-      "highlight": true,
-      "title": "Deutsch, and tools in your language",
-      "description": "Thingport and the Thingport Grab extension now speak German, and every tool in the repository but the new wiki speaks all nine of Thingport's languages.",
-      "images": [
-        {
-          "src": "screenshots/1.8.0-languages.webp",
-          "caption": "Deutsch in the language list"
-        }
-      ],
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/features/appearance.md"
-    },
-    {
-      "type": "feature",
-      "title": "Pick a model's thumbnail",
-      "description": "Choose the picture a model's card shows: click Use as thumbnail on it in the Edit model dialog.",
-      "images": [
-        {
-          "src": "screenshots/1.8.0-thumbnail.webp",
-          "caption": "Use as thumbnail in the Edit model dialog"
-        }
-      ],
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/features/appearance.md"
-    },
-    {
-      "type": "feature",
-      "title": "Sort by name, and flip any sort",
-      "description": "Every list of models sorts by name now, Cable 2 before Cable 10. Click the chosen sort again to flip it: Newest becomes Oldest.",
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/features/organize-and-search.md#search"
-    },
-    {
-      "type": "feature",
-      "title": "A quicker model menu",
-      "description": "On the model page, the ⋯ menu opens with big tiles for Download, Open in your slicer, Add to collection and Edit. On cards, the rest waits in submenus.",
-      "images": [
-        {
-          "src": "screenshots/1.8.0-model-menu.webp",
-          "caption": "The model page's ⋯ menu, with tiles for what you do most"
+          "src": "screenshots/1.9.0-publish-several.webp",
+          "caption": "Publish to several sites: what they share, typed once"
         }
       ]
     },
     {
       "type": "feature",
-      "title": "Parts that fit back together",
-      "description": "Split a part in Studio with pins and sockets, print a quick fit test, and apply the clearance that fits your printer.",
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/guides/studio.md#changing-a-body"
+      "highlight": true,
+      "title": "Generate preview pictures of your prints",
+      "description": "Most sites want photos before a model goes up. The new Generate button under Pictures in the Edit model dialog puts your model on real wood, a workbench or a leather mat, lit like a real room, so it looks like a photo, not a screenshot. Studio can add them when it saves a design too.",
+      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/features/3d-previews.md#pictures-on-real-surfaces",
+      "images": [
+        {
+          "src": "screenshots/1.9.0-generated-pictures.webp",
+          "caption": "Generate pictures in the Edit model dialog: one model on white oak, a leather pad and a wool mat"
+        }
+      ]
     },
     {
       "type": "feature",
-      "title": "Tools right where you need them",
-      "description": "Tools can add their actions to a model's menu and to a grid's selection, and their own parts to the model page. The Print cost estimator's Estimate print cost is one click from a file. An admin can now switch a tool off without uninstalling it, and update every tool at once.",
+      "highlight": true,
+      "title": "Public chat rooms, shared with connected instances",
+      "description": "Connected instances now share their public chat rooms. People on a partner instance find them under Rooms on partners in Chats and join on their own, no admin needed, with the room's latest messages there to catch up on.",
+      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/features/connected-instances.md#chats",
+      "images": [
+        {
+          "src": "screenshots/1.9.0-rooms-on-partners.webp",
+          "caption": "Rooms on partners in Chats: public rooms on two connected instances, to join"
+        }
+      ]
+    },
+    {
+      "type": "feature",
+      "highlight": true,
+      "title": "Supporting files: add your own",
+      "description": "The Supporting files feature takes its next big step: add instructions, parts lists, CAD sources or any other file to your own models. Drop them on the model's Supporting files tab, or use the new Files section of the Edit model dialog, then rename them, change what they are or remove them. Next up: imports that bring in every file a site has.",
+      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/features/supporting-files.md",
+      "images": [
+        {
+          "src": "screenshots/1.9.0-supporting-files-add.webp",
+          "caption": "The Files section of the Edit model dialog: a README, an assembly guide, a parts list and a CAD source"
+        }
+      ]
+    },
+    {
+      "type": "feature",
+      "highlight": true,
+      "title": "Import from YouMagine and Redpah",
+      "description": "Two more sites for your library: YouMagine, with its free, giveaway and bought designs and your wishlist, and Redpah, with its free models, the ones you bought and your likes. That makes 25 sites Thingport imports from.",
+      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/features/importing.md",
+      "images": [
+        {
+          "src": "screenshots/1.9.0-providers.webp",
+          "caption": "Administration → Providers, newest first: Redpah and YouMagine lead the 25"
+        }
+      ]
+    },
+    {
+      "type": "feature",
+      "highlight": true,
+      "title": "Printed or not, at a glance",
+      "description": "Every model's page now says Printed or Not printed, and printed models get a check mark on their cards. Mark one as printed in a click, or keep a record of the date, printer, filament and notes. Downloaded a model? Thingport asks whether you printed it.",
+      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/guides/tools.md#record-a-completed-print",
+      "images": [
+        {
+          "src": "screenshots/1.9.0-printed.webp",
+          "caption": "Printed on a model's page, with its print records"
+        }
+      ]
+    },
+    {
+      "type": "feature",
+      "highlight": true,
+      "title": "Print for each other with the Print queue tool",
+      "description": "The Print queue tool takes requests now. Let someone print your queue, and they get Print it on your cards, with your models open to them while they wait. When they mark one printed, you get a notification.",
+      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/tools/print-queue/README.md",
+      "images": [
+        {
+          "src": "screenshots/1.9.0-print-requests.webp",
+          "caption": "The Print queue tool: Print it on someone else's requests"
+        }
+      ]
+    },
+    {
+      "type": "fix",
+      "highlight": true,
+      "title": "Dashboard changes that stick",
+      "description": "Every new account starts on the dashboard's Homepage template, and it couldn't be saved: a panel you added, moved or removed was back after a reload, without a word. Now every change saves, and if a save ever fails, Thingport tells you.",
+      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/features/dashboard.md"
+    },
+    {
+      "type": "feature",
+      "title": "Studio: several print profiles in one design",
+      "description": "Group a design's plates into profiles, each its own 3MF with its own print settings, as MakerWorld does. Save to Thingport adds them all to the model, and Open all in Studio brings a model's profiles back together.",
+      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/guides/studio.md#print-profile"
+    },
+    {
+      "type": "feature",
+      "title": "Studio's Parameters panel floats",
+      "description": "It floats over the view, so you see the model change as you try values. Drag it, resize it, or pin it beside Properties as a tab.",
+      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/guides/studio.md"
+    },
+    {
+      "type": "feature",
+      "title": "Studio plates in the order you want",
+      "description": "Drag plates into the order they're saved in, hide the ones you don't want saved or exported, and pick the plate whose picture the saved model gets. A new design asks for its name first."
+    },
+    {
+      "type": "feature",
+      "title": "Bookmark your tools",
+      "description": "Bookmark tool pins a tool to the sidebar's Bookmarks, and one click opens it over whatever page you're on.",
       "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/guides/tools.md"
     },
     {
       "type": "feature",
-      "title": "More for tool makers",
-      "description": "The tools SDK adds data a household shares, commands, parts of the model page and Thingport's own model picker.",
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/developers/sdk-reference.md"
+      "title": "Sign in with single sign-on only",
+      "description": "An admin can turn off email and password on the Administration → Auth page, so everyone signs in through your OIDC provider.",
+      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/guides/single-sign-on.md#require-oidc"
     },
     {
       "type": "feature",
-      "title": "Thingport Bridge says what went wrong",
-      "description": "When a model doesn't open, the Thingport Bridge desktop helper now tells you why and offers Try again. On macOS, it takes you to the Local Network setting that was blocking it.",
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/bridge/README.md#when-a-model-doesnt-open"
+      "title": "Fix an author's details",
+      "description": "An admin can correct an author's name, bio and links from the ⋮ menu on their author page, and later imports keep the fix.",
+      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/features/authors.md#fix-an-authors-details"
+    },
+    {
+      "type": "feature",
+      "title": "Your own Thingiverse account",
+      "description": "Each person can connect their own Thingiverse account: for publishing there, and for imports while no admin has set an App Token.",
+      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/providers/thingiverse.md#your-own-thingiverse-account"
+    },
+    {
+      "type": "feature",
+      "title": "Where else a model lives",
+      "description": "Add a model's page on another site, and it shows as a badge beside its source's badge on the model's picture.",
+      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/features/importing.md#links-to-the-models-other-pages"
+    },
+    {
+      "type": "feature",
+      "title": "Why the logo is dressed up",
+      "description": "On a holiday, point at the sidebar's logo, or the icon in the Thingport Grab extension's popup, and a card says what day it is."
     },
     {
       "type": "improvement",
-      "title": "Behind a reverse proxy? A new guide says what it has to let through, and Thingport and the Thingport Grab extension now say when the proxy, not Thingport, turned a request down"
+      "title": "Your models' files are safer: every change to a model takes its turn, a new model is saved whole or not at all, and the consume folder checks a file again before removing it"
     },
     {
       "type": "improvement",
-      "title": "Studio keeps the Ask AI conversation beside the design while you look, and its design menu lists your recent designs"
+      "title": "Downloading a model or opening it in a slicer no longer counts as printing it; a model with a count from before keeps one print record"
     },
     {
       "type": "improvement",
-      "title": "Download all counts every file a model has, and its ZIP holds the prepared print too"
+      "title": "A partner instance's model shows its description under the pictures and its supporting files in a tab, as your own models do"
     },
     {
       "type": "improvement",
-      "title": "The Administration → Storage page shows supporting files and prepared prints apart"
+      "title": "Dashboard tabs that don't fit get scroll arrows, the weather widget speaks German, and newer German texts read better"
     },
     {
       "type": "improvement",
-      "title": "Errors on the models, search, tag and collection pages show as Thingport's own messages, not the browser's pop-ups"
+      "title": "The Thingport Grab extension's popup has a More button for a site's whole description"
     },
     {
       "type": "fix",
-      "title": "3MFs from Windows' 3D Builder, and others that name their model differently, get 3D previews, card pictures and print checks"
+      "title": "The dark theme no longer flashes white while a page loads"
     },
     {
       "type": "fix",
-      "title": "Downloads keep their names, accents and spaces included, and a ZIP unzips whole on a Mac or Windows"
+      "title": "On macOS, the Thingport Bridge desktop helper reaches your server on the local network again, once installed anew"
     },
     {
       "type": "fix",
-      "title": "A disk that doesn't answer no longer makes a model's files look missing, and a repair keeps the files it didn't lose"
+      "title": "Print queue cards show the date, not only the time"
     },
     {
       "type": "fix",
-      "title": "Deleting a model removes all of it, never half"
+      "title": "Open adapted follows each slicer's own rules more closely, so more of a designer's settings come through"
     },
     {
       "type": "fix",
-      "title": "A zip's __MACOSX folder and other leftovers no longer turn into broken models"
+      "title": "In Studio's 3MFs, touching bodies such as an inlay print together instead of into each other, and a Bambu printer's nozzle is named"
     },
     {
       "type": "fix",
-      "title": "Zip, F3D and picture files download instead of offering a slicer that can't open them"
-    },
-    {
-      "type": "fix",
-      "title": "Moving quickly from one model to the next never shows the first one's details"
-    },
-    {
-      "type": "fix",
-      "title": "Adding a picture to a model that had only its 3D render saves again"
-    },
-    {
-      "type": "fix",
-      "title": "Signing in behind an HTTPS reverse proxy keeps your session cookie secure"
-    },
-    {
-      "type": "fix",
-      "title": "Four messages about AI assistants, connected instances and chats now say what's true"
-    },
-    {
-      "type": "fix",
-      "title": "The Thingport Grab extension's missing translations are filled in"
+      "title": "API tokens allowed Studio designs get Studio's newer tools too"
     }
   ]
 }

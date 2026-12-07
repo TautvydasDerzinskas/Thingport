@@ -95,7 +95,9 @@ Nothing is sent to a printer, and the records are separate from the Print queue 
 A print queue the household shares. Add a model with **Add to print queue**, from its page or a grid selection, or with
 **Add model** on the board. The board has a column per status: drag a card from **Queued** to **Printing**, **Printed**
 or **Failed**, or put your queued cards in order. The model's page shows who has it queued, is printing it or printed it,
-on everyone's copy of it. **Shared with everyone** picks whom your prints reach. More in its
+on everyone's copy of it. **Shared with everyone** picks whom your prints reach. Pick **See and print them** there to
+let someone print your requests: they get **Print it** on your waiting cards, your models open to them while they wait
+or print, and you get a notification when they mark one printed or failed. More in its
 [README](../../tools/print-queue/README.md).
 
 ### Filament shelf

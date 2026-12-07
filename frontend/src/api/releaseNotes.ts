@@ -20,6 +20,16 @@ export type ReleaseNoteItem = {
 /** An earlier release with curated notes of its own, which What's new can open in their place. */
 export type EarlierRelease = { version: string; title: string | null };
 
+/** A video of the release, shown above its notes. */
+export type ReleaseVideo = {
+  youtube_id: string;
+  title: string | null;
+  /** How long it runs, as "2:51". */
+  length: string | null;
+  /** A picture of the release's own to show until it plays; YouTube's thumbnail when null. */
+  poster_url: string | null;
+};
+
 export type ReleaseNotes = {
   version: string;
   /** "curated" from release-notes/latest-release-notes.json, "changelog" from CHANGELOG.md, "none" when unreachable. */
@@ -29,6 +39,8 @@ export type ReleaseNotes = {
   items: ReleaseNoteItem[];
   /** GitHub usernames of the people who helped with the release. Missing from a backend older than 1.7.0. */
   contributors?: string[];
+  /** Missing from a backend older than 1.9.0. */
+  video?: ReleaseVideo | null;
   releases_url: string;
   /** Newest first. Missing from a backend older than the archive's menu. */
   earlier?: EarlierRelease[];

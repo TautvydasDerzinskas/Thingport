@@ -41,7 +41,8 @@ The dashboard is a grid of panels you arrange yourself. **Edit** (the pencil abo
   after resizing by hand. A list too long for its panel scrolls under its title, which stays in place.
 
 **Templates** (top right of the dashboard) switches between whole dashboards, each with its own panels and arrangement.
-It comes with a few to start from -- Classic, Overview, Compact tabs, Puzzle and Minimal -- and **Manage templates**
+It comes with a few to start from -- Homepage, where a new account starts, Classic, Overview, Compact tabs, Showcase,
+Puzzle and Minimal -- and **Manage templates**
 makes new ones (empty, a copy of the current one or a built-in), renames, copies, resets or deletes them.
 
 **Homepage** (the house beside Templates, top right) opens the dashboard on its own in a new tab: just the panels,
@@ -54,4 +55,5 @@ the panel, with settings of its own. **Add panel → Manage custom widgets** ope
 [Custom dashboard widgets](../guides/custom-widgets.md).
 
 Wide, medium and phone-sized screens each keep their own arrangement: until you arrange one yourself, it follows the
-wide one. Everything is saved to your account, so it follows you to other devices.
+wide one. Everything is saved to your account, so it follows you to other devices. If a change can't be saved, a
+message says so, rather than the change quietly going at the next reload.

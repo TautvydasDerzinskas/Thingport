@@ -2,6 +2,7 @@
 import { getCollection, render } from "astro:content";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import Comments from "../../components/Comments.astro";
+import VideoPoster from "../../components/VideoPoster.astro";
 import { LINKS } from "../../lib/site.mjs";
 import { formatDate, url } from "../../lib/url";
 
@@ -12,7 +13,7 @@ export async function getStaticPaths() {
 
 const { post } = Astro.props;
 const { Content } = await render(post);
-const { title, description, pubDate, updatedDate, author, tags } = post.data;
+const { title, description, pubDate, updatedDate, author, tags, video } = post.data;
 const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
 
 const jsonLd = [
@@ -55,6 +56,7 @@ const jsonLd = [
         }
       </p>
     </header>
+    {video && <VideoPoster youtube={video.youtube} title={video.title} length={video.length} poster={video.poster} />}
     <div class="prose">
       <Content />
     </div>

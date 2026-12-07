@@ -83,7 +83,7 @@
         left: -33px;
         top: -33px;
       }
-      /* Placed by render(): under the logo, or beside it on the hub's side, or above it, wherever it's clear. */
+      /* Placed by render(): under the logo, beside it or above it, wherever it's clear. */
       .site__name {
         position: absolute;
         font-size: 14px;
@@ -282,48 +282,76 @@
       };
 
       const overlap = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      const overlapArea = (a, b) =>
+        Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) *
+        Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+      // Clear space kept round every logo and name, so no two read as one.
+      const GAP = 6;
 
-      /** Each name where it covers no logo, no other name and no part of the hub, and stays on the picture. */
+      /** Each name where it covers no logo, no other name and no part of the hub, and stays on the picture: under the
+       *  logo, under it pushed to one side, beside it, or above it, the first of those that's clear. Where none is, the
+       *  one that covers least. */
       function placeNames(sites) {
-        const taken = sites.map(({ point }) => ({
-          left: point.x - CHIP / 2 - 2,
-          right: point.x + CHIP / 2 + 2,
-          top: point.y - CHIP / 2 - 2,
-          bottom: point.y + CHIP / 2 + 2,
-        }));
+        const grow = (box, by) => ({
+          left: box.left - by,
+          right: box.right + by,
+          top: box.top - by,
+          bottom: box.bottom + by,
+        });
+        const taken = sites.map(({ point }) =>
+          grow(
+            {
+              left: point.x - CHIP / 2,
+              right: point.x + CHIP / 2,
+              top: point.y - CHIP / 2,
+              bottom: point.y + CHIP / 2,
+            },
+            GAP,
+          ),
+        );
         taken.push({ left: CENTER.x - 120, right: CENTER.x + 120, top: CENTER.y - 110, bottom: CENTER.y + 100 });
         for (const { site, point } of sites) {
           const name = site.querySelector(".site__name");
           const width = name.getBoundingClientRect().width;
           const height = 18;
-          const inward = point.x > CENTER.x ? -1 : 1;
+          const outward = point.x > CENTER.x ? 1 : -1;
+          // A name's x where it's centred on the logo, lined up with its hub-side edge, or with its far edge.
+          const centred = -width / 2;
+          const inner = outward > 0 ? CHIP / 2 - width : -CHIP / 2;
+          const outer = outward > 0 ? -CHIP / 2 : CHIP / 2 - width;
+          const below = CHIP / 2 + 7;
+          const above = -CHIP / 2 - 7 - height;
+          const beside = -height / 2;
           const options = [
-            { x: -width / 2, y: CHIP / 2 + 7 },
-            { x: inward > 0 ? CHIP / 2 + 9 : -CHIP / 2 - 9 - width, y: -height / 2 },
-            { x: -width / 2, y: -CHIP / 2 - 7 - height },
+            { x: centred, y: below },
+            { x: inner, y: below },
+            { x: outer, y: below },
+            { x: outward > 0 ? -CHIP / 2 - 9 - width : CHIP / 2 + 9, y: beside },
+            { x: outward > 0 ? CHIP / 2 + 9 : -CHIP / 2 - 9 - width, y: beside },
+            { x: centred, y: above },
+            { x: inner, y: above },
+            { x: outer, y: above },
           ];
-          const fits = (o) => {
-            const box = {
-              left: point.x + o.x,
-              right: point.x + o.x + width,
-              top: point.y + o.y,
-              bottom: point.y + o.y + height,
-            };
-            const inside =
-              box.left >= PAGE.left && box.right <= PAGE.right && box.top >= PAGE.top && box.bottom <= PAGE.bottom;
-            return inside && !taken.some((t) => overlap(t, box)) ? box : null;
-          };
-          const chosen = options.find(fits) ?? options[0];
-          const box = fits(chosen) ?? {
-            left: point.x + chosen.x,
-            right: point.x + chosen.x + width,
-            top: point.y + chosen.y,
-            bottom: point.y + chosen.y + height,
-          };
-          if (!fits(chosen)) console.warn(`No clear place for ${name.textContent}`);
+          const boxOf = (o) => ({
+            left: point.x + o.x,
+            right: point.x + o.x + width,
+            top: point.y + o.y,
+            bottom: point.y + o.y + height,
+          });
+          const onPage = (box) =>
+            box.left >= PAGE.left && box.right <= PAGE.right && box.top >= PAGE.top && box.bottom <= PAGE.bottom;
+          const covered = (box) => taken.reduce((sum, t) => sum + overlapArea(t, box), 0);
+          const placed = options.filter((o) => onPage(boxOf(o)));
+          let chosen = placed.find((o) => !taken.some((t) => overlap(t, boxOf(o))));
+          if (!chosen) {
+            chosen = (placed.length ? placed : options).reduce((best, o) =>
+              covered(boxOf(o)) < covered(boxOf(best)) ? o : best,
+            );
+            console.warn(`No clear place for ${name.textContent}`);
+          }
           name.style.left = `${chosen.x}px`;
           name.style.top = `${chosen.y}px`;
-          taken.push(box);
+          taken.push(grow(boxOf(chosen), GAP));
         }
       }
     </script>

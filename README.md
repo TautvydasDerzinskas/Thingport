@@ -250,8 +250,9 @@ To have Thingport import whatever you drop into a folder on the server, uncommen
 - **[Studio, a CAD of its own](docs/guides/studio.md)**: describe a part in one prompt and the AI builds it, or design it by hand; open a 3MF with its plates and colours, and give it the print settings it goes to your slicer with
 - **[Print quality checks](docs/features/print-quality.md)**: problems found before you slice
 - **[Send to your printer](docs/guides/send-to.md)**: a file from the model's page to OctoPrint, Klipper, PrusaLink or a webhook
+- **[Publish to ten sites](docs/features/publishing.md)**: send your own models to MakerWorld, Printables, Thingiverse and seven more, each 3MF checked the way the site will check it
 - **[Tools](docs/guides/tools.md) and [OpenSCAD](docs/features/supporting-files.md#models-you-can-generate-again)**: planners, generators and calculators, a print queue and filament shelf the household shares, notes and a 3D printing wiki, and models that come with an OpenSCAD script, customized in the library
-- **[Share it](docs/features/multi-user.md)**: with your household, or with [other Thingport instances](docs/features/connected-instances.md) you connect to
+- **[Share it](docs/features/multi-user.md)**: with your household, or with [other Thingport instances](docs/features/connected-instances.md) you connect to, chat rooms included
 
 **[More features…](docs/FEATURES.md)**
 

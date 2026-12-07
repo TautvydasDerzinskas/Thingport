@@ -3830,7 +3830,13 @@
       "latest": "Latest",
       "topFeature": "Top feature",
       "thanks": "Thanks to everyone who helped with {{version}}",
-      "contributor": "{{login}} on GitHub (opens in a new tab)"
+      "contributor": "{{login}} on GitHub (opens in a new tab)",
+      "video": {
+        "title": "What's new in Thingport {{version}}",
+        "play": "Play the video: {{title}}",
+        "openYoutube": "{{title}} on YouTube (opens in a new tab)",
+        "watchOnYoutube": "Watch on YouTube"
+      }
     },
     "floatingPanel": {
       "move": "Move {{panel}}",

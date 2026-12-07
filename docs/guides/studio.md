@@ -15,8 +15,8 @@ A new design asks for its name first.
 Its **Recent** list jumps to the three designs you edited last.
 The toolbar's **Save** menu is available in both modes. The **Edit** button (the pencil) shows the editing tools,
 **Properties**, and the status bar. You can turn the view and use the undo and redo shortcuts in either mode.
-The **Objects / Plates** and **Properties** panels fold away with the arrows in their headers. Reopen them from
-their tabs or from the panels button at the right of the status bar, beside the print check and **Studio settings**. Drag the pill on the **Objects / Plates** panel's edge to widen it for long names, or focus it and use the arrow keys;
+The **Profiles** and **Properties** panels fold away with the arrows in their headers. Reopen them from
+their tabs or from the panels button at the right of the status bar, beside the print check and **Studio settings**. Drag the pill on the **Profiles** panel's edge to widen it for long names, or focus it and use the arrow keys;
 double-click it for the default width. The width lasts while Studio is open, and a new visit starts at the default.
 
 ### Plates, colors, and export
@@ -26,8 +26,8 @@ double-click it for the default width. The width lasts while Studio is open, and
   <img src="../../frontend/src/assets/screenshots/light/60_studio_plates.png" alt="Studio with a 3MF opened in it: a penguin's parts in their colours on one plate, its connectors on another" width="100%">
 </picture>
 
-The **Objects / Plates** panel lists each plate with its objects nested underneath. Click a plate name to show it in
-the viewport. In Edit mode, use **Add plate** in the panel header or the actions menu on a plate to rename it or
+The **Profiles** panel lists each plate with its objects nested underneath, under the print profile it belongs to.
+Click a plate name to show it in the viewport. In Edit mode, use **Add plate** in the panel header or the actions menu on a plate to rename it or
 delete it with everything on it, after a confirmation (undo brings it back). Expand an object to see the features it was built from. For multi-plate designs, the panel
 also lets you switch plates outside Edit mode.
 
@@ -35,6 +35,14 @@ In Edit mode, drag a plate by its grip, or use **Move up** and **Move down** in 
 are saved and exported in. The eye on a plate, or **Hide plate** in its menu, hides it: its bodies aren't drawn, and
 **Save to Thingport**, **Export**, **Open with slicer** and the whole-design check leave it out. It stays in the
 design, and **Export as STL** in its own menu still downloads it.
+
+A design starts with one print profile, and can hold several, as a model on MakerWorld does: each is its own 3MF, with
+its own plates and its own [print settings](#print-profile). In Edit mode, **Add profile** (the folder button in the
+panel header) adds one. Drag a profile to reorder it, or use its menu to rename it, open its **Print settings**, hide it
+(its plates then stay out of saves and exports) or delete it once it's empty. **Move to** in a plate's menu moves the
+plate to another profile. **Save to Thingport** saves each shown profile as one of the model's print profiles, and
+**Export** can download a ZIP with a 3MF per profile. On a model's page, **Open in Thingport Studio → Open all in
+Studio** opens all its files as one design, a profile each.
 
 Select a body and use **Move to plate** in Properties to change its plate while keeping its position and orientation.
 You can select several bodies to move or color them together. Set **Body color** and choose **Apply** to use that
@@ -93,7 +101,7 @@ A design is a list of features, built in order:
   GLB files. **Open** makes a new design from one; **Insert** brings it into the design that's open. **Open in
   Thingport Studio**, on a model's page and on its right-click menu in any grid of models, takes you straight to Studio
   after you choose the file. For a new 3MF design, Studio prepares the first build plate and shows its progress. Click
-  any other plate in **Objects / Plates** to prepare its bodies. Studio keeps its own copy at the source dimensions.
+  any other plate in **Profiles** to prepare its bodies. Studio keeps its own copy at the source dimensions.
   Each printable object comes in as a body, keeping its plate placement and any uniform object color. An object made
   of several parts, each one color, comes in as a body for each part, in its color. When inserting
   into an existing design, Studio imports all the plates, with the first populated one going into the active plate.
